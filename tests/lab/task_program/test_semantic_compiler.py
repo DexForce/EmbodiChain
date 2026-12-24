@@ -50,6 +50,7 @@ from embodichain.lab.sim.atomic_skills import (
     ObjectSemantics,
     PickUp,
     PickUpOptions,
+    Place as PlaceSkill,
     PlaceGoal,
     PlaceOptions,
     PlanningContext,
@@ -145,6 +146,7 @@ _MOTION_CAPABILITIES = frozenset(
     }
 )
 _PICK_TARGET = PickUp.descriptor()
+_PLACE_TARGET = PlaceSkill.descriptor()
 
 
 def _skill_option_templates(*, registered: bool = False) -> dict[str, SkillOptions]:
@@ -335,6 +337,40 @@ class _ReleasingInspectLowerer(_InspectLowerer):
                             if self.phase_checks
                             else {}
                         ),
+                    ),
+                ),
+            ),
+        )
+
+
+class _PlacingInspectLowerer(RegisteredSemanticLowerer):
+    """Registered test call that sets the held cube down through ``Place``."""
+
+    call_id: ClassVar[str] = "vendor.inspect"
+    target_descriptor: ClassVar[SkillDescriptor] = _PLACE_TARGET
+    effect_contract_kind: ClassVar[SemanticEffectKind] = SemanticEffectKind.RELEASE
+
+    def lower(
+        self,
+        call: RegisteredSemanticCall,
+        *,
+        context: PlanningContext,
+        bound: object,
+        option_template: SkillOptions,
+    ) -> SemanticLowering:
+        del call, context, bound, option_template
+        return SemanticLowering(
+            goal=PlaceGoal(xpos=SceneEntityPose("table")),
+            registered_effect=RegisteredSemanticEffect(
+                effect_kind=SemanticEffectKind.RELEASE,
+                held_objects=(
+                    RegisteredHeldObjectEffect(
+                        expectation_id="primary",
+                        relation=HeldObjectRelation.DETACHED,
+                        object_id="cube",
+                        slot_id="primary",
+                        release_before_segment="retract",
+                        retain_during_segments=("approach",),
                     ),
                 ),
             ),
@@ -659,18 +695,19 @@ def _integration(
     registry: SceneRegistry,
     *,
     registered: bool = False,
+    registered_target: SkillDescriptor = _PICK_TARGET,
     profile: RobotSkillProfile | None = None,
     supports_dynamic_collision_world: bool = False,
 ) -> tuple[SemanticIntegrationManifest, AtomicSkillEngine]:
     selected_profile = _profile(registered=registered) if profile is None else profile
     catalog = builtin_semantic_call_catalog()
     if registered:
-        assert _PICK_TARGET.binding_contract is not None
+        assert registered_target.binding_contract is not None
         catalog = catalog.with_descriptor(
             SemanticCallDescriptor(
                 call_id="vendor.inspect",
                 spec_type=RegisteredSemanticCall,
-                target_descriptor=_PICK_TARGET,
+                target_descriptor=registered_target,
             )
         )
     manifest = SemanticIntegrationManifest(
@@ -688,6 +725,7 @@ def _compiler(
     registry: SceneRegistry,
     *,
     registered: bool = False,
+    registered_target: SkillDescriptor = _PICK_TARGET,
     relation_grounders: tuple[RelationTargetGrounder, ...] = (
         _FrameRelationGrounder(),
     ),
@@ -700,6 +738,7 @@ def _compiler(
     manifest, engine = _integration(
         registry,
         registered=registered,
+        registered_target=registered_target,
         profile=profile,
         supports_dynamic_collision_world=supports_dynamic_collision_world,
     )
@@ -1382,6 +1421,33 @@ def test_registered_call_without_monitor_has_no_effect_contract() -> None:
     assert factory.calls == 0
 
 
+@pytest.mark.parametrize("preserving", [False, True])
+def test_pick_lookahead_passes_another_arms_effectless_call(preserving: bool) -> None:
+    """Parking the idle arm between pick and place keeps the place in view."""
+    registry, _ = _scene_registry()
+    lowerer = _StatePreservingInspectLowerer() if preserving else _InspectLowerer()
+    compiler, _ = _compiler(
+        registry,
+        registered=True,
+        registered_lowerers=(lowerer,),
+        profile=_dual_profile(preset=_preset("safe", registered=True)),
+    )
+    drop = SemanticPose((0.3, 0.0, 0.2), (1.0, 0.0, 0.0, 0.0))
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube"), resources={"primary": "left"}),
+            RegisteredSemanticCall(
+                call_id="vendor.inspect", resources={"primary": "right"}
+            ),
+            Place(
+                object=SceneObjectRef("cube"), at=drop, resources={"primary": "left"}
+            ),
+        )
+    )
+    targets = workflow.calls[0].downstream_object_targets
+    assert len(targets) == (1 if preserving else 0)
+
+
 def test_registered_state_preserving_call_keeps_held_dependency() -> None:
     """An explicitly effectless extension does not erase verified held flow."""
     registry, _ = _scene_registry()
@@ -1913,6 +1979,63 @@ def test_registered_release_requires_object_held_in_every_eligible_row(
         assert grounded.effect_gates == grounded.effect_guards == ()
 
 
+def test_registered_place_release_gate_checks_only_gripper_opening() -> None:
+    """A call lowered to Place may retreat once the hand has opened.
+
+    The object still sits between the open fingers at the landing pose, so the
+    gate before ``retract`` cannot require the object to have moved away from
+    the hand. Separation is verified by the terminal effect.
+    """
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates(registered=True)
+    templates["vendor.inspect"] = PlaceOptions()
+    profile = _profile(
+        preset=_preset(
+            "safe",
+            registered=True,
+            skill_option_templates=templates,
+            effect_monitors={
+                "vendor.inspect": EffectMonitorRef(
+                    COMPOSITE_EFFECT_MONITOR_ID,
+                    COMPOSITE_EFFECT_MONITOR_REVISION,
+                )
+            },
+        )
+    )
+    compiler, _ = _compiler(
+        registry,
+        registered=True,
+        registered_target=_PLACE_TARGET,
+        registered_lowerers=(_PlacingInspectLowerer(),),
+        profile=profile,
+    )
+    pick_compiler, _ = _compiler(registry)
+    pick_workflow = pick_compiler.analyze((Pick(object=SceneObjectRef("cube")),))
+    semantics = pick_compiler.ground(
+        pick_workflow,
+        0,
+        _context(registry),
+    ).invocation.goal.semantics
+    context = _held_context(registry, semantics, torch.eye(4).repeat(2, 1, 1))
+    workflow = compiler.analyze((RegisteredSemanticCall(call_id="vendor.inspect"),))
+
+    grounded = compiler.ground(workflow, 0, context)
+
+    assert grounded.effect_spec is not None
+    assert grounded.effect_spec.skill_id == "place"
+    assert any(
+        isinstance(clause, PoseRelationClause)
+        and clause.expectation is PoseRelationExpectation.SEPARATED
+        for clause in grounded.effect_spec.clauses
+    )
+    (gate,) = grounded.effect_gates
+    assert gate.gate_id == "primary_released"
+    assert gate.segment_name == "retract"
+    (gate_constraint,) = gate.effect_spec.clauses
+    assert isinstance(gate_constraint, BinaryEffectClause)
+    assert gate_constraint.expected is False
+
+
 def test_ground_wraps_effect_monitor_factory_contract_failure_with_path() -> None:
     registry, _ = _scene_registry()
     compiler, _ = _compiler(
@@ -2007,6 +2130,98 @@ def test_pick_lookahead_reserves_the_opposite_handover_object_part() -> None:
     ).invocation.skill_options
     assert type(handover_options) is PickUpOptions
     assert handover_options.pick_object_part == "top"
+    # Without the downstream screen the handover exchange is not screened.
+    assert handover_options.handover_exchange is None
+
+
+@pytest.mark.parametrize("toward_arm_roots", [False, True])
+def test_screened_pick_carries_the_following_handover_exchange(
+    toward_arm_roots: bool,
+) -> None:
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["hand_over"] = replace(
+        templates["hand_over"],
+        release_at_target=False,
+        exchange_toward_arm_roots=toward_arm_roots,
+    )
+    templates["pick"] = replace(templates["pick"], screen_downstream_approach=True)
+    compiler, _ = _compiler(
+        registry,
+        profile=_dual_profile(preset=_preset("safe", skill_option_templates=templates)),
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    context = _context(registry, robot_dof=4)
+    isolated = compiler.ground(
+        compiler.analyze((Pick(object=SceneObjectRef("cube")),)), 0, context
+    ).invocation.skill_options
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube")),
+            HandOver(object=SceneObjectRef("cube")),
+        )
+    )
+    options = compiler.ground(workflow, 0, context).invocation.skill_options
+
+    assert isolated.handover_exchange is None
+    exchange = options.handover_exchange
+    assert exchange is not None
+    source = workflow.calls[1].bound.binding.resource_ids["source"]
+    destination = workflow.calls[1].bound.binding.resource_ids["destination"]
+    assert exchange.receiver_control_part == f"{destination}_arm" != f"{source}_arm"
+    assert exchange.retreat_distance == templates["hand_over"].retreat_distance
+    assert exchange.lift_height == templates["hand_over"].lift_height
+    assert bool(torch.isfinite(exchange.minimum_height).all())
+    assert exchange.toward_arm_roots is toward_arm_roots
+
+
+def test_screened_handover_carries_the_receivers_following_placement() -> None:
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["hand_over"] = replace(
+        templates["hand_over"],
+        release_at_target=False,
+        screen_downstream_targets=True,
+    )
+    compiler, _ = _compiler(
+        registry,
+        profile=_dual_profile(preset=_preset("safe", skill_option_templates=templates)),
+        handover_pose_providers=(_DualCenterHandOverProvider(),),
+    )
+    drop = SemanticPose((0.4, 0.2, 0.3), (0.0, 0.0, 0.0, 1.0))
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube"), resources={"primary": "left"}),
+            HandOver(
+                object=SceneObjectRef("cube"),
+                resources={"source": "left", "destination": "right"},
+            ),
+            Place(
+                object=SceneObjectRef("cube"), at=drop, resources={"primary": "right"}
+            ),
+        )
+    )
+    receiver = workflow.calls[1].bound.binding.resource_ids["destination"]
+    assert workflow.calls[2].bound.binding.resource_ids["primary"] == receiver
+    pick = compiler.ground(workflow, 0, _context(registry, robot_dof=4))
+    held = _held_context(
+        registry,
+        pick.invocation.goal.semantics,
+        torch.eye(4).repeat(2, 1, 1),
+        task_state_key="left",
+        robot_dof=4,
+    )
+    options = compiler.ground(workflow, 1, held).invocation.skill_options
+
+    assert len(workflow.calls[1].downstream_object_targets) == 1
+    # The receiver sets the object down next, so it takes the top part and
+    # the source the bottom.
+    assert options.receive_pick_object_part == "top"
+    assert workflow.calls[0].handover_source_pick_object_part == "bottom"
+    poses = options.downstream_object_target_poses
+    # The placement, preceded by the pose it is approached from when the
+    # placement declares an approach clearance.
+    torch.testing.assert_close(poses[-1], drop.to_matrix())
 
 
 def test_pick_preserves_rigidized_articulation_root_frame_geometry() -> None:
@@ -2095,6 +2310,50 @@ def test_pick_lookahead_uses_downstream_place_orientation_policy() -> None:
         downstream[:, :3, 3], drop.to_matrix()[:3, 3].repeat(2, 1)
     )
     torch.testing.assert_close(downstream[:, :3, :3], object_pose[:, :3, :3])
+
+
+@pytest.mark.parametrize(
+    ("screen", "max_approach_retract_z", "heights"),
+    [
+        (False, None, [0.3]),
+        # The pose above the target comes first, as Place visits it first.
+        (True, None, [0.4, 0.3]),
+        # A capped approach height is not an object-space clearance.
+        (True, 1.0, [0.3]),
+    ],
+)
+def test_pick_lookahead_screens_the_downstream_place_approach_on_request(
+    screen: bool, max_approach_retract_z: float | None, heights: list[float]
+) -> None:
+    registry, _ = _scene_registry()
+    templates = _skill_option_templates()
+    templates["pick"] = PickUpOptions(screen_downstream_approach=screen)
+    templates["place"] = PlaceOptions(
+        lift_height=0.1, max_approach_retract_z=max_approach_retract_z
+    )
+    compiler, _ = _compiler(
+        registry,
+        profile=_profile(
+            preset=_preset("safe", skill_option_templates=templates),
+        ),
+    )
+    workflow = compiler.analyze(
+        (
+            Pick(object=SceneObjectRef("cube")),
+            Place(
+                object=SceneObjectRef("cube"),
+                at=SemanticPose((0.4, 0.2, 0.3), (0.0, 0.0, 0.0, 1.0)),
+            ),
+        )
+    )
+
+    options = compiler.ground(workflow, 0, _context(registry)).invocation.skill_options
+
+    assert type(options) is PickUpOptions
+    assert [
+        float(pose[..., 2, 3].reshape(-1)[0])
+        for pose in options.downstream_object_target_poses
+    ] == pytest.approx(heights)
 
 
 def test_grounded_safe_invocation_requires_registered_dynamic_collision() -> None:
@@ -2194,8 +2453,10 @@ def test_pick_replan_resolves_downstream_target_from_latest_snapshot() -> None:
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
+        check_selection: object = None,
     ) -> AffordanceSample:
         del (
+            check_selection,
             self,
             semantics,
             start_qpos,
@@ -2386,6 +2647,7 @@ def test_place_can_keep_observed_object_orientation_at_target() -> None:
     target = drop.to_matrix().repeat(2, 1, 1)
     target[:, :3, :3] = cube_pose[:, :3, :3]
     torch.testing.assert_close(goal.xpos, torch.bmm(target, object_to_eef))
+    assert goal.supports == ()
 
 
 def test_relation_place_composes_late_target_with_verified_transform() -> None:
@@ -2416,6 +2678,8 @@ def test_relation_place_composes_late_target_with_verified_transform() -> None:
     assert type(goal.xpos) is SceneEntityPose
     assert goal.xpos.entity_id == "table_top"
     torch.testing.assert_close(goal.xpos.relative_pose, object_to_eef)
+    # The pose refers to the support affordance; the table itself is set on.
+    assert goal.supports == ("table",)
 
 
 def test_place_rejects_wrong_or_inactive_verified_holder() -> None:

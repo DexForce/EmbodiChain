@@ -44,6 +44,12 @@ from embodichain.lab.sim.atomic_skills._grasp_selection import (
     reachable_path,
 )
 from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.atomic_skills.bindings import JointPositionTarget
 from embodichain.lab.sim.atomic_skills.control import (
     GRASP_COMMAND,
@@ -217,12 +223,28 @@ class CoordinatedPickmentOptions(SkillOptions):
     outermost part that still has a reachable grasp, such as a handle.
     """
 
+    release_clearance: float | None = field(
+        default=None, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Optional gap [m] each pad of the fully open hand must leave the object.
+
+    Validated labels whose contact width leaves less are wedged rather than
+    closed on, and are skipped.
+    """
+
     paired_object_to_eef: torch.Tensor | None = None
     """Installation-calibrated left/right TCP transforms in the rigid object's frame."""
 
     def __post_init__(self) -> None:
         if self.partition_order not in {"preferred", "outermost"}:
             raise ValueError("partition_order must be 'preferred' or 'outermost'.")
+        if self.release_clearance is not None and not (
+            isinstance(self.release_clearance, (int, float))
+            and not isinstance(self.release_clearance, bool)
+            and math.isfinite(self.release_clearance)
+            and self.release_clearance >= 0.0
+        ):
+            raise ValueError("release_clearance must be finite and non-negative.")
         if self.paired_object_to_eef is not None:
             from .pick_up import _validate_single_se3
 
@@ -888,6 +910,11 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                         axis=left_to_right_arm_direction,
                         positive=role == "right",
                         middle_gap=partition_ratio,
+                        **(
+                            {"release_clearance": options.release_clearance}
+                            if options.release_clearance is not None
+                            else {}
+                        ),
                     )
 
                     def feasible(poses: torch.Tensor) -> torch.Tensor:
@@ -900,6 +927,7 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                             seed,
                             env_ids,
                             (waypoint for _, waypoint in stages),
+                            collision_checker=self.screening_checker,
                         )
 
                     sample = select_ranked_grasp(
@@ -1810,7 +1838,13 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                 active,
             )
 
-        success_mask, full = plan_pair(left_grasp_xpos, right_grasp_xpos, grasp_success)
+        # A pair whose plan fails is discarded with it, so what each plan left
+        # out stays with the rows that keep it.
+        with _collect_candidate_left_out_obstacles() as planned_without:
+            success_mask, full = plan_pair(
+                left_grasp_xpos, right_grasp_xpos, grasp_success
+            )
+        left_out = _left_out_rows(planned_without, success_mask)
         grasp_metadata = {}
 
         def record(
@@ -1868,13 +1902,18 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     trial[role] = alternate
                 left = trial["left"].poses if "left" in trial else left_grasp_xpos
                 right = trial["right"].poses if "right" in trial else right_grasp_xpos
-                restored, retry_trajectory = plan_pair(left, right, pending)
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    restored, retry_trajectory = plan_pair(left, right, pending)
+                left_out = _merge_left_out_rows(
+                    left_out, _left_out_rows(planned_without, restored), restored
+                )
                 full[restored] = retry_trajectory[restored]
                 left_grasp_xpos[restored] = left[restored]
                 right_grasp_xpos[restored] = right[restored]
                 success_mask |= restored
                 record(trial, restored)
 
+        _note_kept_left_out_obstacles(left_out, success_mask)
         for role, poses in (("left", left_grasp_xpos), ("right", right_grasp_xpos)):
             if role in grasp_metadata:
                 info = grasp_metadata[role]

@@ -179,6 +179,12 @@ Physical monitors read `ExecutionSession.active_expected_effects` and
 of trajectory length. `active_plan` remains a full diagnostics snapshot; using
 it in every command-cycle guard copies the complete command stream repeatedly.
 
+A `motion_gen` plan against collision entities, with a planner that supports
+world updates, records their revisions. A counted move replans it only before
+the segment that produces its first gated effect (a pick's close, a place's
+release), and the event names the entities that moved. Place ends its
+scene-dependency window at the end of its approach.
+
 Tracking recovery is separate from task-level semantic recovery:
 
 - Atomic Skills owns planning failure, target/collision revision, transport
@@ -267,6 +273,12 @@ The runner cancels/holds safely before its once-only abort notification.
 
 ## Contact-path selection
 
+PickUp samples grasps for one world approach direction and requires pre-grasp,
+grasp, lift and downstream targets to be reachable. Its optional
+`approach_tilts` also screen the approach rotated outward, from the arm base
+toward the object, by each angle; a row uses the direction that leaves the most
+reachable candidates, the configured one on ties. The default is unchanged.
+
 Pickup's optional `cartesian_lift` and placement's `cartesian_approach` use the
 existing sampled Cartesian path and joint-limit retiming with `ik_interp`.
 Pickup plans a separate straight world-Z lift only after a feasible approach;
@@ -283,13 +295,41 @@ unchanged. HandOver can explicitly retract
 sampled grasp TCPs through `grasp_retract_distance` before deriving transport
 and handover targets. The offset is a planning declaration; acquisition,
 retention and final acceptance still require the original physical evidence.
+When HandOver continues an existing hold, the source hand holds its observed
+closure by default. `source_hand_hold="grasp"` keeps commanding the grasp
+setpoint, so a position-driven gripper keeps squeezing until it releases.
 Opt-in `PickUpOptions.prefer_least_joint_motion` ranks the first reachable grasps
 by IK joint travel from where the approach begins (after any initial lift),
 ahead of the other reachable grasps, and chooses the symmetric roll the same
 way. A fixed grasp may become its half-turn twin; where the twin's trajectory
 fails, the authored grasp is planned. HandOver's
 `receive_prefer_least_joint_motion` ranks the receiving grasp the same way.
-Ranking reuses the reachability screen's IK solutions.
+Ranking reuses the reachability screen's IK solutions. `least_motion_tolerance`
+counts travel within that tolerance of the least as equal, so the cache order
+decides among those grasps, and `least_motion_through_transport` adds the travel
+through the lift and each downstream target; both are off by default.
+
+The reachability screen also rejects candidates whose arm configurations collide
+with a static planning world, and `screen_downstream_approach` checks the
+downstream configurations the same way. When the planner then rejects the
+selected grasp, selection moves to the label's other side and then to the next
+ranked label; OpenDoor plans each selected label before committing to it.
+`approach_along_grasp_axis` also applies to sampled labels, inside
+`approach_alignment_max_angle`, and ranks labels validated on the object's
+current resting face first. Opt-in `approach_waypoint_spacing` (PickUp approach,
+Place descent) inserts poses so each freely planned step is short;
+`release_clearance` (PickUp, CoordinatedPickment) keeps only labels whose width
+leaves that gap to the open pads; CoordinatedPickment's
+`partition_order="outermost"` tries the widest middle gap first. HandOver's
+`screen_downstream_targets` takes a receiving grasp that reaches the receiver's
+next placements, and a pickup followed by a hand-over by the same arm keeps only
+grasps that reach the exchange and every pose of the source retreat, through its
+final rise. Opt-in `exchange_toward_arm_roots` moves an existing-hold exchange
+that either arm cannot take part in 1/4, 1/2 or 3/4 of the way toward the
+arm-root midpoint; that pickup screen then accepts a hold reaching any of these
+exchanges. Hand phases take as many control steps as the slowest finger joint
+needs, at most a quarter of the sample budget. OpenDoor reads a hinge up to
+0.02 rad past a limit as that limit.
 
 ## Tolerance-bounded invocation handoff
 

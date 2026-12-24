@@ -35,7 +35,12 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.motion.motion_generator import MotionGenerator
     from .curobo_planner import CuroboPlannerCfg
 
-__all__ = ["CuroboPayload", "CuroboQuerySnapshot", "curobo_motion_generator"]
+__all__ = [
+    "CuroboHeldObject",
+    "CuroboPayload",
+    "CuroboQuerySnapshot",
+    "curobo_motion_generator",
+]
 
 # Preserve the qualified source model's reserved link identity and ordering.
 _PAYLOAD_LINK = "gen_sim_payload"
@@ -82,6 +87,57 @@ class CuroboPayload:
         object.__setattr__(
             self, "object_pose", _owned_pose(self.object_pose, "object_pose")
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CuroboHeldObject:
+    """An object held by the planned arm, as the planner fits it with spheres.
+
+    Args:
+        object_id: Held object's identity, also the sphere-fit cache key.
+        vertices: Object-local mesh vertices, shape ``(V, 3)``.
+        triangles: Mesh triangle vertex indices, shape ``(F, 3)``.
+        object_pose: World pose of the object at the plan's start, ``(1, 4, 4)``.
+    """
+
+    object_id: str
+    vertices: torch.Tensor
+    triangles: torch.Tensor
+    object_pose: torch.Tensor
+
+    def __post_init__(self) -> None:
+        if type(self.object_id) is not str or not self.object_id:
+            raise ValueError("object_id must be a non-empty string.")
+        if (
+            not isinstance(self.vertices, torch.Tensor)
+            or self.vertices.ndim != 2
+            or self.vertices.shape[1] != 3
+            or len(self.vertices) < 4
+            or not bool(torch.isfinite(self.vertices).all())
+        ):
+            raise ValueError("vertices must be finite (V, 3) with V >= 4.")
+        if (
+            not isinstance(self.triangles, torch.Tensor)
+            or self.triangles.ndim != 2
+            or self.triangles.shape[1] != 3
+            or not len(self.triangles)
+        ):
+            raise ValueError("triangles must have shape (F, 3).")
+        object.__setattr__(self, "vertices", self.vertices.detach().cpu().clone())
+        object.__setattr__(self, "triangles", self.triangles.detach().cpu().clone())
+        object.__setattr__(
+            self, "object_pose", _owned_pose(self.object_pose, "object_pose")
+        )
+
+    @property
+    def mesh_digest(self) -> str:
+        """Digest of the mesh, so one object's spheres are fitted once."""
+        import hashlib
+
+        digest = hashlib.sha256()
+        digest.update(self.vertices.float().numpy().tobytes())
+        digest.update(self.triangles.long().numpy().tobytes())
+        return digest.hexdigest()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

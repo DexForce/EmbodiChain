@@ -39,9 +39,10 @@ from embodichain.robot_registry import resolve_gripper_defaults
 
 
 def _trace(length=421):
-    row = np.zeros((length, 19))
+    row = np.zeros((length, 20))
     row[:, 3:12] = np.eye(3).reshape(9)
     row[:, 12:15] = [0.09, 1, 1]
+    row[:, 16] = 1  # The pads touch from opposite sides.
     return row
 
 
@@ -149,6 +150,40 @@ def test_dexuni_contact_evidence_uses_distance_only_for_unmeasured_rows():
     assert validator._contacts()[2].item()
 
 
+def test_a_grasp_holds_only_with_pads_touching_from_opposite_sides():
+    # Both pads touch throughout, but end wedged against one side.
+    row = _trace()
+    row[-1, 16] = 0
+    wedged = _result(row, True, False)
+    assert not wedged["success"] and wedged["failure_stage"] == "hold"
+
+    validator = GraspValidator.__new__(GraspValidator)
+    validator.target_id = torch.tensor([[1]])
+    validator.pad_ids = torch.tensor([[2, 3]])
+    # Pad 2 pushes the target along +X, pad 3 along -X: opposed. A third row,
+    # pad 3 pushing along +Y, does not matter. The normals point from actor 0
+    # to actor 1, so a row listing the target second is turned around.
+    data = dict(
+        user_ids=torch.tensor([[[1, 2], [3, 1], [1, 3]]]),
+        normal=torch.tensor([[[1.0, 0, 0], [1.0, 0, 0], [0, 1.0, 0]]]),
+    )
+    validator.sensor = SimpleNamespace(get_data=lambda: data)
+    validator._pad_rows = (torch.tensor([[2, 3, 3]]), torch.ones(1, 3, dtype=bool))
+    assert validator._opposed().tolist() == [True]
+    # Both pads on the same side of a wall: touching but not holding.
+    data["normal"][0, 1] = torch.tensor([-1.0, 0, 0])
+    assert validator._opposed().tolist() == [False]
+
+    # Only one of 17 contacts opposes the other pad, at any buffer index.
+    data["user_ids"] = torch.tensor([[[1, 2]] * 17 + [[1, 3]]]).expand(17, -1, -1)
+    normals = torch.zeros(17, 18, 3)
+    normals[:, :, 0] = 1
+    normals[torch.arange(17), torch.arange(17), 0] = -1
+    data["normal"] = normals
+    validator._pad_rows = (data["user_ids"][:, :, 1], torch.ones(17, 18, dtype=bool))
+    assert validator._opposed().all()
+
+
 @pytest.mark.parametrize("keeps_tipping", [False, True])
 def test_targets_settle_in_the_same_half_second(keeps_tipping: bool) -> None:
     validator = GraspValidator.__new__(GraspValidator)
@@ -243,6 +278,7 @@ def trial_validator() -> GraspValidator:
         no_contact,
         no_contact,
     )
+    validator._opposed = lambda: torch.ones(1, dtype=torch.bool)
     validator.sim = Mock(
         num_envs=1,
         device="cpu",

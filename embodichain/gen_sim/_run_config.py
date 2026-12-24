@@ -87,22 +87,44 @@ class _RunCfg:
                 "lowercase SHA-256 of its raw head frame"
             )
         if type(self.binding) is not dict or set(self.binding) - {
+            "accept_settled_hold",
+            "collision_world",
             "handover_pose",
+            "park_idle_arms",
             "profile",
+            "reference_obstacles",
             "release_clearance",
             "resource_anchors",
             "runtime_services",
             "scene_binding",
             "segments",
+            "used_object_obstacles",
         }:
             raise ValueError(
-                "binding supports handover_pose, profile, release_clearance, "
-                "resource_anchors, runtime_services, scene_binding and segments"
+                "binding supports accept_settled_hold, collision_world, "
+                "handover_pose, park_idle_arms, profile, reference_obstacles, "
+                "release_clearance, resource_anchors, runtime_services, "
+                "scene_binding, segments and used_object_obstacles"
             )
+        if type(self.binding.get("accept_settled_hold", False)) is not bool:
+            raise ValueError("accept_settled_hold must be a boolean")
         if self.binding.get("handover_pose", "arm_root_midpoint") != (
             "arm_root_midpoint"
         ):
             raise ValueError("handover_pose must be exactly 'arm_root_midpoint'")
+        for name in (
+            "collision_world",
+            "park_idle_arms",
+            "reference_obstacles",
+            "used_object_obstacles",
+        ):
+            if type(self.binding.get(name, False)) is not bool:
+                raise TypeError(f"{name} must be a boolean")
+        for name in ("reference_obstacles", "used_object_obstacles"):
+            if self.binding.get(name, False) and not self.binding.get(
+                "collision_world", False
+            ):
+                raise ValueError(f"{name} requires collision_world")
         clearance = self.binding.get("release_clearance", 0.02)
         if (
             isinstance(clearance, bool)

@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 
 import functools
@@ -91,12 +93,16 @@ class CollisionWorldInfo:
             or unspecified.
         supports_updates: Whether the planner accepts per-plan dynamic poses via
             :meth:`BasePlanner.with_collision_world`.
+        change_resolution: Distance in metres a dynamic entity must move before
+            the planner's collision model can tell the difference. ``None``
+            means any material pose change alters the collision world.
     """
 
     entity_ids: tuple[str, ...] = ()
     dynamic_entity_ids: tuple[str, ...] = ()
     batch_mode: Literal["shared", "per_env"] | None = None
     supports_updates: bool = False
+    change_resolution: float | None = None
 
     def __post_init__(self) -> None:
         for field_name, entity_ids in (
@@ -128,6 +134,14 @@ class CollisionWorldInfo:
             raise ValueError("batch_mode must be 'shared', 'per_env', or None.")
         if not isinstance(self.supports_updates, bool):
             raise TypeError("supports_updates must be a bool.")
+        resolution = self.change_resolution
+        if resolution is not None and (
+            isinstance(resolution, bool)
+            or not isinstance(resolution, (int, float))
+            or not math.isfinite(float(resolution))
+            or resolution <= 0.0
+        ):
+            raise ValueError("change_resolution must be positive and finite or None.")
 
 
 def _infer_batch_size(target_states: list[PlanState]) -> int | None:

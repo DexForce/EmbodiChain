@@ -37,7 +37,13 @@ Native cylinders expose a circumscribed convex planning proxy per collider;
 the simulation retains analytic cylinders. Compound pieces are never combined
 into a single hull, and unsupported piece extraction fails explicitly.
 Disabling contact response retains planner geometry and does not permit a
-merged compound fallback.
+merged compound fallback. A voxel grid reaches `voxel_padding` past its mesh,
+and a robot sphere whose centre lies outside the grid reads no collision, so
+the planner raises the padding to the largest robot sphere plus its buffer and
+the activation distance. The generated world stores obstacles at their
+simulator-world poses; after building a backend the planner re-poses every
+static obstacle shape in that robot's base frame, as it does for dynamic
+obstacles on each update, unless the base is at the world origin.
 
 Generated robot YAML omits self-collision metadata. Both the motion planner
 and the exact trajectory collision checker load it through
@@ -53,6 +59,18 @@ the same control part and batch size for validation, including a backend
 created for EEF planning; only a cold validation call creates a joint backend.
 Disable self-collision in both solver rollouts and the selected graph planner's
 `resources_config.rollout_config`; RRT and PRM have separate configuration owners.
+
+`CuroboPlannerCfg.self_collision` opts in to planning-time self-collision. The
+runtime config then carries an ignore list from cuRobo's `RobotBuilder`
+(neighbouring links and default-configuration overlaps, without pruning sampled
+pairs) and locks joints outside the control part at their observed positions,
+so an idle arm is avoided where it is. `RobotBuilder` reads only URDF links,
+so a runtime TCP added through `extra_links` is replaced by its parent link
+when the ignore list is computed. A cached backend is rebuilt once those
+joints move beyond `self_collision_lock_tolerance`. The cached YAML and exact
+sample validation are unchanged. A skill that plans two arms from one
+observation, such as HandOver, sees the other arm where it was observed, not
+where the skill will move it; keep the option off for those calls.
 
 Shared pose conventions belong to [simulation](../simulation-system/simulation-system.md).
 cuRobo goal/scene adapters alone convert `xyzw` to native `wxyz`, exactly once;
@@ -132,6 +150,21 @@ dynamic entities must choose shared/per-env explicitly. Canonical aliases resolv
 before planner construction; duplicate or undeclared dynamic IDs fail early.
 This validation prevents apparently successful plans against stale/incomplete
 worlds, which cannot be repaired by retrying with different motion parameters.
+
+`MotionPolicy.exclude_touched_obstacles` (off by default) leaves out of each plan
+and candidate screen the dynamic entities the call touches: the objects its
+endpoints hold, the entities its goal refers to and a placement's `supports`. A
+relative placement keeps the reference it is placed beside. With
+`dynamic_obstacle_fallback` a motion the dynamic obstacles block is planned once
+more without them, and the plan then ignores those obstacles too. Candidate
+screens follow it: when no candidate kept clear of them can be planned, the
+call is planned once more with screens without them. A plan
+compares collision revisions only for the entities it kept. When the planner
+reports `CollisionWorldInfo.change_resolution` (cuRobo's opt-in
+`world_change_at_collision_resolution`: the larger of activation distance and
+voxel size), the scene provider counts an obstacle as moved only past that
+resolution, and a move made while resting on or in an ignored entity does not
+count for a plan that ignores the carrier.
 
 ## Focused validation
 

@@ -50,6 +50,12 @@ from embodichain.lab.sim.affordance.grasp.config import (
     DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
 )
 
+from embodichain.lab.sim.motion._left_out_obstacles import (
+    _collect_candidate_left_out_obstacles,
+    _left_out_rows,
+    _merge_left_out_rows,
+    _note_kept_left_out_obstacles,
+)
 from embodichain.lab.sim.motion.planners.utils import interpolate_xpos_batched
 from embodichain.utils import logger
 from embodichain.utils.math import (
@@ -60,6 +66,7 @@ from embodichain.utils.math import (
 )
 
 from embodichain.lab.sim.atomic_skills.primitives._helpers import (
+    hand_motion_steps,
     arm_qpos_from_state,
     plan_named_arm_trajectory,
     require_shared_task_state_key,
@@ -210,6 +217,60 @@ def _validate_single_se3(value: torch.Tensor, name: str) -> None:
 
 
 @dataclass(frozen=True, slots=True, eq=False)
+class HandoverExchangeScreen:
+    """A handover by the picking arm that follows the pickup.
+
+    The handover moves the lifted object, in its current orientation, to the
+    midpoint of the two arm roots, at least ``minimum_height`` high. After the
+    release the source hand retraces its grasp approach by
+    ``retreat_distance`` and then rises by ``lift_height``.
+
+    Args:
+        receiver_control_part: Arm control part that receives the object.
+        minimum_height: Lowest exchange height of the object origin [m],
+            shared or one per environment.
+        retreat_distance: Distance the source hand retraces after release [m].
+        lift_height: World-Z distance the source hand then rises [m].
+        toward_arm_roots: The handover may move its exchange toward the arm
+            roots (``HandOverOptions.exchange_toward_arm_roots``); a hold then
+            needs to reach any of those exchanges.
+    """
+
+    receiver_control_part: str
+    minimum_height: torch.Tensor
+    retreat_distance: float
+    lift_height: float
+    toward_arm_roots: bool = False
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.receiver_control_part) is not str
+            or not self.receiver_control_part
+        ):
+            raise ValueError("receiver_control_part must be a non-empty string.")
+        height = torch.as_tensor(self.minimum_height, dtype=torch.float32)
+        if height.ndim > 1 or not bool(torch.isfinite(height).all()):
+            raise ValueError("minimum_height must be finite, shared or (B,).")
+        object.__setattr__(self, "minimum_height", height.detach().clone())
+        if not (
+            isinstance(self.retreat_distance, (int, float))
+            and not isinstance(self.retreat_distance, bool)
+            and math.isfinite(self.retreat_distance)
+            and self.retreat_distance >= 0.0
+        ):
+            raise ValueError("retreat_distance must be finite and non-negative.")
+        if not (
+            isinstance(self.lift_height, (int, float))
+            and not isinstance(self.lift_height, bool)
+            and math.isfinite(self.lift_height)
+            and self.lift_height >= 0.0
+        ):
+            raise ValueError("lift_height must be finite and non-negative.")
+        if type(self.toward_arm_roots) is not bool:
+            raise TypeError("toward_arm_roots must be boolean.")
+
+
+@dataclass(frozen=True, slots=True, eq=False)
 class PickUpOptions(SkillOptions):
     """Per-invocation pickup behavior."""
 
@@ -277,6 +338,24 @@ class PickUpOptions(SkillOptions):
     """Limit screening to the first N ranked validated grasp labels per row.
 
     Each paired label counts once. Sampled candidates keep their full batch.
+    """
+
+    handover_exchange: HandoverExchangeScreen | None = field(
+        default=None, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Optional handover that follows; grasps it cannot complete are skipped.
+
+    A grasp is kept only when the arm reaches the handover exchange holding
+    the object with it and can then retrace its approach.
+    """
+
+    release_clearance: float | None = field(
+        default=None, kw_only=True, metadata={"omit_default_from_provenance": True}
+    )
+    """Optional gap [m] each pad of the fully open hand must leave the object.
+
+    Validated labels whose contact width leaves less are skipped: opening the
+    hand would not let go of the object, as when it is handed over.
     """
 
     approach_waypoints: int = field(
@@ -481,8 +560,6 @@ class PickUpOptions(SkillOptions):
             torch.linalg.vector_norm(self.approach_direction.float(), dim=-1) <= 1.0e-6
         ).any():
             raise ValueError("approach_direction rows must be non-zero.")
-        if type(self.screen_downstream_approach) is not bool:
-            raise TypeError("screen_downstream_approach must be boolean.")
         if self.approach_waypoint_spacing is not None and not (
             isinstance(self.approach_waypoint_spacing, (int, float))
             and not isinstance(self.approach_waypoint_spacing, bool)
@@ -513,8 +590,21 @@ class PickUpOptions(SkillOptions):
         _validate_single_se3(self.grasp_frame_to_eef, "grasp_frame_to_eef")
         if type(self.cartesian_lift) is not bool:
             raise TypeError("cartesian_lift must be boolean.")
+        if type(self.screen_downstream_approach) is not bool:
+            raise TypeError("screen_downstream_approach must be boolean.")
         if type(self.approach_along_grasp_axis) is not bool:
             raise TypeError("approach_along_grasp_axis must be boolean.")
+        if self.handover_exchange is not None and (
+            type(self.handover_exchange) is not HandoverExchangeScreen
+        ):
+            raise TypeError("handover_exchange must be a HandoverExchangeScreen.")
+        if self.release_clearance is not None and not (
+            isinstance(self.release_clearance, (int, float))
+            and not isinstance(self.release_clearance, bool)
+            and math.isfinite(self.release_clearance)
+            and self.release_clearance >= 0.0
+        ):
+            raise ValueError("release_clearance must be finite and non-negative.")
         if self.max_screened_labels is not None and (
             type(self.max_screened_labels) is not int or self.max_screened_labels < 1
         ):
@@ -1039,11 +1129,27 @@ class PickUp(
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        # A hand slower than the requested close keeps moving into the lift.
+        options = replace(
+            options,
+            hand_interp_steps=hand_motion_steps(
+                self.robot,
+                end_effector.joint_ids,
+                hand_open_qpos,
+                hand_grasp_qpos,
+                options.hand_interp_steps,
+                context.control_dt,
+                sample_count=request.motion_policy.sample_count,
+            ),
+        )
         state = context
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
 
         checked_trajectory = None
         checked_poses = None
+        checked_direction = None
+        # The obstacles each row of the checked trajectory was planned without.
+        checked_left_out: dict[str, torch.Tensor] = {}
 
         def pickup_trajectory(
             poses: torch.Tensor,
@@ -1066,41 +1172,65 @@ class PickUp(
         sampling = context.affordance_sampling
         check_path = sampling.check_grasp_approach if sampling is not None else None
 
-        def check_selection(poses: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
-            nonlocal checked_trajectory, checked_poses
-            # A retry for another row can produce a different IK solution. Keep
-            # a row's accepted commands when its exact grasp is selected again.
-            keep = torch.zeros_like(active)
-            scope = context.planning_mask
-            if checked_trajectory is not None:
-                settled = checked_trajectory[0]
+        def check_selection_along(
+            direction: torch.Tensor,
+        ) -> Callable[[torch.Tensor, torch.Tensor], torch.Tensor]:
+            """Check selected grasps along one approach direction."""
+
+            def check_selection(
+                poses: torch.Tensor, active: torch.Tensor
+            ) -> torch.Tensor:
+                nonlocal checked_trajectory, checked_poses, checked_direction
+                nonlocal checked_left_out
+                # A retry for another row can produce a different IK solution.
+                # Keep a row's accepted commands when its exact grasp is
+                # selected again along the same approach direction.
+                keep = torch.zeros_like(active)
+                scope = context.planning_mask
+                if checked_trajectory is not None and checked_direction is direction:
+                    settled = checked_trajectory[0]
+                    if scope is not None:
+                        settled = settled | ~scope
+                    keep = active & settled & (checked_poses == poses).all((-2, -1))
+                    if torch.equal(keep, active):
+                        return keep
+                # A grasp the check rejects is discarded with its plan, so what
+                # that plan left out stays with its rows.
+                with _collect_candidate_left_out_obstacles() as planned_without:
+                    success, full, lengths = pickup_trajectory(poses)
+                selected = active & ~keep & success.reshape_as(active)
+                clear = selected.clone()
                 if scope is not None:
-                    settled = settled | ~scope
-                keep = active & settled & (checked_poses == poses).all((-2, -1))
-                if torch.equal(keep, active):
-                    return keep
-            success, full, lengths = pickup_trajectory(poses)
-            selected = active & ~keep & success.reshape_as(active)
-            clear = selected.clone()
-            if scope is not None:
-                selected = selected & scope
-            if selected.any():
-                clear[selected] = check_path(
-                    context.env_ids[selected], full[selected, : lengths["approach"]]
-                )
-            if checked_trajectory is not None and keep.any():
-                clear = torch.where(keep, checked_trajectory[0], clear)
-                full, lengths = merge_grasp_trajectories(
-                    (full, lengths), checked_trajectory[1:], keep
-                )
-            checked_poses = poses
-            checked_trajectory = (clear, full, lengths)
-            # The native result remains authoritative for every row. Only
-            # in-scope failures may drive selection of another physical label.
-            return clear if scope is None else clear | ~scope
+                    selected = selected & scope
+                # Without an approach check the planned trajectory decides.
+                if check_path is not None and selected.any():
+                    clear[selected] = check_path(
+                        context.env_ids[selected], full[selected, : lengths["approach"]]
+                    )
+                left_out = _left_out_rows(planned_without, clear)
+                if checked_trajectory is not None and keep.any():
+                    clear = torch.where(keep, checked_trajectory[0], clear)
+                    full, lengths = merge_grasp_trajectories(
+                        (full, lengths), checked_trajectory[1:], keep
+                    )
+                    left_out = _merge_left_out_rows(left_out, checked_left_out, keep)
+                checked_left_out = left_out
+                checked_poses = poses
+                checked_direction = direction
+                checked_trajectory = (clear, full, lengths)
+                # The native result remains authoritative for every row. Only
+                # in-scope failures may drive selection of another physical label.
+                return clear if scope is None else clear | ~scope
+
+            return check_selection
 
         # The fixed grasp a half-turn twin replaced, to plan where the twin fails.
         authored_grasp: torch.Tensor | None = None
+
+        # The kinematic screen ignores the collision world, so the planner may
+        # still reject the selected grasp. Plan the selection and let a grasp
+        # the planner rejects give way to the next reachable label.
+
         if isinstance(target, ContactGraspGoal):
             object_pose = None
             affordance_sample = None
@@ -1140,7 +1270,10 @@ class PickUp(
             affordance_sample: AffordanceSample | None = None
             if target.grasp_xpos is None:
                 if options.fixed_object_to_eef is None:
-                    affordance_sample, _ = self._resolve_grasp_pose_with_tilts(
+                    (
+                        affordance_sample,
+                        approach_direction,
+                    ) = self._resolve_grasp_pose_with_tilts(
                         sem,
                         object_pose,
                         start_arm_qpos,
@@ -1150,15 +1283,20 @@ class PickUp(
                         approach_direction,
                         context,
                         hand_commands=(hand_open_qpos, hand_grasp_qpos),
-                        check_selection=(
-                            check_selection if check_path is not None else None
-                        ),
+                        check_selection_along=check_selection_along,
                         sample_key=(request.invocation_id or self.skill_id) + ":grasp",
+                        # A checked nominal selection screens a wider label
+                        # pool than the single label it used to; tilts still
+                        # replace only a direction without a grasp there.
+                        compare_reachable_counts=(
+                            check_path is not None
+                            or (sampling is not None and sampling.enabled)
+                        ),
                     )
                     if options.approach_tilts:
-                        # The last direction checked need not be the chosen one.
+                        # The last selection check may belong to another
+                        # direction; plan the chosen rows again.
                         checked_trajectory = None
-                        checked_poses = None
                     is_success = affordance_sample.success
                     grasp_xpos = affordance_sample.poses
                 else:
@@ -1208,35 +1346,63 @@ class PickUp(
                 request, context, message="Failed to resolve a grasp pose."
             )
 
+        # Only the plans kept for a row note what they were computed without.
         if checked_trajectory is not None:
             trajectory_success, full, segment_lengths = checked_trajectory
+            planned_without = checked_left_out
         elif affordance_sample is not None:
-            affordance_sample, trajectory_success, full, segment_lengths = (
-                plan_grasp_trajectory(
-                    affordance_sample, pickup_trajectory, active=context.planning_mask
+            with _collect_candidate_left_out_obstacles() as planned_without:
+                affordance_sample, trajectory_success, full, segment_lengths = (
+                    plan_grasp_trajectory(
+                        affordance_sample,
+                        pickup_trajectory,
+                        active=context.planning_mask,
+                    )
                 )
-            )
             grasp_xpos = affordance_sample.poses
             if options.approach_tilts and check_path is not None:
-                active = trajectory_success & grasp_success
+                # Tilted rows are planned again after their selection check, so
+                # the trajectory to execute must pass the host check as well.
+                trajectory_success = normalize_success_mask(
+                    trajectory_success,
+                    num_envs=self.num_envs,
+                    device=self.device,
+                    name="Pick-up trajectory success",
+                ).clone()
+                rows = trajectory_success.clone()
                 if context.planning_mask is not None:
-                    active &= context.planning_mask
-                if active.any():
-                    trajectory_success = trajectory_success.clone()
-                    trajectory_success[active] = check_path(
-                        context.env_ids[active],
-                        full[active, : segment_lengths["approach"]],
+                    rows &= context.planning_mask
+                if rows.any():
+                    trajectory_success[rows] = check_path(
+                        context.env_ids[rows],
+                        full[rows, : segment_lengths["approach"]],
                     )
         else:
-            trajectory_success, full, segment_lengths = pickup_trajectory(grasp_xpos)
+            with _collect_candidate_left_out_obstacles() as planned_without:
+                trajectory_success, full, segment_lengths = pickup_trajectory(
+                    grasp_xpos
+                )
             if authored_grasp is not None:
-                grasp_xpos, trajectory_success, full, segment_lengths = (
-                    self._fall_back_to_authored_grasp(
-                        authored_grasp,
-                        grasp_xpos,
-                        (trajectory_success, full, segment_lengths),
-                        pickup_trajectory,
+                planned = normalize_success_mask(
+                    trajectory_success,
+                    num_envs=self.num_envs,
+                    device=self.device,
+                    name="Pick-up trajectory success",
+                )
+                with _collect_candidate_left_out_obstacles() as authored_without:
+                    grasp_xpos, trajectory_success, full, segment_lengths = (
+                        self._fall_back_to_authored_grasp(
+                            authored_grasp,
+                            grasp_xpos,
+                            (trajectory_success, full, segment_lengths),
+                            pickup_trajectory,
+                        )
                     )
+                restored = trajectory_success & ~planned
+                planned_without = _merge_left_out_rows(
+                    _left_out_rows(planned_without, planned),
+                    _left_out_rows(authored_without, restored),
+                    restored,
                 )
         success_mask = grasp_success & normalize_success_mask(
             trajectory_success,
@@ -1244,6 +1410,7 @@ class PickUp(
             device=self.device,
             name="Pick-up trajectory success",
         )
+        _note_kept_left_out_obstacles(planned_without, success_mask)
         return self._assemble_pick_plan(
             request,
             context,
@@ -1539,11 +1706,22 @@ class PickUp(
         *,
         hand_commands: tuple[torch.Tensor, torch.Tensor],
         sample_key: str,
-        check_selection: (
-            Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None
+        check_selection_along: (
+            Callable[
+                [torch.Tensor], Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+            ]
+            | None
         ) = None,
+        compare_reachable_counts: bool = True,
     ) -> tuple[AffordanceSample, torch.Tensor]:
         """Resolve a grasp along the most reachable configured approach.
+
+        Args:
+            check_selection_along: Returns the selection check of grasps that
+                approach along a given direction.
+            compare_reachable_counts: Prefer the direction with more reachable
+                labels. Without it a tilt replaces only a direction that has
+                no grasp.
 
         Returns:
             The grasp sample and the approach direction each row uses. Both are
@@ -1551,8 +1729,8 @@ class PickUp(
             more reachable grasp candidates.
         """
 
-        def resolve(direction: torch.Tensor) -> AffordanceSample:
-            return self._resolve_grasp_pose(
+        def resolve(direction: torch.Tensor) -> tuple[AffordanceSample, torch.Tensor]:
+            sample = self._resolve_grasp_pose(
                 semantics,
                 object_pose,
                 start_qpos,
@@ -1563,27 +1741,28 @@ class PickUp(
                 context,
                 hand_commands=hand_commands,
                 **(
-                    {"check_selection": check_selection}
-                    if check_selection is not None
+                    {"check_selection": check_selection_along(direction)}
+                    if check_selection_along is not None
                     else {}
                 ),
                 sample_key=sample_key,
             )
-
-        def reachable_counts(sample: AffordanceSample) -> torch.Tensor:
             reachable = sample.metadata.get(
                 "reachable_group_counts", sample.metadata.get("valid_candidate_counts")
             )
-            if isinstance(reachable, list) and len(reachable) == self.num_envs:
-                return torch.where(
-                    sample.success, torch.as_tensor(reachable, device=self.device), 0
-                )
-            return sample.success.to(torch.long)
+            counts = (
+                torch.as_tensor(reachable, device=self.device)
+                if isinstance(reachable, list) and len(reachable) == self.num_envs
+                else sample.success.to(torch.long)
+            )
+            if not compare_reachable_counts:
+                counts = counts.clamp(max=1)
+            return sample, torch.where(sample.success, counts, 0)
 
-        sample = resolve(approach_direction)
+        sample, counts = resolve(approach_direction)
         if not options.approach_tilts:
             return sample, approach_direction
-        counts = reachable_counts(sample)
+
         directions = approach_direction.expand(self.num_envs, 3).clone()
         base_pose = self.robot.get_control_part_base_pose(
             name=manipulator.control_part,
@@ -1620,13 +1799,16 @@ class PickUp(
         alternate_ids, alternate_poses = alternates(sample)
         tilts = torch.zeros(self.num_envs, device=self.device)
         for angle in sorted(set(options.approach_tilts)):
+            if not tiltable.any() or (
+                not compare_reachable_counts and bool(success.all())
+            ):
+                break
             tilted = torch.where(
                 tiltable[:, None],
                 math.cos(angle) * configured + math.sin(angle) * outward,
                 configured,
             )
-            attempt = resolve(tilted)
-            attempt_counts = reachable_counts(attempt)
+            attempt, attempt_counts = resolve(tilted)
             better = tiltable & (attempt_counts > counts)
             if not better.any():
                 continue
@@ -1704,6 +1886,20 @@ class PickUp(
                 options.pick_object_part,
                 on_support=affordance.mesh_scope == "object",
                 pose_adjustment=pickup_adjustment(options),
+                # An approach along the label axis was validated with the
+                # support under the face the object rested on then.
+                **(
+                    {"prefer_validated_rest": True}
+                    if options.approach_along_grasp_axis
+                    and external_label_direction(validated_labels, approach_direction)
+                    is None
+                    else {}
+                ),
+                **(
+                    {"release_clearance": options.release_clearance}
+                    if options.release_clearance is not None
+                    else {}
+                ),
             )
             return self._select_validated_grasp(
                 local,
@@ -2216,18 +2412,8 @@ class PickUp(
                     recovered[..., None], retried_qpos, downstream_seed
                 )
                 downstream_success = downstream_success | retried
-            if options.screen_downstream_approach:
-                downstream_poses.append(downstream_eef_variants)
-            if options.screen_downstream_approach or (
-                return_travel and options.least_motion_through_transport
-            ):
-                downstream_results.append((downstream_success, downstream_seed))
-            else:
-                # The default screen needs only the previous IK seed.
-                pickup_success &= downstream_success
-                downstream_success_counts.append(
-                    pickup_success.sum(dim=(1, 2)).tolist()
-                )
+            downstream_poses.append(downstream_eef_variants)
+            downstream_results.append((downstream_success, downstream_seed))
         if options.screen_downstream_approach:
             # ... and then from the pose that follows it, so an approach pose
             # can be reached by continuity from its target as well.
@@ -2244,8 +2430,26 @@ class PickUp(
                     success | recovered,
                     torch.where(recovered[..., None], retried_qpos, qpos),
                 )
+        if options.screen_downstream_approach:
+            # A downstream pose whose arm configuration meets the static
+            # planning world, such as fingers set into the table by a low
+            # side grasp, cannot be planned to when the object is placed.
+            downstream_results = [
+                (success & self._collision_free(qpos, manipulator), qpos)
+                for success, qpos in downstream_results
+            ]
         for downstream_success, _ in downstream_results:
             pickup_success &= downstream_success
+            downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
+        if options.handover_exchange is not None:
+            pickup_success &= self._handover_exchange_feasibility(
+                options.handover_exchange,
+                object_poses,
+                object_to_eef_variants,
+                lift_qpos,
+                manipulator,
+                options.lift_height,
+            )
             downstream_success_counts.append(pickup_success.sum(dim=(1, 2)).tolist())
         if not pickup_success.any(dim=(1, 2)).all():
             logger.log_warning(
@@ -2316,6 +2520,87 @@ class PickUp(
             + ((pre_qpos - start).abs() * weights).sum(-1)
             + ((grasp_qpos - pre_qpos).abs() * weights).sum(-1)
         )
+
+    def _collision_free(
+        self, qpos: torch.Tensor, manipulator: JointPositionTarget
+    ) -> torch.Tensor:
+        """Check candidate arm configurations against the static planning world.
+
+        Returns all-true when the planner cannot validate joint samples, or
+        when its world contains obstacles that move with the scene.
+        """
+        checker = self.screening_checker
+        free = torch.ones(qpos.shape[:-1], dtype=torch.bool, device=qpos.device)
+        if getattr(
+            checker, "supports_joint_trajectory_validation", False
+        ) is not True or getattr(checker, "dynamic_collision_entity_ids", ()):
+            return free
+        flat = qpos.reshape(qpos.shape[0], -1, qpos.shape[-1]).float()
+        valid = checker.validate_joint_trajectory(
+            flat, control_part=manipulator.control_part
+        )
+        return valid.to(device=qpos.device, dtype=torch.bool).reshape(free.shape)
+
+    def _handover_exchange_feasibility(
+        self,
+        exchange: HandoverExchangeScreen,
+        object_poses: torch.Tensor,
+        object_to_eef_variants: torch.Tensor,
+        lift_qpos: torch.Tensor,
+        manipulator: JointPositionTarget,
+        lift_height: float,
+    ) -> torch.Tensor:
+        """Check the exchange and source retreat of a following handover.
+
+        The source hand must reach the exchange and every pose of the retreat
+        the handover plans after the release, including its final rise.
+        """
+        from .hand_over import HandOver, arm_root_link_pose
+
+        num_envs = len(object_poses)
+        env_ids = self.planning_services.env_ids
+        if env_ids is None:
+            env_ids = torch.arange(num_envs, device=self.device)
+        roots = [
+            arm_root_link_pose(
+                self.robot, part, env_ids, num_envs=num_envs, device=self.device
+            )
+            for part in (manipulator.control_part, exchange.receiver_control_part)
+        ]
+        lifted = object_poses.to(device=self.device, dtype=torch.float32).clone()
+        lifted[:, 2, 3] += lift_height
+        height = exchange.minimum_height.to(lifted).expand(num_envs)
+        lifted[:, 2, 3] = torch.maximum(lifted[:, 2, 3], height)
+        exchange_object = HandOver._middle_object_pose(lifted, *roots)
+        exchanges = (exchange_object,)
+        if exchange.toward_arm_roots:
+            exchanges += HandOver._exchange_candidates(exchange_object, *roots)
+        feasible = None
+        for exchange_object in exchanges:
+            exchange_eef = torch.matmul(
+                exchange_object[:, None, None], object_to_eef_variants
+            )
+            reaches, qpos = self._compute_batch_candidate_ik(
+                exchange_eef, lift_qpos, manipulator
+            )
+            flat = exchange_eef.reshape(-1, 4, 4)
+            # The TCP z-axis of a proper rotation never vanishes, so the
+            # destination-based fallback direction of the retreat is never used.
+            retreat = HandOver._source_retreat_waypoints(
+                flat,
+                flat,
+                source_fallback=flat,
+                destination_fallback=flat,
+                retreat_distance=exchange.retreat_distance,
+                lift_height=exchange.lift_height,
+            ).reshape(*exchange_eef.shape[:3], -1, 4, 4)
+            for index in range(retreat.shape[3]):
+                reached, qpos = self._compute_batch_candidate_ik(
+                    retreat[:, :, :, index], qpos, manipulator
+                )
+                reaches = reaches & reached
+            feasible = reaches if feasible is None else feasible | reaches
+        return feasible
 
     def _compute_batch_candidate_ik(
         self,
@@ -2390,6 +2675,7 @@ __all__ = [
     "GraspGoal",
     "ContactGraspGoal",
     "ContactPickUpGoal",
+    "HandoverExchangeScreen",
     "PickUp",
     "PickUpOptions",
 ]

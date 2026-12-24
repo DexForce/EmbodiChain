@@ -107,7 +107,10 @@ Configured action options may add clearance waypoints before a native motion.
 PickUp's `initial_lift_height` adds a world-Z offset to the starting TCP pose
 before moving toward pre-grasp. PickUp's `prefer_least_joint_motion` and
 HandOver's `receive_prefer_least_joint_motion` opt into joint-travel grasp ranking;
-left off they are omitted from the integration identity. Slide's `push_approach_offset` adds a waypoint
+left off they are omitted from the integration identity, as are the other opt-in
+fields while inactive (`least_motion_tolerance`, waypoint spacing, release
+clearances, `partition_order`, hand-over screens, the hand-over exchange search
+and the motion policy's touched-obstacle options). Slide's `push_approach_offset` adds a waypoint
 at a world XYZ offset from pre-grasp for pushes. These offsets are in metres
 and belong in the deployment integration.
 
@@ -468,10 +471,18 @@ for supported topology, geometry and cache lifetime.
 The reference embodiment `skill_profile.contract_id` and `profile_id` values
 are unversioned. Versioned Gym, task-integration, or scene-registry IDs are
 separate identity domains and do not imply a skill-profile version.
-For `joint_position_constraint` evidence, `object_ids` is an optional explicit
-narrowing. When omitted, runtime assembly scopes the embodiment service to the
-selected scene's graspable rigid objects, so reusable embodiments do not name
-task-local objects.
+`control_part_evidence.kind` selects how a hand's grasp constraint is measured.
+`joint_position_constraint` reports a hold once any hand joint is at least
+`minimum_displacement` from `open_qpos`, so a grasp that closes the fingers by
+less than that reads as open. `pad_contact_constraint` instead reuses native
+grip evidence: `pad_links` names the two pad links of each control part, and a
+hold is opposed positive-impulse contact of both pads with the object,
+independent of grasp width. Its optional `open_qpos` and `open_tolerance`, set
+together in the control part's joint order, also accept a release where the
+object rests against one pad of a measured open hand. For both kinds,
+`object_ids` is an optional explicit narrowing. When omitted, runtime assembly
+scopes the embodiment service to the selected scene's graspable rigid objects,
+so reusable embodiments do not name task-local objects.
 
 Deployments can apply bounded embodiment overrides for robot installation,
 mounted tools, and physical calibration. The separate UID-keyed

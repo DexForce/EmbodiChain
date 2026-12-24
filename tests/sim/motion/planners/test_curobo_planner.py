@@ -249,6 +249,66 @@ def test_curobo_planner_cfg_defaults():
     assert not hasattr(cfg.world, "world_config_path")
 
 
+@pytest.mark.parametrize(
+    ("first", "second", "noted"),
+    [
+        (False, True, {"box", "pot"}),
+        (False, False, set()),
+        (True, None, set()),
+        ([True, False], None, set()),
+    ],
+)
+def test_obstacle_fallback_notes_only_obstacles_a_successful_plan_left_out(
+    monkeypatch, first, second, noted
+):
+    from embodichain.lab.sim.motion._left_out_obstacles import (
+        _collect_left_out_obstacles,
+    )
+    from embodichain.lab.sim.motion.planners.utils import PlanResult
+
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        world=SimpleNamespace(dynamic_obstacle_names=["box", "can", "pot"])
+    )
+    outcomes = [first, second]
+    planned_without = []
+
+    def plan_carrying(held, targets, start, backends, options, base_inv):
+        planned_without.append(options.disabled_obstacles)
+        return PlanResult(
+            success=torch.as_tensor(outcomes[len(planned_without) - 1]).reshape(-1)
+        )
+
+    monkeypatch.setattr(planner, "_plan_carrying", plan_carrying)
+    monkeypatch.setattr(planner, "_switch_dynamic_obstacles", lambda *args: None)
+    options = CuroboPlanOptions(
+        disabled_obstacles=("can",), dynamic_obstacle_fallback=True
+    )
+
+    with _collect_left_out_obstacles() as left_out:
+        planner._plan_around_dynamic_obstacles(
+            None, [], torch.zeros(1, 6), {}, options, None, control_part="arm"
+        )
+
+    assert planned_without[0] == ("can",)
+    assert len(planned_without) == (1 if first else 2)
+    assert left_out == noted
+    if first:
+        assert options.disabled_obstacles == ("can",)
+
+
+def test_collision_change_resolution_is_opt_in():
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = CuroboPlannerCfg(robot_uid="robot")
+    assert planner.cfg.world_change_at_collision_resolution is False
+    assert planner.collision_world_info.change_resolution is None
+
+    planner.cfg.world_change_at_collision_resolution = True
+    assert planner.collision_world_info.change_resolution == pytest.approx(0.01)
+    planner.cfg.collision_activation_distance = 0.02
+    assert planner.collision_world_info.change_resolution == pytest.approx(0.02)
+
+
 @pytest.mark.parametrize("name", ["position_tolerance", "orientation_tolerance"])
 @pytest.mark.parametrize("value", [0.0, -0.01, float("nan"), float("inf"), True])
 def test_curobo_rejects_invalid_convergence_tolerance(name, value):
@@ -378,6 +438,52 @@ def test_pose_planning_uses_direct_seed_before_graph_seed(
             "enable_graph_attempt": 1,
         }
     ]
+
+
+@pytest.mark.parametrize("batch_size", [1, 8])
+def test_nearest_pose_goals_apply_to_single_environment_plans(monkeypatch, batch_size):
+    """A batched plan with joint targets keeps the default for its pose goals."""
+    nearest, poses = [], []
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        max_attempts=1,
+        max_planning_time=None,
+        cuda_graph_capture_error_mode="thread_local",
+        pose_goal_configuration="nearest",
+    )
+    planner.device = planner._curobo_device = torch.device("cpu")
+    planner._bindings = SimpleNamespace(Runtime=SimpleNamespace(cuda_graphs=True))
+    monkeypatch.setattr(torch.cuda, "device", lambda *_args, **_kwargs: nullcontext())
+    monkeypatch.setattr(planner, "_to_curobo_joint_state", lambda *_: object())
+    monkeypatch.setattr(planner, "_to_curobo_pose_goal", lambda *_: object())
+    monkeypatch.setattr(
+        planner, "_plan_pose_to_nearest_ik", lambda *args: nearest.append(args)
+    )
+    backend = SimpleNamespace(
+        planner=SimpleNamespace(
+            plan_pose=lambda *_args, **kwargs: poses.append(kwargs),
+            plan_cspace=lambda *_args, **_kwargs: None,
+        ),
+        use_cuda_graph=False,
+    )
+
+    planner._plan_segments(
+        [
+            PlanState.from_xpos(
+                torch.eye(4).expand(batch_size, -1, -1).clone(),
+                move_type=MoveType.EEF_MOVE,
+            ),
+            PlanState.from_qpos(
+                torch.zeros(batch_size, 7), move_type=MoveType.JOINT_MOVE
+            ),
+        ],
+        torch.zeros(batch_size, 7),
+        {MoveType.EEF_MOVE: backend, MoveType.JOINT_MOVE: backend},
+        CuroboPlanOptions(),
+    )
+
+    assert len(nearest) == (batch_size == 1)
+    assert len(poses) == 1
 
 
 def test_partial_pose_native_costs_reset_and_unused_targets_are_sanitized(monkeypatch):
@@ -1233,6 +1339,158 @@ def test_backend_forwards_fast_settings_and_disables_self_collision(
         "self_collision_buffer": {},
         "self_collision_ignore": {},
     }
+
+
+def _self_collision_planner(monkeypatch, create_kwargs, cost_manager):
+    """Planner whose fake cuRobo records factory arguments."""
+    rollout = SimpleNamespace(get_cost_manager_configs=lambda: [cost_manager])
+
+    class FakeMotionPlannerCfg:
+        @staticmethod
+        def create(**kwargs):
+            create_kwargs.update(kwargs)
+            return SimpleNamespace(
+                trajopt_solver_config=SimpleNamespace(num_seeds=8),
+                rrt_graph_planner_config=SimpleNamespace(
+                    resources_config=SimpleNamespace(rollout_config=rollout),
+                    planner_config=SimpleNamespace(max_batched_lanes=128),
+                ),
+            )
+
+    class FakeMotionPlanner:
+        joint_names = ["joint"]
+
+        def __init__(self, cfg):
+            self.cfg = cfg
+
+    planner = CuroboPlanner.__new__(CuroboPlanner)
+    planner.cfg = CuroboPlannerCfg(
+        robot_uid="robot", self_collision=True, enable_timeopt=False
+    )
+    planner._curobo_device = torch.device("cuda:0")
+    planner._bindings = SimpleNamespace(
+        Runtime=SimpleNamespace(cuda_graphs=True),
+        MotionPlannerCfg=FakeMotionPlannerCfg,
+        DeviceCfg=lambda device: device,
+        MotionPlanner=FakeMotionPlanner,
+        BatchMotionPlanner=FakeMotionPlanner,
+    )
+    planner._validate_profile_joint_names = lambda *args: None
+    planner._validate_base_link_name = lambda *args: None
+    planner._resolve_tool_frame = lambda *args: "tool"
+    planner._load_runtime_robot_config = lambda path: {
+        "robot_cfg": {
+            "kinematics": {
+                "lock_joints": {"other": 0.0},
+                "self_collision_buffer": {},
+                "self_collision_ignore": {},
+            }
+        }
+    }
+    planner._self_collision_ignore = lambda path: {"link_a": ["link_b"]}
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    return planner
+
+
+def test_self_collision_checks_with_passive_joints_locked_where_observed(monkeypatch):
+    create_kwargs = {}
+    cost_manager = SimpleNamespace(disable_self_collision=Mock())
+    planner = _self_collision_planner(monkeypatch, create_kwargs, cost_manager)
+    planner.robot = SimpleNamespace(
+        joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
+        get_qpos=lambda: torch.tensor([[0.1, 0.7]]),
+    )
+
+    backend = planner._build_backend(
+        control_part="arm",
+        batch_size=1,
+        profile=_CuroboProfile(
+            robot_config_path="robot.yml",
+            sim_to_curobo_joint_names={"joint": "joint"},
+        ),
+        sim_joint_names=["joint"],
+        scene_model=None,
+        use_cuda_graph=False,
+        planning_mode=MoveType.EEF_MOVE,
+        passive_locks=planner._observed_passive_locks("arm"),
+    )
+
+    assert create_kwargs["self_collision_check"] is True
+    cost_manager.disable_self_collision.assert_not_called()
+    kinematics = create_kwargs["robot"]["robot_cfg"]["kinematics"]
+    # The other arm is locked where it is observed, not at its initial value.
+    assert kinematics["lock_joints"] == {"other": pytest.approx(0.7)}
+    assert kinematics["self_collision_ignore"] == {"link_a": ["link_b"]}
+    assert backend.passive_locks == {"other": pytest.approx(0.7)}
+    # Finger-sized motion keeps the backend; a moved arm joint rebuilds it.
+    assert planner._passive_locks_match(
+        backend.passive_locks, {"joint": 3.0, "other": 0.72}
+    )
+    assert not planner._passive_locks_match(
+        backend.passive_locks, {"joint": 0.1, "other": 0.8}
+    )
+
+
+def test_self_collision_rejects_rows_with_different_passive_joints(monkeypatch):
+    planner = _self_collision_planner(monkeypatch, {}, SimpleNamespace())
+    planner.robot = SimpleNamespace(
+        joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
+        get_qpos=lambda: torch.tensor([[0.1, 0.7], [0.1, 0.9]]),
+    )
+
+    with pytest.raises(ValueError, match="self_collision_lock_tolerance"):
+        planner._observed_passive_locks("arm")
+
+
+def test_self_collision_accepts_rows_that_differ_only_in_planned_joints(monkeypatch):
+    planner = _self_collision_planner(monkeypatch, {}, SimpleNamespace())
+    planner.robot = SimpleNamespace(
+        joint_names=["joint", "other"],
+        control_parts={"arm": ["joint"]},
+        get_qpos=lambda: torch.tensor([[0.1, 0.7], [0.9, 0.7]]),
+    )
+
+    # Each row plans the arm from its own start; only the locked joint agrees.
+    assert planner._observed_passive_locks("arm") == {
+        "joint": pytest.approx(0.1),
+        "other": pytest.approx(0.7),
+    }
+
+
+def test_self_collision_ignore_keeps_sampled_pairs_checked(monkeypatch):
+    from embodichain.lab.sim.motion.planners.curobo import curobo_planner
+
+    calls = []
+
+    class FakeBuilder:
+        @classmethod
+        def from_config(cls, path, device_cfg):
+            calls.append(("from_config", path))
+            return cls()
+
+        def compute_collision_matrix(self, prune_collisions):
+            calls.append(("prune", prune_collisions))
+            return {"link_b": ["link_c", "link_a"]}
+
+    monkeypatch.setattr(
+        curobo_planner.importlib,
+        "import_module",
+        lambda name: SimpleNamespace(RobotBuilder=FakeBuilder),
+    )
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    planner = CuroboPlanner.__new__(CuroboPlanner)
+    planner._curobo_device = torch.device("cuda:0")
+    planner._bindings = SimpleNamespace(DeviceCfg=lambda device: device)
+
+    first = planner._self_collision_ignore("robot.yml")
+    first["link_b"].append("mutated")
+    second = planner._self_collision_ignore("robot.yml")
+
+    # Computed once per robot YAML, without pruning never-colliding pairs.
+    assert calls == [("from_config", "robot.yml"), ("prune", False)]
+    assert second == {"link_b": ["link_a", "link_c"]}
 
 
 def test_multi_env_scene_model_clones_scene_dictionaries_independently():
@@ -2511,7 +2769,13 @@ def test_validate_joint_trajectory_checks_every_exact_sample_in_curobo_order(
         ),
     )
     planner._backend_cache = (
-        {("dual_arm", 2, False, MoveType.EEF_MOVE): backend} if cached_backend else {}
+        {("dual_arm", 2, False, MoveType.EEF_MOVE): backend}
+        if cached_backend
+        else {
+            ("dual_arm", 2, False, MoveType.EEF_MOVE): SimpleNamespace(
+                passive_locks={"other": 0.1}
+            )
+        }
     )
 
     def get_backend(control_part, batch_size, move_type):
@@ -2524,6 +2788,7 @@ def test_validate_joint_trajectory_checks_every_exact_sample_in_curobo_order(
         return backend
 
     planner._get_backend = get_backend
+    planner._observed_passive_locks = lambda part: {"other": 1.0}
     trajectory = torch.tensor(
         (
             ((0.0, 1.0), (0.1, 1.1), (0.2, 1.2)),
@@ -3023,3 +3288,373 @@ def test_curobo_assembly_does_not_hide_a_real_start_mismatch() -> None:
         2,
     )
     assert torch.equal(result.positions, path)
+
+
+def test_voxel_padding_covers_the_largest_robot_sphere(tmp_path: Path) -> None:
+    robot_yaml = tmp_path / "robot.yml"
+    robot_yaml.write_text(
+        yaml.safe_dump(
+            {
+                "robot_cfg": {
+                    "kinematics": {
+                        "collision_sphere_buffer": 0.005,
+                        "collision_spheres": {
+                            "link1": [{"center": [0, 0, 0], "radius": 0.02}],
+                            "link2": [
+                                {"center": [0, 0, 0], "radius": 0.039},
+                                {"center": [0, 0, 0.1], "radius": -1.0},
+                            ],
+                        },
+                    }
+                }
+            }
+        )
+    )
+    planner = SimpleNamespace(cfg=SimpleNamespace(collision_activation_distance=0.01))
+
+    padding = CuroboPlanner._required_voxel_padding(planner, str(robot_yaml))
+
+    # Largest sphere, its buffer and the activation distance.
+    assert padding == pytest.approx(0.039 + 0.005 + 0.01)
+    assert CuroboPlanner._required_voxel_padding(planner, "missing.yml") == 0.0
+
+
+def test_static_obstacles_are_expressed_in_the_robot_base_frame() -> None:
+    base = torch.eye(4)
+    base[:3, 3] = torch.tensor([0.0, -0.65, 0.78])
+    table_pose = torch.eye(4)[None]
+    table_pose[0, :3, 3] = torch.tensor([0.0, 0.0, 0.69])
+    table = SimpleNamespace(get_local_pose=lambda to_matrix=True: table_pose)
+    moving = SimpleNamespace(get_local_pose=lambda to_matrix=True: table_pose)
+    placed: dict[str, torch.Tensor] = {}
+    planner = SimpleNamespace(
+        cfg=SimpleNamespace(
+            world=SimpleNamespace(
+                rigid_objects={"table": table, "cup": moving},
+                multi_env=False,
+                dynamic_obstacle_names=["cup"],
+            )
+        ),
+        _curobo_device=torch.device("cpu"),
+        _get_sim_base_pose=lambda backend, batch: base[None].expand(batch, 4, 4),
+        _sim_world_to_curobo_base_pose=lambda pose, backend, inverse: inverse @ pose,
+        _dynamic_obstacle_shapes=lambda name: [(f"{name}__shape_0", torch.eye(4))],
+        _update_backend_obstacle=lambda name, pose, backend: placed.__setitem__(
+            name, pose
+        ),
+    )
+    backend = SimpleNamespace(batch_size=1, control_part="left_arm")
+
+    CuroboPlanner._place_static_obstacles(planner, backend)
+
+    # Only the static table moves; the dynamic cup is converted on its updates.
+    assert list(placed) == ["table__shape_0"]
+    torch.testing.assert_close(
+        placed["table__shape_0"][0, :3, 3], torch.tensor([0.0, 0.65, -0.09])
+    )
+
+    # Reusing this backend after returning to the origin restores the table.
+    placed.clear()
+    planner._get_sim_base_pose = lambda backend, batch: torch.eye(4)[None].expand(
+        batch, 4, 4
+    )
+    CuroboPlanner._place_static_obstacles(planner, backend)
+    torch.testing.assert_close(placed["table__shape_0"], table_pose)
+    placed.clear()
+    CuroboPlanner._place_static_obstacles(planner, backend)
+    assert placed == {}
+
+
+def test_self_collision_ignore_reads_a_tcp_tool_frame_from_its_parent_link(
+    tmp_path: Path,
+) -> None:
+    robot_yaml = tmp_path / "robot.yml"
+    kinematics = {
+        "tool_frames": ["curobo_tcp"],
+        "extra_links": {
+            "curobo_tcp": {"link_name": "curobo_tcp", "parent_link_name": "link6"}
+        },
+        "collision_link_names": ["link6"],
+    }
+    robot_yaml.write_text(yaml.safe_dump({"robot_cfg": {"kinematics": kinematics}}))
+
+    path = CuroboPlanner._without_extra_tool_links(str(robot_yaml))
+
+    # The URDF has no TCP link, so the builder sees the link that carries it.
+    rewritten = yaml.safe_load(Path(path).read_text())["robot_cfg"]["kinematics"]
+    assert rewritten["tool_frames"] == ["link6"]
+    assert "extra_links" not in rewritten
+    assert yaml.safe_load(robot_yaml.read_text())["robot_cfg"]["kinematics"] == (
+        kinematics
+    )
+    # A YAML without extra links is used as it is.
+    plain = tmp_path / "plain.yml"
+    plain.write_text(
+        yaml.safe_dump({"robot_cfg": {"kinematics": {"tool_frames": ["link6"]}}})
+    )
+    assert CuroboPlanner._without_extra_tool_links(str(plain)) == str(plain)
+
+
+_HELD_URDF = """<robot name="arm">
+  <link name="base"/><link name="l1"/><link name="l2"/><link name="hand"/>
+  <link name="finger"/><link name="other"/>
+  <joint name="j1" type="revolute"><parent link="base"/><child link="l1"/></joint>
+  <joint name="j2" type="revolute"><parent link="l1"/><child link="l2"/></joint>
+  <joint name="j3" type="revolute"><parent link="l2"/><child link="hand"/></joint>
+  <joint name="f" type="prismatic"><parent link="hand"/><child link="finger"/></joint>
+  <joint name="o" type="revolute"><parent link="base"/><child link="other"/></joint>
+</robot>
+"""
+
+
+def _held_object_planner(spheres: int, *, self_collision: bool = False):
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        held_object_spheres=spheres, self_collision=self_collision
+    )
+    planner._resolve_sim_joint_names = lambda part: ["j1", "j2", "j3"]
+    return planner
+
+
+def test_held_object_link_is_checked_against_the_arm_but_not_its_hand(tmp_path):
+    from embodichain.lab.sim.motion.planners.curobo.payload import _PAYLOAD_LINK
+
+    urdf = tmp_path / "arm.urdf"
+    urdf.write_text(_HELD_URDF)
+    links = ["base", "l1", "l2", "hand", "finger", "other"]
+    config = {
+        "robot_cfg": {
+            "kinematics": {
+                "urdf_path": str(urdf),
+                "tool_frames": ["hand"],
+                "collision_link_names": list(links),
+                "self_collision_ignore": {},
+            }
+        }
+    }
+
+    _held_object_planner(8)._reserve_held_object_link(config, "arm")
+
+    kinematics = config["robot_cfg"]["kinematics"]
+    assert kinematics["collision_link_names"] == [*links, _PAYLOAD_LINK]
+    assert kinematics["extra_collision_spheres"] == {_PAYLOAD_LINK: 8}
+    assert kinematics["extra_links"][_PAYLOAD_LINK]["parent_link_name"] == "hand"
+    ignore = kinematics["self_collision_ignore"]
+    # Only the arm's own links other than the hand meet the held object.
+    assert sorted(ignore[_PAYLOAD_LINK]) == ["finger", "hand", "other"]
+    for link in ("base", "l1", "l2"):
+        assert _PAYLOAD_LINK not in ignore[link]
+    # The robot's own pairs stay unchecked without self-collision.
+    assert set(ignore["l1"]) >= {"base", "l2", "hand", "finger", "other"}
+
+
+def test_held_object_link_keeps_configured_self_collision_pairs(tmp_path):
+    from embodichain.lab.sim.motion.planners.curobo.payload import _PAYLOAD_LINK
+
+    urdf = tmp_path / "arm.urdf"
+    urdf.write_text(_HELD_URDF)
+    config = {
+        "robot_cfg": {
+            "kinematics": {
+                "urdf_path": str(urdf),
+                "tool_frames": ["hand"],
+                "collision_link_names": ["base", "l1", "l2", "hand"],
+                "self_collision_ignore": {"base": ["l1"], "l1": ["l2"]},
+            }
+        }
+    }
+
+    planner = _held_object_planner(4, self_collision=True)
+    planner._reserve_held_object_link(config, "arm")
+
+    ignore = config["robot_cfg"]["kinematics"]["self_collision_ignore"]
+    assert ignore["base"] == ["l1"]
+    assert ignore["l1"] == ["l2"]
+    assert ignore["hand"] == [_PAYLOAD_LINK]
+    assert ignore[_PAYLOAD_LINK] == ["hand"]
+
+
+def test_held_object_spheres_are_fitted_once_per_mesh(monkeypatch):
+    from embodichain.lab.sim.motion.planners.curobo.payload import CuroboHeldObject
+
+    planner = _held_object_planner(4)
+    fits = []
+
+    def fit(held):
+        fits.append(held.object_id)
+        return torch.tensor([[0.0, 0.0, 0.0, 0.02]] * 4)
+
+    monkeypatch.setattr(planner, "_fit_held_object_spheres", fit)
+    held = CuroboHeldObject(
+        object_id="can",
+        vertices=torch.eye(4, 3),
+        triangles=torch.tensor([[0, 1, 2], [0, 2, 3]]),
+        object_pose=torch.eye(4)[None],
+    )
+    options = CuroboPlanOptions(held_objects={"left_arm": held})
+    start = torch.zeros(1, 6)
+
+    first = planner._held_object_payload(options, "left_arm", start)
+    second = planner._held_object_payload(options, "left_arm", start)
+
+    assert fits == ["can"]
+    assert first.control_part == "left_arm" and len(first.spheres) == 4
+    assert torch.equal(first.spheres, second.spheres)
+    # Another arm's plan and a planner without reserved spheres plan empty-handed.
+    assert planner._held_object_payload(options, "right_arm", start) is None
+    assert (
+        _held_object_planner(0)._held_object_payload(options, "left_arm", start) is None
+    )
+
+
+def test_motion_generator_binds_held_objects_only_for_a_supporting_planner():
+    from embodichain.lab.sim.motion.motion_generator import MotionGenerator
+
+    mesh = dict(
+        object_id="can",
+        vertices=torch.eye(4, 3),
+        triangles=torch.tensor([[0, 1, 2], [0, 2, 3]]),
+        object_pose=torch.eye(4)[None],
+    )
+    generator = object.__new__(MotionGenerator)
+    generator.planner = SimpleNamespace(
+        cfg=SimpleNamespace(held_object_spheres=0),
+        default_plan_options=CuroboPlanOptions,
+    )
+    assert generator.supports_held_objects is False
+    assert generator.bind_held_object(None, control_part="left_arm", **mesh) is None
+
+    generator.planner.cfg.held_object_spheres = 16
+    caller = CuroboPlanOptions()
+    bound = generator.bind_held_object(caller, control_part="left_arm", **mesh)
+    assert caller.held_objects is None
+    assert bound.held_objects["left_arm"].object_id == "can"
+
+    limited = generator.with_held_object_segments(bound, 1)
+    assert limited.held_object_segments == 1 and bound.held_object_segments is None
+    assert generator.with_held_object_segments(caller, 1) is caller
+
+
+def test_nearest_ik_goal_tries_distinct_solutions_nearest_first(monkeypatch):
+    monkeypatch.setattr(torch.cuda, "device", lambda device: nullcontext())
+    planner = object.__new__(CuroboPlanner)
+    planner._curobo_device = "cpu"
+    planner._planning_capture_scope = lambda backend: nullcontext()
+    planner._to_curobo_joint_state = lambda q, backend: SimpleNamespace(position=q)
+    planner._to_curobo_joint_goal = lambda q, backend: q
+    solutions = torch.tensor(
+        [[[3.0, 0.0], [1.0, 0.0], [1.001, 0.0], [2.0, 0.0], [0.5, 0.0], [9.0, 9.0]]]
+    )
+    ik = SimpleNamespace(
+        solution=solutions,
+        success=torch.tensor([[True, True, True, True, False, True]]),
+    )
+    goals, seeds = [], []
+
+    def plan_cspace(goal, start, **kwargs):
+        goals.append(goal[0, 1].item())
+        return SimpleNamespace(success=torch.tensor([goal[0, 1].item() == 2.0]))
+
+    pose_backend = SimpleNamespace(
+        planner=SimpleNamespace(
+            ik_solver=SimpleNamespace(
+                solve_pose=lambda *a, **k: seeds.append(k["seed_config"]) or ik
+            ),
+            trajopt_solver=SimpleNamespace(config=SimpleNamespace(num_seeds=6)),
+        ),
+        sim_to_curobo_col_idx=torch.tensor([1, 0]),
+    )
+    joint_backend = SimpleNamespace(planner=SimpleNamespace(plan_cspace=plan_cspace))
+    start = torch.zeros(1, 2)
+
+    result, backend = planner._plan_pose_to_nearest_ik(
+        "goal", start, pose_backend, joint_backend, max_attempts=1
+    )
+
+    # IK also starts from the current joints; simulator order is the reverse
+    # of cuRobo order in this backend.
+    assert torch.equal(seeds[0], start.reshape(1, 1, 2))
+    assert backend is joint_backend and bool(result.success.all())
+    assert goals == [1.0, 2.0]
+    goals.clear()
+    joint_backend.planner.plan_cspace = lambda goal, start, **kwargs: (
+        goals.append(goal[0, 1].item())
+        or SimpleNamespace(success=torch.tensor([False]))
+    )
+    assert (
+        planner._plan_pose_to_nearest_ik(
+            "goal", start, pose_backend, joint_backend, max_attempts=1
+        )
+        is None
+    )
+    # Nearest first, the near-duplicate skipped, the failed 0.5 never offered.
+    assert goals == [1.0, 2.0, 3.0]
+
+
+def test_a_held_object_that_blocks_the_motion_is_planned_without():
+    from embodichain.lab.sim.motion.planners.curobo.payload import CuroboPayload
+
+    planner = object.__new__(CuroboPlanner)
+    events = []
+    planner._attach_payload = lambda backend, held, start: events.append("attach")
+    planner._release_held_object = lambda carrying: carrying and events.append(
+        "release"
+    )
+    outcomes = iter([False, True])
+
+    def plan_segments(*args, carrying=None):
+        events.append("plan with" if carrying else "plan without")
+        return SimpleNamespace(success=torch.tensor([next(outcomes)]))
+
+    planner._plan_segments = plan_segments
+    held = CuroboPayload(
+        object_id="bin",
+        control_part="left_arm",
+        spheres=torch.tensor([[0.0, 0.0, 0.0, 0.05]]),
+        object_pose=torch.eye(4)[None],
+    )
+    backends = {MoveType.EEF_MOVE: object()}
+
+    result = planner._plan_carrying(
+        held, [], torch.zeros(1, 6), backends, CuroboPlanOptions(), None
+    )
+
+    assert bool(result.success.all())
+    assert events == ["attach", "plan with", "release", "plan without"]
+    events.clear()
+    outcomes = iter([True])
+    planner._plan_carrying(
+        None, [], torch.zeros(1, 6), backends, CuroboPlanOptions(), None
+    )
+    assert events == ["plan without"]
+
+
+def test_dynamic_obstacles_are_switched_per_plan():
+    planner = object.__new__(CuroboPlanner)
+    planner.cfg = SimpleNamespace(
+        world=SimpleNamespace(dynamic_obstacle_names=["can", "pot"], multi_env=False)
+    )
+    planner._dynamic_obstacle_shapes = lambda name: [(f"{name}_0", None)]
+    calls = []
+    checker = SimpleNamespace(
+        enable_obstacle=lambda name, enable, env_idx: calls.append((name, enable))
+    )
+    backend = SimpleNamespace(
+        planner=SimpleNamespace(scene_collision_checker=checker),
+        batch_size=1,
+        control_part="right_arm",
+        disabled_obstacles=frozenset(),
+    )
+
+    planner._switch_dynamic_obstacles(backend, ())
+    assert calls == []
+    planner._switch_dynamic_obstacles(backend, ("can",))
+    assert calls == [("can_0", False), ("pot_0", True)]
+    calls.clear()
+    planner._switch_dynamic_obstacles(backend, ("can",))
+    assert calls == []
+    # A later plan that leaves nothing out checks the object again.
+    planner._switch_dynamic_obstacles(backend, ())
+    assert calls == [("can_0", True), ("pot_0", True)]
+    with pytest.raises(ValueError, match="not configured"):
+        planner._switch_dynamic_obstacles(backend, ("table",))

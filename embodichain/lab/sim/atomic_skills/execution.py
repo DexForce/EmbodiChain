@@ -1740,10 +1740,12 @@ class ExecutionSession:
             )
         collision_mask = execution_mask & self._collision_world_change_mask(plan)
         if collision_mask.any():
+            moved = self._moved_collision_entities(plan, collision_mask)
             return self._attempt_replan(
                 collision_mask,
                 ExecutionEventKind.COLLISION_WORLD_CHANGED,
-                "The collision world changed after this trajectory was planned.",
+                "The collision world changed after this trajectory was planned."
+                + (f" Moved: {', '.join(moved)}." if moved else ""),
             )
         in_flight = plan.tracking_policy.in_flight
         if (
@@ -2371,10 +2373,15 @@ class ExecutionSession:
 
     def _collision_world_change_mask(self, plan: SkillPlan) -> torch.Tensor:
         """Detect collision revisions newer than the active action plan."""
-        if not plan.collision_world_sensitive:
+        effect_start = self._gated_effect_start(plan)
+        if not plan.collision_world_sensitive or (
+            effect_start is not None and self._waypoint_index >= effect_start
+        ):
             return torch.zeros_like(self._eligible)
         current = torch.tensor(
-            self._context.scene.collision_world_revisions(self._context.batch_size),
+            self._context.scene.collision_world_revisions(
+                self._context.batch_size, ignoring=plan.collision_ignored_entities
+            ),
             dtype=torch.long,
             device=self._eligible.device,
         )
@@ -2384,6 +2391,45 @@ class ExecutionSession:
             device=self._eligible.device,
         )
         return current > planned
+
+    def _gated_effect_start(self, plan: SkillPlan) -> int | None:
+        """Return the first waypoint of the segment producing a gated effect.
+
+        A replan restarts the action at its first segment. The segment before
+        the first gated segment produces the effect that gate verifies, such
+        as the hand closing on or opening from its object, so restarting from
+        there on would undo or interrupt that effect. The first segment, the
+        approach to the interaction, stays replannable: when it is the one
+        producing the effect, the boundary is the gated segment itself.
+        """
+        gated = {
+            gate.segment_name
+            for gate in self._requests[self._invocation_index].phase_effect_gates
+        }
+        for index, segment in enumerate(plan.segments):
+            if segment.name in gated:
+                return plan.segments[index - 1].start if index > 1 else segment.start
+        return None
+
+    def _moved_collision_entities(
+        self, plan: SkillPlan, mask: torch.Tensor
+    ) -> tuple[str, ...]:
+        """Name the counted collision entities that moved since planning."""
+        ignoring = plan.collision_ignored_entities
+        before = self._planned_scene.counted_collision_entity_revisions(ignoring)
+        rows = mask.nonzero(as_tuple=False).flatten().tolist()
+        return tuple(
+            sorted(
+                entity_id
+                for entity_id, revisions in (
+                    self._context.scene.counted_collision_entity_revisions(
+                        ignoring
+                    ).items()
+                )
+                if entity_id in before
+                and any(revisions[row] > before[entity_id][row] for row in rows)
+            )
+        )
 
     def _batched_entity_pose(self, state: EntityState) -> torch.Tensor:
         """Broadcast an entity pose to the session batch."""

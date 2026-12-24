@@ -429,6 +429,16 @@ def _motion_policy_to_metadata(policy: MotionPolicy) -> dict[str, object]:
         "final_velocity_rejection": policy.final_velocity_rejection,
         "segment_sample_count_retries": list(policy.segment_sample_count_retries),
         "segment_continuous_ik_recovery": policy.segment_continuous_ik_recovery,
+        **(
+            {"exclude_touched_obstacles": True}
+            if policy.exclude_touched_obstacles
+            else {}
+        ),
+        **(
+            {"dynamic_obstacle_fallback": True}
+            if policy.dynamic_obstacle_fallback
+            else {}
+        ),
         "velocity_limit": _metadata_value(policy.velocity_limit),
         "acceleration_limit": _metadata_value(policy.acceleration_limit),
         "dynamic_collision_mode": policy.dynamic_collision_mode.value,
