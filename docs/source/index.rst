@@ -42,10 +42,10 @@
    :caption: Features
    :glob:
 
-   features/differentiable_simulation.md
-   features/policy_playground.md
    features/gaussian_splatting.md
+   features/differentiable_simulation.md
    features/online_data.md
+   features/policy_playground.md
    features/workspace_analyzer/index*
    features/toolkits/index*
 
