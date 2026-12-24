@@ -19,6 +19,53 @@ All randomization functions are implemented as **event functors**. They follow t
 
 The `__init__.py` of the randomization package re-exports everything via `from .physics import *` etc.
 
+## Calibrated joint sampling
+
+`ApplyCalibratedRandomization` in `managers/randomization/calibrated.py`
+is a reset event. It consumes one `entity_cfgs` entry per physical UID.
+`embodichain/lab/calibration/profile.py` owns the ordered parameter blocks,
+installation constraints and posterior. An empty constraint list gives each
+arm a free base. Only a fixed group or anchored bases can share a root.
+`embodichain/compute/calibration/` owns tensor geometry, estimation and
+bench identification. The [workflow](../../../examples/sim/task_program/calibrated_arms/calibration.md)
+connects `embodichain calibration` to the Task Program example.
+
+Use `lab/calibration/fit.py` for generic URDF chains with named encoders and
+synchronized tool or board observations. Fit, projection and acceptance use
+separate partitions. Keep fixed checkpoints for `verify`. It enforces the
+fitted per-arm limits and any required predictive coverage using the original
+noise model. Do not randomize the intrinsics of a bound wrist camera. The
+`roboras.py` importer is specific to the layered Piper package. Map arms by
+explicit source side, use `joint_uniform` for G3 and `joint_gaussian` for the
+other main5 variants. Never apply a package's fitted offsets to unmatched
+assets. The session verifies the joint geometry and camera intrinsics of
+fitted and imported versions before reset. Drive and contact estimates are
+diagnostics, with no implicit changes to simulation dynamics.
+
+`CalibrationSession` binds physical instances after prepare. For Newton, write
+all robot states before clearing solver history once per selected world.
+Never reset a single articulation's solver history in isolation. The calibrated
+Gym joint view uses encoder coordinates in profile order. Query
+`env.robots[uid]` for physical robot state or FK. Never apply the same bias in
+an action term or observation functor. Replay through the reset option
+`calibration_replay`, keyed by selected destination row, using the calibration
+record from `get_demo_episode_metadata`. Each `sample_id` covers the profile,
+source draw key, native and packed joint order, initial positions and camera
+intrinsics. Unseeded sessions retain a generated seed in the record. Explicit
+zero is a reproducible seed. Managed control must own every packed joint.
+The separate `record_digest` covers the exact numerical draw, roots and
+wrist installations, which can differ slightly across devices. A rejected write invalidates the affected rows
+until a successful reset. The [paired reach benchmark](../../../scripts/benchmark/robotics/calibrated_arms.py)
+freezes encoder commands across the three modes to preserve zero-offset effects.
+
+For [Task Program experts](../task-programs/execution.md#independent-calibrated-arms),
+map resource endpoints to logical arm IDs. Packed planning states remain
+physical. Only the Gym command boundary subtracts the sampled zero offsets.
+An optional `arms[].eef` mapping adds its logical `id` immediately after the
+arm in `CalibrationProfile.routes`. Its native `part` uses the parent's
+robot UID. A hand contributes non-mimic command columns and zero bias,
+without extending the geometry parameter blocks or the posterior.
+
 ## Randomization Types
 
 ### Physics (`physics.py`)

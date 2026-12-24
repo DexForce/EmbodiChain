@@ -63,6 +63,28 @@ def test_joint_position_applies_selected_policy_order() -> None:
     assert term.descriptor.joint_names == ("joint_3", "joint_1")
 
 
+def test_absolute_expert_conversion_preserves_order_and_rejects_zero_scale() -> None:
+    """Inverse policy scaling preserves noncontiguous joint targets on replay."""
+    env = make_action_env(
+        num_envs=1, joint_names=("a", "b", "c"), parts={"arm": (2, 0)}
+    )
+    target = torch.tensor([[0.2, 0.0, 0.7]])
+    term = JointPositionAction(
+        make_cfg(
+            JointPositionAction, part_name="arm", scale=[-2.0, 0.5], offset=[0.1, 0.05]
+        ),
+        env,
+    )
+    term.process_joint_targets(target)
+    torch.testing.assert_close(term.raw_actions, torch.tensor([[-0.3, 0.3]]))
+    torch.testing.assert_close(term.processed_actions, target[:, [2, 0]])
+    constant = JointPositionAction(
+        make_cfg(JointPositionAction, part_name="arm", scale=0.0), env
+    )
+    with pytest.raises(ValueError, match="cannot encode"):
+        constant.process_joint_targets(target)
+
+
 def test_joint_position_action_space_uses_selected_qpos_limits() -> None:
     """Absolute joint actions expose the selected joints' physical limits."""
     env = make_action_env(
@@ -214,6 +236,13 @@ def test_joint_action_reset_preserves_unselected_rows() -> None:
     torch.testing.assert_close(term.raw_actions[1], action[1])
     torch.testing.assert_close(term.processed_actions[0], torch.zeros(2))
     torch.testing.assert_close(term.processed_actions[1], action[1])
+
+
+def test_calibrated_terms_cannot_drop_a_planned_arm() -> None:
+    env = make_action_env(joint_names=("a", "b"), parts={"west": (0,), "east": (1,)})
+    env.calibration = object()
+    with pytest.raises(ValueError, match="every packed joint"):
+        ActionManager({"west": make_cfg(JointPositionAction, part_name="west")}, env)
 
 
 def test_manager_masks_inactive_position_rows_with_measured_joint_hold() -> None:

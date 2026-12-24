@@ -79,7 +79,10 @@ from embodichain.lab.task_program.semantics.evidence import (
 from embodichain.lab.task_program.runtime.parallel_executor import (
     ParallelCommandSafetyValidator,
 )
-from embodichain.lab.task_program.semantics.profiles import RobotSkillProfile
+from embodichain.lab.task_program.semantics.profiles import (
+    ControlPartEndpoint,
+    RobotSkillProfile,
+)
 from embodichain.lab.task_program.semantics.scene import (
     SceneCollisionRole,
     SceneCollisionWorldMode,
@@ -98,6 +101,7 @@ from ..environment import (
     TaskProgramEnvironmentFactory,
     PlanningObservationPort,
 )
+from ._calibrated import _CalibratedCommands, _PlanningRobot
 from .policies import SimulationSegmentPolicyPort
 from .stability import SimulationStabilityConditionCfg
 
@@ -560,6 +564,7 @@ class SimulationPlanningObservationProvider(GymPlanningObservationProvider):
         if torch.unique(env_ids).numel() != env_ids.numel():
             raise ValueError("env_ids must be unique.")
         self._robot = robot
+        self.controller_action_factory: _CalibratedCommands | None = None
         self._world_batch_size = qpos.shape[0]
         self.joint_transition_check: (
             Callable[[torch.Tensor, torch.Tensor], None] | None
@@ -833,7 +838,20 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
         get_robot = getattr(simulation, "get_robot", None)
         if not callable(get_robot):
             raise TypeError("simulation must provide get_robot().")
-        if get_robot(robot_uid) is not robot:
+        if isinstance(robot, _PlanningRobot):
+            robot.validate_ownership(simulation)
+            if joint_command_mode != "position" or capture_root_pose:
+                raise ValueError(
+                    "Independent arms require position commands and have no shared root pose"
+                )
+            if planner_cfg is not None and planner_cfg.planner_type not in (
+                "toppra",
+                "trapezoidal",
+            ):
+                raise ValueError(
+                    "Independent arm planning supports TOPPRA or trapezoidal planners"
+                )
+        elif get_robot(robot_uid) is not robot:
             raise ValueError(
                 f"simulation.get_robot({robot_uid!r}) must return the exact "
                 "selected robot."
@@ -1054,6 +1072,13 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             raise TypeError("environment must expose step_dt.") from exc
         if simulation is None or robot is None:
             raise TypeError("environment must expose non-None sim and robot values.")
+        session = getattr(environment, "calibration", None)
+        if session is not None:
+            if getattr(robot, "session", None) is not session:
+                raise ValueError(
+                    "Environment robot does not match its calibration session"
+                )
+            robot = _PlanningRobot(session)
         if planner_cfg is not None and planner_config is not None:
             raise ValueError("planner_cfg and planner_config are mutually exclusive.")
         if planner_config is not None:
@@ -1182,6 +1207,27 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
         self._owner_token.require_open()
         profile = self._robot_profile_binding.build(self._robot)
         self._registration.validate_robot_profile(profile)
+        if isinstance(self._robot, _PlanningRobot):
+            hands = self._robot.session.profile.end_effectors
+            for resource in profile.resources.values():
+                endpoints = [
+                    e
+                    for e in resource.endpoints.values()
+                    if isinstance(e, ControlPartEndpoint)
+                ]
+                motions = {
+                    e.control_part
+                    for e in endpoints
+                    if "motion.cartesian_pose" in e.capabilities
+                }
+                for e in endpoints:
+                    if "interaction.grasp" in e.capabilities and (
+                        e.control_part not in hands
+                        or (motions and motions != {hands[e.control_part]})
+                    ):
+                        raise ValueError(
+                            f"{resource.resource_id}: grasp and motion must belong to the same calibrated arm"
+                        )
         return profile
 
     def create_atomic_skill_engine(
@@ -1246,6 +1292,12 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             raise TypeError("clock must be exactly EnvironmentStepClock.")
         if clock.step_dt != self._step_dt:
             raise ValueError("clock.step_dt must equal the factory Gym cadence.")
+        commands = None
+        if isinstance(self._robot, _PlanningRobot):
+            commands = _CalibratedCommands(self._robot, self._env_ids)
+            runtime_scope_guard = _runtime_scope_validator(
+                commands.check, runtime_scope_guard
+            )
         provider = scene_registry.make_planning_scene_provider(
             engine.motion_generator,
             batch_size=int(self._robot.get_qpos().shape[0]),
@@ -1265,7 +1317,7 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             )
         self._segment_policy_port.bind_clock(clock)
         self._support_clock = clock
-        return SimulationPlanningObservationProvider(
+        observation = SimulationPlanningObservationProvider(
             self._robot,
             shared,
             clock,
@@ -1278,9 +1330,14 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
                 for preset in self._registration.catalog.robot_profile.presets.values()
             ),
             hold_qpos_source=(
-                "drive_target" if cable is not None else self._hold_qpos_source
+                "drive_target"
+                if cable is not None or commands is not None
+                else self._hold_qpos_source
             ),
         )
+
+        observation.controller_action_factory = commands
+        return observation
 
     def create_effect_evidence_providers(
         self,
@@ -1330,7 +1387,9 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
 
         def require_grip_scope() -> None:
             observation_provider.validate_runtime_scope()
-            if self._simulation.get_robot(self._robot.uid) is not self._robot:
+            if isinstance(self._robot, _PlanningRobot):
+                self._robot.validate_ownership(self._simulation)
+            elif self._simulation.get_robot(self._robot.uid) is not self._robot:
                 raise ValueError("Native grip runtime robot ownership changed.")
 
         return tuple(
@@ -1369,6 +1428,17 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             scene_registry=scene_registry,
             engine=engine,
         )
+        from ._calibrated_safety import _WorkcellSafetyFactory
+
+        if validator is not None and isinstance(
+            self._registration.parallel_safety_factory, _WorkcellSafetyFactory
+        ):
+            commands = observation_provider.controller_action_factory
+            if commands is None:
+                raise ValueError(
+                    "Workcell collision checks require calibrated commands"
+                )
+            commands.safety = validator
         if validator is None:
             raise RuntimeError(
                 "The task registration does not declare a parallel safety factory."
@@ -1422,7 +1492,10 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             planner_cfg.sim_instance_id = self._simulation.instance_id
             if isinstance(planner_cfg, CuroboPlannerCfg):
                 self._bind_curobo_scene(planner_cfg)
-            selection_kwargs = (
+            selection_kwargs = {}
+            if isinstance(self._robot, _PlanningRobot):
+                selection_kwargs["robot"] = self._robot
+            selection_kwargs.update(
                 {"env_ids": tuple(self._env_ids.tolist())}
                 if tuple(self._env_ids.tolist())
                 != tuple(range(self._robot.get_qpos().shape[0]))
@@ -1633,27 +1706,50 @@ class SimulationTaskProgramAdapterFactory:
         frames = dict(grasp_contact_frames or {})
         if set(frames) - self._grasp_pose_generator_factories.keys():
             raise ValueError("Contact frame overrides require declared grasp services.")
+        session = getattr(environment, "calibration", None)
+        if session is not None and self._hand_geometry_cfg_factories:
+            raise ValueError(
+                "Calibrated arms require per-robot geometry for articulated hands"
+            )
         generators: dict[str, GraspPoseGenerator] = {}
         for target_id, factory in self._grasp_pose_generator_factories.items():
+            owner = environment.robot
+            native_part = target_id
+            if session is not None:
+                if target_id not in session.profile.end_effectors:
+                    raise ValueError(f"Missing calibrated end effector for {target_id}")
+                uid, native_part = session.profile.routes[target_id]
+                owner = session.robots[uid]
+                binding = (getattr(owner.cfg, "gripper_bindings", None) or {}).get(
+                    target_id
+                )
+                if binding is not None:
+                    arm = session.profile.end_effectors[target_id]
+                    declaration = binding["declaration"]
+                    if (
+                        declaration["motion_part"] != session.profile.routes[arm][1]
+                        or declaration["control_part"] != native_part
+                    ):
+                        raise ValueError(
+                            f"{target_id}: gripper does not match calibrated motion and hand parts"
+                        )
             validator = getattr(factory, "validate_binding", None)
             if validator is not None:
                 if target_id in frames:
                     validator(
-                        environment.robot,
-                        target_id,
+                        owner,
+                        native_part,
                         contact_frame_override=frames[target_id],
                     )
                 else:
-                    validator(environment.robot, target_id)
+                    validator(owner, native_part)
             elif target_id in frames:
                 raise ValueError(
                     "Grasp service cannot validate a contact frame override."
                 )
             create_for_robot = getattr(factory, "create_for_robot", None)
             generator = (
-                factory()
-                if create_for_robot is None
-                else create_for_robot(environment.robot)
+                factory() if create_for_robot is None else create_for_robot(owner)
             )
             if not isinstance(generator, GraspPoseGenerator):
                 raise TypeError(

@@ -1,0 +1,37 @@
+program_id: calibrated_reach
+instruction: Move the probe to its target, then move the other two arms together while the probe holds.
+targets: {}
+program:
+- segment: move_probe
+  steps:
+  - kind: invoke
+    call:
+      kind: registered
+      call_id: simulation.move_end_effector
+      resources:
+        primary: probe
+      arguments:
+        target: goal_probe
+- segment: move_together
+  steps:
+  - kind: parallel
+    branches:
+    - kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        resources:
+          primary: west
+        arguments:
+          target: goal_west
+    - kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        resources:
+          primary: east
+        arguments:
+          target: goal_east
+    barrier:
+      kind: barrier
+      name: arrived

@@ -40,6 +40,7 @@ from embodichain.lab.gym.utils.trajectory_state import (
     restore_trajectory_state,
 )
 from embodichain.utils import logger
+from embodichain.utils.math import xyz_quat_to_4x4_matrix
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.types import EnvObs
@@ -184,6 +185,7 @@ class ReplayWrapper(gym.Wrapper):
             getattr(env, "_final_acceptance_rules", ()), self._trajectory
         )
         self._expand_to_env_count()
+        self._calibration_replay = self._calibration_records(meta)
 
         # Per-env lengths support async vector trajectories.
         lengths = self._trajectory["meta"]["lengths"]
@@ -201,6 +203,53 @@ class ReplayWrapper(gym.Wrapper):
         self._replay_cursor = _ReplayCursor(self._lengths)
         self._replay_steps = self._replay_cursor.steps
         self._commands = _ReplayCommands.from_recording(self._trajectory)
+
+    def _calibration_records(self, meta: dict) -> dict[int, dict[str, Any]] | None:
+        """Bind source episodes to replay rows, including single-episode broadcast."""
+        session = getattr(self.env, "calibration", None)
+        states = self._trajectory["states"]
+        episodes = meta.get("demo_episodes", [])
+        if session is None:
+            if "robots" in states.keys() or any("calibration" in e for e in episodes):
+                raise ValueError("Calibrated replay requires a matching scene")
+            return None
+        if (
+            "robots" not in states.keys()
+            or set(states["robots"].keys()) != set(session.robots)
+            or len(episodes) != int(meta["num_envs"])
+        ):
+            raise ValueError(
+                "Missing or incompatible calibrated robot states or episodes"
+            )
+        for uid, robot in session.robots.items():
+            for key, width in (
+                ("root_pose", 7),
+                ("qpos", robot.dof),
+                ("qvel", robot.dof),
+            ):
+                values = states["robots", uid, key]
+                if (
+                    values.shape != (*states.batch_size, width)
+                    or not torch.isfinite(values).all()
+                ):
+                    raise ValueError(f"Invalid recorded {uid}/{key}")
+        if self._mode == "dynamic" and self._controller_spec is None:
+            manager = self.env.action_manager
+            if (
+                manager is None
+                or meta.get("action_terms")
+                != [d.to_dict() for d in manager.descriptors]
+                or self._trajectory["actions"].shape
+                != (*states.batch_size, manager.total_action_dim)
+                or meta.get("step_dt") != self.env.step_dt
+            ):
+                raise ValueError(
+                    "Recorded policy action layout or cadence differs from calibration"
+                )
+        records = [e.get("calibration") for e in episodes]
+        for record in records:
+            session.validate_record(record)
+        return {i: records[i % len(records)] for i in range(self.env.num_envs)}
 
     def _validate_action_schema(self, meta: dict) -> None:
         """Validate explicit controller recordings before any simulation step."""
@@ -294,7 +343,29 @@ class ReplayWrapper(gym.Wrapper):
             raise ValueError(
                 "Physical-objective/cable replay does not support reset_ids."
             )
+        if self._calibration_replay is not None:
+            options = dict(options or {})
+            if "reset_ids" in options or "calibration_replay" in options:
+                raise ValueError(
+                    "Calibrated replay owns full reset and sample selection"
+                )
+            options["calibration_replay"] = self._calibration_replay
         obs, info = self.env.reset(seed=seed, options=options)
+        if self._calibration_replay is not None:
+            initial = self._trajectory["states"][:, 0]["robots"]
+            for uid, robot in self.env.calibration.robots.items():
+                for key, current in (
+                    ("root_pose", robot.get_local_pose(to_matrix=True)),
+                    ("qpos", robot.get_qpos()),
+                ):
+                    recorded = initial[uid, key].to(current)
+                    if key == "root_pose":
+                        # Opposite signs of a unit quaternion represent the same pose.
+                        recorded = xyz_quat_to_4x4_matrix(recorded)
+                    if not torch.allclose(current, recorded, rtol=0, atol=1e-5):
+                        raise ValueError(
+                            f"Recorded first frame differs from calibration for {uid}/{key}"
+                        )
         # Disable physics during restore so set_local_pose's internal update
         # does not integrate dynamics.
         if self._cable_replay:

@@ -38,6 +38,7 @@ EXPECTED_COMMANDS = {
     "analyze-workspace",
     "annotate-grasp",
     "benchmark",
+    "calibration",
     "data",
     "dataset",
     "decompose-urdf",

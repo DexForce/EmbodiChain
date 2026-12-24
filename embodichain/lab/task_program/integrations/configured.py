@@ -3664,6 +3664,7 @@ def _decode_runtime_services(
                 "hand_geometries",
                 "handover_pose_providers",
                 "registered_semantic_lowerers",
+                "parallel_safety",
                 "control_part_evidence",
                 "nominal_motion_sources",
                 "cable_material",
@@ -3773,6 +3774,39 @@ def _decode_runtime_services(
         raise ValueError(
             f"{path}.registered_semantic_lowerers contains duplicate call IDs."
         )
+    if "parallel_safety" in config:
+        from .simulation._calibrated_safety import (
+            _EmptyArenaSafetyFactory,
+            _WorkcellSafetyFactory,
+        )
+
+        spec = config["parallel_safety"]
+        if spec == "calibrated_empty_arena":
+            safety = _EmptyArenaSafetyFactory()
+        else:
+            scope = f"{path}.parallel_safety"
+            service = _mapping(
+                spec,
+                path=scope,
+                required=frozenset({"kind"}),
+                optional=frozenset({"pad_contacts"}),
+            )
+            if service["kind"] != "calibrated_workcell":
+                raise ValueError(f"{scope}: unknown calibrated collision service")
+            contacts = []
+            for item in _sequence(
+                service.get("pad_contacts", ()), path=f"{scope}.pad_contacts"
+            ):
+                row = _mapping(item, path=scope, required=frozenset({"eef", "object"}))
+                contacts.append(
+                    (
+                        _identifier(row["eef"], path=scope),
+                        _identifier(row["object"], path=scope),
+                    )
+                )
+            if len(set(contacts)) != len(contacts):
+                raise ValueError(f"{scope}: duplicate pad contact")
+            safety = _WorkcellSafetyFactory(pad_contacts=tuple(contacts))
     evidence = (
         None
         if "control_part_evidence" not in config
