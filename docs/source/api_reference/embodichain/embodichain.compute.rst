@@ -165,6 +165,58 @@ Range drift resets the candidate window, and missing intervals invalidate it.
    :members:
    :no-autosummary:
 
+Differentiable spline parameterization
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Pure-PyTorch batched trajectory parameterizations and regularization penalties
+for contact-implicit trajectory optimization and differentiable control.
+``BSplineTrajectoryParam`` caches row-normalized uniform cubic B-spline basis
+matrices with optional leading/trailing endpoint repeats (``end_repeat=2``
+clamps terminal position and velocity) and optional knot-0 DOF pinning
+(``pin_start_indices``). ``DirectTrajectoryParam`` provides the same interface
+for raw per-step control sequences.
+
+.. currentmodule:: embodichain.compute.trajectory
+
+.. autosummary::
+   :nosignatures:
+
+   TrajectoryParamProtocol
+   BSplineTrajectorySpec
+   BSplineTrajectoryParam
+   DirectTrajectoryParam
+   cubic_bspline_basis
+   eval_cubic_bspline
+   knot_smoothness_penalty
+   knot_hold_penalty
+   trajectory_velocity_penalty
+
+.. autoclass:: TrajectoryParamProtocol
+   :members:
+   :no-autosummary:
+
+.. autoclass:: BSplineTrajectorySpec
+   :members:
+   :no-autosummary:
+
+.. autoclass:: BSplineTrajectoryParam
+   :members:
+   :no-autosummary:
+
+.. autoclass:: DirectTrajectoryParam
+   :members:
+   :no-autosummary:
+
+.. autofunction:: cubic_bspline_basis
+
+.. autofunction:: eval_cubic_bspline
+
+.. autofunction:: knot_smoothness_penalty
+
+.. autofunction:: knot_hold_penalty
+
+.. autofunction:: trajectory_velocity_penalty
+
 Kinematics API
 --------------
 
@@ -367,6 +419,10 @@ Submodule reference
       :no-autosummary:
 
    .. automodule:: embodichain.compute.trajectory.stability
+      :members:
+      :no-autosummary:
+
+   .. automodule:: embodichain.compute.trajectory.splines
       :members:
       :no-autosummary:
 
