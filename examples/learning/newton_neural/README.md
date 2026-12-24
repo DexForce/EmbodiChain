@@ -9,11 +9,11 @@ Core `embodichain` and `embodichain-extensions` do **not** require `newton-neura
 Upstream `newton-neural` (`0.1.0+`) requires **Python 3.12+** and **`torch >= 2.11`**.
 
 ```bash
-python -m pip install -e . -e ./extensions
+python -m pip install -e ".[learning]" -e ./extensions
 python -m pip install --no-deps newton-neural
 ```
 
-*(Install `--no-deps` when you already run EmbodiChain's pinned `dexsim-engine` / `newton` / `warp-lang` / `torch` stack, or `pip install newton-neural` in a clean Python 3.12 CUDA environment.)*
+*(The `learning` extra installs `wandb` and `tensorboard` required by PPO `Trainer` in `anymal-bench`; `record`/`train`/`audit` only need `-e . -e ./extensions`. Install `newton-neural` with `--no-deps` when you already run EmbodiChain's pinned `dexsim-engine` / `newton` / `warp-lang` / `torch` stack, or `pip install newton-neural` in a clean Python 3.12 CUDA environment.)*
 
 ## Native Solver Configuration
 

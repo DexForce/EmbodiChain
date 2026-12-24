@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import statistics
 import subprocess
@@ -311,6 +312,10 @@ class _ANYmalCFlatNeuralBenchEnv(ANYmalCFlatEnv):
             "joint_pos": state["qpos"][:, self.policy_joint_ids],
             "joint_vel": state["qvel"][:, self.policy_joint_ids],
             "joint_acc": self._joint_acceleration,
+            # Standalone SolverNeRD predicts state increments only and does not
+            # populate generalized joint torques (joint_qf stays zero). This
+            # benchmark environment measures throughput parity rather than
+            # torque-regularized policy training.
             "joint_torque": self._zero_torque,
             "action": self.locomotion_action,
             "last_action": self.last_locomotion_action,
@@ -427,7 +432,8 @@ def setup_anymal_benchmark(
     ppo_cfg["trainer"]["gym_config"] = str((_TASK_DIR / "env.newton.yaml").resolve())
     checkpoint_path = output / f"anymal_c_{contact_mode}.pt"
     setup_envs = 64 if train_updates > 0 else 16
-    setup_frames = 128 if train_updates > 0 else 32
+    win_len = 17
+    setup_frames = 160 if train_updates > 0 else 48
 
     rt = build_gym_policy_runtime(
         ppo_cfg,
@@ -475,34 +481,66 @@ def setup_anymal_benchmark(
         contacts = pipeline.contacts() if pipeline is not None else None
         sensor = contact_input.sensor(model, binding)
         frames: dict[str, list[torch.Tensor]] = {}
+        done_steps: list[torch.Tensor] = []
         rt.env.reset(seed=seed)
         generator = torch.Generator(device=torch_device).manual_seed(seed)
-        action_scale = 0.5 if train_updates > 0 else 0.25
+        action_scale = 0.35 if train_updates > 0 else 0.25
         for _ in range(setup_frames):
             state = backend.state_0
             if pipeline is not None:
                 pipeline.collide(state, contacts)
+            pre_state = binding.read_state(state)
             contact_frames = sensor.update(state, contacts)
-            frame_data = (
-                binding.read_state(state)
-                | binding.read_control(backend.control)
-                | contact_frames
-            )
-            for key, value in frame_data.items():
-                frames.setdefault(key, []).append(value.clone())
             act = (
                 torch.randn((setup_envs, 12), generator=generator, device=torch_device)
                 * action_scale
             )
-            rt.env.step(act)
+            _, _, terminated, truncated, _ = rt.env.step(act)
+            # Capture the control applied during this step (valid on all
+            # non-reset transitions filtered below).
+            applied_control = binding.read_control(backend.control)
+            frame_data = pre_state | applied_control | contact_frames
+            for key, value in frame_data.items():
+                frames.setdefault(key, []).append(value.clone())
+            done_steps.append(
+                (
+                    torch.as_tensor(terminated, device=torch_device, dtype=torch.bool)
+                    | torch.as_tensor(truncated, device=torch_device, dtype=torch.bool)
+                ).reshape(setup_envs)
+            )
 
         stacked = {key: torch.stack(vals, dim=1) for key, vals in frames.items()}
-        batch = TrajectoryBatch(
-            stacked,
-            torch.ones(setup_envs, dtype=torch.bool, device=torch_device),
-            _FRAME_DT,
+        done_mask = torch.stack(done_steps, dim=1)  # [setup_envs, setup_frames]
+        # Extract contiguous single-episode windows with zero internal resets so
+        # every transition (t -> t+1) uses its exact applied command and never
+        # fits an auto-reset jump.
+        win_indices: list[tuple[int, int, bool]] = []
+        done_cpu = done_mask.cpu().numpy()
+        for world in range(setup_envs):
+            for t0 in range(setup_frames - win_len + 1):
+                if not done_cpu[world, t0 : t0 + win_len - 1].any():
+                    is_ep_start = t0 == 0 or bool(done_cpu[world, t0 - 1])
+                    win_indices.append((world, t0, is_ep_start))
+        if not win_indices:
+            raise RuntimeError(
+                f"No reset-free {win_len}-frame windows collected during ANYmal-C setup"
+            )
+        win_worlds = torch.tensor(
+            [w for w, _, _ in win_indices], device=torch_device, dtype=torch.long
         )
-        nerd.fit_normalization([batch])
+        win_starts = torch.tensor(
+            [t for _, t, _ in win_indices], device=torch_device, dtype=torch.long
+        )
+        win_offsets = torch.arange(win_len, device=torch_device, dtype=torch.long)
+        t_grid = win_starts[:, None] + win_offsets[None, :]
+        w_grid = win_worlds[:, None].expand_as(t_grid)
+        window_frames = {key: val[w_grid, t_grid] for key, val in stacked.items()}
+        window_starts = torch.tensor(
+            [s for _, _, s in win_indices], device=torch_device, dtype=torch.bool
+        )
+        nerd.fit_normalization(
+            [TrajectoryBatch(window_frames, window_starts, _FRAME_DT)]
+        )
         if train_updates > 0:
             nerd.train()
             loss_fn = LossOneStep(noise=0.05)
@@ -510,19 +548,19 @@ def setup_anymal_benchmark(
             schedule = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, train_updates
             )
+            num_windows = len(win_indices)
+            mini_batch = min(64, num_windows)
             for _ in range(train_updates):
-                t0 = int(
-                    torch.randint(
-                        0,
-                        setup_frames - 16,
-                        (1,),
-                        generator=generator,
-                        device=torch_device,
-                    ).item()
+                idx = torch.randint(
+                    0,
+                    num_windows,
+                    (mini_batch,),
+                    generator=generator,
+                    device=torch_device,
                 )
                 sub = TrajectoryBatch(
-                    {key: val[:, t0 : t0 + 16] for key, val in stacked.items()},
-                    torch.ones(setup_envs, dtype=torch.bool, device=torch_device),
+                    {key: val[idx] for key, val in window_frames.items()},
+                    window_starts[idx],
                     _FRAME_DT,
                 )
                 optimizer.zero_grad()
@@ -610,6 +648,22 @@ def setup_anymal_benchmark(
     return report
 
 
+def _median_or_none(values: list[float | None]) -> float | None:
+    present = [v for v in values if v is not None]
+    return statistics.median(present) if present else None
+
+
+def _resolve_repo_root() -> Path:
+    repo_root = Path(__file__).resolve().parents[3]
+    script = repo_root / "scripts/benchmark/rl/locomotion_ppo.py"
+    if not script.is_file():
+        raise RuntimeError(
+            "anymal-bench requires an EmbodiChain source checkout containing "
+            "scripts/benchmark/rl/locomotion_ppo.py"
+        )
+    return repo_root
+
+
 def run_alternating_benchmark(
     output: Path,
     *,
@@ -627,6 +681,26 @@ def run_alternating_benchmark(
     train_updates: int = 0,
 ) -> dict[str, Any]:
     """Run alternating DexUni vs Newton Neural PPO throughput benchmarks."""
+    repo_root = _resolve_repo_root()
+    planned_paths = [
+        output / "benchmark_summary.json",
+        *(
+            output / f"rep{rep}_{backend}"
+            for rep in range(repeats)
+            for backend in ("newton", "newton_neural")
+        ),
+        *(
+            (output / "profile_newton", output / "profile_newton_neural")
+            if with_profile
+            else ()
+        ),
+    ]
+    existing = [str(p) for p in planned_paths if p.exists()]
+    if existing:
+        raise FileExistsError(
+            f"Benchmark output directory already contains prior results: {existing[0]}. "
+            "Use a fresh --output directory."
+        )
     setup = setup_anymal_benchmark(
         output / "setup",
         seed=seed,
@@ -638,6 +712,11 @@ def run_alternating_benchmark(
     )
     dex_runs: list[dict[str, Any]] = []
     neu_runs: list[dict[str, Any]] = []
+    sub_env = os.environ.copy()
+    existing_py = sub_env.get("PYTHONPATH", "")
+    sub_env["PYTHONPATH"] = (
+        f"{repo_root}{os.pathsep}{existing_py}" if existing_py else str(repo_root)
+    )
 
     def invoke(backend: str, cfg_path: str, run_dir: Path, run_seed: int, prof: bool):
         cmd = [
@@ -659,13 +738,13 @@ def run_alternating_benchmark(
             "--seed",
             str(run_seed),
             "--output",
-            str(run_dir),
+            str(run_dir.resolve()),
         ]
         if backend == "newton_neural":
             cmd += ["--import-module", "examples.learning.newton_neural._anymal_bench"]
         if prof:
             cmd.append("--profile")
-        subprocess.run(cmd, check=True)
+        subprocess.run(cmd, check=True, cwd=repo_root, env=sub_env)
         return json.loads((run_dir / "result.json").read_text())
 
     for rep in range(repeats):
@@ -752,8 +831,8 @@ def run_alternating_benchmark(
             "median_rollout_ms": round(
                 statistics.median(r["rollout_ms"] for r in dex_runs), 2
             ),
-            "median_vram_peak_mib": statistics.median(
-                r["vram_peak_mib"] for r in dex_runs
+            "median_vram_peak_mib": _median_or_none(
+                [r["vram_peak_mib"] for r in dex_runs]
             ),
             "runs": dex_runs,
         },
@@ -763,8 +842,8 @@ def run_alternating_benchmark(
             "median_rollout_ms": round(
                 statistics.median(r["rollout_ms"] for r in neu_runs), 2
             ),
-            "median_vram_peak_mib": statistics.median(
-                r["vram_peak_mib"] for r in neu_runs
+            "median_vram_peak_mib": _median_or_none(
+                [r["vram_peak_mib"] for r in neu_runs]
             ),
             "runs": neu_runs,
         },

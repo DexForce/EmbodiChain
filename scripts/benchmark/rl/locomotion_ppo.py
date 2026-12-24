@@ -124,9 +124,11 @@ def _load_config(
     if path is None:
         gym_config = task_dir / f"env{suffix}.yaml"
     else:
-        gym_config = Path(config["trainer"]["gym_config"]).expanduser()
-        if not gym_config.is_absolute() and (path.parent / gym_config).is_file():
-            gym_config = path.parent / gym_config
+        from embodichain.utils.config_paths import resolve_config_path
+
+        gym_config = resolve_config_path(
+            config["trainer"]["gym_config"], base_dir=config_path.parent
+        )
     if envs is None:
         envs = int(config["trainer"]["num_envs"])
     config["trainer"].update(
@@ -421,8 +423,12 @@ def _run(args: argparse.Namespace, result: dict, gc_monitor: _GCMonitor) -> None
     execute_init_hooks()
     for module_name in args.import_module:
         importlib.import_module(module_name)
-    config = _load_config(
-        args.task_dir, args.backend, args.envs, args.steps, path=args.config
+    config = (
+        _load_config(args.task_dir, args.backend, args.envs, args.steps)
+        if args.config is None
+        else _load_config(
+            args.task_dir, args.backend, args.envs, args.steps, path=args.config
+        )
     )
     config["trainer"]["seed"] = args.seed
     env_config = yaml.safe_load(Path(config["trainer"]["gym_config"]).read_text())
@@ -440,7 +446,8 @@ def _run(args: argparse.Namespace, result: dict, gc_monitor: _GCMonitor) -> None
     if args.config is None:
         config["trainer"]["gym_config"] = str(env_path.resolve())
     (args.output / "ppo.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
-    result["env_id"] = env_config["id"]
+    if "id" in env_config:
+        result["env_id"] = env_config["id"]
     result["configuration"] = {
         "policy": config["policy"],
         "algorithm": config["algorithm"],
@@ -529,20 +536,20 @@ def _run(args: argparse.Namespace, result: dict, gc_monitor: _GCMonitor) -> None
                 backend.mujoco_solver.mjw_data.overflow.numpy().any()
             ):
                 raise RuntimeError("MJWarp capacity or solver iteration limit reached")
-            done = batch["done"][:, : args.steps]
-            done_rows, done_frames = torch.stack(
-                (done.sum(), done.any(dim=0).sum())
-            ).tolist()
-            result["updates"].append(
-                {
-                    "warmup": warming,
-                    "rollout": rollout,
-                    "ppo_update": update,
-                    "done_rows": done_rows,
-                    "done_frames": done_frames,
-                    "losses": {k: float(v) for k, v in losses.items()},
-                }
-            )
+            update_entry: dict[str, Any] = {
+                "warmup": warming,
+                "rollout": rollout,
+                "ppo_update": update,
+                "losses": {k: float(v) for k, v in losses.items()},
+            }
+            if "done" in batch.keys():
+                done = batch["done"][:, : args.steps]
+                done_rows, done_frames = torch.stack(
+                    (done.sum(), done.any(dim=0).sum())
+                ).tolist()
+                update_entry["done_rows"] = done_rows
+                update_entry["done_frames"] = done_frames
+            result["updates"].append(update_entry)
             resources.sample("warmup" if warming else f"measured_{index}")
         delta = max(
             float((old - new.detach()).abs().max())
@@ -613,9 +620,14 @@ def main() -> None:
     if args.backend == "newton_neural" and args.config is None:
         parser.error("--backend newton_neural requires --config")
     if args.envs is None:
-        args.envs = _load_config(
-            args.task_dir, args.backend, None, args.steps, path=args.config
-        )["trainer"]["num_envs"]
+        loaded = (
+            _load_config(args.task_dir, args.backend, None, args.steps)
+            if args.config is None
+            else _load_config(
+                args.task_dir, args.backend, None, args.steps, path=args.config
+            )
+        )
+        args.envs = loaded["trainer"]["num_envs"]
     if (
         min(
             args.envs,

@@ -214,6 +214,16 @@ def test_config_rejects_incomplete_minibatches(envs: int, steps: int) -> None:
 
 
 @pytest.mark.no_sim
+def test_config_from_explicit_official_ppo_yaml_resolves_gym_config() -> None:
+    """Explicit --config preserves official-task logical gym_config resolution."""
+    anymal_ppo = (TASK_DIR.parent / "anymal_c_flat/agents/ppo.newton.yaml").resolve()
+    config = _load_config(TASK_DIR, "newton", 32, 24, path=anymal_ppo)
+    assert Path(config["trainer"]["gym_config"]).is_file()
+    assert config["trainer"]["num_envs"] == 32
+    assert config["algorithm"]["cfg"]["batch_size"] == 192
+
+
+@pytest.mark.no_sim
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
 @pytest.mark.parametrize(
     "use_cpu,device_is_cuda", [(False, True), (True, False), (False, False)]

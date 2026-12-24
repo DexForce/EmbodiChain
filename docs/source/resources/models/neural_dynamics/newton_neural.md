@@ -9,9 +9,11 @@ Unlike EmbodiChain's standalone {doc}`NeRD <nerd>` model package, Newton Neural 
 `newton-neural` is an **optional** dependency that requires **Python 3.12+** and **`torch >= 2.11`**. Core `embodichain` and `embodichain-extensions` install and discover solver providers without importing `newton_neural`.
 
 ```bash
-python -m pip install -e . -e ./extensions
+python -m pip install -e ".[learning]" -e ./extensions
 python -m pip install --no-deps newton-neural
 ```
+
+*(Include the `learning` extra when running the PPO `anymal-bench` workflow, which imports `wandb` and `tensorboard` via `Trainer`.)*
 
 Current support scope:
 - Upstream `PredictionStateIncrement` + `SystemArticulation` checkpoints (`FlashNeRD`).
