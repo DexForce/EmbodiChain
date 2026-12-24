@@ -223,9 +223,12 @@ def _detect_physics(selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any])
 
 
 def _count_program_segments(node: Any) -> int:
-    """Recursively count ``kind: segment`` nodes in a decoded Task Program YAML."""
+    """Recursively count canonical (``kind: segment``) and shorthand (``segment: <name>``) segments."""
     if isinstance(node, Mapping):
-        total = 1 if str(node.get("kind") or "").strip() == "segment" else 0
+        is_seg = str(node.get("kind") or "").strip() == "segment" or isinstance(
+            node.get("segment"), str
+        )
+        total = 1 if is_seg else 0
         for value in node.values():
             total += _count_program_segments(value)
         return total
