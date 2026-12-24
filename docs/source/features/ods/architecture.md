@@ -7,15 +7,10 @@ and student evaluation remain application responsibilities.
 
 ## L1 and L2 caches
 
-```{raw} html
-:file: ../../_static/ods/ods-architecture-animated.svg
-```
-
-*Animated ODS cache mechanisms (<a href="../../_static/ods/ods-architecture-animated.svg" target="_blank" rel="noopener">open full-size SVG</a>):
-panel **(b)** contrasts bounded **L1 → L2 FIFO retention** (eviction drops
-retained windows) against **DAgger archive replay** (commit immutable shards
-before `consumer_ack`, with a read-through **L2 LRU** cache whose evictions
-preserve the durable archive).*
+See panel **(b)** of the [animated ODS overview](../online_data.md)
+(<a href="../../_static/ods/ods-architecture-animated.svg" target="_blank" rel="noopener">open full-size SVG</a>)
+for a visual walkthrough of how **L1**, **L2**, and the **durable archive**
+interact across FIFO retention and DAgger LRU replay.
 
 | Storage | Owner and data | Lifetime |
 | --- | --- | --- |
