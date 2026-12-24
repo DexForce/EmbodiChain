@@ -28,7 +28,7 @@ import pytest
 import trimesh
 
 from embodichain.data import get_data_path
-from embodichain.extensions.robots import DexforceH1Cfg
+from embodichain.extensions.robots import DexforceH1Cfg, _motion
 from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
 from embodichain.extensions.robots.dexforce.h1 import _appearance, motion
 from embodichain.lab.sim.cfg import RobotCfg
@@ -153,7 +153,7 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         if link.find("visual") is not None and link.find("collision") is None
     }
     assert len(visual_only) == 13
-    monkeypatch.setattr(motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
     box = motion.h1_motion_robot_cfg()
     spheres = motion.h1_motion_robot_cfg(foot_collision="spheres")
     for cfg in (box, spheres):
@@ -192,7 +192,7 @@ def test_h1_sphere_contacts_without_visual_assets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The physics-only training URDF must work in an empty data root."""
-    monkeypatch.setattr(motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
     source = tmp_path / "h1.urdf"
     source.write_bytes(
         (
@@ -272,7 +272,9 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
             right = model.body("arena_0_r_ankle_x_link").id
             pad = next(i for i, body in enumerate(model.geom_bodyid) if body == right)
             model.geom_pos[pad, 2] += 0.01
-            with pytest.raises(ValueError, match="matching H1 foot pad layouts"):
+            with pytest.raises(
+                ValueError, match="Foot geometry differs from the tracking profile"
+            ):
                 Projector(model)
     finally:
         sim.destroy(exit_process=False)

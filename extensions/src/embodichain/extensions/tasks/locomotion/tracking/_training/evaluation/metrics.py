@@ -49,7 +49,7 @@ def clip_metrics(
 
 
 def summary(rows: list[dict], *, invalid: int) -> dict:
-    """Reduce each clip once, using the same mask and units for both state layouts."""
+    """Reduce each clip once, using the same mask and units across deployments."""
     return dict(
         clips=len(rows),
         complete=sum(r["complete"] for r in rows),

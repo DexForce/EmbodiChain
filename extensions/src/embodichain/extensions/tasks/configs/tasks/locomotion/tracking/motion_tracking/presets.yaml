@@ -1,26 +1,4 @@
-# Physical collection counts are independent of the policy update ratio.
-# Physical defaults are applied only when the deployment omits the setting.
-layouts:
-  scene:
-    policy_first: false
-    zero_critic_output: false
-    group_by_policy_update: false
-    compile_mode: reduce-overhead
-    task_options:
-      reference_orientation_history: true
-      full_reference_residual: true
-      xy_feedback: false
-      randomize_com_once: true
-      adaptive_sampling: true
-      reset_noise: true
-      domain_randomization: true
-  packed:
-    policy_first: true
-    zero_critic_output: true
-    group_by_policy_update: true
-    action_adjoint_max_norm: 0.1
-    checkpoint_every: 5000
-
+# Method settings apply to every robot and Newton solver.
 defaults:
   policy:
     name: motion_tracking
@@ -53,6 +31,15 @@ defaults:
   trainer:
     num_envs: 4096
   workflow:
+    compile_mode: reduce-overhead
+    task_options:
+      reference_orientation_history: true
+      full_reference_residual: true
+      xy_feedback: false
+      randomize_com_once: true
+      adaptive_sampling: true
+      reset_noise: true
+      domain_randomization: true
     kind: convergence
     log_every: 50
     warmup_updates: 0
@@ -120,7 +107,7 @@ methods:
         actor_final_fraction: 0.25
         hard_fraction: 0.25
 
-# Full scene baseline, independent of compact method defaults.
+# Full SuperMimic baseline, independent of compact method defaults.
 supermimic:
   trainer:
     num_envs: 4096

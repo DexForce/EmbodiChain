@@ -1,0 +1,10 @@
+protocol: contact
+anchors: anchors.h1.json
+clips: 40
+turns: 95
+min_reward: 0.75
+max_joint_rad: 0.15
+max_root_m: 0.2
+max_worst_root_m: 0.5
+max_rotation_deg: 10
+max_slip_mps: 0.12

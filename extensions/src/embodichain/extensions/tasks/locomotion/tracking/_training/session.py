@@ -27,11 +27,17 @@ from typing import Any
 from uuid import uuid4
 
 import torch
-from embodichain.extensions.models.policy import motion_tracking  # Register the policy.
+from embodichain.extensions.models.policy import (
+    motion_tracking as motion_tracking,
+)  # Register the policy.
 from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
 from embodichain.learning.rl.policies import build_policy
 
-from .backends import backend_type
+from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+from embodichain.lab.gym.utils.registration import build_env
+from embodichain.learning.rl.env import build_learning_env
+from ..motion_model import replay_motion_starts
+from .storage.identity import identity
 from .config import recipe_identity
 from .learning.online import OnlineWorld, build_algorithm
 from .learning.method import TrackingMethod, build_model, model_error_weights
@@ -43,7 +49,7 @@ __all__: list[str] = []
 
 
 def trainer_config(flow: dict) -> DifferentiableTrainerCfg:
-    """Use the same complete-horizon APG settings for both imagination layouts."""
+    """Use the same complete-horizon APG settings for all robots."""
     return DifferentiableTrainerCfg(
         rollout_mode="complete",
         segment_length=flow["horizon"],
@@ -65,7 +71,7 @@ def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
 
 
 class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
-    """One measured-model and policy training session for both state layouts."""
+    """One measured-model and policy training session for all deployments."""
 
     def __init__(
         self,
@@ -98,10 +104,20 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         torch.manual_seed(self.workflow["seed"])
         self._saved_policy: Path | None = None
         self.record_policy_actions = record_policy_actions
-        layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
-        self.backend = backend_type(layout)(gym, self.workflow)
-        self.env = self.backend.env
+        flow = self.workflow
+        torch.set_num_threads(4)
+        torch.backends.cuda.matmul.allow_tf32 = flow.get("tf32", False)
+        torch.backends.cudnn.allow_tf32 = flow.get("tf32", False)
+        gym["env"]["extensions"]["motion_tracking"].setdefault(
+            "compile_mode", flow.get("compile_mode")
+        )
+        cfg = config_to_cfg(gym)
+        cfg.episode_context_in_info = flow.get("episode_context_in_info", False)
+        cfg.init_rollout_buffer = False
+        self.env = build_env(gym["id"], base_env_cfg=cfg)
+        self.imagined = None
         try:
+            self.env.reset(seed=flow["seed"])
             self._setup_learning()
             self.identity = self._identity()
             self.construction_seconds = time.perf_counter() - self.invocation_started
@@ -115,8 +131,11 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         gym = deepcopy(self.gym_config)
         gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
         motion = self.env.motion
+        task = self.env.motion_cfg.to_dict()
+        task.pop("compile_mode", None)
         return {
-            **self.backend.identity(),
+            **identity(self.env),
+            "task": task,
             "gym": gym,
             "reflection": self.env.profile.reflection(),
             "model_weights": self.env.profile.model_weights,
@@ -145,34 +164,43 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
         self._bind_dimensions(block)
-        if self.learning.policy_first:
-            self._build_policy(block, self.env)
         self._build_world()
-        imagined = self.backend.imagination(self.model, self.replay)
-        if not self.learning.policy_first:
-            self._build_policy(block, imagined)
+        e = self.env
+        flow = self.workflow
+        batch = flow["learning_batch"]
+        self.imagined = build_learning_env(
+            "MotionTrackingModelRL",
+            num_envs=batch,
+            device=e.device,
+            horizon=flow["horizon"],
+            compile_mode=flow.get("compile_mode"),
+            observation_noise=e.motion_cfg.observation_noise,
+            model=self.model,
+            motion=e.motion,
+            task=e.task,
+            start_provider=lambda: replay_motion_starts(
+                self.replay, batch, e.task, e.motion
+            ),
+        )
+        self._build_policy(block, self.imagined)
         self.learning.bind(
             self.env,
             self.policy.actor,
             self.algorithm,
             self.learner,
             self.replay,
-            consecutive_frames=self.backend.consecutive_frames,
         )
-        flow = self.workflow
         mode = flow.get("compile_mode")
         if mode is not None:
             self.policy.actor.compile(mode=mode, fullgraph=True)
         self.deterministic_fraction = flow["deterministic_fraction"]
-        self.bind_imagination(trainer_config(flow), imagined)
+        self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
 
     def _build_policy(self, block: dict, env: Any) -> None:
         self.policy = build_policy(
             block, env.single_observation_space, env.single_action_space, env.device
         )
-        if self.learning.zero_critic_output:
-            torch.nn.init.zeros_(self.policy.critic[-1].weight)
         self.algorithm = build_algorithm(
             self.config["algorithm"], self.policy, env.device
         )
@@ -188,7 +216,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         extras = dict(
             frame=(None, torch.int64),
             previous_action=(dof, torch.float32),
-            **self.backend.replay_fields(),
+            usable=(None, torch.bool),
         )
         if self.record_policy_actions:
             extras["policy_action"] = (dof, torch.float32)
@@ -215,7 +243,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         if self.workflow.get("compile_mode") is not None:
             torch.compiler.cudagraph_mark_step_begin()
         before = self.env.capture_transition_start()
-        obs = self.env.get_obs()["policy"]
+        obs = self.env.policy_observation()
         if update_normalization:
             self.policy.update_actor_normalization(obs)
             if self.learning.tied is not None:
@@ -278,7 +306,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return checkpoint
 
     def update(self) -> dict:
-        stats = self.advance(policy_boundary=self.learning.group_by_policy_update)
+        stats = self.advance()
         return dict(
             **stats,
             **{k: float(v) for k, v in self.latest_collection.items()},
@@ -290,11 +318,10 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def evaluate(self, label: str, cap: int | None = None) -> dict:
         """Score the exported actor with the physical deployment."""
         started = time.perf_counter()
-        evaluation = self.backend.evaluate(
-            actor=self.evaluation_actor(),
-            export=self._export_policy,
-            output=self.output / f"evaluation-{label}.json",
-            cap=cap,
+        from .evaluation.physical import evaluate_isolated
+
+        evaluation = evaluate_isolated(
+            self._export_policy(), self.output / f"evaluation-{label}.json", cap
         )
         elapsed = time.perf_counter() - started
         self.phase_times["evaluation"] += elapsed
@@ -310,7 +337,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             config=dict(self.workflow, amp=self.model.cfg.amp_bfloat16),
             gym_config=self.gym_config,
             motion=self.identity["motion"],
-            motion_path=self.backend.motion_path,
+            motion_path=self.env.path,
             device=self.env.device,
             resume_checkpoint=self.resume_checkpoint,
         ).name
@@ -398,4 +425,6 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return result
 
     def close(self) -> None:
-        self.backend.close()
+        if self.imagined is not None:
+            self.imagined.close()
+        self.env.close()

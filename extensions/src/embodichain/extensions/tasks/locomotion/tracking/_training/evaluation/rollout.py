@@ -40,8 +40,7 @@ def rollout(
 ) -> torch.Tensor:
     """Run from the supplied clip starts. A stopped row can never rejoin a clip.
 
-    Both drivers measure the last usable successor before stopping a row. Each driver owns just that transition
-    and its statistics. Polling packed rows by group avoids a host sync per tick.
+    Count only transitions through the first terminal successor.
     """
     for step in range(1, horizon + 1):
         if (step - 1) % check_every == 0 and not bool(active.any()):
@@ -74,17 +73,22 @@ def record_trajectory(
 
 
 def load_policy(env: Any, weights: dict) -> torch.nn.Module:
-    """Build against the actual observation spaces and strictly load the actor and critic."""
+    """Validate the policy inputs and actions used for inference and strictly load all weights."""
     from embodichain.extensions.models.policy.motion_tracking import (
         MotionTrackingPolicy,
+        MotionTrackingPolicyCfg,
     )
 
-    net = MotionTrackingPolicy.from_config(
-        {"cfg": weights["_extra_state"]},
-        obs_space=env.single_observation_space,
-        action_space=env.single_action_space,
-        device=env.device,
-    )
+    cfg = MotionTrackingPolicyCfg(**weights["_extra_state"])
+    if (
+        cfg.history_dim + cfg.goal_dim
+        != env.single_observation_space["policy"].shape[-1]
+        or cfg.action_dim != env.single_action_space.shape[-1]
+    ):
+        raise ValueError(
+            "Policy observation or action dimensions differ from the deployment"
+        )
+    net = MotionTrackingPolicy(cfg, device=env.device)
     net.load_state_dict(weights, strict=True)
     net.actor.cfg.amp_bfloat16 = False
     return net.eval()

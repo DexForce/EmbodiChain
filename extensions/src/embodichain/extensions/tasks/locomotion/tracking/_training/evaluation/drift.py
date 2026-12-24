@@ -29,7 +29,7 @@ _WINDOWS = {"500ms": 0.5, "2s": 2, "5s": 5}
 def root_drift(error: np.ndarray, dt: float) -> dict[str, float | None]:
     """Measure signed position differences before reducing over time.
 
-    Row zero is the physical start. Both layouts exclude it from pose RMSE and use
+    Row zero is the physical start. Exclude it from pose RMSE and use
     it for the first displacement window. Never pad an unreached timestamp.
     """
     error = np.asarray(error, dtype=np.float64)

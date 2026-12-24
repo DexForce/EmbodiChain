@@ -26,7 +26,7 @@ from scipy.spatial.transform import Rotation
 
 from ...._motion import limit_rate
 from ._kinematics import ARM, Targets
-from .._tracking import DT, ROOT_Q
+from ._layout import DT, ROOT_Q
 from ._model import (
     MAX_JOINT_SPEED,
     MAX_PENETRATION,

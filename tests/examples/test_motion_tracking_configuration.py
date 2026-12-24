@@ -37,13 +37,43 @@ from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoi
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-@pytest.mark.parametrize("robot", ["g1", "rp1"])
-def test_supermimic_retains_original_schedule_and_observations(robot):
-    """Lock down the scene baseline independently of compact method defaults."""
-    config = compose(
-        load_config(f"{_ROOT}/agents/model_based_full.{robot}.yaml"), Path.cwd()
+@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+def test_solver_selection_is_independent_of_profile_and_method(method):
+    """Each robot keeps its controls and protocol when the solver changes."""
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
     )
-    validate_recipe(config, "scene")
+
+    selector = load_config(f"{_ROOT}/agents/{method}.yaml")
+    shared_recipe = None
+    for robot, dof in (("g1", 29), ("h1", 31), ("rp1", 28)):
+        physical = None
+        for suffix, solver in (("newton", "mujoco_warp"), ("dexuni", "dexuni")):
+            selector["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.{suffix}.yaml"
+            config = compose(selector, Path.cwd())
+            gym = deployment(config)
+            physics = gym["physics_config"]
+            assert gym["physics"] == "newton"
+            assert physics["solver_cfg"]["solver_type"] == solver
+            assert physics["physics_dt"] * gym["env"][
+                "sim_steps_per_control"
+            ] == pytest.approx(0.02)
+            assert physics["num_substeps"] == 4
+            profile, _ = resolve_options(gym["env"]["extensions"]["motion_tracking"])
+            assert len(profile.joint_names) == dof
+            if physical is None:
+                physical = gym["env"], gym["robot"]
+            assert physical == (gym["env"], gym["robot"])
+            if shared_recipe is None:
+                shared_recipe = recipe_identity(config)
+            assert shared_recipe == recipe_identity(config)
+
+
+@pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
+def test_supermimic_retains_original_schedule_and_observations(robot):
+    """Lock down the SuperMimic baseline independently of compact method defaults."""
+    config = compose(_load_recipe(f"supermimic.{robot}"), Path.cwd())
+    validate_recipe(config)
     flow = config["workflow"]
     assert (flow["collections"], flow["updates_per_collect"], flow["wm_batches"]) == (
         60000,
@@ -74,32 +104,41 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     )
 
 
-@pytest.mark.parametrize("layout", ["scene", "packed"])
-def test_deployment_requires_explicit_layout_and_profile(layout):
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        deployment_options,
-    )
+@pytest.mark.parametrize("method", ["blinkmimic", "xmimic_v2", "supermimic"])
+def test_component_can_own_complete_task_options(tmp_path, method):
+    """The agent must not inspect an unexpanded deployment to select its settings."""
+    import json
 
-    path = "env.g1.newton.yaml" if layout == "scene" else "env.h1.dexuni.yaml"
-    for key in ("state_layout", "profile"):
-        gym = load_config(f"{_ROOT}/{path}")
-        del gym["env"]["extensions"]["motion_tracking"][key]
-        with pytest.raises(ValueError, match="state_layout and profile"):
-            deployment_options(gym)
+    source = _load_recipe(method + ".rp1")
+    inline = deployment(compose(source, Path.cwd()))
+    env = load_config(f"{_ROOT}/env.yaml")
+    env["env"] = inline["env"]
+    entry = {
+        "id": inline["id"],
+        "environment": {"component": "world.yaml"},
+        "robot": inline["robot"],
+        "sensor": [],
+    }
+    (tmp_path / "world.yaml").write_text(json.dumps(env))
+    (tmp_path / "run.yaml").write_text(json.dumps(entry))
+    source["trainer"]["gym_config"] = "run.yaml"
+    resolved = deployment(compose(source, tmp_path))
+    assert resolved["env"] == inline["env"]
+    assert resolved["physics_config"] == inline["physics_config"]
 
 
 @pytest.mark.parametrize(
     "owner,name", [("algorithm", "APG_ACTOR_CRITIC"), ("policy", "MOTION_TRACKING")]
 )
 def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner, name):
-    config = load_config(f"{_ROOT}/agents/model_based.g1.yaml")
+    config = compose(_load_recipe("model_based.g1"), Path.cwd())
     block = config[owner]
     block["name"] = name
     original = deepcopy(config)
     saved_identity = recipe_identity(config)
     resumed = deepcopy(config)
     resumed["workflow"]["collections"] = 20
-    validate_recipe(resumed, "scene")
+    validate_recipe(resumed)
     assert config == original
     original["workflow"]["collections"] = 20
     assert resumed == original
@@ -118,17 +157,7 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
         "workflow": {},
     }
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
-        validate_recipe(config, "scene")
-
-
-def test_packed_requires_complete_drive_calibration_before_simulation() -> None:
-    from types import SimpleNamespace
-    from embodichain.extensions.tasks.locomotion.tracking._packed import prepare_packed
-
-    profile = SimpleNamespace(drives={"stiffness": {}, "damping": {}})
-    with pytest.raises(ValueError, match="Missing packed drive tables.*armature"):
-        with prepare_packed(SimpleNamespace(), profile):
-            pytest.fail("An incomplete calibration reached scene compilation")
+        validate_recipe(config)
 
 
 def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
@@ -173,11 +202,9 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     from types import SimpleNamespace
     import torch
     from embodichain.extensions.robots._motion import load_tracking_profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.backends import (
-        verify_deployment,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.backends.scene import (
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
         identity,
+        verify_deployment,
     )
     from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
 
@@ -304,11 +331,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
 
     state["gym_config"] = {
         "id": "MotionTrackingRL-v1",
-        "env": {
-            "extensions": {
-                "motion_tracking": {"profile": "unitree/g1", "state_layout": "scene"}
-            }
-        },
+        "env": {"extensions": {"motion_tracking": {"profile": "unitree/g1"}}},
     }
     torch.save(state, path)
     with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
@@ -319,8 +342,6 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
 
 
 def _load_recipe(recipe: str) -> dict:
-    if recipe.startswith("model_based"):
-        return load_config(f"{_ROOT}/agents/{recipe}.yaml")
     preset, robot = recipe.split(".")
     data = load_config(f"{_ROOT}/agents/{preset}.yaml")
     data["trainer"][
@@ -331,7 +352,7 @@ def _load_recipe(recipe: str) -> dict:
 
 @pytest.mark.parametrize(
     "recipe",
-    ["model_based_full.g1", "model_based_full.h1", "xmimic_v2.g1", "blinkmimic.h1"],
+    ["supermimic.g1", "supermimic.h1", "xmimic_v2.g1", "blinkmimic.h1"],
 )
 def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
     """An expanded run config must resolve to the same physical deployment."""
@@ -358,7 +379,7 @@ def test_compact_optional_workflow_fields(recipe):
     selector["workflow"].update(clips=clips, eval_cap=32)
     config = compose(selector, Path.cwd())
     options = deployment(config)["env"]["extensions"]["motion_tracking"]
-    validate_recipe(config, options["state_layout"])
+    validate_recipe(config)
     assert options["clips"] == clips and config["workflow"]["eval_cap"] == 32
     selector["workflow"]["eval_caps"] = 32
     with pytest.raises(ValueError, match="eval_caps"):

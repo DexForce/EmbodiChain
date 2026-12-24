@@ -28,7 +28,7 @@ import time
 import torch
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
-from .config import compose, deployment, policy_boundary, validate_recipe
+from .config import compose, deployment, validate_recipe
 
 __all__: list[str] = []
 
@@ -74,15 +74,12 @@ def _prepare(
     ):
         raise ValueError("Fixed-model training requires --wm-checkpoint or --resume")
     gym = deployment(recipe)
-    layout = gym["env"]["extensions"]["motion_tracking"]["state_layout"]
-    validate_recipe(recipe, layout)
+    validate_recipe(recipe)
     rate = flow["updates_per_collect"]
     if updates is not None:
         target = math.ceil(updates / rate - 1e-12)
     else:
         target = flow["collections"] if collections is None else collections
-        if flow.get("group_by_policy_update"):
-            policy_boundary(target, rate)
     if not 1 <= target <= flow["collections"]:
         raise ValueError("Requested target is outside the physical collection budget")
     return target, gym

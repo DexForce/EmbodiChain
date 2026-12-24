@@ -217,8 +217,11 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "source": "official",
         "provider_config": {
             "session_backend": "native_gym",
-            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/model_based_full.g1.yaml",
-            "motion_inference": {"reference_displacement": False},
+            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
+            "motion_inference": {
+                "reference_displacement": False,
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml",
+            },
             "playground_setup": {
                 "downloads": ("motion_inference",),
                 "dependencies": (
@@ -280,10 +283,11 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "default_for_robot": True,
         "provider_config": {
             "pretrained_model_id": _H1_MOTION,
-            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/model_based_full.h1.yaml",
+            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
             "motion_inference": {
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.dexuni.yaml",
                 "reference_displacement": False,
-                "physics": "6dc9950a2efe5c332bb6e201067b83085997198fc59856bd7265abbe6041fef7",
+                "physics": "01067aff2c01d40cefbeaceec7b8ca96ba00e67fcf495a7a39460287dbe9b3bf",
             },
             "playground_setup": {"dependencies": ("NVIDIA GPU", "LAFAN1H1/motion.npz")},
         },

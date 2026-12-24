@@ -208,9 +208,7 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     )
 
     task, state = task_and_state()
-    _, options = resolve_options(
-        {"profile": "unitree/g1", "state_layout": "scene", "observation_noise": False}
-    )
+    _, options = resolve_options({"profile": "unitree/g1", "observation_noise": False})
     assert options.motion_path == "LAFAN1G1/motion.npz"
     task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)

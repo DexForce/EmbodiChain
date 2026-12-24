@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Collect G1 physical transitions and fit an eight-step world model through shared SL."""
+"""Collect physical transitions and fit an eight-step world model through shared SL."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def prediction_metrics(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--config", type=Path, required=True, help="G1 Gym deployment YAML"
+        "--config", type=Path, required=True, help="Motion tracking Gym deployment YAML"
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--num-envs", type=int, default=160)
@@ -137,7 +137,7 @@ def main() -> None:
     torch.backends.cuda.matmul.allow_tf32 = False
     config = yaml.safe_load(args.config.read_text())
     config["num_envs"] = args.num_envs
-    cfg = config_to_cfg(config)
+    cfg = config_to_cfg(config, source_path=args.config)
     cfg.init_rollout_buffer = False
     with MotionTrackingEnv(cfg) as env:
         env.reset(seed=args.seed)

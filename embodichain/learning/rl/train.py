@@ -101,7 +101,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--gym-config",
-        help="Bind a workflow agent with trainer.gym_config: null to a deployment.",
+        help="Bind an agent with trainer.gym_config: null to a deployment.",
     )
     parser.add_argument(
         "--distributed",
@@ -484,11 +484,13 @@ def train_from_config(
     trainer_cfg = cfg_data["trainer"]
     workflow = resolve_workflow(cfg_data)
     if gym_config is not None:
-        if workflow is None or trainer_cfg.get("gym_config", False) is not None:
+        if trainer_cfg.get("gym_config", False) is not None:
             raise ValueError(
-                "--gym-config requires a workflow agent with trainer.gym_config: null"
+                "--gym-config requires an agent with trainer.gym_config: null"
             )
         trainer_cfg["gym_config"] = str(resolve_config_path(gym_config).resolve())
+    elif trainer_cfg.get("gym_config", False) is None:
+        raise ValueError("Bind this agent to a deployment with --gym-config")
     if workflow is not None:
         if (
             profile

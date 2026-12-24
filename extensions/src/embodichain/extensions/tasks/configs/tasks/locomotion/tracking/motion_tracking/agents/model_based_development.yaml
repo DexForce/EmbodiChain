@@ -1,0 +1,23 @@
+trainer:
+  num_envs: 512
+  gym_config: null
+workflow:
+  clips:
+  - walk1_subject1
+  - dance1_subject1
+  - jumps1_subject1
+  - fallAndGetUp1_subject1
+  learning_batch: 512
+  warmup_updates: 500
+  collections: 2000
+  wm_batch: 512
+  eval_every: 500
+  checkpoint_every: 500
+  snapshot_every: 500
+  log_every: 100
+  compile_mode: null
+  preset: supermimic
+policy:
+  name: motion_tracking
+algorithm:
+  name: apg_actor_critic

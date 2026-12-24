@@ -111,7 +111,7 @@ def run_loop(
     first_eval: int | None = None,
     prepare_online: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Count physical collections even when a backend groups multiple steps."""
+    """Count physical collections independently of the policy update rate."""
     config = output / "configs" / "train.json"
     config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"

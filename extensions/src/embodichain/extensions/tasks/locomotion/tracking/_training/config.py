@@ -54,9 +54,6 @@ _WORKFLOW_KEYS = frozenset(
         "action_noise",
         "eval_every",
         "wm_cuda_graph",
-        "policy_first",
-        "zero_critic_output",
-        "group_by_policy_update",
         "mimic_cuda_graph",
         "collections",
         "snapshot_every",
@@ -139,14 +136,12 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         raise ValueError("Full recipes require policy and algorithm")
     if preset is not None:
         presets = load_config(f"{_ROOT}/presets.yaml")
-        options = deployment_options(load_config(path))
         if "mimic" in data["workflow"]:
             raise ValueError("Choose a single known motion tracking preset")
-        if preset == "supermimic" and options["state_layout"] == "scene":
+        if preset == "supermimic":
             defaults = presets[preset]
         elif preset in presets["methods"]:
             defaults = presets["defaults"]
-            defaults["workflow"].update(presets["layouts"][options["state_layout"]])
             _override(defaults, presets["methods"][preset], strict=False)
             defaults["workflow"]["mimic"]["name"] = preset
         else:
@@ -172,42 +167,19 @@ def deployment(recipe: dict) -> dict:
     resolve_evaluation(gym["env"]["extensions"], trainer["gym_config"])
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():
-        if key in ("profile", "state_layout"):
-            raise ValueError(
-                "Select profile and state_layout in the physical deployment"
-            )
+        if key == "profile":
+            raise ValueError("Select profile in the physical deployment")
         options.setdefault(key, value)
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]
-    if options["state_layout"] == "packed":
-        # Preserve the packed rollout budget even when a YAML override shrinks the scene.
-        options["gamma"] = recipe["algorithm"]["cfg"]["gamma"]
-        flow["learning_batch"] = min(flow["learning_batch"], gym["num_envs"])
-        if options.get("quaternion_order") == "xyzw":
-            del options["quaternion_order"]
+    options.setdefault("gamma", recipe["algorithm"]["cfg"]["gamma"])
     return gym
-
-
-def policy_boundary(collections: int, rate: float) -> int:
-    """Convert physical steps to an exact committed update count."""
-    bound = collections * rate
-    if (
-        collections < 1
-        or not math.isfinite(bound)
-        or abs(bound - round(bound)) > 1e-9
-        or bound < 1
-    ):
-        raise ValueError("Use a positive collection count ending on a policy update")
-    return round(bound)
 
 
 def _validate_switches(workflow: dict[str, Any]) -> None:
     """Reject ambiguous learning switches before creating the physical scene."""
     for key in (
-        "policy_first",
-        "zero_critic_output",
-        "group_by_policy_update",
         "wm_cuda_graph",
         "mimic_cuda_graph",
     ):
@@ -215,16 +187,14 @@ def _validate_switches(workflow: dict[str, Any]) -> None:
             raise ValueError(f"{key} must be a boolean")
 
 
-def validate_mimic(
-    workflow: dict[str, Any], algorithm: dict[str, Any], layout: str
-) -> None:
+def validate_mimic(workflow: dict[str, Any], algorithm: dict[str, Any]) -> None:
     """Check both tracking presets before building a simulator."""
     mimic = workflow.get("mimic")
     if mimic is not None:
         methods = load_config(f"{_ROOT}/presets.yaml")["methods"]
         name = mimic.get("name") if isinstance(mimic, dict) else None
         if not isinstance(name, str) or name not in methods:
-            raise ValueError(f"Invalid {layout} tracking preset")
+            raise ValueError("Invalid tracking preset")
         spec = methods[name]["workflow"]["mimic"]
         if (
             set(mimic) - {"name"} != set(spec)
@@ -237,7 +207,7 @@ def validate_mimic(
             or mimic.get("actor_decay_start", -1) < 0
             or mimic.get("actor_decay_length", 0) <= 0
         ):
-            raise ValueError(f"Invalid {layout} tracking preset")
+            raise ValueError("Invalid tracking preset")
         optimizer = algorithm["cfg"].get("optimizer", {})
         if str(optimizer.get("name", "adam")).lower() != "adam" or set(
             optimizer.get("kwargs", {})
@@ -251,7 +221,7 @@ def validate_mimic(
             )
 
 
-def validate_recipe(config: dict, layout: str) -> None:
+def validate_recipe(config: dict) -> None:
     """Validate all learning settings before allocating simulation or replay state."""
     for path, expected in (
         ("policy", "motion_tracking"),
@@ -269,7 +239,7 @@ def validate_recipe(config: dict, layout: str) -> None:
     _validate_switches(w)
     if w.get("mimic_cuda_graph") and not w.get("mimic"):
         raise ValueError("mimic_cuda_graph requires a tracking preset")
-    validate_mimic(w, config["algorithm"], layout)
+    validate_mimic(w, config["algorithm"])
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
@@ -303,25 +273,6 @@ def validate_recipe(config: dict, layout: str) -> None:
         < 1
     ):
         raise ValueError("Invalid training budget or replay window")
-    if layout == "packed":
-        if (
-            w.get("wm_checkpoint")
-            or fixed
-            or w.get("quaternion_order") not in (None, "xyzw")
-        ):
-            raise ValueError(
-                "Packed training requires online learning and XYZW motions"
-            )
-    if w.get("group_by_policy_update"):
-        for key in (
-            "collections",
-            "snapshot_every",
-            "checkpoint_every",
-            "eval_every",
-            "first_eval",
-        ):
-            if w.get(key):
-                policy_boundary(w[key], w["updates_per_collect"])
 
 
 def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:

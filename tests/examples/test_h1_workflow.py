@@ -45,10 +45,9 @@ from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.proto
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     compose,
     deployment,
-    validate_recipe,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
-    packed as packed_evaluation,
+    physical,
 )
 
 TRACK = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
@@ -257,29 +256,10 @@ def test_curve_rejects_inconsistent_checkpoints(
     assert not (tmp_path / "curve.csv").exists()
 
 
-def test_packaged_baseline() -> None:
-    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
-    validate_recipe(cfg, "packed")
-    scene = load_config(cfg["trainer"]["gym_config"])
-    assert scene["id"] == "MotionTrackingRL-v1"
-    physics = scene["physics_config"]
-    assert not physics["requires_grad"]
-    assert "adjoint" not in physics["solver_cfg"]
-    assert cfg["trainer"]["num_envs"] == 4096
-    assert (
-        cfg["workflow"]["collections"] * cfg["workflow"]["updates_per_collect"] == 10000
-    )
-    assert cfg["workflow"]["wm_cuda_graph"] is True
-
-
-@pytest.mark.parametrize(
-    "override", [{"method": "ppo"}, {"recovery": [{"through": 4000}]}]
-)
-def test_retired_h1_configs_do_not_fall_back_to_baseline(override: dict) -> None:
-    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
-    cfg["workflow"].update(override)
-    with pytest.raises(ValueError, match="Unknown workflow"):
-        validate_recipe(cfg, "packed")
+def _recipe(method: str = "supermimic") -> dict:
+    selector = load_config(f"{TRACK}/motion_tracking/agents/{method}.yaml")
+    selector["trainer"]["gym_config"] = f"{TRACK}/motion_tracking/env.h1.dexuni.yaml"
+    return compose(selector, Path.cwd())
 
 
 def test_evaluation_anchors_require_matching_clip_lengths() -> None:
@@ -287,7 +267,7 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
     )
-    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    gym = deployment(_recipe())
     protocol = contact_protocol(gym["env"]["extensions"])
     assert len(protocol.starts(motion)) == 14
     motion.lengths[1] -= 1
@@ -300,11 +280,11 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     """Adjacent clips cannot provide the approach or suffix of a challenge."""
     directory = tmp_path / "deploy"
     directory.mkdir()
-    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    gym = deployment(_recipe())
     gym["env"]["extensions"]["motion_evaluation"]["anchors"] = "anchors.json"
     path = directory / "env.json"
     path.write_text(json.dumps(gym))
-    cfg = load_config(f"{TRACK}/motion_tracking/agents/model_based_full.h1.yaml")
+    cfg = _recipe()
     cfg["trainer"]["gym_config"] = str(path)
     monkeypatch.chdir(tmp_path)
     (tmp_path / "anchors.json").write_text("{}")
@@ -332,24 +312,16 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
             deployment(cfg)
 
 
-def test_contact_requires_nonempty_spherical_feet() -> None:
-    mj = pytest.importorskip("mujoco")
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.packed import (
-        _foot_spheres,
+def test_contact_requires_declared_feet_and_head() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+        contact_reference_task,
     )
+    from embodichain.extensions.robots._motion import load_tracking_profile
 
-    model = SimpleNamespace(
-        body=lambda name: SimpleNamespace(id=1),
-        geom_bodyid=np.array([1]),
-        geom_type=np.array([int(mj.mjtGeom.mjGEOM_BOX)]),
-    )
-    with pytest.raises(ValueError, match="spherical pads"):
-        _foot_spheres(model, ("foot",))
-    model.geom_type[0] = int(mj.mjtGeom.mjGEOM_SPHERE)
-    assert _foot_spheres(model, ("foot",))[0].tolist() == [0]
-    model.geom_bodyid[0] = 2
-    with pytest.raises(ValueError, match="spherical pads"):
-        _foot_spheres(model, ("foot",))
+    with pytest.raises(ValueError, match="head geometry and feet"):
+        contact_reference_task(
+            SimpleNamespace(profile=load_tracking_profile("unitree/g1"))
+        )
 
 
 def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:
@@ -369,13 +341,13 @@ def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:
     assert row["tracking_rmse"] == pytest.approx({"root_pos": 0.5, "body_pos": 0.2})
 
 
-def test_packed_discount_rejects_singular_sampling_normalization() -> None:
+def test_tracking_discount_rejects_singular_sampling_normalization() -> None:
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         TrackingOptions,
     )
 
     with pytest.raises(ValueError, match="discount"):
-        TrackingOptions.from_options({"state_layout": "packed", "gamma": 1.0})
+        TrackingOptions.from_options({"gamma": 1.0})
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
@@ -440,7 +412,7 @@ def test_signed_turn_and_strict_gate() -> None:
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
-    gym = load_config(f"{TRACK}/motion_tracking/env.h1.dexuni.yaml")
+    gym = deployment(_recipe())
     extensions = gym["env"]["extensions"]
     protocol = contact_protocol(extensions)
     assert protocol.to_dict() == extensions["motion_evaluation"]
@@ -498,13 +470,15 @@ def test_h1_training_boundaries(tmp_path) -> None:
     import subprocess
 
     from embodichain.data_pipeline.datasets import MotionLibrary
-    from embodichain.extensions.robots.dexforce.h1._tracking import JOINTS
+    from embodichain.extensions.robots._motion import load_tracking_profile
+
+    joints = load_tracking_profile("dexforce/h1").joint_names
 
     poses = np.zeros((100, 38), np.float32)
     poses[:, 2] = 1.065
     poses[:, 6] = 1
     MotionLibrary(
-        poses, np.zeros((100, 37), np.float32), [100], ["stand"], JOINTS, 50.0
+        poses, np.zeros((100, 37), np.float32), [100], ["stand"], joints, 50.0
     ).save_npz(tmp_path / "motion.npz")
     subprocess.run(
         [
@@ -529,15 +503,11 @@ def _train_and_resume(directory: str) -> None:
     import math
 
     root = Path(directory)
-    for name in ("model_based_full", "blinkmimic", "xmimic_v2"):
-        agent = "model_based_full.h1" if name == "model_based_full" else name
-        selector = load_config(f"{TRACK}/motion_tracking/agents/{agent}.yaml")
-        selector["trainer"][
-            "gym_config"
-        ] = f"{TRACK}/motion_tracking/env.h1.dexuni.yaml"
-        cfg = compose(selector, root)
+    for name in ("supermimic", "blinkmimic", "xmimic_v2"):
+        cfg = _recipe(name)
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["workflow"]
+        flow.update(learning_batch=8, compile_mode=None)
         flow["horizon"] = 4
         if name == "blinkmimic":
             flow["wm_cuda_graph"] = False
@@ -555,10 +525,12 @@ def _train_and_resume(directory: str) -> None:
             critic_hidden=[32],
             amp_bfloat16=False,
         )
-        gym = load_config(cfg["trainer"]["gym_config"])
+        gym = deployment(cfg)
         offsets = [1, 2, 3, 4, 5]
         gym["env"]["extensions"]["motion_tracking"].update(
-            future_offsets=offsets, align_body_velocity_heading=True
+            future_offsets=offsets,
+            align_body_velocity_heading=True,
+            observation_noise=False,
         )
         path = root / "preview.json"
         path.write_text(json.dumps(gym))
@@ -566,16 +538,18 @@ def _train_and_resume(directory: str) -> None:
         flow["motion_path"] = str(root / "motion.npz")
         run = MotionTraining(cfg, deployment(cfg), root)
         assert run.config["workflow"]["learning_batch"] == run.imagined.num_envs == 8
-        assert run.trainer.cfg.action_adjoint_max_norm == 0.1
+        assert not run.env.motion_cfg.observation_noise
+        assert not run.imagined.cfg.observation_noise
         run.initialize_world()
         e = run.env
         try:
             before = run.policy.actor.decoder[-1].weight.detach().clone()
-            first = run.update()
+            while run.schedule.policy_updates < 1:
+                first = run.update()
             assert run.policy.cfg.goal_dim == 385
-            if flow["wm_cuda_graph"]:
+            if flow.get("wm_cuda_graph"):
                 assert run.learner._graph.is_captured
-            else:
+            elif flow.get("mimic_cuda_graph"):
                 assert run.learning._windows.filter.is_captured
             assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
             assert (
@@ -583,33 +557,32 @@ def _train_and_resume(directory: str) -> None:
                 == (16 + math.ceil(1 / flow["updates_per_collect"])) * 8
             )
             assert first["imagined_steps"] == 4 * 8
-            cursor = e.packed.frame.clone()
             assert run.snapshot()["identity"]["observation"]["reference_displacement"]
             run.checkpoint(root / "latest.pt")
             e.reset()
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
-            size = run.replay.size
             run.close()
             resumed = MotionTraining(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
             )
             e = resumed.env
-            assert resumed.index == math.ceil(
-                1 / flow["updates_per_collect"]
-            ) and torch.equal(cursor, e.packed.frame)
+            assert resumed.index == math.ceil(1 / flow["updates_per_collect"])
             torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
             assert (
                 resumed.run_id == run.run_id
                 and resumed.snapshot()["run_id"] == run.run_id
             )
             assert resumed.schedule.policy_updates == 1
-            assert resumed.replay.size == size
+            assert resumed.replay.size == 0
+            resumed.initialize_world()
+            assert resumed.replay.size == 16
             assert resumed.learner.num_updates == 4
-            second = resumed.update()
+            while resumed.schedule.policy_updates < 2:
+                second = resumed.update()
             assert resumed.learner.num_updates == 8
-            if flow["wm_cuda_graph"]:
+            if flow.get("wm_cuda_graph"):
                 assert resumed.learner._graph.is_captured
-            else:
+            elif flow.get("mimic_cuda_graph"):
                 assert resumed.learning._windows.fetch.is_captured
             assert (
                 resumed.index == math.ceil(2 / flow["updates_per_collect"])
@@ -620,17 +593,17 @@ def _train_and_resume(directory: str) -> None:
             assert snapshot["identity"]["observation"]["future_offsets"] == tuple(
                 offsets
             )
-            actor = load_policy(e, snapshot["policy"]).actor
-            assert actor(e.get_obs()["policy"]).shape == e.packed.prev.shape
-            if name == "model_based_full":
-                contact = packed_evaluation.evaluate(e, actor, cap=4)
+            policy = load_policy(e, snapshot["policy"])
+            assert policy.actor(e.get_obs()["policy"]).shape == (8, 31)
+            if name == "supermimic":
+                contact = physical.score(e, policy, max_steps=3)
                 assert contact["protocol"]["protocol"] == "contact"
                 assert not contact["metrics"]["qualified"]
                 e.cfg.extensions.pop("motion_evaluation")
-                task = packed_evaluation.evaluate(e, actor, cap=4)
+                task = physical.score(e, policy, max_steps=3)
                 assert "qualified" not in task["metrics"]
                 assert task["metrics"]["reward"] == pytest.approx(
-                    task["metrics"]["task_return"]
+                    task["clips"][0]["normalized_return"]
                 )
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"

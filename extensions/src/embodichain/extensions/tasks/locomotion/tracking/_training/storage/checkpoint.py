@@ -31,7 +31,7 @@ from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
-SCHEMA = 5
+SCHEMA = 6
 
 
 def capture_training(session: Any, config: dict) -> dict:
@@ -104,7 +104,7 @@ def restore_training(session: Any, state: dict) -> None:
 
 
 class TrackingCheckpoints:
-    """One checkpoint contract with a backend-owned simulation payload."""
+    """Restore the learner and random streams, then refill measured replay."""
 
     def snapshot(self) -> dict:
         return dict(
@@ -132,8 +132,15 @@ class TrackingCheckpoints:
             gym_config=self.gym_config,
             model=self.learner.state_dict(),
             schedule=self.schedule.state_dict(),
-            sampler=self.backend.sampler.state_dict(),
-            simulation=self.backend.capture(self.replay),
+            sampler=self.env.start_sampler.state_dict(),
+            simulation=dict(
+                replay_rng=self.replay.generator.get_state(),
+                imagination_rng=self.imagined._generator.get_state(),
+                environment_rng={
+                    name: gen.get_state()
+                    for name, gen in self.env._component_generators.items()
+                },
+            ),
             invalid_transitions=self.invalid_transitions,
         )
         if self.learning.ema is not None:
@@ -149,7 +156,7 @@ class TrackingCheckpoints:
             raise ValueError("Training checkpoint recipe or task identity differs.")
         if state.get("purpose") != "training":
             raise ValueError("Resume requires a full training checkpoint")
-        sampler = self.backend.sampler
+        sampler = self.env.start_sampler
         self.schedule.validate_state_dict(state["schedule"])
         sampler.validate_state_dict(state["sampler"])
         validate_training(self, state)
@@ -162,6 +169,11 @@ class TrackingCheckpoints:
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
         self.invalid_transitions = state["invalid_transitions"]
-        self.backend.restore(self.replay, state["simulation"])
+        streams = state["simulation"]
+        self.replay.generator.set_state(streams["replay_rng"].cpu())
+        self.imagined._generator.set_state(streams["imagination_rng"].cpu())
+        for name, rng in streams["environment_rng"].items():
+            self.env.get_generator(name).set_state(rng.cpu())
+        self.env.reset()
         self.restore_seconds = time.perf_counter() - started
         self.resume_checkpoint = path.resolve()

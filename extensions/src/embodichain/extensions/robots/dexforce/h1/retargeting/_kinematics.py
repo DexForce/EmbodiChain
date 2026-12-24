@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .._tracking import NQ, ROOT_Q
+from ._layout import NQ, ROOT_Q
 from ._model import ARM_LINK, LEG_LINK, SCALE, SIDES, WAIST, Side, unit
 
 __all__: list[str] = []

@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-from enum import Enum
 from typing import Any
 
 from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSamplerCfg
@@ -29,18 +28,10 @@ from ._task import MotionTrackingCfg
 __all__: list[str] = []
 
 
-class StateLayout(str, Enum):
-    """Physical storage conventions understood by the tracking task."""
-
-    SCENE = "scene"
-    PACKED = "packed"
-
-
 @configclass
 class TrackingOptions:
-    """Motion source, controls and reset settings for both state layouts."""
+    """Motion source, controls and reset settings for the physical environment."""
 
-    state_layout: str = "scene"
     motion_path: str = ""
     quaternion_order: str = "xyzw"
     reference_displacement: bool = True
@@ -64,22 +55,6 @@ class TrackingOptions:
     def from_options(cls, options: dict[str, Any]) -> TrackingOptions:
         """Accept the shared Gym switches alongside the existing nested task."""
         options = options.copy()
-        layout = StateLayout(options.get("state_layout", "scene"))
-        if layout is StateLayout.PACKED:
-            options.setdefault("adaptive_sampling", True)
-            options.setdefault("reset_noise", True)
-            if options.get("quaternion_order", "xyzw") != "xyzw":
-                raise ValueError("Packed motions require XYZW quaternions")
-            unsupported = options.keys() & {
-                "domain_randomization",
-                "randomize_com_once",
-                "compile_mode",
-                "random_start",
-                "fixed_clip_assignment",
-                "sampler",
-            }
-            if unsupported:
-                raise ValueError(f"Unsupported packed options: {sorted(unsupported)}")
         options.pop("profile", None)
         task = options.pop("task", {})
         settings = task.to_dict() if isinstance(task, MotionTrackingCfg) else dict(task)
@@ -99,10 +74,8 @@ def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
     """Resolve the profile and archive identically for simulation and clip discovery."""
     options = options.copy()
     key = options.pop("profile", None)
-    if "state_layout" not in options or not key:
-        raise ValueError(
-            "Motion tracking requires a state_layout and vendor/model profile"
-        )
+    if not key:
+        raise ValueError("Motion tracking requires a vendor/model profile")
     profile = load_tracking_profile(key)
     options.setdefault("motion_path", profile.motion_path)
     if not options["motion_path"]:
@@ -115,8 +88,6 @@ def deployment_options(gym: dict) -> dict:
     if gym["id"] != "MotionTrackingRL-v1":
         raise ValueError(f"Expected a motion tracking deployment, got {gym['id']!r}")
     options = gym["env"]["extensions"]["motion_tracking"]
-    if options.get("state_layout") not in tuple(StateLayout) or not options.get(
-        "profile"
-    ):
-        raise ValueError("Motion tracking requires a state_layout and profile")
+    if not options.get("profile"):
+        raise ValueError("Motion tracking requires a vendor/model profile")
     return options

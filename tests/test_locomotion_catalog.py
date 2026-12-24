@@ -79,34 +79,29 @@ def test_locomotion_deployments_resolve_matching_ppo(
         assert deployment.validation is None
 
 
-def test_motion_tracking_displays_both_presets_per_deployment(
+def test_motion_tracking_displays_shared_presets_per_deployment(
     locomotion_catalog: list,
 ) -> None:
     task = catalog._select_task(locomotion_catalog, "motion_tracking")
-    assert {dep.name for dep in task.deployments} == {"g1", "h1", "rp1", "g1_dexuni"}
-    expected = {
-        "g1": {
-            "blinkmimic",
-            "xmimic_v2",
-            "ppo",
-            "model_based",
-            "model_based_development",
-            "model_based_fixed_wm",
-            "model_based_full",
-        },
-        "h1": {"blinkmimic", "xmimic_v2", "model_based_full"},
-        "g1_dexuni": {"blinkmimic", "xmimic_v2"},
-        "rp1": {"blinkmimic", "xmimic_v2", "model_based_full"},
+    assert {dep.name for dep in task.deployments} == {
+        "g1",
+        "rp1",
+        "h1",
+        "g1_dexuni",
+        "rp1_dexuni",
+        "h1_dexuni",
     }
     for dep in task.deployments:
-        assert {Path(ref).name for ref in dep.agent_refs} == {
-            (
-                f"{preset}.yaml"
-                if preset in {"blinkmimic", "xmimic_v2"}
-                else f"{preset}.{dep.name}.yaml"
-            )
-            for preset in expected[dep.name]
-        }
+        expected = {"supermimic.yaml", "blinkmimic.yaml", "xmimic_v2.yaml"}
+        expected.update(
+            {
+                "ppo.yaml",
+                "model_based.yaml",
+                "model_based_development.yaml",
+                "model_based_fixed_wm.yaml",
+            }
+        )
+        assert {Path(ref).name for ref in dep.agent_refs} == expected
 
 
 def test_locomotion_details_and_gallery(

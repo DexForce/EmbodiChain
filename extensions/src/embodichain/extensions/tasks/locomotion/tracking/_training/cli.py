@@ -29,7 +29,7 @@ __all__: list[str] = []
 
 
 def main() -> None:
-    """Train either layout by physical collection count."""
+    """Train a policy by physical collection count."""
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--config", type=Path)

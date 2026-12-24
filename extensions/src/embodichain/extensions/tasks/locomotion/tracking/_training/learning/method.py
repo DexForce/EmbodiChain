@@ -79,9 +79,6 @@ class TrackingMethod:
 
     def __init__(self, config: dict) -> None:
         self.workflow = config
-        self.policy_first = config.get("policy_first", False)
-        self.zero_critic_output = config.get("zero_critic_output", False)
-        self.group_by_policy_update = config.get("group_by_policy_update", False)
 
     def bind(
         self,
@@ -90,13 +87,10 @@ class TrackingMethod:
         algorithm: Any,
         learner: SupervisedLearner,
         replay: TransitionReplay,
-        *,
-        consecutive_frames: bool,
     ) -> None:
         """Bind optimizers and sampling once both seeded networks exist."""
         config = self.workflow
         self.replay = replay
-        self.consecutive_frames = consecutive_frames
         device = env.device
         mimic = config.get("mimic")
         self.hard = (
@@ -152,7 +146,6 @@ class TrackingMethod:
                 priority=self.priority,
                 hard=self.hard,
                 flip=self.flip,
-                consecutive_frames=self.consecutive_frames,
             )
             install(learner.optimizer)
             install(algorithm.optimizer)
@@ -166,7 +159,6 @@ class TrackingMethod:
             horizon,
             preferred_frames=self.priority,
             preferred_count=self.hard,
-            consecutive_frames=self.consecutive_frames,
         )
         if self.flip:
             self.mirror.augment(windows, self.flip)

@@ -25,7 +25,12 @@ from embodichain.lab.gym.utils.registration import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.learning.rl.evaluation import infer_policy_action
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+    score,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    resolve_evaluation,
+)
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.runtime import build_gym_policy_runtime
 from embodichain.utils.utility import load_config
@@ -36,6 +41,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--max-steps", type=int)
+    parser.add_argument("--num-envs", type=int, default=16)
     args = parser.parse_args()
     manifest = RunManifest.load(args.run)
     _, checkpoint = manifest.select_checkpoint("latest")
@@ -48,7 +55,7 @@ def main() -> None:
         device=torch.device(args.device),
         headless=True,
         renderer="no-render",
-        num_envs=1,
+        num_envs=args.num_envs,
         gpu_id=0,
     )
     try:
@@ -60,46 +67,13 @@ def main() -> None:
         env.motion_cfg.observation_noise = False
         env.motion_cfg.random_start = False
         env.max_episode_steps = 2**31 - 1
-        results = []
-        for clip, name in enumerate(env.motion.names):
-            obs, _ = env.reset(
-                seed=0, options={"motion_frames": env.motion.starts[clip : clip + 1]}
-            )
-            total = 0.0
-            failed = False
-            steps = 0
-            length = int(env.motion.lengths[clip]) - 1
-            for _ in range(length):
-                action = infer_policy_action(
-                    runtime.policy, obs, device=runtime.device, num_envs=1
-                )
-                obs, reward, terminated, truncated, _ = env.step(action)
-                total += float(reward[0])
-                steps += 1
-                if bool(terminated[0] | truncated[0]):
-                    failed = bool(terminated[0])
-                    break
-            results.append(
-                {
-                    "clip": name,
-                    "steps": steps,
-                    "reference_steps": length,
-                    "failed": failed,
-                    "return": total,
-                    "normalized_return": total / (length * env.task.max_step_reward),
-                }
-            )
-        result = {
-            "checkpoint": str(checkpoint),
-            "clips": results,
-            "failures": sum(x["failed"] for x in results),
-            "macro_normalized_return": sum(x["normalized_return"] for x in results)
-            / len(results),
-        }
+        resolve_evaluation(env.cfg.extensions, config["trainer"]["gym_config"])
+        result = score(env, runtime.policy, max_steps=args.max_steps, seed=0)
+        result["checkpoint"] = str(checkpoint)
         output = manifest.root / "evaluations/motion-clips.json"
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(result, indent=2) + "\n")
-        print(f"Evaluation report: {output}")
+        print(f"Evaluation report saved to {output}")
         print(json.dumps({k: v for k, v in result.items() if k != "clips"}, indent=2))
     finally:
         runtime.close()

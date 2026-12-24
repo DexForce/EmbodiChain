@@ -14,19 +14,15 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Configuration-owned motion task. Scene and packed physics share the tracking contract."""
+"""Reference tracking through the Gym simulation lifecycle."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator
-from contextlib import ExitStack
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import gymnasium as gym
-import numpy as np
 import torch
 from tensordict import TensorDict
 
@@ -38,8 +34,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_st
 from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
-from ._deployment import StateLayout, resolve_options
-from ._packed import PackedState, _pack, _state, prepare_packed
+from ._deployment import resolve_options
 from ._scene import configure_scene
 from ._task import MotionTrackingTask
 
@@ -66,7 +61,7 @@ class _MeasuredStep(NamedTuple):
     supports_handwritten_demo=False,
 )
 class MotionTrackingEnv(EmbodiedEnv):
-    """Track reference motion with one Gym lifecycle and a deployment-selected state layout."""
+    """Track reference motion using a robot profile and a Newton solver."""
 
     def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
         cfg = deepcopy(cfg)
@@ -74,24 +69,12 @@ class MotionTrackingEnv(EmbodiedEnv):
         self.profile, self.motion_cfg = resolve_options(options)
         self.profile_key = options["profile"]
         self.names = self.profile.joint_names
-        self.packed: PackedState | None = None
-        self.layout = StateLayout(self.motion_cfg.state_layout)
-        with ExitStack() as resources:
-            if self.layout is StateLayout.PACKED:
-                self.urdf = resources.enter_context(prepare_packed(cfg, self.profile))
-            else:
-                self.urdf = Path(cfg.robot.fpath).expanduser().read_text()
-                configure_scene(cfg, self.profile, self.motion_cfg, self.urdf)
-            super().__init__(cfg, **kwargs)
-
-    def _setup_robot(self, **kwargs: Any) -> Any:
-        if self.layout is StateLayout.SCENE:
-            return super()._setup_robot(**kwargs)
-        self.active_joint_ids = list(range(len(self.names)))
-        self.single_action_space = gym.spaces.Box(
-            -np.inf, np.inf, (len(self.names),), dtype=np.float32
-        )
-        return self.robot
+        source = Path(cfg.robot.fpath).expanduser()
+        asset = self.profile.collision_asset(source)
+        cfg.robot.fpath = str(asset)
+        self.urdf = asset.read_text()
+        configure_scene(cfg, self.profile, self.motion_cfg, self.urdf)
+        super().__init__(cfg, **kwargs)
 
     def _init_tracking(self) -> None:
         """Bind the ordered dataset, kinematics and observation layout once per scene."""
@@ -146,22 +129,15 @@ class MotionTrackingEnv(EmbodiedEnv):
     def _measured_step(
         self, start: dict[str, Any], action: torch.Tensor
     ) -> _MeasuredStep:
-        """Capture the successor before either physical path resets completed rows."""
+        """Capture the successor before Gym resets completed rows."""
         _, reward, terminated, truncated, info = self.step(action)
         state = pack_robot_state(start["state"])
         extras = dict(frame=start["frame"], previous_action=start["previous_action"])
-        if self.packed is not None:
-            control = self.packed.model_control(start["frame"], action)
-            successor = _state(info["successor"])
-            extras["bias"] = start["bias"]
-        else:
-            after = info["transition"]
-            successor, action, control = (
-                after["state"],
-                after["action"],
-                after["setpoint_action"],
-            )
-            extras["usable"] = after["usable"] & torch.isfinite(state).all(-1)
+        after = info["transition"]
+        extras["usable"] = after["usable"] & torch.isfinite(state).all(-1)
+        successor = after["state"]
+        action = after["action"]
+        control = after["setpoint_action"]
         return _MeasuredStep(
             state,
             control,
@@ -173,52 +149,6 @@ class MotionTrackingEnv(EmbodiedEnv):
             action,
         )
 
-    def reset(
-        self, seed: int | None = None, options: dict | None = None
-    ) -> tuple[TensorDict, dict]:
-        """Reset all worlds or a subset at explicit reference frames."""
-        if self.packed is None:
-            return super().reset(seed=seed, options=options)
-        options = options or {}
-        if options.keys() - {"reset_ids", "motion_frames"}:
-            raise ValueError("Only reset_ids and motion_frames are supported")
-        ids = torch.as_tensor(
-            options.get("reset_ids", self.packed.ids),
-            device=self.device,
-            dtype=torch.long,
-        )
-        if (
-            ids.ndim != 1
-            or ids.numel() == 0
-            or ids.unique().numel() != ids.numel()
-            or ((ids < 0) | (ids >= self.num_envs)).any()
-        ):
-            raise ValueError("reset_ids must be nonempty, unique valid rows")
-        if seed is not None:
-            if len(ids) != self.num_envs:
-                raise ValueError("Seeded resets must cover all rows")
-            self._set_seed(seed)
-        self.packed.reset_rows(
-            ids, self.get_generator("motion"), options.get("motion_frames")
-        )
-        return self.packed.obs, {}
-
-    def step(
-        self, action: torch.Tensor, **kwargs: Any
-    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, torch.Tensor, dict]:
-        """Advance one control interval with the configured physical state."""
-        if self.packed is None:
-            return super().step(action, **kwargs)
-        if kwargs:
-            raise ValueError("Packed state does not support recording options")
-        if self._closed:
-            raise RuntimeError("Motion tracking scene is closed")
-        return self.packed.transition(action, self.max_episode_steps)
-
-    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
-        self.packed = None
-        yield from super()._shutdown_steps(initializing=initializing)
-
     @property
     def solver_steps(self) -> int:
         """Newton solver integrations in one control period."""
@@ -227,7 +157,7 @@ class MotionTrackingEnv(EmbodiedEnv):
     @property
     def context_dim(self) -> int:
         """Physical randomization context visible to the world model."""
-        return 0 if self.layout is StateLayout.PACKED else self.task.dof + 4
+        return self.task.dof + 4
 
     @property
     def policy_dimensions(self) -> dict[str, int]:
@@ -248,10 +178,6 @@ class MotionTrackingEnv(EmbodiedEnv):
             )
         self._init_tracking()
         self.start_sampler = MotionStartSampler(self.motion, c.sampler)
-        if self.layout is StateLayout.PACKED:
-            self.packed = PackedState(self)
-            self.reset(seed=self.cfg.seed)
-            return
         if c.fixed_clip_assignment and (
             self.num_envs != self.motion.num_clips
             or c.random_start
@@ -300,8 +226,9 @@ class MotionTrackingEnv(EmbodiedEnv):
         self._reward_terms = {}
         self._friction = torch.ones(self.num_envs, 1, device=self.device)
         self._com_offset = torch.zeros(self.num_envs, 3, device=self.device)
+        self._joint_order = [self.robot.joint_names.index(n) for n in self.names]
         self.policy_joint_ids = torch.tensor(
-            [self.robot.joint_names.index(n) for n in self.names],
+            self._joint_order,
             device=self.device,
         )
         self._root_com = self.robot.get_com_pose([self.profile.root])[:, 0, :3].clone()
@@ -322,9 +249,6 @@ class MotionTrackingEnv(EmbodiedEnv):
 
     def read_state(self) -> dict[str, torch.Tensor]:
         """Return owned root-origin world state in the motion joint order."""
-        if self.packed is not None:
-            x = self.packed.x.clone()
-            return dict(**_state(x), quat=x[:, 3:7].roll(-1, 1))
         data = self.robot.body_data.fetch_state()
         pose = data["root_pose"]
         rotation = matrix_from_quat(pose[:, 3:7])
@@ -346,8 +270,6 @@ class MotionTrackingEnv(EmbodiedEnv):
         Pass this snapshot to ``_measured_step`` to record the physical successor
         before automatic reset, even on a terminal transition.
         """
-        if self.packed is not None:
-            return self.packed.capture_transition_start()
         return {
             "state": self.read_state(),
             "frame": self.motion_frame.clone(),
@@ -366,17 +288,12 @@ class MotionTrackingEnv(EmbodiedEnv):
         if env_ids.numel() == 0:
             return
         rotation = state["rot"]
-        if self.packed is not None:
-            self.packed.set_rows(
-                env_ids, _pack(dict(state, quat=quat_from_matrix(rotation)))
-            )
-            return
         angular = state["w"]
         offset = (rotation @ self._root_com[env_ids].unsqueeze(-1)).squeeze(-1)
         velocity = state["v"] + torch.cross(angular, offset, dim=-1)
         self.robot.set_state(
             env_ids=env_ids,
-            joint_ids=self.policy_joint_ids.tolist(),
+            joint_ids=self._joint_order,
             root_pose=torch.cat((state["pos"], quat_from_matrix(rotation)), -1),
             qpos=state["q"],
             target_qpos=state["q"],
@@ -420,6 +337,10 @@ class MotionTrackingEnv(EmbodiedEnv):
             ((frames < 0) | (frames >= self.motion.num_frames)).any()
         ):
             raise ValueError("motion_frames must provide one valid frame per reset row")
+        if "motion_frames" in kwargs and bool(
+            (self.motion.remaining(frames) == 0).any()
+        ):
+            raise ValueError("Explicit reset frames must have a successor")
         self.motion_frame[ids] = frames
         self._episode_start[ids] = frames
         self._episode_steps[ids] = 0
@@ -449,6 +370,19 @@ class MotionTrackingEnv(EmbodiedEnv):
             state["w"] = state["w"] + velocity[:, 3:]
         self.write_state(ids, state)
         self._refresh(ids, reset_history=True)
+        if kwargs.get("reference_history", False):
+            # Warm-start an evaluation window without borrowing another clip's frames.
+            lo = self.motion.starts[self.motion.clip_ids(frames)]
+            offsets = torch.arange(
+                1 - self.task.cfg.history_steps, 1, device=self.device
+            )
+            reference = self.motion.frame(
+                (frames[:, None] + offsets).maximum(lo[:, None])
+            )
+            zeros = torch.zeros_like(reference["q"])
+            self._history[ids] = self.task.observation(
+                reference, zeros, zeros, reference
+            )
         self._reward[ids] = 0
         self._failed[ids] = False
         self._continuation[ids] = 1
@@ -582,9 +516,11 @@ class MotionTrackingEnv(EmbodiedEnv):
             analytics=analytics,
         )
 
+    def policy_observation(self) -> torch.Tensor:
+        """Read only the actor input when collecting measured training samples."""
+        return torch.cat((self._history.flatten(1), self._goal), -1)
+
     def get_obs(self, **kwargs: Any) -> TensorDict:
-        if self.packed is not None:
-            return self.packed.obs
         remaining = (
             self.motion.remaining(self.motion_frame)
             .float()
@@ -597,7 +533,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         )
         return TensorDict(
             {
-                "policy": torch.cat((self._history.flatten(1), self._goal), -1),
+                "policy": self.policy_observation(),
                 "critic": torch.cat(
                     (self._features, self._critic_goal, parameters, remaining), -1
                 ),

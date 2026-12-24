@@ -14,39 +14,38 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Deployment-specific simulation and imagination."""
+"""Identify the actual deployment when saving and verifying a policy."""
 
 from __future__ import annotations
 
+import hashlib
+from xml.etree import ElementTree as ET
 from typing import TYPE_CHECKING
-
-from ..._deployment import StateLayout
 
 if TYPE_CHECKING:
     from ...motion_tracking import MotionTrackingEnv
-    from .packed import PackedBackend
-    from .scene import SceneBackend
-
 
 __all__: list[str] = []
 
 
-def backend_type(layout: str) -> type[SceneBackend] | type[PackedBackend]:
-    """Load only the implementation selected by the physical deployment."""
-    if StateLayout(layout) is StateLayout.SCENE:
-        from .scene import SceneBackend
+def physics_digest(urdf: str) -> str:
+    """Hash physical declarations independently of visual mesh paths and whitespace."""
+    root = ET.fromstring(urdf)
+    for link in root.iter("link"):
+        for visual in link.findall("visual"):
+            link.remove(visual)
+    canonical = ET.canonicalize(ET.tostring(root, encoding="unicode"), strip_text=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
 
-        return SceneBackend
-    from .packed import PackedBackend
 
-    return PackedBackend
-
-
-def control_identity(env: MotionTrackingEnv) -> dict:
+def identity(env: MotionTrackingEnv) -> dict:
     """Bind checkpoints to actual calibration, independent of external profile paths."""
     task = env.task
     profile = env.profile
     return dict(
+        physics=physics_digest(env.urdf),
+        floor=profile.floor,
+        motion=env.motion.content_digest,
         joints=env.names,
         rest=env.rest.tolist(),
         scale=env.scale.tolist(),

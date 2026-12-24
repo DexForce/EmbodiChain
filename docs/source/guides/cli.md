@@ -627,28 +627,29 @@ covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
 ```bash
 embodichain show-task motion_tracking
 AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
-embodichain train-rl --config "$AGENTS/model_based_full.g1.yaml" --output outputs/g1
-embodichain train-rl --config "$AGENTS/model_based_full.h1.yaml" --output outputs/h1
+embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.g1.newton.yaml" --output outputs/g1
+embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.dexuni.yaml" --output outputs/h1
 ```
 
-Bind either shared template to one physical deployment. For example, run
-`embodichain train-rl --config "$AGENTS/blinkmimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.dexuni.yaml" --output outputs/h1-blink`.
-Use `xmimic_v2.yaml` for XMimic v2.
+Use `blinkmimic.yaml` or `xmimic_v2.yaml` with the same deployment to
+select BlinkMimic or XMimic v2. The three robot profiles support both
+Newton solver choices, MuJoCo Warp and DexUni.
 The [motion tracking task](../resources/task/locomotion/tracking.rst)
 shows how to choose the environment and algorithm independently.
 
 The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
 For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.
-The optional flags below require a workflow recipe.
+The deployment selector `--gym-config` also accepts unbound PPO agents.
+The other flags in this table require a workflow recipe.
 
 | Flag | Meaning |
 |---|---|
-| `--gym-config` | Bind a workflow template with `trainer.gym_config: null`. A recipe with an existing deployment rejects this option. |
+| `--gym-config` | Bind an agent template with `trainer.gym_config: null`. A recipe with an existing deployment rejects this option. |
 | `--output` | New or empty directory. A new run otherwise uses a timestamped directory under `outputs/`. Resuming defaults to the checkpoint directory. |
-| `--updates` | Absolute policy update target within the recipe budget. Both layouts convert this to collections using `workflow.updates_per_collect`. |
+| `--updates` | Absolute policy update target within the recipe budget. The trainer converts this to collections using `workflow.updates_per_collect`. |
 | `--num-envs` | Override physical environments and cap the imagined rollout batch at this size. |
 | `--eval-cap` | Maximum frames per clip during training evaluation, including frame zero. A capped check cannot establish convergence. |
-| `--wm-checkpoint` | Initialize G1 RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
+| `--wm-checkpoint` | Initialize RWM weights from a fitted or online checkpoint. The fixed-model recipe needs this or a resume checkpoint. |
 
 For example, after the one-update H1 check above, continue to update two and
 evaluate its selected policy. Use the saved config to retain batch overrides.
@@ -660,15 +661,13 @@ embodichain eval-policy outputs/h1 --checkpoint best --control-steps 31
 ```
 
 For these workflows `latest.pt` resumes the optimizer and sampler state.
-`last.pt` and numbered snapshots contain evaluation weights. Scheduled scoring also writes `best.pt`. G1 restores the learner
-and refills the measured replay buffer. H1 restores its physical rows and
-the full RWM replay when present. Distributed mode, environment profiling
+`last.pt` and numbered snapshots contain evaluation weights. Scheduled scoring also writes `best.pt`. The trainer refills measured replay
+after restoring the learner.  Distributed mode, environment profiling
 and scheduler restarts are unsupported for these recipes.
 
 `eval-policy RUN` reads `run-manifest.json` and scores each reference clip
 once from frame zero. Omit `--control-steps` for full evaluation. This headless
-mode uses the saved scene and clip selection. G1 assigns one environment per
-clip. H1 accepts `--num-envs` for evaluation batches. The report under
+mode uses the saved scene and clip selection. The default is one environment per clip. Use `--num-envs` for evaluation batches. The report under
 `RUN/evaluations/` includes `metrics` and per-clip rows. See
 [model-based RL](../overview/rl/model_based.md) for counter semantics.
 

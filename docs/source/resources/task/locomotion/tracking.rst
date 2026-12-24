@@ -1,75 +1,57 @@
 Reference Motion Tracking
 =========================
 
-Use ``motion_tracking`` to discover all deployments of ``MotionTrackingRL-v1``.
-Each physical configuration selects a robot profile and a state layout.
-The algorithm is selected separately.
-
-.. code-block:: bash
-
-   embodichain show-task motion_tracking
+Use ``embodichain show-task motion_tracking`` to list deployments of
+``MotionTrackingRL-v1``. Each robot has two Newton configurations. Select
+the solver with the deployment file. The same Gym task handles observation
+history, physical stepping, reset and transition recording for both solvers.
 
 .. list-table:: Physical deployments
    :header-rows: 1
-   :widths: 25 35 40
 
    * - Robot
-     - Deployment
-     - State layout
+     - Newton + MuJoCo Warp
+     - Newton + DexUni
    * - Unitree G1
      - ``env.g1.newton.yaml``
-     - ``scene`` with the MuJoCo Warp solver
-   * - Unitree G1
      - ``env.g1.dexuni.yaml``
-     - ``scene`` with the DexUni solver
-   * - RoboParty RP1 (28 DoF)
-     - ``env.rp1.newton.yaml``
-     - ``scene`` with the MuJoCo Warp solver
    * - DexForce H1
+     - ``env.h1.newton.yaml``
      - ``env.h1.dexuni.yaml``
-     - ``packed`` with forward-only DexUni simulation
+   * - RoboParty RP1
+     - ``env.rp1.newton.yaml``
+     - ``env.rp1.dexuni.yaml``
 
-Prepare the G1 motion archive under ``EMBODICHAIN_DATA_ROOT``. For H1,
-follow the :ref:`retargeting instructions <robot-dexforce-h1>`.
-From the repository root, check training, recovery and evaluation on one GPU.
+Prepare the G1 archive under ``EMBODICHAIN_DATA_ROOT``. Run
+``retarget_h1.py`` or ``retarget_rp1.py`` from the example directory to
+prepare the matching H1 or RP1 archive. From the repository root, run a
+short training and evaluation check on one CUDA device.
 
 .. code-block:: bash
 
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    ex=examples/learning/motion_tracking
-   out=outputs/tracking-check
-   python "$ex/train.py" --env "$task/env.g1.newton.yaml" --agent xmimic_v2 --iterations 100 --output "$out"
-   python "$ex/train.py" --config "$out/configs/train.json" --resume "$out/latest.pt" --iterations 200 --output "$out"
-   python "$ex/evaluate.py" "$out/last.pt" --max-steps 150 --output "$out/eval.json" --trajectories "$out/trajectory.npz"
+   out=outputs/g1-check
+   python "$ex/train.py" --env "$task/env.g1.newton.yaml" --agent xmimic_v2 --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
+   python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
 
-Use ``--agent blinkmimic`` for BlinkMimic or ``--env "$task/env.h1.dexuni.yaml"``
-for H1. Choose a new output directory for each run. Omitting ``--iterations``
-uses the full 60,000-collection budget for these two methods. Omitting
-``--max-steps`` evaluates every clip until failure or completion.
-The G1 SuperMimic recipe is ``agents/model_based_full.g1.yaml``.
-For RP1, convert the prepared G1 library with
-``python "$ex/retarget_rp1.py"``. Select ``env.rp1.newton.yaml``
-and use ``--agent xmimic_v2`` or ``--agent blinkmimic``. For SuperMimic use
-``--config "$task/agents/model_based_full.rp1.yaml"`` for 60,000 collections. The last
-recipe shares the SuperMimic settings with G1. Evaluate each RP1 policy
-in a fresh process without a step limit for full-clip results.
+Use ``--agent supermimic``, ``--agent blinkmimic`` or ``--agent xmimic_v2``
+with any deployment. The full presets use 60,000 physical collections.
+For the packaged templates, pair ``train-rl --config`` with ``--gym-config``.
+The PPO smoke test uses ``agents/ppo.yaml``.
 
-The G1 PPO smoke test uses ``agents/ppo.g1.yaml`` with ``embodichain train-rl``.
+Adding a robot
+--------------
 
-Use a schema 5 checkpoint with its saved deployment and scoring protocol.
-Both simulation layouts check the ordered joints, drive settings, action
-scales and reference weights before replaying a local policy. See :ref:`the control and scoring settings <tracking-control-score>`.
-Older checkpoints must be opened with their producing revision. A new
-robot with an existing layout needs a robot profile, a physical YAML and
-a catalog entry. Shared agent templates are available to every deployment.
-Pair them with ``--gym-config`` in ``train-rl``.
+Provide a floating-base embodiment component and a robot-owned
+``robots/<vendor>/<model>/tracking.yaml``. The profile describes calibration,
+controlled joints, reference data, tracked links and reflection. Select that
+profile and embodiment in a deployment, reference ``env.yaml`` for MuJoCo
+Warp or ``env.dexuni.yaml`` for DexUni, and list it in ``catalog.yaml``.
+Use a motion archive with the same joint order and control period.
+The optional contact score needs local foot sphere centers and head geometry.
 
-All deployments instantiate ``MotionTrackingEnv``. G1 and RP1 share the
-``env.yaml`` physics component and use Gym managers. H1 keeps its forward
-dynamics tensors in ``PackedState``. Packed robots require calibrated stiffness,
-damping and armature. Use contact scoring only with spherical foot pads.
-
-See :doc:`/guides/cli` for command options, :doc:`/overview/rl/model_based`
-for budget and metric definitions, and the
+See :ref:`the control and scoring settings <tracking-control-score>`,
+:doc:`/guides/cli` and :doc:`/overview/rl/model_based`. The
 `motion tracking examples <https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking>`_
-for installation, data preparation and scoring.
+cover installation, data preparation, scoring and replay.

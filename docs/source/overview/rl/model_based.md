@@ -74,49 +74,26 @@ tracking workflow before constructing a generic Gym or learning environment.
 G1, H1 and RP1 use the same `OnlineModelBasedSchedule`, measured transition replay,
 supervised world-model fitting and `DifferentiableTrainer.update_once()`.
 The world model stays frozen while policy gradients pass through imagined states.
-H1 physical collection uses the CUDA MuJoCo Warp model built by DexUni.
-It advances a separate data buffer without recording simulator gradients.
+Every robot supports Newton with MuJoCo Warp and Newton with DexUni.
+Choose the physical deployment through `trainer.gym_config` or bind an
+unassigned agent template with `train-rl --gym-config`. Each collection
+advances all physical environments by 20 ms. Gym records terminal successors
+before resetting completed rows. The same observation-noise setting applies
+to measured and imagined histories.
 
-All model-based recipes use a top-level `workflow` and a physical deployment
-in `trainer.gym_config`. Use `train-rl --gym-config` to bind an unassigned template.
-One `MotionTrackingEnv` loads the robot `profile` and selects storage with
-`state_layout`. The `scene` backend uses Gym managers and builds a
-`MotionTrackingModelRL` learning environment. The `packed` backend owns
-the forward simulation rows and the differentiable rollout. Both run
-32 imagined steps per policy update.
-
-| Recipe | Collections | Policy updates | Model updates | Imagined starts |
+| Preset | Collections | Policy updates | World-model updates | Imagined starts |
 |---|---:|---:|---:|---:|
-| G1 SuperMimic (`model_based_full.g1.yaml`) | 60,000 | 24,000 | 240,000 | 4,096 |
-| H1 RWM (`model_based_full.h1.yaml`) | 25,000 | 10,000 | 100,000 | 4,096 |
-| G1 or H1 BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
-| G1 or H1 XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
+| SuperMimic | 60,000 | 24,000 | 240,000 | 4,096 |
+| BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
+| XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
-`trainer.num_envs` sets the number of physical worlds. `workflow.learning_batch`
-sets the imagined starts. Packed runs cap this at the number of physical
-worlds before writing `configs/train.json`. Scene replay can supply more
-starts than physical worlds. An explicit `--num-envs` caps both layouts.
-Both pass `workflow.action_adjoint_max_norm` to APG. Set it to zero to
-disable this per-environment action gradient bound. The packed presets use
-0.1 and the scene presets use zero.
-
-`workflow.updates_per_collect` controls the fractional
-policy update rate. Read `iteration` for physical collections and `update` for
-policy updates in the `online` rows of `metrics.jsonl`. Set
-`workflow.group_by_policy_update` to group collections until a policy update.
-In this mode, use a collection target and save intervals that land on update
-boundaries. Each row records `collections_this_step`. The bundled H1 recipes
-enable grouping, `workflow.policy_first` for seeded network initialization order
-and `workflow.zero_critic_output` for the critic's final weight matrix.
-G1 leaves these three switches off. Set `workflow.seed` inside the workflow
-block. Unknown top-level recipe keys are rejected.
-
-The transition totals include all parallel environments. `physical_steps`
-includes prefill and any scene refill after resumption. `training_s` covers
-online updates and excludes prefill, warmup, evaluation and saving.
-`result.json` summarizes the run. `eval_XXXXXX.json` uses the policy update
-count. Compare completion, coverage and mean normalized return within one
-deployment. Reward definitions and contact models differ across robots.
+The presets use 4,096 physical environments. `workflow.learning_batch`
+counts starts sampled from measured replay. `--num-envs` caps this batch.
+The optional `action_adjoint_max_norm` sets a per-environment bound on
+the action gradient. Zero disables the bound in all three presets.
+`--updates` counts optimizer updates of the policy. The run records physical
+collections separately, with prefill excluded from the collection target.
+Use the same deployment, dataset and scoring protocol for comparisons.
 
 (rl-motion-preview)=
 ### Reference preview and body velocity rewards
@@ -133,9 +110,8 @@ align_body_velocity_heading: true
 ```
 
 Use strictly increasing nonnegative integer offsets. Each clip holds its
-last frame when an offset extends past the end. H1 requires ten entries
-to match its fixed observation width. Control still targets the next frame.
-Deployment settings take precedence over layout defaults from `presets.yaml`.
+last frame when an offset extends past the end. The number of offsets determines the preview width. Control still targets the next frame.
+Deployment settings take precedence over method defaults from `presets.yaml`.
 The trainer saves the resolved configuration and observation settings.
 
 Heading alignment rotates reference body linear and angular velocities by
@@ -149,20 +125,21 @@ frame. Keep these settings unchanged when resuming training. The packaged PPO re
 (tracking-control-score)=
 ### Selecting the control targets and score
 
-In both layouts, the actor adds a scaled action to the next reference angle.
+The actor adds a scaled action to the next reference angle.
 Joints in the robot profile's `absolute_joints` start from their rest angle
 instead. Set `env.extensions.motion_tracking.full_reference_residual` to
 `true` for all-reference control. Resets and rewards use the unmodified motion.
 
 The deployment selects scoring independently of robot geometry. Omit
 `env.extensions.motion_evaluation` or set it to `{protocol: task}` to use
-task return. The packed H1 example uses `protocol: contact`, with calibrated
+task return. The H1 example uses `protocol: contact`, with calibrated
 head and foot geometry. Its YAML specifies the expected clips and turns,
 the minimum return, error limits and optional anchor file. Adapt these
 to the reference library before training. Checkpoints retain the chosen
 protocol. A capped rollout cannot qualify.
 
-A relative anchor file is resolved from the deployment YAML. Each JSON entry
+Reference `evaluation.h1.yaml` to share one protocol across both H1 deployments.
+Resolve a relative anchor path beside the YAML file that declares it. Each JSON entry
 maps a clip name to its integer frame count (`length`) and zero-based
 `frames`. For a clip of length N, use integer frame indices from 95 through
 N − 101 inclusive. The nine trials start 25 to 95 frames before the anchor
@@ -198,12 +175,10 @@ The resolved challenge set forms part of the resume identity.
 
 ### CUDA Graph replay for online world-model fitting
 
-The H1 RWM baseline and both compact presets enable `workflow.wm_cuda_graph`.
-G1 SuperMimic retains its original compilation settings. The compact
-presets also enable `workflow.mimic_cuda_graph` to capture fixed-shaped
-replay gathers, eligible optimizer steps and the packed model rollout.
-The switches are independent. Disabling the world-model graph alone keeps
-these three optimizations active.
+BlinkMimic and XMimic v2 enable `workflow.wm_cuda_graph` for model fitting
+and `workflow.mimic_cuda_graph` for replay gathers and eligible optimizer
+steps. The switches are independent. SuperMimic uses its original compilation
+settings.
 With `wm_cuda_graph` enabled on CUDA,
 the world-model loss bypasses `compile_mode`. Other compiled stages keep
 their settings. Recipes without the flag retain their previous behavior.
@@ -226,19 +201,18 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 5 checkpoints with a resolved physical
+Training and evaluation use schema 6 checkpoints with a resolved physical
 deployment. A curve must use one run ID, method, training seed and recipe digest.
 Resume keeps the run ID and evaluation cap. The evaluator rejects incomplete EMA state.
-Both layouts check the ordered joint targets, scales, drives
+All deployments check the ordered joint targets, scales, drives
 and link calibration before restoring training or replaying local policies.
 Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers
 and sampler state. For compact methods the evaluator selects the EMA actor
 after the first policy update. Numbered snapshots and `last.pt` contain the
 same evaluation actor. Earlier checkpoint formats require the producing
-revision. Packed runs restore replay and physical cursors. Scene runs refill
-replay before continuing.
+revision. The trainer restores random streams and refills measured replay.
 
-Both G1 deployments set `update_data_interval: 1`. Use the same interval
+The two solver configurations use `update_data_interval: 1`. Use the same interval
 on resume. Set it under
 `physics_config.solver_cfg` for MuJoCo Warp or
 `physics_config.solver_cfg.mujoco_options` for DexUni. Interval zero requires

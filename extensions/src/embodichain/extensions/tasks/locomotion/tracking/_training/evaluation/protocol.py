@@ -14,14 +14,13 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Explicit contact scoring and dataset acceptance for packed motion evaluation."""
+"""Explicit contact scoring and dataset acceptance for motion evaluation."""
 
 from __future__ import annotations
 
 from dataclasses import MISSING
 import json
 import math
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -30,6 +29,7 @@ import torch
 from embodichain.data_pipeline.datasets.motion import signed_turn_windows
 from embodichain.utils import configclass
 from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.utility import load_config
 from ..._task import MotionTrackingCfg, MotionTrackingTask
 from .metrics import summary
 
@@ -118,12 +118,8 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
     block = extensions.get("motion_evaluation", {"protocol": "task"})
     if block == {"protocol": "task"}:
         return None
-    if (
-        not isinstance(block, dict)
-        or block.get("protocol") != "contact"
-        or extensions["motion_tracking"]["state_layout"] != "packed"
-    ):
-        raise ValueError("Expected task scoring or a packed contact protocol")
+    if not isinstance(block, dict) or block.get("protocol") != "contact":
+        raise ValueError("Expected task scoring or a contact protocol")
     if "anchors" in block and not isinstance(block["anchors"], (str, dict)):
         raise ValueError("Expected an anchor path or resolved challenge frames")
     cfg = ContactProtocol(**block)
@@ -151,13 +147,18 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
 
 def resolve_evaluation(extensions: dict, deployment: str) -> None:
     """Resolve deployment-local assets and validate them before allocating a scene."""
+    source = extensions.get("motion_evaluation")
+    if source is None:
+        return
+    owner = resolve_config_path(deployment).resolve().parent
+    if isinstance(source, str):
+        path = resolve_config_path(source, base_dir=owner).resolve()
+        extensions["motion_evaluation"] = load_config(path)
+        owner = path.parent
     protocol = contact_protocol(extensions)
     if protocol is None or protocol.anchors is None:
         return
-    if isinstance(protocol.anchors, str) and not protocol.anchors.startswith(
-        "embodichain/extensions/tasks/configs/"
-    ):
-        owner = resolve_config_path(deployment).resolve().parent
+    if isinstance(protocol.anchors, str):
         protocol.anchors = str(
             resolve_config_path(protocol.anchors, base_dir=owner).resolve()
         )
@@ -178,6 +179,70 @@ def contact_reference_task(e: Any) -> MotionTrackingTask:
         torch.ones_like(e.rest),
         e.profile.tracked_links,
         MotionTrackingCfg(reward_weights=(1.0, 1.0, 1.0, 1.0, 0.5, 0.65, -0.002, -1.5)),
+    )
+
+
+def _contact_metrics(e: Any, links: Any) -> tuple[torch.Tensor, float]:
+    profile = e.profile
+    head = e.kin.link_names.index(profile.head)
+    x_offset, z_offset, radius, extent = profile.head_geometry
+    z = links.rotation[:, head, 2]
+    gap = (
+        links.position[:, head, 2]
+        + z[:, 0] * x_offset
+        + z[:, 2] * z_offset
+        - radius
+        - extent * z[:, 0].abs()
+    )
+    speed = []
+    near = []
+    if not profile.foot_pad_centers:
+        raise ValueError("Contact scoring requires spherical foot pads")
+    centers = e.rest.new_tensor(profile.foot_pad_centers)
+    for name in profile.feet:
+        j = e.kin.link_names.index(name)
+        offset = centers @ links.rotation[1:, j].transpose(-1, -2)
+        offset[:, :, 2] -= profile.foot_pad_radius
+        velocity = links.linear_velocity[1:, j, None] + torch.cross(
+            links.angular_velocity[1:, j, None].expand_as(offset), offset, dim=-1
+        )
+        speed.append(velocity[:, :, :2].norm(dim=-1))
+        near.append(links.position[1:, j, None, 2] + offset[:, :, 2] <= 0.001)
+    mask = torch.cat(near, 1)
+    return gap, float((torch.cat(speed, 1) * mask).sum() / mask.sum().clamp_min(1))
+
+
+def contact_scores(
+    env: Any,
+    original: MotionTrackingTask,
+    state: dict,
+    reference: dict,
+    actions: torch.Tensor,
+    task_return: float,
+) -> dict:
+    """Add contact and turn measures to the same physical episode as task scoring."""
+    from embodichain.utils.math import quat_from_matrix
+
+    gap, slip = _contact_metrics(env, env.task.links(state))
+    n = len(actions)
+    post = {k: v[1:] for k, v in state.items()}
+    expected = {k: v[1 : n + 1] for k, v in reference.items()}
+    prev = torch.cat((torch.zeros_like(actions[:1]), actions[:-1]))
+
+    def poses(s: dict) -> np.ndarray:
+        q = quat_from_matrix(s["rot"]).roll(1, -1)
+        return torch.cat((s["pos"], q), -1).cpu().numpy()
+
+    return dict(
+        joint_rmse_rad=float((post["q"] - expected["q"]).square().mean().sqrt()),
+        normalized_return=contact_score(
+            original, post, expected, actions, prev, gap, len(reference["pos"]) - 1
+        ),
+        task_return=task_return,
+        slip_mps=slip,
+        head_contact_frames=int((gap < 0).sum()),
+        min_head_gap_m=float(gap.min()),
+        turns=turn_scores(poses(state), poses(reference)),
     )
 
 
@@ -240,11 +305,15 @@ def summarize_tracking(
     rows: list[dict], hits: list[int], *, full: bool, protocol: ContactProtocol | None
 ) -> dict:
     """Apply challenge pass rules and the optional full-library gate."""
+    metrics = summary(
+        rows, invalid=sum("non_finite" in r.get("end_reasons", ()) for r in rows)
+    )
+    if protocol is None:
+        return metrics
     events = [ev for r in rows for ev in r["turns"]]
-    contacts = protocol is not None
     avg = lambda k: float(np.mean([r[k] for r in rows]))
     s = dict(
-        **summary(rows, invalid=0),
+        **metrics,
         worst_clip=min(
             rows, key=lambda r: (r["coverage"], -r["tracking_rmse"]["root_pos"])
         )["clip"],
@@ -253,18 +322,17 @@ def summarize_tracking(
         passed=sum(t["passed"] for t in events),
         solved=sum(n >= 8 for n in hits),
         anchors=len(hits),
-        head=sum(r["head_contact_frames"] for r in rows) if contacts else None,
+        head=sum(r["head_contact_frames"] for r in rows),
         root=float(np.mean([r["tracking_rmse"]["root_pos"] for r in rows])),
         worst_root=max(r["tracking_rmse"]["root_pos"] for r in rows),
         joint=avg("joint_rmse_rad"),
         rotation=math.degrees(
             float(np.mean([r["tracking_rmse"]["root_ori"] for r in rows]))
         ),
-        slip=avg("slip_mps") if contacts else None,
+        slip=avg("slip_mps"),
         task_return=avg("task_return"),
     )
-    if protocol is not None:
-        s["qualified"] = full and protocol.qualified(s)
+    s["qualified"] = full and protocol.qualified(s)
     return s
 
 

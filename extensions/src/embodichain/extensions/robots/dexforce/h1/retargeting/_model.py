@@ -24,7 +24,7 @@ from typing import NamedTuple, TYPE_CHECKING
 
 import numpy as np
 
-from .. import _tracking as profile
+from . import _layout as profile
 
 if TYPE_CHECKING:
     import mujoco as mj

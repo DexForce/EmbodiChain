@@ -18,14 +18,17 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
 from importlib.resources import files
-from importlib import import_module
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import xml.etree.ElementTree as ET
 from dataclasses import MISSING
 import math
-from typing import Any
 
 import numpy as np
 import yaml
+from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.utils import configclass
 from .locomotion_profiles import load_locomotion_robot_profile
 
@@ -48,7 +51,9 @@ class TrackingProfile:
     negated_joints: list[str] = MISSING
     absolute_joints: tuple[str, ...] = ()
     model_weights: tuple[float, ...] = ()
-    calibration: str | None = None
+    floor: dict | None = None
+    foot_pad_radius: float = 0.0
+    foot_pad_centers: list[list[float]] | None = None
     motion_path: str | None = None
     replay_asset: str | None = None
     head: str | None = None
@@ -62,29 +67,29 @@ class TrackingProfile:
             for name in self.joint_names
         ]
 
-    def prepare_robot(self, robot: Any) -> Any:
-        """Prepare geometry before compiling a forward-only articulation."""
-        if self.calibration:
-            return import_module(self.calibration).prepare_robot(robot, self.drives)
-        from embodichain.lab.sim.cfg import JointDrivePropertiesCfg
-
-        robot.joint_drive_props = JointDrivePropertiesCfg(
-            target_mode="position", **self.drives
-        )
-        return robot
-
-    def validate_model(self, model: Any) -> None:
-        """Reject non-floating models and reordered or missing joints."""
-        if self.calibration:
-            # Calibration providers also validate the joint layout for retargeting.
-            import_module(self.calibration).validate_model(model)
-            return
-        names = tuple(
-            model.joint(i).name.removeprefix("arena_0_") for i in range(1, model.njnt)
-        )
-        n = len(self.joint_names)
-        if (model.nq, model.nv) != (7 + n, 6 + n) or names != self.joint_names:
-            raise ValueError("Unexpected floating model or tracking joint order")
+    def collision_asset(self, source: Path) -> Path:
+        """Materialize configured local sphere contacts for feet with authored boxes."""
+        if not self.foot_pad_centers:
+            return source
+        model = ET.parse(source).getroot()
+        for name in self.feet:
+            foot = model.find(f"link[@name='{name}']")
+            if (
+                foot is None
+                or len(foot.findall("collision")) != 1
+                or foot.find("collision/geometry/box") is None
+            ):
+                raise ValueError(f"Expected one foot box on {name}.")
+            foot.remove(foot.find("collision"))
+            for i, center in enumerate(self.foot_pad_centers):
+                pad = ET.SubElement(foot, "collision", name=f"{name}_pad_{i}")
+                ET.SubElement(pad, "origin", xyz=" ".join(f"{v:g}" for v in center))
+                ET.SubElement(
+                    ET.SubElement(pad, "geometry"),
+                    "sphere",
+                    radius=f"{self.foot_pad_radius:g}",
+                )
+        return _cache_collision_asset(source, model)
 
     def reflection(self) -> tuple[list[int], list[float]]:
         """Validate an involution on the actual joint order before allocating a scene."""
@@ -128,6 +133,42 @@ class TrackingProfile:
         return indices, signs
 
 
+def _cache_collision_asset(source: Path, model: ET.Element) -> Path:
+    """Publish a content-addressed URDF without changing the source or its meshes."""
+    # DexSim resolves meshes relative to the derived URDF. Link each asset
+    # folder once so auxiliary material and texture paths remain valid.
+    meshes: dict[str, Path] = {}
+    for mesh in model.iter("mesh"):
+        local = Path(mesh.attrib["filename"])
+        if (
+            local.is_absolute()
+            or ".." in local.parts
+            or "://" in mesh.attrib["filename"]
+        ):
+            raise ValueError("Foot pad conversion requires local relative mesh names")
+        name = local.parts[0]
+        meshes[name] = (source.parent / name).resolve(strict=True)
+    content = ET.tostring(model, encoding="utf-8", xml_declaration=True)
+    key = sha256(b"\0".join([content, *map(bytes, meshes.values())])).hexdigest()
+    cache = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "motion_tracking"
+    target = cache / key
+    path = target / source.name
+    if not path.is_file():
+        cache.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=cache) as scratch:
+            staged = Path(scratch) / "model"
+            staged.mkdir()
+            for name, asset in meshes.items():
+                (staged / name).symlink_to(asset, target_is_directory=asset.is_dir())
+            (staged / path.name).write_bytes(content)
+            try:
+                staged.rename(target)
+            except OSError:
+                if not path.is_file():  # A concurrent worker may have published it.
+                    raise
+    return path
+
+
 def load_tracking_profile(key: str) -> TrackingProfile:
     """Load a vendor/model resource, keeping the calibrated drives with their owner."""
     parts = key.split("/")
@@ -135,17 +176,7 @@ def load_tracking_profile(key: str) -> TrackingProfile:
         raise ValueError("Expected a vendor/model tracking profile")
     folder = files(__package__).joinpath(*parts)
     data = yaml.safe_load(folder.joinpath("tracking.yaml").read_text())
-    if data.pop("calibrated", False):
-        provider = import_module("." + ".".join(parts) + "._tracking", __package__)
-        data.update(
-            calibration=provider.__name__,
-            joint_names=provider.JOINTS,
-            rest=provider.REST,
-            scale=provider.SCALES,
-            drives=provider.drives(),
-            tracked_links=provider.TRACKED_LINKS,
-        )
-    elif "joint_names" not in data:
+    if "joint_names" not in data:
         p = load_locomotion_robot_profile(data["robot"])["robot"]
         names = tuple(p["joint_names"])
         rest = data.pop("rest")
@@ -192,6 +223,18 @@ def load_tracking_profile(key: str) -> TrackingProfile:
         raise ValueError("Tracking drives must match the ordered joints")
     if profile.head and (len(profile.head_geometry) != 4 or not profile.feet):
         raise ValueError("Contact metrics require head geometry and feet")
+    if profile.foot_pad_centers is not None or profile.foot_pad_radius:
+        if (
+            not profile.feet
+            or not profile.foot_pad_centers
+            or not math.isfinite(profile.foot_pad_radius)
+            or profile.foot_pad_radius <= 0
+            or any(
+                len(row) != 3 or not all(map(math.isfinite, row))
+                for row in profile.foot_pad_centers
+            )
+        ):
+            raise ValueError("Expected feet, finite pad centers and a positive radius")
     return profile
 
 

@@ -49,14 +49,12 @@ class WindowGraph:
         priority: torch.Tensor | None,
         hard: int,
         flip: int,
-        consecutive_frames: bool,
     ) -> None:
         self.sampler = replay.window_sampler(
             batch,
             horizon,
             preferred_frames=priority,
             preferred_count=hard,
-            consecutive_frames=consecutive_frames,
         )
         self.flip = flip
         self.mirror = mirror

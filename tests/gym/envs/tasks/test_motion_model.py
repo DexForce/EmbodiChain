@@ -940,7 +940,6 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
         qpos=torch.zeros(3, 29),
         qvel=torch.zeros(3, 29),
     )
-    env.packed = None
     torch.testing.assert_close(
         MotionTrackingEnv.read_state(env)["v"], torch.zeros(3, 3)
     )

@@ -28,7 +28,6 @@ import torch
 
 from ..._deployment import deployment_options
 from ..storage.checkpoint import SCHEMA
-from ..backends import backend_type
 
 __all__: list[str] = []
 
@@ -84,7 +83,9 @@ def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
 
     provider = get_policy_spec(policy_id).provider_config
     inference = provider["motion_inference"]
-    gym = deployment(compose(load_config(provider["train_config"]), Path.cwd()))
+    recipe = load_config(provider["train_config"])
+    recipe["trainer"]["gym_config"] = inference["gym_config"]
+    gym = deployment(compose(recipe, Path.cwd()))
     deployment_options(gym)["reference_displacement"] = inference[
         "reference_displacement"
     ]
@@ -145,9 +146,9 @@ def evaluate(
         mode=mode,
         max_steps=max_steps,
     )
-    report = backend_type(options["state_layout"]).evaluate_checkpoint(
-        checkpoint, output, num_envs=num_envs, **args
-    )
+    from .physical import evaluate as evaluate_physical
+
+    report = evaluate_physical(checkpoint, output, num_envs=num_envs, **args)
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
     else:
@@ -178,6 +179,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trajectories", type=Path)
     parser.add_argument("--motion-path", type=Path)
+    parser.add_argument(
+        "--num-envs",
+        type=int,
+        help="Parallel clip slots, defaulting to one per selected clip.",
+    )
     parser.add_argument(
         "--clips",
         help="Comma-separated evaluation clips; defaults to the checkpoint selection.",

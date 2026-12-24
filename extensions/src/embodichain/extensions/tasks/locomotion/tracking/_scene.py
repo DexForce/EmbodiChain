@@ -54,6 +54,11 @@ def configure_scene(
             **events,
             "motion_context": EventCfg(func=randomize_motion_context, mode="reset"),
         }
+    if profile.floor is not None:
+        floor = next((obj for obj in cfg.background if obj.uid == "floor"), None)
+        if floor is None:
+            raise ValueError("A calibrated tracking surface requires a floor object")
+        floor.attrs = RigidBodyPhysicsCfg.from_dict(profile.floor)
     robot = cfg.robot
     robot.init_qpos = list(profile.rest)
     robot.build_pk_chain = False
@@ -80,8 +85,8 @@ def configure_scene(
     robot.joint_drive_props = JointDrivePropertiesCfg(
         target_mode="position",
         friction=0.0,
-        limit_stiffness=0.0,
-        limit_damping=0.0,
+        limit_stiffness=robot.joint_drive_props.limit_stiffness,
+        limit_damping=robot.joint_drive_props.limit_damping,
         **profile.drives,
     )
     cfg.actions = {

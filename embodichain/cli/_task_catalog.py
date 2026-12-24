@@ -532,8 +532,8 @@ def _load_catalog(
                         continue
                     agent_ref = _reference(package, task_path, f"agents/{agent.name}")
                     unbound = (
-                        "workflow" in recipe
-                        and trainer.get("gym_config", False) is None
+                        trainer.get("gym_config", False) is None
+                        and "learning_env" not in trainer
                     )
                     for deployment in deployments:
                         if (

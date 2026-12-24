@@ -289,13 +289,7 @@ class OnlineWorld(ABC):
         self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
         return metrics
 
-    def advance(self, *, policy_boundary: bool) -> dict:
-        """Run one collection step or advance to the next policy update."""
+    def advance(self) -> dict:
+        """Perform one physical collection and the scheduled learning updates."""
         self.learning.update_rates(self.schedule, self._rates, self.algorithm.optimizer)
-        previous = self.schedule.policy_updates
-        while True:
-            result = self.schedule.step(
-                self.collect, self.update_model, self.update_policy
-            )
-            if not policy_boundary or previous != self.schedule.policy_updates:
-                return result
+        return self.schedule.step(self.collect, self.update_model, self.update_policy)

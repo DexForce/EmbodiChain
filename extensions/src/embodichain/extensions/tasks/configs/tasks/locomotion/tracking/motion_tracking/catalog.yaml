@@ -1,16 +1,20 @@
 task_key: motion_tracking
 title: Reference Motion Tracking
 summary: Track retargeted motions with configurable floating robots.
-tags: [locomotion, reinforcement_learning]
+tags:
+- locomotion
+- reinforcement_learning
 default_deployment: g1
 deployments:
   g1:
     config: env.g1.newton.yaml
   g1_dexuni:
     config: env.g1.dexuni.yaml
-  h1:
-    config: env.h1.dexuni.yaml
-    note: Requires CUDA, MuJoCo Warp and prepared LAFAN1H1 motions.
   rp1:
     config: env.rp1.newton.yaml
-    note: Requires the 28-joint RoboParty RP1 and prepared LAFAN1RP1 motions.
+  rp1_dexuni:
+    config: env.rp1.dexuni.yaml
+  h1:
+    config: env.h1.newton.yaml
+  h1_dexuni:
+    config: env.h1.dexuni.yaml

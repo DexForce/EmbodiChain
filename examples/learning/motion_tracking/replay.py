@@ -374,14 +374,11 @@ def main() -> None:
                 intensity=3.0,
             )
         )
-        robot_cfg = profile.prepare_robot(
-            RobotCfg(
-                uid="recorded_policy",
-                fpath=str(asset),
-                root_props=ArticulationRootPropertiesCfg(fixed_base=False),
-            )
+        robot_cfg = RobotCfg(
+            uid="recorded_policy",
+            fpath=str(profile.collision_asset(asset)),
+            root_props=ArticulationRootPropertiesCfg(fixed_base=False),
         )
-        robot_cfg.uid = "recorded_policy"
         robot = sim.add_robot(robot_cfg)
         sim.prepare()
         joint_order = [

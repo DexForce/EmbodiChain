@@ -28,11 +28,9 @@ import time
 import torch
 
 from embodichain.data import get_data_path
-from embodichain.extensions.tasks.locomotion.tracking._training.backends import (
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    identity,
     verify_deployment,
-)
-from embodichain.extensions.tasks.locomotion.tracking._training.backends.scene import (
-    identity as scene_identity,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
@@ -69,8 +67,6 @@ def main() -> None:
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
-    if options["state_layout"] != "scene":
-        parser.error("World-model diagnostics require a scene checkpoint")
     args.output.mkdir(parents=True, exist_ok=False)
     if args.motion_path:
         options["motion_path"] = str(args.motion_path.resolve())
@@ -88,7 +84,7 @@ def main() -> None:
     workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
     try:
         model, policy, env = workflow.model, workflow.policy, workflow.env
-        verify_deployment(saved, scene_identity(env))
+        verify_deployment(saved, identity(env))
         model.load_state_dict(saved["model"]["model"])
         policy.load_state_dict(saved["policy"])
         model.eval()
@@ -122,7 +118,7 @@ def main() -> None:
             )
         # Preserve the actual measured controls and contexts for every horizon.
         predicted = windows["state"][:, 0]
-        identity = predicted.clone()
+        state_hold = predicted.clone()
         metrics = {}
         prediction_started = time.perf_counter()
         for step in range(horizons[-1]):
@@ -146,7 +142,7 @@ def main() -> None:
                 actual_state, reference
             )
             row = {}
-            for label, state in (("model", predicted), ("state_hold", identity)):
+            for label, state in (("model", predicted), ("state_hold", state_hold)):
                 error = model.state_error(state, target)
                 joints = env.task.dof
                 measured = unpack_robot_state(state)
