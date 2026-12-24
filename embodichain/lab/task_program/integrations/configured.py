@@ -47,6 +47,10 @@ from ._configured_controls import (
     _TwistLowererFactory,
     _OpenDoorLowererFactory,
 )
+from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+    _Carrier,
+    _LoadSharing,
+)
 from ._configured_services import (
     _AntipodalGraspPoseGeneratorFactory,
     _ArticulationLinkJointTargetSlideLowererFactory,
@@ -2855,6 +2859,66 @@ def _decode_goal_pose(
     )
 
 
+def _decode_sharing(value: object, path: str) -> _LoadSharing:
+    """Require finite physical parameters and a rigid grasp per numbered slot."""
+    import numpy as np
+
+    cfg = _mapping(
+        value,
+        path=path,
+        required=frozenset({"carriers", "friction", "reserve", "preload_n", "com_m"}),
+        optional=frozenset({"admittance_m_ns"}),
+    )
+    carriers = []
+    preload = _real(
+        cfg["preload_n"], path=f"{path}.preload_n", minimum=0.0, strict_minimum=True
+    )
+    for i, entry in enumerate(_sequence(cfg["carriers"], path=f"{path}.carriers")):
+        location = f"{path}.carriers[{i}]"
+        fields = ("contact_position_m", "stiffness_n_m", "max_normal_n", "weight")
+        carrier = _mapping(
+            entry, path=location, required=frozenset(("object_to_eef", *fields))
+        )
+        pose = _pose_matrix(carrier["object_to_eef"], path=f"{location}.object_to_eef")
+        matrix = np.array(pose).reshape(4, 4)
+        rotation = matrix[:3, :3]
+        if not (
+            np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-6)
+            and np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5)
+            and np.linalg.det(rotation) > 0
+        ):
+            raise ValueError(f"{location} requires a rigid grasp transform")
+        params = {
+            name: _real(
+                carrier[name],
+                path=f"{location}.{name}",
+                minimum=0.0,
+                strict_minimum=True,
+            )
+            for name in fields
+        }
+        if params["max_normal_n"] < preload:
+            raise ValueError(f"{location} cannot supply preload")
+        carriers.append(_Carrier(pose, **params))
+    if len(carriers) < 3:
+        raise ValueError("load_sharing requires at least three carriers")
+    return _LoadSharing(
+        tuple(carriers),
+        _finite_tuple(cfg["com_m"], path=f"{path}.com_m", expected_length=3),
+        _real(
+            cfg["friction"], path=f"{path}.friction", minimum=0.0, strict_minimum=True
+        ),
+        _real(cfg["reserve"], path=f"{path}.reserve", minimum=1.0),
+        preload,
+        _real(
+            cfg.get("admittance_m_ns", 0.0005),
+            path=f"{path}.admittance_m_ns",
+            minimum=0.0,
+            maximum=0.001,
+        ),
+    )
+
+
 def _decode_registered_lowerer(
     value: object,
     *,
@@ -3001,6 +3065,7 @@ def _decode_registered_lowerer(
                 "object_id",
                 "object_ids",
                 "routes",
+                "load_sharing",
                 "stage_id",
                 "target",
             }
@@ -3181,6 +3246,7 @@ def _decode_registered_lowerer(
             value,
             path=path,
             required=frozenset({"kind", "routes"}),
+            optional=frozenset({"load_sharing"}),
         )
         routes: list[_CoordinatedTransportRoute] = []
         for index, route_value in enumerate(
@@ -3243,7 +3309,14 @@ def _decode_registered_lowerer(
                     ),
                 )
             )
-        return _CoordinatedTransportLowererFactory(routes=tuple(routes))
+        return _CoordinatedTransportLowererFactory(
+            routes=tuple(routes),
+            sharing=(
+                _decode_sharing(config["load_sharing"], f"{path}.load_sharing")
+                if "load_sharing" in config
+                else None
+            ),
+        )
     if kind == "place_relative":
         config = _mapping(
             value,

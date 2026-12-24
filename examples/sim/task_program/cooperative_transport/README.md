@@ -46,8 +46,9 @@ declare the plane as a support for pickup and placement.
    replans. When the fixed motion window is too short for a detour, increase
    `sample_count`. An exhausted search fails the affected row.
 
-The registered pick-through-release call has two roles. For an already
-held object with more carriers, declare a binding for each resource,
+This deployment uses the two-role contract. The [group example](../group_transport/README.md)
+shows how three or more hands can acquire, carry and release together.
+For an already held object with more carriers, declare a binding for each resource,
 supply its held relation in `TaskState`, and request a single joint goal
 through a control group containing all carriers. A target that breaks
 closure, a partial group or extra intermediate goals are rejected. The

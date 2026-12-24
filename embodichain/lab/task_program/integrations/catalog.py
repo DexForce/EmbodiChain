@@ -44,7 +44,10 @@ from embodichain.lab.sim.atomic_skills import (
     SceneProvider,
     SkillDescriptor,
 )
-from embodichain.lab.sim.atomic_skills.primitives import BUILTIN_SKILL_TYPES
+from embodichain.lab.sim.atomic_skills.primitives import (
+    BUILTIN_SKILL_TYPES,
+    CoordinatedPickment,
+)
 from embodichain.lab.sim.atomic_skills.tracking import (
     FeedbackTerminalAcceptance,
     TrackingRuntime,
@@ -2008,6 +2011,9 @@ class SimulationTaskProgramRegistration:
             if (descriptor := action_type.descriptor()).agent_visible
             and descriptor.binding_contract is not None
         }
+        team = self._cooperative_skill_type()
+        if team is not None:
+            builtin_skills[team.skill_id] = team.descriptor()
         required_skills: dict[str, SkillDescriptor] = {}
         for descriptor in self.call_catalog.descriptors.values():
             target = descriptor.target_descriptor
@@ -2440,6 +2446,18 @@ class SimulationTaskProgramRegistration:
         """Validate a live registry against the registered scene declaration."""
         self.assert_unchanged()
         self.catalog.scene.validate_registry(registry)
+
+    def _cooperative_skill_type(self) -> type[CoordinatedPickment] | None:
+        """Select only the built-in transport specialization declared by this task."""
+        from ._configured_services import _CoordinatedTransportLowererFactory
+
+        for factory in self.registered_semantic_lowerer_factories:
+            if (
+                type(factory) is _CoordinatedTransportLowererFactory
+                and factory.sharing is not None
+            ):
+                return factory.skill_type
+        return None
 
     def validate_engine(self, engine: AtomicSkillEngine) -> None:
         """Validate live atomic skills against this registration."""

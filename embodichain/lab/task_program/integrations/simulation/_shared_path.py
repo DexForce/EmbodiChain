@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -164,6 +165,7 @@ class _SharedPath:
         height: float,
         offset: int,
         joint_goal: np.ndarray | None = None,
+        force_check: Callable[[np.ndarray], bool] | None = None,
     ) -> np.ndarray | None:
         """Project each sample on the same rigid path, including delayed motion."""
         import pinocchio as pin
@@ -172,6 +174,7 @@ class _SharedPath:
         if move < 2 or lift == 1:
             return None
         path = np.empty((lift + move, len(start)))
+        poses = None if force_check is None else np.empty((lift + move, 4, 4))
         orientation = initial[:3, :3]
         rotation = pin.log3(orientation.T @ goal[:3, :3])
         origin = initial[:3, 3]
@@ -183,6 +186,8 @@ class _SharedPath:
             if not self._sample(path, i, last, pose, offset):
                 return None
             last = path[i]
+            if poses is not None:
+                poses[i] = pose.homogeneous
         # Keep the established segment lengths and common control clock.
         # Delays consume part of the motion window and must still pass caps.
         attempts = 0
@@ -206,8 +211,11 @@ class _SharedPath:
                     if not self._sample(path, i, prior, pose, offset, seed):
                         break
                     prior = path[i]
+                    if poses is not None:
+                        poses[i] = pose.homogeneous
                 else:
-                    return path
+                    if force_check is None or force_check(poses):
+                        return path
         return None
 
     def _sample(

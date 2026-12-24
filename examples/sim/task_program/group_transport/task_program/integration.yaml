@@ -1,0 +1,83 @@
+integration_id: group_lift
+program_id: group_beam
+requires:
+  scene_contract: beam_on_plane
+  embodiment_contract: triple_fr3
+scene_binding:
+  contract_id: beam_on_plane
+  registry_id: workcell
+  rigid_objects:
+    - entity_id: beam
+      dynamics: dynamic
+      semantic_type: block
+      affordances:
+        - entity_id: grip
+          kind: antipodal_grasp
+    - entity_id: post
+      dynamics: static
+      semantic_type: support_surface
+profile:
+  defaults: {}
+  skill_options:
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      release: true
+      pre_grasp_distance: 0.11
+      lift_height: 0.08
+      hand_interp_steps: 35
+      release_steps: 16
+      retreat_distance: 0.08
+      retreat_steps: 25
+      hold_steps: 8
+  effect_monitors: {}
+runtime_services:
+  obstacle_avoidance:
+    kind: rrt_connect
+    seed: 42
+    prediction_horizon_s: 0.5
+    payloads:
+      - resource: station0
+        object: beam
+        robot: Trio
+        link: right_fr3_hand
+        contact_links: [right_fr3_leftfinger, right_fr3_rightfinger]
+        support_contacts: [default_plane]
+      - resource: station1
+        object: beam
+        robot: Trio
+        link: center_fr3_hand
+        contact_links: [center_fr3_leftfinger, center_fr3_rightfinger]
+        support_contacts: [default_plane]
+      - resource: station2
+        object: beam
+        robot: Trio
+        link: left_fr3_hand
+        contact_links: [left_fr3_leftfinger, left_fr3_rightfinger]
+        support_contacts: [default_plane]
+  registered_semantic_lowerers:
+    - kind: coordinated_transport
+      routes:
+        - object_id: beam
+          target_id: post
+          world_displacement: [0.2, 0.0, 0.004]
+      load_sharing:
+        friction: 0.65
+        reserve: 2.0
+        preload_n: 5.0
+        com_m: [0.0, 0.0, 0.0]
+        carriers:
+          - object_to_eef: [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.4, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
+            contact_position_m: 0.024
+            stiffness_n_m: 500.0
+            max_normal_n: 10.0
+            weight: 1.0
+          - object_to_eef: [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
+            contact_position_m: 0.024
+            stiffness_n_m: 500.0
+            max_normal_n: 10.0
+            weight: 1.6
+          - object_to_eef: [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.4, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
+            contact_position_m: 0.024
+            stiffness_n_m: 500.0
+            max_normal_n: 10.0
+            weight: 1.0

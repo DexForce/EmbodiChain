@@ -319,10 +319,11 @@ def test_loaded_transit_prediction_and_live_recovery(tmp_path: Path) -> None:
         SimulationManager.flush_cleanup_queue()
 
 
-def test_cooperative_transport_replans_with_closed_grippers() -> None:
-    """A new post blocks only the middle of a beam already in both hands."""
+@pytest.mark.parametrize("deployment", ["cooperative_transport", "group_transport"])
+def test_cooperative_transport_replans_with_closed_grippers(deployment: str) -> None:
+    """A new post blocks a beam between the grasp points after pickup."""
     discover_task_packages()
-    source = _EXAMPLE.parent / "cooperative_transport/task.yaml"
+    source = _EXAMPLE.parent / deployment / "task.yaml"
     payload = load_config(source)
     payload.pop("renderer", None)
     cfg = config_to_cfg(payload, source_path=source)
@@ -337,9 +338,40 @@ def test_cooperative_transport_replans_with_closed_grippers() -> None:
         parked[1, 0] = 1.5
         post.set_local_pose(parked)
         samples = []
+        readings = []
 
         def obstruct(*args: object) -> None:
             samples.append(beam.get_local_pose()[:, :3].clone())
+            if deployment == "group_transport" and len(samples) in (
+                110,
+                145,
+                166,
+                181,
+                225,
+            ):
+                # Independently verify all six physical pads from native contacts.
+                sensor = env.sim.get_sensor("team_grip_beam")
+                sensor.update()
+                data = sensor.get_data()
+                a, b = data["user_ids"].unbind(-1)
+                body = sensor.get_actor_ids("beam")
+                pad = torch.where(a == body, b, torch.where(b == body, a, -1))
+                ids = sensor.get_actor_ids(
+                    "Trio",
+                    [
+                        f"{arm}_fr3_{finger}finger"
+                        for arm in ("right", "center", "left")
+                        for finger in ("left", "right")
+                    ],
+                )
+                impulse = torch.where(
+                    data["is_valid"] & data["impulse_valid"], data["impulse"].abs(), 0.0
+                )
+                dt = sensor.get_impulse_duration(env.sim.sim_config.physics_dt)
+                readings.append(
+                    ((ids[:, :, None] == pad[:, None, :]) * impulse[:, None, :]).sum(-1)
+                    / dt
+                )
             if len(samples) == 146:
                 post.set_local_pose(obstacle)
 
@@ -354,6 +386,17 @@ def test_cooperative_transport_replans_with_closed_grippers() -> None:
             "release",
             "retreat",
         ]
+        if deployment == "group_transport":
+            targets = attempts[0]["planner_diagnostics"]["metadata"]["load_sharing"]
+            assert targets["feasible"] == [True, True]
+            forces = torch.stack(readings)
+            assert forces.shape == (5, 2, 6)
+            assert forces[:-1].amin() > 3.0 and forces[:-1].amax() < 10.0
+            measured = forces[:-1].reshape(4, 2, 3, 2).mean(dim=(0, 3))
+            torch.testing.assert_close(
+                measured, torch.tensor(targets["normal_target_n"]), rtol=0.0, atol=0.45
+            )
+            assert torch.count_nonzero(forces[-1]) == 0
         xyz = torch.stack(samples)
         assert (xyz[145, :, 2] > 0.09).all()
         for trajectory in xyz.unbind(dim=1):

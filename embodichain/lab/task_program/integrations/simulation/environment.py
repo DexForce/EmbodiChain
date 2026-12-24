@@ -1213,6 +1213,9 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             **profiling,
             hand_geometry_cfgs=self._hand_geometry_cfgs,
         )
+        team = self._registration._cooperative_skill_type()
+        if team is not None:
+            engine.register(team(), replace=True)
         self._registration.validate_engine(engine)
         return engine
 

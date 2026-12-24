@@ -212,7 +212,12 @@ permissions name specific pads and supports. Shared loads require agreement
 across carriers. `simulation/_shared_path.py` projects all carriers onto a
 single object path for [coordinated pickup and delivery](../../../examples/sim/task_program/cooperative_transport/README.md)
 or a single combined joint target for an existing shared grasp. Partial
-groups and inconsistent endpoints fail. Release restores the free body.
+groups and inconsistent endpoints fail. A configured `coordinated_transport`
+lowerer with `load_sharing` specializes the registered descriptor and engine
+to the same numbered slots. See [group transport](../../../examples/sim/task_program/group_transport/README.md).
+`simulation/_grip_control.py` allocates support, checks pad capacity and
+uses contact impulses to trim jaw and wrist commands. Preserve the final
+physical gate after feedback. Release restores the free body.
 The same scene forecasts dynamic twists and consistent kinematic movement
 through `prediction_horizon_s`, including delayed starts. Each live tick
 checks up to `lookahead_steps` upcoming commands before dispatch. The

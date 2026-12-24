@@ -144,3 +144,40 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     poses[3, 0, 3] += 0.025
     world.select(0, poses)
     assert not world.grasp_intact(0, "bar")
+
+
+def test_bounded_gravity_sharing_and_internal_wrench() -> None:
+    """A weak middle pad saturates. The other two share its missing load."""
+    from dataclasses import replace
+    from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+        _Carrier,
+        _LoadSharing,
+    )
+    from embodichain.lab.task_program.integrations.simulation._grip_control import (
+        _allocate,
+        _internal_projector,
+    )
+
+    carriers = []
+    for x in (-0.4, 0.0, 0.4):
+        pose = np.eye(4)
+        pose[0, 3] = x
+        carriers.append(
+            _Carrier(tuple(pose.flat), 0.025, 500.0, 10.0, 2.0 if x == 0 else 1.0)
+        )
+    load = _LoadSharing(
+        tuple(carriers), (0.0, 0.0, 0.0), friction=0.5, reserve=1.0, preload_n=1.0
+    )
+    np.testing.assert_allclose(_allocate(load, 8.0), [2.0, 4.0, 2.0])
+    np.testing.assert_allclose(
+        _allocate(load, 8.0, np.array([8.0, 2.0, 8.0])), [3.5, 1.0, 3.5]
+    )
+    assert _allocate(load, 30.0) is None
+    assert _allocate(replace(load, com_m=(0.6, 0.0, 0.0)), 8.0) is None
+    assert _allocate(replace(load, com_m=(0.0, 0.2, 0.0)), 8.0) is None
+    _, projector = _internal_projector(load)
+    # Translation and yaw are external loads. Equal-and-opposite wrist
+    # forces with zero moment may be relieved without moving the bar.
+    np.testing.assert_allclose(projector @ [1.0, 1.0, 1.0], 0.0, atol=1e-12)
+    np.testing.assert_allclose(projector @ [-1.0, 0.0, 1.0], 0.0, atol=1e-12)
+    np.testing.assert_allclose(projector @ [1.0, -2.0, 1.0], [1.0, -2.0, 1.0])

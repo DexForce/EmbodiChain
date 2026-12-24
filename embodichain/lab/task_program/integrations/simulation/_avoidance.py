@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from functools import partial
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
 
@@ -44,8 +45,12 @@ from embodichain.lab.task_program.runtime.parallel_executor import ParallelSafet
 
 from ._avoidance_world import _Payload, _World, _numpy
 from ._shared_path import _SharedPath
+from ._grip_control import _GripControl
 
 if TYPE_CHECKING:
+    from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+        _LoadSharing,
+    )
     from embodichain.lab.sim.atomic_skills import (
         AtomicSkillEngine,
         PlanningContext,
@@ -203,6 +208,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         )
         self.reservations: dict[int, np.ndarray] | None = None
         self._cartesian_contact = False
+        self._grips: dict[str | None, _GripControl] = {}
 
     def _prepare_planning_context(
         self, context: PlanningContext, request: ResolvedSkillRequest
@@ -257,6 +263,27 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
             )
         return bodies.pop(), arms
 
+    def _plan_grip(
+        self,
+        context: PlanningContext,
+        request: ResolvedSkillRequest,
+        load: _LoadSharing,
+        active: torch.Tensor,
+        stroke: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict]:
+        key = request.invocation_id
+        if self._resume_qpos is None:
+            self._grips[key] = _GripControl(self.world, context, request, load, stroke)
+        return self._grips[key].commands(active)
+
+    def _grip_frame(
+        self, plan: SkillPlan, index: int, frame: RuntimeCommandFrame
+    ) -> RuntimeCommandFrame:
+        grip = self._grips.get(plan.invocation_id)
+        if grip is not None and plan.segment_at(index).name in {"lift", "move", "hold"}:
+            return grip.adjust(frame)
+        return frame
+
     def _plan_carry(
         self,
         context: PlanningContext,
@@ -295,6 +322,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         poses, current = world.snapshot(context.env_ids)
         starts, goals = _numpy(initial), _numpy(goal)
         commands = _numpy(start_q)
+        grip = self._grips.get(request.invocation_id)
         length = segments["lift"] + segments["move"]
         output = np.repeat(commands[:, None, :], length, axis=1)
         success = active.detach().cpu().numpy().copy()
@@ -326,6 +354,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 move=segments["move"],
                 height=request.skill_options.lift_height,
                 offset=segments["approach"] + segments["close"],
+                force_check=None if grip is None else partial(grip.supports_path, i),
             )
             if path is None:
                 success[i] = False
@@ -380,6 +409,16 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         ):
             raise ParallelSafetyError("Avoidance needs stable joint endpoints")
         cols = world.columns[[j for group in routes for j in group]]
+        poses, actual = world.snapshot(context.env_ids)
+        grip = self._grips.get(plan.invocation_id) if carrying is not None else None
+        if grip is not None:
+            grip.observe(
+                active,
+                poses,
+                actual,
+                at_lift=phase.name == "lift" and index == phase.start,
+            )
+            frames = (grip.adjust(frames[0]), *frames[1:])
         positions = _numpy(
             torch.stack(
                 [
@@ -389,7 +428,6 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 dim=1,
             )
         )
-        poses, actual = world.snapshot(context.env_ids)
         conflicts = np.zeros(len(poses), dtype=bool)
         rows = context.env_ids.tolist()
         for i in active.nonzero(as_tuple=True)[0].tolist():
@@ -404,7 +442,18 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 conflicts[i] = True
             elif self.reservations is not None:
                 self.reservations[row] = full
-        return torch.as_tensor(conflicts, device=active.device), restartable
+        threatened = torch.as_tensor(conflicts, device=active.device)
+        if grip is not None:
+            threatened |= grip.lost
+        elif (
+            plan.skill_id == "coordinated_pickment"
+            and phase.name == "retreat"
+            and index == phase.stop - 1
+        ):
+            released = self._grips.get(plan.invocation_id)
+            if released is not None:
+                threatened |= released.still_touching()
+        return threatened, restartable
 
     def generate(
         self,

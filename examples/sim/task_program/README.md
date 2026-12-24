@@ -1,5 +1,6 @@
 # Task Program examples
 
+- [Group transport](group_transport/README.md) uses three FR3 arms, measured pad contact and internal force feedback.
 - [Cooperative transport](cooperative_transport/README.md) carries one beam over a post and resumes after an obstacle appears.
 - [Multi-arm obstacle avoidance](multi_arm_avoidance/README.md) plans parallel free-space transits around physical obstacles with bounded RRT-Connect.
 - [Fault recovery](recovery/README.md) runs physical fault injections and verifies the Task Program response.

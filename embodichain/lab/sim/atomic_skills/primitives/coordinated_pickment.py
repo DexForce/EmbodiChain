@@ -418,14 +418,8 @@ class _DualArmHelpers:
         return poses
 
 
-class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOptions]):
-    """Pick and move a single object pinched by two hands."""
-
-    skill_id: ClassVar[str] = "coordinated_pickment"
-    GoalType: ClassVar[type] = CoordinatedPickGoal
-    OptionsType: ClassVar[type] = CoordinatedPickmentOptions
-    _MAX_REACHABILITY_CANDIDATES: ClassVar[int] = 32
-    binding_contract: ClassVar[SkillBindingContract] = SkillBindingContract(
+def _transport_contract(roles: tuple[str, ...]) -> SkillBindingContract:
+    return SkillBindingContract(
         slots=tuple(
             make_manipulation_slot(
                 role,
@@ -440,9 +434,21 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
                     GRASP_COMMAND: JointPositionCommand,
                 },
             )
-            for role in ("left", "right")
+            for role in roles
         ),
-        constraints=(DisjointResourceSlots(("left", "right")),),
+        constraints=(DisjointResourceSlots(roles),),
+    )
+
+
+class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOptions]):
+    """Pick and move a single object pinched by two hands."""
+
+    skill_id: ClassVar[str] = "coordinated_pickment"
+    GoalType: ClassVar[type] = CoordinatedPickGoal
+    OptionsType: ClassVar[type] = CoordinatedPickmentOptions
+    _MAX_REACHABILITY_CANDIDATES: ClassVar[int] = 32
+    binding_contract: ClassVar[SkillBindingContract] = _transport_contract(
+        ("left", "right")
     )
 
     _assemble_segment = _DualArmHelpers._assemble_segment

@@ -2229,6 +2229,12 @@ class ExecutionSession:
             if plan.tracking is None
             else plan.tracking.frames[waypoint_index].snapshot()
         )
+        generator = self._engine.motion_generator
+        if (
+            isinstance(generator, _CooperativePlanner)
+            and plan.skill_id == "coordinated_pickment"
+        ):
+            frame = generator._grip_frame(plan, waypoint_index, frame)
         self._last_command_mask = frame.active_mask.clone()
         if waypoint_index == plan.commands.frame_count - 1:
             self._terminal_started_at = self._context.robot.timestamp

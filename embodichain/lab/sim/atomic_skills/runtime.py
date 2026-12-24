@@ -60,6 +60,8 @@ from .tracking import (
 )
 
 if TYPE_CHECKING:
+    from .primitives._team_transport import _LoadSharing
+    from .runtime_commands import RuntimeCommandFrame
     from .invocation import ResolvedSkillRequest
     from .plans import SkillPlan
     from .state import PlanningContext
@@ -126,6 +128,23 @@ class _CooperativePlanner(_TrajectoryMonitor):
             yield
         finally:
             self._resume_qpos = previous
+
+    @abstractmethod
+    def _plan_grip(
+        self,
+        context: PlanningContext,
+        request: ResolvedSkillRequest,
+        load: _LoadSharing,
+        active: torch.Tensor,
+        stroke: torch.Tensor,
+    ) -> tuple[torch.Tensor, dict]:
+        """Allocate the load and return joint targets for the opposing pads."""
+
+    @abstractmethod
+    def _grip_frame(
+        self, plan: SkillPlan, index: int, frame: RuntimeCommandFrame
+    ) -> RuntimeCommandFrame:
+        """Apply the most recent pad feedback before command validation."""
 
     @abstractmethod
     def _plan_carry(

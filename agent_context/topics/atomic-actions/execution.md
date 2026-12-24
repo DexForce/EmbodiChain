@@ -142,7 +142,10 @@ must stop the threatened rows. For `coordinated_pickment`, a
 `_CooperativePlanner` can resume lift, move or hold from measured grasp
 poses. The session scopes the previous squeeze commands to the new plan.
 Skip approach, closure and the initial lift on resume. Never replay the
-skill after contact. See [simulation avoidance](../task-programs/execution.md#automatic-obstacle-avoidance).
+skill after contact. The registration-scoped `_TeamTransport` uses a
+single trajectory for all participants and projects a release update for
+every resource. Only the simulation integration owns contact measurement
+and feedback. See [simulation avoidance](../task-programs/execution.md#automatic-obstacle-avoidance).
 
 `PlanningContext.control_dt` is the authoritative control grid. Every emitted
 trajectory or endpoint command must align to it; integrations must not silently
