@@ -87,7 +87,7 @@ cfg = OnlineDataEngineCfg(
     action_dim=7,
     action_semantics="policy_request",  # default: "expert_controller_command"
     action_contracts=("eef_pose.relative@1", "gripper.parallel@1"),
-    buffer_size=8,
+    buffer_size=16,                     # >= 2 * num_envs so sampling overlaps refill
     refill_policy="sample_threshold",   # automatic refill; use "manual" with ODSFlowController
     include_provenance=True,
     initialization_timeout=300,
