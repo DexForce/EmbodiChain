@@ -56,6 +56,7 @@ from ._workspace import resolve_sim_renderer
 __all__: list[str] = []
 
 SCHEMA_VERSION = "task-program-diagnosis/v1"
+MULTI_SCHEMA_VERSION = "task-program-diagnosis-multi/v1"
 DEFAULT_DISTURBANCE_POS_M = 0.015
 DEFAULT_DISTURBANCE_ROT_DEG = 10.0
 
@@ -985,6 +986,325 @@ def run_diagnosis_in_process(
             env.close()
 
 
+def run_multi_seed_diagnosis_in_process(
+    selector_path: Path,
+    *,
+    seeds: Sequence[int],
+    device: str | None = None,
+    renderer: str = "auto",
+    disable_sensor: bool = True,
+    disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
+    disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
+) -> dict[str, Any]:
+    """Build one live environment in-process and aggregate diagnosis across multiple seeds."""
+    seed_list = [int(s) for s in seeds]
+    if not seed_list:
+        raise ValueError("seeds must be non-empty")
+    selector_path = selector_path.resolve(strict=True)
+    started = time.monotonic()
+    try:
+        raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+        env_ref = raw_selector.get("environment")
+        from embodichain.utils.config_paths import resolve_config_path
+
+        if isinstance(env_ref, Mapping) and isinstance(env_ref.get("component"), str):
+            env_path = resolve_config_path(
+                env_ref["component"], base_dir=selector_path.parent
+            )
+            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
+        elif isinstance(env_ref, str):
+            env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
+            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
+        else:
+            env_raw = {}
+        resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
+            raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
+        )
+        physics = str(
+            raw_selector.get("physics") or env_raw.get("physics") or "default"
+        )
+        effective_device = device or ("cuda:0" if physics == "newton" else "cpu")
+    except Exception as err:
+        per_seed = [
+            {
+                "schema": SCHEMA_VERSION,
+                "deployment": str(selector_path),
+                "seed": s,
+                "wall_s": round(time.monotonic() - started, 3),
+                "completed": False,
+                "success": False,
+                "terminal_reason": "static_decode_failed",
+                "first_failure": classify_first_failure(
+                    static_error=f"{type(err).__name__}: {err}"
+                ),
+                "grasp_coverage": [],
+                "segments": [],
+            }
+            for s in seed_list
+        ]
+        return aggregate_multi_seed_diagnosis(per_seed)
+
+    import random
+    import gymnasium as gym
+    import numpy as np
+    import torch
+    from embodichain.lab.gym.utils.gym_utils import (
+        add_env_launcher_args_to_parser,
+        build_env_cfg_from_args,
+    )
+    from embodichain.lab.gym.utils.registration import (
+        discover_task_packages,
+        execute_init_hooks,
+    )
+
+    env = None
+    reports: list[dict[str, Any]] = []
+    try:
+        discover_task_packages()
+        execute_init_hooks()
+        parser = argparse.ArgumentParser()
+        add_env_launcher_args_to_parser(parser, require_gym_config=True)
+        argv = [
+            "--gym-config",
+            str(selector_path),
+            "--seed",
+            str(seed_list[0]),
+            "--device",
+            effective_device,
+            "--headless",
+            "--renderer",
+            resolved_renderer,
+            "--filter-dataset-saving",
+        ]
+        if disable_sensor:
+            argv.append("--disable-sensor")
+        args = parser.parse_args(argv)
+        cfg, merged, kwargs = build_env_cfg_from_args(args)
+        env = gym.make(merged["id"], cfg=cfg, **kwargs)
+        for s in seed_list:
+            random.seed(s)
+            np.random.seed(s)
+            torch.manual_seed(s)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(s)
+            rep = diagnose_live_env(
+                env,
+                seed=s,
+                selector_path=selector_path,
+                renderer=resolved_renderer,
+                renderer_reason=renderer_reason,
+                disturbance_pos_m=disturbance_pos_m,
+                disturbance_rot_deg=disturbance_rot_deg,
+            )
+            reports.append(rep)
+            env.reset(options={"save_data": False})
+    except Exception as err:
+        reports.append(
+            {
+                "schema": SCHEMA_VERSION,
+                "deployment": str(selector_path),
+                "seed": seed_list[min(len(reports), len(seed_list) - 1)],
+                "renderer": resolved_renderer,
+                "renderer_reason": renderer_reason,
+                "wall_s": round(time.monotonic() - started, 3),
+                "completed": False,
+                "success": False,
+                "terminal_reason": "diagnosis_exception",
+                "first_failure": classify_first_failure(
+                    static_error=f"{type(err).__name__}: {err}"
+                ),
+                "grasp_coverage": [],
+                "segments": [],
+            }
+        )
+    finally:
+        if env is not None:
+            env.close()
+    return aggregate_multi_seed_diagnosis(reports)
+
+
+def aggregate_multi_seed_diagnosis(
+    reports: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Aggregate per-seed diagnosis reports into cross-seed fragile-segment telemetry."""
+    if not reports:
+        raise ValueError("reports must be non-empty")
+
+    first = reports[0]
+    seeds_run: list[int] = []
+    passed_count = 0
+    total_wall_s = 0.0
+    layer_counts: dict[str, int] = {}
+    per_seed_rows: list[dict[str, Any]] = []
+
+    seg_buckets: dict[int, dict[str, Any]] = {}
+    grasp_buckets: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for rep in reports:
+        seed = int(rep.get("seed", 0))
+        seeds_run.append(seed)
+        ok = bool(rep.get("success", False))
+        if ok:
+            passed_count += 1
+        total_wall_s += float(rep.get("wall_s") or 0.0)
+        ff = rep.get("first_failure") or {}
+        layer = str(ff.get("layer") or LAYER_NONE)
+        layer_counts[layer] = layer_counts.get(layer, 0) + 1
+        per_seed_rows.append(
+            {
+                "seed": seed,
+                "success": ok,
+                "completed": bool(rep.get("completed", False)),
+                "segments_passed": int(rep.get("segments_passed") or 0),
+                "segments_total": int(rep.get("segments_total") or 0),
+                "wall_s": round(float(rep.get("wall_s") or 0.0), 3),
+                "first_failure_layer": layer,
+                "first_failure_segment": ff.get("segment_index"),
+                "first_failure_segment_name": ff.get("segment_name"),
+                "first_failure_reason": ff.get("reason"),
+            }
+        )
+
+        for seg in rep.get("segments") or ():
+            if not isinstance(seg, Mapping):
+                continue
+            seg_id = int(seg.get("segment_id", 0))
+            bucket = seg_buckets.setdefault(
+                seg_id,
+                {
+                    "segment_id": seg_id,
+                    "name": str(seg.get("name") or f"seg_{seg_id}"),
+                    "attempts": 0,
+                    "passed": 0,
+                    "failed": 0,
+                    "failure_seeds": [],
+                    "disturbance_seeds": [],
+                    "max_joint_jump_rad": 0.0,
+                    "min_limit_margin_rad": None,
+                    "sample_reasons": [],
+                },
+            )
+            bucket["attempts"] += 1
+            if seg.get("success"):
+                bucket["passed"] += 1
+            else:
+                bucket["failed"] += 1
+                bucket["failure_seeds"].append(seed)
+                reason_bits: list[str] = []
+                if seg.get("outcome_kind"):
+                    reason_bits.append(str(seg["outcome_kind"]))
+                for rf in seg.get("runtime_failures") or ():
+                    if isinstance(rf, Mapping) and rf.get("message"):
+                        reason_bits.append(str(rf["message"])[:120])
+                for pf in seg.get("plan_failures") or ():
+                    if isinstance(pf, Mapping) and pf.get("messages"):
+                        reason_bits.append(str(pf["messages"][0])[:120])
+                summary_reason = " | ".join(reason_bits) or str(
+                    seg.get("failure_reason") or "failed"
+                )
+                if (
+                    summary_reason not in bucket["sample_reasons"]
+                    and len(bucket["sample_reasons"]) < 3
+                ):
+                    bucket["sample_reasons"].append(summary_reason)
+            if seg.get("unintended_disturbances"):
+                bucket["disturbance_seeds"].append(seed)
+            jc = seg.get("joint_continuity") or {}
+            jump = jc.get("max_step_joint_delta_rad")
+            if isinstance(jump, (int, float)):
+                bucket["max_joint_jump_rad"] = round(
+                    max(bucket["max_joint_jump_rad"], float(jump)), 4
+                )
+            margin = jc.get("min_joint_limit_margin_rad")
+            if isinstance(margin, (int, float)):
+                prev = bucket["min_limit_margin_rad"]
+                bucket["min_limit_margin_rad"] = (
+                    round(float(margin), 4)
+                    if prev is None
+                    else round(min(float(prev), float(margin)), 4)
+                )
+
+        for gc in rep.get("grasp_coverage") or ():
+            if not isinstance(gc, Mapping):
+                continue
+            key = (str(gc.get("hand") or ""), str(gc.get("target") or ""))
+            gb = grasp_buckets.setdefault(
+                key,
+                {
+                    "hand": key[0],
+                    "target": key[1],
+                    "cache_statuses": set(),
+                    "in_cone_counts": [],
+                },
+            )
+            if gc.get("cache_status"):
+                gb["cache_statuses"].add(str(gc["cache_status"]))
+            in_cone = gc.get("in_cone_grasps")
+            if isinstance(in_cone, int):
+                gb["in_cone_counts"].append(in_cone)
+
+    per_segment: list[dict[str, Any]] = []
+    for seg_id in sorted(seg_buckets):
+        b = seg_buckets[seg_id]
+        attempts = max(1, b["attempts"])
+        b["pass_rate"] = round(b["passed"] / attempts, 3)
+        per_segment.append(b)
+
+    fragile_segments = sorted(
+        [s for s in per_segment if s["failed"] > 0],
+        key=lambda s: (s["pass_rate"], s["segment_id"]),
+    )
+    grasp_summary = [
+        {
+            "hand": gb["hand"],
+            "target": gb["target"],
+            "cache_statuses": sorted(gb["cache_statuses"]),
+            "min_in_cone_grasps": (
+                min(gb["in_cone_counts"]) if gb["in_cone_counts"] else None
+            ),
+            "max_in_cone_grasps": (
+                max(gb["in_cone_counts"]) if gb["in_cone_counts"] else None
+            ),
+        }
+        for _, gb in sorted(grasp_buckets.items())
+    ]
+    all_passed = passed_count == len(reports)
+    return {
+        "schema": MULTI_SCHEMA_VERSION,
+        "deployment": first.get("deployment"),
+        "renderer": first.get("renderer"),
+        "seeds_run": seeds_run,
+        "passed_count": passed_count,
+        "total_count": len(reports),
+        "all_passed": all_passed,
+        "success": all_passed,
+        "total_wall_s": round(total_wall_s, 3),
+        "first_failure_layer_counts": layer_counts,
+        "fragile_segments": fragile_segments,
+        "grasp_coverage_summary": grasp_summary,
+        "per_seed": per_seed_rows,
+        "per_segment": per_segment,
+    }
+
+
+def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
+    """Format a compact cross-seed diagnosis digest highlighting fragile segments."""
+    compact = {
+        "schema": report.get("schema"),
+        "renderer": report.get("renderer"),
+        "seeds_run": report.get("seeds_run", []),
+        "passed_count": report.get("passed_count"),
+        "total_count": report.get("total_count"),
+        "all_passed": report.get("all_passed"),
+        "total_wall_s": report.get("total_wall_s"),
+        "first_failure_layer_counts": report.get("first_failure_layer_counts", {}),
+        "fragile_segments": report.get("fragile_segments", []),
+        "grasp_coverage_summary": report.get("grasp_coverage_summary", []),
+        "per_seed": report.get("per_seed", []),
+    }
+    return json.dumps(compact, ensure_ascii=False, indent=2)
+
+
 def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
     """Format a compact high-signal text+JSON digest for CLI or Codex consumption."""
     ff = report.get("first_failure") or {}
@@ -1035,6 +1355,7 @@ def run_diagnosis_sandboxed(
     out_json_host: Path,
     log_path: Path,
     seed: int = 0,
+    seeds: Sequence[int] | None = None,
     device: str = "cpu",
     renderer: str = "no-render",
     disable_sensor: bool = True,
@@ -1049,7 +1370,7 @@ def run_diagnosis_sandboxed(
     min_gpu_free_mib: int = 2048,
     stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int, float]:
-    """Run ``run_diagnosis_in_process`` inside an offline GPU bubblewrap sandbox."""
+    """Run read-only physical diagnosis (single- or multi-seed) inside one offline GPU sandbox."""
     from ._evaluator import _sim_data_overlay_args, _sim_rw_binds
     from ._workspace import HARNESS_REPO_RELPATH
 
@@ -1064,14 +1385,30 @@ def run_diagnosis_sandboxed(
     python_env = (python_prefix or Path(sys.prefix)).resolve()
     out_mount = "/diag_out"
 
-    inner_script = (
-        "import json, sys; from pathlib import Path; "
-        "from embodichain.gen_sim.task_program_agent._diagnose import run_diagnosis_in_process; "
-        "sel, seed_s, dev, ren, ds_s, out_p = sys.argv[1:7]; "
-        "rep = run_diagnosis_in_process(Path(sel), seed=int(seed_s), device=dev, renderer=ren, disable_sensor=(ds_s=='1')); "
-        "Path(out_p).write_text(json.dumps(rep, indent=2, ensure_ascii=False) + '\\n', encoding='utf-8'); "
-        "sys.exit(0 if rep.get('success') else 2)"
-    )
+    multi_seeds = [int(s) for s in seeds] if seeds is not None else []
+    use_multi = len(multi_seeds) > 1
+    if use_multi:
+        inner_script = (
+            "import json, sys; from pathlib import Path; "
+            "from embodichain.gen_sim.task_program_agent._diagnose import run_multi_seed_diagnosis_in_process; "
+            "sel, seeds_s, dev, ren, ds_s, out_p = sys.argv[1:7]; "
+            "seeds = [int(x) for x in seeds_s.split(',') if x.strip()]; "
+            "rep = run_multi_seed_diagnosis_in_process(Path(sel), seeds=seeds, device=dev, renderer=ren, disable_sensor=(ds_s=='1')); "
+            "Path(out_p).write_text(json.dumps(rep, indent=2, ensure_ascii=False) + '\\n', encoding='utf-8'); "
+            "sys.exit(0 if rep.get('all_passed') else 2)"
+        )
+        seed_arg = ",".join(str(s) for s in multi_seeds)
+    else:
+        effective_seed = multi_seeds[0] if len(multi_seeds) == 1 else int(seed)
+        inner_script = (
+            "import json, sys; from pathlib import Path; "
+            "from embodichain.gen_sim.task_program_agent._diagnose import run_diagnosis_in_process; "
+            "sel, seed_s, dev, ren, ds_s, out_p = sys.argv[1:7]; "
+            "rep = run_diagnosis_in_process(Path(sel), seed=int(seed_s), device=dev, renderer=ren, disable_sensor=(ds_s=='1')); "
+            "Path(out_p).write_text(json.dumps(rep, indent=2, ensure_ascii=False) + '\\n', encoding='utf-8'); "
+            "sys.exit(0 if rep.get('success') else 2)"
+        )
+        seed_arg = str(effective_seed)
 
     cmd = (
         sandbox(
@@ -1098,7 +1435,7 @@ def run_diagnosis_sandboxed(
             "-c",
             inner_script,
             selector_in_sandbox,
-            str(seed),
+            seed_arg,
             device,
             renderer,
             "1" if disable_sensor else "0",

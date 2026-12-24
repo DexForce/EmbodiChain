@@ -37,14 +37,17 @@ from ._codex import (
 )
 from ._diagnose import (
     format_diagnosis_summary,
+    format_multi_seed_diagnosis_summary,
     run_diagnosis_in_process,
     run_diagnosis_sandboxed,
+    run_multi_seed_diagnosis_in_process,
 )
 from ._evaluator import (
     DEFAULT_LOCK_PATH,
     MAX_EVAL_WORKERS,
     SimBridge,
     evaluate_independent,
+    prune_scratch_caches,
     run_reset_sanity_probe,
     seed_validated_grasp_cache,
 )
@@ -52,6 +55,7 @@ from ._isolate import DEFAULT_ADMIT_GIB, DEFAULT_STOP_GIB, check, child, sandbox
 from ._workspace import (
     VALID_RENDERERS,
     audit_submission,
+    count_deployment_segments,
     review_candidate,
     stage_workspace,
 )
@@ -63,12 +67,29 @@ DEFAULT_SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
 DEFAULT_DATA_ROOT = Path.home() / ".cache" / "embodichain_data"
 DEFAULT_AUTH_PATH = Path.home() / ".codex" / "auth.json"
 DEFAULT_DEV_VERIFY_SEEDS = "101,202"
+LONG_HORIZON_SEGMENT_THRESHOLD = 10
+LONG_HORIZON_DEV_VERIFY_SEEDS = (101, 202, 303, 404)
 DEFAULT_EVAL_WORKERS = 2
 
 
-def _parse_dev_verify_seeds(raw: str | None, dev_seed: int) -> tuple[int, ...]:
+def _parse_dev_verify_seeds(
+    raw: str | None,
+    dev_seed: int,
+    *,
+    segment_count: int | None = None,
+) -> tuple[int, ...]:
     if raw is None or not raw.strip():
         return ()
+    if raw.strip().lower() == "auto":
+        pool = (
+            LONG_HORIZON_DEV_VERIFY_SEEDS
+            if (
+                segment_count is not None
+                and segment_count >= LONG_HORIZON_SEGMENT_THRESHOLD
+            )
+            else (101, 202)
+        )
+        return tuple(s for s in pool if s != dev_seed)
     seeds = tuple(int(item) for item in raw.split(",") if item.strip())
     if dev_seed in seeds or len(set(seeds)) != len(seeds):
         raise ValueError(
@@ -102,13 +123,21 @@ def _cmd_run(args: argparse.Namespace) -> int:
         if args.fault_file
         else None
     )
-    dev_verify_seeds = _parse_dev_verify_seeds(args.dev_verify_seeds, args.seed)
+    deployment_path = Path(args.deployment)
+    segment_count = (
+        count_deployment_segments(deployment_path)
+        if str(args.dev_verify_seeds or "").strip().lower() == "auto"
+        else None
+    )
+    dev_verify_seeds = _parse_dev_verify_seeds(
+        args.dev_verify_seeds, args.seed, segment_count=segment_count
+    )
     confirm_seeds = _parse_seeds(
         args.confirm_seeds, args.seed, exclude=dev_verify_seeds
     )
     output_dir = Path(args.output).resolve()
     job = stage_workspace(
-        Path(args.deployment),
+        deployment_path,
         output_dir,
         repo_root=REPO_ROOT,
         skill_dir=Path(args.skill_dir).resolve(),
@@ -123,10 +152,12 @@ def _cmd_run(args: argparse.Namespace) -> int:
 
     data_root = Path(args.data_root).expanduser().resolve()
     cache_root = output_dir
+    ephemeral_cache_root = False
     if args.cache_dir:
         parent = Path(args.cache_dir).resolve()
         parent.mkdir(parents=True, exist_ok=True)
         cache_root = Path(tempfile.mkdtemp(prefix="tp-", dir=parent))
+        ephemeral_cache_root = True
     sim_cache_dir = cache_root / "sim_cache"
     eval_cache_dir = cache_root / "eval_cache"
     grasp_seed = (
@@ -136,6 +167,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     seed_validated_grasp_cache(grasp_seed, sim_cache_dir)
     seed_validated_grasp_cache(grasp_seed, eval_cache_dir)
+
+    def _cleanup_caches() -> dict | None:
+        if args.keep_caches:
+            return None
+        targets = (
+            (cache_root,) if ephemeral_cache_root else (sim_cache_dir, eval_cache_dir)
+        )
+        return prune_scratch_caches(*targets)
 
     sanity_probe: dict | None = None
     if not args.skip_sanity_probe:
@@ -154,12 +193,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
             min_gpu_free_mib=args.min_gpu_mib,
         )
         if not sanity_probe["passed"]:
+            cache_cleanup = _cleanup_caches()
             report = {
                 "schema": "task-program-agent-report/v3",
                 "status": "blocked_scene_sanity",
                 "deployment": str(job.selector_source),
                 "renderer": job.renderer,
                 "renderer_reason": job.renderer_reason,
+                "program_segment_count": job.program_segment_count,
                 "dev_seed": args.seed,
                 "dev_verify_seeds": list(dev_verify_seeds),
                 "blind_mask": args.blind_mask,
@@ -172,6 +213,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
                 "submitted_dev_gate_passed": False,
                 "integrity": None,
                 "independent_eval": None,
+                "cache_cleanup": cache_cleanup,
             }
             report_path = output_dir / "report.json"
             report_path.write_text(
@@ -222,7 +264,9 @@ def _cmd_run(args: argparse.Namespace) -> int:
         gate_clause = (
             "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
             "triage (first failure layer, grasp cache/cone coverage, joint jumps, object "
-            "displacements, final acceptance). When debugging a late segment k >= 1, you "
+            "displacements, final acceptance), or use sim_python(args=['--diagnose', "
+            "'--all-dev-seeds']) to rank cross-seed fragile segments in one warm call. "
+            "When debugging a late segment k >= 1, you "
             "may use sim_python(args=['--resume-from-segment', 'auto']) for fast inner-loop "
             "diagnosis from the cached passing prefix checkpoint. Iterate on the primary dev "
             "seed via sim_python(args=[]), then BEFORE concluding run "
@@ -315,12 +359,14 @@ def _cmd_run(args: argparse.Namespace) -> int:
     elif agent_error is None:
         status = "completed_unverified"
 
+    cache_cleanup = _cleanup_caches()
     report = {
         "schema": "task-program-agent-report/v3",
         "status": status,
         "deployment": str(job.selector_source),
         "renderer": job.renderer,
         "renderer_reason": job.renderer_reason,
+        "program_segment_count": job.program_segment_count,
         "dev_seed": args.seed,
         "dev_verify_seeds": list(dev_verify_seeds),
         "eval_workers": args.eval_workers,
@@ -338,6 +384,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "submitted_dev_gate_passed": dev_gate_pass,
         "integrity": {k: v for k, v in integrity.items() if k != "diffs"},
         "independent_eval": independent,
+        "cache_cleanup": cache_cleanup,
     }
     report_path = output_dir / "report.json"
     report_path.write_text(
@@ -363,18 +410,32 @@ def _cmd_audit(args: argparse.Namespace) -> int:
 
 def _cmd_diagnose(args: argparse.Namespace) -> int:
     selector = Path(args.deployment).resolve(strict=True)
+    seed_list: list[int] = (
+        [int(item.strip()) for item in args.seeds.split(",") if item.strip()]
+        if args.seeds
+        else [int(args.seed)]
+    )
+    if not seed_list or len(set(seed_list)) != len(seed_list):
+        raise ValueError(f"Diagnosis seeds must be non-empty and distinct: {seed_list}")
+    is_multi = len(seed_list) > 1
+
     if args.sandboxed:
         data_root = Path(args.data_root).expanduser().resolve()
         with tempfile.TemporaryDirectory(prefix="tp-diag-") as td:
             tmp = Path(td)
+            primary = seed_list[0]
+            forbidden = set(seed_list)
+            confirm = primary + 100001
+            while confirm in forbidden:
+                confirm += 1
             job = stage_workspace(
                 selector,
                 tmp / "stage",
                 repo_root=REPO_ROOT,
                 skill_dir=DEFAULT_SKILL_DIR,
-                dev_seed=args.seed,
-                dev_verify_seeds=(),
-                confirm_seeds=(args.seed + 100001,),
+                dev_seed=primary,
+                dev_verify_seeds=tuple(seed_list[1:]),
+                confirm_seeds=(confirm,),
                 renderer=args.renderer,
                 disable_sensor=not args.enable_sensor,
             )
@@ -401,24 +462,34 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
                 cache_dir=cache_dir,
                 out_json_host=out_json,
                 log_path=tmp / "diag.log",
-                seed=args.seed,
+                seed=primary,
+                seeds=seed_list if is_multi else None,
                 device=effective_device,
                 renderer=job.renderer,
                 disable_sensor=not args.enable_sensor,
-                timeout_s=args.sim_timeout,
+                timeout_s=args.sim_timeout * max(1, len(seed_list)),
                 lock_paths=(Path(args.lock_path),),
                 admit_gib=args.admit_gib,
                 stop_gib=args.stop_gib,
                 min_gpu_free_mib=args.min_gpu_mib,
             )
     else:
-        report = run_diagnosis_in_process(
-            selector,
-            seed=args.seed,
-            device=args.device,
-            renderer=args.renderer,
-            disable_sensor=not args.enable_sensor,
-        )
+        if is_multi:
+            report = run_multi_seed_diagnosis_in_process(
+                selector,
+                seeds=seed_list,
+                device=args.device,
+                renderer=args.renderer,
+                disable_sensor=not args.enable_sensor,
+            )
+        else:
+            report = run_diagnosis_in_process(
+                selector,
+                seed=seed_list[0],
+                device=args.device,
+                renderer=args.renderer,
+                disable_sensor=not args.enable_sensor,
+            )
         if args.output:
             out_path = Path(args.output).resolve()
             out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -427,6 +498,9 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
                 encoding="utf-8",
             )
 
+    if is_multi:
+        print(format_multi_seed_diagnosis_summary(report))
+        return 0 if report.get("all_passed") else 1
     print(format_diagnosis_summary(report))
     return 0 if report.get("success") else 1
 
@@ -534,7 +608,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DEV_VERIFY_SEEDS,
         help=(
             "Comma-separated extra development seeds for the pre-submission multi-seed "
-            "robustness gate (default: '101,202'; pass '' to disable). Strictly disjoint "
+            "robustness gate (default: '101,202'; pass 'auto' for 4 extra seeds on "
+            ">=10-segment long-horizon tasks or '' to disable). Strictly disjoint "
             "from held-out --confirm-seeds."
         ),
     )
@@ -597,6 +672,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Disable the persistent sandboxed GPU resident worker (fall back to cold subprocesses per sim_python call).",
     )
+    run_p.add_argument(
+        "--keep-caches",
+        action="store_true",
+        help="Retain ephemeral sim_cache/eval_cache directories after the run finishes (default: auto-prune to prevent disk bloat).",
+    )
     run_p.add_argument("--skip-eval", action="store_true")
     run_p.set_defaults(handler=_cmd_run)
 
@@ -608,6 +688,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--deployment", required=True, help="Path to task.<embodiment>.yaml"
     )
     diag_p.add_argument("--seed", type=int, default=0)
+    diag_p.add_argument(
+        "--seeds",
+        default=None,
+        help="Optional comma-separated seeds for single-boot warm multi-seed diagnosis (overrides --seed).",
+    )
     diag_p.add_argument(
         "--renderer",
         default="auto",

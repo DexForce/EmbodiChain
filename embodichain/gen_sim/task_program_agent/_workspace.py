@@ -86,6 +86,7 @@ class StagedJob:
     dev_verify_seeds: tuple[int, ...] = ()
     renderer: str = "no-render"
     renderer_reason: str = "headless_no_glb_collision"
+    program_segment_count: int = 0
 
 
 def sha256_file(path: Path) -> str:
@@ -219,6 +220,30 @@ def _write_yaml(path: Path, data: Mapping[str, Any]) -> None:
 def _detect_physics(selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any]) -> str:
     physics = selector_cfg.get("physics") or env_cfg.get("physics") or "default"
     return str(physics)
+
+
+def _count_program_segments(node: Any) -> int:
+    """Recursively count ``kind: segment`` nodes in a decoded Task Program YAML."""
+    if isinstance(node, Mapping):
+        total = 1 if str(node.get("kind") or "").strip() == "segment" else 0
+        for value in node.values():
+            total += _count_program_segments(value)
+        return total
+    if isinstance(node, list):
+        return sum(_count_program_segments(item) for item in node)
+    return 0
+
+
+def count_deployment_segments(selector: Path) -> int:
+    """Return the static segment count declared by a Task Program deployment."""
+    selector_path = selector.resolve(strict=True)
+    raw = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+    tp = raw.get("task_program")
+    if not isinstance(tp, Mapping) or "program" not in tp:
+        return 0
+    prog_path, _ = _resolve_component(tp["program"], base_dir=selector_path.parent)
+    prog_doc = yaml.safe_load(prog_path.read_text(encoding="utf-8")) or {}
+    return _count_program_segments(prog_doc)
 
 
 def _extract_declared_renderer(
@@ -372,8 +397,10 @@ def _brief_text(
             f"- Primary development seed (fast iteration via `sim_python(args=[])`): `{dev_seed}`\n"
             f"- Development verification seeds (robustness gate): `{list(dev_gate_seeds)}`\n"
             '- **Built-in physical diagnosis (prefer before writing probes)**: run `sim_python(args=["--diagnose"])` '
-            '(or `["--diagnose", "--seed", "<seed>"]`) to get structured first-failure layer, grasp cone/cache '
-            "coverage, joint jumps, object displacements/disturbances, and final acceptance margins in one call.\n"
+            '(or `["--diagnose", "--seed", "<seed>"]`, or `["--diagnose", "--all-dev-seeds"]` / '
+            '`["--diagnose", "--seeds", "<s1,s2,...>"]` to aggregate cross-seed per-segment failure rates) to get '
+            "structured first-failure layer, grasp cone/cache coverage, joint jumps, object displacements/disturbances, "
+            "and final acceptance margins in one call.\n"
             "- **Fast late-segment checkpoint resume (inner-loop only)**: after a full run or `--diagnose` fails "
             'on segment `k >= 1`, run `sim_python(args=["--resume-from-segment", "auto"])` (or `"<k>"`) to test '
             "YAML fixes directly from the cached passing prefix state. Resumed runs NEVER qualify submission.\n"
@@ -522,7 +549,8 @@ def stage_workspace(
 
     tp = dict(staged_selector["task_program"])
     staged_selector["task_program"] = tp
-    stage_frozen_component(tp, "program", "program.yaml")
+    program_doc = stage_frozen_component(tp, "program", "program.yaml")
+    program_segment_count = _count_program_segments(program_doc)
 
     # Flatten {component, overrides} on integration and execution_policy into single editable YAML files.
     editable_docs: dict[str, dict[str, Any]] = {}
@@ -622,6 +650,7 @@ def stage_workspace(
         "selector_source": str(selector_path),
         "repo_root": str(repo_root),
         "physics": physics,
+        "program_segment_count": program_segment_count,
         "renderer": resolved_renderer,
         "renderer_reason": renderer_reason,
         "glb_audit": glb_audit,
@@ -657,6 +686,7 @@ def stage_workspace(
         dev_verify_seeds=tuple(dev_verify_seeds),
         renderer=resolved_renderer,
         renderer_reason=renderer_reason,
+        program_segment_count=program_segment_count,
     )
 
 
