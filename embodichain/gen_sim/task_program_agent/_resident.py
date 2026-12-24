@@ -257,11 +257,19 @@ def _rebind_env_task_program(
         base_dir=base_dir,
     )
     target = env.unwrapped
+    # Release any sampling observers (e.g. native_support contact observers)
+    # owned by the prior adapter before registering the new candidate adapter.
+    old_adapter = getattr(target, "_task_program_adapter", None)
+    if old_adapter is not None:
+        close_fn = getattr(old_adapter, "close", None)
+        if callable(close_fn):
+            close_fn()
+        target._task_program_adapter = None
+    target._active_task_program_bridge = None
     target._task_program_adapter = (
         deployment.integration.adapter_factory.create_adapter(target)
     )
     target.cfg.task_program = deployment.load_program()
-    target._active_task_program_bridge = None
     return time.monotonic() - started
 
 
