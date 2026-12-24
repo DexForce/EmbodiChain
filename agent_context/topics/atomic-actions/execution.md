@@ -138,7 +138,11 @@ An engine-owned motion generator may explicitly implement the private
 before each planning attempt. The session combines upcoming physical
 conflicts with collision revision changes before dispatch. Keep the existing
 row-local replan counters and shared cursor. A non-restartable contact phase
-must stop the threatened rows. See [simulation avoidance](../task-programs/execution.md#automatic-obstacle-avoidance).
+must stop the threatened rows. For `coordinated_pickment`, a
+`_CooperativePlanner` can resume lift, move or hold from measured grasp
+poses. The session scopes the previous squeeze commands to the new plan.
+Skip approach, closure and the initial lift on resume. Never replay the
+skill after contact. See [simulation avoidance](../task-programs/execution.md#automatic-obstacle-avoidance).
 
 `PlanningContext.control_dt` is the authoritative control grid. Every emitted
 trajectory or endpoint command must align to it; integrations must not silently

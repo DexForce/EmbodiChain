@@ -118,9 +118,10 @@ payloads:
 `resource` is the task-state key shared by the motion and grasp endpoints.
 `robot` and `object` are physical UIDs. Set `entity_id` if the object's
 semantic ID differs from its UID. Use a movable URDF body frame on the
-carrier for `link`. Every held relation needs a binding. Each object has a
-single rigid carrier. Two arms sharing one object require a separate
-coordinated constraint model.
+carrier for `link`. Every held relation needs a binding. For a shared load,
+bind the same object and semantic ID to each of its distinct carrier
+frames. Use [cooperative transport](../cooperative_transport/README.md)
+for synchronized pickup, object-space detours and in-flight recovery.
 
 On each observation the service measures the transform from the link to
 the physical object. Candidate FK moves all of its collision shapes with
@@ -137,8 +138,8 @@ separation.
 
 Free-space transport can detour. Prescribed Cartesian pickup and placement
 samples retain their geometry and receive execution checks within the
-current phase. A collision during closure, lift, release or retraction
-fails the affected rows to avoid repeating a contact effect.
+current phase. For single-carrier skills, a collision during closure, lift,
+release or retraction fails the affected rows to avoid repeating a contact effect.
 
 ## Physical scope
 

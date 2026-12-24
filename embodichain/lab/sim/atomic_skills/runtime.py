@@ -99,8 +99,46 @@ class _TrajectoryMonitor(ABC):
         plan: SkillPlan,
         index: int,
         active: torch.Tensor,
+        request: ResolvedSkillRequest,
     ) -> tuple[torch.Tensor, bool]:
         """Return threatened rows and whether restarting the action is safe."""
+
+
+class _CooperativePlanner(_TrajectoryMonitor):
+    """An object-space planner with a scoped recovery cursor."""
+
+    _resume_qpos: torch.Tensor | None = None
+
+    @contextmanager
+    def _resume_carry(self, plan: SkillPlan, index: int) -> Iterator[None]:
+        previous = self._resume_qpos
+        try:
+            if plan.skill_id == "coordinated_pickment" and any(
+                segment.name in {"lift", "move", "hold"}
+                and segment.start <= index < segment.stop
+                for segment in plan.segments
+            ):
+                if plan.joint_trajectory is None:
+                    raise ValueError(
+                        "Cooperative recovery requires the installed joint commands"
+                    )
+                self._resume_qpos = plan.joint_trajectory.positions[:, index]
+            yield
+        finally:
+            self._resume_qpos = previous
+
+    @abstractmethod
+    def _plan_carry(
+        self,
+        context: PlanningContext,
+        request: ResolvedSkillRequest,
+        start_q: torch.Tensor,
+        initial: torch.Tensor,
+        goal: torch.Tensor,
+        active: torch.Tensor,
+        segments: dict[str, int],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return one masked physical path for all carriers, including lift."""
 
 
 class SkillPlanningServices:

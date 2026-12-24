@@ -190,7 +190,8 @@ class _World:
         self.horizon = prediction_horizon_s
         self._observed: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._history: dict[int, tuple[int, np.ndarray, np.ndarray]] = {}
-        self._held: dict[int, dict[str, _Payload]] = {}
+        self._grasp_refs: dict[tuple[int, _Payload], Any] = {}
+        self._held: dict[int, dict[str, tuple[_Payload, ...]]] = {}
         self.payloads = {(p.resource, p.entity): p for p in payloads}
         self.sim = sim
         self.robot = robot
@@ -336,26 +337,57 @@ class _World:
             request.security_margin = clearance_m
 
     def observe_holds(self, task: TaskState, rows: torch.Tensor) -> None:
-        """Resolve exclusive symbolic holds by physical arena, including releases."""
+        """Resolve each distinct physical body and all of its carriers per row."""
         if not self.grouped:
             self.phases.clear()
         ids = rows.tolist()
-        held: dict[int, dict[str, _Payload]] = {row: {} for row in ids}
+        held: dict[int, dict[str, tuple[_Payload, ...]]] = {row: {} for row in ids}
+        resources: dict[int, dict[str, _Payload]] = {row: {} for row in ids}
+
+        def add(row: int, resource: str, entity: str) -> None:
+            spec = self.payloads.get((resource, entity))
+            previous = resources[row].get(resource)
+            if spec is None or (previous is not None and previous != spec):
+                raise ParallelSafetyError(
+                    f"Missing or ambiguous avoidance payload {(resource,entity)} in environment {row}"
+                )
+            if previous is not None:
+                return
+            if any(
+                p.entity == entity and p.body != spec.body
+                for p in resources[row].values()
+            ):
+                raise ParallelSafetyError(
+                    f"Multiple physical bodies for shared entity {entity}"
+                )
+            group = held[row].get(spec.body, ())
+            if any(
+                p.entity != entity or self._bindings[p] == self._bindings[spec]
+                for p in group
+            ):
+                raise ParallelSafetyError(f"Ambiguous shared body {spec.body}")
+            resources[row][resource] = spec
+            held[row][spec.body] = (*group, spec)
+
         for resource, state in task.held_objects.items():
-            key = (resource, state.semantics.entity_id)
-            spec = self.payloads.get(key)
             for i in task.held_object_mask(resource).nonzero(as_tuple=True)[0].tolist():
-                row = ids[i]
-                if spec is None or spec.body in held[row]:
+                add(ids[i], resource, state.semantics.entity_id)
+        for pair, state in task.coordinated_held_objects.items():
+            for i in state.env_mask.nonzero(as_tuple=True)[0].tolist():
+                for resource in pair:
+                    add(ids[i], resource, state.semantics.entity_id)
+                if (
+                    len(set(pair)) < 2
+                    or len({resources[ids[i]][key].body for key in pair}) != 1
+                ):
                     raise ParallelSafetyError(
-                        f"Missing or ambiguous avoidance payload {key} in environment {row}"
+                        "Coordinated carriers must bind the same body"
                     )
-                held[row][spec.body] = spec
-        if any(
-            bool(value.env_mask.any())
-            for value in task.coordinated_held_objects.values()
-        ):
-            raise ParallelSafetyError("A payload requires a single rigid carrier")
+        for row in ids:
+            for name, old_group in self._held.get(row, {}).items():
+                if set(old_group) != set(held[row].get(name, ())):
+                    for spec in old_group:
+                        self._grasp_refs.pop((row, spec), None)
         self._held.update(held)
 
     def grasp_phase(
@@ -365,6 +397,8 @@ class _World:
         phase: str,
         rows: torch.Tensor,
         joint_ids: tuple[int, ...] | None = None,
+        *,
+        shared: bool = False,
     ) -> None:
         """Scope permitted contact and pending changes to the acting rows.
 
@@ -377,7 +411,12 @@ class _World:
                 spec = self.payloads.get((resource, entity))
             else:
                 spec = next(
-                    (p for p in self._held[row].values() if p.resource == resource),
+                    (
+                        p
+                        for group in self._held[row].values()
+                        for p in group
+                        if p.resource == resource
+                    ),
                     None,
                 )
             if spec is None:
@@ -385,20 +424,56 @@ class _World:
                     f"Unbound payload for {resource} in environment {row}"
                 )
             if joint_ids is not None:
-                owner, link = self._bindings[spec]
-                chain = self.chains[owner]
-                joint = chain.model.frames[link].parentJoint
-                support = {
-                    chain.columns[j - 1] for j in chain.model.supports[joint] if j
-                }
-                if not support.intersection(self.columns[list(joint_ids)]):
+                if not self._drives(spec, self.columns[list(joint_ids)]):
                     raise ParallelSafetyError(
                         f"Motion endpoint does not drive {spec.link}"
                     )
             phases = self.phases.setdefault(row, {})
-            if any(p != spec and p.body == spec.body for p in phases):
+            if not shared and len(self._held[row].get(spec.body, ())) > 1:
+                raise ParallelSafetyError(
+                    "Cannot detach a single carrier from a shared grasp"
+                )
+            if not shared and any(p != spec and p.body == spec.body for p in phases):
                 raise ParallelSafetyError(f"Multiple carriers for {spec.body}")
+            if phase in {"approach", "close", "release"}:
+                self._grasp_refs.pop((row, spec), None)
             phases[spec] = phase
+
+    def _drives(self, spec: _Payload, cols: np.ndarray) -> bool:
+        owner, link = self._bindings[spec]
+        chain = self.chains[owner]
+        joint = chain.model.frames[link].parentJoint
+        return any(
+            chain.columns[j - 1] in cols for j in chain.model.supports[joint] if j
+        )
+
+    def shared_body(self, cols: np.ndarray) -> str | None:
+        """Identify a closed chain controlled by one combined joint endpoint."""
+        selected = None
+        for name, group in self.attachments.items():
+            if len(group) < 2:
+                continue
+            touched = [self._drives(spec, cols) for spec in group]
+            if any(touched):
+                if not all(touched) or selected is not None:
+                    raise ParallelSafetyError(
+                        "Plan all carriers of one shared body in a single motion group"
+                    )
+                selected = name
+        return selected
+
+    def grasp_intact(self, row: int, body: str) -> bool:
+        """Reject accumulated slip since pickup, even across repeated replans."""
+        import pinocchio as pin
+
+        for spec, measured in self.attachments[body].items():
+            initial = self._grasp_refs.setdefault((row, spec), measured)
+            change = initial.inverse() * measured
+            if np.linalg.norm(change.translation) > 0.015 or np.linalg.norm(
+                pin.log3(change.rotation)
+            ) > np.deg2rad(5.0):
+                return False
+        return True
 
     def _physical_columns(self, offsets: dict[str, int]) -> np.ndarray:
         robot = self.robot
@@ -529,7 +604,9 @@ class _World:
                     velocity[j] = delta[j]
         self._history[row] = step, poses.copy(), delta
 
-    def select(self, row: int, poses: np.ndarray) -> None:
+    def select(
+        self, row: int, poses: np.ndarray, *, grasp_q: np.ndarray | None = None
+    ) -> None:
         """Set the arena transforms for the next sequence of FK queries."""
         import pinocchio as pin
 
@@ -541,48 +618,48 @@ class _World:
         phases = self.phases.get(row, {})
         stationary = set()
         for spec, phase in phases.items():
-            if phase in {"lift", "place"}:
-                held[spec.body] = spec
-            if phase in {"release", "retract"}:
+            if phase in {"lift", "place", "move", "hold"}:
+                group = held.get(spec.body, ())
+                if spec not in group:
+                    held[spec.body] = (*group, spec)
+            if phase in {"release", "retract", "retreat"}:
                 held.pop(spec.body, None)
             if phase in {"close", "release"}:
                 stationary.add(spec.body)
         self.moving = []
         self.carried = []
         self.sweep_rate = 0.0
-        offsets = {}
+        self.attachments: dict[str, dict[_Payload, Any]] = {}
         if held:
-            self._place_robots(q)
+            self._place_robots(q if grasp_q is None else grasp_q)
         for pairs in self._contacts.values():
             for pair in pairs:
                 self.data.activateCollisionPair(pair)
         for spec in phases:
             for pair in self._contacts[spec]:
                 self.data.deactivateCollisionPair(pair)
-        for spec in held.values():
-            for pair in self._contacts[spec]:
-                self.data.deactivateCollisionPair(pair)
-            owner, frame = self._bindings[spec]
-            chain = self.chains[owner]
-            pin.updateFramePlacement(chain.model, chain.data, frame)
-            offsets[spec.body] = (
-                owner,
-                frame,
-                (self.roots[owner] * chain.data.oMf[frame]).inverse(),
-            )
+        for name, group in held.items():
+            index = len(self.robots) + list(self.bodies).index(name)
+            self.attachments[name] = {}
+            for spec in group:
+                for pair in self._contacts[spec]:
+                    self.data.deactivateCollisionPair(pair)
+                self.attachments[name][spec] = (
+                    self.link_pose(spec).inverse() * transforms[index]
+                )
         for pair, a, b in self._payload_pairs:
             if a in held or b in held:
                 self.data.activateCollisionPair(pair)
                 # Permit only shallow settling against declared supports while
                 # lifting off or lowering onto them. Still reject penetration.
                 contact = any(
-                    spec is not None
-                    and phases.get(spec) in {"lift", "place"}
-                    and other in spec.supports
-                    for spec, other in (
-                        (held.get(a), b or "default_plane"),
-                        (held.get(b), a),
+                    all(
+                        phases.get(spec) in {"lift", "place", "move", "hold"}
+                        and other in spec.supports
+                        for spec in held[body]
                     )
+                    for body, other in ((a, b or "default_plane"), (b, a))
+                    if body in held
                 )
                 self.data.collisionRequests[pair].security_margin = (
                     -0.002 if contact else self.clearance
@@ -594,9 +671,8 @@ class _World:
             self.data.oMg[idx] = transforms[k] * local
             j = k - len(self.robots)
             name = names[j]
-            if name in offsets:
-                owner, frame, inv = offsets[name]
-                self.carried.append((idx, owner, frame, inv * self.data.oMg[idx]))
+            if name in self.attachments:
+                self.carried.append((idx, name, local))
             elif np.any(velocities[j]) and name not in stationary:
                 v, w = velocities[j, :3], velocities[j, 3:]
                 self.moving.append((idx, transforms[k], local, v, w))
@@ -623,6 +699,34 @@ class _World:
             for i, pose in enumerate(chain.placements.oMg):
                 self.data.oMg[chain.first + i] = base * pose
 
+    def link_pose(self, spec: _Payload) -> Any:
+        """Evaluate the arena-space carrier frame from the latest FK."""
+        import pinocchio as pin
+
+        owner, frame = self._bindings[spec]
+        chain = self.chains[owner]
+        pin.updateFramePlacement(chain.model, chain.data, frame)
+        return self.roots[owner] * chain.data.oMf[frame]
+
+    def load_pose(self, name: str) -> Any | None:
+        """All grasps must predict one pose within 4 mm and 2 degrees."""
+        import pinocchio as pin
+
+        reference = None
+        for spec, relative in self.attachments[name].items():
+            pose = self.link_pose(spec) * relative
+            if reference is None:
+                reference = pose
+            elif np.linalg.norm(
+                pose.translation - reference.translation
+            ) > 0.004 or np.linalg.norm(
+                pin.log3(reference.rotation.T @ pose.rotation)
+            ) > np.deg2rad(
+                2.0
+            ):
+                return None
+        return reference
+
     def valid(self, q: np.ndarray, time_s: float = 0.0) -> bool:
         """Evaluate FK, measured attachments and finite-horizon constant twists."""
         import pinocchio as pin
@@ -630,10 +734,12 @@ class _World:
         if not ((q >= self.bounds[:, 0]) & (q <= self.bounds[:, 1])).all():
             return False
         self._place_robots(q)
-        for idx, owner, frame, relative in self.carried:
-            chain = self.chains[owner]
-            pin.updateFramePlacement(chain.model, chain.data, frame)
-            self.data.oMg[idx] = self.roots[owner] * chain.data.oMf[frame] * relative
+        if self.carried:
+            loads = {name: self.load_pose(name) for name in self.attachments}
+            if any(pose is None for pose in loads.values()):
+                return False
+            for idx, name, local in self.carried:
+                self.data.oMg[idx] = loads[name] * local
         t = min(time_s, self.horizon)
         for idx, pose, local, v, w in self.moving:
             predicted = pin.SE3(

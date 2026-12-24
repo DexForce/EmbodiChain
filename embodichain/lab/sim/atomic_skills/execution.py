@@ -38,7 +38,7 @@ from .plans import (
     TrajectorySegment,
 )
 from .policies import RecoveryPolicy
-from .runtime import _TrajectoryMonitor
+from .runtime import _CooperativePlanner, _TrajectoryMonitor
 from .runtime_commands import RuntimeCommandFrame, TimedCommandSequence
 from .state import EntityState, PlanningContext, TaskState
 from .verification import (
@@ -1747,7 +1747,11 @@ class ExecutionSession:
             and self._waypoint_index < plan.commands.frame_count
         ):
             threats, restartable = monitor._trajectory_conflicts(
-                self._context, plan, self._waypoint_index, execution_mask
+                self._context,
+                plan,
+                self._waypoint_index,
+                execution_mask,
+                self._requests[self._invocation_index],
             )
             collision_mask |= execution_mask & threats
         if collision_mask.any():
@@ -1799,6 +1803,7 @@ class ExecutionSession:
                         ExecutionEventKind.TRACKING_DIVERGED,
                         "Observed in-flight tracking diverged from the commanded "
                         f"setpoint (max_normalized_error={max_error:.6f}).",
+                        restartable=restartable,
                     )
         scene_mask, scene_message = self._dynamic_scene_change(
             plan,
@@ -1810,6 +1815,7 @@ class ExecutionSession:
                 scene_mask,
                 ExecutionEventKind.DYNAMIC_GOAL_CHANGED,
                 scene_message,
+                restartable=restartable,
             )
         return events
 
@@ -1860,7 +1866,12 @@ class ExecutionSession:
             )
         if allowed.any():
             self._replans[allowed] += 1
-            self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+            generator = self._engine.motion_generator
+            if isinstance(generator, _CooperativePlanner):
+                with generator._resume_carry(plan, self._waypoint_index):
+                    self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+            else:
+                self._plan_current(self._context, ExecutionEventKind.REPLANNED)
             events.extend(self._drain_events())
         terminal_event = self._update_terminal_status()
         if terminal_event is not None:
@@ -1883,6 +1894,18 @@ class ExecutionSession:
         self._pending_effect = None
         self._effect_failures &= ~trigger_mask
         allowed = trigger_mask & (self._action_retries < policy.max_skill_retries)
+        # A skill retry would replay approach and close. Only a scoped
+        # in-flight replan may resume an established cooperative grasp.
+        contacted = (
+            isinstance(self._engine.motion_generator, _CooperativePlanner)
+            and self._plan.skill_id == "coordinated_pickment"
+            and not any(
+                s.name == "approach" and s.start <= self._waypoint_index < s.stop
+                for s in self._plan.segments
+            )
+        )
+        if contacted:
+            allowed.fill_(False)
         exhausted = trigger_mask & ~allowed
         if exhausted.any():
             self._eligible &= ~exhausted
@@ -1891,7 +1914,11 @@ class ExecutionSession:
                 self._event(
                     ExecutionEventKind.RECOVERY_EXHAUSTED,
                     exhausted,
-                    "Action retry budget exhausted.",
+                    (
+                        "Cannot replay cooperative contact."
+                        if contacted
+                        else "Action retry budget exhausted."
+                    ),
                 )
             )
         if allowed.any():

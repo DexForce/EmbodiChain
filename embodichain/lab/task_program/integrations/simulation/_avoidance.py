@@ -32,7 +32,7 @@ from embodichain.lab.sim.atomic_skills import (
     JointPositionTarget,
     RuntimeCommandFrame,
 )
-from embodichain.lab.sim.atomic_skills.runtime import _TrajectoryMonitor
+from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
 from embodichain.lab.sim.motion._rrt_connect import _connect, _edge_clear
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenerator,
@@ -43,6 +43,7 @@ from embodichain.lab.sim.motion.planners.utils import PlanResult, PlanState
 from embodichain.lab.task_program.runtime.parallel_executor import ParallelSafetyError
 
 from ._avoidance_world import _Payload, _World, _numpy
+from ._shared_path import _SharedPath
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.atomic_skills import (
@@ -63,7 +64,7 @@ class _AvoidanceFactory:
     """One immutable registration for both search and the merged-frame gate."""
 
     validator_id: ClassVar[str] = "builtin.simulation.rrt_connect"
-    revision: ClassVar[str] = "2"
+    revision: ClassVar[str] = "3"
     supported_transport_ids: ClassVar[frozenset[str]] = frozenset(
         {JointPositionTarget.TRANSPORT_ID}
     )
@@ -177,8 +178,8 @@ class _CommandGate:
         self.check(rows, positions)
 
 
-class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
-    """Route only free joint transitions. Keep IK and normalization in the facade."""
+class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
+    """Plan free-space and shared-load transitions in the same physical scene."""
 
     def __init__(
         self,
@@ -227,19 +228,135 @@ class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
             else:
                 self.world.grasp_phase(resource, None, "place", rows, joint_ids)
 
+    def _bind_load(
+        self, request: ResolvedSkillRequest, phase: str, rows: torch.Tensor
+    ) -> tuple[str, list[JointPositionTarget]]:
+        entity = request.goal.semantics.entity_id
+        arms = []
+        bodies = set()
+        frames = set()
+        for endpoint in request.binding.endpoints:
+            if endpoint.endpoint_id != "motion":
+                continue
+            resource = endpoint.task_state_key
+            target = endpoint.require_target(JointPositionTarget)
+            arms.append(target)
+            self.world.grasp_phase(
+                resource, entity, phase, rows, target.joint_ids, shared=True
+            )
+            spec = self.world.payloads.get((resource, entity))
+            if spec is None or self.world._bindings[spec] in frames:
+                raise ParallelSafetyError(
+                    "Cooperative grasp requires distinct bound frames"
+                )
+            frames.add(self.world._bindings[spec])
+            bodies.add(spec.body)
+        if len(bodies) != 1 or len(frames) < 2:
+            raise ParallelSafetyError(
+                "Cooperative grasp requires carriers of one physical body"
+            )
+        return bodies.pop(), arms
+
+    def _plan_carry(
+        self,
+        context: PlanningContext,
+        request: ResolvedSkillRequest,
+        start_q: torch.Tensor,
+        initial: torch.Tensor,
+        goal: torch.Tensor,
+        active: torch.Tensor,
+        segments: dict[str, int],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Plan the whole load on one clock and keep failed rows stationary."""
+        if (
+            request.motion_policy.strategy != "ik_interp"
+            or request.motion_policy.interpolation_mode != "adaptive"
+        ):
+            raise ValueError("Cooperative avoidance requires adaptive ik_interp")
+        world = self.world
+        body, arms = self._bind_load(request, "move", context.env_ids[active])
+        ids = [j for target in arms for j in target.joint_ids]
+        cols = world.columns[ids]
+        if len(set(ids)) != len(ids) or np.intersect1d(cols, world.followers).size:
+            raise ValueError("Cooperative motion requires disjoint independent joints")
+        caps = torch.cat(
+            [
+                self._resolve_velocity_limits(
+                    control_part=t.control_part,
+                    batch_size=len(active),
+                    dof=len(t.joint_ids),
+                    requested=request.motion_policy.velocity_limit,
+                    reference=start_q,
+                )
+                for t in arms
+            ]
+        )
+        limits = _numpy(caps) * self.control_dt
+        poses, current = world.snapshot(context.env_ids)
+        starts, goals = _numpy(initial), _numpy(goal)
+        commands = _numpy(start_q)
+        length = segments["lift"] + segments["move"]
+        output = np.repeat(commands[:, None, :], length, axis=1)
+        success = active.detach().cpu().numpy().copy()
+        for i, row in enumerate(context.env_ids.tolist()):
+            if not success[i]:
+                continue
+            q = current[i].copy()
+            q[world.columns] = commands[i]
+            world.expand(q)
+            world.select(row, poses[i], grasp_q=q)
+            if self._resume_qpos is not None and not world.grasp_intact(row, body):
+                success[i] = False
+                continue
+            search = _SharedPath(
+                world,
+                body,
+                cols,
+                limits,
+                self.control_dt,
+                self.settings.resolution,
+                self.settings.max_extensions,
+                request.motion_policy.acceleration_limit,
+            )
+            path = search.route(
+                q,
+                starts[i],
+                goals[i],
+                lift=segments["lift"],
+                move=segments["move"],
+                height=request.skill_options.lift_height,
+                offset=segments["approach"] + segments["close"],
+            )
+            if path is None:
+                success[i] = False
+            else:
+                output[i] = path[:, world.columns]
+        return torch.as_tensor(success, device=active.device), start_q.new_tensor(
+            output
+        )
+
     def _trajectory_conflicts(
         self,
         context: PlanningContext,
         plan: SkillPlan,
         index: int,
         active: torch.Tensor,
+        request: ResolvedSkillRequest,
     ) -> tuple[torch.Tensor, bool]:
         """Check upcoming commands from the latest measured start."""
         world = self.world
         world.observe_holds(context.task, context.env_ids)
+        carrying = None
         restartable = True
         stop = index + self.settings.lookahead_steps
-        if plan.skill_id in {"pick_up", "place"}:
+        if plan.skill_id == "coordinated_pickment":
+            phase = next(s for s in plan.segments if s.start <= index < s.stop)
+            stop = min(stop, phase.stop)
+            restartable = phase.name in {"approach", "lift", "move", "hold"}
+            body, _ = self._bind_load(request, phase.name, context.env_ids[active])
+            if phase.name in {"lift", "move", "hold"}:
+                carrying = body
+        elif plan.skill_id in {"pick_up", "place"}:
             phase = next((s for s in plan.segments if s.start <= index < s.stop), None)
             if phase is None:
                 raise ParallelSafetyError("Missing grasp phase for payload avoidance")
@@ -278,6 +395,10 @@ class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
         for i in active.nonzero(as_tuple=True)[0].tolist():
             row = rows[i]
             world.select(row, poses[i])
+            shared = carrying or world.shared_body(cols)
+            if shared is not None and not world.grasp_intact(row, shared):
+                conflicts[i] = True
+                continue
             full = self._merge(row, actual[i], cols, positions[i], 0)
             if not self._clear(actual[i], full[: len(frames)]):
                 conflicts[i] = True
@@ -342,11 +463,22 @@ class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
         starts = _numpy(keyframes)
         valid = success.detach().cpu().numpy().copy()
         paths = []
+        shared = {}
         changed = False
         for i, row in enumerate(rows):
             world.select(row, poses[i])
             path = [starts[i, 0]]
-            if valid[i]:
+            body = world.shared_body(cols) if valid[i] else None
+            if body is not None:
+                if len(starts[i]) != 2:
+                    raise ParallelSafetyError(
+                        "Shared transport requires a single combined joint target"
+                    )
+                valid[i] = world.grasp_intact(row, body)
+                if valid[i]:
+                    shared[i] = body
+                    path = list(starts[i])
+            elif valid[i]:
                 path = self._route(row, current[i], cols, starts[i], frozen)
                 if path is None:
                     valid[i] = False
@@ -377,6 +509,29 @@ class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
             safe = torch.where(mask[:, None, None], keyframes, keyframes[:, :1])
             positions = self._interpolate_ik_keyframes(safe, options)
         # Verify the actual output after timing, casting and any resampling.
+        if shared:
+            positions = positions.clone()
+            limits = _numpy(speeds) * self.control_dt
+            for i, body in shared.items():
+                world.select(rows[i], poses[i])
+                search = _SharedPath(
+                    world,
+                    body,
+                    cols,
+                    limits,
+                    self.control_dt,
+                    self.settings.resolution,
+                    self.settings.max_extensions,
+                    options.acceleration_limit,
+                )
+                projected = search.joint_route(
+                    current[i], starts[i], positions.shape[1]
+                )
+                if projected is None:
+                    valid[i] = False
+                    positions[i] = keyframes[i, 0]
+                else:
+                    positions[i] = positions.new_tensor(projected)
         samples = _numpy(positions)
         delays = []
         schedules = {}

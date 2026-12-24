@@ -205,10 +205,14 @@ opts into task-owned `runtime_services.obstacle_avoidance`. The closed
 parallel validator. The generator routes adaptive `ik_interp` free-space
 joint keyframes after IK, retaining the physical row order and all required
 goals. `simulation/_avoidance_world.py` owns URDF and rigid-body geometry,
-including idle robots. It binds each configured payload to one physical
-carrier through the observed task-state resource and semantic ID. Measured
-link-relative shapes follow FK during lift and transport. Release restores
-the free body. Contact permissions name specific links and supports.
+including idle robots. Each held resource binds a physical carrier
+frame and a semantic object. The world groups carriers by physical body,
+measures their attachments and checks every shape once per pose. Contact
+permissions name specific pads and supports. Shared loads require agreement
+across carriers. `simulation/_shared_path.py` projects all carriers onto a
+single object path for [coordinated pickup and delivery](../../../examples/sim/task_program/cooperative_transport/README.md)
+or a single combined joint target for an existing shared grasp. Partial
+groups and inconsistent endpoints fail. Release restores the free body.
 The same scene forecasts dynamic twists and consistent kinematic movement
 through `prediction_horizon_s`, including delayed starts. Each live tick
 checks up to `lookahead_steps` upcoming commands before dispatch. The

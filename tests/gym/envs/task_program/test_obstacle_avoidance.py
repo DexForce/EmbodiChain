@@ -317,3 +317,55 @@ def test_loaded_transit_prediction_and_live_recovery(tmp_path: Path) -> None:
     finally:
         env.close()
         SimulationManager.flush_cleanup_queue()
+
+
+def test_cooperative_transport_replans_with_closed_grippers() -> None:
+    """A new post blocks only the middle of a beam already in both hands."""
+    discover_task_packages()
+    source = _EXAMPLE.parent / "cooperative_transport/task.yaml"
+    payload = load_config(source)
+    payload.pop("renderer", None)
+    cfg = config_to_cfg(payload, source_path=source)
+    cfg.init_rollout_buffer = False
+    env = make(payload["id"], cfg=cfg)
+    try:
+        env.reset(seed=42, options={"save_data": False})
+        post = env.sim.get_rigid_object("post")
+        beam = env.sim.get_rigid_object("beam")
+        obstacle = post.get_local_pose().clone()
+        parked = obstacle.clone()
+        parked[1, 0] = 1.5
+        post.set_local_pose(parked)
+        samples = []
+
+        def obstruct(*args: object) -> None:
+            samples.append(beam.get_local_pose()[:, :3].clone())
+            if len(samples) == 146:
+                post.set_local_pose(obstacle)
+
+        result = execute_demo_episode(env, step_observer=obstruct)
+        assert result.completed and result.all_success
+        call = result.to_metadata()["segments"][0]["metadata"]["runtime"]["calls"][0]
+        attempts = call["plan_attempts"]
+        assert [a["recovery_counters"]["replans"] for a in attempts] == [[0, 0], [0, 1]]
+        assert [s["name"] for s in attempts[1]["trajectory_segments"]] == [
+            "move",
+            "hold",
+            "release",
+            "retreat",
+        ]
+        xyz = torch.stack(samples)
+        assert (xyz[145, :, 2] > 0.09).all()
+        for trajectory in xyz.unbind(dim=1):
+            # Both physical beams must clear the post with their lower face.
+            crossing = trajectory[(trajectory[:, 0] - 0.48).abs() < 0.03]
+            assert len(crossing) and crossing[:, 2].amin() > 0.145
+            torch.testing.assert_close(
+                trajectory[-1],
+                trajectory.new_tensor([0.58, 0.0, 0.026]),
+                atol=0.006,
+                rtol=0,
+            )
+    finally:
+        env.close()
+        SimulationManager.flush_cleanup_queue()

@@ -1,5 +1,6 @@
 # Task Program examples
 
+- [Cooperative transport](cooperative_transport/README.md) carries one beam over a post and resumes after an obstacle appears.
 - [Multi-arm obstacle avoidance](multi_arm_avoidance/README.md) plans parallel free-space transits around physical obstacles with bounded RRT-Connect.
 - [Fault recovery](recovery/README.md) runs physical fault injections and verifies the Task Program response.
 - [Franka Pick/Place](franka_pick_place.py) runs a packaged program with direct simulation stepping.
