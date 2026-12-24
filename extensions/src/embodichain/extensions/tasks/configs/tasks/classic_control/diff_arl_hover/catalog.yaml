@@ -1,0 +1,13 @@
+task_key: diff_arl_hover
+title: Differentiable ARL Multirotor Hover
+summary: Hold position with four lagged rotor thrusts on differentiable DexUni MuJoCo, following the Isaac Lab ARL Robot 1 task.
+tags:
+  - classic_control
+  - aerial
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.

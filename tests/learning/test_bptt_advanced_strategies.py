@@ -459,6 +459,14 @@ def test_advanced_strategies_are_registered_with_aliases() -> None:
     with pytest.raises(ValueError, match="1-D Box"):
         cg.validate_env(dict_obs_env)
 
+    with pytest.raises(ValueError, match="action_adjoint_clip_quantile"):
+        cg.validate_config(
+            DifferentiableTrainerCfg(
+                segment_length=2, action_adjoint_clip_quantile=0.5
+            ),
+            2,
+        )
+
     # Unsupported strategies fail fast when use_cuda_graph=True is requested.
     env = _CheckpointedControlEnv(num_envs=2, dtype=torch.float32)
     policy, algo = _make_policy_and_algo("apg", dtype=torch.float32)

@@ -1,0 +1,16 @@
+task_key: diff_shadow_reorient
+title: Differentiable Shadow Hand Cube Reorientation
+summary: Turn a 6 cm cube in a 24-joint Shadow hand to a sequence of random target orientations on differentiable DexUni MuJoCo, following the Isaac Lab Shadow hand cube task.
+tags:
+  - manipulation
+  - dexterous
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

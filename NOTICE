@@ -17,3 +17,44 @@ Source directory: assets/embodiments/yam_i2rt/
 Original robot meshes and generated models are distributed separately from
 this source repository. Their archive retains LICENSE, NOTICE and
 PROVENANCE.json. The MIT license is also reproduced in licenses/YamI2rt-MIT.txt.
+
+The differentiable ports of Isaac Lab tasks ship models converted or adapted
+from other projects, under
+extensions/src/embodichain/extensions/tasks/configs/tasks/. Each model file
+names its source, and licenses/ reproduces the license texts.
+
+- classic_control/diff_arl_hover/arl_robot_1.urdf holds inertial data of ARL
+  Robot 1, Copyright (c) 2025, NTNU Autonomous Robots Lab, BSD-3-Clause
+  (licenses/NtnuArl-BSD-3-Clause.txt).
+- classic_control/diff_cartpole/cartpole.urdf,
+  classic_control/diff_double_pendulum/cart_double_pendulum.urdf,
+  locomotion/diff_ant/ant.urdf, locomotion/diff_humanoid/humanoid.urdf and the
+  sektion_cabinet.urdf of manipulation/diff_franka_drawer and
+  manipulation/diff_openarm_drawer are adapted from IsaacGymEnvs assets,
+  Copyright (c) 2018-2023, NVIDIA Corporation, BSD-3-Clause
+  (licenses/IsaacGymEnvs-BSD-3-Clause.txt).
+- manipulation/diff_franka_drawer/franka.urdf is adapted from the MuJoCo
+  Menagerie Panda, Apache-2.0 (licenses/MujocoMenageriePanda-Apache-2.0.txt).
+- manipulation/diff_openarm_drawer/openarm.urdf is adapted from the OpenArm
+  unimanual model, Apache-2.0 (licenses/OpenArm-Apache-2.0.txt).
+- manipulation/diff_so101_keyboard/so101.urdf is adapted from the SO-101 system
+  identification model, Apache-2.0 (licenses/SO101-Apache-2.0.txt).
+- manipulation/dexterous/diff_allegro_reorient/allegro_hand.urdf with its
+  meshes/ and the hand of
+  manipulation/dexterous/diff_kuka_allegro_lift/kuka_allegro.urdf are the
+  Allegro hand, Copyright (c) 2016, SimLab, BSD-2-Clause
+  (licenses/AllegroHand-BSD-2-Clause.txt).
+- The arm of manipulation/dexterous/diff_kuka_allegro_lift/kuka_allegro.urdf is
+  the KUKA iiwa model of Drake, Copyright 2012-2022 Robot Locomotion Group @
+  CSAIL, BSD-3-Clause (licenses/Drake-BSD-3-Clause.txt).
+- manipulation/dexterous/diff_shadow_reorient/shadow_hand.urdf and
+  manipulation/dexterous/diff_shadow_handover/shadow_hands.urdf derive from the
+  Shadow Hand of the OpenAI Gym 0.15.3 robotics assets, based on models
+  provided by ShadowRobot and on code (C) Vikash Kumar, CSE, UW, licensed under
+  the Apache License, Version 2.0.
+- The dimensions of the cart double pendulum, the key layouts in
+  manipulation/diff_so101_keyboard/keyboards.npz, the object shapes and reset
+  states in manipulation/dexterous/diff_kuka_allegro_lift/kuka_objects.npz and
+  the task equations of these ports follow Isaac Lab v3.0.0,
+  Copyright (c) 2022-2026, The Isaac Lab Project Developers, BSD-3-Clause
+  (licenses/IsaacLab-BSD-3-Clause.txt).

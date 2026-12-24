@@ -24,7 +24,24 @@ diff_peg_insert: {purpose: training}
 diff_inhand_cube: {purpose: training}
 diff_bimanual_flip: {purpose: training}
 diff_cartpole: {purpose: training}
+diff_cartpole_showcase: {purpose: training}
+diff_cartpole_camera: {purpose: training}
 diff_openarm_drawer: {purpose: training}
+diff_franka_drawer: {purpose: training}
+diff_allegro_reorient: {purpose: training}
+diff_so101_keyboard: {purpose: training}
+diff_shadow_reorient: {purpose: training}
+diff_shadow_reorient_camera: {purpose: training}
+diff_shadow_handover: {purpose: training}
+diff_kuka_allegro_lift: {purpose: training}
+diff_kuka_allegro_reorient: {purpose: training}
+diff_kuka_allegro_lift_camera: {purpose: training}
+diff_kuka_allegro_reorient_camera: {purpose: training}
+diff_double_pendulum: {purpose: training}
+diff_arl_hover: {purpose: training}
+diff_arl_nav: {purpose: training}
+diff_ant: {purpose: training}
+diff_humanoid: {purpose: training}
 drawer_storage: {purpose: showcase, featured: [ur5]}
 gaussian_pick_place: {purpose: showcase, featured: [office]}
 route_the_cable: {purpose: showcase, featured: [yam]}

@@ -1,0 +1,65 @@
+trainer:
+  gym_config: embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/diff_kuka_allegro_lift_camera/env.camera.yaml
+  exp_name: diff_kuka_allegro_lift_scene_camera_ppo
+  seed: 0
+  device: cuda:0
+  num_envs: 512
+  iterations: 120000
+  total_timesteps: 1966080000
+  buffer_size: 32
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_freq: 0
+  save_frequency_updates: 12000
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 1.0
+  actor:
+    type: image_mlp
+    network_cfg:
+      image_shape:
+      - 3
+      - 64
+      - 64
+      image_offset: 1595
+      hidden_sizes:
+      - 512
+      - 256
+      - 128
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 512
+      - 256
+      - 128
+      activation: elu
+      input_slice:
+      - 0
+      - 1595
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 7.0e-05
+    batch_size: 2048
+    num_mini_batches: 8
+    n_epochs: 5
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.005
+    vf_coef: 1.0
+    max_grad_norm: 1.0
+    use_clipped_value_loss: true
+    schedule: fixed
+    desired_kl: 0.01
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.01

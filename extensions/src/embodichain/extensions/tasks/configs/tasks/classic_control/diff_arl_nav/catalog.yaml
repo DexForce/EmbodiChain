@@ -1,0 +1,13 @@
+task_key: diff_arl_nav
+title: Differentiable ARL Multirotor Obstacle Navigation
+summary: Fly to a goal behind random boxes using a depth image and four direct rotor thrust commands on differentiable DexUni MuJoCo, following the Isaac Lab ARL Robot 1 navigation task.
+tags:
+  - classic_control
+  - aerial
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.

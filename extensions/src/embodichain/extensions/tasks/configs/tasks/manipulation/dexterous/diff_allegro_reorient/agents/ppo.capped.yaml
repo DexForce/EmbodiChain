@@ -1,0 +1,64 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/manipulation/dexterous/diff_allegro_reorient/env.yaml
+  exp_name: diff_allegro_reorient_ppo_capped
+  seed: 0
+  device: cuda:0
+  num_envs: 4096
+  iterations: 20000
+  total_timesteps: 1310720000
+  buffer_size: 16
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_freq: 0
+  save_frequency_updates: 100
+  random_initial_episode_progress: true
+policy:
+  name: actor_critic
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  initial_action_std: 1.0
+  action_std_range:
+  - 1.0e-06
+  - 1.0
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 1024
+      - 512
+      - 256
+      - 128
+      activation: elu
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 1024
+      - 512
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0005
+    batch_size: 16384
+    num_mini_batches: 4
+    n_epochs: 5
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.005
+    vf_coef: 1.0
+    max_grad_norm: 1.0
+    use_clipped_value_loss: true
+    schedule: adaptive
+    desired_kl: 0.016
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.01

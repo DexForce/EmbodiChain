@@ -259,6 +259,11 @@ trainer:
   termination keeps its final reward and zeroes its bootstrap; time-limit
   truncation bootstraps from `info["terminal_observation"]`. Critic regression
   uses detached inputs, TD(lambda) targets, and positive-weight rows only.
+  Setting `target_critic_alpha` makes a slowly updated copy of the critic supply
+  the actor bootstrap and the regression targets (`alpha * target + (1 - alpha) *
+  critic` after each critic fit); `schedule_critic_learning_rate` scales the
+  critic learning rate by the actor scheduler's decay. Both are off by default
+  and need an eager rollout: a trainer with `use_cuda_graph` rejects them.
 - **AHAC chunk scaling**: When `ahac` cuts a rollout of length `H = update_horizon`
   into variable chunks for `apg_actor_critic`, all chunks share
   `return_horizon=H` (with `accumulation_scale=1.0`) so shrinking the cap or
@@ -287,6 +292,9 @@ trainer:
   and `action_adjoint_clipped_fraction`. If clipping drops every row and no
   actor gradient remains, both APG variants skip the optimizer and scheduler
   step so Adam momentum does not drift.
+  `trainer.action_adjoint_clip_quantile` (eager rollouts only) additionally
+  bounds each row by that quantile of the batch's usable row norms, so the limit
+  follows the gradient scale of the task; the smaller of the two limits applies.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
@@ -413,7 +421,9 @@ functional tensors:
 | `_initial_physical_state(ids, rng, base)` | Optional hook returning a full-batch detached `FunctionalSolverState` for randomized initial physical coordinates (use `self.dynamics_view.empty_mujoco_state()` and `_functional_state_from_mujoco` in `dynamics` mode). Returning `None` resets to `base`. |
 | `_initial_task_state(ids, rng)` | Return batched task memory for the selected `ids` in selection order using the supplied generator. |
 | `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). |
+| `_map_interval_action(state, action, task, interval)` | Optional replacement for `_map_action`, used when the task class sets `_interval_control = True`. Called at the start of every physics interval with that interval's state, it returns the interval control and the task memory carried to the next interval. Use it for controls that change inside one control step, such as actuator dynamics. |
 | `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. |
+| `_camera_observation(state)` | Helper, not a hook: for a task class that sets `_camera_observations = True`, in a deployment that configures sensors, render `state` with the scene renderer and return the sensor data (`{sensor: {"color", "depth", ...}}`) for use inside `_observe`. Images are detached. |
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 
@@ -425,8 +435,12 @@ Minimal managed task skeleton (see
 [diff_inhand_cube.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py),
 [diff_bimanual_flip.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py),
 [diff_cartpole.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole.py),
+[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py),
+[diff_double_pendulum.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_double_pendulum.py),
+[diff_arl_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_hover.py),
+[diff_ant.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/diff_ant.py),
 and
-[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py)
+[diff_humanoid.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/diff_humanoid.py)
 for complete FK, classic-control, differentiable-contact manipulation,
 dexterous in-hand, bimanual, and 18-DOF locomotion references with paired `shac`
 (`use_cuda_graph: true` by default), `ahac`, `ppo`, and `grad_advdr` configs
@@ -493,7 +507,10 @@ Mode-specific input contracts:
   `num_substeps` inside each interval. Never call `sim.update()` inside a
   functional transition. Normal contact impulses (`info["contact_impulse"]`)
   are aggregated across intervals when `mode == "dynamics"` and
-  `num_substeps == 1`.
+  `num_substeps == 1`. One control is held for all intervals unless the task
+  opts into `_interval_control`, in which case `_map_interval_action` supplies
+  the control of each interval and the task memory it returns for the last
+  interval is passed to `_evaluate_transition`.
 - **Same-step selective reset.** Finished rows reset inside `step()` via Spawn
   replica names while preserving unselected rows' autograd graphs and exposing
   the full pre-reset graph-connected batch in `info["terminal_observation"]`.
@@ -523,6 +540,38 @@ Mode-specific input contracts:
   `DifferentiableTrainer` rejects this lifecycle.
 
 (rl-differentiable-checkpoints-scope)=
+### Camera observations from the scene renderer
+
+A managed task normally runs on NoRender. A task class that sets
+`_camera_observations = True` may also be deployed with `sensor:` entries and a
+native renderer (`render_cfg.renderer: fast-rt`): `_observe` then calls
+`self._camera_observation(state)`, which copies the detached state to the live
+scene, publishes it to the renderer once, and returns the data of every
+configured sensor. The images belong to the state passed in, whether it is a
+successor, a reset state or the construction preview, and they carry no
+gradient; the policy still receives the gradient of the return with respect to
+its actions through the differentiable transition.
+
+Three consequences follow for such a deployment:
+
+- It cannot be captured in a CUDA graph, because a replayed graph would not
+  render again. Setting `graph_capture_mode` raises before capture starts, so
+  pair it with eager updates (`shac_eager`, `apg`, `ppo`).
+- Leave `trainer.renderer` out of its agent configs. A trainer-level renderer
+  replaces the whole `render_cfg` of the environment file.
+- Use `denoising.offscreen: optix`, or more samples with denoising off, for
+  observations. Both treat each frame on its own, so the same state always
+  gives the same image. The default DLSS reconstruction blends in earlier
+  frames, which leaves a trace of the previous pose after a reset or when two
+  states are rendered in turn, and an undenoised one-sample frame is speckled.
+- Each observation costs one render per call to `_camera_observation`. With
+  `spp: 1` and two bounces, a 96x96 frame of 512 arenas took about 0.38 s on an
+  A100, which has no ray-tracing hardware; a 120x120 frame of 4096 Shadow hand
+  arenas took about 9 s. Lower `num_envs` of the camera agents on such a GPU.
+
+A deployment of the same task without sensors is unchanged and stays on
+NoRender, so a task can offer both.
+
 ## Checkpoints, scope, and qualification
 
 - **Checkpoints & resume.** Schema-v2 differentiable checkpoints save and
@@ -549,8 +598,9 @@ Mode-specific input contracts:
   mesh pairs), and 8 trainable physics parameter groups. Per-world static mocap
   fixed-base roots (`nmocap > 0`) and per-world static body/geom poses are
   supported in updated DexSim builds (required by `DiffPegInsert-v1`,
-  `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, and
-  `DiffOpenArmDrawer-v1`; DexSim `0.7.0` rejects `nmocap > 0`). Equalities
+  `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`,
+  `DiffOpenArmDrawer-v1`, and `DiffCartDoublePendulum-v1`; DexSim `0.7.0`
+  rejects `nmocap > 0`). Equalities
   (including mimic constraints), tendons,
   `dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, `condim` in
   `{4, 6}`, and sparse `nv > 60` models remain unsupported.
@@ -617,11 +667,149 @@ faster than eager SHAC and `1.57x` faster in wall clock than PPO (`348.57`
 return, `3.1%` success).
 
 (rl-apg-pointmass)=
+## Isaac Lab task ports
+
+Eighteen Isaac Lab v3 reinforcement-learning tasks are available as standard
+`DifferentiableEnv` tasks. Each one is a single task that serves every method:
+its `agents/` directory holds `ppo.yaml`, `apg.yaml`, `shac.yaml` (CUDA-graph
+SHAC) and `shac_eager.yaml` where the method applies, all launched with
+`embodichain train-rl --config <agent yaml>`.
+
+| # | Isaac Lab task | Environment | Config directory under `configs/tasks/` |
+|---|---|---|---|
+| 1 | Cartpole | `DiffCartPole-v1` | `classic_control/diff_cartpole` |
+| 2 | Cart double pendulum | `DiffCartDoublePendulum-v1` | `classic_control/diff_double_pendulum` |
+| 3 | Ant | `DiffAnt-v1` | `locomotion/diff_ant` |
+| 4 | Humanoid | `DiffHumanoid-v1` | `locomotion/diff_humanoid` |
+| 5 | ARL multirotor hover | `DiffArlHover-v1` | `classic_control/diff_arl_hover` |
+| 6 | Cartpole from camera | `DiffCartPoleCamera-v1` | `classic_control/diff_cartpole_camera` |
+| 7 | ARL multirotor navigation | `DiffArlNav-v1` | `classic_control/diff_arl_nav` |
+| 8 | Cartpole showcase | `DiffCartPoleShowcase-v1` | `classic_control/diff_cartpole_showcase` |
+| 9 | Franka drawer | `DiffFrankaDrawer-v1` | `manipulation/diff_franka_drawer` |
+| 10 | OpenArm drawer | `DiffOpenArmDrawer-v1` (`clamp` deployment, `env.clamp.yaml`, `agents/*.clamp.yaml`) | `manipulation/diff_openarm_drawer` |
+| 11 | SO-101 keyboard | `DiffSo101Keyboard-v1` | `manipulation/diff_so101_keyboard` |
+| 12 | Allegro cube reorientation | `DiffAllegroReorient-v1` | `manipulation/dexterous/diff_allegro_reorient` |
+| 13 | Shadow hand reorientation | `DiffShadowReorient-v1` | `manipulation/dexterous/diff_shadow_reorient` |
+| 14 | Shadow hand from camera | `DiffShadowReorientCamera-v1` | `manipulation/dexterous/diff_shadow_reorient_camera` |
+| 15 | Shadow hand handover | `DiffShadowHandover-v1` | `manipulation/dexterous/diff_shadow_handover` |
+| 16 | Kuka-Allegro lift | `DiffKukaAllegroLift-v1` | `manipulation/dexterous/diff_kuka_allegro_lift` |
+| 17 | Kuka-Allegro reorientation | `DiffKukaAllegroReorient-v1` | `manipulation/dexterous/diff_kuka_allegro_reorient` |
+| 18 | Kuka-Allegro from camera | `DiffKukaAllegroLiftCamera-v1`, `DiffKukaAllegroReorientCamera-v1` | `manipulation/dexterous/diff_kuka_allegro_lift_camera`, `manipulation/dexterous/diff_kuka_allegro_reorient_camera` |
+
+Notes on what the standard form changes relative to the Isaac Lab settings:
+
+- The drawer tasks count the drawer as opened only while both finger pads hold
+  the handle bar. `DiffOpenArmDrawer-v1` keeps its original reward as the
+  default deployment and offers this one as the opt-in `clamp` deployment.
+- Isaac Lab limits joint speeds inside the solver. The standard transition has
+  no per-substep state constraint, so the tasks run without that limit.
+- The hand, Kuka and Franka tasks author effort limits on the drive actuators
+  with `joint_drive_props.actuator_effort_limit`.
+- Contacts of the in-hand tasks switch inside a finite-difference step, so the
+  standard test checks their gradients for finiteness rather than against a
+  two-point difference.
+- The camera tasks draw their images in task code by default. The CartPole and
+  Kuka-Allegro images are differentiable; the Shadow image carries no gradient.
+  `DiffCartPoleCamera-v1`, `DiffShadowReorientCamera-v1`,
+  `DiffKukaAllegroLiftCamera-v1` and `DiffKukaAllegroReorientCamera-v1` also
+  have a `camera` deployment (`env.camera.yaml`, `agents/*.camera.yaml`) that
+  reads the frames from the scene camera instead.
+- The agent configs of the state-observation tasks train 4096 parallel
+  environments (`trainer.num_envs`) and score 256 held-out environments. The
+  CartPole PPO agent keeps its earlier recipe with only `num_envs` and the
+  fields that depend on it changed. CUDA-graph SHAC of the Franka drawer, the
+  OpenArm `clamp` deployment and the two Kuka-Allegro state tasks keeps 256,
+  because the captured graph does not fit an 80 GB GPU at 4096. The image
+  tasks, the OpenArm default deployment and the CartPole `shac` and `ahac`
+  agents keep their earlier counts.
+- `DiffCartDoublePendulum-v1` has a `bound_charge` deployment
+  (`env.bound_charge.yaml`, `agents/apg.bound_charge.yaml`) for pure APG. A
+  terminated episode loses the reward of its remaining steps, and the reward
+  gradient alone does not show that loss: on the default deployment APG keeps
+  the links up but runs the cart off the rail from the hard starts. The
+  deployment charges each step for moving the cart towards the end of the rail
+  or the first link towards horizontal and refunds a step back (`bound_charge`
+  in `tasks/utils/smooth_reward.py`). In the discounted return of the learner
+  an episode that ends on a bound then pays the reward of one balanced episode,
+  discounted from its last step, and a detour that returns pays nothing. The
+  plain sum of the charges is not that amount, so `discount` has to be the
+  discount of the learner. Observation, action, reset, termination and success
+  are unchanged.
+- Each task reports the per-episode success that the standard score counts
+  (`info["success"]` at the end of the episode); the task docstring states the
+  criterion, since Isaac Lab defines none for most of these tasks. The walkers
+  succeed when they reach the time limit at least 15 m further along x without
+  falling, and the ARL hover when it ends within 0.5 m of its target.
+- The walkers reset as the Isaac Lab v3.0.0 tasks do: every joint starts
+  within 0.2 rad of the rest pose and 0.1 rad/s of rest, and an episode lasts
+  16 s. Their observation leaves out the joint wrenches at the feet, which the
+  differentiable state does not provide. The default reward weighs progress by
+  2 and the joint power of the ant by 0.01, where the Isaac Lab reward has 1
+  and 0.05.
+- `DiffCartPoleShowcase-v1` is `DiffCartPole-v1` with the pole-first
+  observation order of the Box-Box showcase preset. In Isaac Lab v3.0.0 the
+  showcase inherits reset, reward and termination from the CartPole task.
+- The default rewards are smooth versions of the Isaac Lab rewards: hard
+  conditions become soft gates and a penalty grows before a termination bound
+  is reached, so the reward has a gradient where the Isaac Lab reward is flat.
+  The `isaaclab_reward` deployment of a task (`env.isaaclab_reward.yaml`,
+  `agents/ppo.isaaclab_reward.yaml`) trains PPO on the Isaac Lab reward
+  itself. It sets `env.extensions.isaaclab_reward`, which changes the reward
+  only: observation, action, reset, termination and success stay those of the
+  default deployment. `DiffArlHover-v1` and `DiffShadowHandover-v1` have no
+  such deployment because their default reward is the Isaac Lab reward.
+- The PPO agents of `DiffShadowReorient-v1` (`agents/ppo.yaml` and
+  `agents/ppo.isaaclab_reward.yaml`) take the PPO settings of the Isaac Lab
+  recipe of that task: a 512-512-256-128 network, an initial action std of
+  1.0, a value coefficient of 1.0 and a target KL of 0.016. They also set
+  `trainer.random_initial_episode_progress`, which starts the training
+  environments at random points of their time limit as the training library
+  of that recipe does. An update takes 32 steps of 4096 environments where the
+  recipe takes 16 steps of 8192, the same number of samples per update and in
+  total.
+- `DiffFrankaDrawer-v1` has a `touch` deployment (`env.touch.yaml`,
+  `agents/ppo.touch.yaml`) for PPO. It sets two opt-in terms of the clamp
+  reward. `clamp_drawer.effort` charges the gap between the arm command and
+  the arm position, which keeps the command inside the joint range.
+  `clamp_drawer.touch` pays the opening terms only at the steps where both
+  finger pads touch the handle, the contact the success measure counts. The
+  hold measure of the reward is a function of the pad poses and stays near its
+  full value with a pad a fraction of a millimetre off the bar, so a PPO
+  policy whose command alternates between two values from one control step to
+  the next lifts one pad off the bar on every other step without losing
+  reward. The contact condition has no gradient. The agent uses observation
+  normalization, 24-step rollouts, an initial action std of 0.5 and
+  `trainer.random_initial_episode_progress`. Observation, action, reset,
+  termination and success are unchanged.
+- The Isaac Lab v3.0.0 reward of the Franka drawer charges arm joint speeds
+  above 0.3 rad/s and belongs with the action of that task. The
+  `isaaclab_reward` deployment of `DiffFrankaDrawer-v1` therefore also sets
+  `env.extensions.isaaclab_action`: an arm action spans the middle 90% of each
+  joint range, the arm target moves 1% of the way to it per control step, and
+  the gripper is open or shut. The deployment also takes the drive and the
+  16 s episode of the Isaac Lab task: the arm stiffness authored in its Franka
+  asset (1000, 1000, 750, 750, 300, 300 and 300 N m/rad from base to wrist)
+  with a damping of 80, and that asset's finger stiffness of 350 N/m and
+  damping of 10 N s/m. The default deployment keeps the home posture plus the
+  action as arm target, an arm stiffness of 80 and an 8 s episode.
+- `DiffAllegroReorient-v1` adds a reward of 1 per control step while the cube
+  stays in the hand. A cube at rest lies 3 to 9 cm from the anchor, where the
+  distance term outweighs the orientation term, so without it an episode
+  scores higher by dropping the cube at once than by holding it.
+- The SO-101 keyboard agents use an unbounded policy mean
+  (`last_activation: null`), as the Isaac Lab Gaussian policy does: the action
+  is a joint-target offset of `0.02 * a`, and holding the arm against gravity
+  takes `|a|` of about 1.5 at the elbow.
+- A scene replicates the same bodies in every world, so each Kuka-Allegro world
+  holds six of the sixteen Isaac Lab object shapes, uses one and parks the
+  others. Score a trained policy on the `evaluation` deployment
+  (`env.eval.yaml`).
+
 ## Examples and evaluation
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
+| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`, `DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`, and the other Isaac Lab ports listed under [Isaac Lab task ports](#isaac-lab-task-ports). | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |

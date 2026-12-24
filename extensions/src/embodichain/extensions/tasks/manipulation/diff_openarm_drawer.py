@@ -27,6 +27,11 @@ import gymnasium as gym
 import numpy as np
 import torch
 
+from embodichain.extensions.tasks.manipulation._diff_drawer_clamp import (
+    OPENARM_DRAWER,
+    ClampDrawer,
+    ClampDrawerCfg,
+)
 from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.lab.sim.cfg import (
@@ -71,6 +76,15 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
     Ported from the Isaac Lab v3 OpenArm drawer formulation onto the managed
     :class:`DifferentiableEnv` contract so ``embodichain train-rl`` runs paired
     CG-SHAC, eager SHAC, AHAC, and PPO on the exact same scene.
+
+    ``env.extensions.clamp_drawer`` (a mapping of :class:`ClampDrawerCfg`
+    fields, possibly empty) selects the clamp-and-pull variant: the drawer only
+    counts as opened with both finger pads holding the handle bar. Without that
+    key the task is unchanged.
+
+    The default reward replaces the hard conditions of the Isaac Lab reward
+    with sigmoid gates. ``env.extensions.isaaclab_reward`` selects the Isaac
+    Lab reward, with or without ``clamp_drawer``, and changes nothing else.
     """
 
     _supports_replay = True
@@ -180,6 +194,16 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self._right_body = view.body_local_index("openarm_right_finger")
         self._drawer_body = view.body_local_index("drawer_bottom")
 
+        options = (self.cfg.extensions or {}).get("clamp_drawer")
+        self._clamp: ClampDrawer | None = (
+            None
+            if options is None
+            else ClampDrawer(self, OPENARM_DRAWER, ClampDrawerCfg.from_dict(options))
+        )
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
+
     def _initial_physical_state(
         self,
         ids: torch.Tensor,
@@ -199,6 +223,8 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self, ids: torch.Tensor, rng: torch.Generator | None
     ) -> dict[str, torch.Tensor]:
         del rng
+        if self._clamp is not None:
+            return self._clamp.initial_task_state(int(ids.numel()))
         return {
             "prev_action": torch.zeros(
                 (int(ids.numel()), 8), dtype=torch.float32, device=self.device
@@ -209,6 +235,8 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         self, state: FunctionalSolverState, action: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         del state
+        if self._clamp is not None:
+            return self._clamp.map_action(action)
         arm_cmd = self._home[:7] + action[:, :7]
         fingers = 0.5 * self._OPENING * (1.0 + action[:, 7:8].clamp(-1.0, 1.0))
         return {"target": torch.cat((arm_cmd, fingers, fingers), dim=-1)}
@@ -268,6 +296,13 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
+        if self._clamp is not None:
+            reward, terminated, truncated, next_task, info = self._clamp.evaluate(
+                previous, action, successor, task
+            )
+            if self._isaaclab_reward:
+                reward = self._clamp.isaaclab_reward(action, successor, task)
+            return reward, terminated, truncated, next_task, info
         del previous
         view = self.dynamics_view
         qpos = view.qpos(successor)
@@ -284,7 +319,6 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
         offset = self._handle_offset(hand_p, hand_r, drawer_p, drawer_r)
         distance2 = offset.square().sum(dim=-1)
         distance = torch.sqrt(distance2 + 1.0e-12)
-        reach = (1.0 + _soft_gate(distance, 0.2, 0.0)) / (1.0 + distance2).square()
 
         # Align hand Z with drawer Y and hand X with -drawer Z (Isaac Lab handle frame).
         z_align = (hand_r[:, :, 2] * drawer_r[:, :, 1]).sum(dim=-1)
@@ -302,19 +336,29 @@ class DiffOpenArmDrawerEnv(DifferentiableEnv):
             + self._FINGER_HEIGHT * right_r[:, 2, 2]
             + self._FINGER_Y * right_r[:, 2, 1]
         )
-        half = 0.5 * self._APERTURE
-        around = _soft_gate(handle_z - right_z, 0.0, half) * _soft_gate(
-            left_z - handle_z, 0.0, half
-        )
+        if self._isaaclab_reward:
+            # The hard conditions of Isaac Lab in place of the sigmoid gates.
+            near = (distance <= 0.2).float()
+            around = ((right_z < handle_z) & (left_z > handle_z)).float()
+            close = (distance <= 0.03).float()
+            stages = 0.5 * (drawer > 0.01).float() + around * (
+                (drawer > 0.2).float() + (drawer > 0.3).float()
+            )
+        else:
+            half = 0.5 * self._APERTURE
+            near = _soft_gate(distance, 0.2, 0.0)
+            around = _soft_gate(handle_z - right_z, 0.0, half) * _soft_gate(
+                left_z - handle_z, 0.0, half
+            )
+            close = _soft_gate(distance, 0.03, 0.0)
+            stages = 0.5 * _soft_gate(drawer, 0.01, 0.4) + around * (
+                _soft_gate(drawer, 0.2, 0.4) + _soft_gate(drawer, 0.3, 0.4)
+            )
+        reach = (1.0 + near) / (1.0 + distance2).square()
         approach = around * (
             0.08 - (left_z - handle_z).abs() - (right_z - handle_z).abs()
         )
-        grasp = _soft_gate(distance, 0.03, 0.0) * (
-            self._APERTURE - q_arm[:, 7] - q_arm[:, 8]
-        )
-        stages = 0.5 * _soft_gate(drawer, 0.01, 0.4) + around * (
-            _soft_gate(drawer, 0.2, 0.4) + _soft_gate(drawer, 0.3, 0.4)
-        )
+        grasp = close * (self._APERTURE - q_arm[:, 7] - q_arm[:, 8])
         score = (
             2.0 * reach
             + 0.5 * orient

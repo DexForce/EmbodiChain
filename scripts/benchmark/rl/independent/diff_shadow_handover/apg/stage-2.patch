@@ -1,0 +1,22 @@
+--- a/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_shadow_handover.py
++++ b/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_shadow_handover.py
+@@ -160,6 +160,19 @@
+         moved = (progress < self._HOLD_STEPS) != (advanced < self._HOLD_STEPS)
+         # Twice the single-hand term, one share for each hand of the policy.
+         reward = 4.0 * torch.exp(-20.0 * distance)
++        # Extend the short-horizon position reward with a 100 ms lookahead.
++        # Slow the ball as it reaches the receiving hand, not during release.
++        full = self.dynamics_view.mujoco_state(successor)
++        speed_at = self._nq + self._object_v
++        velocity = full[:, speed_at : speed_at + 3]
++        offset = position - self._target_position(progress)
++        near_weight = torch.exp(-90.0 * distance.square())
++        future = offset + 0.1 * velocity
++        reward = (
++            reward + 2.0 * torch.exp(-45.0 * future.square().sum(dim=1))
++            + 2.0 * near_weight / (1.0 + velocity.square().sum(dim=1))
++            - 8.0 * (0.49 - position[:, 2]).relu().square()
++        )
+         terminated = (position[:, 2] <= self._DROPPED_HEIGHT).detach()
+
+         passes = task["passes"] + moved.long()

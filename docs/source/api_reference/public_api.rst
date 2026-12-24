@@ -5845,6 +5845,22 @@ embodichain.extensions.tasks.utils.importer
 
    import_packages
 
+embodichain.extensions.tasks.utils.smooth_reward
+------------------------------------------------
+
+Smooth counterparts of hard reward conditions, shared by differentiable tasks
+so reward gradients stay defined where the source task uses a threshold.
+``bound_charge`` prices a termination bound for learners that follow the reward
+gradient alone.
+
+.. currentmodule:: embodichain.extensions.tasks.utils.smooth_reward
+
+.. autosummary::
+
+   bound_charge
+   soft_bound
+   soft_gate
+
 Standalone simulation command-line options
 ------------------------------------------
 
@@ -7925,6 +7941,36 @@ formulation onto managed DexUni MuJoCo analytic adjoints.
 .. autoclass:: DiffCartPoleEnv
    :members:
 
+Differentiable CartPole showcase task
+-------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole_showcase
+
+The CartPole balance task with the pole-first Box observation of the Isaac Lab
+showcase presets.
+
+.. autosummary::
+
+   DiffCartPoleShowcaseEnv
+
+.. autoclass:: DiffCartPoleShowcaseEnv
+   :members:
+
+Differentiable CartPole camera task
+-----------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole_camera
+
+The CartPole balance task observed through two stacked RGB frames that are
+drawn differentiably from the joint state.
+
+.. autosummary::
+
+   DiffCartPoleCameraEnv
+
+.. autoclass:: DiffCartPoleCameraEnv
+   :members:
+
 Differentiable OpenArm drawer-opening task
 ------------------------------------------
 
@@ -7939,4 +7985,234 @@ analytic adjoints.
    DiffOpenArmDrawerEnv
 
 .. autoclass:: DiffOpenArmDrawerEnv
+   :members:
+
+Differentiable Franka drawer-opening task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_franka_drawer
+
+A Franka Panda drawer-opening task against the Sektion cabinet, ported from the
+Isaac Lab v3 formulation. The drawer counts as opened only with both finger
+pads holding the handle bar; the reward is shared with the ``clamp`` deployment
+of ``DiffOpenArmDrawer-v1``.
+
+.. autosummary::
+
+   DiffFrankaDrawerEnv
+
+.. autoclass:: DiffFrankaDrawerEnv
+   :members:
+
+Differentiable SO-101 keyboard typing task
+------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_so101_keyboard
+
+An SO-101 arm typing on a keyboard, ported from the Isaac Lab v3 formulation.
+The arm is simulated by the solver; the keys are task state advanced at every
+physics interval, with the fingertip reaction applied to the arm as a wrench.
+
+.. autosummary::
+
+   DiffSo101KeyboardEnv
+
+.. autoclass:: DiffSo101KeyboardEnv
+   :members:
+
+Differentiable Allegro cube reorientation task
+----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_allegro_reorient
+
+An Allegro hand in-hand cube reorientation task ported from the Isaac Lab v3
+formulation, with the convex collision hulls of the Isaac Lab asset and the
+effort limit authored on the position actuators.
+
+.. autosummary::
+
+   DiffAllegroReorientEnv
+
+.. autoclass:: DiffAllegroReorientEnv
+   :members:
+
+Differentiable Shadow hand cube reorientation task
+--------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient
+
+A Shadow hand in-hand cube reorientation task ported from the Isaac Lab v3
+formulation, with twenty motors driving the coupled finger joints.
+
+.. autosummary::
+
+   DiffShadowReorientEnv
+
+.. autoclass:: DiffShadowReorientEnv
+   :members:
+
+Differentiable Shadow hand camera reorientation task
+----------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_reorient_camera
+
+The Shadow hand reorientation task observed through a task-owned camera: a
+ray-cast image is encoded into cube-pose features. The image is drawn without
+gradients, as in the Isaac Lab task.
+
+.. autosummary::
+
+   DiffShadowReorientCameraEnv
+
+.. autoclass:: DiffShadowReorientCameraEnv
+   :members:
+
+Differentiable Shadow hand handover task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_shadow_handover
+
+Two Shadow hands passing an object, ported from the Isaac Lab v3 formulation.
+
+.. autosummary::
+
+   DiffShadowHandoverEnv
+
+.. autoclass:: DiffShadowHandoverEnv
+   :members:
+
+Differentiable Kuka-Allegro lift task
+-------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_lift
+
+A Kuka arm with an Allegro hand lifting an object from a table to a goal,
+ported from the Isaac Lab v3 formulation. Each world uses one of six object
+shapes; the others are parked in the air by a gravity-cancelling wrench.
+
+.. autosummary::
+
+   DiffKukaAllegroLiftEnv
+
+.. autoclass:: DiffKukaAllegroLiftEnv
+   :members:
+
+Differentiable Kuka-Allegro reorientation task
+----------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_reorient
+
+The Kuka-Allegro scene with a goal position and orientation for the object.
+
+.. autosummary::
+
+   DiffKukaAllegroReorientEnv
+
+.. autoclass:: DiffKukaAllegroReorientEnv
+   :members:
+
+Differentiable Kuka-Allegro lift camera task
+--------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_lift_camera
+
+The Kuka-Allegro lift task observed through an image drawn in task code.
+
+.. autosummary::
+
+   DiffKukaAllegroLiftCameraEnv
+
+.. autoclass:: DiffKukaAllegroLiftCameraEnv
+   :members:
+
+Differentiable Kuka-Allegro reorientation camera task
+-----------------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_kuka_allegro_reorient_camera
+
+The Kuka-Allegro reorientation task observed through an image drawn in task code.
+
+.. autosummary::
+
+   DiffKukaAllegroReorientCameraEnv
+
+.. autoclass:: DiffKukaAllegroReorientCameraEnv
+   :members:
+
+Differentiable cart double pendulum task
+----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_double_pendulum
+
+A cart double pendulum balancing task with one cart force and one elbow torque,
+ported from the Isaac Lab v3 formulation onto managed DexUni MuJoCo analytic
+adjoints.
+
+.. autosummary::
+
+   DiffCartDoublePendulumEnv
+
+.. autoclass:: DiffCartDoublePendulumEnv
+   :members:
+
+Differentiable multirotor hover task
+------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_arl_hover
+
+A multirotor position-hold task ported from the Isaac Lab v3 ARL Robot 1
+formulation. The lagged rotor thrust model advances at every physics interval
+through the per-interval control hook of ``DifferentiableEnv``.
+
+.. autosummary::
+
+   DiffArlHoverEnv
+
+.. autoclass:: DiffArlHoverEnv
+   :members:
+
+Differentiable multirotor navigation task
+-----------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_arl_nav
+
+A multirotor obstacle-navigation task ported from the Isaac Lab v3 ARL Robot 1
+formulation. The policy commands velocities from a depth image; the walls and
+obstacles are task state, and touches and depth are computed analytically.
+
+.. autosummary::
+
+   DiffArlNavEnv
+
+.. autoclass:: DiffArlNavEnv
+   :members:
+
+Differentiable ant run task
+---------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.diff_ant
+
+An eight-joint ant forward-running task ported from the Isaac Lab v3
+formulation onto managed DexUni MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffAntEnv
+
+.. autoclass:: DiffAntEnv
+   :members:
+
+Differentiable humanoid run task
+--------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.diff_humanoid
+
+A 21-joint humanoid forward-running task ported from the Isaac Lab v3
+formulation onto managed DexUni MuJoCo analytic adjoints.
+
+.. autosummary::
+
+   DiffHumanoidEnv
+
+.. autoclass:: DiffHumanoidEnv
    :members:

@@ -1,0 +1,18 @@
+task_key: diff_cartpole_camera
+title: Differentiable CartPole from Camera
+summary: Balance the force-controlled CartPole from two stacked RGB frames, following the Isaac Lab camera CartPole task. The frames are drawn differentiably from the joint state by default, or read from the scene camera in the camera deployment.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+  camera:
+    config: env.camera.yaml
+    note: Reads the frames from the scene camera through the fast-rt renderer instead of drawing them. The images carry no gradient and the task cannot be captured in a CUDA graph, so use the agents/*.camera.yaml configs (PPO, APG, eager SHAC). Requires a GPU renderer in addition to the dynamics requirements.
+  centering:
+    config: env.centering.yaml
+    note: Adds a quadratic cart speed and position cost during training with agents/shac_eager.centering.yaml. Evaluate the policy on the default dynamics deployment.

@@ -1,0 +1,19 @@
+task_key: diff_kuka_allegro_reorient
+title: Differentiable Kuka-Allegro Object Reorientation
+summary: Grasp one of six objects with a 7-DOF Kuka arm and a 16-DOF Allegro hand and bring it to a sequence of commanded positions and orientations on differentiable DexUni MuJoCo, following the Isaac Lab Kuka-Allegro reorientation task.
+tags:
+  - manipulation
+  - dexterous
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Training scene. Gravity and observation noise grow with the success of the batch. Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint and convex mesh contacts.
+  evaluation:
+    config: env.eval.yaml
+    note: Full gravity, noise-free observations and held-out start states, for scoring a trained policy.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

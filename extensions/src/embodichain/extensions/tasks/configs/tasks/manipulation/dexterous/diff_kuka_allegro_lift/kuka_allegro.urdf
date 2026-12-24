@@ -1,0 +1,689 @@
+<?xml version="1.0"?>
+<!-- The KUKA iiwa and Allegro hand models of the Isaac Lab v3.0.0 Kuka-Allegro tasks, with approximated colliders.
+     KUKA iiwa: Drake, Copyright 2012-2022 Robot Locomotion Group @ CSAIL (BSD-3-Clause, licenses/Drake-BSD-3-Clause.txt).
+     Allegro hand: Copyright (c) 2016, SimLab (BSD-2-Clause, licenses/AllegroHand-BSD-2-Clause.txt). -->
+<robot name="kuka_allegro">
+  <!-- Visuals mirror the colliders. The shaft_* cylinders are visual only and join the links
+       that carry no collider, for scene cameras. Each one sits on a link that has a collider:
+       a link without one would take its visual as its collider. -->
+  <link name="base">
+    <inertial><mass value="1"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+  </link>
+  <link name="iiwa7_link_0">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.5640000105"/>
+      <inertia ixx="0.003881243058" ixy="0" ixz="0" iyy="0.000498940004" iyz="0" izz="0.003879257012"/>
+    </inertial>
+    <visual name="c16">
+      <origin xyz="0 0 0.1" rpy="0 -0 0"/>
+      <geometry><box size="0.16 0.17 0.2"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c16">
+      <origin xyz="0 0 0.1" rpy="0 -0 0"/>
+      <geometry><box size="0.16 0.17 0.2"/></geometry>
+    </collision>
+    <visual name="shaft_0">
+      <origin xyz="0 0 0.0787499994" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.157499999"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+  </link>
+  <joint name="base_to_iiwa7_link_0" type="fixed">
+    <parent link="base"/>
+    <child link="iiwa7_link_0"/>
+    <origin xyz="0 0 0" rpy="0 -0 0"/>
+  </joint>
+  <link name="iiwa7_link_1">
+    <inertial>
+      <origin xyz="0 -0.02999999933 0.1199999973" rpy="0 0 0"/>
+      <mass value="3.452500105"/>
+      <inertia ixx="0.02182999998" ixy="0" ixz="0" iyy="0.007702998816" iyz="-0.003886998363" izz="0.02083000168"/>
+    </inertial>
+    <visual name="c17">
+      <origin xyz="0 0 0.1815763022" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.22"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c17">
+      <origin xyz="0 0 0.1815763022" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.22"/></geometry>
+    </collision>
+    <visual name="shaft_1">
+      <origin xyz="0 0 0.0912500024" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.182500005"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+  </link>
+  <joint name="iiwa7_joint_1" type="revolute">
+    <parent link="iiwa7_link_0"/>
+    <child link="iiwa7_link_1"/>
+    <origin xyz="0 0 0.1574999988" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.967059462" upper="2.967059462" effort="176" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_2">
+    <inertial>
+      <origin xyz="0.0003000000142 0.05900000036 0.04199999943" rpy="0 0 0"/>
+      <mass value="3.48210001"/>
+      <inertia ixx="0.02075999972" ixy="0" ixz="-0.003626000005" iyy="0.02178999968" iyz="0" izz="0.007789999746"/>
+    </inertial>
+  </link>
+  <joint name="iiwa7_joint_2" type="revolute">
+    <parent link="iiwa7_link_1"/>
+    <child link="iiwa7_link_2"/>
+    <origin xyz="0 0 0.1825000048" rpy="1.570796327 -0 -3.141592566"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.094395102" upper="2.094395102" effort="176" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_3">
+    <inertial>
+      <origin xyz="0 0.02999999933 0.1299999952" rpy="0 0 0"/>
+      <mass value="4.056230068"/>
+      <inertia ixx="0.03203999996" ixy="0" ixz="0" iyy="0.009719998433" iyz="0.0062269961" izz="0.0304200036"/>
+    </inertial>
+    <visual name="c18">
+      <origin xyz="0 2.62267e-08 0.22" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.22"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c18">
+      <origin xyz="0 2.62267e-08 0.22" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.22"/></geometry>
+    </collision>
+    <visual name="c19">
+      <origin xyz="-1.025959424e-05 2.873143394e-08 0.02101164807" rpy="3.141592654 -0 0"/>
+      <geometry><capsule radius="0.07" length="0.19"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c19">
+      <origin xyz="-1.025959424e-05 2.873143394e-08 0.02101164807" rpy="3.141592654 -0 0"/>
+      <geometry><capsule radius="0.07" length="0.19"/></geometry>
+    </collision>
+    <visual name="shaft_2">
+      <origin xyz="0 0 -0.0920000002" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.184"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_3">
+      <origin xyz="0 0 0.108000003" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.053" length="0.216000006"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+  </link>
+  <joint name="iiwa7_joint_3" type="revolute">
+    <parent link="iiwa7_link_2"/>
+    <child link="iiwa7_link_3"/>
+    <origin xyz="0 0.1840000004 0" rpy="1.570796327 -0 -3.141592566"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.967059462" upper="2.967059462" effort="110" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_4">
+    <inertial>
+      <origin xyz="0 0.06700000167 0.03400000185" rpy="0 0 0"/>
+      <mass value="3.482199907"/>
+      <inertia ixx="0.02177999914" ixy="0" ixz="0" iyy="0.02075000076" iyz="-0.00362499817" izz="0.007784999293"/>
+    </inertial>
+    <visual name="c20">
+      <origin xyz="-7.090143667e-09 0.19 -3.794451864e-08" rpy="-1.570796327 1.225999955e-16 -1.225999955e-16"/>
+      <geometry><capsule radius="0.07" length="0.19"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c20">
+      <origin xyz="-7.090143667e-09 0.19 -3.794451864e-08" rpy="-1.570796327 1.225999955e-16 -1.225999955e-16"/>
+      <geometry><capsule radius="0.07" length="0.19"/></geometry>
+    </collision>
+    <visual name="shaft_4">
+      <origin xyz="0 0.0920000002 0" rpy="-1.57079633 1.56852845 0"/>
+      <geometry><cylinder radius="0.053" length="0.184"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_5">
+      <origin xyz="0 0.292000003 0" rpy="-1.57079633 -2.03444392 0"/>
+      <geometry><cylinder radius="0.053" length="0.216000006"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+  </link>
+  <joint name="iiwa7_joint_4" type="revolute">
+    <parent link="iiwa7_link_3"/>
+    <child link="iiwa7_link_4"/>
+    <origin xyz="0 0 0.2160000056" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.094395102" upper="2.094395102" effort="110" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_5">
+    <inertial>
+      <origin xyz="9.999999747e-05 0.02099999972 0.07599999756" rpy="0 0 0"/>
+      <mass value="2.163300037"/>
+      <inertia ixx="0.01286999974" ixy="0" ixz="0" iyy="0.005708000088" iyz="-0.00394600001" izz="0.01111999999"/>
+    </inertial>
+  </link>
+  <joint name="iiwa7_joint_5" type="revolute">
+    <parent link="iiwa7_link_4"/>
+    <child link="iiwa7_link_5"/>
+    <origin xyz="0 0.1840000004 0" rpy="1.570796327 -8.742277974e-08 3.141592654"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.967059462" upper="2.967059462" effort="110" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_6">
+    <inertial>
+      <origin xyz="0 0.0006000000285 0.0003999999899" rpy="0 0 0"/>
+      <mass value="2.346600056"/>
+      <inertia ixx="0.00650899997" ixy="0" ixz="0" iyy="0.006258999982" iyz="0.0003189097342" izz="0.004526999261"/>
+    </inertial>
+    <visual name="c21">
+      <origin xyz="-9.219024598e-09 0.01488021409 0.06016678484" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.232"/></geometry>
+      <material name="kuka_orange"><color rgba="0.94 0.47 0.12 1"/></material>
+    </visual>
+    <collision name="c21">
+      <origin xyz="-9.219024598e-09 0.01488021409 0.06016678484" rpy="1.570796327 0 0"/>
+      <geometry><capsule radius="0.07" length="0.232"/></geometry>
+    </collision>
+    <visual name="shaft_6">
+      <origin xyz="0 0 0.0303499997" rpy="0 3.14159265 0"/>
+      <geometry><cylinder radius="0.053" length="0.0606999993"/></geometry>
+      <material name="kuka_dark_orange"><color rgba="0.87 0.34 0.09 1"/></material>
+    </visual>
+    <visual name="shaft_7">
+      <origin xyz="0 0.0405000001 0.0303499997" rpy="-0.927690404 0 0"/>
+      <geometry><cylinder radius="0.035" length="0.101220008"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
+    <visual name="shaft_8">
+      <origin xyz="1.08984637e-05 0.116301204 0.0607000044" rpy="-1.5704876 1.57033399 0"/>
+      <geometry><cylinder radius="0.035" length="0.070602411"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
+  </link>
+  <joint name="iiwa7_joint_6" type="revolute">
+    <parent link="iiwa7_link_5"/>
+    <child link="iiwa7_link_6"/>
+    <origin xyz="0 0.06069999933 0.2160000056" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.094395102" upper="2.094395102" effort="40" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="iiwa7_link_7">
+    <inertial>
+      <origin xyz="0 0 0.01999999955" rpy="0 0 0"/>
+      <mass value="3.128999949"/>
+      <inertia ixx="0.01464000117" ixy="0.0005912005863" ixz="0" iyy="0.0146500016" iyz="0" izz="0.002871999983"/>
+    </inertial>
+  </link>
+  <joint name="iiwa7_joint_7" type="revolute">
+    <parent link="iiwa7_link_6"/>
+    <child link="iiwa7_link_7"/>
+    <origin xyz="0 0.08100000024 0.06069999933" rpy="1.570796327 -8.742277974e-08 3.141592654"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.054326191" upper="3.054326191" effort="40" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="allegro_mount">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05000000075"/>
+      <inertia ixx="9.999999747e-05" ixy="0" ixz="0" iyy="9.999999747e-05" iyz="0" izz="9.999999747e-05"/>
+    </inertial>
+  </link>
+  <joint name="iiwa7_link_7_to_allegro_mount" type="fixed">
+    <parent link="iiwa7_link_7"/>
+    <child link="allegro_mount"/>
+    <origin xyz="-2.179695643e-05 1.009400558e-08 0.07060240759" rpy="-4.893546959e-15 -8.047983287e-12 7.548345629e-12"/>
+  </joint>
+  <link name="palm_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.4153999984"/>
+      <inertia ixx="9.999999747e-05" ixy="0" ixz="0" iyy="9.999999747e-05" iyz="0" izz="9.999999747e-05"/>
+    </inertial>
+    <visual name="c0">
+      <origin xyz="3.028688411e-13 0.007579483593 -0.04914851227" rpy="4.825867574e-17 -5.603593899e-22 -7.352716556e-23"/>
+      <geometry><box size="0.09 0.1 0.09941674089"/></geometry>
+      <material name="hand_light"><color rgba="0.85 0.88 0.91 1"/></material>
+    </visual>
+    <collision name="c0">
+      <origin xyz="3.028688411e-13 0.007579483593 -0.04914851227" rpy="4.825867574e-17 -5.603593899e-22 -7.352716556e-23"/>
+      <geometry><box size="0.09 0.1 0.09941674089"/></geometry>
+    </collision>
+    <visual name="shaft_9">
+      <origin xyz="-0.0404300354 0.00438795281 -0.0101995137" rpy="0.104849012 1.32367702 0"/>
+      <geometry><cylinder radius="0.035" length="0.0838539676"/></geometry>
+      <material name="hand_silver"><color rgba="0.63 0.68 0.75 1"/></material>
+    </visual>
+  </link>
+  <joint name="allegro_mount_to_palm_link" type="fixed">
+    <parent link="allegro_mount"/>
+    <child link="palm_link"/>
+    <origin xyz="-0.008218999952 -0.02063000016 0.08085999638" rpy="-3.140128959 -1.570792679 -2.357658321"/>
+  </joint>
+  <link name="index_link_0">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.004999999888"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="index_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="index_link_0"/>
+    <origin xyz="0.0514301993 -0.03632000089 -0.01130000036" rpy="3.141545599 -1.570750005 -0.08730948808"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_1">
+    <inertial>
+      <origin xyz="0.02999999933 -0.002659523627 6.383782392e-16" rpy="0 0 0"/>
+      <mass value="0.004999999888"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c1">
+      <origin xyz="0.03 -0.002659523596 6.383782392e-16" rpy="-1.387705639e-17 7.552153297e-36 1.088437358e-18"/>
+      <geometry><box size="0.05 0.02500000037 0.0270000007"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c1">
+      <origin xyz="0.03 -0.002659523596 6.383782392e-16" rpy="-1.387705639e-17 7.552153297e-36 1.088437358e-18"/>
+      <geometry><box size="0.05 0.02500000037 0.0270000007"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_1" type="revolute">
+    <parent link="index_link_0"/>
+    <child link="index_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.139735387 -1.570749924 1.568800032"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_2">
+    <inertial>
+      <origin xyz="0.02904639952 -0.002373478841 -4.107825191e-15" rpy="0 0 0"/>
+      <mass value="0.05000000075"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c2">
+      <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="7.686223544e-17 -6.829619984e-18 7.47329969e-19"/>
+      <geometry><box size="0.03175 0.0245 0.026"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c2">
+      <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="7.686223544e-17 -6.829619984e-18 7.47329969e-19"/>
+      <geometry><box size="0.03175 0.0245 0.026"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_2" type="revolute">
+    <parent link="index_link_1"/>
+    <child link="index_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_3">
+    <inertial>
+      <origin xyz="0.03221096843 0.001955316868 8.548851015e-16" rpy="0 0 0"/>
+      <mass value="0.1099999994"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c3">
+      <origin xyz="0.02 -2.205180483e-14 -1.1379786e-15" rpy="-2.753517931e-17 8.98283622e-36 6.524625185e-19"/>
+      <geometry><box size="0.01825 0.01755883142 0.01732697812"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c3">
+      <origin xyz="0.02 -2.205180483e-14 -1.1379786e-15" rpy="-2.753517931e-17 8.98283622e-36 6.524625185e-19"/>
+      <geometry><box size="0.01825 0.01755883142 0.01732697812"/></geometry>
+    </collision>
+    <visual name="c4">
+      <origin xyz="0.045 0.004003198479 2.942091015e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c4">
+      <origin xyz="0.045 0.004003198479 2.942091015e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_3" type="revolute">
+    <parent link="index_link_2"/>
+    <child link="index_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.03999999911"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="index_link_3_to_index_biotac_tip" type="fixed">
+    <parent link="index_link_3"/>
+    <child link="index_biotac_tip"/>
+    <origin xyz="0.0549999997 0.01499999966 0" rpy="0 -0 0.436319452"/>
+  </joint>
+  <link name="middle_link_0">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="middle_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="middle_link_0"/>
+    <origin xyz="0.05373749882 0.008777099662 -0.01130000036" rpy="3.141500049 -1.570749965 -5.29557561e-08"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_1">
+    <inertial>
+      <origin xyz="0.02999999933 -0.002659523627 6.461031796e-16" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c5">
+      <origin xyz="0.03 -0.002659523596 6.461031796e-16" rpy="5.011822658e-17 -7.84289766e-21 -4.235164736e-21"/>
+      <geometry><box size="0.05 0.025 0.027"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c5">
+      <origin xyz="0.03 -0.002659523596 6.461031796e-16" rpy="5.011822658e-17 -7.84289766e-21 -4.235164736e-21"/>
+      <geometry><box size="0.05 0.025 0.027"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_1" type="revolute">
+    <parent link="middle_link_0"/>
+    <child link="middle_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.139735387 -1.570749924 1.568800032"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_2">
+    <inertial>
+      <origin xyz="0.02904639952 -0.002373478841 -4.094245559e-15" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c6">
+      <origin xyz="0.02904639813 -0.002373478839 -4.094245559e-15" rpy="8.171101916e-17 5.194553704e-21 -9.868215062e-22"/>
+      <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c6">
+      <origin xyz="0.02904639813 -0.002373478839 -4.094245559e-15" rpy="8.171101916e-17 5.194553704e-21 -9.868215062e-22"/>
+      <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_2" type="revolute">
+    <parent link="middle_link_1"/>
+    <child link="middle_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_3">
+    <inertial>
+      <origin xyz="0.03223193437 0.001958674053 8.723026929e-16" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c7">
+      <origin xyz="0.02 -2.211252015e-14 -1.124155023e-15" rpy="1.746988251e-17 -1.222130166e-20 5.801595529e-21"/>
+      <geometry><box size="0.01825 0.0175 0.01732697897"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c7">
+      <origin xyz="0.02 -2.211252015e-14 -1.124155023e-15" rpy="1.746988251e-17 -1.222130166e-20 5.801595529e-21"/>
+      <geometry><box size="0.01825 0.0175 0.01732697897"/></geometry>
+    </collision>
+    <visual name="c8">
+      <origin xyz="0.045 0.004003198479 2.956266959e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c8">
+      <origin xyz="0.045 0.004003198479 2.956266959e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_3" type="revolute">
+    <parent link="middle_link_2"/>
+    <child link="middle_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="middle_link_3_to_middle_biotac_tip" type="fixed">
+    <parent link="middle_link_3"/>
+    <child link="middle_biotac_tip"/>
+    <origin xyz="0.0549999997 0.01499999966 0" rpy="0 -0 0.436319452"/>
+  </joint>
+  <link name="ring_link_0">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="ring_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="ring_link_0"/>
+    <origin xyz="0.0514301993 0.0538748987 -0.01130000036" rpy="3.141433426 -1.570750005 0.08733045854"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_1">
+    <inertial>
+      <origin xyz="0.02999999933 -0.002649999922 6.245004514e-16" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c9">
+      <origin xyz="0.03 -0.00265 6.245004514e-16" rpy="-2.290570221e-17 -7.617664882e-35 -6.651326218e-18"/>
+      <geometry><box size="0.05 0.025 0.027"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c9">
+      <origin xyz="0.03 -0.00265 6.245004514e-16" rpy="-2.290570221e-17 -7.617664882e-35 -6.651326218e-18"/>
+      <geometry><box size="0.05 0.025 0.027"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_1" type="revolute">
+    <parent link="ring_link_0"/>
+    <child link="ring_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.139735387 -1.570749924 1.568800032"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_2">
+    <inertial>
+      <origin xyz="0.02904639952 -0.002373478841 -4.107825191e-15" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c10">
+      <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="-6.085139856e-17 -8.340016539e-18 -7.34807554e-18"/>
+      <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c10">
+      <origin xyz="0.02904639813 -0.002373478839 -4.107825191e-15" rpy="-6.085139856e-17 -8.340016539e-18 -7.34807554e-18"/>
+      <geometry><box size="0.03175000101 0.02449999936 0.02600000054"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_2" type="revolute">
+    <parent link="ring_link_1"/>
+    <child link="ring_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_3">
+    <inertial>
+      <origin xyz="0.03223193437 0.001958674053 8.863599458e-16" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c11">
+      <origin xyz="0.02 -2.210558125e-14 -1.096345237e-15" rpy="-2.089920657e-19 -1.813897427e-17 -3.301812374e-18"/>
+      <geometry><box size="0.01824999973 0.01750000007 0.01732697897"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c11">
+      <origin xyz="0.02 -2.210558125e-14 -1.096345237e-15" rpy="-2.089920657e-19 -1.813897427e-17 -3.301812374e-18"/>
+      <geometry><box size="0.01824999973 0.01750000007 0.01732697897"/></geometry>
+    </collision>
+    <visual name="c12">
+      <origin xyz="0.045 0.004003198479 2.955968803e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c12">
+      <origin xyz="0.045 0.004003198479 2.955968803e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_3" type="revolute">
+    <parent link="ring_link_2"/>
+    <child link="ring_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="ring_link_3_to_ring_biotac_tip" type="fixed">
+    <parent link="ring_link_3"/>
+    <child link="ring_biotac_tip"/>
+    <origin xyz="0.0549999997 0.01499999966 0" rpy="0 -0 0.436319452"/>
+  </joint>
+  <link name="thumb_link_0">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="thumb_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="thumb_link_0"/>
+    <origin xyz="-0.03674820066 -0.008128100075 -0.02950000018" rpy="-1.570779919 -1.570749963 1.48351605"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.2792444412" upper="1.570749855" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_1">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="thumb_joint_1" type="revolute">
+    <parent link="thumb_link_0"/>
+    <child link="thumb_link_1"/>
+    <origin xyz="0.004999999888 0 0" rpy="1.570749965 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.3316027708" upper="1.151883351" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_2">
+    <inertial>
+      <origin xyz="0.01700000092 -0.002000000095 -2.272487754e-16" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c13">
+      <origin xyz="0.017 -0.002 -2.272487754e-16" rpy="1.092823758e-18 -2.266341302e-17 -1.238355809e-35"/>
+      <geometry><box size="0.03167332722 0.024 0.028"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c13">
+      <origin xyz="0.017 -0.002 -2.272487754e-16" rpy="1.092823758e-18 -2.266341302e-17 -1.238355809e-35"/>
+      <geometry><box size="0.03167332722 0.024 0.028"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_2" type="revolute">
+    <parent link="thumb_link_1"/>
+    <child link="thumb_link_2"/>
+    <origin xyz="0 0 0.05539999902" rpy="3.141500049 -1.570749965 -5.29557561e-08"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_3">
+    <inertial>
+      <origin xyz="0.02599699795 0.0006495551206 3.876952809e-15" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual name="c14">
+      <origin xyz="0.01836508502 -2.042810365e-14 3.72792075e-15" rpy="1.213609765e-18 -5.291391962e-18 1.039001021e-17"/>
+      <geometry><box size="0.04062591096 0.02145864527 0.02782459955"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c14">
+      <origin xyz="0.01836508502 -2.042810365e-14 3.72792075e-15" rpy="1.213609765e-18 -5.291391962e-18 1.039001021e-17"/>
+      <geometry><box size="0.04062591096 0.02145864527 0.02782459955"/></geometry>
+    </collision>
+    <visual name="c15">
+      <origin xyz="0.06091698719 0.003621609238 4.558853295e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+      <material name="hand_grey"><color rgba="0.46 0.5 0.57 1"/></material>
+    </visual>
+    <collision name="c15">
+      <origin xyz="0.06091698719 0.003621609238 4.558853295e-15" rpy="1.570796327 -1.239183769 -1.239183769"/>
+      <geometry><capsule radius="0.0075" length="0.035"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_3" type="revolute">
+    <parent link="thumb_link_2"/>
+    <child link="thumb_link_3"/>
+    <origin xyz="0.05139999837 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.76273048" effort="0.7" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="thumb_link_3_to_thumb_biotac_tip" type="fixed">
+    <parent link="thumb_link_3"/>
+    <child link="thumb_biotac_tip"/>
+    <origin xyz="0.0700000003 0.009999999776 0" rpy="0 -0 0.436319452"/>
+  </joint>
+</robot>

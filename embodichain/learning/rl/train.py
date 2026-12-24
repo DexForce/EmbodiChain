@@ -234,6 +234,9 @@ def _differentiable_config(
         deterministic_actions=bool(trainer_cfg.get("deterministic_actions", False)),
         clip_actions_to_space=bool(trainer_cfg.get("clip_actions_to_space", False)),
         action_adjoint_max_norm=float(trainer_cfg.get("action_adjoint_max_norm", 0.0)),
+        action_adjoint_clip_quantile=float(
+            trainer_cfg.get("action_adjoint_clip_quantile", 0.0)
+        ),
         normalize_observations=bool(trainer_cfg.get("normalize_observations", False)),
         rollout_seed=seed,
         checkpoint_dir=str(checkpoint_dir),
@@ -394,6 +397,9 @@ def _train_learning_env(
                 best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
                 save_frequency_updates=int(
                     trainer_cfg.get("save_frequency_updates", 0)
+                ),
+                random_initial_episode_progress=bool(
+                    trainer_cfg.get("random_initial_episode_progress", False)
                 ),
             )
         _configure_checkpoints(trainer, cfg_data, config_path, run_base)
@@ -806,6 +812,9 @@ def train_from_config(
                 save_freq=save_freq,
                 save_frequency_updates=int(
                     trainer_cfg.get("save_frequency_updates", 0)
+                ),
+                random_initial_episode_progress=bool(
+                    trainer_cfg.get("random_initial_episode_progress", False)
                 ),
                 checkpoint_dir=checkpoint_dir,
                 exp_name=exp_name,

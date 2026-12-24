@@ -1,0 +1,18 @@
+task_key: diff_double_pendulum
+title: Differentiable Cart Double Pendulum
+summary: Keep a two-link pendulum upright with one cart force and one elbow torque on differentiable DexUni MuJoCo, following the Isaac Lab cart double pendulum task.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+  bound_charge:
+    config: env.bound_charge.yaml
+    note: Charges each step for moving the cart or the first link towards its termination bound and refunds a step back, for learners that follow the reward gradient alone; uses agents/apg.bound_charge.yaml. Same DexSim requirement as the default deployment.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

@@ -1,0 +1,15 @@
+task_key: diff_cartpole_showcase
+title: Differentiable CartPole Showcase
+summary: Balance the force-controlled CartPole from the pole-first Box observation of the Isaac Lab showcase presets on differentiable DexUni MuJoCo.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

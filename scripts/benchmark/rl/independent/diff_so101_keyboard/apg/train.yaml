@@ -1,0 +1,56 @@
+trainer:
+  renderer: no-render
+  gym_config: ../env.train.yaml
+  exp_name: pure_keyboard_apg
+  seed: 14240
+  device: cuda:0
+  num_envs: 1024
+  iterations: 2800
+  total_timesteps: 34406400
+  segment_length: 12
+  update_horizon: 12
+  deterministic_actions: false
+  clip_actions_to_space: false
+  action_adjoint_max_norm: 0.15
+  normalize_observations: true
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_frequency_updates: 100
+  rollout_mode: segmented
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 0.18
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+      last_activation: null
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: apg
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.00052
+    gamma: 0.99
+    max_grad_norm: 1.0
+    ent_coef: 0.0
+    skip_nonfinite_updates: true
+    lr_scheduler:
+      name: cosine
+      kwargs:
+        eta_min: 5.2e-05

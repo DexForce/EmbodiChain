@@ -320,3 +320,86 @@ def test_trainer_saves_checkpoint_by_update_count(tmp_path: Path) -> None:
 
     assert saved_steps == [16]
     assert summary["num_updates"] == 3
+
+
+class _ElapsedStepPointMass(PointMassEnv):
+    """Point mass that exposes its step counter under the name the trainer reads."""
+
+    @property
+    def elapsed_steps(self) -> torch.Tensor:
+        return self.episode_step
+
+
+def test_trainer_random_initial_episode_progress_spreads_time_limits(
+    tmp_path: Path,
+) -> None:
+    limit = 16
+
+    def build(random_progress: bool) -> tuple[Trainer, _ElapsedStepPointMass]:
+        torch.manual_seed(0)
+        env = _ElapsedStepPointMass(num_envs=64, max_episode_steps=limit)
+        policy = ActorCritic(
+            14,
+            2,
+            env.device,
+            actor=nn.Linear(14, 2),
+            critic=nn.Linear(14, 1),
+        )
+        algorithm = PPO(
+            PPOCfg(
+                device="cpu",
+                optimizer=OptimizerCfg(learning_rate=1e-3),
+                n_epochs=1,
+                batch_size=8,
+            ),
+            policy,
+        )
+        trainer = Trainer(
+            policy=policy,
+            env=env,
+            algorithm=algorithm,
+            buffer_size=4,
+            writer=None,
+            eval_freq=0,
+            save_freq=0,
+            checkpoint_dir=str(tmp_path),
+            exp_name="point_mass_progress",
+            use_wandb=False,
+            random_initial_episode_progress=random_progress,
+        )
+        return trainer, env
+
+    def assert_spread(steps: torch.Tensor) -> None:
+        assert int(steps.min()) >= 0
+        assert int(steps.max()) < limit
+        assert steps.unique().numel() > limit // 2
+
+    source, synchronized = build(False)
+    assert int(synchronized.elapsed_steps.max()) == 0
+    checkpoint = source.save_checkpoint()
+
+    # Loading a checkpoint resets every environment at once, so the spread is
+    # drawn again; without the option the counters stay at zero.
+    plain, plain_env = build(False)
+    plain.load_checkpoint(checkpoint)
+    assert int(plain_env.elapsed_steps.max()) == 0
+    resumed, resumed_env = build(True)
+    resumed_env.elapsed_steps.zero_()
+    resumed.load_checkpoint(checkpoint)
+    assert_spread(resumed_env.elapsed_steps)
+
+    _, env = build(True)
+    start = env.elapsed_steps.clone()
+    assert_spread(start)
+
+    # The point mass is held far from its goal, so only the time limit ends an
+    # episode: each environment reaches it after the steps it has left.
+    first_truncation = torch.full((64,), -1, dtype=torch.long)
+    for step in range(1, limit + 1):
+        env.position.copy_(env.goal_position + 1.0)
+        env.velocity.zero_()
+        _, _, terminated, truncated, _ = env.step(torch.zeros(64, 2))
+        assert not bool(terminated.any())
+        newly = truncated & (first_truncation < 0)
+        first_truncation[newly] = step
+    torch.testing.assert_close(first_truncation, (limit - start).long())

@@ -1,0 +1,452 @@
+<?xml version="1.0"?>
+<!-- The Allegro hand model of the Isaac Lab v3.0.0 in-hand task, with the convex collision meshes in meshes/.
+     Allegro hand: Copyright (c) 2016, SimLab (BSD-2-Clause, licenses/AllegroHand-BSD-2-Clause.txt). -->
+<robot name="allegro_hand">
+  <link name="base">
+    <inertial><mass value="1"/><inertia ixx="1" ixy="0" ixz="0" iyy="1" iyz="0" izz="1"/></inertial>
+  </link>
+  <link name="allegro_mount">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.05000000075"/>
+      <inertia ixx="9.999999747e-05" ixy="0" ixz="0" iyy="9.999999747e-05" iyz="0" izz="9.999999747e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c0.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c0.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_to_allegro_mount" type="fixed">
+    <parent link="base"/>
+    <child link="allegro_mount"/>
+    <origin xyz="0 0 0.5" rpy="-1.703692093 0.7809710347 3.047759854"/>
+  </joint>
+  <link name="palm_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.4153999984"/>
+      <inertia ixx="9.999999747e-05" ixy="0" ixz="0" iyy="9.999999747e-05" iyz="0" izz="9.999999747e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c1.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c1.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="allegro_mount_to_palm_link" type="fixed">
+    <parent link="allegro_mount"/>
+    <child link="palm_link"/>
+    <origin xyz="-0.008218999952 -0.02063000016 0.08085999638" rpy="-3.140128959 -1.570792679 -2.357658321"/>
+  </joint>
+  <link name="index_link_0">
+    <inertial>
+      <origin xyz="-0.0006123456405 0.0001820242469 -0.01005012821" rpy="0 0 0"/>
+      <mass value="0.004999999888"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c2.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c2.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="index_link_0"/>
+    <origin xyz="0.0514301993 -0.03632000089 -0.01130000036" rpy="3.141564248 -1.57074997 -0.08732813442"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_1">
+    <inertial>
+      <origin xyz="0.0270000156 -0.0004557654029 0.0001520417427" rpy="0 0 0"/>
+      <mass value="0.004999999888"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c3.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c3.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_1" type="revolute">
+    <parent link="index_link_0"/>
+    <child link="index_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.140753928 -1.570749923 1.569818516"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_2">
+    <inertial>
+      <origin xyz="0.02661669254 -0.0004592417099 0.0001769818336" rpy="0 0 0"/>
+      <mass value="0.05000000075"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c4.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c4.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_2" type="revolute">
+    <parent link="index_link_1"/>
+    <child link="index_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="index_link_3">
+    <inertial>
+      <origin xyz="0.02724621817 0.001055303379 -4.259369746e-07" rpy="0 0 0"/>
+      <mass value="0.1099999994"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c5.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c5.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="index_joint_3" type="revolute">
+    <parent link="index_link_2"/>
+    <child link="index_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_0">
+    <inertial>
+      <origin xyz="-0.0006123456405 0.0001820242469 -0.01005012821" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c6.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c6.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="middle_link_0"/>
+    <origin xyz="0.05373749882 0.008777099662 -0.01130000036" rpy="3.141499979 -1.570750014 1.717098876e-08"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_1">
+    <inertial>
+      <origin xyz="0.0270000156 -0.0004557654029 0.0001520417427" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c7.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c7.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_1" type="revolute">
+    <parent link="middle_link_0"/>
+    <child link="middle_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.140753928 -1.570749923 1.569818516"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_2">
+    <inertial>
+      <origin xyz="0.02661669254 -0.0004592417099 0.0001769818336" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c8.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c8.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_2" type="revolute">
+    <parent link="middle_link_1"/>
+    <child link="middle_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_link_3">
+    <inertial>
+      <origin xyz="0.02724621817 0.001055303379 -4.259369746e-07" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c9.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c9.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="middle_joint_3" type="revolute">
+    <parent link="middle_link_2"/>
+    <child link="middle_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="middle_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="middle_link_3_to_middle_biotac_tip" type="fixed">
+    <parent link="middle_link_3"/>
+    <child link="middle_biotac_tip"/>
+    <origin xyz="0.0549999997 0.01499999966 0" rpy="0 -0 0.436319452"/>
+  </joint>
+  <link name="ring_link_0">
+    <inertial>
+      <origin xyz="-0.0006123456405 0.0001820242469 -0.01005012821" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c10.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c10.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="ring_link_0"/>
+    <origin xyz="0.0514301993 0.0538748987 -0.01130000036" rpy="3.141391841 -1.570750029 0.08737204299"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.5584888823" upper="0.5584888823" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_1">
+    <inertial>
+      <origin xyz="0.0270000156 -0.0004557654029 0.0001520417427" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c11.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c11.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_1" type="revolute">
+    <parent link="ring_link_0"/>
+    <child link="ring_link_1"/>
+    <origin xyz="0 0 0" rpy="-3.140753928 -1.570749923 1.569818516"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_2">
+    <inertial>
+      <origin xyz="0.02661669254 -0.0004592417099 0.0001769818336" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c12.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c12.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_2" type="revolute">
+    <parent link="ring_link_1"/>
+    <child link="ring_link_2"/>
+    <origin xyz="0.0540000014 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_link_3">
+    <inertial>
+      <origin xyz="0.02724621817 0.001055303379 -4.259369746e-07" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c13.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c13.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="ring_joint_3" type="revolute">
+    <parent link="ring_link_2"/>
+    <child link="ring_link_3"/>
+    <origin xyz="0.03840000182 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="ring_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="ring_link_3_to_ring_biotac_tip" type="fixed">
+    <parent link="ring_link_3"/>
+    <child link="ring_biotac_tip"/>
+    <origin xyz="0.0549999997 0.01499999966 0" rpy="0 -0 0.436319452"/>
+  </joint>
+  <link name="thumb_link_0">
+    <inertial>
+      <origin xyz="0.008019182831 -0.01602802984 -0.008969333023" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c14.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c14.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_0" type="revolute">
+    <parent link="palm_link"/>
+    <child link="thumb_link_0"/>
+    <origin xyz="-0.03674820066 -0.008128100075 -0.02950000018" rpy="-1.570701625 -1.570749966 1.483437755"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0.2792444412" upper="1.570749855" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_1">
+    <inertial>
+      <origin xyz="0.0001820236357 0.0006123461644 0.04534986988" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c15.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c15.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_1" type="revolute">
+    <parent link="thumb_link_0"/>
+    <child link="thumb_link_1"/>
+    <origin xyz="0.004999999888 0 0" rpy="1.570750014 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.3316027708" upper="1.151883351" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_2">
+    <inertial>
+      <origin xyz="0.01357791387 -0.0005081763957 0.0001941922528" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c16.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c16.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_2" type="revolute">
+    <parent link="thumb_link_1"/>
+    <child link="thumb_link_2"/>
+    <origin xyz="0 0 0.05539999902" rpy="3.141499979 -1.570750014 1.717098876e-08"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.72782496" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_link_3">
+    <inertial>
+      <origin xyz="0.02409251779 0.00030272812 0.0001119996305" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c17.obj"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="meshes/allegro_hand_c17.obj"/></geometry>
+    </collision>
+  </link>
+  <joint name="thumb_joint_3" type="revolute">
+    <parent link="thumb_link_2"/>
+    <child link="thumb_link_3"/>
+    <origin xyz="0.05139999837 0 0" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.2792444412" upper="1.76273048" effort="0.5" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="thumb_biotac_tip">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.1000000015"/>
+      <inertia ixx="5.145799878e-05" ixy="0" ixz="0" iyy="5.145799878e-05" iyz="0" izz="6.125000073e-05"/>
+    </inertial>
+  </link>
+  <joint name="thumb_link_3_to_thumb_biotac_tip" type="fixed">
+    <parent link="thumb_link_3"/>
+    <child link="thumb_biotac_tip"/>
+    <origin xyz="0.0700000003 0.009999999776 0" rpy="0 -0 0.436319452"/>
+  </joint>
+</robot>

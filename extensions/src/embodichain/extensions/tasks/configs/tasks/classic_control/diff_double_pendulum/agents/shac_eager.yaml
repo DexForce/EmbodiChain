@@ -1,0 +1,65 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_double_pendulum/env.yaml
+  exp_name: diff_double_pendulum_shac_eager
+  seed: 0
+  device: cuda:0
+  num_envs: 4096
+  iterations: 300
+  total_timesteps: 19660800
+  segment_length: 16
+  update_horizon: 16
+  deterministic_actions: false
+  clip_actions_to_space: true
+  action_adjoint_max_norm: 10.0
+  normalize_observations: true
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_frequency_updates: 30
+  rollout_mode: segmented
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 0.3
+  actor:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+      last_activation: tanh
+  critic:
+    type: mlp
+    network_cfg:
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: apg_actor_critic
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0008
+    critic_optimizer:
+      name: adam
+      learning_rate: 0.001
+    gamma: 0.99
+    gae_lambda: 0.95
+    max_grad_norm: 1.0
+    critic_max_grad_norm: 1.0
+    critic_epochs: 8
+    critic_minibatches: 4
+    ent_coef: 0.0
+    normalize_return: true
+    update_critic_normalization: false
+    skip_nonfinite_updates: true
+    lr_scheduler:
+      name: cosine
+      kwargs:
+        eta_min: 6.4e-05

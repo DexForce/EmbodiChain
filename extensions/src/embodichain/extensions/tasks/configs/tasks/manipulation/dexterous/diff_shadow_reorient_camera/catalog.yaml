@@ -1,0 +1,20 @@
+task_key: diff_shadow_reorient_camera
+title: Differentiable Shadow Hand Cube Reorientation from a Camera
+summary: Turn a cube in a 24-joint Shadow hand to random target orientations while seeing the cube only through a synthetic top-down camera and an image encoder trained inside the environment, on differentiable DexUni MuJoCo, following the Isaac Lab Shadow hand camera task.
+tags:
+  - manipulation
+  - dexterous
+  - vision
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Trains the image encoder alongside the policy and saves it when the environment closes. Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint. The image is drawn by the task and is not differentiable.
+  play:
+    config: env.play.yaml
+    note: Runs a trained policy with a fixed image encoder; name the saved encoder under env.extensions.encoder.load.
+  camera:
+    config: env.camera.yaml
+    note: Reads the image from the scene camera through the fast-rt renderer instead of drawing it, and trains the encoder on it. The task cannot be captured in a CUDA graph, so use the agents/*.camera.yaml configs (PPO, APG, eager SHAC). Requires a GPU renderer in addition to the dynamics requirements.

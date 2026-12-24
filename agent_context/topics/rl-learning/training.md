@@ -152,6 +152,14 @@ adjoint row was discarded and no other actor gradient remains, skip optimizer
 and scheduler steps. AHAC shortens the next segment cap for nonfinite rows,
 including mixed batches. A nonfinite contact metric triggers a cut when
 threshold checking is enabled. APG also has a pre-clip gradient safety limit.
+Eager rollouts can additionally bound each row by a quantile of the batch's
+usable row norms with `action_adjoint_clip_quantile`; the smaller of that and
+the fixed limit applies, and the core CUDA Graph runner rejects the option.
+`APGActorCritic` can bootstrap the actor and build critic targets from a slowly
+updated critic copy (`target_critic_alpha`, saved with the algorithm state) and
+tie the critic learning rate to the actor scheduler
+(`schedule_critic_learning_rate`); a trainer with `use_cuda_graph` rejects
+these two as well. All three are off by default.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
 scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. The actor and
@@ -167,6 +175,12 @@ for the public configuration fields.
 `Trainer` increments `num_updates` after each algorithm update.
 `trainer.save_frequency_updates` enables saving at update intervals. An
 explicit positive `save_freq` additionally enables saving by environment steps.
+`trainer.random_initial_episode_progress` (off by default) draws the elapsed
+step count of every training environment below the time limit after the
+collector's initial reset and after the reset that follows `load_checkpoint`,
+so the time limits do not fall on the same step in all environments. It writes
+the environment's `elapsed_steps` tensor and is rejected with an algorithm
+that resets every rollout.
 
 On the simulator path, distributed mode initializes NCCL, assigns one CUDA
 device per local rank, wraps the policy in

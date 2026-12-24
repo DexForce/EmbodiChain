@@ -47,7 +47,10 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
-Manager clock. Validate Scene and topology identity on every access, plus
+Manager clock. The control is held across those intervals by default. A task
+class that sets `_interval_control = True` implements `_map_interval_action`
+instead of `_map_action`: it is called per interval with the interval state
+and the carried task memory, for controls that change inside a control step. Validate Scene and topology identity on every access, plus
 provider identity when the SDK exposes it. NeRD uses the Scene step and
 reset methods. Only DexUni adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
@@ -62,18 +65,54 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`,
-and `extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py`
-and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
+`extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py`,
+`extensions/src/embodichain/extensions/tasks/classic_control/diff_double_pendulum.py`,
+`extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_hover.py`
+(per-interval control), and
+`extensions/src/embodichain/extensions/tasks/locomotion/_walk.py` (shared by
+`diff_ant.py` and `diff_humanoid.py`) and their task-local agents. The eighteen
+Isaac Lab ports (CartPole variants, ARL hover/navigation, ant, humanoid, the
+Franka and OpenArm clamp drawers, SO-101 keyboard, and the Allegro, Shadow and
+Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
+config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
+task ports"; task-owned state (keys, obstacles, target banks, image encoders)
+lives in the task state, and per-deployment configs (`env.clamp.yaml`,
+`env.play.yaml`, `env.bound_charge.yaml`, `env.touch.yaml`,
+`env.isaaclab_reward.yaml`) are selected through `catalog.yaml`. The default rewards are smooth versions of the
+Isaac Lab rewards; `env.extensions.isaaclab_reward` switches a task to the
+Isaac Lab reward itself and changes nothing else (PPO reference,
+`agents/ppo.isaaclab_reward.yaml`). The Franka drawer deployment also sets
+`env.extensions.isaaclab_action`, because that reward is written for the
+slowly moving arm target of the Isaac Lab task, and takes that task's arm and
+finger drive and 16 s episode. Its `touch` deployment is the PPO deployment
+of the default reward: `clamp_drawer.touch` pays the opening terms only while
+both finger pads touch the handle (the contact the success measure counts, no
+gradient) and `clamp_drawer.effort` charges the gap between the arm command
+and the arm position. The Shadow reorientation PPO agents carry the
+Isaac Lab PPO settings of that task and
+`trainer.random_initial_episode_progress`.
+A termination has no reward gradient, so pure APG does not see what a
+terminated episode loses; a `bound_charge` deployment prices the bound with
+`bound_charge` from `tasks/utils/smooth_reward.py`
+(`DiffCartDoublePendulum-v1`). A task class that sets
+`_camera_observations = True` can be deployed with sensors and a native
+renderer and read detached images through `_camera_observation(state)`; that
+deployment refuses CUDA graph capture and its agents must not set
+`trainer.renderer`, and its `render_cfg` should use
+`denoising.offscreen: optix` so a frame depends only on the state it shows
+(`DiffCartPoleCamera-v1`, the Shadow and the Kuka-Allegro camera tasks,
+`env.camera.yaml`). The CUDA DexUni `pure_mujoco` adjoint currently
 requires dense models (`nv <= 60`), native MuJoCo contacts
 (`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
 `condim` in `{1, 3}`; convex mesh contacts are differentiated by default
 (`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
 for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
 substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
-safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`) qualify
+safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`,
+`DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`) qualify
 the adjoint on DexSim `0.7.0`, while fixed-root mocap tasks
 (`DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`,
-`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`) rely on
+`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`) rely on
 per-world static mocap root and static body/geom pose support in updated DexSim
 adjoint builds (`dexsim 0.7.0` rejects `nmocap > 0`). Equalities (including
 mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,

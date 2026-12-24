@@ -1,0 +1,14 @@
+task_key: diff_shadow_handover
+title: Differentiable Shadow Hand Ball Handover
+summary: Pass a ball back and forth between two facing 24-joint Shadow hands under one policy on differentiable DexUni MuJoCo, following the Isaac Lab Shadow hand-over task.
+tags:
+  - manipulation
+  - dexterous
+  - bimanual
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.

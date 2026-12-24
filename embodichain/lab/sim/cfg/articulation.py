@@ -511,6 +511,19 @@ class NewtonJointDrivePropertiesCfg(JointDrivePropertiesCfg):
     consumed by MuJoCo-backed solvers, including dynamic DexUni.
     """
 
+    actuator_effort_limit: bool = False
+    """Also clamp each drive actuator of a driven joint to :attr:`max_effort`.
+
+    By default Newton's MuJoCo solvers enforce :attr:`max_effort` on the joint
+    (MuJoCo ``actfrcrange``). With this flag the limit is additionally authored
+    on the joint's actuator (MuJoCo ``forcerange``), which is how a MuJoCo
+    ``position`` actuator with ``forcerange`` is defined. The clamped force is
+    the same, but MuJoCo's implicit integrators drop the velocity derivative of
+    an actuator only while its own force range saturates it, so the two forms
+    integrate differently while the drive is saturated. Applies to the driven
+    joints that have an explicit :attr:`max_effort`; at least one is required.
+    """
+
 
 @configclass
 class MimicComplianceCfg:

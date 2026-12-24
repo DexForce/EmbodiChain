@@ -496,3 +496,129 @@ def test_all_zero_critic_weights_preserve_existing_adam_momentum():
         else:
             assert metrics["critic_updates"] == 3
             previous = deepcopy(current)
+
+
+def _target_trainer(*, use_cuda_graph: bool = False, **overrides):
+    p = policy()
+    algo = build_algo(
+        "apg_actor_critic",
+        {
+            "gamma": 0.9,
+            "gae_lambda": 0.7,
+            "optimizer": {"name": "adam", "learning_rate": 0.001},
+            "critic_optimizer": {"name": "adam", "learning_rate": 0.01},
+            "critic_epochs": 1,
+            "critic_minibatches": 1,
+            **overrides,
+        },
+        p,
+        torch.device("cpu"),
+    )
+    return DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            segment_length=3,
+            deterministic_actions=True,
+            use_cuda_graph=use_cuda_graph,
+        ),
+        LinearEnv(soft=False),
+        p,
+        algo,
+    )
+
+
+def test_target_critic_supplies_bootstrap_and_targets_then_tracks_the_critic():
+    trainer = _target_trainer(target_critic_alpha=0.25)
+    algo, critic = trainer.algorithm, trainer.policy.critic
+    # Weights assigned after construction reach the target at the first update.
+    with torch.no_grad():
+        critic.weight.fill_(3.0)
+    trainer.update_once()
+    fitted = critic.weight.detach().clone()
+    assert not torch.equal(fitted, torch.full_like(fitted, 3.0))
+    torch.testing.assert_close(
+        algo._target_critic.weight, 0.25 * 3.0 + 0.75 * fitted, rtol=1e-12, atol=0
+    )
+
+    with torch.no_grad():
+        algo._target_critic.weight.zero_()
+    state = torch.tensor([[2.0]], dtype=torch.float64)
+    assert float(algo._bootstrap_value(state)) == 0.0
+    assert float(algo._value(state).detach()) != 0.0
+    trainer.collector.reset()
+    actor = float(trainer.policy.actor.weight.detach())
+    metrics = trainer.update_once()
+    # A zero target leaves reward-only lambda returns for the three states.
+    rewards = [-((1 + actor) ** (2 * step)) for step in (1, 2, 3)]
+    third = rewards[2]
+    second = rewards[1] + 0.9 * 0.7 * third
+    first = rewards[0] + 0.9 * 0.7 * second
+    assert metrics["critic_target_mean"] == pytest.approx((first + second + third) / 3)
+
+
+def test_critic_learning_rate_follows_the_actor_schedule():
+    trainer = _target_trainer(
+        schedule_critic_learning_rate=True,
+        lr_scheduler={"name": "cosine", "kwargs": {"T_max": 4, "eta_min": 0.0001}},
+    )
+    algo = trainer.algorithm
+    for _ in range(3):
+        trainer.collector.reset()
+        trainer.update_once()
+        factor = algo.optimizer.param_groups[0]["lr"] / 0.001
+        assert factor < 1.0
+        # The critic fit of an update uses the factor the actor step just produced.
+        assert algo.critic_optimizer.param_groups[0]["lr"] == pytest.approx(
+            0.01 * factor
+        )
+    unscheduled = _target_trainer(
+        lr_scheduler={"name": "cosine", "kwargs": {"T_max": 4, "eta_min": 0.0001}}
+    )
+    unscheduled.update_once()
+    assert unscheduled.algorithm.critic_optimizer.param_groups[0]["lr"] == 0.01
+
+
+def test_target_critic_checkpoint_round_trip_and_legacy_checkpoint(tmp_path):
+    trainer = _target_trainer(target_critic_alpha=0.9)
+    trainer.update_once()
+    saved = trainer.save_checkpoint(tmp_path / "target.pt")
+    restored = _target_trainer(target_critic_alpha=0.9)
+    restored.load_checkpoint(saved)
+    restored.algorithm.sync_target_critic()
+    torch.testing.assert_close(
+        restored.algorithm._target_critic.weight,
+        trainer.algorithm._target_critic.weight,
+        rtol=0,
+        atol=0,
+    )
+    assert not torch.equal(
+        restored.algorithm._target_critic.weight, restored.policy.critic.weight
+    )
+
+    # Algorithm state written without a target starts from the restored critic.
+    state = trainer.algorithm.state_dict()
+    state.pop("target_critic")
+    upgraded = _target_trainer(target_critic_alpha=0.9)
+    upgraded.policy.load_state_dict(trainer.policy.state_dict())
+    upgraded.algorithm.load_state_dict(state)
+    upgraded.algorithm.sync_target_critic()
+    torch.testing.assert_close(
+        upgraded.algorithm._target_critic.weight,
+        trainer.policy.critic.weight,
+        rtol=0,
+        atol=0,
+    )
+
+
+@pytest.mark.parametrize(
+    "option", [{"target_critic_alpha": 0.9}, {"schedule_critic_learning_rate": True}]
+)
+def test_captured_update_rejects_the_critic_options_it_does_not_run(option):
+    # The captured update bootstraps from the live critic at a fixed learning rate.
+    with pytest.raises(ValueError, match="use_cuda_graph=True does not support"):
+        _target_trainer(use_cuda_graph=True, **option)
+
+
+@pytest.mark.parametrize("alpha", [-0.1, 1.0])
+def test_target_critic_alpha_outside_unit_interval_is_rejected(alpha):
+    with pytest.raises(ValueError, match="target_critic_alpha"):
+        _target_trainer(target_critic_alpha=alpha)

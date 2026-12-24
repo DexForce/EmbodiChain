@@ -84,6 +84,7 @@ def clip_batched_gradient_norm(
     stats: BatchedGradientNormStats | None = None,
     *,
     row_loss_scale: float | None = None,
+    quantile: float = 0.0,
 ) -> torch.Tensor:
     """Clip each batch row without shortening the differentiable time horizon.
 
@@ -98,22 +99,30 @@ def clip_batched_gradient_norm(
 
     Args:
         gradient: Tensor whose first dimension identifies independent rows.
-        max_norm: Maximum unscaled L2 norm per row. Zero disables clipping.
+        max_norm: Maximum unscaled L2 norm per row. Zero disables the fixed
+            limit.
         stats: Optional on-device accumulator populated before clipping.
         row_loss_scale: Optional positive loss-reduction scale per row. When
             omitted, reads ``stats.row_loss_scale`` if ``stats`` is given, or
             defaults to ``1.0``.
+        quantile: Batch-relative limit in ``[0, 1)``. Rows are clipped to this
+            quantile of the nonzero finite row norms of the same batch, so the
+            limit follows the gradient scale of the task. Zero disables it.
+            When both limits are active the smaller one applies.
 
     Returns:
         A finite tensor with the same shape, dtype, and device as ``gradient``.
 
     Raises:
         ValueError: If ``max_norm`` is negative, ``row_loss_scale`` is not
-            finite and positive, or ``gradient`` is not batched.
+            finite and positive, ``quantile`` is outside ``[0, 1)``, or
+            ``gradient`` is not batched.
     """
     if max_norm < 0.0:
         raise ValueError("max_norm cannot be negative.")
-    if max_norm == 0.0:
+    if not 0.0 <= quantile < 1.0:
+        raise ValueError("quantile must be in [0, 1).")
+    if max_norm == 0.0 and quantile == 0.0:
         return gradient
     if gradient.ndim < 2:
         raise ValueError("gradient must have a leading batch dimension.")
@@ -125,7 +134,7 @@ def clip_batched_gradient_norm(
     )
     if not math.isfinite(scale) or scale <= 0.0:
         raise ValueError("row_loss_scale must be finite and positive.")
-    effective_limit = float(max_norm) * scale
+    effective_limit = float(max_norm) * scale if max_norm > 0.0 else float("inf")
 
     flat = gradient.flatten(start_dim=1)
     finite_rows = torch.isfinite(flat).all(dim=1, keepdim=True)
@@ -136,6 +145,22 @@ def clip_batched_gradient_norm(
     unit_values = finite_values / safe_max_abs
     scaled_norm = unit_values.norm(dim=1, keepdim=True)
     raw_norm = max_abs * scaled_norm
+
+    limit = torch.full_like(raw_norm[0, 0], effective_limit)
+    if quantile > 0.0:
+        with torch.no_grad():
+            norms = raw_norm.detach().flatten()
+            usable = finite_rows.flatten() & torch.isfinite(norms) & (norms > 0.0)
+            # Static-shape lower quantile over the usable rows; unusable rows
+            # sort last.
+            ordered = (
+                torch.where(usable, norms, torch.full_like(norms, float("inf")))
+                .sort()
+                .values
+            )
+            rank = ((usable.sum() - 1).clamp_min(0) * float(quantile)).long()
+            limit = torch.minimum(limit, ordered.gather(0, rank.reshape(1))[0])
+    bounded = torch.isfinite(limit)
 
     if stats is not None:
         with torch.no_grad():
@@ -152,17 +177,17 @@ def clip_batched_gradient_norm(
             stats.norm_sum.add_(finite_norm.sum())
             stats.finite_rows.add_(finite.sum())
             stats.rows.add_(detached_norm.numel())
-            stats.clipped_rows.add_((finite & (detached_norm > effective_limit)).sum())
+            stats.clipped_rows.add_((finite & (detached_norm > limit)).sum())
             stats.nonfinite_rows.add_((~finite).sum())
             stats.dropped_rows.add_((~finite_rows).sum())
             stats.norm_max.copy_(torch.maximum(stats.norm_max, finite_norm.max()))
 
     needs_clip = finite_rows & (
-        (raw_norm > effective_limit) | ~torch.isfinite(raw_norm)
+        (raw_norm > limit) | (~torch.isfinite(raw_norm) & bounded)
     )
     clipped_flat = torch.where(
         needs_clip,
-        (unit_values / scaled_norm.clamp_min(1.0)) * effective_limit,
+        (unit_values / scaled_norm.clamp_min(1.0)) * limit,
         finite_values,
     )
     return clipped_flat.view_as(gradient)

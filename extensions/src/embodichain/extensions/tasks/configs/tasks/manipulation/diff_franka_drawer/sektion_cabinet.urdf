@@ -1,0 +1,319 @@
+<?xml version="1.0"?>
+<!-- Adapted from IsaacGymEnvs Sektion cabinet (BSD-3-Clause, licenses/IsaacGymEnvs-BSD-3-Clause.txt); primitive box collisions for differentiable MuJoCo. -->
+<robot name="sektion_cabinet">
+  <link name="sektion">
+    <inertial>
+      <origin xyz="-0.06302286165 0.0004332850242 0.01391305529" rpy="0 0 0"/>
+      <mass value="69.90187402"/>
+      <inertia ixx="11.62494227" ixy="-0.002646874072" ixz="-0.1083193925" iyy="9.00060519" iyz="-0.002256302073" izz="8.277264375"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.01309350133 0.0007124990225 0.3890190125" rpy="0 -0 0"/>
+      <geometry><box size="0.636187017 0.7699510158 0.03248000144"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.01309350133 0.0007124990225 0.3890190125" rpy="0 -0 0"/>
+      <geometry><box size="0.636187017 0.7699510158 0.03248000144"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.001587495208 -0.2003080044 -0.3678379953" rpy="0 -0 0"/>
+      <geometry><box size="0.6133510172 0.3679100088 0.03284198046"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.001587495208 -0.2003080044 -0.3678379953" rpy="0 -0 0"/>
+      <geometry><box size="0.6133510172 0.3679100088 0.03284198046"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.001598000526 0.1820415035 -0.3678359985" rpy="0 -0 0"/>
+      <geometry><box size="0.61332798 0.4072930068 0.03284597396"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.001598000526 0.1820415035 -0.3678359985" rpy="0 -0 0"/>
+      <geometry><box size="0.61332798 0.4072930068 0.03284597396"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2917484939 -0.1989490045 0.009000003338" rpy="0 -0 0"/>
+      <geometry><box size="0.03302299976 0.3706280086 0.7419999838"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2917484939 -0.1989490045 0.009000003338" rpy="0 -0 0"/>
+      <geometry><box size="0.03302299976 0.3706280086 0.7419999838"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.01433549821 -0.3710259944 0.01000000536" rpy="0 -0 0"/>
+      <geometry><box size="0.5965169966 0.02646800876 0.7439999878"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.01433549821 -0.3710259944 0.01000000536" rpy="0 -0 0"/>
+      <geometry><box size="0.5965169966 0.02646800876 0.7439999878"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2918374985 0.1805590037 0.009000003338" rpy="0 -0 0"/>
+      <geometry><box size="0.0328449905 0.4102580064 0.7419999838"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2918374985 0.1805590037 0.009000003338" rpy="0 -0 0"/>
+      <geometry><box size="0.0328449905 0.4102580064 0.7419999838"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.01433549821 0.3724509925 0.01000000536" rpy="0 -0 0"/>
+      <geometry><box size="0.5965169966 0.02646800876 0.7439999878"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.01433549821 0.3724509925 0.01000000536" rpy="0 -0 0"/>
+      <geometry><box size="0.5965169966 0.02646800876 0.7439999878"/></geometry>
+    </collision>
+  </link>
+  <link name="drawer_top">
+    <inertial>
+      <origin xyz="0.07987497454 -1.08233792e-05 -0.006618121343" rpy="0 0 0"/>
+      <mass value="5.276116413"/>
+      <inertia ixx="0.3235080538" ixy="-1.902559183e-05" ixz="-0.003105816949" iyy="0.236146375" iyz="3.920472872e-07" izz="0.5476610559"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.2595994994 0 0.0001294985414" rpy="0 -0 0"/>
+      <geometry><box size="0.02720101178 0.7635920048 0.1288309991"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.2595994994 0 0.0001294985414" rpy="0 -0 0"/>
+      <geometry><box size="0.02720101178 0.7635920048 0.1288309991"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2525999919 -0.1759035013 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3544470028 0.09067599848"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2525999919 -0.1759035013 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3544470028 0.09067599848"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2525999919 0.1710469951 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3642299912 0.09067599848"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2525999919 0.1710469951 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3642299912 0.09067599848"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 -0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 -0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 -0.1718079996 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3452259994 0.004852000624"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 -0.1718079996 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3452259994 0.004852000624"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 0.1670360039 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3550900082 0.004852000624"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 0.1670360039 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3550900082 0.004852000624"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.303 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.014 0.15 0.02"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.303 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.014 0.15 0.02"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.285 -0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.285 -0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.285 0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.285 0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </collision>
+  </link>
+  <joint name="drawer_top_joint" type="prismatic">
+    <parent link="sektion"/>
+    <child link="drawer_top"/>
+    <origin xyz="0.0515 0 0.3172" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.4" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="drawer_bottom">
+    <inertial>
+      <origin xyz="0.07987497454 -1.08233792e-05 -0.006618121343" rpy="0 0 0"/>
+      <mass value="5.276116413"/>
+      <inertia ixx="0.3235080538" ixy="-1.902559183e-05" ixz="-0.003105816949" iyy="0.236146375" iyz="3.920472872e-07" izz="0.5476610559"/>
+    </inertial>
+    <visual>
+      <origin xyz="0.2595994994 0 0.0001294985414" rpy="0 -0 0"/>
+      <geometry><box size="0.02720101178 0.7635920048 0.1288309991"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.2595994994 0 0.0001294985414" rpy="0 -0 0"/>
+      <geometry><box size="0.02720101178 0.7635920048 0.1288309991"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2525999919 -0.1759035013 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3544470028 0.09067599848"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2525999919 -0.1759035013 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3544470028 0.09067599848"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="-0.2525999919 0.1710469951 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3642299912 0.09067599848"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.2525999919 0.1710469951 0.0001299995929" rpy="0 -0 0"/>
+      <geometry><box size="0.01456598938 0.3642299912 0.09067599848"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 -0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 -0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 -0.1718079996 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3452259994 0.004852000624"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 -0.1718079996 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3452259994 0.004852000624"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 0.1670360039 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3550900082 0.004852000624"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 0.1670360039 -0.04278199933" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.3550900082 0.004852000624"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.000477001071 0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.000477001071 0.3460040092 0.0001300014555" rpy="0 -0 0"/>
+      <geometry><box size="0.5074460208 0.01479399204 0.09370400012"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.303 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.014 0.15 0.02"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.303 0 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.014 0.15 0.02"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.285 -0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.285 -0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.285 0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.285 0.07 0.01" rpy="0 -0 0"/>
+      <geometry><box size="0.04 0.02 0.005"/></geometry>
+    </collision>
+  </link>
+  <joint name="drawer_bottom_joint" type="prismatic">
+    <parent link="sektion"/>
+    <child link="drawer_bottom"/>
+    <origin xyz="0.0515 0 0.18795" rpy="0 -0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.4" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="door_left">
+    <inertial>
+      <origin xyz="-0.0001664913811 0.1849659465 0.0003096747788" rpy="0 0 0"/>
+      <mass value="3.798728811"/>
+      <inertia ixx="0.1280401718" ixy="-5.866524394e-05" ixz="-6.509530984e-05" iyy="0.08199150456" iyz="-0.0004548880558" izz="0.04632058819"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.0002594999969 0.1843159994 -0.0004115104675" rpy="0 -0 0"/>
+      <geometry><box size="0.0200449992 0.381001994 0.507923007"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0002594999969 0.1843159994 -0.0004115104675" rpy="0 -0 0"/>
+      <geometry><box size="0.0200449992 0.381001994 0.507923007"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.02359450096 0.3510085022 0.1845514998" rpy="0 -0 0"/>
+      <geometry><box size="0.02649700176 0.0297549963 0.02930299938"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.02359450096 0.3510085022 0.1845514998" rpy="0 -0 0"/>
+      <geometry><box size="0.02649700176 0.0297549963 0.02930299938"/></geometry>
+    </collision>
+  </link>
+  <joint name="door_left_joint" type="revolute">
+    <parent link="sektion"/>
+    <child link="door_left"/>
+    <origin xyz="0.3162 -0.3757 -0.12973" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.570000108" upper="0" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="door_right">
+    <inertial>
+      <origin xyz="-0.0001664399478 -0.1849690283 0.001131560864" rpy="0 0 0"/>
+      <mass value="3.798730177"/>
+      <inertia ixx="0.1280423973" ixy="5.897058552e-05" ixz="-6.502284302e-05" iyy="0.08198987975" iyz="0.0004562838067" izz="0.04632445572"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.0002594999969 -0.1843159994 0.0004115104675" rpy="0 -0 0"/>
+      <geometry><box size="0.0200449992 0.381001994 0.507923007"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.0002594999969 -0.1843159994 0.0004115104675" rpy="0 -0 0"/>
+      <geometry><box size="0.0200449992 0.381001994 0.507923007"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.02360549942 -0.3517834966 0.1850664988" rpy="0 -0 0"/>
+      <geometry><box size="0.02649699896 0.0297549963 0.02930299938"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.02360549942 -0.3517834966 0.1850664988" rpy="0 -0 0"/>
+      <geometry><box size="0.02649699896 0.0297549963 0.02930299938"/></geometry>
+    </collision>
+  </link>
+  <joint name="door_right_joint" type="revolute">
+    <parent link="sektion"/>
+    <child link="door_right"/>
+    <origin xyz="0.3162 0.3757 -0.12973" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="0" upper="1.570000108" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+</robot>

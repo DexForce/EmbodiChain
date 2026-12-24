@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager, contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 import time
 from typing import Any, Iterator
@@ -90,6 +91,14 @@ class APGActorCriticCfg(APGCfg):
     ``normalize_return`` divides the actor objective by the collected horizon.
     Critic targets retain unscaled discounted reward units. Critic normalization
     statistics can be updated after actor backpropagation, before forming targets.
+
+    ``target_critic_alpha`` enables the SHAC target value network: a slowly
+    updated copy of the critic supplies the actor bootstrap and the critic
+    regression targets, and after every critic fit it becomes
+    ``alpha * target + (1 - alpha) * critic``. ``None`` keeps the live critic
+    for both. ``schedule_critic_learning_rate`` scales the critic learning rate
+    by the actor scheduler's current decay factor. Both need an eager rollout:
+    a trainer with ``use_cuda_graph`` rejects them.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)
@@ -99,6 +108,8 @@ class APGActorCriticCfg(APGCfg):
     actor_grad_value_clip: float = 0.0
     normalize_return: bool = True
     update_critic_normalization: bool = False
+    target_critic_alpha: float | None = None
+    schedule_critic_learning_rate: bool = False
 
 
 @dataclass
@@ -146,12 +157,29 @@ class APGActorCritic(APG):
             getattr(policy, "update_critic_normalization", None)
         ):
             raise TypeError("Policy must expose update_critic_normalization().")
+        alpha = cfg.target_critic_alpha
+        if alpha is not None and not 0.0 <= alpha < 1.0:
+            raise ValueError("target_critic_alpha must lie in [0, 1).")
+        if alpha is not None and not isinstance(
+            getattr(policy, "critic", None), torch.nn.Module
+        ):
+            raise TypeError("A target critic requires a policy.critic module.")
         super().__init__(cfg, policy)
         cfg.critic_optimizer = coerce_optimizer_cfg(cfg.critic_optimizer)
         self.critic_optimizer = build_optimizer(
             self._critic_parameters, cfg.critic_optimizer
         )
         self._critic_batches: list[_CriticBatch] = []
+        self._actor_initial_lrs = tuple(
+            float(group["lr"]) for group in self.optimizer.param_groups
+        )
+        self._critic_initial_lr = float(cfg.critic_optimizer.learning_rate)
+        self._target_critic: torch.nn.Module | None = None
+        # Policy weights may be loaded after construction; copy them lazily.
+        self._target_critic_stale = True
+        if alpha is not None:
+            self._target_critic = deepcopy(policy.critic).requires_grad_(False)
+            self._target_critic.eval()
 
     def _optimization_parameters(self) -> tuple[torch.nn.Parameter, ...]:
         return self._actor_parameters
@@ -188,8 +216,62 @@ class APGActorCritic(APG):
         )
         return self.policy.get_value(fields)["value"]
 
+    def _bootstrap_value(self, observation: torch.Tensor) -> torch.Tensor:
+        """Evaluate successor values with the target critic when it is enabled."""
+        if self._target_critic is None:
+            return self._value(observation)
+        normalizer = getattr(self.policy, "critic_obs_normalizer", None)
+        inputs = observation if normalizer is None else normalizer(observation)
+        return self._target_critic(inputs).squeeze(-1)
+
+    @torch.no_grad()
+    def sync_target_critic(self) -> None:
+        """Copy the live critic into a target that has no restored state yet."""
+        if self._target_critic is not None and self._target_critic_stale:
+            for target, source in zip(
+                self._target_critic.parameters(), self.policy.critic.parameters()
+            ):
+                target.copy_(source)
+            for target, source in zip(
+                self._target_critic.buffers(), self.policy.critic.buffers()
+            ):
+                target.copy_(source)
+        self._target_critic_stale = False
+
+    @torch.no_grad()
+    def update_target_critic(self) -> None:
+        """Move the target critic toward the freshly fitted critic."""
+        if self._target_critic is None:
+            return
+        alpha = float(self.cfg.target_critic_alpha)
+        for target, source in zip(
+            self._target_critic.parameters(), self.policy.critic.parameters()
+        ):
+            target.mul_(alpha).add_(source, alpha=1.0 - alpha)
+        for target, source in zip(
+            self._target_critic.buffers(), self.policy.critic.buffers()
+        ):
+            target.copy_(source)
+
+    def sync_critic_learning_rate(self) -> None:
+        """Apply the actor scheduler's current decay factor to the critic."""
+        if not self.cfg.schedule_critic_learning_rate:
+            return
+        group = self.optimizer.param_groups[0]
+        initial = float(group.get("initial_lr", self._actor_initial_lrs[0]))
+        factor = float(group["lr"]) / initial if initial > 0.0 else 1.0
+        value = self._critic_initial_lr * factor
+        for critic_group in self.critic_optimizer.param_groups:
+            current = critic_group["lr"]
+            if isinstance(current, torch.Tensor):
+                # Captured critic graphs read this tensor at every replay.
+                current.fill_(value)
+            else:
+                critic_group["lr"] = value
+
     def begin_update(self) -> None:
         super().begin_update()
+        self.sync_target_critic()
         self.critic_optimizer.zero_grad(set_to_none=True)
         self._critic_batches = []
 
@@ -316,20 +398,21 @@ class APGActorCritic(APG):
                     values = torch.cat(
                         (
                             torch.zeros_like(rewards[:-1]),
-                            self._value(successors[-1])[None],
+                            self._bootstrap_value(successors[-1])[None],
                         )
                     )
                 else:
                     bootstrap = done.clone()
                     bootstrap[-1] = True
                     values = torch.zeros_like(rewards).masked_scatter(
-                        bootstrap, self._value(torch.stack(successors)[bootstrap])
+                        bootstrap,
+                        self._bootstrap_value(torch.stack(successors)[bootstrap]),
                     )
             elif not bool(done.any()):
                 values = torch.zeros_like(rewards)
             else:
                 values = torch.zeros_like(rewards).masked_scatter(
-                    done, self._value(torch.stack(successors)[done])
+                    done, self._bootstrap_value(torch.stack(successors)[done])
                 )
             returns, entropy = torch.zeros_like(ones), torch.zeros_like(ones)
             weight = (
@@ -464,7 +547,7 @@ class APGActorCritic(APG):
             for parts in sequences:
                 if len(parts) == 1:
                     part = parts[0]
-                    next_values = self._value(part.successors)
+                    next_values = self._bootstrap_value(part.successors)
                     part.successors = None  # type: ignore[assignment]
                     seq_rewards = part.rewards
                     seq_continuation = part.continuation
@@ -472,7 +555,7 @@ class APGActorCritic(APG):
                 else:
                     value_chunks = []
                     for part in parts:
-                        value_chunks.append(self._value(part.successors))
+                        value_chunks.append(self._bootstrap_value(part.successors))
                         part.successors = None  # type: ignore[assignment]
                     next_values = torch.cat(value_chunks, dim=0)
                     del value_chunks
@@ -528,6 +611,7 @@ class APGActorCritic(APG):
         targets, weights = targets[active], weights[active]
         totals = inputs.new_zeros(3)
         updates = 0
+        self.sync_critic_learning_rate()
         for _ in range(self.cfg.critic_epochs if inputs.shape[0] else 0):
             indices = torch.randperm(inputs.shape[0], device=inputs.device)
             for batch in indices.tensor_split(
@@ -554,6 +638,7 @@ class APGActorCritic(APG):
                         raise FloatingPointError(
                             "APGActorCritic produced non-finite critic gradients."
                         )
+        self.update_target_critic()
         metrics.update(
             critic_loss=float(totals[0]) / max(updates, 1),
             critic_grad_norm=float(totals[1]) / max(updates, 1),
@@ -602,10 +687,14 @@ class APGActorCritic(APG):
 
     def state_dict(self) -> dict[str, Any]:
         """Include both optimizers in trainer checkpoints."""
-        return {
+        state = {
             **super().state_dict(),
             "critic_optimizer": self.critic_optimizer.state_dict(),
         }
+        if self._target_critic is not None:
+            self.sync_target_critic()
+            state["target_critic"] = self._target_critic.state_dict()
+        return state
 
     def validate_state_dict(
         self, state: dict[str, Any], *, resume_scheduler: str = "restore"
@@ -631,3 +720,8 @@ class APGActorCritic(APG):
     def _load_state_dict(self, state: dict[str, Any], *, resume_scheduler: str) -> None:
         super()._load_state_dict(state, resume_scheduler=resume_scheduler)
         self.critic_optimizer.load_state_dict(state["critic_optimizer"])
+        if self._target_critic is not None:
+            # Checkpoints written without a target start from the restored critic.
+            self._target_critic_stale = "target_critic" not in state
+            if not self._target_critic_stale:
+                self._target_critic.load_state_dict(state["target_critic"])

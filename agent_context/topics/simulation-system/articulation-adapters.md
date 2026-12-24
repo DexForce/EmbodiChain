@@ -56,6 +56,10 @@ damping, separately from the drive's velocity gain. It retains the same
 exact-name/regex/control-part matching and remains active for passive or effort
 target modes. Applied Newton-only settings are rejected on Default.
 
+Newton-specific `joint_drive_props.actuator_effort_limit` (opt-in, needs
+`max_effort`) also authors the effort limit on each driven joint's actuator
+(MuJoCo `forcerange`); the default keeps the limit on the joint only.
+
 `spawn/source.py` retains authored URDF passive damping and friction in the
 Newton joint descriptor before configured overlays. Passive damping is
 independent of the velocity target gain `joint_drive_props.damping`;

@@ -2,17 +2,18 @@ trainer:
   renderer: no-render
   gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/env.yaml
   exp_name: diff_cartpole_ppo
-  num_envs: 1024
+  num_envs: 4096
   device: cuda:0
   seed: 0
   iterations: 100
   buffer_size: 32
   headless: true
   enable_eval: true
-  eval_freq: 819200
+  eval_freq: 3276800
   num_eval_envs: 64
   num_eval_episodes: 64
   eval_seed: 777
+  save_frequency_updates: 10
 policy:
   name: actor_critic
   actor_obs_normalization: true
@@ -41,7 +42,7 @@ algorithm:
     maximum_learning_rate: 0.003
     n_epochs: 5
     num_mini_batches: 4
-    batch_size: 2048
+    batch_size: 8192
     gamma: 0.99
     gae_lambda: 0.95
     clip_coef: 0.2

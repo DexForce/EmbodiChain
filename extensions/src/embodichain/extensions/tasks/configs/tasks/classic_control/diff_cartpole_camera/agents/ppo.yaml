@@ -1,0 +1,64 @@
+trainer:
+  renderer: no-render
+  gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole_camera/env.yaml
+  exp_name: diff_cartpole_camera_ppo
+  seed: 0
+  device: cuda:0
+  num_envs: 512
+  iterations: 500
+  total_timesteps: 16384000
+  buffer_size: 64
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
+  eval_seed: 777
+  save_freq: 0
+  save_frequency_updates: 50
+policy:
+  name: actor_critic
+  actor_obs_normalization: false
+  critic_obs_normalization: false
+  initial_action_std: 0.6
+  actor:
+    type: image_mlp
+    network_cfg:
+      image_shape:
+      - 6
+      - 96
+      - 96
+      image_offset: 4
+      hidden_sizes:
+      - 512
+      activation: elu
+      last_activation: tanh
+  critic:
+    type: mlp
+    network_cfg:
+      input_slice:
+      - 0
+      - 4
+      hidden_sizes:
+      - 256
+      - 128
+      activation: elu
+algorithm:
+  name: ppo
+  cfg:
+    optimizer:
+      name: adam
+      learning_rate: 0.0001
+    batch_size: 1024
+    num_mini_batches: 32
+    n_epochs: 4
+    gamma: 0.99
+    gae_lambda: 0.95
+    clip_coef: 0.2
+    ent_coef: 0.0
+    vf_coef: 1.0
+    max_grad_norm: 1.0
+    use_clipped_value_loss: true
+    schedule: adaptive
+    desired_kl: 0.008
+    minimum_learning_rate: 1.0e-05
+    maximum_learning_rate: 0.003

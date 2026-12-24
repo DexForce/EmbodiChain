@@ -1,0 +1,18 @@
+task_key: diff_franka_drawer
+title: Differentiable Franka Drawer Opening
+summary: Open the upper Sektion cabinet drawer with a Franka arm on differentiable DexUni MuJoCo, following the Isaac Lab v3 Franka cabinet task; the drawer counts as opened only with both finger pads holding the handle.
+tags:
+  - manipulation
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support.
+  touch:
+    config: env.touch.yaml
+    note: Default reward with two opt-in terms for PPO, a charge on the gap between the arm command and the arm position and opening terms that are paid only while both finger pads touch the handle; uses agents/ppo.touch.yaml. Same DexSim requirement as the default deployment.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same scene trained on the reward of the Isaac Lab task instead of the smooth default, with the action, arm and finger drive and 16 s episode of that task, which its reward is written for; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

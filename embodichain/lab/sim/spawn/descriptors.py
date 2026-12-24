@@ -1707,6 +1707,12 @@ def configure_articulation_desc(
                 "DexSim did not retain passive_damping; install DexSim dev "
                 "f32785317 or newer."
             )
+        if newton_desc.actuator_forcerange is not None:
+            # The descriptor merge keeps only the scalar drive fields, so the
+            # actuator force range is authored on the resolved joint.
+            resolved = desc.get_joint_desc(joint_name).newton
+            resolved.actuator_forcerange = newton_desc.actuator_forcerange
+            resolved.actuator_forcelimited = newton_desc.actuator_forcelimited
     _apply_articulation_newton_gap_default(desc, newton_solver_type)
     return desc
 
@@ -1996,6 +2002,27 @@ def _compile_joint_properties(
             ):
                 raise ValueError("passive_damping must be finite and nonnegative.")
             joint_properties[joint_name][1].damping = float(value)
+
+    if (
+        isinstance(cfg.joint_drive_props, NewtonJointDrivePropertiesCfg)
+        and cfg.joint_drive_props.actuator_effort_limit
+    ):
+        if newton_solver_type is None:
+            raise ValueError("actuator_effort_limit requires the Newton backend.")
+        limited = False
+        for joint_name, (_, newton_desc) in joint_properties.items():
+            limit = joint_common[joint_name].get("effort_limit")
+            # Fixed joints and joints without an authored limit keep no range.
+            if limit is None or joint_target_modes.get(joint_name) not in {1, 2, 3}:
+                continue
+            newton_desc.actuator_forcerange = (-limit, limit)
+            newton_desc.actuator_forcelimited = True
+            limited = True
+        if not limited:
+            raise ValueError(
+                "actuator_effort_limit requires max_effort for at least one "
+                "driven joint."
+            )
 
     # Solvers that ignore Newton's target-mode enum still consume drive gains.
     # Masking inactive components makes NONE, EFFORT, and VELOCITY deterministic

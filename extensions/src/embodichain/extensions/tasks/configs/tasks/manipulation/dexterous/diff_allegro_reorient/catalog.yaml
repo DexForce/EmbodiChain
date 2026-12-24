@@ -1,0 +1,16 @@
+task_key: diff_allegro_reorient
+title: Differentiable Allegro Cube Reorientation
+summary: Turn a 7.2 cm cube in a palm-up 16-DOF Allegro hand to a sequence of random target orientations on differentiable DexUni MuJoCo, following the Isaac Lab Allegro cube task.
+tags:
+  - manipulation
+  - dexterous
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint and convex mesh contacts.
+  isaaclab_reward:
+    config: env.isaaclab_reward.yaml
+    note: Same task trained on the reward of the Isaac Lab task instead of the smooth default; uses agents/ppo.isaaclab_reward.yaml. Same DexSim requirement as the default deployment.

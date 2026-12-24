@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!-- Rigid body of ARL Robot 1 from NTNU ARL (BSD-3-Clause, licenses/NtnuArl-BSD-3-Clause.txt), as used by the Isaac Lab v3.0.0 ARL task. -->
+<robot name="lab_arl">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1.24"/>
+      <inertia ixx="0.013404" ixy="0" ixz="0" iyy="0.014404" iyz="0" izz="0.013804"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><box size="0.11 0.08 0.052"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="1.570796327 -0.7853981634 -0.7853981634"/>
+      <geometry><capsule radius="0.009" length="0.3008427125"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="-1.570796327 -0.7853981634 0.7853981634"/>
+      <geometry><capsule radius="0.009" length="0.3008427125"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1 0.1 0.014" rpy="0 -0 0"/>
+      <geometry><cylinder radius="0.061" length="0.008"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="-0.1 -0.1 0.014" rpy="0 -0 0"/>
+      <geometry><cylinder radius="0.061" length="0.008"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1 0.1 0.014" rpy="0 -0 0"/>
+      <geometry><cylinder radius="0.061" length="0.008"/></geometry>
+    </visual>
+    <visual>
+      <origin xyz="0.1 -0.1 0.014" rpy="0 -0 0"/>
+      <geometry><cylinder radius="0.061" length="0.008"/></geometry>
+    </visual>
+  </link>
+</robot>

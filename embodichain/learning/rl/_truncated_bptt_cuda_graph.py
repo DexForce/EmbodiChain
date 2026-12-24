@@ -290,6 +290,12 @@ class _TruncatedBPTTCUDAGraphRunner:
                 "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
                 "adversarial_dr; disable use_cuda_graph when running Grad-AdvDR."
             )
+        if cfg.action_adjoint_clip_quantile > 0.0:
+            raise ValueError(
+                "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
+                "action_adjoint_clip_quantile; use an eager rollout or "
+                "action_adjoint_max_norm."
+            )
 
     def validate_env(self, env: DifferentiableEnvProtocol) -> None:
         if torch.device(env.device).type != "cuda":
