@@ -35,6 +35,11 @@ from ._codex import (
     find_codex_binary,
     run_native,
 )
+from ._diagnose import (
+    format_diagnosis_summary,
+    run_diagnosis_in_process,
+    run_diagnosis_sandboxed,
+)
 from ._evaluator import (
     DEFAULT_LOCK_PATH,
     MAX_EVAL_WORKERS,
@@ -209,22 +214,29 @@ def _cmd_run(args: argparse.Namespace) -> int:
         stop_gib=args.stop_gib,
         min_gpu_free_mib=args.min_gpu_mib,
         eval_workers=args.eval_workers,
+        use_resident_worker=not args.no_resident_worker,
         stats=stats,
         deadline=deadline,
     )
 
     if dev_verify_seeds:
         gate_clause = (
-            "Iterate on the primary dev seed via sim_python(args=[]), then BEFORE "
-            "concluding run sim_python(args=['--verify-dev-seeds']) and verify ALL "
-            f"development seeds {list((args.seed, *dev_verify_seeds))} pass cleanly "
-            "on your final YAML (use sim_python(args=['--stock-seed', '<seed>']) to "
-            "debug any single failing dev seed)."
+            "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
+            "triage (first failure layer, grasp cache/cone coverage, joint jumps, object "
+            "displacements, final acceptance). When debugging a late segment k >= 1, you "
+            "may use sim_python(args=['--resume-from-segment', 'auto']) for fast inner-loop "
+            "diagnosis from the cached passing prefix checkpoint. Iterate on the primary dev "
+            "seed via sim_python(args=[]), then BEFORE concluding run "
+            "sim_python(args=['--verify-dev-seeds']) and verify ALL "
+            f"development seeds {list((args.seed, *dev_verify_seeds))} pass cleanly from "
+            "segment 0 on your final YAML (use sim_python(args=['--stock-seed', '<seed>']) "
+            "or ['--diagnose', '--seed', '<seed>'] to debug any single failing dev seed)."
         )
     else:
         gate_clause = (
-            "Verify your final YAML with sim_python(args=[]) so it passes the full "
-            "unmodified Task Program run cleanly with margin for unseen seeds."
+            "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
+            "triage, and verify your final YAML with sim_python(args=[]) so it passes the "
+            "full unmodified Task Program run from segment 0 cleanly with margin for unseen seeds."
         )
 
     prompt = (
@@ -257,6 +269,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         )
     except Exception as err:
         agent_error = f"{type(err).__name__}: {err}"
+    finally:
+        # Always tear down the resident worker before independent evaluation so
+        # RAM/VRAM are fully freed and evaluation runs in cold read-only sandboxes.
+        bridge.close()
 
     agent_wall_s = round(time.monotonic() - started, 3)
     integrity = audit_submission(output_dir)
@@ -309,6 +325,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "dev_seed": args.seed,
         "dev_verify_seeds": list(dev_verify_seeds),
         "eval_workers": args.eval_workers,
+        "resident_worker": not args.no_resident_worker,
         "blind_mask": args.blind_mask,
         "fault_id": fault_spec.get("id") if fault_spec else None,
         "model": args.model,
@@ -343,6 +360,76 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         )
     )
     return 0 if report["passed"] else 1
+
+
+def _cmd_diagnose(args: argparse.Namespace) -> int:
+    selector = Path(args.deployment).resolve(strict=True)
+    if args.sandboxed:
+        data_root = Path(args.data_root).expanduser().resolve()
+        with tempfile.TemporaryDirectory(prefix="tp-diag-") as td:
+            tmp = Path(td)
+            job = stage_workspace(
+                selector,
+                tmp / "stage",
+                repo_root=REPO_ROOT,
+                skill_dir=DEFAULT_SKILL_DIR,
+                dev_seed=args.seed,
+                dev_verify_seeds=(),
+                confirm_seeds=(args.seed + 100001,),
+                renderer=args.renderer,
+                disable_sensor=not args.enable_sensor,
+            )
+            cache_dir = (
+                Path(args.cache_dir).resolve() if args.cache_dir else (tmp / "cache")
+            )
+            grasp_seed = (
+                Path(args.grasp_cache_seed).expanduser().resolve()
+                if args.grasp_cache_seed
+                else None
+            )
+            seed_validated_grasp_cache(grasp_seed, cache_dir)
+            out_json = (
+                Path(args.output).resolve() if args.output else (tmp / "diagnosis.json")
+            )
+            effective_device = args.device or (
+                "cuda:0" if job.physics == "newton" else "cpu"
+            )
+            report, _rc, _wall = run_diagnosis_sandboxed(
+                "/job/task.yaml",
+                work_dir=job.work_dir,
+                repo_root=REPO_ROOT,
+                data_root=data_root,
+                cache_dir=cache_dir,
+                out_json_host=out_json,
+                log_path=tmp / "diag.log",
+                seed=args.seed,
+                device=effective_device,
+                renderer=job.renderer,
+                disable_sensor=not args.enable_sensor,
+                timeout_s=args.sim_timeout,
+                lock_paths=(Path(args.lock_path),),
+                admit_gib=args.admit_gib,
+                stop_gib=args.stop_gib,
+                min_gpu_free_mib=args.min_gpu_mib,
+            )
+    else:
+        report = run_diagnosis_in_process(
+            selector,
+            seed=args.seed,
+            device=args.device,
+            renderer=args.renderer,
+            disable_sensor=not args.enable_sensor,
+        )
+        if args.output:
+            out_path = Path(args.output).resolve()
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+    print(format_diagnosis_summary(report))
+    return 0 if report.get("success") else 1
 
 
 def _cmd_smoke(args: argparse.Namespace) -> int:
@@ -506,8 +593,48 @@ def build_parser() -> argparse.ArgumentParser:
             f"independent_eval (1..{MAX_EVAL_WORKERS}, default: {DEFAULT_EVAL_WORKERS})."
         ),
     )
+    run_p.add_argument(
+        "--no-resident-worker",
+        action="store_true",
+        help="Disable the persistent sandboxed GPU resident worker (fall back to cold subprocesses per sim_python call).",
+    )
     run_p.add_argument("--skip-eval", action="store_true")
     run_p.set_defaults(handler=_cmd_run)
+
+    diag_p = sub.add_parser(
+        "diagnose",
+        help="Run a one-pass read-only physical diagnosis on any Task Program deployment.",
+    )
+    diag_p.add_argument(
+        "--deployment", required=True, help="Path to task.<embodiment>.yaml"
+    )
+    diag_p.add_argument("--seed", type=int, default=0)
+    diag_p.add_argument(
+        "--renderer",
+        default="auto",
+        choices=sorted(VALID_RENDERERS),
+    )
+    diag_p.add_argument("--device", default=None)
+    diag_p.add_argument("--enable-sensor", action="store_true")
+    diag_p.add_argument(
+        "--output",
+        default=None,
+        help="Optional JSON path to write full diagnosis report",
+    )
+    diag_p.add_argument(
+        "--sandboxed",
+        action="store_true",
+        help="Run diagnosis inside an isolated offline GPU bubblewrap sandbox.",
+    )
+    diag_p.add_argument("--data-root", default=str(DEFAULT_DATA_ROOT))
+    diag_p.add_argument("--cache-dir", default=None)
+    diag_p.add_argument("--grasp-cache-seed", default=None)
+    diag_p.add_argument("--sim-timeout", type=float, default=360.0)
+    diag_p.add_argument("--lock-path", default=str(DEFAULT_LOCK_PATH))
+    diag_p.add_argument("--admit-gib", type=float, default=DEFAULT_ADMIT_GIB)
+    diag_p.add_argument("--stop-gib", type=float, default=DEFAULT_STOP_GIB)
+    diag_p.add_argument("--min-gpu-mib", type=int, default=2048)
+    diag_p.set_defaults(handler=_cmd_diagnose)
 
     audit_p = sub.add_parser("audit", help="Re-run offline submission integrity audit.")
     audit_p.add_argument("--job-dir", required=True)

@@ -51,10 +51,17 @@ _TOOL = {
     "name": "sim_python",
     "description": (
         "Run Python offline with GPU, simulator, assets, and the current workspace /job. "
-        "Pass [] to run the exact stock Task Program CLI on the primary dev seed; "
+        "Pass ['--diagnose'] (or ['--diagnose', '--seed', '<allowed_dev_seed>']) FIRST to run a "
+        "built-in read-only physical diagnosis returning first failure layer, grasp cache/cone "
+        "coverage, per-segment IK/joint jumps, inter-segment object displacements/disturbances, "
+        "and final acceptance rule margins without writing a custom probe; "
+        "pass ['--resume-from-segment', 'auto'] (or '<seg_idx>' with optional '--seed', '<seed>') "
+        "for fast inner-loop diagnosis resuming directly from the cached passing prefix checkpoint "
+        "(diagnostic only; never counts as qualification); "
+        "pass [] to run the exact stock Task Program CLI on the primary dev seed; "
         "pass ['--verify-dev-seeds'] to verify the exact stock CLI across ALL declared "
         "development verification seeds before concluding; pass ['--stock-seed', '<seed>'] "
-        "to run stock CLI on one specific allowed development seed; or pass Python script "
+        "to run stock CLI on one specific allowed development seed; or pass custom Python "
         "arguments such as ['scratch/probe.py']. Read full logs from the returned /runs/... path."
     ),
     "inputSchema": {

@@ -35,6 +35,7 @@ from typing import Any
 
 import yaml
 
+from ._diagnose import format_diagnosis_summary, run_diagnosis_sandboxed
 from ._isolate import (
     DEFAULT_ADMIT_GIB,
     DEFAULT_STOP_GIB,
@@ -46,6 +47,7 @@ from ._isolate import (
     sandbox,
     serial_lock,
 )
+from ._resident import DEFAULT_BOOT_TIMEOUT_S, ResidentSimWorker
 from ._workspace import StagedJob, review_candidate
 
 __all__: list[str] = []
@@ -922,6 +924,9 @@ class SimBridge:
         eval_workers: int = 1,
         per_worker_ram_gib: float = DEFAULT_PER_WORKER_RAM_GIB,
         launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
+        use_resident_worker: bool = False,
+        resident_boot_timeout_s: float = DEFAULT_BOOT_TIMEOUT_S,
+        resident_cmd_builder: Callable[[], list[str]] | None = None,
         stats: dict[str, Any] | None = None,
         deadline: float | None = None,
     ) -> None:
@@ -948,20 +953,72 @@ class SimBridge:
         self.eval_workers = eval_workers
         self.per_worker_ram_gib = per_worker_ram_gib
         self.launch_stagger_s = launch_stagger_s
+        self.use_resident_worker = bool(use_resident_worker)
+        self.resident_boot_timeout_s = resident_boot_timeout_s
+        self._resident_cmd_builder = resident_cmd_builder
+        self._resident: ResidentSimWorker | None = None
         self.stats = stats if stats is not None else {}
         self.deadline = deadline
         self._counter = 0
+
+    def _get_resident(self) -> ResidentSimWorker:
+        if self._resident is None:
+            self._resident = ResidentSimWorker(
+                self.job,
+                repo_root=self.repo_root,
+                data_root=self.data_root,
+                cache_dir=self.cache_dir,
+                python_prefix=self.python_prefix,
+                dev_seed=self.dev_seed,
+                device=self.device,
+                renderer=self.renderer,
+                disable_sensor=self.disable_sensor,
+                lock_paths=self.lock_paths,
+                admit_gib=self.admit_gib,
+                stop_gib=self.stop_gib,
+                min_gpu_free_mib=self.min_gpu_free_mib,
+                boot_timeout_s=self.resident_boot_timeout_s,
+                stats=self.stats,
+                deadline=self.deadline,
+                cmd_builder=self._resident_cmd_builder,
+            )
+        return self._resident
+
+    def close(self) -> None:
+        """Tear down any resident simulation worker and release host/GPU memory."""
+        if self._resident is not None:
+            self._resident.close()
+            self._resident = None
+
+    def __enter__(self) -> SimBridge:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
 
     def _original_frozen_selector(self) -> Path:
         if self.job.selector_source.is_file():
             return self.job.selector_source
         return self.job.work_dir / "task.yaml"
 
-    def _parse_call_mode(self, args: list[str]) -> tuple[str, int | None]:
+    def _parse_allowed_seed(self, raw: str, *, flag: str) -> int:
+        try:
+            seed = int(raw)
+        except ValueError as err:
+            raise ValueError(f"Invalid {flag} value {raw!r}: expected integer") from err
+        if seed not in self.dev_gate_seeds:
+            raise ValueError(
+                f"Seed {seed} is not in allowed development seeds {list(self.dev_gate_seeds)}"
+            )
+        return seed
+
+    def _parse_call_mode(
+        self, args: list[str]
+    ) -> tuple[str, int | None, dict[str, Any]]:
         if len(args) == 0:
-            return "stock_single", self.dev_seed
+            return "stock_single", self.dev_seed, {}
         if args == ["--verify-dev-seeds"]:
-            return "dev_gate", None
+            return "dev_gate", None, {}
         if args[0] == "--verify-dev-seeds":
             raise ValueError(
                 "Invalid --verify-dev-seeds usage; pass args=['--verify-dev-seeds'] with no extra arguments"
@@ -971,20 +1028,51 @@ class SimBridge:
                 raise ValueError(
                     "Invalid --stock-seed usage; pass args=['--stock-seed', '<allowed_dev_seed>']"
                 )
-            try:
-                seed = int(args[1])
-            except ValueError as err:
+            seed = self._parse_allowed_seed(args[1], flag="--stock-seed")
+            return "stock_single", seed, {}
+        if args[0] == "--diagnose":
+            if len(args) == 1:
+                return "diagnose", self.dev_seed, {}
+            if len(args) == 3 and args[1] == "--seed":
+                seed = self._parse_allowed_seed(args[2], flag="--seed")
+                return "diagnose", seed, {}
+            raise ValueError(
+                "Invalid --diagnose usage; pass args=['--diagnose'] or "
+                "args=['--diagnose', '--seed', '<allowed_dev_seed>']"
+            )
+        if args[0] == "--resume-from-segment":
+            if len(args) not in (2, 4):
                 raise ValueError(
-                    f"Invalid --stock-seed value {args[1]!r}: expected integer"
-                ) from err
-            if seed not in self.dev_gate_seeds:
-                raise ValueError(
-                    f"Seed {seed} is not in allowed development seeds {list(self.dev_gate_seeds)}"
+                    "Invalid --resume-from-segment usage; pass "
+                    "args=['--resume-from-segment', 'auto|<seg_idx>'] "
+                    "(optionally followed by ['--seed', '<allowed_dev_seed>'])"
                 )
-            return "stock_single", seed
+            raw_seg = args[1].strip().lower()
+            seg_spec: str | int
+            if raw_seg == "auto":
+                seg_spec = "auto"
+            else:
+                try:
+                    seg_spec = int(raw_seg)
+                except ValueError as err:
+                    raise ValueError(
+                        f"Invalid --resume-from-segment target {args[1]!r}: expected 'auto' or integer >= 1"
+                    ) from err
+                if seg_spec < 1:
+                    raise ValueError(
+                        f"Resume segment index must be >= 1 (or 'auto'), got {seg_spec}"
+                    )
+            seed = self.dev_seed
+            if len(args) == 4:
+                if args[2] != "--seed":
+                    raise ValueError(
+                        "Invalid --resume-from-segment option; expected '--seed <allowed_dev_seed>'"
+                    )
+                seed = self._parse_allowed_seed(args[3], flag="--seed")
+            return "resume_segment", seed, {"segment": seg_spec}
         if any(arg.startswith(("/private", "/home")) for arg in args):
             raise ValueError("Probe arguments may not reference host-private paths")
-        return "probe", None
+        return "probe", None, {}
 
     def _build_sandbox_cmd(
         self,
@@ -1095,8 +1183,206 @@ class SimBridge:
             self.stats["best_stock_run"] = f"/runs/{call_name}/candidate"
             self.stats["best_stock_hashes"] = submitted_hashes
 
+    def _handle_resident_fallback(self, err: Exception, log_path: Path) -> None:
+        self.stats["resident_fallbacks"] = self.stats.get("resident_fallbacks", 0) + 1
+        self.stats["last_resident_fallback_error"] = f"{type(err).__name__}: {err}"[
+            :300
+        ]
+        self.close()
+        if log_path.exists():
+            log_path.replace(log_path.with_suffix(".resident_failed.log"))
+
+    def _run_stock_via_resident(
+        self,
+        *,
+        call_name: str,
+        seed: int,
+        run_rel_dir: str,
+        log_rel_path: str,
+    ) -> tuple[int, float, dict[str, Any]]:
+        worker = self._get_resident()
+        started = time.monotonic()
+        reply = worker.request(
+            {
+                "op": "stock_run",
+                "seed": seed,
+                "candidate_id": call_name,
+                "candidate_dir": f"/runs/{call_name}/candidate",
+                "trajectory_dir": f"/runs/{run_rel_dir}",
+                "log_path": f"/runs/{log_rel_path}",
+            },
+            timeout_s=self.per_call_timeout_s,
+        )
+        wall = time.monotonic() - started
+        self.stats["sim_wall_s"] = round(self.stats.get("sim_wall_s", 0.0) + wall, 3)
+        if not reply.get("ok"):
+            raise RuntimeError(
+                f"Resident stock_run error ({reply.get('error_type')}): {reply.get('error')}"
+            )
+        return int(reply.get("returncode", 1)), wall, reply
+
+    def _run_diagnose(
+        self,
+        *,
+        call_name: str,
+        run_dir: Path,
+        snapshot: Path,
+        seed: int,
+    ) -> str:
+        self.stats["diagnose_calls"] = self.stats.get("diagnose_calls", 0) + 1
+        log_path = run_dir / "sim.log"
+        diag_path = run_dir / "diagnosis.json"
+        used_resident = False
+        reply: dict[str, Any] = {}
+
+        if self.use_resident_worker:
+            try:
+                worker = self._get_resident()
+                started = time.monotonic()
+                reply = worker.request(
+                    {
+                        "op": "diagnose",
+                        "seed": seed,
+                        "candidate_id": call_name,
+                        "candidate_dir": f"/runs/{call_name}/candidate",
+                        "out_json_path": f"/runs/{call_name}/diagnosis.json",
+                        "log_path": f"/runs/{call_name}/sim.log",
+                        "renderer_reason": self.job.renderer_reason,
+                    },
+                    timeout_s=self.per_call_timeout_s,
+                )
+                wall = time.monotonic() - started
+                self.stats["sim_wall_s"] = round(
+                    self.stats.get("sim_wall_s", 0.0) + wall, 3
+                )
+                if not reply.get("ok"):
+                    raise RuntimeError(
+                        f"Resident diagnose error ({reply.get('error_type')}): {reply.get('error')}"
+                    )
+                rc = int(reply.get("returncode", 2))
+                report = json.loads(diag_path.read_text(encoding="utf-8"))
+                used_resident = True
+            except (MemoryError, TimeoutError):
+                raise
+            except Exception as err:
+                self._handle_resident_fallback(err, log_path)
+
+        if not used_resident:
+            labels = self.cache_dir / _LABEL_DIR
+            labels.mkdir(parents=True, exist_ok=True)
+            extra_ro: list[tuple[Path, str]] = [
+                (self.job.output_dir / "runs", "/runs"),
+                (self.job.work_dir / "task.yaml", "/job/task.yaml"),
+                (self.job.work_dir / "frozen", "/job/frozen"),
+                (self.job.work_dir / ".agents", "/job/.agents"),
+                (snapshot, "/job/editable"),
+                (labels, f"/cache/{_LABEL_DIR}"),
+                (labels, f"/tmp/.cache/{_LABEL_DIR}"),
+            ]
+            timeout = self.per_call_timeout_s
+            if self.deadline is not None:
+                timeout = min(timeout, self.deadline - time.monotonic())
+                if timeout <= 0:
+                    raise TimeoutError("Agent wall budget exhausted")
+            report, rc, wall = run_diagnosis_sandboxed(
+                "/job/task.yaml",
+                work_dir=self.job.work_dir,
+                repo_root=self.repo_root,
+                data_root=self.data_root,
+                cache_dir=self.cache_dir,
+                out_json_host=diag_path,
+                log_path=log_path,
+                seed=seed,
+                device=self.device,
+                renderer=self.renderer,
+                disable_sensor=self.disable_sensor,
+                python_prefix=self.python_prefix,
+                extra_ro_binds=extra_ro,
+                masked_paths=self.job.masked_paths,
+                timeout_s=timeout,
+                lock_paths=self.lock_paths,
+                admit_gib=self.admit_gib,
+                stop_gib=self.stop_gib,
+                min_gpu_free_mib=self.min_gpu_free_mib,
+                stats=self.stats,
+            )
+            self.stats["sim_wall_s"] = round(
+                self.stats.get("sim_wall_s", 0.0) + wall, 3
+            )
+
+        mode_tag = "resident" if used_resident else "cold"
+        header = (
+            f"sim_python {call_name} (diagnose seed={seed} {mode_tag}) "
+            f"exit={rc} wall={wall:.2f}s report=/runs/{call_name}/diagnosis.json "
+            f"log=/runs/{call_name}/sim.log"
+        )
+        sections = [header]
+        if used_resident and reply.get("resumable_segments"):
+            sections.append(
+                f"resumable_segments: {reply['resumable_segments']} "
+                "(use sim_python(args=['--resume-from-segment', 'auto']) for fast late-segment diagnosis)"
+            )
+        sections.append("diagnosis_summary:\n" + format_diagnosis_summary(report))
+        return "\n".join(sections)
+
+    def _run_resume_segment(
+        self,
+        *,
+        call_name: str,
+        run_dir: Path,
+        seed: int,
+        segment: str | int,
+    ) -> str:
+        if not self.use_resident_worker:
+            raise ValueError(
+                "Segment checkpoint resume requires the resident worker "
+                "(enabled by default; do not pass --no-resident-worker)."
+            )
+        self.stats["resume_calls"] = self.stats.get("resume_calls", 0) + 1
+        diag_path = run_dir / "diagnosis.json"
+        worker = self._get_resident()
+        started = time.monotonic()
+        reply = worker.request(
+            {
+                "op": "resume_segment",
+                "seed": seed,
+                "segment": segment,
+                "candidate_id": call_name,
+                "candidate_dir": f"/runs/{call_name}/candidate",
+                "out_json_path": f"/runs/{call_name}/diagnosis.json",
+                "log_path": f"/runs/{call_name}/sim.log",
+                "renderer_reason": self.job.renderer_reason,
+            },
+            timeout_s=self.per_call_timeout_s,
+        )
+        wall = time.monotonic() - started
+        self.stats["sim_wall_s"] = round(self.stats.get("sim_wall_s", 0.0) + wall, 3)
+        if not reply.get("ok"):
+            err_type = reply.get("error_type") or "RuntimeError"
+            err_msg = reply.get("error") or "resume_segment failed"
+            if err_type == "ValueError":
+                raise ValueError(str(err_msg))
+            raise RuntimeError(f"Resident resume_segment error ({err_type}): {err_msg}")
+        rc = int(reply.get("returncode", 2))
+        report = json.loads(diag_path.read_text(encoding="utf-8"))
+        resumed_seg = report.get("resumed_from_segment")
+        ckpt_src = report.get("checkpoint_candidate")
+        header = (
+            f"sim_python {call_name} (resume_segment seed={seed} from_seg={resumed_seg} "
+            f"ckpt={ckpt_src}) exit={rc} wall={wall:.2f}s "
+            f"report=/runs/{call_name}/diagnosis.json log=/runs/{call_name}/sim.log"
+        )
+        sections = [
+            header,
+            "qualification_notice: Resumed segment-checkpoint run is diagnostic only "
+            "(is_full_stock_qualification=False). Run sim_python(args=[]) and/or "
+            "sim_python(args=['--verify-dev-seeds']) from segment 0 to verify end-to-end.",
+            "diagnosis_summary:\n" + format_diagnosis_summary(report),
+        ]
+        return "\n".join(sections)
+
     def __call__(self, args: list[str]) -> str:
-        mode, target_seed = self._parse_call_mode(args)
+        mode, target_seed, mode_opts = self._parse_call_mode(args)
         review, files = review_candidate(self.job.output_dir)
         if not review["passed"]:
             raise ValueError("; ".join(review["violations"]))
@@ -1118,37 +1404,78 @@ class SimBridge:
                 snapshot=snapshot,
                 submitted_hashes=review["submitted_hashes"],
             )
+        if mode == "diagnose":
+            assert target_seed is not None
+            return self._run_diagnose(
+                call_name=call_name,
+                run_dir=run_dir,
+                snapshot=snapshot,
+                seed=target_seed,
+            )
+        if mode == "resume_segment":
+            assert target_seed is not None
+            return self._run_resume_segment(
+                call_name=call_name,
+                run_dir=run_dir,
+                seed=target_seed,
+                segment=mode_opts["segment"],
+            )
 
         log_path = run_dir / "sim.log"
         is_stock_run = mode == "stock_single"
-        if is_stock_run:
+        used_resident = False
+        resident_reply: dict[str, Any] = {}
+        if is_stock_run and self.use_resident_worker:
             assert target_seed is not None
-            inner_cmd = _stock_cli_args(
-                "/job/task.yaml",
-                seed=target_seed,
-                device=self.device,
-                trajectory_dir=f"/runs/{call_name}",
-                renderer=self.renderer,
-                disable_sensor=self.disable_sensor,
+            try:
+                rc, wall, resident_reply = self._run_stock_via_resident(
+                    call_name=call_name,
+                    seed=target_seed,
+                    run_rel_dir=call_name,
+                    log_rel_path=f"{call_name}/sim.log",
+                )
+                used_resident = True
+            except (MemoryError, TimeoutError):
+                raise
+            except Exception as err:
+                self._handle_resident_fallback(err, log_path)
+
+        if not used_resident:
+            if is_stock_run:
+                assert target_seed is not None
+                inner_cmd = _stock_cli_args(
+                    "/job/task.yaml",
+                    seed=target_seed,
+                    device=self.device,
+                    trajectory_dir=f"/runs/{call_name}",
+                    renderer=self.renderer,
+                    disable_sensor=self.disable_sensor,
+                )
+                extra_rw = ((run_dir, f"/runs/{call_name}"),)
+            else:
+                inner_cmd = ["/opt/py/bin/python", "-B", *args]
+                extra_rw = ()
+
+            rc, wall = self._exec_sandboxed(
+                snapshot=snapshot,
+                log_path=log_path,
+                inner_cmd=inner_cmd,
+                extra_rw_binds=extra_rw,
             )
-            extra_rw = ((run_dir, f"/runs/{call_name}"),)
-        else:
-            inner_cmd = ["/opt/py/bin/python", "-B", *args]
-            extra_rw = ()
 
-        rc, wall = self._exec_sandboxed(
-            snapshot=snapshot,
-            log_path=log_path,
-            inner_cmd=inner_cmd,
-            extra_rw_binds=extra_rw,
+        mode_suffix = " resident" if used_resident else ""
+        label = (
+            f"stock_cli seed={target_seed}{mode_suffix}" if is_stock_run else "probe"
         )
-
-        label = f"stock_cli seed={target_seed}" if is_stock_run else "probe"
         header = (
             f"sim_python {call_name} ({label}) "
             f"exit={rc} wall={wall:.2f}s log=/runs/{call_name}/sim.log"
         )
         sections = [header]
+        if used_resident and resident_reply.get("resumable_segments"):
+            sections.append(
+                f"resumable_segments: {resident_reply['resumable_segments']}"
+            )
         if is_stock_run:
             assert target_seed is not None
             try:
@@ -1266,20 +1593,37 @@ class SimBridge:
         primary_dir.mkdir(parents=True, exist_ok=True)
         primary_log = primary_dir / "sim.log"
         last_log = primary_log
-        primary_cmd = _stock_cli_args(
-            "/job/task.yaml",
-            seed=primary_seed,
-            device=self.device,
-            trajectory_dir=f"/runs/{call_name}/seed-{primary_seed}",
-            renderer=self.renderer,
-            disable_sensor=self.disable_sensor,
-        )
-        rc0, wall0 = self._exec_sandboxed(
-            snapshot=snapshot,
-            log_path=primary_log,
-            inner_cmd=primary_cmd,
-            extra_rw_binds=((primary_dir, f"/runs/{call_name}/seed-{primary_seed}"),),
-        )
+        used_resident_primary = False
+        if self.use_resident_worker:
+            try:
+                rc0, wall0, _ = self._run_stock_via_resident(
+                    call_name=call_name,
+                    seed=primary_seed,
+                    run_rel_dir=f"{call_name}/seed-{primary_seed}",
+                    log_rel_path=f"{call_name}/seed-{primary_seed}/sim.log",
+                )
+                used_resident_primary = True
+            except (MemoryError, TimeoutError):
+                raise
+            except Exception as err:
+                self._handle_resident_fallback(err, primary_log)
+        if not used_resident_primary:
+            primary_cmd = _stock_cli_args(
+                "/job/task.yaml",
+                seed=primary_seed,
+                device=self.device,
+                trajectory_dir=f"/runs/{call_name}/seed-{primary_seed}",
+                renderer=self.renderer,
+                disable_sensor=self.disable_sensor,
+            )
+            rc0, wall0 = self._exec_sandboxed(
+                snapshot=snapshot,
+                log_path=primary_log,
+                inner_cmd=primary_cmd,
+                extra_rw_binds=(
+                    (primary_dir, f"/runs/{call_name}/seed-{primary_seed}"),
+                ),
+            )
         total_wall = wall0
         row0, summary0, passed0 = _collect_row(
             primary_seed, primary_dir, primary_log, rc0, wall0
@@ -1294,8 +1638,40 @@ class SimBridge:
             first_fail_log = primary_log
         per_seed.append(row0)
 
-        # Step 2: If primary passed, fan out remaining dev_verify_seeds with bounded concurrency.
+        # Step 2: If primary passed, run remaining dev_verify_seeds.
+        # When the resident worker is already warm, running remaining seeds in-process
+        # eliminates cold startup + halves RAM/VRAM while still populating checkpoints.
         remaining = list(self.dev_gate_seeds[1:])
+        if passed0 and remaining:
+            if used_resident_primary and self.use_resident_worker:
+                resident_remaining_ok = True
+                for idx_rem, seed in enumerate(remaining):
+                    s_dir = run_dir / f"seed-{seed}"
+                    s_dir.mkdir(parents=True, exist_ok=True)
+                    s_log = s_dir / "sim.log"
+                    last_log = s_log
+                    try:
+                        rc, wall, _ = self._run_stock_via_resident(
+                            call_name=call_name,
+                            seed=seed,
+                            run_rel_dir=f"{call_name}/seed-{seed}",
+                            log_rel_path=f"{call_name}/seed-{seed}/sim.log",
+                        )
+                    except (MemoryError, TimeoutError):
+                        raise
+                    except Exception as err:
+                        self._handle_resident_fallback(err, s_log)
+                        remaining = remaining[idx_rem:]
+                        resident_remaining_ok = False
+                        break
+                    total_wall += wall
+                    row, _, passed = _collect_row(seed, s_dir, s_log, rc, wall)
+                    if not passed and first_fail_log is None:
+                        first_fail_log = s_log
+                    per_seed.append(row)
+                if resident_remaining_ok:
+                    remaining = []
+
         if passed0 and remaining:
             seed_dirs: dict[int, tuple[Path, Path]] = {}
             for seed in remaining:

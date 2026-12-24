@@ -1,0 +1,1120 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Universal read-only physical diagnosis for Task Program deployments.
+
+Provides a single structured pass over a Task Program deployment without
+mutating assets, caches, or configs, reporting:
+  1. Static deployment contract and resolved GLB-safe renderer.
+  2. Grasp cache revision / key presence and live approach-cone coverage.
+  3. Per-segment execution telemetry: planner diagnostics, joint continuity
+     (max per-step joint jump, nearest joint-limit margin), and inter-segment
+     object displacement / unintended disturbance detection.
+  4. Final acceptance (``evaluation.yaml``) rule margins.
+  5. Deterministic first-failure-layer classification across the 5 canonical
+     Task Program debugging layers.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Mapping, Sequence
+import json
+import math
+from pathlib import Path
+import sys
+import time
+from typing import Any
+
+import yaml
+
+from ._isolate import (
+    DEFAULT_ADMIT_GIB,
+    DEFAULT_STOP_GIB,
+    EVAL_GPU_PYTHONPATH,
+    check,
+    child,
+    gpu_free_mib,
+    sandbox,
+    serial_lock,
+)
+from ._workspace import resolve_sim_renderer
+
+__all__: list[str] = []
+
+SCHEMA_VERSION = "task-program-diagnosis/v1"
+DEFAULT_DISTURBANCE_POS_M = 0.015
+DEFAULT_DISTURBANCE_ROT_DEG = 10.0
+
+LAYER_STATIC_DECODE = "static_decode"
+LAYER_AFFORDANCE_GRASP = "affordance_or_grasp_cache"
+LAYER_PLANNING_IK = "planning_or_ik_retiming"
+LAYER_DYNAMIC_EXEC = "dynamic_execution_or_disturbance"
+LAYER_POST_EVAL = "post_policy_validator_or_final_acceptance"
+LAYER_NONE = "none"
+
+
+def _quat_angle_deg(q1: Sequence[float], q2: Sequence[float]) -> float:
+    """Return geodesic rotation difference in degrees between two xyzw quaternions."""
+    dot = abs(sum(float(a) * float(b) for a, b in zip(q1, q2, strict=True)))
+    dot = min(1.0, max(-1.0, dot))
+    return math.degrees(2.0 * math.acos(dot))
+
+
+def _pos_dist(p1: Sequence[float], p2: Sequence[float]) -> float:
+    return math.sqrt(
+        sum((float(a) - float(b)) ** 2 for a, b in zip(p1[:3], p2[:3], strict=True))
+    )
+
+
+def compute_object_displacements(
+    before_poses: Mapping[str, Sequence[float]],
+    after_poses: Mapping[str, Sequence[float]],
+    reset_poses: Mapping[str, Sequence[float]],
+    *,
+    target_uid: str | None = None,
+    disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
+    disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Compute per-object pose deltas across one segment and flag unintended disturbances.
+
+    Args:
+        before_poses: Rigid object 7D ``xyz+xyzw`` poses at segment entry.
+        after_poses: Rigid object 7D ``xyz+xyzw`` poses at segment exit.
+        reset_poses: Rigid object 7D ``xyz+xyzw`` poses immediately after reset.
+        target_uid: Optional target entity UID for the segment (excluded from
+            unintended-disturbance alerts when it matches).
+        disturbance_pos_m: Position delta threshold (metres) for flagging
+            unintended motion of non-target dynamic objects.
+        disturbance_rot_deg: Rotation delta threshold (degrees) for flagging
+            unintended tilt/spin of non-target dynamic objects.
+
+    Returns:
+        ``(displacements, unintended_disturbances)`` lists of compact dicts.
+    """
+    displacements: list[dict[str, Any]] = []
+    disturbances: list[dict[str, Any]] = []
+    for uid in sorted(before_poses):
+        if uid not in after_poses:
+            continue
+        b = before_poses[uid]
+        a = after_poses[uid]
+        r = reset_poses.get(uid, b)
+        d_pos = _pos_dist(b, a)
+        d_z = float(a[2]) - float(b[2])
+        d_rot = _quat_angle_deg(b[3:7], a[3:7])
+        drift_pos = _pos_dist(r, a)
+        drift_z = float(a[2]) - float(r[2])
+        row = {
+            "uid": uid,
+            "delta_pos_m": round(d_pos, 4),
+            "delta_z_m": round(d_z, 4),
+            "delta_rot_deg": round(d_rot, 2),
+            "drift_from_reset_m": round(drift_pos, 4),
+            "z_after_m": round(float(a[2]), 4),
+            "dz_from_reset_m": round(drift_z, 4),
+        }
+        if d_pos >= 0.002 or d_rot >= 1.5 or drift_pos >= 0.005:
+            displacements.append(row)
+        is_target = bool(
+            target_uid and (uid == target_uid or uid.lower() == target_uid.lower())
+        )
+        if not is_target and (
+            d_pos >= disturbance_pos_m or d_rot >= disturbance_rot_deg
+        ):
+            disturbances.append(row)
+    return displacements, disturbances
+
+
+def classify_first_failure(
+    *,
+    static_error: str | None = None,
+    grasp_coverage: Sequence[Mapping[str, Any]] = (),
+    segments: Sequence[Mapping[str, Any]] = (),
+    episode_completed: bool = False,
+    episode_success: bool = False,
+    terminal_reason: str | None = None,
+    final_acceptance: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministically classify the earliest failure layer for one diagnosis run.
+
+    Layers match the 5-step triage ladder in ``debug-task-program/SKILL.md``:
+      1. ``static_decode``
+      2. ``affordance_or_grasp_cache``
+      3. ``planning_or_ik_retiming``
+      4. ``dynamic_execution_or_disturbance``
+      5. ``post_policy_validator_or_final_acceptance``
+      6. ``none`` (all passed)
+    """
+    if static_error:
+        return {
+            "layer": LAYER_STATIC_DECODE,
+            "segment_index": None,
+            "segment_name": None,
+            "reason": static_error[:400],
+            "evidence": {},
+        }
+
+    # First failing segment, if any.
+    first_bad: Mapping[str, Any] | None = None
+    first_bad_idx: int | None = None
+    for idx, seg in enumerate(segments):
+        if not seg.get("success", False):
+            first_bad = seg
+            first_bad_idx = idx
+            break
+
+    if first_bad is not None:
+        outcome = str(first_bad.get("outcome_kind") or "")
+        reason = str(first_bad.get("failure_reason") or outcome or "segment_failed")
+        rt_failures = first_bad.get("runtime_failures") or []
+        plan_failures = first_bad.get("plan_failures") or []
+        rt_text = " | ".join(
+            f"{f.get('code')}: {f.get('message')}"
+            for f in rt_failures
+            if isinstance(f, Mapping)
+        )
+        plan_text = " | ".join(
+            f"{p.get('failure')}: {' '.join(str(m) for m in (p.get('messages') or []))}"
+            for p in plan_failures
+            if isinstance(p, Mapping)
+        )
+        combined = f"{reason} {rt_text} {plan_text}".lower()
+
+        # Check grasp cache / zero in-cone affordance signatures first.
+        missing_caches = [
+            g for g in grasp_coverage if g.get("cache_status") == "missing_key"
+        ]
+        zero_cone = [
+            g
+            for g in grasp_coverage
+            if g.get("cache_status") == "present" and g.get("in_cone_grasps") == 0
+        ]
+        if (
+            "_missinglabelkey" in combined
+            or "missing prepared grasp cache" in combined
+            or "grasp cache key" in combined
+            or "grasp pose" in combined
+            or "grasp candidate" in combined
+            or "articulated-part grasp" in combined
+            or "no valid grasp" in combined
+            or (missing_caches and outcome == "runtime_failed")
+        ):
+            return {
+                "layer": LAYER_AFFORDANCE_GRASP,
+                "segment_index": first_bad_idx,
+                "segment_name": first_bad.get("name"),
+                "reason": (rt_text or plan_text or reason)[:400],
+                "evidence": {
+                    "missing_grasp_caches": missing_caches[:4],
+                    "zero_in_cone_grasps": zero_cone[:4],
+                },
+            }
+
+        # Check planning / IK / retiming signatures.
+        if (
+            "planning_failed" in combined
+            or "toppra" in combined
+            or "retiming" in combined
+            or "cartesian timing" in combined
+            or "ik" in combined
+            or "plan_mask" in combined
+            or "unreachable" in combined
+            or bool(plan_failures)
+        ):
+            return {
+                "layer": LAYER_PLANNING_IK,
+                "segment_index": first_bad_idx,
+                "segment_name": first_bad.get("name"),
+                "reason": (plan_text or rt_text or reason)[:400],
+                "evidence": {
+                    "plan_failures": list(plan_failures)[:3],
+                    "joint_continuity": first_bad.get("joint_continuity"),
+                },
+            }
+
+        # Check if prior segments caused unintended disturbance before this failure.
+        prior_disturbances = [
+            {
+                "segment_index": p_idx,
+                "segment_name": p_seg.get("name"),
+                "disturbances": p_seg.get("unintended_disturbances"),
+            }
+            for p_idx, p_seg in enumerate(segments[: first_bad_idx or 0])
+            if p_seg.get("unintended_disturbances")
+        ]
+
+        if outcome in ("post_policy_failed", "validation_failed"):
+            layer = (
+                LAYER_DYNAMIC_EXEC
+                if (
+                    prior_disturbances
+                    or first_bad.get("unintended_disturbances")
+                    or "slip" in combined
+                    or "drop" in combined
+                )
+                else LAYER_POST_EVAL
+            )
+            return {
+                "layer": layer,
+                "segment_index": first_bad_idx,
+                "segment_name": first_bad.get("name"),
+                "reason": (rt_text or reason)[:400],
+                "evidence": {
+                    "outcome_kind": outcome,
+                    "validators": first_bad.get("validators"),
+                    "post_policies": first_bad.get("post_policies"),
+                    "prior_disturbances": prior_disturbances[:4],
+                    "segment_displacements": first_bad.get("object_displacements"),
+                },
+            }
+
+        return {
+            "layer": LAYER_DYNAMIC_EXEC,
+            "segment_index": first_bad_idx,
+            "segment_name": first_bad.get("name"),
+            "reason": (rt_text or reason)[:400],
+            "evidence": {
+                "outcome_kind": outcome,
+                "prior_disturbances": prior_disturbances[:4],
+                "segment_displacements": first_bad.get("object_displacements"),
+                "joint_continuity": first_bad.get("joint_continuity"),
+            },
+        }
+
+    # All segments passed; check final acceptance rules.
+    if final_acceptance is not None and not (
+        final_acceptance.get("accepted") is True
+        and final_acceptance.get("physical_satisfied") is True
+    ):
+        failed_conds = {
+            k: v
+            for k, v in (final_acceptance.get("conditions") or {}).items()
+            if isinstance(v, Mapping) and v.get("status") != "satisfied"
+        }
+        return {
+            "layer": LAYER_POST_EVAL,
+            "segment_index": None,
+            "segment_name": "final_acceptance",
+            "reason": f"Final acceptance failed: {sorted(failed_conds) or final_acceptance.get('reason')}",
+            "evidence": {"failed_conditions": failed_conds},
+        }
+
+    if not episode_completed or not episode_success:
+        return {
+            "layer": LAYER_DYNAMIC_EXEC,
+            "segment_index": None,
+            "segment_name": None,
+            "reason": str(terminal_reason or "episode_incomplete"),
+            "evidence": {},
+        }
+
+    return {
+        "layer": LAYER_NONE,
+        "segment_index": None,
+        "segment_name": None,
+        "reason": "all_passed",
+        "evidence": {},
+    }
+
+
+def _snapshot_rigid_poses(sim: Any) -> dict[str, list[float]]:
+    poses: dict[str, list[float]] = {}
+    for uid in sim.get_rigid_object_uid_list():
+        obj = sim.get_rigid_object(uid)
+        if getattr(obj, "is_non_dynamic", False):
+            continue
+        pose = obj.get_local_pose()[0].detach().cpu().tolist()
+        poses[str(uid)] = [float(v) for v in pose]
+    return poses
+
+
+def _snapshot_articulation_qpos(sim: Any) -> dict[str, list[float]]:
+    out: dict[str, list[float]] = {}
+    getter = getattr(sim, "get_articulation_uid_list", None)
+    if not callable(getter):
+        return out
+    for uid in getter():
+        art = sim.get_articulation(uid)
+        if art is None:
+            continue
+        q = art.get_qpos()[0].detach().cpu().tolist()
+        out[str(uid)] = [round(float(v), 5) for v in q]
+    return out
+
+
+def inspect_grasp_coverage(
+    env: Any, program: Any, adapter: Any
+) -> list[dict[str, Any]]:
+    """Audit sampled-grasp cache status and live approach-cone coverage (read-only).
+
+    Uses ``_program_grasp_inputs(..., for_visualization=True)`` and
+    ``ValidatedGraspCache._lookup`` without ever writing or precomputing caches.
+    """
+    import torch
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _program_grasp_inputs,
+    )
+    from embodichain.lab.sim.affordance.grasp.cache import _MissingLabelKey
+    from embodichain.lab.sim.affordance.grasp.config import (
+        DEFAULT_TCP_APPROACH_TOLERANCE_DEG,
+        VALIDATION_REVISION,
+    )
+
+    records: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    try:
+        assembly = adapter.assemble_runtime(program.integration)
+        recorded = frozenset(
+            source.call_index
+            for source in getattr(adapter, "configured_nominal_sources", ())
+            if getattr(source, "refinement", None) is not None
+            and getattr(source, "gripper_mode", None) == "recorded"
+        )
+        sim = env.unwrapped.sim
+        for src in _program_grasp_inputs(
+            assembly,
+            program,
+            for_visualization=True,
+            recorded_refinements=recorded,
+        ):
+            for opened, closed in src.commands:
+                cache = src.cache.with_commands(
+                    torch.stack((opened, closed)).detach().cpu()
+                )
+                key, _urdf, _sig, _alg = cache._label_job(
+                    src.affordance.mesh_vertices,
+                    src.affordance.mesh_triangles,
+                    src.affordance.validation_attrs,
+                    src.pose_adjustment,
+                )
+                dedup = (src.hand, src.target, key)
+                if dedup in seen:
+                    continue
+                seen.add(dedup)
+
+                tol_deg = (
+                    float(src.approach.tcp_tolerance_deg)
+                    if src.approach is not None
+                    and src.approach.tcp_tolerance_deg is not None
+                    else float(DEFAULT_TCP_APPROACH_TOLERANCE_DEG)
+                )
+                approach_dirs = (
+                    src.approach.directions.detach().cpu().float()
+                    if src.approach is not None
+                    else None
+                )
+                link_local = bool(src.approach.link_local) if src.approach else False
+
+                entry: dict[str, Any] = {
+                    "hand": src.hand,
+                    "target": src.target,
+                    "cache_key": key,
+                    "expected_validation_revision": VALIDATION_REVISION,
+                    "link_local": link_local,
+                    "tcp_tolerance_deg": round(tol_deg, 2),
+                    "approach_directions": (
+                        [
+                            [round(float(x), 4) for x in row]
+                            for row in approach_dirs.tolist()
+                        ]
+                        if approach_dirs is not None
+                        else None
+                    ),
+                }
+                try:
+                    loaded, _, _ = cache._lookup(
+                        src.affordance.mesh_vertices,
+                        src.affordance.mesh_triangles,
+                        src.affordance.validation_attrs,
+                        src.pose_adjustment,
+                    )
+                    poses = loaded.get("poses")
+                    n_total = (
+                        int(poses.shape[0]) if isinstance(poses, torch.Tensor) else 0
+                    )
+                    entry["cache_status"] = "present"
+                    entry["total_grasps"] = n_total
+
+                    if n_total > 0 and approach_dirs is not None:
+                        tcp_z = torch.nn.functional.normalize(
+                            poses[:, :3, 2].float().cpu(), dim=-1
+                        )
+                        # Resolve object rotation if world-frame approach direction.
+                        obj_rot = None
+                        if not link_local:
+                            obj = sim.get_rigid_object(src.target)
+                            if obj is not None:
+                                obj_pose = (
+                                    obj.get_local_pose(to_matrix=True)[0]
+                                    .detach()
+                                    .cpu()
+                                    .float()
+                                )
+                                obj_rot = obj_pose[:3, :3]
+                        best_in_cone = 0
+                        best_min_angle = 180.0
+                        for d_vec in approach_dirs:
+                            if obj_rot is not None:
+                                local_d = (d_vec.unsqueeze(0) @ obj_rot).squeeze(0)
+                            else:
+                                local_d = d_vec
+                            local_d = torch.nn.functional.normalize(local_d, dim=-1)
+                            cos_vals = torch.clamp(tcp_z @ local_d, -1.0, 1.0)
+                            angles_deg = torch.rad2deg(torch.acos(cos_vals))
+                            in_cone = int((angles_deg <= tol_deg + 1e-6).sum().item())
+                            min_ang = float(angles_deg.min().item())
+                            if in_cone > best_in_cone:
+                                best_in_cone = in_cone
+                            if min_ang < best_min_angle:
+                                best_min_angle = min_ang
+                        entry["in_cone_grasps"] = best_in_cone
+                        entry["min_angle_deg"] = round(best_min_angle, 2)
+                    else:
+                        entry["in_cone_grasps"] = None
+                        entry["min_angle_deg"] = None
+                except _MissingLabelKey as miss:
+                    entry["cache_status"] = "missing_key"
+                    entry["total_grasps"] = 0
+                    entry["in_cone_grasps"] = 0
+                    entry["error"] = str(miss)[:320]
+                except Exception as err:
+                    entry["cache_status"] = "error"
+                    entry["error"] = f"{type(err).__name__}: {err}"[:320]
+                records.append(entry)
+    except Exception as err:
+        records.append(
+            {
+                "cache_status": "inspection_error",
+                "error": f"{type(err).__name__}: {err}"[:320],
+            }
+        )
+    return records
+
+
+def _extract_segment_diag(
+    seg_res: Any,
+    *,
+    before_poses: Mapping[str, Sequence[float]],
+    after_poses: Mapping[str, Sequence[float]],
+    reset_poses: Mapping[str, Sequence[float]],
+    joint_continuity: Mapping[str, Any],
+    disturbance_pos_m: float,
+    disturbance_rot_deg: float,
+) -> dict[str, Any]:
+    meta = seg_res.metadata or {}
+    rt = meta.get("runtime") or {}
+    rt_failures = [
+        {
+            "code": item.get("code"),
+            "semantic_id": item.get("semantic_id"),
+            "message": str(item.get("message", ""))[:320],
+        }
+        for item in (rt.get("failures") or [])
+        if isinstance(item, Mapping)
+    ]
+    plan_failures: list[dict[str, Any]] = []
+    for call in rt.get("calls") or []:
+        if not isinstance(call, Mapping):
+            continue
+        attempts = call.get("plan_attempts") or []
+        if attempts and isinstance(attempts[-1], Mapping):
+            diag = attempts[-1].get("planner_diagnostics") or {}
+            if diag.get("failure") or diag.get("messages"):
+                plan_failures.append(
+                    {
+                        "semantic_id": call.get("semantic_id"),
+                        "backend": diag.get("backend"),
+                        "failure": diag.get("failure"),
+                        "messages": [
+                            str(m)[:240] for m in (diag.get("messages") or [])[:4]
+                        ],
+                    }
+                )
+    validation = meta.get("validation") or {}
+    validators = [
+        {
+            "kind": v.get("kind"),
+            "result_mask": v.get("result_mask"),
+            "result": v.get("result"),
+        }
+        for v in (validation.get("validators") or [])
+        if isinstance(v, Mapping)
+    ]
+    post_policies = [
+        {
+            "kind": p.get("kind"),
+            "result_mask": p.get("result_mask"),
+            "result": p.get("result"),
+        }
+        for p in (meta.get("post_policies") or [])
+        if isinstance(p, Mapping)
+    ]
+    displacements, disturbances = compute_object_displacements(
+        before_poses,
+        after_poses,
+        reset_poses,
+        target_uid=getattr(seg_res, "target_uid", None),
+        disturbance_pos_m=disturbance_pos_m,
+        disturbance_rot_deg=disturbance_rot_deg,
+    )
+    return {
+        "segment_id": int(seg_res.segment_id),
+        "name": seg_res.name,
+        "target_uid": getattr(seg_res, "target_uid", None),
+        "success": bool(seg_res.success),
+        "outcome_kind": getattr(seg_res, "outcome_kind", None)
+        or ("succeeded" if seg_res.success else "failed"),
+        "failure_reason": seg_res.failure_reason,
+        "start_step": int(seg_res.start_step),
+        "end_step": int(seg_res.end_step),
+        "steps": int(seg_res.end_step) - int(seg_res.start_step),
+        "runtime_failures": rt_failures,
+        "plan_failures": plan_failures,
+        "validators": validators,
+        "post_policies": post_policies,
+        "joint_continuity": dict(joint_continuity),
+        "object_displacements": displacements,
+        "unintended_disturbances": disturbances,
+    }
+
+
+def diagnose_live_env(
+    env: Any,
+    *,
+    seed: int,
+    selector_path: Path,
+    renderer: str = "no-render",
+    renderer_reason: str = "",
+    disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
+    disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
+    skip_reset: bool = False,
+    custom_segments: Any = None,
+    start_segment_index: int = 0,
+    initial_reset_rigid: Mapping[str, Sequence[float]] | None = None,
+    initial_seg_poses: Mapping[str, Sequence[float]] | None = None,
+    on_segment_state: Any = None,
+) -> dict[str, Any]:
+    """Run one complete read-only physical diagnosis pass on a live ``EmbodiedEnv``.
+
+    Does not modify environment assets, grasp caches, or deployment files.
+    When ``skip_reset`` and ``custom_segments`` are supplied (used by resident
+    segment-checkpoint resume), executes only the resumed segment suffix while
+    still reporting joint continuity, displacements, final acceptance, and
+    first-failure classification.
+    """
+    import torch
+    from embodichain.lab.gym.envs.demo import execute_demo_episode
+
+    started = time.monotonic()
+    target_env = env.unwrapped
+    sim = target_env.sim
+    robot = target_env.robot
+
+    if not skip_reset:
+        env.reset(seed=seed, options={"save_data": False})
+    current_rigid = _snapshot_rigid_poses(sim)
+    reset_rigid = (
+        {str(k): [float(v) for v in vals] for k, vals in initial_reset_rigid.items()}
+        if initial_reset_rigid is not None
+        else dict(current_rigid)
+    )
+    reset_art = _snapshot_articulation_qpos(sim)
+
+    adapter = getattr(target_env, "_task_program_adapter", None)
+    tp_cfg = getattr(target_env.cfg, "task_program", None)
+    compiled = (
+        target_env.compile_task_program(tp_cfg)
+        if adapter is not None and tp_cfg is not None
+        else None
+    )
+
+    grasp_coverage = (
+        inspect_grasp_coverage(env, compiled, adapter)
+        if compiled is not None and adapter is not None
+        else []
+    )
+
+    joint_names = list(getattr(robot, "joint_names", ()))
+    qpos_limits = getattr(getattr(robot, "body_data", None), "qpos_limits", None)
+    if isinstance(qpos_limits, torch.Tensor):
+        limits_cpu = qpos_limits[0].detach().cpu().float()
+    else:
+        limits_cpu = None
+
+    seg_before_poses = (
+        {str(k): [float(v) for v in vals] for k, vals in initial_seg_poses.items()}
+        if initial_seg_poses is not None
+        else dict(current_rigid)
+    )
+    prev_qpos = robot.get_qpos()[0].detach().cpu().float()
+    seg_max_jump = 0.0
+    seg_max_jump_joint = None
+    seg_max_jump_step = None
+    seg_min_limit_margin = float("inf")
+    seg_min_limit_joint = None
+    seg_nonfinite = 0
+    step_counter = 0
+
+    def _reset_seg_joint_stats() -> None:
+        nonlocal seg_max_jump, seg_max_jump_joint, seg_max_jump_step
+        nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite, prev_qpos
+        prev_qpos = robot.get_qpos()[0].detach().cpu().float()
+        seg_max_jump = 0.0
+        seg_max_jump_joint = None
+        seg_max_jump_step = None
+        seg_min_limit_margin = float("inf")
+        seg_min_limit_joint = None
+        seg_nonfinite = 0
+
+    def step_observer(_active: tuple[bool, ...], _action: Any, _obs: Any) -> None:
+        nonlocal prev_qpos, seg_max_jump, seg_max_jump_joint, seg_max_jump_step
+        nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite, step_counter
+        step_counter += 1
+        q = robot.get_qpos()[0].detach().cpu().float()
+        if not bool(torch.isfinite(q).all()):
+            seg_nonfinite += 1
+            return
+        dq = (q - prev_qpos).abs()
+        max_val, max_idx = dq.max(dim=0)
+        mv = float(max_val.item())
+        if mv > seg_max_jump:
+            seg_max_jump = mv
+            j_idx = int(max_idx.item())
+            seg_max_jump_joint = (
+                joint_names[j_idx] if j_idx < len(joint_names) else f"joint_{j_idx}"
+            )
+            seg_max_jump_step = step_counter
+        if limits_cpu is not None and limits_cpu.shape[0] == q.shape[0]:
+            low_m = q - limits_cpu[:, 0]
+            high_m = limits_cpu[:, 1] - q
+            margins = torch.minimum(low_m, high_m)
+            min_val, min_idx = margins.min(dim=0)
+            min_v = float(min_val.item())
+            if min_v < seg_min_limit_margin:
+                seg_min_limit_margin = min_v
+                j_idx = int(min_idx.item())
+                seg_min_limit_joint = (
+                    joint_names[j_idx] if j_idx < len(joint_names) else f"joint_{j_idx}"
+                )
+        prev_qpos = q
+
+    segment_diags: list[dict[str, Any]] = []
+
+    def on_segment_completed(seg_res: Any) -> None:
+        nonlocal seg_before_poses
+        after_poses = _snapshot_rigid_poses(sim)
+        continuity = {
+            "max_step_joint_delta_rad": round(seg_max_jump, 4),
+            "max_step_joint_name": seg_max_jump_joint,
+            "max_step_index": seg_max_jump_step,
+            "min_joint_limit_margin_rad": (
+                round(seg_min_limit_margin, 4)
+                if math.isfinite(seg_min_limit_margin)
+                else None
+            ),
+            "min_limit_joint_name": seg_min_limit_joint,
+            "nonfinite_steps": seg_nonfinite,
+        }
+        diag_row = _extract_segment_diag(
+            seg_res,
+            before_poses=seg_before_poses,
+            after_poses=after_poses,
+            reset_poses=reset_rigid,
+            joint_continuity=continuity,
+            disturbance_pos_m=disturbance_pos_m,
+            disturbance_rot_deg=disturbance_rot_deg,
+        )
+        prog_seg_idx = (seg_res.metadata or {}).get("program_segment_index")
+        if isinstance(prog_seg_idx, int):
+            diag_row["segment_id"] = prog_seg_idx
+        elif start_segment_index > 0:
+            diag_row["segment_id"] = int(seg_res.segment_id) + start_segment_index
+        segment_diags.append(diag_row)
+        if on_segment_state is not None:
+            on_segment_state(
+                seg_res,
+                program_segment_index=int(diag_row["segment_id"]),
+                reset_rigid=reset_rigid,
+                after_poses=after_poses,
+            )
+        seg_before_poses = after_poses
+        _reset_seg_joint_stats()
+
+    ep_res = execute_demo_episode(
+        env,
+        segments=custom_segments,
+        step_observer=step_observer,
+        on_segment_completed=on_segment_completed,
+    )
+
+    final_acceptance: dict[str, Any] | None = None
+    if getattr(target_env, "_final_acceptance_rules", ()):
+        try:
+            accepted_mask, completion_mask, measurement = (
+                target_env._evaluate_final_task_acceptance()
+            )
+            conds: dict[str, Any] = {}
+            if measurement is not None:
+                for cname, cres in (
+                    getattr(measurement, "conditions", None) or {}
+                ).items():
+                    conds[str(cname)] = {
+                        "status": getattr(cres, "status", None),
+                        "reason": getattr(cres, "reason", None),
+                        "metrics": {
+                            str(k): (
+                                float(v[0].item())
+                                if isinstance(v, torch.Tensor) and v.numel() >= 1
+                                else v
+                            )
+                            for k, v in (getattr(cres, "metrics", None) or {}).items()
+                        },
+                    }
+            final_acceptance = {
+                "accepted": bool(accepted_mask[0].item()),
+                "program_completed": bool(completion_mask[0].item()),
+                "physical_satisfied": bool(
+                    measurement is not None and bool(measurement.satisfied[0].item())
+                ),
+                "conditions": conds,
+            }
+        except Exception as err:
+            final_acceptance = {
+                "accepted": False,
+                "physical_satisfied": False,
+                "error": f"{type(err).__name__}: {err}",
+            }
+
+    first_failure = classify_first_failure(
+        grasp_coverage=grasp_coverage,
+        segments=segment_diags,
+        episode_completed=bool(ep_res.completed),
+        episode_success=bool(ep_res.all_success),
+        terminal_reason=ep_res.terminal_reason,
+        final_acceptance=final_acceptance,
+    )
+    if first_failure.get("segment_index") is not None and 0 <= int(
+        first_failure["segment_index"]
+    ) < len(segment_diags):
+        first_failure["segment_index"] = int(
+            segment_diags[int(first_failure["segment_index"])]["segment_id"]
+        )
+
+    return {
+        "schema": SCHEMA_VERSION,
+        "deployment": str(selector_path),
+        "seed": int(seed),
+        "renderer": renderer,
+        "renderer_reason": renderer_reason,
+        "robot_uid": getattr(robot, "uid", None),
+        "control_parts": sorted(getattr(robot, "control_parts", {}).keys()),
+        "wall_s": round(time.monotonic() - started, 3),
+        "completed": bool(ep_res.completed),
+        "success": bool(ep_res.all_success),
+        "terminal_reason": ep_res.terminal_reason,
+        "total_steps": int(ep_res.length),
+        "segments_passed": sum(1 for s in segment_diags if s["success"]),
+        "segments_total": len(segment_diags),
+        "first_failure": first_failure,
+        "grasp_coverage": grasp_coverage,
+        "reset_rigid_poses": {
+            uid: [round(v, 4) for v in pose] for uid, pose in reset_rigid.items()
+        },
+        "reset_articulation_qpos": reset_art,
+        "final_acceptance": final_acceptance,
+        "segments": segment_diags,
+    }
+
+
+def run_diagnosis_in_process(
+    selector_path: Path,
+    *,
+    seed: int = 0,
+    device: str | None = None,
+    renderer: str = "auto",
+    disable_sensor: bool = True,
+    disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
+    disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
+) -> dict[str, Any]:
+    """Build a fresh environment in-process, run read-only physical diagnosis, and close cleanly."""
+    selector_path = selector_path.resolve(strict=True)
+    started = time.monotonic()
+    try:
+        raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+        env_ref = raw_selector.get("environment")
+        from embodichain.utils.config_paths import resolve_config_path
+
+        if isinstance(env_ref, Mapping) and isinstance(env_ref.get("component"), str):
+            env_path = resolve_config_path(
+                env_ref["component"], base_dir=selector_path.parent
+            )
+            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
+        elif isinstance(env_ref, str):
+            env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
+            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
+        else:
+            env_raw = {}
+        resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
+            raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
+        )
+        physics = str(
+            raw_selector.get("physics") or env_raw.get("physics") or "default"
+        )
+        effective_device = device or ("cuda:0" if physics == "newton" else "cpu")
+    except Exception as err:
+        return {
+            "schema": SCHEMA_VERSION,
+            "deployment": str(selector_path),
+            "seed": int(seed),
+            "wall_s": round(time.monotonic() - started, 3),
+            "completed": False,
+            "success": False,
+            "terminal_reason": "static_decode_failed",
+            "first_failure": classify_first_failure(
+                static_error=f"{type(err).__name__}: {err}"
+            ),
+            "grasp_coverage": [],
+            "segments": [],
+        }
+
+    import gymnasium as gym
+    from embodichain.lab.gym.utils.gym_utils import (
+        add_env_launcher_args_to_parser,
+        build_env_cfg_from_args,
+    )
+    from embodichain.lab.gym.utils.registration import (
+        discover_task_packages,
+        execute_init_hooks,
+    )
+
+    env = None
+    try:
+        discover_task_packages()
+        execute_init_hooks()
+        parser = argparse.ArgumentParser()
+        add_env_launcher_args_to_parser(parser, require_gym_config=True)
+        argv = [
+            "--gym-config",
+            str(selector_path),
+            "--seed",
+            str(seed),
+            "--device",
+            effective_device,
+            "--headless",
+            "--renderer",
+            resolved_renderer,
+            "--filter-dataset-saving",
+        ]
+        if disable_sensor:
+            argv.append("--disable-sensor")
+        args = parser.parse_args(argv)
+        cfg, merged, kwargs = build_env_cfg_from_args(args)
+        env = gym.make(merged["id"], cfg=cfg, **kwargs)
+        return diagnose_live_env(
+            env,
+            seed=seed,
+            selector_path=selector_path,
+            renderer=resolved_renderer,
+            renderer_reason=renderer_reason,
+            disturbance_pos_m=disturbance_pos_m,
+            disturbance_rot_deg=disturbance_rot_deg,
+        )
+    except Exception as err:
+        return {
+            "schema": SCHEMA_VERSION,
+            "deployment": str(selector_path),
+            "seed": int(seed),
+            "renderer": resolved_renderer,
+            "renderer_reason": renderer_reason,
+            "wall_s": round(time.monotonic() - started, 3),
+            "completed": False,
+            "success": False,
+            "terminal_reason": "diagnosis_exception",
+            "first_failure": classify_first_failure(
+                static_error=f"{type(err).__name__}: {err}"
+            ),
+            "grasp_coverage": [],
+            "segments": [],
+        }
+    finally:
+        if env is not None:
+            env.close()
+
+
+def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
+    """Format a compact high-signal text+JSON digest for CLI or Codex consumption."""
+    ff = report.get("first_failure") or {}
+    compact = {
+        "schema": report.get("schema"),
+        "seed": report.get("seed"),
+        "renderer": report.get("renderer"),
+        "completed": report.get("completed"),
+        "success": report.get("success"),
+        "terminal_reason": report.get("terminal_reason"),
+        "segments_passed": report.get("segments_passed"),
+        "segments_total": report.get("segments_total"),
+        "total_steps": report.get("total_steps"),
+        "wall_s": report.get("wall_s"),
+        "first_failure": ff,
+        "grasp_coverage": report.get("grasp_coverage", []),
+        "final_acceptance": report.get("final_acceptance"),
+        "segments": [
+            {
+                "id": s.get("segment_id"),
+                "name": s.get("name"),
+                "ok": s.get("success"),
+                "outcome": s.get("outcome_kind"),
+                "steps": s.get("steps"),
+                "max_joint_jump_rad": (s.get("joint_continuity") or {}).get(
+                    "max_step_joint_delta_rad"
+                ),
+                "min_limit_margin_rad": (s.get("joint_continuity") or {}).get(
+                    "min_joint_limit_margin_rad"
+                ),
+                "unintended_disturbances": s.get("unintended_disturbances", []),
+                "runtime_failures": s.get("runtime_failures", []),
+                "plan_failures": s.get("plan_failures", []),
+            }
+            for s in (report.get("segments") or [])
+        ],
+    }
+    return json.dumps(compact, ensure_ascii=False, indent=2)
+
+
+def run_diagnosis_sandboxed(
+    selector_in_sandbox: str,
+    *,
+    work_dir: Path,
+    repo_root: Path,
+    data_root: Path,
+    cache_dir: Path,
+    out_json_host: Path,
+    log_path: Path,
+    seed: int = 0,
+    device: str = "cpu",
+    renderer: str = "no-render",
+    disable_sensor: bool = True,
+    python_prefix: Path | None = None,
+    extra_ro_binds: Sequence[tuple[Path, str]] = (),
+    extra_rw_binds: Sequence[tuple[Path, str]] = (),
+    masked_paths: Sequence[str] = (),
+    timeout_s: float = 360.0,
+    lock_paths: Sequence[Path] = (),
+    admit_gib: float = DEFAULT_ADMIT_GIB,
+    stop_gib: float = DEFAULT_STOP_GIB,
+    min_gpu_free_mib: int = 2048,
+    stats: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], int, float]:
+    """Run ``run_diagnosis_in_process`` inside an offline GPU bubblewrap sandbox."""
+    from ._evaluator import _sim_rw_binds
+    from ._workspace import HARNESS_REPO_RELPATH
+
+    effective_masked = tuple(
+        p for p in masked_paths if not p.rstrip("/").endswith(HARNESS_REPO_RELPATH)
+    )
+
+    out_json_host = out_json_host.resolve()
+    out_json_host.parent.mkdir(parents=True, exist_ok=True)
+    if out_json_host.exists():
+        out_json_host.unlink()
+    python_env = (python_prefix or Path(sys.prefix)).resolve()
+    out_mount = "/diag_out"
+
+    inner_script = (
+        "import json, sys; from pathlib import Path; "
+        "from embodichain.gen_sim.task_program_agent._diagnose import run_diagnosis_in_process; "
+        "sel, seed_s, dev, ren, ds_s, out_p = sys.argv[1:7]; "
+        "rep = run_diagnosis_in_process(Path(sel), seed=int(seed_s), device=dev, renderer=ren, disable_sensor=(ds_s=='1')); "
+        "Path(out_p).write_text(json.dumps(rep, indent=2, ensure_ascii=False) + '\\n', encoding='utf-8'); "
+        "sys.exit(0 if rep.get('success') else 2)"
+    )
+
+    cmd = sandbox(
+        work_dir,
+        gpu=True,
+        python=python_env,
+        pythonpath=EVAL_GPU_PYTHONPATH,
+        ro_binds=(
+            (repo_root.resolve(), "/src"),
+            (data_root.resolve(), "/data"),
+            *extra_ro_binds,
+        ),
+        rw_binds=_sim_rw_binds(
+            cache_dir,
+            data_root,
+            extra=((out_json_host.parent, out_mount), *extra_rw_binds),
+        ),
+        masked_paths=effective_masked,
+    ) + [
+        "--",
+        "/opt/py/bin/python",
+        "-B",
+        "-c",
+        inner_script,
+        selector_in_sandbox,
+        str(seed),
+        device,
+        renderer,
+        "1" if disable_sensor else "0",
+        f"{out_mount}/{out_json_host.name}",
+    ]
+
+    shared_stats = stats if stats is not None else {}
+
+    def _exec() -> tuple[int, float]:
+        free_vram = gpu_free_mib()
+        if free_vram is not None and free_vram < min_gpu_free_mib:
+            raise MemoryError(
+                f"GPU free VRAM {free_vram} MiB < {min_gpu_free_mib} MiB admission floor"
+            )
+        started = time.monotonic()
+        with child(cmd, log_path, admit_gib=admit_gib) as proc:
+            while proc.poll() is None:
+                check(started, timeout_s, shared_stats, stop_gib=stop_gib)
+                time.sleep(0.1)
+            rc = proc.returncode
+        return rc, time.monotonic() - started
+
+    if lock_paths:
+        with serial_lock(lock_paths):
+            rc, wall = _exec()
+    else:
+        rc, wall = _exec()
+
+    if out_json_host.is_file():
+        report = json.loads(out_json_host.read_text(encoding="utf-8"))
+    else:
+        tail = (
+            log_path.read_bytes()[-1200:].decode(errors="replace")
+            if log_path.is_file()
+            else ""
+        )
+        report = {
+            "schema": SCHEMA_VERSION,
+            "deployment": selector_in_sandbox,
+            "seed": seed,
+            "wall_s": round(wall, 3),
+            "completed": False,
+            "success": False,
+            "terminal_reason": f"diagnosis_no_output_rc_{rc}",
+            "first_failure": classify_first_failure(
+                static_error=tail.strip() or f"Diagnosis exited with rc={rc}"
+            ),
+            "grasp_coverage": [],
+            "segments": [],
+        }
+    return report, rc, wall
