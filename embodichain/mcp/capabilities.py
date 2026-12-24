@@ -32,10 +32,12 @@ import math
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import anyio
 import yaml
 from dexsim.runtime import Session
 from dexsim.runtime.errors import DexSimRuntimeError
@@ -77,9 +79,15 @@ def create_server(
             spec.policy_id: spec for spec in list_policy_specs(session_attachable=True)
         }
 
-    def call(module: str, **arguments: Any) -> dict[str, Any]:
+    def call(
+        module: str, cancel: threading.Event | None = None, **arguments: Any
+    ) -> dict[str, Any]:
         try:
-            return session.invoke(module, **arguments)
+            if cancel is None:
+                return _without_negative_zero(session.invoke(module, **arguments))
+            return _without_negative_zero(
+                session.invoke_cancellable(module, cancel, **arguments)
+            )
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc
 
@@ -94,13 +102,17 @@ def create_server(
             raise ToolError(f"unknown capability {capability!r}; has {available}")
         return file_path, reg_spec
 
-    def invoke(capability: str, **arguments: Any) -> dict[str, Any]:
-        path, reg_spec = find(capability)
+    def prepared(capability: str) -> tuple[Path, dict[str, Any], PolicySpec | None]:
+        path, spec = find(capability)
         if path is None:
-            assert reg_spec is not None
             raise ToolError(f"{capability} needs prepare_capability first")
-        if "prepare" in _read(path):
+        cap = _read(path)
+        if "prepare" in cap:
             raise ToolError(f"{capability} needs prepare_capability first")
+        return path, cap, spec
+
+    def invoke(capability: str, **arguments: Any) -> dict[str, Any]:
+        path, _, _ = prepared(capability)
         return call(_LOADER, capability=str(path), **arguments)
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
@@ -190,29 +202,53 @@ def create_server(
             "source": "policy_registry",
         }
 
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def describe_command(capability: str, command: str) -> dict[str, Any]:
+        """A command's template and, for a skill command, the ``goal`` keys and
+        ``options`` (each with its meaning, units and frame, and options with
+        their defaults) that command_capability's
+        ``overrides`` can change, e.g. grasp offset, approach direction,
+        pre-grasp distance, lift height, or where on a support to place."""
+        return invoke(capability, action="describe", command=command)
+
     @server.tool()
     def attach_capability(
-        capability: str, robot: str, bindings: dict[str, str] | None = None
+        capability: str,
+        robot: str,
+        bindings: dict[str, str] | None = None,
+        overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Attach a capability's controller to the robot at Scene path ``robot``.
 
-        ``bindings`` maps role names to Scene paths.
+        ``bindings`` maps role names to Scene paths. ``overrides`` replaces
+        fields of the capability's controller configuration, e.g.
+        ``{"gripper": {"grasp": [0.01, 0.01]}}``; attach again to change them.
         """
-        return invoke(capability, action="attach", robot=robot, bindings=bindings or {})
+        return invoke(
+            capability,
+            action="attach",
+            robot=robot,
+            bindings=bindings or {},
+            overrides=overrides,
+        )
 
     @server.tool()
     def command_capability(
         capability: str,
         robot: str,
-        command: str,
+        command: str | None = None,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
+        sequence: list[dict[str, Any]] | None = None,
+        dry_run: bool = False,
     ) -> dict[str, Any]:
         """Send one of the capability's commands to its attached controller.
 
-        Give the roles the command uses in ``bindings`` and numeric fields in
-        ``values``. Then advance with dexsim_step_simulation or use
-        ``execute_capability``.
+        Use bindings for Scene paths and values for numeric fields. A sequence
+        contains ordered {command, bindings, values, overrides} steps planned
+        together. describe_command lists the available skill overrides.
+        dry_run returns {planned, error} without replacing the current motion.
         """
         return invoke(
             capability,
@@ -221,154 +257,131 @@ def create_server(
             command=command,
             bindings=bindings or {},
             values=values,
+            overrides=overrides,
+            sequence=sequence,
+            dry_run=dry_run,
         )
 
     @server.tool()
-    def execute_capability(
+    async def execute_capability(
         capability: str,
         robot: str,
         command: str | None = None,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
+        overrides: dict[str, Any] | None = None,
+        sequence: list[dict[str, Any]] | None = None,
         duration_s: float | None = None,
         steps: int | None = None,
         max_steps: int = 20000,
     ) -> dict[str, Any]:
-        """Command an attached capability and advance simulation appropriately.
+        """Optionally send a command or sequence and advance simulation.
 
-        For ``episodic`` capabilities (such as Atomic Skills or finite clips),
-        steps until ``controllers_idle`` (up to ``max_steps``). For ``continuous``
-        policies (such as velocity locomotion), advances for ``steps`` or
-        ``duration_s`` (falling back to the capability's ``default_duration_s``
-        or 5.0 s) so execution terminates cleanly without waiting for idle.
+        Episodic controllers with a busy signal stop at controllers_idle.
+        Continuous controllers run for steps or duration_s, defaulting to the
+        declared duration or five seconds. max_steps caps both modes.
+        A failed final grasp sets state to failed. outcome reports measured
+        errors. disturbed lists other bodies that moved over 5 mm or 3 degrees.
         """
-        path, reg_spec = find(capability)
-        if path is None:
-            raise ToolError(f"{capability} needs prepare_capability first")
-        cap = _read(path)
-        if "prepare" in cap:
-            raise ToolError(f"{capability} needs prepare_capability first")
 
-        if command is not None:
-            invoke(
-                capability,
-                action="command",
-                robot=robot,
-                command=command,
-                bindings=bindings or {},
-                values=values,
-            )
+        def run(cancel: threading.Event) -> dict[str, Any]:
+            path, cap, spec = prepared(capability)
+            if command is not None or sequence is not None:
+                call(
+                    _LOADER,
+                    capability=str(path),
+                    action="command",
+                    robot=robot,
+                    command=command,
+                    bindings=bindings or {},
+                    values=values,
+                    overrides=overrides,
+                    sequence=sequence,
+                )
 
-        execution_mode = str(
-            cap.get("execution_mode")
-            or (
-                reg_spec.interface.execution_mode
-                if reg_spec is not None
-                else "episodic"
-            )
-        )
-        default_dur = cap.get("default_duration_s")
-        if default_dur is None and reg_spec is not None:
-            default_dur = reg_spec.interface.default_duration_s
-
-        status = call(_CONTROL, action="status")
-        dt = float(status["physics_dt"])
-        controllers_list = status.get("controllers")
-        target_pre: Mapping[str, Any] | None = None
-        if isinstance(controllers_list, Sequence):
-            target_pre = next(
-                (
-                    entry
-                    for entry in controllers_list
-                    if isinstance(entry, Mapping) and entry.get("robot") == robot
-                ),
+            summary = _summary(cap, registry_spec=spec)
+            execution_mode = summary["execution_mode"]
+            status = call(_CONTROL, action="status")
+            dt = float(status["physics_dt"])
+            controller = next(
+                (c for c in status.get("controllers", []) if c["robot"] == robot),
                 None,
             )
-
-        def _horizon_budget(fallback_s: float | None) -> int:
-            if steps is not None:
-                return min(max(1, int(steps)), max_steps)
-            target_s = duration_s if duration_s is not None else default_dur
-            if target_s is None:
-                target_s = fallback_s
-            if target_s is None:
-                return max_steps
-            return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
-
-        if execution_mode == "continuous":
-            step_budget = _horizon_budget(fallback_s=5.0)
-            stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
-        else:
-            # Adapters without a ``busy()`` hook report ``busy: None`` in ControlHub
-            # and would cause ``until="controllers_idle"`` to exit after one physics
-            # step. Advance them to their declared horizon instead.
-            adapter_has_busy = (target_pre is None) or (
-                target_pre.get("busy") is not None
+            wait_for_idle = execution_mode == "episodic" and (
+                controller is None or controller.get("busy") is not None
             )
-            if adapter_has_busy:
-                if steps is not None:
-                    step_budget = min(max(1, int(steps)), max_steps)
-                elif duration_s is not None:
-                    step_budget = min(
-                        max(1, math.ceil(float(duration_s) / dt)), max_steps
-                    )
-                else:
-                    step_budget = max_steps
-                stepped = call(
-                    _CONTROL,
-                    action="step",
-                    dt=dt,
-                    steps=step_budget,
-                    until="controllers_idle",
-                )
+            duration = duration_s
+            if duration is None and not wait_for_idle:
+                duration = summary.get("default_duration_s")
+                if duration is None and execution_mode == "continuous":
+                    duration = 5.0
+            budget = steps
+            if budget is None and duration is not None:
+                budget = math.ceil(duration / dt)
+            step_budget = (
+                max_steps if budget is None else min(max(1, budget), max_steps)
+            )
+            stepped = call(
+                _CONTROL,
+                cancel,
+                action="step",
+                dt=dt,
+                steps=step_budget,
+                watch=True,
+                **({"until": "controllers_idle"} if wait_for_idle else {}),
+            )
+            robot_status = call(_CONTROL, action="status", robot=robot)
+            hub_state = robot_status.get("state")
+            hub_reason = robot_status.get("reason")
+            report = robot_status.get("adapter_report") or {}
+            outcome = report.get("outcome") or robot_status.get("metrics") or {}
+            error = report.get("error")
+            report_state = report.get("state")
+
+            if hub_state == "failed":
+                state = "failed"
+                error = error or hub_reason or "controller failed"
+            elif hub_state == "paused" and execution_mode == "continuous":
+                state = "paused"
+                error = error or hub_reason
+            elif report_state == "failed":
+                state = "failed"
+                error = error or hub_reason
+            elif execution_mode == "continuous":
+                state = "done"
+            elif report_state:
+                state = str(report_state)
+            elif hub_state == "paused":
+                state = "done"
             else:
-                step_budget = _horizon_budget(fallback_s=None)
-                stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+                state = "running"
 
-        robot_status = call(_CONTROL, action="status", robot=robot)
-        hub_state = robot_status.get("state")
-        hub_reason = robot_status.get("reason")
-        report = robot_status.get("adapter_report") or {}
-        outcome = report.get("outcome") or robot_status.get("metrics") or {}
-        error = report.get("error")
-        report_state = report.get("state")
+            if (
+                state == "done"
+                and isinstance(outcome, Mapping)
+                and outcome.get("grasped") is False
+            ):
+                state = "failed"
+            named = outcome.get("objects", {})
+            result: dict[str, Any] = {
+                "state": state,
+                "execution_mode": execution_mode,
+                "steps": stepped.get("steps", step_budget),
+                "error": error,
+                "outcome": outcome,
+                "disturbed": [m for m in stepped["moved"] if m["object"] not in named],
+            }
+            if hub_reason is not None:
+                result["reason"] = hub_reason
+            if "control_step" in robot_status:
+                result["control_steps"] = robot_status["control_step"]
+            return result
 
-        if hub_state == "failed":
-            state = "failed"
-            error = error or hub_reason or "controller failed"
-        elif hub_state == "paused" and execution_mode == "continuous":
-            state = "paused"
-            error = error or hub_reason
-        elif report_state == "failed":
-            state = "failed"
-            error = error or hub_reason
-        elif execution_mode == "continuous":
-            state = "done"
-        elif report_state:
-            state = str(report_state)
-        elif hub_state == "paused":
-            state = "done"
-        else:
-            state = "running"
-
-        if (
-            state == "done"
-            and isinstance(outcome, Mapping)
-            and outcome.get("grasped") is False
-        ):
-            state = "failed"
-        result: dict[str, Any] = {
-            "state": state,
-            "execution_mode": execution_mode,
-            "steps": stepped.get("steps", step_budget),
-            "error": error,
-            "outcome": outcome,
-        }
-        if hub_reason is not None:
-            result["reason"] = hub_reason
-        if "control_step" in robot_status:
-            result["control_steps"] = robot_status["control_step"]
-        return result
+        cancel = threading.Event()
+        try:
+            return await anyio.to_thread.run_sync(run, cancel, abandon_on_cancel=True)
+        finally:
+            cancel.set()
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:
@@ -391,6 +404,16 @@ def create_server(
         return call(_CONTROL, action="detach", robot=robot)
 
     return server
+
+
+def _without_negative_zero(value: Any) -> Any:
+    if isinstance(value, float):
+        return value + 0.0
+    if isinstance(value, dict):
+        return {key: _without_negative_zero(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_negative_zero(item) for item in value]
+    return value
 
 
 def _matches_filter(

@@ -69,6 +69,7 @@ from embodichain.lab.sim.atomic_skills.primitives._helpers import (
     plan_named_arm_trajectory,
     require_shared_task_state_key,
     split_joint_trajectory_at_pose,
+    unreachable_pose_messages,
 )
 from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
 from embodichain.lab.sim.affordance.sampling import (
@@ -281,7 +282,8 @@ class PickUpOptions(SkillOptions):
     cartesian_lift: bool = False
     """Preserve a straight world-Z lift with IK interpolation and native limits.
 
-    Mutually exclusive with explicit ``MotionPolicy.phase_paths``.
+    Requires ``MotionPolicy.strategy="ik_interp"`` (``motion_policy`` override);
+    mutually exclusive with explicit ``MotionPolicy.phase_paths``.
     """
 
     initial_lift_height: float = field(default=0.0, kw_only=True)
@@ -1082,6 +1084,21 @@ class PickUp(
             device=self.device,
             name="Pick-up trajectory success",
         )
+        messages = ()
+        if grasp_xpos.dim() == 3 and not bool(success_mask[grasp_success].all()):
+            messages = unreachable_pose_messages(
+                self.robot,
+                manipulator.control_part,
+                {
+                    "pre_grasp": pre_grasp_pose(grasp_xpos, options.pre_grasp_distance),
+                    "grasp": grasp_xpos,
+                    "lift": translate_pose_world(
+                        grasp_xpos, grasp_xpos.new_tensor([0, 0, options.lift_height])
+                    ),
+                },
+                start_arm_qpos,
+                context.env_ids,
+            )
         return self._assemble_pick_plan(
             request,
             context,
@@ -1098,6 +1115,7 @@ class PickUp(
             grasp_qpos=sampled_close_qpos(affordance_sample),
             replannable=True,
             provenance=None,
+            messages=messages,
         )
 
     @staticmethod
@@ -1309,6 +1327,7 @@ class PickUp(
         replannable: bool,
         provenance: dict[str, object] | None,
         grasp_qpos: torch.Tensor | None = None,
+        messages: tuple[str, ...] = (),
     ) -> SkillPlan:
         """Assemble Pick semantics shared by native and external motion."""
         if isinstance(request.goal, ContactPickUpGoal):
@@ -1364,6 +1383,7 @@ class PickUp(
             expected_effects=effects,
             effect_verification=requirement,
             diagnostics=PlannerDiagnostics(
+                messages=messages,
                 backend=(
                     self.planning_services.planner_name
                     if provenance is None

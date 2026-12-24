@@ -44,6 +44,40 @@ if TYPE_CHECKING:
     from ..policies import MotionPolicy
 
 
+def unreachable_pose_messages(
+    robot: Robot,
+    control_part: str,
+    poses: Mapping[str, torch.Tensor],
+    seed: torch.Tensor,
+    env_ids: torch.Tensor | None,
+) -> tuple[str, ...]:
+    """Name each ``(B, 4, 4)`` pose with no IK solution from ``seed`` or zero joints.
+
+    A failed motion plan says only that it failed; this tells the caller which
+    phase of a skill is out of reach and where its end-effector target is.
+    """
+    kwargs = {} if env_ids is None else {"env_ids": env_ids}
+    messages = []
+    for name, pose in poses.items():
+        reached = torch.zeros(pose.shape[0], dtype=torch.bool, device=pose.device)
+        for joint_seed in (seed, torch.zeros_like(seed)):
+            success, _ = robot.compute_ik(
+                pose, joint_seed=joint_seed, name=control_part, **kwargs
+            )
+            reached |= success.to(reached.device).reshape(-1)
+        if not bool(reached.all()):
+            x, y, z = pose[~reached][0, :3, 3].tolist()
+            messages.append(
+                f"{name} pose has no IK solution: end-effector at ({x:.3f}, {y:.3f}, {z:.3f})"
+            )
+    if not messages:
+        messages.append(
+            f"each phase pose ({', '.join(poses)}) has an IK solution; the motion "
+            "between them could not be planned (e.g. joint limits along the path)"
+        )
+    return tuple(messages)
+
+
 def resolve_batched_pose(
     pose: torch.Tensor,
     *,

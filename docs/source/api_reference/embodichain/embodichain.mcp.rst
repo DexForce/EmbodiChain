@@ -68,16 +68,19 @@ ones a deployment enables.
 
    attach_capability
    capability_controls
+   describe_command
    load_capability
    run
 
 .. autofunction:: attach_capability
 .. autofunction:: capability_controls
+.. autofunction:: describe_command
 .. autofunction:: load_capability
 .. autofunction:: run
 
-The DexPilot plugin in ``embodichain/lab/sim/dexsim_session/dexpilot_plugin``
-serves the capability YAMLs as MCP tools through this server.
+The standalone DexPilot plugin in ``dexpilot-plugins/plugins/embodichain``
+supplies capability YAMLs and launches the SDK's MCP server. Other clients can
+pass their own YAML directory with ``--capabilities``.
 
 .. currentmodule:: embodichain.mcp.capabilities
 
@@ -109,6 +112,7 @@ serves the capability YAMLs as MCP tools through this server.
    bind_session_robot
    resolve_session_robot_cfg
    session_rigid_objects
+   skill_fields
 
 .. autoclass:: AtomicSkillAdapter
 .. autoclass:: SessionRigidObject
@@ -116,6 +120,7 @@ serves the capability YAMLs as MCP tools through this server.
 .. autofunction:: bind_session_robot
 .. autofunction:: resolve_session_robot_cfg
 .. autofunction:: session_rigid_objects
+.. autofunction:: skill_fields
 
 .. currentmodule:: embodichain.lab.sim.dexsim_session.act
 

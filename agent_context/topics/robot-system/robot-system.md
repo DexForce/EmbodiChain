@@ -71,7 +71,11 @@ entry points): `capabilities.py` loads a project's capability YAML (adapter
 `module:Class` or Policy Spec file, roles, timing, models/resources, config,
 named commands) and expands it into `ControlHub.attach` / `command`, binding
 `$role` strings to Scene paths, resolving a `place` `support` into the held
-object's target pose and packing `fields` commands. Examples live in
+object's target pose, merging per-call `overrides` into a skill command and
+packing `fields` commands; `dry_run` plans through `ControlHub.adapter(robot).plan`
+without moving. The external DexPilot plugin owns its manifest, capability
+YAMLs, preparation scripts and agent skill. EC provides the SDK and MCP server.
+Examples live in
 `examples/sim/dexsim_session/`. Motion Profiles reach YAMLs as exported Spec
 files (`examples/learning/policy_evaluation/export_spec.py`); the ANYmal-C
 adapter lives in `extensions/models/policy/anymal_c.py`. Guide:
@@ -144,8 +148,10 @@ the presentation. Desktop views share `embodichain/lab/visualization/_camera_vie
 session-attachable policies from `embodichain.policy_registry`. `prepare_capability`
 materializes registry policies via `python -m embodichain.lab.policy._prepare_capability`
 into `--data-directory`, and `execute_capability` dispatches `episodic`
-capabilities with `until="controllers_idle"` versus `continuous` policies over a
-finite `duration_s` / `steps` horizon. `FlatVelocityRLSessionAdapter` enables
+controllers with a busy signal until idle. Other controllers run for a
+finite horizon. Cancellable stepping reports the adapter's measured `outcome`
+and the other bodies moved during execution in `disturbed`.
+`FlatVelocityRLSessionAdapter` enables
 official flat-velocity RL checkpoints (`g1_flat`, `go1_flat`, `go2_flat`,
 `h1_2_flat`, `anymal_c_flat`, `microduck_flat`) to run directly inside DexSim
 `ControlHub` sessions without constructing an `EmbodiedEnv`. Guide:

@@ -55,6 +55,7 @@ def _adapter(compile_result=None, compile_error=None):
     adapter.robot.get_joint_ids.return_value = [0, 1]
     adapter.objects = {}
     adapter.order = [1, 0]
+    adapter.fingers = []
     adapter.reset(None)
     return adapter, engine
 
@@ -63,7 +64,10 @@ def _frame(revision, controls, target=(0.0, 0.0), objects=None):
     return SimpleNamespace(
         task_state={"robot": "arm_a", "controls_revision": revision},
         controls=controls,
-        robot_state=SimpleNamespace(target_qpos=np.asarray(target, np.float32)),
+        robot_state=SimpleNamespace(
+            target_qpos=np.asarray(target, np.float32),
+            qpos=np.asarray(target, np.float32),
+        ),
         observation={"objects": objects or {}},
     )
 
@@ -144,7 +148,7 @@ def test_planning_failure_and_errors_leave_the_adapter_running():
 
     out = adapter.infer(_frame(2, {"skill": "pour", "goal": {}}))
     assert adapter.report()["state"] == "failed"
-    assert "_pour" in adapter.report()["error"]
+    assert "unknown skill 'pour'" in adapter.report()["error"]
     assert out.termination_reason is None
 
 
@@ -577,3 +581,54 @@ def test_a_scene_robot_needs_no_registry_configuration():
     missing = AtomicSkillAdapter(SimpleNamespace(config={}))
     with pytest.raises(ValueError, match="arm_joints and end_link"):
         missing._scene_robot_cfg("/World/fr3")
+
+
+def _done(adapter, skill, start, now, qpos, final=(0.0, 0.0)):
+    """``adapter`` after one ``skill`` on "cube" moved it from ``start`` to ``now``."""
+    adapter.goals = [(skill, {"object": "cube"})]
+    adapter.start_poses = {"cube": start.numpy()}
+    adapter.objects = {
+        "cube": SessionRigidObject("cube", now.numpy(), torch.device("cpu"))
+    }
+    adapter.qpos = np.asarray(qpos, float)
+    adapter.final = np.asarray(final, float)
+    return adapter._outcome()
+
+
+def test_the_outcome_reports_errors_and_judges_only_the_grasp():
+    adapter, _ = _adapter()
+    adapter.gripper, adapter.fingers = {"joints": ["j1"], "grasp": [0.0]}, [1]
+    lifted, resting = _pose(0.5, 0.0, 0.15), _pose(0.5, 0.0, 0.1)
+    held = _done(adapter, "pick_up", resting, lifted, qpos=(0.2, 0.01))
+    # The fingers stop on the object; only the arm joint counts as error.
+    assert held["joint_error"] == pytest.approx(0.2)
+    assert held["objects"]["cube"]["risen"] == pytest.approx(0.05)
+    assert held["grasped"] and held["gripper_short_of_closed"] == pytest.approx(0.01)
+    assert not _done(adapter, "pick_up", resting, resting, qpos=(0.0, 0.0))["grasped"]
+    # Closed fingers mean nothing is between them, even when the object rose.
+    assert not _done(adapter, "pick_up", resting, lifted, qpos=(0.0, 0.0))["grasped"]
+    placed = _done(adapter, "place", lifted, resting, qpos=(0.0, 0.0))
+    assert "grasped" not in placed and "ok" not in placed
+
+    adapter.gripper, adapter.fingers = None, []
+    assert _done(adapter, "pick_up", resting, lifted, qpos=(0.0, 0.0))["grasped"]
+
+
+def test_a_dry_run_plans_without_touching_the_motion():
+    adapter, engine = _adapter(_compiled([[1.0, 10.0], [2.0, 20.0]]))
+    adapter.scene = SimpleNamespace(handles={})
+    command = {"skill": "move_joints", "goal": {"target": [10.0, 2.0]}}
+    adapter.infer(_frame(1, command))
+    before = (
+        adapter.trajectory.copy(),
+        adapter.cursor,
+        adapter.revision,
+        adapter.state,
+    )
+
+    assert adapter.plan([command]) == {"planned": True, "error": None}
+    engine.compile.return_value = _compiled([[0.0, 0.0]], success=False)
+    result = adapter.plan([command, command])
+    assert not result["planned"] and "step 1 (move_joints)" in result["error"]
+    after = (adapter.trajectory, adapter.cursor, adapter.revision, adapter.state)
+    assert after[0].tolist() == before[0].tolist() and after[1:] == before[1:]

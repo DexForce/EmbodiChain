@@ -35,10 +35,7 @@ from embodichain.lab.sim.dexsim_session.capabilities import (
 )
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples/sim/dexsim_session"
-PLUGIN = (
-    Path(__file__).resolve().parents[2]
-    / "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities"
-)
+CAPABILITIES = Path(__file__).resolve().parents[1] / "fixtures/dexsim_session"
 
 _PICK = {
     "schema_version": 1,
@@ -234,7 +231,7 @@ def test_commands_reach_only_the_capability_that_attached(tmp_path, monkeypatch)
 @pytest.mark.parametrize(
     "name, adapter",
     [
-        (PLUGIN / "ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
+        (CAPABILITIES / "ur5_pgi_pick_place.yaml", "skills:AtomicSkillAdapter"),
         (EXAMPLES / "rp1_loaded_step_up.yaml", "rp1:RP1ClipAdapter"),
     ],
 )
@@ -257,3 +254,131 @@ def _strings(value):
     elif isinstance(value, list):
         for item in value:
             yield from _strings(item)
+
+
+_PLACE = {
+    **_PICK,
+    "roles": {"object": "movable_object", "destination": "support_surface"},
+    "commands": {
+        "place": {
+            "skill": "place",
+            "goal": {"object": "$object", "support": "$destination", "clearance": 0.01},
+            "options": {"lift_height": 0.05},
+        },
+        "velocity": {"fields": ["vx"], "control_key": "command"},
+    },
+}
+_ROLES = {"object": "/cube", "destination": "/platform"}
+
+
+def test_overrides_merge_into_the_template_and_replace_other_goal_modes():
+    merged = capability_controls(
+        _PLACE,
+        "place",
+        _ROLES,
+        overrides={
+            "goal": {"support_offset": [0.1, 0.0]},
+            "options": {"lift_height": 0.1},
+        },
+    )
+    assert merged["goal"] == {
+        "object": "/cube",
+        "support": "/platform",
+        "clearance": 0.01,
+        "support_offset": [0.1, 0.0],
+    }
+    assert merged["options"] == {"lift_height": 0.1}
+    pose = np.eye(4).tolist()
+    replaced = capability_controls(
+        _PLACE, "place", _ROLES, overrides={"goal": {"object_pose": pose}}
+    )
+    # object_pose gives the target another way: the support keys go.
+    assert replaced["goal"] == {"object": "/cube", "object_pose": pose}
+
+
+@pytest.mark.parametrize(
+    "command, values, overrides, error, match",
+    [
+        ("place", {"lift_height": 0.1}, None, KeyError, "takes no values"),
+        ("place", None, {"skill": "pick_up"}, KeyError, "not \\['skill'\\]"),
+        ("velocity", {"vx": 0.1}, {"goal": {}}, ValueError, "single-skill"),
+    ],
+)
+def test_commands_reject_values_and_overrides_they_would_ignore(
+    command, values, overrides, error, match
+):
+    with pytest.raises(error, match=match):
+        capability_controls(_PLACE, command, _ROLES, values, overrides)
+
+
+def test_attach_rejects_null_overrides():
+    with pytest.raises(ValueError, match="null"):
+        attach_capability(
+            Mock(), "arm", _PICK, {"object": "/cube"}, {"config": {"gain": None}}
+        )
+
+
+def test_a_dry_run_plans_through_the_adapter_without_commanding(tmp_path, monkeypatch):
+    from dexsim.kit.motion_policy import session_control
+
+    path = _write(tmp_path, _PICK, "actor.onnx")
+    hub = Mock()
+    hub.status.return_value = {"controller_id": "ctl_1"}
+    hub.adapter.return_value.plan.return_value = {"planned": False, "error": "far"}
+    monkeypatch.setattr(session_control, "control_hub", lambda context: hub)
+    context = SimpleNamespace(
+        scene=None, extensions={capabilities._ATTACHED_KEY: {"arm": ("ctl_1", "pick")}}
+    )
+    result = capabilities.run(
+        context,
+        action="command",
+        capability=str(path),
+        robot="arm",
+        command="pick",
+        bindings={"object": "/cube"},
+        dry_run=True,
+    )
+    assert result == {"planned": False, "error": "far"}
+    hub.adapter.assert_called_once_with("arm")
+    hub.adapter.return_value.plan.assert_called_once_with(
+        [{"skill": "pick_up", "goal": {"object": "/cube"}}]
+    )
+    hub.command.assert_not_called()
+
+
+def test_describe_lists_the_goal_modes_the_code_uses():
+    cap = {
+        **_PLACE,
+        "commands": {
+            **_PLACE["commands"],
+            "pick": {
+                "skill": "pick_up",
+                "goal": {"object": "$object", "grasp_offset": np.eye(4).tolist()},
+            },
+        },
+    }
+    place = capabilities.describe_command(cap, "place")["overridable"]
+    assert {"support", "support_offset", "yaw", "upright"} <= set(place["goal"])
+    assert sorted(capabilities._SUPPORT_GOAL) in place["goal_modes"]
+    assert ["object_pose"] in place["goal_modes"]
+    pick = capabilities.describe_command(cap, "pick")["overridable"]
+    assert ["grasp_offset", "grasp_yaw", "tilt"] in pick["goal_modes"]
+    assert "options" in place and "lift_height" in place["options"]
+    with pytest.raises(KeyError, match="unknown command"):
+        capabilities.describe_command(cap, "lift")
+
+
+def test_mcp_capabilities_strips_negative_zero(tmp_path):
+    pytest.importorskip("mcp.server.mcpserver")
+    import json
+    from embodichain.mcp.capabilities import _without_negative_zero, create_server
+
+    cleaned = _without_negative_zero({"x": -0.0, "nested": [(-0.0, 1.5, {"y": -0.0})]})
+    assert json.dumps(cleaned) == '{"x": 0.0, "nested": [[0.0, 1.5, {"y": 0.0}]]}'
+
+    session = Mock()
+    session.invoke.return_value = {"status": "ok", "pose": [-0.0, 0.25, -0.0]}
+    server = create_server(session, tmp_path, tmp_path / "data")
+    tool = server._tool_manager.get_tool("controller_status")
+    result = tool.fn(robot="arm")
+    assert json.dumps(result) == '{"status": "ok", "pose": [0.0, 0.25, 0.0]}'

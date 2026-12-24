@@ -23,7 +23,8 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+import threading
+from collections.abc import Callable, Iterator
 from importlib import metadata
 from pathlib import Path
 from types import SimpleNamespace
@@ -75,10 +76,20 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     rr._robot_specs.cache_clear()
 
 
-PLUGIN_CAPS = (
-    Path(__file__).resolve().parents[2]
-    / "embodichain/lab/sim/dexsim_session/dexpilot_plugin/capabilities"
-)
+CAPABILITIES = Path(__file__).resolve().parents[1] / "fixtures/dexsim_session"
+
+
+def _mock_session(invoke: Callable[..., dict[str, Any]]) -> Mock:
+    session = Mock()
+    session.invoke.side_effect = invoke
+
+    def step(module: str, cancel: threading.Event, **kwargs: Any) -> dict[str, Any]:
+        assert not cancel.is_set()
+        assert kwargs["watch"] is True
+        return {"moved": [], **invoke(module, **kwargs)}
+
+    session.invoke_cancellable.side_effect = step
+    return session
 
 
 def _call_tool(server: Any, name: str, arguments: dict[str, Any] | None = None) -> Any:
@@ -117,12 +128,12 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
     from embodichain.mcp.capabilities import create_server
 
     session = Mock()
-    server = create_server(session, PLUGIN_CAPS, tmp_path / "data")
+    server = create_server(session, CAPABILITIES, tmp_path / "data")
 
     all_caps = _call_tool(server, "list_capabilities")
     by_id = {cap["id"]: cap for cap in all_caps}
 
-    # Bundled capability YAMLs
+    # Fixture capability YAMLs
     assert "fr3_hand_pick_place" in by_id
     assert by_id["fr3_hand_pick_place"]["robot_id"] == "Franka"
     assert by_id["fr3_hand_pick_place"]["family"] == "atomic_skill"
@@ -141,7 +152,7 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     assert "anymal-c-newton-velocity" in by_id
     # RP1 registry entry is not advertised as session-ready without reference resources;
-    # the bundled rp1_loaded_step_up capability owns self-preparing RP1 step-up.
+    # the directory supplies rp1_loaded_step_up.
     assert "rp1-partymimic-sparse5" not in by_id
     assert "rp1_loaded_step_up" in by_id
     assert by_id["rp1_loaded_step_up"]["robot_id"] == "RoboPartyRP1"
@@ -166,7 +177,7 @@ def test_list_capabilities_merges_yaml_and_policy_registry_with_filters(
 
     # Disabling registry discovery exposes only directory YAMLs.
     yaml_only_server = create_server(
-        session, PLUGIN_CAPS, tmp_path / "data", include_registry=False
+        session, CAPABILITIES, tmp_path / "data", include_registry=False
     )
     yaml_ids = {c["id"] for c in _call_tool(yaml_only_server, "list_capabilities")}
     assert {"fr3_hand_pick_place", "ur5_pgi_pick_place"} <= yaml_ids
@@ -185,7 +196,6 @@ def test_prepare_and_execute_continuous_registry_policy(
 
     data_dir = tmp_path / "data"
     cache_dir = tmp_path / "policy_cache"
-    session = Mock()
 
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
@@ -197,7 +207,7 @@ def test_prepare_and_execute_continuous_registry_policy(
                 return {"adapter_report": {"state": "running", "metrics": {"vel": 0.5}}}
         return {"ok": True, "module": module, "kwargs": kwargs}
 
-    session.invoke.side_effect = fake_invoke
+    session = _mock_session(fake_invoke)
 
     server = mcp_caps.create_server(
         session,
@@ -290,8 +300,8 @@ def test_prepare_and_execute_continuous_registry_policy(
 
     step_calls = [
         call.kwargs
-        for call in session.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
     assert len(step_calls) == 1
     assert step_calls[0]["steps"] == 400
@@ -305,14 +315,12 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     pytest.importorskip("mcp.server")
     from embodichain.mcp import capabilities as mcp_caps
 
-    session = Mock()
-
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
             if kwargs["action"] == "status" and kwargs.get("robot") is None:
                 return {"physics_dt": 0.005}
             if kwargs["action"] == "step":
-                return {"steps": 120}
+                return {"steps": 120, "moved": [{"object": "/cup"}]}
             if kwargs["action"] == "status" and kwargs.get("robot") == "/fr3":
                 return {
                     "adapter_report": {
@@ -322,10 +330,10 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
                 }
         return {"ok": True}
 
-    session.invoke.side_effect = fake_invoke
+    session = _mock_session(fake_invoke)
 
     server = mcp_caps.create_server(
-        session, PLUGIN_CAPS, tmp_path / "data", include_registry=False
+        session, CAPABILITIES, tmp_path / "data", include_registry=False
     )
     result = _call_tool(
         server,
@@ -341,14 +349,21 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     assert result["execution_mode"] == "episodic"
     assert result["state"] == "failed"
     assert result["outcome"]["grasped"] is False
+    assert result["disturbed"] == [{"object": "/cup"}]
 
     step_calls = [
         call.kwargs
-        for call in session.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
     assert step_calls == [
-        {"action": "step", "dt": 0.005, "steps": 5000, "until": "controllers_idle"}
+        {
+            "action": "step",
+            "dt": 0.005,
+            "steps": 5000,
+            "until": "controllers_idle",
+            "watch": True,
+        }
     ]
 
 
@@ -392,8 +407,6 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     )
 
     # Case 1: Continuous policy fails on tick 0 with adapter_report=None.
-    session_fail = Mock()
-
     def invoke_fail(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
             if kwargs["action"] == "status" and kwargs.get("robot") is None:
@@ -413,7 +426,7 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
                 }
         return {"ok": True}
 
-    session_fail.invoke.side_effect = invoke_fail
+    session_fail = _mock_session(invoke_fail)
     server_fail = mcp_caps.create_server(
         session_fail, caps_dir, tmp_path / "data1", include_registry=False
     )
@@ -427,8 +440,6 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     assert failed_res["control_steps"] == 0
 
     # Case 2: Finite episodic adapter without busy() (busy=None) steps to declared 4.0s horizon.
-    session_finite = Mock()
-
     def invoke_finite(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
             if kwargs["action"] == "status" and kwargs.get("robot") is None:
@@ -450,7 +461,7 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
                 }
         return {"ok": True}
 
-    session_finite.invoke.side_effect = invoke_finite
+    session_finite = _mock_session(invoke_finite)
     server_finite = mcp_caps.create_server(
         session_finite, caps_dir, tmp_path / "data2", include_registry=False
     )
@@ -464,10 +475,10 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     assert finite_res["control_steps"] == 200
     step_calls = [
         call.kwargs
-        for call in session_finite.invoke.call_args_list
-        if call.args == (mcp_caps._CONTROL,) and call.kwargs.get("action") == "step"
+        for call in session_finite.invoke_cancellable.call_args_list
+        if call.args[0] == mcp_caps._CONTROL and call.kwargs.get("action") == "step"
     ]
-    assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800}]
+    assert step_calls == [{"action": "step", "dt": 0.005, "steps": 800, "watch": True}]
 
 
 def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
@@ -585,8 +596,6 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
             state_link_names=None,
         )
 
-        session = Mock()
-
         def invoke_control(module: str, **kwargs: Any) -> dict[str, Any]:
             assert module == mcp_caps._CONTROL
             action = kwargs["action"]
@@ -600,7 +609,7 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
                 )
             raise AssertionError(f"Unexpected action: {action}")
 
-        session.invoke.side_effect = invoke_control
+        session = _mock_session(invoke_control)
         return mcp_caps.create_server(
             session, caps_dir, tmp_path / "data", include_registry=False
         )
