@@ -1,0 +1,100 @@
+integration_id: gensim_pour_liquid_into_cup_episode0
+program_id: gensim_pour_liquid_into_cup_episode0
+requires: {scene_contract: gensim_pour_liquid_into_cup_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_pour_liquid_into_cup_episode0
+  registry_id: gensim_pour_liquid_into_cup_episode0
+  rigid_objects:
+    - entity_id: bottle
+      simulation_uid: bottle
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{entity_id: grasp_bottle, kind: antipodal_grasp}]
+    - &static_object {entity_id: cup, simulation_uid: cup, dynamics: static, semantic_type: object, collision_role: none}
+    - entity_id: table
+      simulation_uid: table
+      dynamics: kinematic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - entity_id: original_support_bottle
+          kind: support_surface
+          native_name: original_support_bottle
+          object_target_pose: [
+            -0.6427876096865393, -0.766044443118978, 2.2204460492503128e-16, -0.10704552225587655, 0.766044443118978, -0.6427876096865393,
+            -2.220446049250313e-16, 0.056937591542383204, 3.128235565709219e-16, 2.7368514883816243e-17, 1.0, 0.09900000000000009, 0.0, 0.0,
+            0.0, 1.0]
+          object_target_frame: parent
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.027
+        attached_rotation_threshold: 0.42
+        detached_rotation_threshold: 0.6
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.88
+        detached_rotation_threshold: 1.0
+        attached_translation_threshold: 0.036
+        detached_translation_threshold: 0.059
+        consecutive_samples: 3
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.062
+      pre_grasp_distance: 0.053
+      approach_along_grasp_axis: true
+      fixed_object_to_eef: [
+        0.9998252370586783, -0.0019541381378434066, -0.01859238243733802, 1.859238243733802e-05, -0.01869479447755469, -0.10451019556596099,
+        -0.9943480897966299, 0.00099434808979663, 0.0, 0.9945218953682736, -0.10452846326765347, 0.006, 0.0, 0.0, 0.0, 1.0]
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+      prefer_least_joint_motion: false
+      initial_lift_height: 0.014
+    place:
+      kind: place
+      release_settle_duration: 0.24
+      approach_lift_height: 0.022
+      lift_height: 0.055
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      hand_interp_steps: 8
+    simulation.park: {kind: move_joints}
+    simulation.pour:
+      kind: pour
+      rotation_duration: 1.14
+      dwell_duration: 0.84
+      rotate_angle: 2.36
+      approach_distance: 0.012
+      mouth_height: 0.026
+      clearance: 0.014
+      max_mouth_height: 0.36
+      stream_offset: 0.043
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: pour
+      object_id: bottle
+      target:
+        receiver_id: cup
+        receiver_radius: 0.031
+        mouth_radius: 0.0118
+        source_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.1582, 0.0, 0.0, 0.0, 1.0]
+        receiver_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.034, 0.0, 0.0, 0.0, 1.0]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.023
+      angular_velocity_threshold: 0.16
+      min_steps: 4
+      max_steps: 45
+      check_interval_steps: 2
+      required_stable_checks: 2

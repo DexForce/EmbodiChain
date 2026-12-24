@@ -1,0 +1,18 @@
+{
+  "program_id": "gensim_sort_nesting_dolls_by_size_random_episode0",
+  "instruction": "Arrange the five nesting dolls in a row from left to right, from smallest to largest.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "smallest_doll", "resources": {"primary": "left"}, "grasp": "left_small_doll_pinch"}}},
+    {"kind": "segment", "name": "left_place_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "smallest_doll", "on": "first_row_position", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "smallest_doll"}]},
+    {"kind": "segment", "name": "right_pick_second_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "second_smallest_doll", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_second_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "second_smallest_doll", "on": "second_row_position", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "second_smallest_doll"}]},
+    {"kind": "segment", "name": "left_pick_medium_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "medium_doll", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_axis_align_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.axis_align", "arguments": {"object": "largest_doll"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_place_relative_medium_doll", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "medium_doll", "reference": "table", "relation": "on"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "medium_doll"}]},
+    {"kind": "segment", "name": "left_pick_second_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "second_largest_doll", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_second_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "second_largest_doll", "on": "fourth_row_position", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "second_largest_doll"}]},
+    {"kind": "segment", "name": "right_place_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "largest_doll", "on": "fifth_row_position", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "largest_doll"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

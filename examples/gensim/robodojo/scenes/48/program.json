@@ -1,0 +1,14 @@
+{
+  "program_id": "gensim_hang_mugs_random_episode0",
+  "instruction": "Hang all the mugs on the mug rack.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_mug_lavender", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mug_lavender", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_mug_lavender", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "mug_lavender", "resources": {"primary": "left"}, "on": "lower_peg_release"}}},
+    {"kind": "segment", "name": "left_pick_mug_red", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mug_red", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_mug_red", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "mug_red", "resources": {"primary": "left"}, "on": "red_mug_on_measured_peg"}}},
+    {"kind": "segment", "name": "right_pick_mug_dark", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mug_dark", "resources": {"primary": "right"}, "grasp": "dark_mug_rim_grasp"}}},
+    {"kind": "segment", "name": "right_place_mug_dark", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "mug_dark", "resources": {"primary": "right"}, "on": "rack_hook_0"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

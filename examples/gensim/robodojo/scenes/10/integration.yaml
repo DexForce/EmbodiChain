@@ -1,0 +1,129 @@
+integration_id: gensim_hang_mugs_dexuni
+program_id: gensim_hang_mugs_dexuni
+requires: {scene_contract: gensim_hang_mugs_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_hang_mugs_dexuni
+  registry_id: gensim_hang_mugs_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: brown_mug
+      simulation_uid: mug_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: brown_mug_grasp
+          internal_axis: [-3.829104025024203e-16, 1.1669188073063423e-16, 1.0]
+          pick_object_to_eef: [
+            0.5906203299009847, -0.8061819167664356, -0.035190097846518456, -0.019984698577944084, -0.7911170188299853, -0.5698852767475111,
+            -0.2221815335800186, 0.027506577808748215, 0.15906441596161044, 0.1590644159616105, -0.974370064785235, 0.069, 0.0, 0.0, 0.0,
+            1.0]
+    - entity_id: black_mug
+      simulation_uid: mug_002
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: black_mug_grasp
+          internal_axis: [0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            0.15491205558001014, -0.9876883405951377, 0.02177146959667785, -0.006413813066649464, -0.9780762255597134, -0.1564344650402309,
+            -0.1374596491427266, 0.04049522196440065, 0.13917310096006544, 3.015227008172508e-17, -0.9902680687415703, 0.052, 0.0, 0.0, 0.0,
+            1.0]
+    - entity_id: white_mug
+      simulation_uid: mug_003
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: white_mug_grasp
+          pick_object_to_eef: [
+            -0.25881904510252074, -0.923719461587761, -0.282409380467853, 0.007764571353075622, -0.9659258262890683, 0.247509883765352,
+            0.07567136543133489, 0.02897777478867205, 0.0, 0.29237170472273677, -0.9563047559630355, 0.065, 0.0, 0.0, 0.0, 1.0]
+        - {kind: antipodal_grasp, entity_id: white_mug_ceramic_rim}
+    - entity_id: mug_rack
+      simulation_uid: mug_rack_001
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: lower_right_hook
+          native_name: lower_right_hook
+          object_target_pose: [
+            0.6500479455961162, 0.7580908799350372, -0.05230569936049549, -0.0812731443392247, -0.057427826166773666, 0.11764602806347982,
+            0.9913936941814016, -0.04867030156347453, 0.7577200757588702, -0.641449631569158, 0.12001107012173384, 0.1277478132169808, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: lower_left_hook
+          native_name: lower_left_hook
+          object_target_pose: [
+            -0.4008372464850063, 0.9155811388401548, -0.03225957269529657, 0.08864323971514307, -0.23409150255904626, -0.06831386693431553,
+            0.969811519839875, -0.013453995736597661, 0.8857373596388299, 0.39628827106620934, 0.2417125068245088, 0.12182438309109601, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+          approach_clearance: 0.069
+          approach_object_axis: y
+        - kind: support_surface
+          entity_id: high_left_hook
+          native_name: high_left_hook
+          object_target_pose: [
+            -0.43024130881357836, 0.8725038096726513, -0.23158047909331517, 0.10035273147603213, -0.24249468835293791, 0.13540145435734288,
+            0.9606574687569593, -0.036067925470466417, 0.8695336349509379, 0.46947156278589086, 0.15332224047535542, 0.2803125326172786, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+          approach_object_axis: y
+          approach_clearance: 0.069
+        - kind: support_surface
+          entity_id: white_mug_measured_peg_release
+          native_name: white_mug_measured_peg_release
+          object_target_pose: [
+            0.6389895204213405, 0.7636681484006349, -0.09221362106571579, -0.08218986151344271, 0.04108715708633895, 0.08582387926532481,
+            0.9954627603634472, -0.04881328520378725, 0.7681173336895009, -0.63987906737617, 0.023463606277278472, 0.13812098778257575, 0.0,
+            0.0, 0.0, 1.0]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: white_mug_regrasp_surface
+          native_name: white_mug_regrasp_surface
+          object_target_frame: parent
+          object_target_pose: [
+            -0.25881904510252085, 0.9659258262890683, 0, 0.319, -0.9659258262890683, -0.25881904510252085, 0, -0.108, 0, 0, 1, 0.028, 0, 0,
+            0, 1]
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.138
+      pre_grasp_distance: 0.074
+      approach_along_grasp_axis: true
+      hand_interp_steps: 6
+      grasp_settle_steps: 5
+      fixed_object_to_eef: [0, 1, 0, -0.004, 1, 0, 0, 0, 0, 0, -1, 0.069, 0, 0, 0, 1]
+      cartesian_lift: true
+      initial_lift_height: 0.035
+    place:
+      kind: place
+      lift_height: 0.076
+      release_settle_duration: 0.13
+      cartesian_waypoint_count: 3
+      max_approach_retract_z: 1.148
+      approach_lift_height: 0.035
+      cartesian_approach: true
+      hand_interp_steps: 6
+      retract_along_grasp_axis: true
+    simulation.park: {kind: move_joints}
+runtime_services: {registered_semantic_lowerers: [{kind: park}]}

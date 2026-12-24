@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_deposit_coin_dexuni",
+  "instruction": "Take the upright coin with the right hand. Pass it to the left hand and insert it edge first into the piggy bank slot. Return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_coin", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "coin", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "hand_over_coin", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "coin", "resources": {"source": "right", "destination": "left"}}}},
+    {"kind": "segment", "name": "left_place_coin", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "coin", "resources": {"primary": "left"}, "inside": "coin_slot"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

@@ -1,0 +1,16 @@
+{
+  "program_id": "gensim_organize_table_episode33",
+  "instruction": "Put the green figurine on its stand, set the alarm clock on top of the drawer, and put the mouse on its pad. Slide the keyboard forward with the right hand and guide it into the marked outline with the left hand. Return both arms to their starting positions.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_figurine", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "figurine", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_figurine", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "figurine", "on": "figurine_stand", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "figurine", "preset": "figurine_on_stand"}]},
+    {"kind": "segment", "name": "left_pick_alarm_clock", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "alarm_clock", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_alarm_clock", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "alarm_clock", "on": "clock_on_front_section_of_drawer_top", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_mouse", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mouse", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_mouse", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "mouse", "on": "mouse_pad", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "mouse"}]},
+    {"kind": "segment", "name": "right_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_forward_outer_target"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_push_object_keyboard", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "keyboard", "target": "keyboard_frame"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

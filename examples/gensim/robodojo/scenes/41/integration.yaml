@@ -1,0 +1,111 @@
+integration_id: gensim_store_tools_in_toolbox_episode0
+program_id: gensim_store_tools_in_toolbox_episode0
+requires: {scene_contract: gensim_store_tools_in_toolbox_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_store_tools_in_toolbox_episode0
+  registry_id: gensim_store_tools_in_toolbox_episode0
+  rigid_objects:
+    - entity_id: hammer
+      simulation_uid: hammer
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: hammer_grasp
+          pick_object_to_eef: [
+            0.0, -0.9781476007338056, -0.20791169081775931, 0.061, 0.0, 0.20791169081775931, -0.9781476007338056, 0.001, 0.9999999999999999,
+            0.0, 0.0, 0.002, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: pliers
+      simulation_uid: pliers
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: pliers_grasp
+          pick_object_to_eef: [0.0, 1.0, 0.0, 0.025, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.007, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: tape_measure
+      simulation_uid: tape_measure
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: tape_measure_grasp
+          pick_object_to_eef: [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.002, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: wrench
+      simulation_uid: wrench
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: wrench_grasp
+          pick_object_to_eef: [
+            -0.17580857991032348, -0.8028494558383633, -0.5696701628924924, -0.030044401365448187, 0.014380588335467763, -0.5807163022236169,
+            0.8139789770079162, -0.0011535625219932788, -0.9843193292367275, 0.1349122959250638, 0.11364035594447415, 5.692187372030588e-05,
+            0.0, 0.0, 0.0, 1.0]
+    - entity_id: toolbox
+      simulation_uid: toolbox
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: hammer_slot
+          native_name: hammer_slot
+          object_target_pose: [
+            0.9993493951758281, -0.036021036994395295, 0.0018086612604689134, -0.005352265280485156, -0.02217806945789036,
+            -0.6532958776652045, -0.7567777939796935, -0.07006513476371765, 0.02844151185903654, 0.7562453180810436, -0.6536697172759909,
+            0.105, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: pliers_slot
+          native_name: pliers_slot
+          object_target_pose: [
+            0.9952906698630928, 0.03449274900424932, 0.0905910191443187, 0.01936, -0.09065429024660568, 0.0002716225716634586,
+            0.995882385566219, 0.08417, 0.03432611459749904, -0.9994049111783017, 0.003397259090935357, 0.054, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: tape_measure_slot
+          native_name: tape_measure_slot
+          object_target_pose: [
+            0.9110881304648629, -0.3649158579799364, -0.19171550568696344, -0.0947, 0.22532676152285264, 0.05143037088420415,
+            0.9729248519245138, 0.07106, -0.3451757075283032, -0.9296189184528681, 0.1290829089649564, 0.058, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: wrench_slot
+          native_name: wrench_slot
+          object_target_pose: [
+            0.9963984619604579, 0.04098104212784024, -0.074233814323059, 0.011, 0.07350534266482568, 0.01900735432925897, 0.9971136771106537,
+            0.00207, 0.04227374601996818, -0.9989791162319253, 0.01592657307524259, 0.0046300000000000004, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1', params: {attached_rotation_threshold: 0.304}}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.044
+      lift_height: 0.083
+      grasp_settle_steps: 10
+      hand_interp_steps: 10
+      grasp_frame_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.0024, 0.0, 0.0, 0.0, 1.0]
+    place:
+      kind: place
+      lift_height: 0.062
+      release_settle_duration: 0.4
+      cartesian_approach: false
+      max_approach_retract_z: 1.05
+      approach_lift_height: 0.039
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 10, sample_count: 5000}}

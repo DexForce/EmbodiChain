@@ -1,0 +1,101 @@
+integration_id: gensim_fasten_screws_dexuni
+program_id: gensim_fasten_screws_dexuni
+requires: {scene_contract: gensim_fasten_screws_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_fasten_screws_dexuni
+  registry_id: gensim_fasten_screws_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: red_nut
+      simulation_uid: nut_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: red_nut_grasp, pick_object_to_eef: [0.5, 0.433012702, -0.75, 0, 0.866025404, -0.25, 0.433012702, 0, 0, -0.866025404, -0.5, 0.019, 0, 0, 0, 1]}]
+    - entity_id: white_nut
+      simulation_uid: nut_002
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: white_nut_grasp, pick_object_to_eef: [-1.0, 0.0, 0.0, 0, 0.0, 0.79863551, 0.601815023, 0, 0, 0.601815023, -0.79863551, 0.019, 0, 0, 0, 1]}]
+    - entity_id: blue_nut
+      simulation_uid: nut_003
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: blue_nut_grasp, pick_object_to_eef: [-0.866025404, 0.460252427, 0.195365564, 0, 0.5, 0.797180587, 0.338383083, 0, 0, 0.390731128, -0.920504853, 0.019, 0, 0, 0, 1]}]
+    - entity_id: blue_bolt
+      simulation_uid: bolt_001
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: blue_fastener
+          native_name: blue_fastener
+          object_target_pose: [-0.433132164, 0.901330421, 0, 0, -0.901330421, -0.433132164, 0, 0, 0, 0, 1, 0.034, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: white_bolt
+      simulation_uid: bolt_002
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: white_fastener
+          native_name: white_fastener
+          object_target_pose: [0.104528463, -0.994521895, 0, 0, 0.994521895, 0.104528463, 0, 0, 0, 0, 1, 0.032, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: red_bolt
+      simulation_uid: bolt_003
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: red_fastener
+          native_name: red_fastener
+          object_target_pose: [-0.973487558, -0.228739972, 0, 0, 0.228739972, -0.973487558, 0, 0, 0, 0, 1, 0.029, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.092
+      pre_grasp_distance: 0.053
+      approach_along_grasp_axis: true
+      hand_interp_steps: 9
+      cartesian_lift: true
+    place:
+      kind: place
+      release_settle_duration: 0.15
+      lift_height: 0.069
+      cartesian_approach: true
+      approach_lift_height: 0.043
+      hand_interp_steps: 9
+    simulation.park: {kind: move_joints}
+    simulation.twist:
+      kind: twist
+      pre_grasp_distance: 0.038
+      twist_angle: 1.28
+      hand_interp_steps: 6
+      twist_waypoint_count: 9
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: twist
+      contacts:
+        - {object: blue_nut, axis: [0, 0, -1], point: [0, 0, 0.0095], origin: [0, 0, 0], roll: -0.16}
+        - {object: white_nut, axis: [0, 0, -1], point: [0, 0, 0.011], origin: [0, 0, 0], roll: -0.33}
+        - {object: red_nut, axis: [0, 0, -1], point: [0, 0, 0.012], origin: [0, 0, 0], roll: 0.02}

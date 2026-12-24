@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_pick_from_conveyor_by_image_episode0",
+  "instruction": "Lift the basket more than 8 cm, identify the target object on the conveyor according to the image, pick it up, and place it in the basket.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_basket", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "basket", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_move_held_object_basket", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "basket", "target": "held_basket", "reference": "table"}, "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "purple_cup", "preset": "conveyor_arrival"}]},
+    {"kind": "segment", "name": "left_pick_purple_cup", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "purple_cup", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_purple_cup", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "purple_cup", "inside": "basket_opening", "resources": {"primary": "left"}}}}
+  ]}
+}

@@ -1,0 +1,191 @@
+integration_id: gensim_play_tic_tac_toe_episode0
+program_id: gensim_play_tic_tac_toe_episode0
+requires: {scene_contract: gensim_play_tic_tac_toe_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_play_tic_tac_toe_episode0
+  registry_id: gensim_play_tic_tac_toe_episode0
+  rigid_objects:
+    - entity_id: player_piece0
+      simulation_uid: player_piece0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: player_piece0_pinch
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: opponent_piece0
+      simulation_uid: opponent_piece0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: opponent_piece0_pinch
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: player_piece1
+      simulation_uid: player_piece1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: player_piece1_pinch
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: opponent_piece1
+      simulation_uid: opponent_piece1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: opponent_piece1_pinch
+          pick_object_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: player_piece2
+      simulation_uid: player_piece2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: player_piece2_pinch
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: opponent_piece2
+      simulation_uid: opponent_piece2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: opponent_piece2_pinch
+          pick_object_to_eef: [0.0, -0.939692621, 0.342020143, 0, -1.0, -0.0, 0.0, 0, 0, -0.342020143, -0.939692621, 0.013, 0, 0, 0, 1]
+    - entity_id: player_piece3
+      simulation_uid: player_piece3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: player_piece3_pinch
+          pick_object_to_eef: [0.48480962, 0.779291865, 0.397069038, 0, 0.874619707, -0.431968535, -0.220098962, 0, 0, 0.4539905, -0.891006524, 0.013, 0, 0, 0, 1]
+    - entity_id: opponent_piece3
+      simulation_uid: opponent_piece3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: opponent_piece3_pinch
+          pick_object_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: player_piece4
+      simulation_uid: player_piece4
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: player_piece4_pinch
+          pick_object_to_eef: [0.0, -0.927183855, 0.374606593, 0, -1.0, -0.0, 0.0, 0, 0, -0.374606593, -0.927183855, 0.013, 0, 0, 0, 1]
+    - entity_id: checkerboard
+      simulation_uid: checkerboard
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: cell_0
+          native_name: cell_0
+          object_target_pose: [
+            0.9781476007338057, 0, 0.20791169081775934, -0.0805, 0, 1, 0, -0.075, -0.20791169081775934, 0, 0.9781476007338057, 0.075, 0, 0,
+            0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_1
+          native_name: cell_1
+          object_target_pose: [
+            0.9373098535696978, -0.06269014643030213, -0.3428121700606599, 0.0, -0.06269014643030213, 0.9373098535696979,
+            -0.34281217006065984, -0.074, 0.3428121700606599, 0.34281217006065984, 0.8746197071393957, 0.03431, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_2
+          native_name: cell_2
+          object_target_pose: [0, 1, 0, 0.074, -1, 0, 0, -0.0955, 0, 0, 1, 0.0697, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_3
+          native_name: cell_3
+          object_target_pose: [1, 0, 0, -0.074, 0, 1, 0, -0.018000000000000002, 0, 0, 1, 0.06, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_4
+          native_name: cell_4
+          object_target_pose: [
+            0.9373098535696978, -0.06269014643030213, -0.3428121700606599, -0.0, -0.06269014643030213, 0.9373098535696979,
+            -0.34281217006065984, 0.0, 0.3428121700606599, 0.34281217006065984, 0.8746197071393957, 0.03431, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_5
+          native_name: cell_5
+          object_target_pose: [6.123233995736766e-17, -1.0, 0, 0.083, 1.0, 6.123233995736766e-17, 0, -0.022, 0, 0, 1, 0.068, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_6
+          native_name: cell_6
+          object_target_pose: [6.123233995736766e-17, -1.0, 0.0, -0.074, 1.0, 6.123233995736766e-17, 0.0, 0.061, 0.0, 0.0, 1.0, 0.067, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_7
+          native_name: cell_7
+          object_target_pose: [
+            0.9373098535696978, -0.06269014643030213, -0.3428121700606599, 0.0, -0.06269014643030213, 0.9373098535696979,
+            -0.34281217006065984, 0.074, 0.3428121700606599, 0.34281217006065984, 0.8746197071393957, 0.03431, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: cell_8
+          native_name: cell_8
+          object_target_pose: [
+            0.9373098535696978, -0.06269014643030213, -0.3428121700606599, 0.074, -0.06269014643030213, 0.9373098535696979,
+            -0.34281217006065984, 0.074, 0.3428121700606599, 0.34281217006065984, 0.8746197071393957, 0.03431, 0, 0, 0, 1]
+          object_target_frame: parent
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {attached_translation_threshold: 0.009, detached_translation_threshold: 0.014}
+  skill_presets: {pick_up: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.046
+      lift_height: 0.075
+      grasp_settle_steps: 7
+      hand_interp_steps: 8
+      approach_along_grasp_axis: true
+      initial_lift_height: 0.0
+      cartesian_lift: true
+    place:
+      kind: place
+      lift_height: 0.067
+      release_settle_duration: 0.26
+      cartesian_approach: true
+      max_approach_retract_z: 0.91
+      preserve_current_object_orientation: false
+      cartesian_waypoint_count: 3
+      approach_lift_height: 0.031
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.066
+      min_steps: 3
+      max_steps: 45
+      check_interval_steps: 1
+      required_stable_checks: 4

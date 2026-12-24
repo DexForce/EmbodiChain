@@ -1,0 +1,14 @@
+{
+  "program_id": "gensim_stack_blocks_dexuni",
+  "instruction": "Stack the three blocks with different textures. Place the purple block in the middle of the tabletop as the base. Pick up the pale yellow block and place it directly on the purple block. Then pick up the wood-grain block and place it directly on the pale yellow block. Release the stack and return both arms to their initial poses. Move the active arm clear whenever it obstructs the next pickup.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_purple_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "purple_block", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_purple_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "purple_block", "on": "center_tabletop", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "purple_block"}]},
+    {"kind": "segment", "name": "left_pick_pale_yellow_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "pale_yellow_block", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_pale_yellow_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "pale_yellow_block", "on": "purple_block_top", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "pale_yellow_block"}]},
+    {"kind": "segment", "name": "left_pick_wood_grain_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "wood_grain_block", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_wood_grain_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "wood_grain_block", "on": "pale_yellow_block_top", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "wood_grain_block"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

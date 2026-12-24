@@ -1,0 +1,20 @@
+{
+  "program_id": "gensim_classify_objects_dexuni",
+  "instruction": "Sort the three batteries into the white basket, the toy car into the blue basket, and the pen and knife into the red basket. Return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_left_battery", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "left_battery", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_left_battery", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "left_battery", "on": "white_first", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "left_battery"}]},
+    {"kind": "segment", "name": "left_pick_middle_battery", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "middle_battery", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_middle_battery", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "middle_battery", "on": "white_second", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "middle_battery"}]},
+    {"kind": "segment", "name": "left_pick_right_battery", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_battery", "resources": {"primary": "left"}, "grasp": "right_battery_grasp"}}},
+    {"kind": "segment", "name": "left_place_right_battery", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_battery", "on": "white_third", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "right_battery"}]},
+    {"kind": "segment", "name": "left_pick_toy_car", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "toy_car", "grasp": "toy_car_grasp", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_toy_car", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "toy_car", "resources": {"primary": "left"}, "on": "blue_car"}}},
+    {"kind": "segment", "name": "right_pick_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "pen", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "pen", "resources": {"primary": "right"}, "on": "red_pen"}}},
+    {"kind": "segment", "name": "right_pick_knife", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "knife", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_knife", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "knife", "on": "red_knife", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "knife"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}, "post": [{"kind": "wait_stable", "entity": "pen", "preset": "pen_stops_rolling_in_its_basket"}]}
+  ]}
+}

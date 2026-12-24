@@ -1,0 +1,32 @@
+{
+  "program_id": "gensim_imitate_sorting_sequence_episode0",
+  "instruction": "Observe the opposing arm sort five objects. Place the five matching objects in the player basket in the same order, relaying the doll, green toy and phone across the table.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "support_pick_aim3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "aim3", "resources": {"primary": "support"}}}},
+    {"kind": "segment", "name": "support_place_aim3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "aim3", "inside": "aim3_demonstration_slot", "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "aim3", "preset": "first_figurine_in_basket"}]},
+    {"kind": "segment", "name": "support_pick_aim0", "steps": {"kind": "invoke", "call": {"kind": "pick", "resources": {"primary": "support"}, "object": "aim0"}}},
+    {"kind": "segment", "name": "support_place_aim0", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "aim0", "reference": "basket1", "relation": "above"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "aim0"}]},
+    {"kind": "segment", "name": "support_pick_aim1", "steps": {"kind": "invoke", "call": {"kind": "pick", "resources": {"primary": "support"}, "object": "aim1"}}},
+    {"kind": "segment", "name": "support_place_aim1", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "aim1", "reference": "basket1", "relation": "above"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "aim1", "preset": "third_figure_in_basket"}]},
+    {"kind": "segment", "name": "support_pick_aim4", "steps": {"kind": "invoke", "call": {"kind": "pick", "resources": {"primary": "support"}, "object": "aim4"}}},
+    {"kind": "segment", "name": "support_place_aim4", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "aim4", "reference": "basket1", "relation": "above"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "aim4"}]},
+    {"kind": "segment", "name": "support_pick_aim2", "steps": {"kind": "invoke", "call": {"kind": "pick", "resources": {"primary": "support"}, "object": "aim2"}}},
+    {"kind": "segment", "name": "support_place_aim2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "aim2", "reference": "basket1", "relation": "above"}, "resources": {"primary": "support"}}}, "post": [{"kind": "wait_stable", "entity": "aim2"}]},
+    {"kind": "segment", "name": "right_pick_t3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t3", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "hand_over_t3", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "t3", "resources": {"source": "right", "destination": "left"}}}},
+    {"kind": "segment", "name": "left_place_t3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t3", "inside": "t3_player_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "t3"}]},
+    {"kind": "segment", "name": "right_pick_t1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t1", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_pick_t0", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t0", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_t0", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t0", "inside": "t0_player_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "t0"}]},
+    {"kind": "segment", "name": "right_place_t1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t1", "on": "t1_table_relay", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "t1"}]},
+    {"kind": "segment", "name": "right_pick_t2", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t2", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_pick_t1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t1", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_t1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t1", "inside": "t1_player_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "t1"}]},
+    {"kind": "segment", "name": "left_pick_t4", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "t4", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_t4", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t4", "inside": "t4_player_slot", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "hand_over_t2", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "t2", "resources": {"source": "right", "destination": "left"}}}},
+    {"kind": "segment", "name": "left_place_t2", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "t2", "inside": "t2_player_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "t2"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

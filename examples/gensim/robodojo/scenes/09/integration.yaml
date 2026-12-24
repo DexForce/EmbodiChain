@@ -1,0 +1,114 @@
+integration_id: gensim_sort_nesting_dolls_by_size_dexuni
+program_id: gensim_sort_nesting_dolls_by_size_dexuni
+requires: {scene_contract: gensim_sort_nesting_dolls_by_size_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_sort_nesting_dolls_by_size_dexuni
+  registry_id: gensim_sort_nesting_dolls_by_size_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: second_largest_doll
+      simulation_uid: doll_001
+      dynamics: dynamic
+      semantic_type: nesting_doll
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: second_largest_doll_grasp
+          pick_object_to_eef: [-0.906307787, 0.341905356, 0.248408782, 0, 0.422618262, 0.733218402, 0.532714351, 0, 0, 0.587785252, -0.809016994, 0.034, 0, 0, 0, 1]
+    - entity_id: largest_doll
+      simulation_uid: doll_002
+      dynamics: dynamic
+      semantic_type: nesting_doll
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: largest_doll_grasp
+          pick_object_to_eef: [
+            0.5000000000000001, 0.8660254037844386, 0.0, 0.0, 0.8660254037844386, -0.5000000000000001, 0.0, 0.0, 0.0, 0.0, -1.0, 0.046, 0.0,
+            0.0, 0.0, 1.0]
+    - entity_id: second_smallest_doll
+      simulation_uid: doll_003
+      dynamics: dynamic
+      semantic_type: nesting_doll
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: second_smallest_doll_grasp
+          pick_object_to_eef: [-0.309016994, -0.815214547, 0.489830317, 0, -0.951056516, 0.264879263, -0.159155518, 0, 0, -0.515038075, -0.857167301, 0.03, 0, 0, 0, 1]
+    - entity_id: medium_doll
+      simulation_uid: doll_004
+      dynamics: dynamic
+      semantic_type: nesting_doll
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: medium_doll_grasp
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.03, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: smallest_doll
+      simulation_uid: doll_005
+      dynamics: dynamic
+      semantic_type: nesting_doll
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: smallest_doll_grasp
+          pick_object_to_eef: [-0.970295726, -0.205161403, -0.128199073, 0, -0.241921896, 0.822857443, 0.514178397, 0, 0, 0.529919264, -0.848048096, 0.03, 0, 0, 0, 1]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: first_row_position
+          native_name: first_row_position
+          object_target_pose: [0.788010754, -0.615661475, 0, -0.186, 0.615661475, 0.788010754, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: second_row_position
+          native_name: second_row_position
+          object_target_pose: [-0.920504853, -0.390731128, 0, -0.082, 0.390731128, -0.920504853, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: third_row_position
+          native_name: third_row_position
+          object_target_pose: [1, 0, 0, 0.022, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.009, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: fourth_row_position
+          native_name: fourth_row_position
+          object_target_pose: [0.913545458, 0.406736643, 0, 0.132, -0.406736643, 0.913545458, 0, -0.029, 0, 0, 1, 0.031, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: fifth_row_position
+          native_name: fifth_row_position
+          object_target_pose: [1, 0, 0, 0.253, 0, 1, 0, -0.028999999999999998, 0, 0, 1, 0.07400000000000002, 0, 0, 0, 1]
+          object_target_frame: parent
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1', params: {detached_translation_threshold: 0.035}}
+  skill_presets: {move_joints: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.068
+      lift_height: 0.081
+      approach_along_grasp_axis: true
+      hand_interp_steps: 4
+      cartesian_lift: true
+      grasp_settle_steps: 3
+      initial_lift_height: 0.021
+    place:
+      kind: place
+      lift_height: 0.055
+      release_settle_duration: 0.06
+      hand_interp_steps: 4
+      preserve_current_object_orientation: false
+      cartesian_approach: true
+      approach_lift_height: 0.097
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]

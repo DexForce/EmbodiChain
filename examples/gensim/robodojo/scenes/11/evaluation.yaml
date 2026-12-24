@@ -1,0 +1,20 @@
+graph:
+  roots: [sneaker_inside_carton, hammer_inside_carton, blue_remote_inside_carton, yellow_car_inside_carton]
+  rules:
+    sneaker_inside_carton:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/sneaker/frame, frame: rigid_objects/open_carton/frame}
+      params: {corners: [[0.0, 0.0, 0.0]], lower: [-0.089, -0.1, -0.005], upper: [0.089, 0.1, 0.1]}
+    hammer_inside_carton:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/hammer/frame, frame: rigid_objects/open_carton/frame}
+      params: {corners: [[0.0, 0.0, 0.0]], lower: [-0.089, -0.1, -0.005], upper: [0.089, 0.1, 0.1]}
+    blue_remote_inside_carton:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/blue_remote/frame, frame: rigid_objects/open_carton/frame}
+      params: {corners: [[0.0, 0.0, 0.0]], lower: [-0.089, -0.1, -0.005], upper: [0.089, 0.1, 0.1]}
+    yellow_car_inside_carton:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/yellow_car/frame, frame: rigid_objects/open_carton/frame}
+      params: {corners: [[0.0, 0.0, 0.0]], lower: [-0.089, -0.1, -0.005], upper: [0.089, 0.1, 0.1]}
+final_acceptance: [sneaker_inside_carton, hammer_inside_carton, blue_remote_inside_carton, yellow_car_inside_carton]

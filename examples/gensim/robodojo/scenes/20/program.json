@@ -1,0 +1,17 @@
+{
+  "program_id": "gensim_swap_blocks_episode0",
+  "instruction": "Swap the two blocks using the empty mat, pressing the button after each move.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_center_start_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "center_start_block", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_center_start_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "center_start_block", "on": "left_mat_center", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_press_confirmation_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "confirmation_button"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_right_start_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_start_block", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_right_start_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_start_block", "on": "center_mat_center", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_press_confirmation_button_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "confirmation_button"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_center_start_block_from_left_mat", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "center_start_block", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_center_start_block_from_left_mat", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "center_start_block", "resources": {"primary": "right"}, "on": "right_mat_center"}}},
+    {"kind": "segment", "name": "right_press_confirmation_button_3", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "confirmation_button"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+  ]}
+}

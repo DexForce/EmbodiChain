@@ -1,0 +1,12 @@
+{
+  "program_id": "gensim_68174d2068d8f946",
+  "instruction": "Stack the three bowls together. Pick up and nest the bowls one by one with their openings upright, keeping the bottom bowl level. Release the completed three-bowl stack and return both arms to their initial poses.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_bowl_right", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "bowl_right", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_bowl_right", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "bowl_right", "resources": {"primary": "right"}, "inside": "inside_bowl_middle"}}},
+    {"kind": "segment", "name": "left_pick_bowl_left", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "bowl_left", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_bowl_left", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "bowl_left", "resources": {"primary": "left"}, "inside": "inside_bowl_right"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

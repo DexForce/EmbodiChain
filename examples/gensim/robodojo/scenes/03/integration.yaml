@@ -1,0 +1,86 @@
+integration_id: gensim_1766b316f9858829
+program_id: gensim_1766b316f9858829
+requires: {scene_contract: gensim_1766b316f9858829, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_1766b316f9858829
+  registry_id: gensim_1766b316f9858829
+  rigid_objects:
+    - entity_id: red_t_block
+      simulation_uid: block_001
+      dynamics: dynamic
+      semantic_type: block
+      affordances: [{kind: antipodal_grasp, entity_id: red_t_block_grasp, pick_object_to_eef: [0.927183855, -0.090625537, 0.363479177, 0, 0, -0.970295726, -0.241921896, 0.002, 0.374606593, 0.224306076, -0.899642532, 0.02, 0, 0, 0, 1]}]
+      collision_role: none
+    - entity_id: blue_t_block
+      simulation_uid: block_002
+      dynamics: dynamic
+      semantic_type: block
+      affordances: [{kind: antipodal_grasp, entity_id: blue_t_block_grasp, pick_object_to_eef: [0.965925826, 0, 0.258819045, 0, 0, -1.0, 0, 0.002, 0.258819045, 0, -0.965925826, 0.02, 0, 0, 0, 1]}]
+      collision_role: none
+    - entity_id: evidence_003
+      simulation_uid: table
+      dynamics: kinematic
+      semantic_type: table
+      affordances:
+        - kind: support_surface
+          entity_id: red_start_spot
+          native_name: red_start_spot
+          object_target_pose: [
+            -0.4664852539379525, -0.8845289751378662, -5.378090499390375e-18, -0.03260877783196372, 0.8845289751378662, -0.4664852539379525,
+            2.4819515378623313e-16, -0.13633131592520442, -2.220446049250313e-16, 1.1102230246251565e-16, 1.0, 0.053000000000000026, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: blue_start_spot
+          native_name: blue_start_spot
+          object_target_pose: [0.933580426, -0.35836795, 0, 0.078, 0.35836795, 0.933580426, 0, -0.142, 0, 0, 1, 0.055, 0, 0, 0, 1]
+          object_target_frame: parent
+      collision_role: none
+    - {entity_id: gensim_obstacle_room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+  articulations: []
+profile:
+  defaults: {pick_up: {primary: right}, place: {primary: right}}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, move_joints: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef: [1, 0, 0, 0, 0, -1, 0, 0.002, 0, 0, -1, 0.02, 0, 0, 0, 1]
+      lift_height: 0.08
+      approach_along_grasp_axis: true
+      pre_grasp_distance: 0.044
+      hand_interp_steps: 7
+      grasp_settle_steps: 5
+      prefer_least_joint_motion: true
+      cartesian_lift: true
+      lift_retract_fraction: 0.44
+    place:
+      retract_along_grasp_axis: true
+      kind: place
+      release_settle_duration: 0.13
+      lift_height: 0.09
+      max_approach_retract_z: 1.075
+      cartesian_approach: false
+      cartesian_waypoint_count: 2
+      approach_lift_height: 0.045
+      hand_interp_steps: 7
+    simulation.park: {kind: move_joints}
+runtime_services:
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 10
+      max_steps: 240
+      check_interval_steps: 2
+      required_stable_checks: 3
+    articulation:
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.1
+      min_steps: 10
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 3
+  registered_semantic_lowerers: [{kind: park}]

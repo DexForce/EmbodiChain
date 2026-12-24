@@ -1,0 +1,14 @@
+{
+  "program_id": "gensim_hang_mugs_dexuni",
+  "instruction": "Hang the white, black and brown mugs by their handles on the lower right, lower left and upper left hooks respectively. Return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_white_mug", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "white_mug", "grasp": "white_mug_grasp", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_white_mug", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "white_mug", "on": "white_mug_measured_peg_release", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "white_mug"}], "validators": [{"kind": "condition", "ref": "geometry_0"}]},
+    {"kind": "segment", "name": "left_pick_black_mug", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "black_mug", "resources": {"primary": "left"}, "grasp": "black_mug_grasp"}}},
+    {"kind": "segment", "name": "left_place_black_mug", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "black_mug", "resources": {"primary": "left"}, "on": "lower_left_hook"}}},
+    {"kind": "segment", "name": "left_pick_brown_mug", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "brown_mug", "resources": {"primary": "left"}, "grasp": "brown_mug_grasp"}}},
+    {"kind": "segment", "name": "left_place_brown_mug", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "brown_mug", "on": "high_left_hook", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "brown_mug"}], "validators": [{"kind": "condition", "ref": "geometry_2"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

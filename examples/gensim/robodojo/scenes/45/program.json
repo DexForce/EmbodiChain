@@ -1,0 +1,12 @@
+{
+  "program_id": "gensim_stack_bowls_random_episode0",
+  "instruction": "Stack the three bowls together.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_bowl_middle", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "bowl_middle", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_relative_bowl_middle", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "bowl_middle", "reference": "bowl_right", "relation": "on"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "bowl_middle"}]},
+    {"kind": "segment", "name": "left_pick_bowl_left", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "bowl_left", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_bowl_left", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "bowl_left", "resources": {"primary": "left"}, "inside": "in_bowl_middle"}}},
+    {"kind": "segment", "name": "left_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "left"}}}}
+  ]}
+}

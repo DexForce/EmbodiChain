@@ -1,0 +1,85 @@
+integration_id: gensim_deposit_coin_dexuni
+program_id: gensim_deposit_coin_dexuni
+requires: {scene_contract: gensim_deposit_coin_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_deposit_coin_dexuni
+  registry_id: gensim_deposit_coin_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: coin
+      simulation_uid: coin_001
+      dynamics: dynamic
+      semantic_type: thin_round_coin
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: coin_grasp
+          receive_object_to_eef: [0.0, 0.0, 1.0, -0.012, 0.0, 1.0, 0.0, -0.01, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: piggy_bank
+      simulation_uid: coin_bank_001
+      dynamics: static
+      semantic_type: coin_bank
+      collision_role: none
+      affordances:
+        - kind: container
+          entity_id: coin_slot
+          native_name: coin_slot
+          object_target_pose: [
+            0.19080899537654492, 0.981627183447664, 0.0, 0.0, 0.0, 0.0, -1.0, -0.003985, -0.981627183447664, 0.19080899537654492, 0.0, 0.129,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+          is_default: true
+    - &static_object {entity_id: vertical_coin_stand, simulation_uid: vertical_coin_stand, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: table, simulation_uid: table}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1', params: {detached_translation_threshold: 0.028}}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {hand_over: safe, place: safe, pick_up: safe, move_joints: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      fixed_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.019, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+      pre_grasp_distance: 0.043
+      lift_height: 0.073
+      approach_along_grasp_axis: true
+      hand_interp_steps: 6
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.024
+      grasp_settle_steps: 5
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.034
+      hold_steps: 5
+      hand_interp_steps: 5
+      retreat_steps: 8
+      retreat_distance: 0.026
+      lift_height: 0.006
+      receive_prefer_least_joint_motion: true
+      grasp_retract_distance: 0.0
+      receive_approach_tolerance_deg: 116.0
+      use_target_as_exchange: true
+      maintain_source_grasp_command: true
+    place:
+      kind: place
+      release_settle_duration: 0.14
+      cartesian_approach: false
+      lift_height: 0.038
+      max_approach_retract_z: 0.988
+      cartesian_waypoint_count: 2
+      approach_lift_height: 0.031
+      hand_interp_steps: 6
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.023, -0.16, 0.952]
+      final_quaternion_xyzw: [0.7025613967450167, -0.08004676010739718, -0.08004676010739718, 0.7025613967450167]

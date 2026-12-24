@@ -1,0 +1,20 @@
+{
+  "program_id": "robodojo_cardigan",
+  "instruction": "Fold the cardigan neatly. Pinch and fold the left cuff onto the chest, then fold the right cuff. Grip both hem corners simultaneously, lift and fold the hem toward the shoulders, let go on the table, and return the arms to their starting positions.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_fabric", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pick_fabric", "arguments": {"target": "left_sleeve"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_fabric", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "fold_left_sleeve"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_fabric_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "left_clears_the_folded_sleeve"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_fabric", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pick_fabric", "arguments": {"target": "right_sleeve"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_fabric", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "fold_right_sleeve"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_fabric_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "right_clears_the_folded_sleeve"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_pick_fabric_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pick_fabric", "arguments": {"target": "left_hem"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_fabric_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pick_fabric", "arguments": {"target": "right_hem"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "fold_both_corners_to_shoulders", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.fold_fabric", "arguments": {"placing_target": "fold_left_hem", "support_target": "fold_right_hem"}, "resources": {"placing": "left", "support": "right"}}}},
+    {"kind": "segment", "name": "both_release_the_folded_hem", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "both_release_the_folded_hem"}, "resources": {"primary": "paired_release"}}}},
+    {"kind": "segment", "name": "right_place_fabric_5", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "clear_right_hem"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_place_fabric_5", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_fabric", "arguments": {"target": "clear_left_hem"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

@@ -1,0 +1,18 @@
+{
+  "program_id": "gensim_pack_objects_into_box_random_episode0",
+  "instruction": "Place all the objects into the box with their front sides facing left.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_cardboard_box", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "cardboard_box", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_relative_cardboard_box", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.place_relative", "arguments": {"object": "cardboard_box", "reference": "tabletop_center", "relation": "on"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "cardboard_box"}]},
+    {"kind": "segment", "name": "left_pick_gray_truck", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "gray_truck", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_gray_truck", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "gray_truck", "inside": "drop_gray_truck", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "gray_truck", "preset": "truck_landed"}]},
+    {"kind": "segment", "name": "left_pick_yellow_hammer", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "yellow_hammer", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_yellow_hammer", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "yellow_hammer", "resources": {"primary": "left"}, "inside": "drop_yellow_hammer"}}},
+    {"kind": "segment", "name": "right_pick_sneaker", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "sneaker", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_sneaker", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "sneaker", "resources": {"primary": "right"}, "inside": "drop_sneaker"}}},
+    {"kind": "segment", "name": "right_pick_electric_toothbrush", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "electric_toothbrush", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_electric_toothbrush", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "electric_toothbrush", "resources": {"primary": "right"}, "inside": "drop_electric_toothbrush"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

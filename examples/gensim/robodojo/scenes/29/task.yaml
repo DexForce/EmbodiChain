@@ -1,0 +1,198 @@
+environment: {component: ../../components/env_default_250hz.yaml}
+enable_sensor: true
+seed: 0
+max_episode_steps: 3300
+background:
+  - uid: table
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, -0.05], [0.0, 0.0, 1.0, 0.74], [0.0, 0.0, 0.0, 1.0]]
+    body_type: kinematic
+    attrs: {mass_props: {mass: 10.0}, material_props: {static_friction: 0.98, dynamic_friction: 0.9, restitution: 0.0}}
+    shape: {shape_type: Compound, parts: [{shape: {shape_type: Cube, size: [1.4, 1.1, 0.05]}, position: [0.0, 0.0, 0.0]}]}
+    visuals: [{id: table_surface, representation: &mesh1 {shape_type: Mesh, fpath: ./assets/meshes/6d97483f6f75/table.obj, compute_uv: false}}]
+  - uid: room_floor
+    shape: {shape_type: Cube, size: [4.615295386, 4.225078796, 0.04594568829]}
+    init_pos: [-3.929900605e-08, 0.3640560551, -0.02297284414]
+    init_rot: [0.0, 0.0, 0.0]
+    body_type: static
+    attrs: {}
+  - uid: basket_001
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [4.440892098500626e-16, 1.0, 2.220446049250313e-16, -0.2849711985502021]
+      - [-1.0, 4.440892098500626e-16, -1.1102230246251565e-16, 0.05621009534506337]
+      - [-1.1102230246251575e-16, -2.2204460492503126e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: static
+    attrs: &attrs
+      mass_props: {mass: 0.032}
+      collision_props: &collision_props {contact_offset: 0.0013, rest_offset: 0.0, torsional_patch_radius: 0.003, min_torsional_patch_radius: 0.001}
+      material_props: {dynamic_friction: 0.78, static_friction: 0.85, restitution: 0.0}
+      rigid_props: {backend: default, max_depenetration_velocity: 10.0, min_position_iters: 32, min_velocity_iters: 8}
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cube, size: [0.16477312, 0.24795788, 0.004]}, position: [0.0, 0.0, 0.002], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape {shape_type: Cube, size: [0.006000000000000005, 0.24795788, 0.07284447]}
+          position: [-0.07938656, 0.0, 0.036422235]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape, position: [0.07938656, 0.0, 0.036422235], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape_2 {shape_type: Cube, size: [0.16477312, 0.006000000000000005, 0.07284447]}
+          position: [0.0, -0.12097894, 0.036422235]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape_2, position: [0.0, 0.12097894, 0.036422235], quaternion: [0.0, 0.0, 0.0, 1.0]}
+    visuals: [{id: basket_001_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/075af49f5423/basket_001.obj}}]
+  - uid: basket_002
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [4.440892098500626e-16, -1.0, -4.440892098500626e-16, -0.0007079657439021858]
+      - [1.0, 4.440892098500626e-16, 0.0, 0.056068426186582684]
+      - [1.9721522630525295e-31, -4.440892098500626e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: static
+    attrs: *attrs
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cube, size: [0.1761572, 0.24971312, 0.004]}, position: [0.0, 0.0, 0.002], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape_3 {shape_type: Cube, size: [0.006000000000000005, 0.24971312, 0.07413672]}
+          position: [-0.0850786, 0.0, 0.03706836]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape_3, position: [0.0850786, 0.0, 0.03706836], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape_4 {shape_type: Cube, size: [0.1761572, 0.006000000000000005, 0.07413672]}
+          position: [0.0, -0.12185656, 0.03706836]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape_4, position: [0.0, 0.12185656, 0.03706836], quaternion: [0.0, 0.0, 0.0, 1.0]}
+    visuals: [{id: basket_002_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/0b56e6bbaa56/basket_002.obj}}]
+  - uid: basket_003
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [4.440892098500626e-16, 1.0, 2.2204460492503126e-16, 0.28299989172823764]
+      - [-1.0, 4.440892098500626e-16, -5.551115123125783e-16, 0.056197551732438886]
+      - [-5.551115123125783e-16, -2.2204460492503104e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: static
+    attrs: *attrs
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cube, size: [0.17224276, 0.24721878, 0.004]}, position: [0.0, 0.0, 0.002], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape_5 {shape_type: Cube, size: [0.006000000000000005, 0.24721878, 0.07331775]}
+          position: [-0.08312138, 0.0, 0.036658875]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape_5, position: [0.08312138, 0.0, 0.036658875], quaternion: [0.0, 0.0, 0.0, 1.0]}
+        - shape: &shape_6 {shape_type: Cube, size: [0.17224276, 0.006000000000000005, 0.07331775]}
+          position: [0.0, -0.12060939, 0.036658875]
+          quaternion: [0.0, 0.0, 0.0, 1.0]
+        - {shape: *shape_6, position: [0.0, 0.12060939, 0.036658875], quaternion: [0.0, 0.0, 0.0, 1.0]}
+    visuals: [{id: basket_003_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/ff5251006b19/basket_003.obj}}]
+rigid_object:
+  - uid: battery_001
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.2756373558169988, 0.961261695938319, 4.440892098500626e-16, 0.1900914047196231]
+      - [-0.961261695938319, -0.2756373558169988, -8.881784197001254e-16, -0.21075751484547683]
+      - [-7.313643184668271e-16, -6.717010981082424e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs: *attrs
+    shape: &hull1 {shape_type: Mesh, fpath: ./assets/meshes/88897faad9c4/battery_001.obj, compute_uv: false, collision: {approximation: convex_hull}}
+    visuals: [{id: battery_001_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/88897faad9c4/battery_001.obj}}]
+  - uid: battery_002
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.9659258262890682, 0.25881904510252146, -4.4408920985006257e-16, -0.39293032690715135]
+      - [-0.25881904510252146, -0.9659258262890682, -2.220446049250313e-16, -0.10257455013179494]
+      - [-4.864266095873443e-16, -9.953987325151408e-17, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs: *attrs
+    shape: {<<: *hull1, fpath: ./assets/meshes/bea3542746aa/battery_002.obj}
+    visuals: [{id: battery_002_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/bea3542746aa/battery_002.obj}}]
+  - uid: battery_003
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.5446390350150269, -0.788092543968642, -0.2868422278517137, 0.10935965682253221]
+      - [0.8386705679454242, -0.5117932821955787, -0.18627752081659354, -0.16653538511373728]
+      - [2.559306841942785e-16, -0.34202014332566855, 0.9396926207859083, 0.7669649180674255]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs: *attrs
+    shape: {<<: *hull1, fpath: ./assets/meshes/30c99140c857/battery_003_grasp_frame.obj}
+    visuals: [{id: battery_003_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/30c99140c857/battery_003_grasp_frame.obj}}]
+  - uid: toy_car_001
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.9693990802703647, -0.062209692780602205, -0.237477108991822, -0.21133656457621366]
+      - [0.07523118931753044, -0.9960971046431398, -0.04616087385896231, -0.17052588286960552]
+      - [-0.2336786069045272, -0.06261399400849796, 0.9702957262759963, 0.8041739600000001]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs:
+      mass_props: {mass: 0.032}
+      collision_props: *collision_props
+      material_props: {dynamic_friction: 0.91, static_friction: 1.08, restitution: 0.0}
+      rigid_props: {backend: default, max_depenetration_velocity: 10.0, min_position_iters: 32, min_velocity_iters: 8}
+    shape: {<<: *hull1, fpath: ./assets/meshes/9bc885e0399b/toy_car_001.obj}
+    visuals: [{id: toy_car_001_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/9bc885e0399b/toy_car_001.obj}}]
+  - uid: pen_001
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.7071067811865475, 0.7071067811865477, 0.0, -0.021242572824317393]
+      - [-0.7071067811865477, -0.7071067811865475, -2.220446049250313e-16, -0.16845405517944914]
+      - [-1.5700924586837754e-16, -1.570092458683775e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs:
+      mass_props: {mass: 0.032}
+      collision_props: *collision_props
+      material_props: {dynamic_friction: 0.91, static_friction: 1.0, restitution: 0.0}
+      rigid_props:
+        backend: default
+        max_depenetration_velocity: 1.5
+        min_position_iters: 32
+        min_velocity_iters: 8
+        angular_damping: 1.2
+    shape: {<<: *hull1, fpath: ./assets/meshes/6e182b6be9cf/pen_001.obj}
+    visuals: [{id: pen_001_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/6e182b6be9cf/pen_001.obj}}]
+  - uid: knife_001
+    body_scale: [1.0, 1.0, 1.0]
+    init_local_pose:
+      - [-0.2756373558169988, 0.961261695938319, 4.440892098500626e-16, 0.25828866541971013]
+      - [-0.961261695938319, -0.2756373558169988, -8.881784197001254e-16, -0.16102928148480442]
+      - [-7.313643184668271e-16, -6.717010981082424e-16, 1.0, 0.766]
+      - [0.0, 0.0, 0.0, 1.0]
+    body_type: dynamic
+    attrs: *attrs
+    shape:
+      shape_type: Compound
+      parts:
+        - {shape: {shape_type: Cube, size: [0.01190482, 0.10930456, 0.01555155]}, position: [0.0, 0.0, 0.007775775], quaternion: [0.0, 0.0, 0.0, 1.0]}
+    visuals: [{id: knife_001_dexgen, representation: {<<: *mesh1, fpath: ./assets/meshes/f7c511ccde30/knife_001.obj}}]
+articulation: []
+visual_object:
+  - uid: room
+    shape: {shape_type: Mesh, fpath: ./assets/meshes/3f85a0396dc0/room.obj}
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 0.0]
+ground_plane_visible: false
+id: robodojo_classify_objects_dexgen_default-v1
+embodiment:
+  component: ../../components/dual_arx5.yaml
+  overrides:
+    joint_drive_props: {max_effort: {'left_joint[78]': 55.0, 'right_joint[78]': 55.0}}
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy:
+    component: ../../components/policy_standard.yaml
+    overrides:
+      motion:
+        sample_count: 23
+        velocity_limit: 2.0
+        acceleration_limit: 17.0
+        ik_seed_mode: sequential
+        interpolation_mode: trapezoidal
+      tracking: {in_flight_max_abs_error: 0.29, consecutive_violations: 8}
+      recovery: {skill_timeout: 12.0}
+collection: {max_attempts: 1}

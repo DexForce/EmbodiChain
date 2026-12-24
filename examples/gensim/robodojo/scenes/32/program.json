@@ -1,0 +1,17 @@
+{
+  "program_id": "gensim_fill_egg_holder_episode0",
+  "instruction": "Place the four eggs from the basket into the egg holder, then close the lid.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_target1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "target1", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_target1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "target1", "resources": {"primary": "right"}, "on": "back_left_cup"}}},
+    {"kind": "segment", "name": "right_pick_target0", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "target0", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_target0", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "target0", "resources": {"primary": "right"}, "on": "back_right_cup"}}},
+    {"kind": "segment", "name": "right_pick_target3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "target3", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_target3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "target3", "resources": {"primary": "right"}, "on": "front_left_cup"}}},
+    {"kind": "segment", "name": "right_pick_target2", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "target2", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_target2", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "target2", "resources": {"primary": "right"}, "on": "front_right_cup"}}},
+    {"kind": "segment", "name": "right_press_carton_lid_closed", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "carton_lid"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "right"}}}}
+  ]}
+}

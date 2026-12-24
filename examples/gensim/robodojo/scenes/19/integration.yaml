@@ -1,0 +1,56 @@
+integration_id: gensim_match_and_pick_from_conveyor_dexuni
+program_id: gensim_match_and_pick_from_conveyor_dexuni
+requires: {scene_contract: gensim_match_and_pick_from_conveyor_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_match_and_pick_from_conveyor_dexuni
+  registry_id: gensim_match_and_pick_from_conveyor_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: matching_green_object
+      simulation_uid: target1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: matching_green_object_grasp}]
+    - &dynamic_object {entity_id: target0, simulation_uid: target0, dynamics: dynamic, semantic_type: object, collision_role: none}
+    - {<<: *dynamic_object, entity_id: other0, simulation_uid: other0}
+    - {<<: *dynamic_object, entity_id: other1, simulation_uid: other1}
+    - {<<: *dynamic_object, entity_id: other2, simulation_uid: other2}
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+profile:
+  defaults: {}
+  effect_monitors: {pick: {monitor_id: builtin.composite_effect, revision: '1'}}
+  skill_presets: {pick_up: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.048
+      lift_height: 0.116
+      hand_interp_steps: 8
+      grasp_settle_steps: 11
+      pick_object_part: top
+      approach_alignment_max_angle: 1.15
+      approach_direction: [-0.3, 0, -0.95]
+      fixed_object_to_eef: [
+        -1.0, -1.2246467991473532e-16, 0.0, 0.0, 6.307397298776126e-17, -0.5150380749100542, 0.8571673007021123, -0.009,
+        -1.0497271911386187e-16, 0.8571673007021123, 0.5150380749100542, 0.023, 0.0, 0.0, 0.0, 1.0]
+      approach_along_grasp_axis: true
+      prefer_least_joint_motion: true
+      cartesian_lift: true
+runtime_services:
+  settle_presets:
+    conveyor_arrival:
+      linear_velocity_threshold: 0.009
+      angular_velocity_threshold: 0.025
+      min_steps: 222
+      max_steps: 400
+      check_interval_steps: 1
+      required_stable_checks: 4
+    rigid_object:
+      linear_velocity_threshold: 0.014
+      angular_velocity_threshold: 0.035
+      min_steps: 5
+      max_steps: 75
+      check_interval_steps: 1
+      required_stable_checks: 4

@@ -1,0 +1,169 @@
+integration_id: gensim_pack_objects_into_box_dexuni
+program_id: gensim_pack_objects_into_box_dexuni
+requires: {scene_contract: gensim_pack_objects_into_box_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_pack_objects_into_box_dexuni
+  registry_id: gensim_pack_objects_into_box_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: open_carton
+      simulation_uid: box_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: open_carton_grasp
+          pick_object_to_eef: [
+            0.9945218953682732, 0.10452846326765347, 0.0, -0.0808, 0.10452846326765347, -0.9945218953682732, 0.0, 0.003, 0.0, 0.0,
+            -0.9999999999999999, 0.071, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: hammer_carton_drop
+          native_name: hammer_carton_drop
+          object_target_pose: [
+            0.24063960128013917, 0.909969681753454, -0.33770958023907727, -0.01, -0.9367980118325429, 0.12670318601843722,
+            -0.3261223507816858, 0.032, -0.2539725719882587, 0.39484361580541666, 0.8829475928589272, 0.157, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: blue_remote_carton_drop
+          native_name: blue_remote_carton_drop
+          object_target_pose: [
+            0.000428818328669589, -0.9116152706139315, -0.41104429748912674, -0.042, 0.9200586007106387, -0.16067951734621133,
+            0.35731535646228557, 0.049, -0.3917805347043452, -0.3783380645518996, 0.838670567945424, 0.206, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: yellow_car_carton_drop
+          native_name: yellow_car_carton_drop
+          object_target_pose: [
+            -0.12035790050046438, -0.8866059879715692, -0.44659130967818655, -0.014, 0.895553470093516, -0.2910860298803358,
+            0.3365306901487086, -0.024, -0.42836661633533274, -0.35944226977563715, 0.8290375725550416, 0.201, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - entity_id: blue_remote
+      simulation_uid: remote_control_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: blue_remote_grasp
+          pick_object_to_eef: [-0.7431448254773942, 0.6691306063588582, 0.0, 0.002, 0.6691306063588582, 0.7431448254773942, 0.0, -0.002, 0.0, 0.0, -1.0, 0.014, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: yellow_car
+      simulation_uid: toy_car_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: yellow_car_grasp
+          pick_object_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.006, 0.0, 0.0, -1.0, 0.014, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: sneaker
+      simulation_uid: shoe_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: sneaker_grasp
+          pick_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.018, 0.0, 0.0, -1.0, 0.038, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: hammer
+      simulation_uid: hammer_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: hammer_grasp
+          pick_object_to_eef: [0.996194698, 0.087155743, 0, -0.001, 0.087155743, -0.996194698, 0, 0.057, 0, 0, -1.0, 0.014, 0, 0, 0, 1]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: center_tabletop
+          native_name: center_tabletop
+          object_target_pose: [0.052335956, -0.998629535, 0, 0.004, 0.998629535, 0.052335956, 0, -0.115, 0, 0, 1, 0.031, 0, 0, 0, 1]
+          object_target_frame: world_axes
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  effect_monitors:
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    simulation.place_relative: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe}
+  skill_options:
+    simulation.move_held_object: {kind: move_held_object}
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.15
+      lift_height: 0.144
+      hand_interp_steps: 10
+      grasp_settle_steps: 7
+      initial_lift_height: 0.035
+      cartesian_lift: true
+    place:
+      kind: place
+      lift_height: 0.069
+      release_settle_duration: 0.18
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.035
+      max_approach_retract_z: 1.11
+      hand_interp_steps: 6
+    simulation.park: {kind: move_joints}
+    simulation.place_relative:
+      kind: place
+      lift_height: 0.0
+      release_settle_duration: 0.23
+      cartesian_approach: false
+      approach_lift_height: 0.034
+      preserve_current_object_orientation: true
+runtime_services:
+  registered_semantic_lowerers:
+    - kind: move_held_object
+      routes:
+        - object_id: sneaker
+          target_id: clear_of_carton
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [0.9851478631, 0.0148521369, 0.1710646129, 0.262, 0.0148521369, 0.9851478631, -0.1710646129, -0.167, -0.1710646129, 0.1710646129, 0.9702957263, 0.153, 0, 0, 0, 1]
+    - {kind: park}
+    - kind: place_relative
+      routes:
+        - object_id: sneaker
+          reference_entity_id: open_carton
+          relation: above
+          world_displacement: [0.022, 0.007, 0.16]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.028
+      angular_velocity_threshold: 0.18
+      min_steps: 4
+      max_steps: 60
+      check_interval_steps: 2
+      required_stable_checks: 2
+    remote_pose_stable_in_carton:
+      kind: placement
+      entity: blue_remote
+      reference: open_carton
+      displacement: [-0.043, -0.031, 0.015]
+      position_tolerance: 0.021
+      translation_drift: 0.002
+      rotation_drift: 0.03
+      duration: 0.24
+      timeout: 2.4
+    shoe_stable_in_carton_after_release:
+      kind: placement
+      entity: sneaker
+      reference: open_carton
+      displacement: [0.0299236885925053, 0.0076180190940576655, 0.03370338378157409]
+      position_tolerance: 0.031
+      translation_drift: 0.002
+      rotation_drift: 0.065
+      duration: 0.22
+      timeout: 2.4
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 48, sample_count: 8000}}

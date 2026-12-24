@@ -1,0 +1,19 @@
+{
+  "program_id": "gensim_fill_pen_holder_episode0",
+  "instruction": "Hold the wooden pen holder upright with the left hand. Use the right hand to insert the cyan and purple markers, then the green and black pens, tip down. Put the filled holder back and return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_faceted_holder", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "faceted_holder", "resources": {"primary": "left"}, "grasp": "cup_sidewall"}}},
+    {"kind": "segment", "name": "left_move_held_object_faceted_holder", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "faceted_holder", "target": "holder_for_filling", "reference": "table"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_cyan_marker", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "cyan_marker", "resources": {"primary": "right"}, "grasp": "cyan_marker_barrel"}}},
+    {"kind": "segment", "name": "right_place_cyan_marker", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "cyan_marker", "resources": {"primary": "right"}, "inside": "cyan_marker_opening"}}},
+    {"kind": "segment", "name": "right_pick_purple_marker", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "purple_marker", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_purple_marker", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "purple_marker", "resources": {"primary": "right"}, "inside": "purple_marker_opening"}}},
+    {"kind": "segment", "name": "right_pick_green_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "green_pen", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_green_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "green_pen", "resources": {"primary": "right"}, "inside": "green_pen_opening"}}},
+    {"kind": "segment", "name": "right_pick_black_pen", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "black_pen", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_black_pen", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "black_pen", "resources": {"primary": "right"}, "inside": "black_pen_opening"}}},
+    {"kind": "segment", "name": "left_place_faceted_holder", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "faceted_holder", "resources": {"primary": "left"}, "on": "holder_rest"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

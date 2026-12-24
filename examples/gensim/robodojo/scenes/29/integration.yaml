@@ -1,0 +1,173 @@
+integration_id: gensim_classify_objects_dexuni
+program_id: gensim_classify_objects_dexuni
+requires: {scene_contract: gensim_classify_objects_dexuni, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_classify_objects_dexuni
+  registry_id: gensim_classify_objects_dexuni
+  articulations: []
+  rigid_objects:
+    - entity_id: basket_001
+      simulation_uid: basket_001
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: white_first
+          native_name: white_first
+          object_target_pose: [
+            6.123233995736766e-17, -0.8090169943749475, 0.5877852522924731, -0.018, 1.0, 4.953800363085458e-17, -3.599146639029983e-17,
+            -0.027, 0, 0.5877852522924731, 0.8090169943749475, 0.113, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: white_second
+          native_name: white_second
+          object_target_pose: [
+            6.123233995736766e-17, -0.8090169943749475, 0.5877852522924731, -0.018, 1.0, 4.953800363085458e-17, -3.599146639029983e-17,
+            0.027, 0, 0.5877852522924731, 0.8090169943749475, 0.113, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: white_third
+          native_name: white_third
+          object_target_pose: [0, -0.984807753, -0.1736481777, 0.046, 1, 0, 0, 0, 0, -0.1736481777, 0.984807753, 0.113, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: basket_002
+      simulation_uid: basket_002
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: blue_car
+          native_name: blue_car
+          object_target_pose: [
+            0.5725905106091599, -0.5917220647049348, -0.5674549368026247, -0.032, 0.8185117227630292, 0.45200431041638944,
+            0.35458519859760446, 0.037, 0.04667619157386231, -0.6675006378321546, 0.7431448254773944, 0.101, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - entity_id: basket_003
+      simulation_uid: basket_003
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: red_pen
+          native_name: red_pen
+          object_target_pose: [
+            0.5258669575651556, 0.6620657479269317, 0.5339783594520655, 0.028, -0.8378657428057756, 0.5112989540287678, 0.19119198895773415,
+            0.007, -0.14644090949489852, -0.5479437243285487, 0.8235974350344144, 0.12, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: red_knife
+          native_name: red_knife
+          object_target_pose: [
+            0.7656716416026782, 0.29539136248744896, 0.5713938048432696, 0.006, -0.3267952804314552, 0.9437721105032875,
+            -0.04999048033273031, -0.048, -0.5540322932223234, -0.14845250554968448, 0.8191520442889918, 0.125, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: left_battery
+      simulation_uid: battery_002
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: left_battery_grasp}]
+    - entity_id: middle_battery
+      simulation_uid: battery_003
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: middle_battery_grasp}]
+    - entity_id: right_battery
+      simulation_uid: battery_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - {entity_id: right_battery_grasp, kind: antipodal_grasp, pick_object_to_eef: [1, 0, 0, 0, 0, -0.8191520443, 0.5735764364, -0.016, 0, -0.5735764364, -0.8191520443, 0.0165, 0, 0, 0, 1]}
+    - entity_id: toy_car
+      simulation_uid: toy_car_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: toy_car_grasp
+          internal_axis: [-0.2336786069045272, -0.06261399400849796, 0.9702957262759963]
+          pick_object_to_eef: [
+            0.9961946980917457, 0.08715574274765818, 0.0, 0.01, 0.08715574274765818, -0.9961946980917457, 0.0, 0.001, 0.0, 0.0,
+            -1.0000000000000002, -0.02, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: pen
+      simulation_uid: pen_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: pen_grasp
+          internal_axis: [0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            0.9781542566794061, -0.0003813188680661399, -0.2078800248602049, 0.001, 0.00038131886806613987, -0.9999933440543995,
+            0.003628559331214347, 0.014, -0.2078800248602049, -0.003628559331214347, -0.9781476007338057, 0.016, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: knife
+      simulation_uid: knife_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: knife_grasp
+          pick_object_to_eef: [1, 0, 0, -0.0015, 0, -1, 0, 0.012, 0, 0, -1, 0.0174, 0, 0, 0, 1]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {attached_rotation_threshold: 0.42, attached_translation_threshold: 0.012}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.108
+      pre_grasp_distance: 0.053
+      approach_along_grasp_axis: true
+      grasp_settle_steps: 6
+      hand_interp_steps: 7
+      fixed_object_to_eef: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0.016, 0, 0, 0, 1]
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.011
+      cartesian_lift: true
+    place:
+      kind: place
+      release_settle_duration: 0.18
+      lift_height: 0.042
+      cartesian_approach: true
+      cartesian_waypoint_count: 3
+      approach_lift_height: 0.045
+      max_approach_retract_z: 1.07
+      preserve_current_object_orientation: false
+      hand_interp_steps: 5
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.006
+      angular_velocity_threshold: 0.022
+      min_steps: 16
+      max_steps: 95
+      check_interval_steps: 2
+      required_stable_checks: 4
+    pen_stops_rolling_in_its_basket:
+      linear_velocity_threshold: 0.006
+      angular_velocity_threshold: 0.022
+      min_steps: 16
+      max_steps: 168
+      check_interval_steps: 2
+      required_stable_checks: 4

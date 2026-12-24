@@ -1,0 +1,12 @@
+{
+  "program_id": "gensim_pour_balls_into_vase_dexuni",
+  "instruction": "Pour all the balls from the cup into the vase. Pick up the cup containing seven rigid balls, bring its opening over the vase, and tilt it so all seven balls enter the vase. Return the cup upright and return both arms to their initial poses.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_cup", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "cup", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "hand_over_cup", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "cup", "resources": {"source": "right", "destination": "left"}}}},
+    {"kind": "segment", "name": "left_pour_cup", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.pour", "arguments": {"object": "cup"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_cup", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "cup", "on": "cup_return_spot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "cup"}], "validators": [{"kind": "object_upright", "object": "cup", "maximum_tilt_degrees": 13.0}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

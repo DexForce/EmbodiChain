@@ -1,0 +1,169 @@
+integration_id: gensim_organize_table_episode33
+program_id: gensim_organize_table_episode33
+requires: {scene_contract: gensim_organize_table_episode33, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_organize_table_episode33
+  registry_id: gensim_organize_table_episode33
+  rigid_objects:
+    - entity_id: alarm_clock
+      simulation_uid: alarm
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: alarm_clock_grasp
+          pick_object_to_eef: [
+            0.9999564950893991, 0.002492394659077984, 0.00898865381400638, 0.0, -0.0024923946590779842, -0.8572108056127132,
+            0.5149596321166025, -0.012, 0.00898865381400638, -0.5149596321166025, -0.8571673007021123, 0.015, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: mouse
+      simulation_uid: mouse
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: mouse_grasp
+          pick_object_to_eef: [
+            0.9941089465360651, -0.10838543452399388, 0.0, 0.001513897456017835, -0.10838543452399385, -0.9941089465360653, 0.0,
+            -0.014130367637755055, 0.0, 0.0, -1.0000000000000002, -0.0007132399999999953, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: figurine
+      simulation_uid: garage
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: figurine_grasp
+          pick_object_to_eef: [
+            0.007833629463278924, 0.5903002297855714, 0.8071457569513291, 0.01934710545832683, 0.991362013703431, -0.1102623708030599,
+            0.07101807777437391, 0.006244038107883711, 0.13091979237422635, 0.7996173136569709, -0.5860649790464361, 0.04047927820000001,
+            0.0, 0.0, 0.0, 1.0]
+    - entity_id: keyboard
+      simulation_uid: keyboard
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: keyboard_grasp}]
+      aliases: [keyboard_during_forward_push]
+    - entity_id: drawer
+      simulation_uid: drawer
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: drawer_top
+          native_name: drawer_top
+          object_target_pose: [
+            0.8856439590454102, 0.441874623298645, 0.14276425540447235, 0.104, -0.4375377297401428, 0.8970464468002319,
+            -0.062196288257837296, -0.053, -0.15554912388324738, -0.007380980998277664, 0.9878005981445312, 0.2745, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: clock_on_front_section_of_drawer_top
+          native_name: clock_on_front_section_of_drawer_top
+          object_target_pose: [
+            0.9773711729719541, 0.20464583530377856, -0.0535303075014526, 0.092, -0.21151649006583723, 0.948468222756592,
+            -0.23594211226443135, -0.112, 0.002487268405251899, 0.24192570309291872, 0.9702915155779352, 0.274, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: mousemat
+      simulation_uid: mousemat
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: mouse_pad
+          native_name: mouse_pad
+          object_target_pose: [
+            0.9950555699612263, -0.09931974974363901, 0.0, 0.0, 0.09931974974363901, 0.9950555699612263, 0.0, 0.0, 0.0, 0.0, 1.0,
+            0.029000000000000026, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - entity_id: cube_cushion
+      simulation_uid: cube_cushion
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: figurine_stand
+          native_name: figurine_stand
+          object_target_pose: [
+            -0.39073112848927377, -0.9205048534524403, 0.0, 0.004, 0.9205048534524403, -0.39073112848927377, 0.0, -0.009, 0.0, 0.0, 1.0,
+            0.09599999999999997, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - &static_object {entity_id: keyboard_frame, simulation_uid: frame, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: table, simulation_uid: table}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+    - {entity_id: keyboard_initial_forward_target, simulation_uid: keyboard_initial_forward_target, dynamics: static, semantic_type: target, collision_role: none}
+    - {entity_id: keyboard_first_sideways_target, simulation_uid: keyboard_first_sideways_target, dynamics: static, semantic_type: target, collision_role: none}
+    - {entity_id: keyboard_final_sideways_target, simulation_uid: keyboard_final_sideways_target, dynamics: static, semantic_type: target, collision_role: none}
+    - {entity_id: keyboard_forward_outer_target, simulation_uid: keyboard_forward_outer_target, dynamics: static, semantic_type: target, collision_role: none}
+    - entity_id: keyboard_forward_intermediate_target
+      simulation_uid: keyboard_forward_intermediate_target
+      dynamics: static
+      semantic_type: target
+      collision_role: none
+    - {entity_id: keyboard_second_forward_target, simulation_uid: keyboard_second_forward_target, dynamics: static, semantic_type: target, collision_role: none}
+    - {entity_id: keyboard_forward_near_target, simulation_uid: keyboard_forward_near_target, dynamics: static, semantic_type: target, collision_role: none}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1', params: {detached_translation_threshold: 0.024}}
+  skill_presets: {place: safe, move_joints: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.044
+      lift_height: 0.135
+      hand_interp_steps: 16
+      grasp_settle_steps: 12
+      prefer_least_joint_motion: true
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 3.0]
+      cartesian_lift: true
+    place:
+      kind: place
+      release_settle_duration: 0.17
+      lift_height: 0.074
+      max_approach_retract_z: 1.099
+      approach_lift_height: 0.047
+      cartesian_approach: true
+      preserve_current_object_orientation: false
+    simulation.push_object:
+      kind: push_object
+      retract_height: 0.118
+      approach_height: 0.06
+      contact_distance: 0.023
+      hand_interp_steps: 2
+      support_frame_planar_contact_offset: [-0.153, -0.058, 0.0]
+      object_contact_offset: [0.0, 0.0, 0.005]
+      tool_calibrations:
+        - control_part: right_arm
+          contact_frame_to_eef: [
+            -1.0, -1.2246467991473532e-16, 0.0, 0.17016794342784536, 1.2246467991473532e-16, -1.0, 1.2246467991473532e-16,
+            0.01623861394891557, -1.4997597826618576e-32, 1.2246467991473532e-16, 1.0, -0.002469988591671024, 0.0, 0.0, 0.0, 1.0]
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: push_object
+      routes:
+        - {object_id: keyboard, target_entity_id: keyboard_frame}
+        - {object_id: keyboard_during_forward_push, target_entity_id: keyboard_forward_outer_target}
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.008
+      angular_velocity_threshold: 0.015
+      min_steps: 8
+      max_steps: 115
+      check_interval_steps: 2
+      required_stable_checks: 3
+    figurine_on_stand:
+      linear_velocity_threshold: 0.008
+      angular_velocity_threshold: 0.032
+      min_steps: 8
+      max_steps: 115
+      check_interval_steps: 2
+      required_stable_checks: 3
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 10, sample_count: 5000}}

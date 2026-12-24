@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_plug_in_charger_episode0",
+  "instruction": "Plug the charger into the power strip.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_charger", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "charger", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "hand_over_charger", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "charger", "resources": {"source": "right", "destination": "left"}}}},
+    {"kind": "segment", "name": "left_place_charger", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "charger", "on": "charger_socket_pin_seat", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

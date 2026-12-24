@@ -1,0 +1,131 @@
+integration_id: gensim_headphones_and_hinge_qualification
+program_id: gensim_headphones_and_hinge_qualification
+requires: {scene_contract: gensim_headphones_and_hinge_qualification, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_headphones_and_hinge_qualification
+  registry_id: gensim_headphones_and_hinge_qualification
+  rigid_objects:
+    - entity_id: headset
+      simulation_uid: headset
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: headset_band_grasp}]
+    - entity_id: stand
+      simulation_uid: stand
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: headphone_cradle
+          native_name: headphone_cradle
+          object_target_pose: [
+            0.08758106635086302, -0.2970053961170762, 0.9508507699880507, -0.03164553053923554, 0.16415563330297553, 0.9457722046071971,
+            0.2802990377080957, 0.09731430968025112, -0.9825387129086501, 0.13153864843726296, 0.1315868797073023, 0.02683027371783672, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none, affordances: []}
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none, affordances: []}
+    - {entity_id: laptop_stand, simulation_uid: laptop_stand, dynamics: static, semantic_type: object, collision_role: none, affordances: []}
+    - entity_id: vertical_laptop_storage_rack
+      simulation_uid: vertical_laptop_storage_rack
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: vertical_laptop_rack_slot
+          native_name: vertical_laptop_rack_slot
+          object_target_frame: parent
+          object_target_pose: [-1.0, 0.0, 0.0, 0.051, 0.0, 0.0, 1.0, -0.012, 0.0, 1.0, 0.0, 0.102, 0.0, 0.0, 0.0, 1.0]
+          approach_clearance: 0.082
+    - entity_id: generated_laptop_stand_stops
+      simulation_uid: generated_laptop_stand_stops
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances: []
+    - entity_id: closed_laptop
+      simulation_uid: laptop
+      dynamics: dynamic
+      collision_role: none
+      semantic_type: object
+      default_grasp_affordance: latched_laptop_chassis
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: latched_laptop_chassis
+          receive_object_to_eef: [
+            0.0, 1.2246467991473532e-16, -1.0, 0.082, 0.0, 1.0, 1.2246467991473532e-16, 0.035, 1.0, 0.0, 0.0, 0.005, 0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            -0.013938111516592574, -0.6018150231520483, 0.7985138739908347, -0.067, -0.010503120384112734, 0.7986355100472928,
+            0.6017233638090658, -0.046, -0.9998476951563913, -1.734723475976807e-18, -0.01745240643728351, 0.004, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: laptop_lid, simulation_uid: laptop_lid, dynamics: dynamic, semantic_type: object, collision_role: none}
+  articulations: []
+  links: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.029
+      lift_height: 0.098
+      grasp_settle_steps: 11
+      hand_interp_steps: 10
+      prefer_least_joint_motion: true
+      least_motion_candidates: 32
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 2.8]
+      cartesian_lift: true
+      initial_lift_height: 0.0
+      approach_direction: [0.0, 0.0, -1.0]
+      grasp_commit_fraction: 0.58
+      fixed_object_to_eef: [
+        -0.22798996527928939, -0.6605082598477096, 0.7153666293621049, -0.08500593242599377, -0.20056671392813188, 0.750818778849431,
+        0.6293203910498374, -0.05848890762122453, -0.9527820154662973, 0.0, -0.30365511852096394, 0.0052602130228415365, 0.0, 0.0, 0.0, 1.0]
+      approach_along_grasp_axis: true
+    place:
+      kind: place
+      release_settle_duration: 0.2
+      lift_height: 0.102
+      approach_lift_height: 0.03
+      cartesian_approach: true
+      cartesian_waypoint_count: 5
+      preserve_current_object_orientation: false
+      hand_interp_steps: 12
+      retract_along_grasp_axis: true
+    simulation.park: {kind: move_joints, preserve_uncontrolled_joint_commands: true}
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: top
+      pre_grasp_distance: 0.034
+      hand_interp_steps: 9
+      hold_steps: 9
+      retreat_steps: 13
+      retreat_distance: 0.052
+      lift_height: 0.0
+      receive_prefer_least_joint_motion: true
+      maintain_source_grasp_command: true
+      use_target_as_exchange: true
+    simulation.press:
+      kind: press
+      hand_interp_steps: 5
+      approach_distance: 0.021
+      press_distance: 0.15
+      tool_axis: [-0.37, 0.89, -0.29]
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - {kind: press, contacts: [{link: laptop_lid, axis: [0.0, -0.89, -0.46], point: [0.132, 0.045, 0.122]}]}
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.015, -0.137, 0.981]
+      final_quaternion_xyzw: [-0.07104201339925803, -0.05924231571110943, -0.15996842876437048, 0.9827784501911015]
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 16, sample_count: 5000, filter_ground_collision: false}}

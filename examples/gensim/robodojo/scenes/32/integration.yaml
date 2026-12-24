@@ -1,0 +1,138 @@
+integration_id: gensim_fill_egg_holder_episode0
+program_id: gensim_fill_egg_holder_episode0
+requires: {scene_contract: gensim_fill_egg_holder_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_fill_egg_holder_episode0
+  registry_id: gensim_fill_egg_holder_episode0
+  rigid_objects:
+    - entity_id: target0
+      simulation_uid: target0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: target0_grasp
+          pick_object_to_eef: [
+            0.884931438, -0.041771279, 0.463844274, 3.9764e-05, -0.465139511, -0.029503374, 0.884745605, -8.7728e-05, -0.023271984,
+            -0.998691499, -0.045537936, -0.001237595, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: target1
+      simulation_uid: target1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: target1_grasp
+          pick_object_to_eef: [
+            0.935694779, -0.052515791, 0.348880171, -0.00046172, -0.349444025, -0.001669319, 0.936955755, -0.00147802, -0.04862258,
+            -0.998618698, -0.019913303, -0.00117709, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: target2
+      simulation_uid: target2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: target2_grasp
+          internal_axis: [0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            0.88853447, 0.020319071, 0.458359717, 6.1867e-05, -0.456518539, 0.138871448, 0.878809163, -7.1827e-05, -0.045796492,
+            -0.990101942, 0.132668101, -0.001207499, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: target3
+      simulation_uid: target3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: target3_grasp
+          pick_object_to_eef: [
+            0.888533761, 0.020319108, 0.458361091, 6.1867e-05, -0.456519676, 0.138876347, 0.878807798, -7.1831e-05, -0.045798924,
+            -0.990101254, 0.132672396, -0.001207497, 0.0, 0.0, 0.0, 1.0]
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+    - {entity_id: egg_basket, simulation_uid: egg_basket, dynamics: static, collision_role: none}
+  articulations:
+    - entity_id: egg_carton
+      simulation_uid: egg_holder
+      dynamics: dynamic
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: back_left_cup
+          native_name: back_left_cup
+          object_target_pose: [
+            0.7481408716284474, -0.6589910051551252, 0.07756346828972656, -0.025, -0.053970298243697576, 0.05607182893591675,
+            0.9969669783367006, 0.025, -0.6613413973704927, -0.7500578680283065, 0.006383686016059542, 0.067, 0, 0, 0, 1]
+          object_target_frame: world_axes
+        - kind: support_surface
+          entity_id: back_right_cup
+          native_name: back_right_cup
+          object_target_pose: [
+            0.7529831836125769, -0.6426961185445763, 0.14127287156785015, 0.026, 0.00863763552335689, 0.22432237126748988,
+            0.9744767127820142, 0.026, -0.6579830671695623, -0.7325443142187273, 0.1744623484704851, 0.067, 0, 0, 0, 1]
+          object_target_frame: world_axes
+        - kind: support_surface
+          entity_id: front_left_cup
+          native_name: front_left_cup
+          object_target_pose: [
+            0.7481508358676857, -0.6589228502909987, 0.0780448870984319, -0.025, -0.05351907768225757, 0.05731206257357335,
+            0.9969207767994663, -0.026, -0.6613667934240083, -0.7500240029524169, 0.007613123908938646, 0.067, 0, 0, 0, 1]
+          object_target_frame: world_axes
+        - kind: support_surface
+          entity_id: front_right_cup
+          native_name: front_right_cup
+          object_target_pose: [
+            0.7481518338379286, -0.6589213123201103, 0.07804830209415989, 0.026, -0.05351934328094743, 0.057316944554063665,
+            0.996920481806983, -0.026, -0.6613656421470084, -0.7500249812708919, 0.007616741335732979, 0.067, 0, 0, 0, 1]
+          object_target_frame: world_axes
+  links:
+    - {entity_id: carton_lid, articulation_id: egg_carton, native_link_name: E_lid_25, dynamics: dynamic}
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.45
+        detached_rotation_threshold: 0.55
+        attached_translation_threshold: 0.015
+        detached_translation_threshold: 0.041
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.061
+      lift_height: 0.117
+      grasp_settle_steps: 7
+      hand_interp_steps: 10
+      prefer_least_joint_motion: true
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 3.0]
+      approach_alignment_max_angle: 0.55
+      cartesian_lift: true
+      approach_along_grasp_axis: true
+      initial_lift_height: 0.019
+    place:
+      kind: place
+      release_settle_duration: 0.076
+      lift_height: 0.056
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      approach_lift_height: 0.06
+      preserve_current_object_orientation: false
+      hand_interp_steps: 7
+    simulation.park: {kind: move_joints}
+    simulation.press:
+      kind: press
+      hand_interp_steps: 6
+      approach_distance: 0.03
+      press_distance: 0.181
+      tool_axis: [-0.45, 0.69, 0.62]
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - {kind: press, contacts: [{link: carton_lid, point: [0.012, -0.13, 0.056], axis: [0.0, 0.68, -0.73]}]}
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 7, sample_count: 4000}}

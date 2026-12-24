@@ -1,0 +1,16 @@
+{
+  "program_id": "gensim_store_tools_in_toolbox_episode0",
+  "instruction": "Place each tool into its matching position in the toolbox, then reset the robot arm.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_wrench", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "wrench", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_wrench", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "wrench", "on": "wrench_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "wrench"}]},
+    {"kind": "segment", "name": "left_pick_hammer", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "hammer", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_hammer", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "hammer", "on": "hammer_slot", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "hammer"}]},
+    {"kind": "segment", "name": "right_pick_pliers", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "pliers", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_pliers", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "pliers", "on": "pliers_slot", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "pliers"}]},
+    {"kind": "segment", "name": "right_pick_tape_measure", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "tape_measure", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_tape_measure", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "tape_measure", "on": "tape_measure_slot", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "tape_measure"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

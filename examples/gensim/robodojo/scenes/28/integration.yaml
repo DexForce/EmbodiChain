@@ -1,0 +1,164 @@
+integration_id: gensim_fill_pen_holder_episode0
+program_id: gensim_fill_pen_holder_episode0
+requires: {scene_contract: gensim_fill_pen_holder_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_fill_pen_holder_episode0
+  registry_id: gensim_fill_pen_holder_episode0
+  rigid_objects:
+    - entity_id: faceted_holder
+      simulation_uid: pen_holder
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: cup_sidewall
+          pick_object_to_eef: [
+            -0.722712516784668, -0.2665632963180542, -0.6376760005950928, 0.004707371816039085, -0.6827603578567505, 0.4186636805534363,
+            0.5987979769706726, -0.00815332680940628, 0.10735424607992172, 0.8681385517120361, -0.4845724403858185, 0.07060077041387558, 0.0,
+            0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: cyan_marker_opening
+          native_name: cyan_marker_opening
+          object_target_pose: [
+            -0.981627183447664, 0.14828644016654383, 0.12007999158619402, 0.005737632937211814, -0.17431269100359081, -0.952881895200173,
+            -0.24825627797663724, -0.02841808267507098, 0.07760901024812188, -0.26462657739248485, 0.9612229793683911, 0.19439512705065343,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: purple_marker_opening
+          native_name: purple_marker_opening
+          object_target_pose: [
+            -0.9701680954332972, 0.0974309565596698, -0.2219934127563176, 0.018616628121279517, -0.21928982027237406, -0.7431231203854471,
+            0.6322025013186091, -0.03651415516115422, -0.10337234314960121, 0.6620235922174255, 0.7423199593297335, 0.13633196921876062, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: green_pen_opening
+          native_name: green_pen_opening
+          object_target_pose: [0.04549957460471945, 0.11977335279492111, -0.991758101893326, 0.00673408223605376, -0.9547062552090572, -0.2870184509531972, -0.07846257118604902, -0.03832299550831805, -0.2940505993455689, 0.9504076771431775, 0.10128915169859633, 0.21322535670956505, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: black_pen_opening
+          native_name: black_pen_opening
+          object_target_pose: [-0.8531630759614618, -0.5074260684310008, 0.12096094779983388, 0.014361157535050538, 0.47772179470699727, -0.8531630759614618, -0.20951050732099905, -0.006749898853226013, 0.20951050732099907, -0.12096094779983387, 0.9702957262759964, 0.19819232700864342, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - {kind: antipodal_grasp, entity_id: cup_upper_edge}
+    - entity_id: black_pen
+      simulation_uid: target0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: black_pen_barrel
+          pick_object_to_eef: [
+            0.992546151641322, 0.012738815185578005, 0.12120173039057425, 0.005, -0.12186934340514748, 0.10374932395329074,
+            0.9871088799708131, -0.006, 0.0, -0.9945218953682732, 0.10452846326765346, 0.002, 0.0, 0.0, 0.0, 1.0]
+          pick_open_fraction: 0.28
+    - entity_id: green_pen
+      simulation_uid: target1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: green_pen_barrel
+          internal_axis: [0.0017262849012118935, 0.9590888728268575, 0.28310016834447255]
+          pick_object_to_eef: [
+            -0.5026456016504514, -0.10706888266798584, 0.8578366123602353, -0.0058, -0.2439054409549092, -0.9344235905619834,
+            -0.25954323199390483, -0.024592000000000003, 0.8293717712908047, -0.33968928120486774, 0.4435692248347187, 0.036896, 0.0, 0.0,
+            0.0, 1.0]
+    - entity_id: cyan_marker
+      simulation_uid: target2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: cyan_marker_barrel
+          internal_axis: [0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            1.0000000000000002, -1.2497917755840288e-17, 3.247148676218376e-17, 0.0, -3.375256225471342e-17, -0.12186934340514766,
+            0.9925461516413223, -0.003, -8.447481400992744e-18, -0.9925461516413223, -0.12186934340514766, 0.013, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: purple_marker
+      simulation_uid: target3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: purple_marker_barrel
+          internal_axis: [0.0016313055170723326, 0.9063063579259371, 0.4226182939669524]
+          pick_object_to_eef: [
+            0.9661931990622954, 0.07381772183112045, 0.24702559792343515, 0.00375, -0.11038540408297748, -0.7474318749783885,
+            0.6551035451222412, 0.028999999999999998, 0.23299305708798512, -0.6602246104243266, -0.7140151953136857, 0.041999999999999996,
+            0.0, 0.0, 0.0, 1.0]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: holder_rest
+          native_name: holder_rest
+          object_target_pose: [
+            -0.16985813728423427, 0.9854685247121442, 0.0, -0.059247722673140386, -0.9854685247121442, -0.16985813728423427, 0.0,
+            -0.14285394503065812, 0.0, 0.0, 0.9999999999999999, 0.027810438050846487, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: world_axes
+        - kind: support_surface
+          entity_id: holder_temporary_setup
+          native_name: holder_temporary_setup
+          object_target_pose: [
+            -0.16985813728423427, 0.9854685247121442, 0.0, -0.143, -0.9854685247121442, -0.16985813728423427, 0.0, -0.067, 0.0, 0.0,
+            0.9999999999999999, 0.027810438050846487, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: world_axes
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1', params: {detached_translation_threshold: 0.024}}
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, place: safe, move_joints: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.105
+      lift_height: 0.121
+      hand_interp_steps: 9
+      grasp_settle_steps: 8
+      prefer_least_joint_motion: true
+      initial_lift_height: 0.018
+      joint_motion_weights: [1.0, 1.0, 1.0, 1.0, 1.0, 3.0]
+      approach_direction: [0.0, 0.0, -1.0]
+      cartesian_lift: true
+    place:
+      kind: place
+      cartesian_approach: true
+      lift_height: 0.093
+      release_settle_duration: 0.25
+      max_approach_retract_z: 1.25
+      cartesian_waypoint_count: 6
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.044
+      retract_along_grasp_axis: true
+    simulation.move_held_object: {kind: move_held_object}
+    simulation.park: {kind: move_joints, preserve_uncontrolled_joint_commands: true}
+runtime_services:
+  registered_semantic_lowerers:
+    - kind: move_held_object
+      routes:
+        - object_id: faceted_holder
+          target_id: holder_for_filling
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [
+              -0.7071067811865475, 0.7071067811865476, 0, -0.062, -0.7071067811865476, -0.7071067811865475, 0, -0.12, 0, 0, 1, 0.028, 0.0,
+              0.0, 0.0, 1.0]
+          preserve_current_object_orientation: false
+    - {kind: park}
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 48, sample_count: 8000}}

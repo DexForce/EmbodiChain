@@ -1,0 +1,162 @@
+integration_id: gensim_make_kong_episode0
+program_id: gensim_make_kong_episode0
+requires: {scene_contract: gensim_make_kong_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_make_kong_episode0
+  registry_id: gensim_make_kong_episode0
+  rigid_objects:
+    - entity_id: mahjong7_0
+      simulation_uid: mahjong7_0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: mahjong7_0_edge}]
+    - entity_id: mahjong2_1
+      simulation_uid: mahjong2_1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: mahjong2_1_edge}]
+    - entity_id: mahjong2_0
+      simulation_uid: mahjong2_0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: mahjong2_0_edge}]
+    - entity_id: mahjong2_2
+      simulation_uid: mahjong2_2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances: [{kind: antipodal_grasp, entity_id: mahjong2_2_edge}]
+    - &dynamic_object {entity_id: mahjong0_0, simulation_uid: mahjong0_0, dynamics: dynamic, semantic_type: object, collision_role: none}
+    - {<<: *dynamic_object, entity_id: mahjong0_1, simulation_uid: mahjong0_1}
+    - {<<: *dynamic_object, entity_id: mahjong0_2, simulation_uid: mahjong0_2}
+    - {<<: *dynamic_object, entity_id: mahjong1_0, simulation_uid: mahjong1_0}
+    - {<<: *dynamic_object, entity_id: mahjong1_1, simulation_uid: mahjong1_1}
+    - {<<: *dynamic_object, entity_id: mahjong1_2, simulation_uid: mahjong1_2}
+    - {<<: *dynamic_object, entity_id: mahjong3_0, simulation_uid: mahjong3_0}
+    - {<<: *dynamic_object, entity_id: mahjong3_1, simulation_uid: mahjong3_1}
+    - {<<: *dynamic_object, entity_id: mahjong3_2, simulation_uid: mahjong3_2}
+    - entity_id: mahjong9_0
+      simulation_uid: mahjong9_0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: drawn_tile_left_end
+          receive_object_to_eef: [
+            1.0, 0.0, 0.0, 0.012, 0.0, -0.4907366578952571, -0.8713079436099463, 0.011, 0.0, 0.8713079436099463, -0.4907366578952571, 0.004,
+            0.0, 0.0, 0.0, 1.0]
+          pick_object_to_eef: [0.0, -1.0, 0.0, -0.012, 1.0, 0.0, 0.0, 0.001, 0.0, 0.0, 1.0, -0.007, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - entity_id: mahjong7_0_forward_face
+          native_name: mahjong7_0_forward_face
+          kind: support_surface
+          object_target_pose: [
+            1.0, 0.0, 0.0, -0.04600458209583878, 0.0, 1.0, 0.0, 0.006000000000000005, 0.0, 0.0, 1.0, 0.05739999967599385, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: mahjong2_1_forward_face
+          native_name: mahjong2_1_forward_face
+          kind: support_surface
+          object_target_pose: [1.0, 0.0, 0.0, -0.049, 0.0, 1.0, 0.0, -0.047999999999999994, 0.0, 0.0, 1.0, 0.05740000000000001, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: mahjong2_0_forward_face
+          native_name: mahjong2_0_forward_face
+          kind: support_surface
+          object_target_pose: [1.0, 0.0, 0.0, -0.003, 0.0, 1.0, 0.0, -0.047999999999999994, 0.0, 0.0, 1.0, 0.05740000000000001, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: mahjong2_2_forward_face
+          native_name: mahjong2_2_forward_face
+          kind: support_surface
+          object_target_pose: [1.0, 0.0, 0.0, 0.043, 0.0, 1.0, 0.0, -0.047999999999999994, 0.0, 0.0, 1.0, 0.05740000000000001, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: drawn_tile_row_end
+          native_name: drawn_tile_row_end
+          object_target_pose: [1.0, 0.0, 0.0, 0.322, 0.0, 0.0, -1.0, -0.10099999999999999, 0.0, 1.0, 0.0, 0.059369432970881465, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {attached_translation_threshold: 0.024, attached_rotation_threshold: 0.32, consecutive_samples: 3}
+  skill_presets: {pick_up: safe, push_object: safe, hand_over: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.053
+      pre_grasp_distance: 0.06
+      hand_interp_steps: 8
+      grasp_settle_steps: 8
+      pick_object_part: top
+      fixed_object_to_eef: [0.0, -1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, -0.007, 0.0, 0.0, 0.0, 1.0]
+      approach_along_grasp_axis: true
+    place: {kind: place, lift_height: 0.062, release_settle_duration: 0.16, approach_lift_height: 0.057}
+    simulation.park: {kind: move_joints}
+    simulation.push_object:
+      kind: push_object
+      hand_interp_steps: 3
+      contact_distance: 0.039
+      object_contact_offset: [0.0, 0.027, 0.0]
+      approach_height: 0.043
+      retract_height: 0.055
+      push_overshoot: 0.008
+      tool_calibrations:
+        - control_part: left_arm
+          contact_frame_to_eef: [0.809016994, 0, 0.587785252, 0, 0, 1.0, 0, 0, -0.587785252, 0, 0.809016994, 0, 0, 0, 0, 1]
+          contact_distance: 0.039
+        - control_part: support_arm
+          contact_frame_to_eef: [-1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+          contact_distance: 0.039
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      pre_grasp_distance: 0.036
+      hand_interp_steps: 6
+      hold_steps: 8
+      retreat_distance: 0.057
+      retreat_steps: 10
+      grasp_retract_distance: 0.006
+      lift_height: 0.0
+      receive_prefer_least_joint_motion: true
+      receive_prefer_least_joint_motion_within_pair: true
+      receive_approach_tolerance_deg: 118.0
+      receive_pick_object_part: center
+      maintain_source_grasp_command: true
+      use_target_as_exchange: true
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: push_object
+      routes:
+        - {object_id: mahjong7_0, target_entity_id: mahjong7_0_forward_face}
+        - {object_id: mahjong2_1, target_entity_id: mahjong2_1_forward_face}
+        - {object_id: mahjong2_0, target_entity_id: mahjong2_0_forward_face}
+        - {object_id: mahjong2_2, target_entity_id: mahjong2_2_forward_face}
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.029
+      min_steps: 3
+      max_steps: 45
+      check_interval_steps: 1
+      required_stable_checks: 3
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [-0.012, -0.211, 0.999]
+      final_quaternion_xyzw: [0.7992992369943224, 0.4321248575719923, 0.19585322023996884, 0.36882292950725526]

@@ -1,0 +1,44 @@
+graph:
+  roots: [
+    bottle_2_upright, bottle_0_upright, bottle_1_upright, received_wine_2, residual_wine_2, received_wine_0, residual_wine_0,
+    received_wine_1, residual_wine_1]
+  rules:
+    bottle_2_upright:
+      kind: upright
+      bindings: {pose: rigid_objects/red_bottle/frame}
+      params: {maximum_tilt_degrees: 30.0}
+    bottle_0_upright:
+      kind: upright
+      bindings: {pose: rigid_objects/turquoise_bottle/frame}
+      params: {maximum_tilt_degrees: 30.0}
+    bottle_1_upright:
+      kind: upright
+      bindings: {pose: rigid_objects/violet_bottle/frame}
+      params: {maximum_tilt_degrees: 30.0}
+    received_wine_2:
+      kind: scalar_range
+      bindings: {value: fluids/wine_2/bowl_2/received_volume}
+      params: {minimum: 1.8711219455999997e-05, maximum: 1.0}
+    residual_wine_2:
+      kind: scalar_range
+      bindings: {value: fluids/wine_2/bottle_2/received_volume}
+      params: {minimum: 0.0, maximum: 2.7355583999999996e-06}
+    received_wine_0:
+      kind: scalar_range
+      bindings: {value: fluids/wine_0/bowl_0/received_volume}
+      params: {minimum: 1.8711219455999997e-05, maximum: 1.0}
+    residual_wine_0:
+      kind: scalar_range
+      bindings: {value: fluids/wine_0/bottle_0/received_volume}
+      params: {minimum: 0.0, maximum: 2.7355583999999996e-06}
+    received_wine_1:
+      kind: scalar_range
+      bindings: {value: fluids/wine_1/bowl_1/received_volume}
+      params: {minimum: 1.8711219455999997e-05, maximum: 1.0}
+    residual_wine_1:
+      kind: scalar_range
+      bindings: {value: fluids/wine_1/bottle_1/received_volume}
+      params: {minimum: 0.0, maximum: 2.7355583999999996e-06}
+final_acceptance: [
+  bottle_2_upright, bottle_0_upright, bottle_1_upright, received_wine_2, residual_wine_2, received_wine_0, residual_wine_0, received_wine_1,
+  residual_wine_1]

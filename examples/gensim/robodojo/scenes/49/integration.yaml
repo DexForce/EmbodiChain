@@ -1,0 +1,159 @@
+integration_id: gensim_pack_objects_into_box_random_episode0
+program_id: gensim_pack_objects_into_box_random_episode0
+requires:
+  scene_contract: gensim_pack_objects_into_box_random_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pack_objects_into_box_random_episode0
+  registry_id: gensim_pack_objects_into_box_random_episode0
+  rigid_objects:
+    - entity_id: gray_truck
+      simulation_uid: car
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_gray_truck
+          pick_object_to_eef: [-0.9961946980917457, 0.08715574274765818, 0.0, 0.0, 0.08715574274765818, 0.9961946980917457, 0.0, -0.013, 0.0, 0.0, -1.0000000000000002, 0.001, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: sneaker
+      simulation_uid: shoe
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_sneaker
+          pick_object_to_eef: [0.0, 1.0, 0.0, 0.018, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.022, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: yellow_hammer
+      simulation_uid: hammer
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_yellow_hammer
+          pick_object_to_eef: [-0.9806308479691596, 0.1378186779084996, 0.13917310096006544, -0.005, -0.13781867790849958, 0.01936915203084057, -0.9902680687415704, 0.011, -0.13917310096006547, -0.9902680687415704, 0.0, -0.056, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: electric_toothbrush
+      simulation_uid: electric_toothbrush
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_electric_toothbrush
+          pick_object_to_eef: [0.0, 0.0, 1.0, -0.007, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.024, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: cardboard_box
+      simulation_uid: box
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: grasp_cardboard_box
+          pick_object_to_eef: [1.0, 0.0, 0.0, -0.0815, 0.0, -1.0, 0.0, -0.015, 0.0, 0.0, -1.0, 0.077, 0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: drop_gray_truck
+          native_name: drop_gray_truck
+          object_target_pose: [
+            -0.9659258262890682, 0.25881904510252063, 0.0, -0.017, -0.25881904510252063, -0.9659258262890682, 0.0, -0.014, 0.0, 0.0, 1.0,
+            0.10200000000000001, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: drop_yellow_hammer
+          native_name: drop_yellow_hammer
+          object_target_pose: [
+            -0.8326091943335636, -0.546745173801329, -0.08849657866928451, -0.021, -0.34190744972419995, 0.38167762427359925,
+            0.8587324885853305, 0.033, -0.43573067981760016, 0.7452462049912203, -0.5047245472650169, 0.172, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: drop_sneaker
+          native_name: drop_sneaker
+          object_target_pose: [
+            0.13850938826730314, 0.9902183345830411, -0.01681368186419155, -0.009588344654573411, -0.9903089529036785, 0.13830796354689567,
+            -0.012609157034408729, -0.0890267106534608, -0.010160354119083973, 0.018397227682666207, 0.9997791130891592, 0.151, 0.0, 0.0,
+            0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: drop_electric_toothbrush
+          native_name: drop_electric_toothbrush
+          object_target_pose: [0.35963608187451407, -0.9229428701797471, 0.1372528578876183, 0.062, 0.30177050365894686, 0.25423395986491115, 0.9188578000827073, -0.011, -0.882947592858927, -0.28903555496820393, 0.36994863998783534, 0.147, 0, 0, 0, 1]
+          object_target_frame: parent
+    - entity_id: tabletop_center
+      simulation_uid: table
+      dynamics: kinematic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: box_at_table_center
+          native_name: box_at_table_center
+          object_target_pose: [0, -1, 0, 0.02, 1, 0, 0, -0.09, 0, 0, 1, 0.034, 0, 0, 0, 1]
+          object_target_frame: parent
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    simulation.place_relative:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {detached_translation_threshold: 0.027}
+  skill_presets: {place: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.054
+      lift_height: 0.1
+      hand_interp_steps: 7
+      grasp_settle_steps: 6
+      cartesian_lift: true
+      initial_lift_height: 0.035
+    place:
+      kind: place
+      lift_height: 0.023
+      release_settle_duration: 0.18
+      cartesian_approach: true
+      approach_lift_height: 0.034
+      cartesian_waypoint_count: 4
+      hand_interp_steps: 5
+    simulation.park: {kind: move_joints}
+    simulation.place_relative:
+      kind: place
+      lift_height: 0.012
+      release_settle_duration: 0.18
+      cartesian_approach: true
+      preserve_current_object_orientation: true
+      approach_lift_height: 0.027
+      cartesian_waypoint_count: 3
+      hand_interp_steps: 5
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: place_relative
+      routes:
+        - object_id: cardboard_box
+          reference_entity_id: tabletop_center
+          relation: 'on'
+          world_displacement: [0.02, -0.09, 0.064]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.00035
+      angular_velocity_threshold: 0.0018
+      min_steps: 18
+      max_steps: 110
+      check_interval_steps: 2
+      required_stable_checks: 5
+    truck_landed:
+      kind: placement
+      entity: gray_truck
+      reference: cardboard_box
+      displacement: [0.00776, -0.01437, 0.0277]
+      position_tolerance: 0.024
+      translation_drift: 0.0017
+      rotation_drift: 0.012
+      duration: 0.28
+      timeout: 2.6
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 10, sample_count: 5000}}

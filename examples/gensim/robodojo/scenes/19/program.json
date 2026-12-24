@@ -1,0 +1,8 @@
+{
+  "program_id": "gensim_match_and_pick_from_conveyor_dexuni",
+  "instruction": "Remember the first object on the conveyor, then pick the matching object when it appears again.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_matching_green_object", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "matching_green_object", "resources": {"primary": "right"}}}, "wait_before": {"kind": "wait_stable", "entity": "matching_green_object", "preset": "conveyor_arrival"}}
+  ]}
+}

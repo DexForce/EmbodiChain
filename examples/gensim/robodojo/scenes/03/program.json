@@ -1,0 +1,12 @@
+{
+  "program_id": "gensim_1766b316f9858829",
+  "instruction": "Exchange the two T blocks using both arms. Hold each clear of the center while lifting the other. Set red down in the original blue pose before placing blue in the original red pose. Return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_red_t_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "red_t_block", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_blue_t_block", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "blue_t_block", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_place_red_t_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "red_t_block", "resources": {"primary": "left"}, "on": "blue_start_spot"}}},
+    {"kind": "segment", "name": "right_place_blue_t_block", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "blue_t_block", "resources": {"primary": "right"}, "on": "red_start_spot"}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

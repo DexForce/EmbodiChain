@@ -1,0 +1,170 @@
+integration_id: gensim_make_toast_episode0
+program_id: gensim_make_toast_episode0
+requires: {scene_contract: gensim_make_toast_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_make_toast_episode0
+  registry_id: gensim_make_toast_episode0
+  rigid_objects:
+    - &dynamic_object {entity_id: bread_0, simulation_uid: bread_0, dynamics: dynamic, semantic_type: object, collision_role: none}
+    - {<<: *dynamic_object, entity_id: bread_1, simulation_uid: bread_1}
+    - entity_id: next_slice
+      simulation_uid: bread_2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: next_slice_grasp
+          pick_open_fraction: 0.61
+          internal_axis: [-1.0, 0.0, 0.0]
+          receive_object_to_eef: [0, 0, 1, -0.036, 0, 1, 0, 0.031, -1, 0, 0, 0, 0, 0, 0, 1]
+          pick_object_to_eef: [
+            0.0, -0.7431448254773942, 0.6691306063588582, -0.034, 0.0, 0.6691306063588582, 0.7431448254773942, -0.007, -1.0, 0.0, 0.0, 0.002,
+            0.0, 0.0, 0.0, 1.0]
+    - entity_id: outer_slice
+      simulation_uid: bread_3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: outer_slice_grasp
+          internal_axis: [-1.0, 0.0, 0.0]
+          receive_object_to_eef: [0, 0, 1, -0.036, 0, 1, 0, 0.031, -1, 0, 0, 0, 0, 0, 0, 1]
+          pick_object_to_eef: [
+            0.0, -0.7431448254773942, 0.6691306063588582, -0.034, 0.0, 0.6691306063588582, 0.7431448254773942, -0.007, -1.0, 0.0, 0.0, 0.002,
+            0.0, 0.0, 0.0, 1.0]
+    - &static_object {entity_id: bread_shelf, simulation_uid: bread_shelf, dynamics: static, semantic_type: object, collision_role: none}
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: first_toaster_slot_release
+          native_name: first_toaster_slot_release
+          object_target_frame: parent
+          object_target_pose: [
+            0.17428632849059084, -0.29159210667580265, -0.940530807100274, -0.1388017232069734, 0.9331929291514618, -0.2559440445382412,
+            0.2522767645884573, -0.004455815427068181, -0.31428506693370223, -0.9216649803292623, 0.22750413875035563, 0.29522622313097546,
+            0.0, 0.0, 0.0, 1.0]
+        - kind: support_surface
+          entity_id: second_toaster_slot_release
+          native_name: second_toaster_slot_release
+          object_target_frame: parent
+          object_target_pose: [
+            0.17428632849059084, -0.29159210667580265, -0.940530807100274, -0.19341103227942957, 0.9331929291514618, -0.2559440445382412,
+            0.2522767645884573, 0.0020881407638727338, -0.31428506693370223, -0.9216649803292623, 0.22750413875035563, 0.29822622313097547,
+            0.0, 0.0, 0.0, 1.0]
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations:
+    - entity_id: toaster
+      simulation_uid: toaster
+      dynamics: dynamic
+      collision_role: none
+      semantic_type: toaster
+      affordances:
+        - kind: container
+          entity_id: outer_toaster_slot
+          native_name: outer_toaster_slot
+          object_target_pose: [0, 1, 0, -0.0265, 0, 0, -1, 0.026500000000000003, -1, 0, 0, 0.117, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: container
+          entity_id: inner_toaster_slot
+          native_name: inner_toaster_slot
+          object_target_pose: [0, 1, 0, -0.0265, 0, 0, -1, -0.028499999999999998, -1, 0, 0, 0.117, 0, 0, 0, 1]
+          object_target_frame: parent
+  links:
+    - entity_id: toaster_lever
+      articulation_id: toaster
+      native_link_name: lever
+      dynamics: dynamic
+      semantic_type: button
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1', params: {attached_rotation_threshold: 0.235}}
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.026
+        attached_rotation_threshold: 0.35
+        consecutive_samples: 3
+        detached_translation_threshold: 0.035
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.02
+        attached_rotation_threshold: 1.4030776237452978
+        detached_rotation_threshold: 1.7430776237452978
+        consecutive_samples: 2
+  skill_presets: {press: safe, pick_up: safe, hand_over: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.051
+      lift_height: 0.067
+      hand_interp_steps: 10
+      grasp_settle_steps: 12
+      prefer_least_joint_motion: true
+      approach_direction: [0.0, 0.0, -1.0]
+      approach_alignment_max_angle: 0.85
+      initial_lift_height: 0.015
+      approach_along_grasp_axis: true
+      cartesian_lift: true
+      least_motion_candidates: 42
+      fixed_object_to_eef: [
+        0.0, -0.7431448254773942, 0.6691306063588582, -0.034, 0.0, 0.6691306063588582, 0.7431448254773942, -0.007, -1.0, 0.0, 0.0, 0.002,
+        0.0, 0.0, 0.0, 1.0]
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.044
+      hold_steps: 15
+      hand_interp_steps: 14
+      retreat_distance: 0.072
+      retreat_steps: 14
+      lift_height: 0.008
+      pickup_prefer_least_joint_motion_within_pair: true
+      receive_prefer_least_joint_motion: true
+      pickup_approach_tolerance_deg: 74.0
+      grasp_retract_distance: 0.009
+      receive_approach_tolerance_deg: 116.0
+      use_target_as_exchange: true
+      maintain_source_grasp_command: true
+    place:
+      kind: place
+      release_settle_duration: 0.22
+      lift_height: 0.0
+      preserve_current_object_orientation: false
+      approach_lift_height: 0.0
+      cartesian_approach: false
+      cartesian_waypoint_count: 1
+      hand_interp_steps: 7
+    simulation.park: {kind: move_joints}
+    simulation.press: {kind: press, hand_interp_steps: 3, approach_distance: 0.022, press_distance: 0.06}
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - {kind: press, contacts: [{link: toaster_lever, axis: [0, 0, -1], point: [0.133, 0.0, 0.016]}]}
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.003
+      angular_velocity_threshold: 0.012
+      min_steps: 11
+      max_steps: 115
+      check_interval_steps: 2
+      required_stable_checks: 4
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.017, -0.102, 0.996]
+      final_quaternion_xyzw: [-0.09155736513576732, 0.05585689532194959, 0.19040389603536892, 0.9758297046662092]
+  grasp_pose_generator_overrides:
+    left_eef: {max_candidates: 25, sample_count: 240, approach_direction_samples: 6}
+    right_eef: {max_candidates: 25, sample_count: 240, approach_direction_samples: 6}

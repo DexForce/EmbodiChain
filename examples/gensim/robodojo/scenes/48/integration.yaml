@@ -1,0 +1,147 @@
+integration_id: gensim_hang_mugs_random_episode0
+program_id: gensim_hang_mugs_random_episode0
+requires: {scene_contract: gensim_hang_mugs_random_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_hang_mugs_random_episode0
+  registry_id: gensim_hang_mugs_random_episode0
+  rigid_objects:
+    - entity_id: mug_lavender
+      simulation_uid: mug_001
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - entity_id: grasp_mug_lavender
+          kind: antipodal_grasp
+          pick_object_to_eef: [
+            -0.8660254037844387, -0.49999999999999994, 0.0, -0.025114736709748724, -0.49999999999999994, 0.8660254037844387, 0.0,
+            -0.014499999999999999, 0.0, 0.0, -1.0, 0.024, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: mug_red
+      simulation_uid: mug_002
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - entity_id: grasp_mug_red
+          kind: antipodal_grasp
+          pick_object_to_eef: [
+            -0.24192189559966776, -0.9702957262759966, 0.0, -0.025, -0.9702957262759966, 0.24192189559966776, 0.0, -0.041, 0.0, 0.0, -1.0,
+            0.034, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: mug_dark
+      simulation_uid: mug_003
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - {entity_id: grasp_mug_dark, kind: antipodal_grasp}
+        - kind: antipodal_grasp
+          entity_id: dark_mug_rim_grasp
+          pick_object_to_eef: [
+            0.2756373558169989, 0.9402558215593755, 0.19985754452088272, -0.025648553540601547, 0.9612616959383189, -0.2696140182650078,
+            -0.057308228700448605, -0.043064523978036694, -6.277772750523865e-18, 0.2079116908177593, -0.9781476007338056, 0.026, 0.0, 0.0,
+            0.0, 1.0]
+    - entity_id: rack
+      simulation_uid: mug_rack_001
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - entity_id: lower_peg_release
+          native_name: lower_peg_release
+          kind: support_surface
+          object_target_pose: [
+            0.34972538324989094, -0.9271838545667874, 0.1342469967686105, -0.06320699172070252, 0.3583679495453003, -1.1354727397163214e-16,
+            -0.9335804264972017, -0.013104908058056303, 0.8656006983877809, 0.374606593415912, 0.3322729768126075, -0.030744648489711476,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: rack_hook_1
+          native_name: rack_hook_1
+          kind: support_surface
+          object_target_pose: [
+            0.5328532504169585, -0.8095134505499444, 0.24648607850912316, -0.053020402729433216, 0.4510917865837219, 0.02528772397783086,
+            -0.8921192359167732, -0.013416755792291572, 0.7159494490512499, 0.5865564801404417, 0.37863951458936157, -0.01615301596256058,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: rack_hook_4
+          native_name: rack_hook_4
+          kind: support_surface
+          object_target_pose: [
+            0.3746065934159115, -0.9271838545667876, -5.551115123125783e-17, -0.05142745464989468, -5.551115123125783e-17, 0.0, -1.0,
+            0.0029685164391994897, 0.9271838545667876, 0.37460659341591157, 0.0, 0.0990381885778187, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: rack_hook_0
+          native_name: rack_hook_0
+          kind: support_surface
+          object_target_pose: [
+            -0.30210973859317125, -0.9529362855315539, 0.02534051231705172, 0.04171645058066051, 0.6747759912685722, -0.23255025164874954,
+            -0.7004268284879005, -0.025062683623426726, 0.6733550827421453, -0.19450659674013157, 0.7132742224207254, -0.0349162551777865,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+          approach_clearance: 0.052
+          approach_object_axis: '-y'
+        - kind: support_surface
+          entity_id: red_mug_on_measured_peg
+          native_name: red_mug_on_measured_peg
+          object_target_pose: [
+            0.4532813235021422, -0.8912663244874977, 0.013430584450905244, -0.061542810168502354, 0.5650154484661953, 0.2756373558169993,
+            -0.7776770480557834, -0.018255739914949304, 0.6894153934738407, 0.36009496929665585, 0.6285205074844814, 0.12502506774783556,
+            0.0, 0.0, 0.0, 1.0]
+    - entity_id: table
+      simulation_uid: table
+      dynamics: kinematic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: clear_tabletop_for_dark_mug
+          native_name: clear_tabletop_for_dark_mug
+          object_target_frame: parent
+          object_target_pose: [
+            0.37460676263440634, 0.9271837861980599, 0.0, 0.2670000195503235, -0.9271837861980599, 0.37460676263440634, 0.0,
+            -0.08599999248981476, 0.0, 0.0, 1.0, 0.086, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none, affordances: []}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {attached_translation_threshold: 0.029, detached_translation_threshold: 0.05}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.035
+      pre_grasp_distance: 0.04
+      hand_interp_steps: 6
+      grasp_settle_steps: 5
+      approach_alignment_max_angle: 1.1693705988362009
+    place:
+      kind: place
+      lift_height: 0.084
+      max_approach_retract_z: 1.14
+      release_settle_duration: 0.14
+      approach_lift_height: 0.022
+      cartesian_approach: true
+      cartesian_waypoint_count: 4
+      retract_along_grasp_axis: true
+      hand_interp_steps: 5
+    simulation.park: {kind: move_joints, preserve_uncontrolled_joint_commands: true}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 10
+      max_steps: 120
+      check_interval_steps: 2
+      required_stable_checks: 3
+    supported_mug_swing:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 1.04
+      min_steps: 13
+      max_steps: 90
+      check_interval_steps: 2
+      required_stable_checks: 3

@@ -1,0 +1,22 @@
+{
+  "program_id": "gensim_build_tower_dexuni",
+  "instruction": "Build the tower using all eight pieces. Set two white supports under the long board, then place the remaining white supports and the middle board. Carry each wide board with both hands. Finish with the small tan board and green triangular prism, then return both arms home.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_left_base", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "left_base", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_left_base", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "left_base", "on": "left_table_site", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "left_base"}]},
+    {"kind": "segment", "name": "right_pick_right_base", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_base", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_right_base", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_base", "on": "right_table_site", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "right_base"}]},
+    {"kind": "segment", "name": "coordinated_transport_long_board", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.coordinated_transport", "arguments": {"object": "long_board", "target": "lower_span"}, "resources": {"left": "left", "right": "right"}}}},
+    {"kind": "segment", "name": "left_pick_left_upper", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "left_upper", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_left_upper", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "left_upper", "on": "left_board_site", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "left_upper"}]},
+    {"kind": "segment", "name": "right_pick_right_upper", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "right_upper", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_right_upper", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "right_upper", "on": "right_board_site", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "right_upper"}]},
+    {"kind": "segment", "name": "coordinated_transport_middle_board", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.coordinated_transport", "arguments": {"object": "middle_board", "target": "upper_span"}, "resources": {"left": "left", "right": "right"}}}},
+    {"kind": "segment", "name": "right_pick_small_board", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "small_board", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_small_board", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "small_board", "resources": {"primary": "right"}, "on": "cap_board_site"}}},
+    {"kind": "segment", "name": "left_pick_green_prism", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "green_prism", "resources": {"primary": "left"}, "grasp": "green_prism_grasp"}}},
+    {"kind": "segment", "name": "left_place_green_prism", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "green_prism", "resources": {"primary": "left"}, "on": "prism_site"}}},
+    {"kind": "segment", "name": "both_park_after_tower", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

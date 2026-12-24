@@ -1,0 +1,87 @@
+integration_id: gensim_plug_in_charger_episode0
+program_id: gensim_plug_in_charger_episode0
+requires: {scene_contract: gensim_plug_in_charger_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_plug_in_charger_episode0
+  registry_id: gensim_plug_in_charger_episode0
+  rigid_objects:
+    - entity_id: charger
+      simulation_uid: charger
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: charger_housing
+          receive_object_to_eef: [0.0, 0.0, 1.0, -0.001, 0.0, 1.0, 0.0, 0.032, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: socket
+      simulation_uid: socket
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: aligned_socket
+          native_name: aligned_socket
+          object_target_pose: [-1, 0, 0, 0.00698, 0, 0, 1, 0.0064, 0, 1, 0, 0.0239, 0, 0, 0, 1]
+          object_target_frame: parent
+        - kind: support_surface
+          entity_id: charger_socket_pin_seat
+          native_name: charger_socket_pin_seat
+          object_target_pose: [
+            -1.0, 0.0, 1.2246467991473532e-16, 0.00698, 1.2246467991473532e-16, 0.0, 1.0, 0.0064, 0.0, 1.0, 0.0, 0.0217, 0.0, 0.0, 0.0, 1.0]
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1'}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_rotation_threshold: 0.273
+        attached_translation_threshold: 0.012
+        consecutive_samples: 3
+        detached_translation_threshold: 0.046
+  skill_presets: {pick_up: safe, place: safe, hand_over: safe, move_joints: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.046
+      lift_height: 0.084
+      hand_interp_steps: 7
+      grasp_settle_steps: 6
+      approach_along_grasp_axis: true
+      fixed_object_to_eef: [0, 1, 0, 0, 1, 0, 0, 0.02, 0, 0, -1, 0.008, 0, 0, 0, 1]
+    place:
+      kind: place
+      cartesian_approach: true
+      cartesian_waypoint_count: 6
+      approach_lift_height: 0.027
+      lift_height: 0.075
+      release_settle_duration: 0.18
+      hand_interp_steps: 7
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.035
+      hold_steps: 8
+      hand_interp_steps: 6
+      retreat_steps: 9
+      retreat_distance: 0.059
+      lift_height: 0.006
+      use_target_as_exchange: true
+      maintain_source_grasp_command: true
+    simulation.park: {kind: move_joints}
+runtime_services:
+  registered_semantic_lowerers: [{kind: park}]
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [0.015, -0.194, 0.916]
+      final_quaternion_xyzw: [0.3090169943749474, 0.0, 0.0, 0.9510565162951535]

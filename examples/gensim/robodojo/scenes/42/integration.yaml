@@ -1,0 +1,154 @@
+integration_id: gensim_pour_liquid_into_cup_episode0
+program_id: gensim_pour_liquid_into_cup_episode0
+requires: {scene_contract: gensim_pour_liquid_into_cup_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_pour_liquid_into_cup_episode0
+  registry_id: gensim_pour_liquid_into_cup_episode0
+  rigid_objects:
+    - entity_id: table
+      simulation_uid: table
+      dynamics: kinematic
+      collision_role: none
+      semantic_type: support
+      affordances:
+        - entity_id: original_support_red_bottle
+          kind: support_surface
+          native_name: original_support_red_bottle
+          object_target_pose: [0.99756405, -0.069756474, 0, 0.224, 0.069756474, 0.99756405, 0, 0.023, 0, 0, 1, 0.0958, 0, 0, 0, 1]
+          object_target_frame: parent
+        - entity_id: original_support_turquoise_bottle
+          kind: support_surface
+          native_name: original_support_turquoise_bottle
+          object_target_pose: [
+            0.7169366344375901, -0.697138337922468, 0.0, 0.006616246061700139, 0.697138337922468, 0.7169366344375901, 0.0, 0.0245, 0.0, 0.0,
+            1.0, 0.14415218067011004, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - entity_id: original_support_violet_bottle
+          kind: support_surface
+          native_name: original_support_violet_bottle
+          object_target_pose: [
+            0.7506223671540873, 0.6607314597686375, 0.0, -0.21088390080678895, -0.6607314597686373, 0.7506223671540873, 0.0,
+            0.03486107460356951, 0.0, 0.0, 0.9999999999999998, 0.09303505182604122, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, collision_role: none, semantic_type: support, affordances: []}
+    - entity_id: red_bottle
+      simulation_uid: bottle_2
+      dynamics: dynamic
+      collision_role: none
+      semantic_type: bottle
+      affordances:
+        - entity_id: grasp_red_bottle
+          kind: antipodal_grasp
+          pick_object_to_eef: [
+            -0.9992721383943586, 0.0, 0.03814699763764043, 0.0008773809456657304, 0.038146997637640394, 0.0, 0.9992721383943587,
+            0.02298325918307025, 0.0, 1.0000000000000002, 0.0, 0.014, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: white_bowl, simulation_uid: bowl_2, dynamics: static, collision_role: none, semantic_type: bowl}
+    - entity_id: turquoise_bottle
+      simulation_uid: bottle_0
+      dynamics: dynamic
+      collision_role: none
+      semantic_type: bottle
+      affordances:
+        - entity_id: grasp_turquoise_bottle
+          kind: antipodal_grasp
+          internal_axis: [0.0, 0.0, 1.0]
+          pick_object_to_eef: [
+            -0.9992721383943586, 0.0, 0.03814699763764043, 0.0008773809456657304, 0.038146997637640394, 0.0, 0.9992721383943587,
+            0.02298325918307025, 0.0, 1.0000000000000002, 0.0, 0.014, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: brown_bowl, simulation_uid: bowl_0, dynamics: static, collision_role: none, semantic_type: bowl}
+    - entity_id: violet_bottle
+      simulation_uid: bottle_1
+      dynamics: dynamic
+      collision_role: none
+      semantic_type: bottle
+      affordances:
+        - entity_id: grasp_violet_bottle
+          kind: antipodal_grasp
+          internal_axis: [-0.6607240684867034, 0.7506287512711708, -0.00042788720617253223]
+          pick_object_to_eef: [
+            -0.9807076098490155, 0.07110998629257217, -0.18208776409660762, -0.003459667517835545, -0.14852695744145608, 0.33454618259663527,
+            0.9306012006349461, 0.017681422812063977, 0.12709180499707895, 0.9396926207859086, -0.317530237210719, 0.019, 0.0, 0.0, 0.0, 1.0]
+    - {entity_id: black_bowl, simulation_uid: bowl_1, dynamics: static, collision_role: none, semantic_type: bowl}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        attached_translation_threshold: 0.024
+        attached_rotation_threshold: 0.32
+        detached_rotation_threshold: 0.57
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_options:
+    pick:
+      kind: pick_up
+      lift_height: 0.101
+      pre_grasp_distance: 0.078
+      approach_along_grasp_axis: true
+      hand_interp_steps: 4
+      grasp_settle_steps: 3
+      prefer_least_joint_motion: false
+      initial_lift_height: 0.045
+      cartesian_lift: true
+    place:
+      retract_along_grasp_axis: true
+      kind: place
+      release_settle_duration: 0.16
+      lift_height: 0.122
+      hand_interp_steps: 6
+      approach_lift_height: 0.035
+      cartesian_approach: false
+      cartesian_waypoint_count: 2
+      max_approach_retract_z: 1.14
+    simulation.park: {kind: move_joints}
+    simulation.pour:
+      kind: pour
+      rotation_duration: 0.72
+      dwell_duration: 0.48
+      rotate_angle: 2.12
+      approach_distance: 0.012
+      mouth_height: 0.036
+      clearance: 0.012
+      max_mouth_height: 0.36
+      stream_offset: 0.028
+      max_rotation_step: 0.119
+runtime_services:
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: pour
+      routes:
+        - object_id: red_bottle
+          target:
+            receiver_id: white_bowl
+            receiver_radius: 0.059
+            mouth_radius: 0.01
+            source_mouth_pose: [1.0, 0.0, 0.0, 0.000534057966926968, 0.0, 1.0, 0.0, 0.013989809937521023, 0.0, 0.0, 1.0, 0.146, 0.0, 0.0, 0.0, 1.0]
+            receiver_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.028, 0.0, 0.0, 0.0, 1.0]
+        - object_id: turquoise_bottle
+          target:
+            receiver_id: brown_bowl
+            receiver_radius: 0.059
+            mouth_radius: 0.01
+            source_mouth_pose: [
+              1.0, 0.0, 0.0, 0.000534057966926968, 0.0, 1.0, 0.0, 0.013989809937521023, 0.0, 0.0, 1.0, 0.09899999999999998, 0.0, 0.0, 0.0,
+              1.0]
+            receiver_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.028, 0.0, 0.0, 0.0, 1.0]
+            stream_offset: 0.04
+        - object_id: violet_bottle
+          target:
+            receiver_id: black_bowl
+            receiver_radius: 0.059
+            mouth_radius: 0.01
+            source_mouth_pose: [1.0, 0.0, 0.0, -0.004349348941332579, 0.0, 1.0, 0.0, 0.004830441365603062, 0.0, 0.0, 1.0, 0.149, 0.0, 0.0, 0.0, 1.0]
+            receiver_mouth_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.028, 0.0, 0.0, 0.0, 1.0]
+            stream_offset: 0.068
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.03
+      angular_velocity_threshold: 0.2
+      min_steps: 4
+      max_steps: 35
+      check_interval_steps: 2
+      required_stable_checks: 2

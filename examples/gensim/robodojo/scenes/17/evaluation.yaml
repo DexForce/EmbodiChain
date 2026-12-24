@@ -1,0 +1,42 @@
+graph:
+  roots: &goals [left_arm_at_start, right_arm_at_start, headset_on_cradle, chassis_in_slot, chassis_vertical, lid_closed]
+  rules:
+    left_arm_at_start:
+      kind: command_preset_match
+      bindings: {position: robot/left_return_to_start/motion/qpos}
+      params: {preset: park, tolerance: 0.04}
+    right_arm_at_start:
+      kind: command_preset_match
+      bindings: {position: robot/right/motion/qpos}
+      params: {preset: park, tolerance: 0.04}
+    headset_on_cradle:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/headset/frame, frame: rigid_objects/stand/frame}
+      # The bridge marker must remain inside the cradle region after release.
+      params:
+        corners: [[-0.09431618, -0.08522914, 0.02060505]]
+        lower: [-0.02886, -0.02186, 0.07514]
+        upper: [0.02886, 0.03586, 0.13286]
+    chassis_in_slot:
+      kind: corner_containment_in_object
+      bindings: &rack {pose: rigid_objects/closed_laptop/frame, frame: rigid_objects/vertical_laptop_storage_rack/frame}
+      params:
+        corners: [[0.00003, -0.07611, 0.00252]]
+        lower: [-0.069, -0.027, -0.025]
+        upper: [0.069, 0.027, 0.025]
+    chassis_vertical:
+      kind: corner_containment_in_object
+      bindings: *rack
+      params:
+        corners: [[0.00003, 0.07611, 0.00252]]
+        lower: [-0.069, -0.027, 0.1249]
+        upper: [0.069, 0.027, 0.17722]
+    lid_closed:
+      kind: corner_containment_in_object
+      bindings: {pose: rigid_objects/laptop_lid/frame, frame: rigid_objects/closed_laptop/frame}
+      # A point 100 mm along display Y crosses the upper Y bound at 85% closure.
+      params:
+        corners: [[0, 0.1, 0]]
+        lower: [-0.071, 0.045, 0.098]
+        upper: [-0.067, 0.07559996, 0.105]
+final_acceptance: *goals

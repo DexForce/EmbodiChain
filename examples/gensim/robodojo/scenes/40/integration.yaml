@@ -1,0 +1,99 @@
+integration_id: gensim_pick_from_conveyor_by_image_episode0
+program_id: gensim_pick_from_conveyor_by_image_episode0
+requires:
+  scene_contract: gensim_pick_from_conveyor_by_image_episode0
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: gensim_pick_from_conveyor_by_image_episode0
+  registry_id: gensim_pick_from_conveyor_by_image_episode0
+  rigid_objects:
+    - entity_id: purple_cup
+      simulation_uid: target
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: purple_cup_grasp
+          pick_object_to_eef: [
+            0.9781523779815177, 0.021847622018482282, 0.20673801503651812, 0.0, -0.021847622018482282, -0.9781523779815178,
+            0.2067380150365181, 0.0, 0.20673801503651812, -0.2067380150365181, -0.9563047559630354, 0.019, 0.0, 0.0, 0.0, 1.0]
+    - &dynamic_object {entity_id: object1, simulation_uid: object1, dynamics: dynamic, semantic_type: object, collision_role: none}
+    - {<<: *dynamic_object, entity_id: object2, simulation_uid: object2}
+    - {<<: *dynamic_object, entity_id: object3, simulation_uid: object3}
+    - entity_id: basket
+      simulation_uid: basket
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: basket_grasp
+          pick_object_to_eef: [
+            0.05466217963938555, 0.8205050734697231, 0.569019745287908, 0.004282809793949127, 0.9933692862462781, 0.013036990856597791,
+            -0.11422564515889103, -0.10599999809265137, -0.10114102658976445, 0.5714905609717882, -0.8143519088579084, -0.005704037845134735,
+            0.0, 0.0, 0.0, 1.0]
+        - kind: container
+          entity_id: basket_opening
+          native_name: basket_opening
+          object_target_pose: [
+            0.42841049837384754, 0.8707093371388333, -0.24151541379863406, -0.092, -0.6506166863402749, 0.48272805365139115,
+            0.5862350669087784, 0.038, 0.6270266121455069, -0.09401529895284805, 0.7733037897386349, 0.105, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - &static_object {entity_id: table, simulation_uid: table, dynamics: static, semantic_type: object, collision_role: none}
+    - {<<: *static_object, entity_id: room_floor, simulation_uid: room_floor}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick: {monitor_id: builtin.composite_effect, revision: '1', params: {attached_rotation_threshold: 0.277}}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    simulation.move_held_object: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, move_held_object: safe}
+  skill_options:
+    pick:
+      kind: pick_up
+      pre_grasp_distance: 0.052
+      lift_height: 0.14
+      hand_interp_steps: 15
+      grasp_settle_steps: 13
+      approach_alignment_max_angle: 1.1868238913561442
+      cartesian_lift: true
+    place:
+      kind: place
+      lift_height: 0.0
+      release_settle_duration: 0.68
+      preserve_current_object_orientation: false
+      cartesian_approach: true
+      cartesian_waypoint_count: 2
+      max_approach_retract_z: 1.074
+      approach_lift_height: 0.031
+    simulation.move_held_object: {kind: move_held_object}
+runtime_services:
+  registered_semantic_lowerers:
+    - kind: move_held_object
+      routes:
+        - object_id: basket
+          target_id: held_basket
+          pose:
+            kind: scene_entity
+            entity_id: table
+            relative_pose: [
+              0.159810015, -0.98101515, 0.109863706, 0.126, 0.986806739, 0.161687613, 0.008341232, -0.114, -0.025946475, 0.107081233,
+              0.993911661, 0.132, 0.0, 0.0, 0.0, 1.0]
+  settle_presets:
+    conveyor_arrival:
+      linear_velocity_threshold: 0.009
+      angular_velocity_threshold: 0.025
+      min_steps: 10
+      max_steps: 400
+      check_interval_steps: 1
+      required_stable_checks: 4
+    rigid_object:
+      linear_velocity_threshold: 0.014
+      angular_velocity_threshold: 0.035
+      min_steps: 5
+      max_steps: 75
+      check_interval_steps: 1
+      required_stable_checks: 4
+  grasp_pose_generator_overrides: {left_eef: {max_candidates: 8, sample_count: 4500}}

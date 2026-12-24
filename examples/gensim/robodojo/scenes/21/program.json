@@ -1,0 +1,11 @@
+{
+  "program_id": "gensim_press_by_number_episode0",
+  "instruction": "Press the two red buttons the required number of times according to the number cards, then press the blue button to confirm.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "repeat", "count": 9, "body": {"kind": "segment", "name": "left_press_left_red_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "left_red_button"}, "resources": {"primary": "left"}}}, "validators": [{"kind": "condition", "ref": "left_red_press_seen"}, {"kind": "condition", "ref": "all_buttons_released"}]}},
+    {"kind": "segment", "name": "left_press_center_red_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "center_red_button"}, "resources": {"primary": "left"}}}, "validators": [{"kind": "condition", "ref": "center_red_press_seen"}, {"kind": "condition", "ref": "all_buttons_released"}]},
+    {"kind": "segment", "name": "right_press_blue_button", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.press", "arguments": {"object": "blue_button"}, "resources": {"primary": "right"}}}, "validators": [{"kind": "condition", "ref": "blue_press_seen"}, {"kind": "condition", "ref": "all_buttons_released"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

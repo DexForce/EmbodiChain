@@ -1,0 +1,24 @@
+{
+  "program_id": "gensim_dlc_episode0",
+  "instruction": "With the left arm, place the R tile in position 1 of RoboDojo. With the left arm, place the inner-left O tile in position 2 of RoboDojo. With the left arm, place the b tile in position 3 of RoboDojo. With the left arm, place the far-left O tile in position 4 of RoboDojo. With the right arm, place the D tile in position 5 of RoboDojo. With the right arm, place the inner-right O tile in position 6 of RoboDojo. With the right arm, place the j tile in position 7 of RoboDojo. With the right arm, place the outer-right O tile in position 8 of RoboDojo. Clear the right gripper between the last placements and return both arms to their starting poses after completing the word. Carry the D flat above its position in the word before setting it down.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_letter_R", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_R", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_letter_R", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_R", "on": "letter_position_1", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "letter_R"}]},
+    {"kind": "segment", "name": "left_pick_letter_O2", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O2", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_letter_O2", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O2", "on": "letter_position_2", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O2"}]},
+    {"kind": "segment", "name": "left_pick_letter_B", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_B", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_letter_B", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_B", "on": "letter_position_3", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "letter_B"}]},
+    {"kind": "segment", "name": "left_pick_letter_O1", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O1", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_place_letter_O1", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O1", "on": "letter_position_4", "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O1"}]},
+    {"kind": "segment", "name": "right_pick_letter_D", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_D", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_letter_D", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_D", "on": "letter_position_5", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_D"}]},
+    {"kind": "segment", "name": "right_pick_letter_O3", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O3", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_letter_O3", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O3", "on": "letter_position_6", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O3"}]},
+    {"kind": "segment", "name": "right_pick_letter_J", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_J", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_letter_J", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_J", "on": "letter_position_7", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_J"}]},
+    {"kind": "segment", "name": "right_pick_letter_O4", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "letter_O4", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_letter_O4", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "letter_O4", "on": "letter_position_8", "resources": {"primary": "right"}}}, "post": [{"kind": "wait_stable", "entity": "letter_O4"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

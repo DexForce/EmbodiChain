@@ -1,0 +1,16 @@
+graph:
+  roots: [bottle_upright, received_volume, residual_wine]
+  rules:
+    bottle_upright:
+      kind: upright
+      bindings: {pose: rigid_objects/bottle/frame}
+      params: {maximum_tilt_degrees: 30.0}
+    received_volume:
+      kind: scalar_range
+      bindings: {value: fluids/wine/cup/received_volume}
+      params: {minimum: 2.921154029999999e-05, maximum: 1.0}
+    residual_wine:
+      kind: scalar_range
+      bindings: {value: fluids/wine/bottle/received_volume}
+      params: {minimum: 0.0, maximum: 6.643012499999998e-06}
+final_acceptance: [bottle_upright, received_volume, residual_wine]

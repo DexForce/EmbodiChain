@@ -1,0 +1,35 @@
+graph:
+  roots: [left_red_press_seen, center_red_press_seen, blue_press_seen, all_buttons_released]
+  rules:
+    left_red_pressed:
+      kind: joint_range
+      bindings: {position: articulations/button0/qpos/PrismaticJoint_orangeswitch_up}
+      params: {upper: -0.003534}
+    left_red_released:
+      kind: joint_range
+      bindings: {position: articulations/button0/qpos/PrismaticJoint_orangeswitch_up}
+      params: {lower: 0.003996}
+    left_red_press_seen: {kind: milestone, refs: [left_red_pressed_alone]}
+    left_red_pressed_alone: {kind: all, refs: [left_red_pressed, center_red_released, blue_released]}
+    center_red_pressed:
+      kind: joint_range
+      bindings: {position: articulations/button1/qpos/PrismaticJoint_orangeswitch_up}
+      params: {upper: -0.003534}
+    center_red_released:
+      kind: joint_range
+      bindings: {position: articulations/button1/qpos/PrismaticJoint_orangeswitch_up}
+      params: {lower: 0.003996}
+    center_red_press_seen: {kind: milestone, refs: [center_red_pressed_alone]}
+    center_red_pressed_alone: {kind: all, refs: [center_red_pressed, left_red_released, blue_released]}
+    blue_pressed:
+      kind: joint_range
+      bindings: {position: articulations/button2/qpos/PrismaticJoint_orangeswitch_up}
+      params: {upper: -0.003534}
+    blue_released:
+      kind: joint_range
+      bindings: {position: articulations/button2/qpos/PrismaticJoint_orangeswitch_up}
+      params: {lower: 0.003996}
+    blue_press_seen: {kind: milestone, refs: [blue_pressed_alone]}
+    blue_pressed_alone: {kind: all, refs: [blue_pressed, left_red_released, center_red_released]}
+    all_buttons_released: {kind: all, refs: [left_red_released, center_red_released, blue_released]}
+final_acceptance: [all_buttons_released]

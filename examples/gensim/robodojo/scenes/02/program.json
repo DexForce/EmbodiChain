@@ -1,0 +1,10 @@
+{
+  "program_id": "gensim_e768da0c74c77068",
+  "instruction": "Push the T-shaped block to align it precisely with the gray T-shaped pad. Keep the block on the table throughout, and return both arms to their initial poses after alignment.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "push_object_evidence_001", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "evidence_001", "target": "evidence_002"}, "resources": {}}}, "post": [{"kind": "wait_stable", "entity": "evidence_001", "preset": "planar_push"}]},
+    {"kind": "segment", "name": "left_push_object_evidence_001", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.push_object", "arguments": {"object": "evidence_001", "target": "evidence_002"}, "resources": {"primary": "left"}}}, "post": [{"kind": "wait_stable", "entity": "evidence_001", "preset": "planar_push"}], "validators": [{"kind": "condition", "ref": "geometry_0"}]},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

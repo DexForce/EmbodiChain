@@ -1,0 +1,17 @@
+{
+  "program_id": "gensim_play_xylophone_dexuni",
+  "instruction": "Strike the eight keys in order from red through purple. Lift the mallet after every strike. Pass it from the left hand to the right after green.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "left_pick_mallet", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "mallet", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_move_held_object_mallet", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "red_key", "reference": "xylophone"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_move_held_object_mallet_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "orange_key", "reference": "xylophone"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_move_held_object_mallet_3", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "yellow_key", "reference": "xylophone"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "left_move_held_object_mallet_4", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "green_key", "reference": "xylophone"}, "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "hand_over_mallet", "steps": {"kind": "invoke", "call": {"kind": "hand_over", "object": "mallet", "resources": {"source": "left", "destination": "right"}}}},
+    {"kind": "segment", "name": "right_move_held_object_mallet", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "cyan_key", "reference": "xylophone"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_move_held_object_mallet_2", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "blue_key", "reference": "xylophone"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_move_held_object_mallet_3", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "violet_key", "reference": "xylophone"}, "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_move_held_object_mallet_4", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.move_held_object", "arguments": {"object": "mallet", "target": "purple_key", "reference": "xylophone"}, "resources": {"primary": "right"}}}}
+  ]}
+}

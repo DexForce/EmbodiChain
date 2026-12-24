@@ -1,0 +1,9 @@
+{
+  "program_id": "gensim_align_blocks_episode0",
+  "instruction": "Use the set square to push the three blocks into a straight, aligned row, then reset the robot arm.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "coordinated_transport_set_square", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.coordinated_transport", "arguments": {"object": "set_square", "target": "alignment_line"}, "resources": {"left": "left", "right": "right"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}

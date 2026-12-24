@@ -1,0 +1,307 @@
+integration_id: gensim_imitate_sorting_sequence_episode0
+program_id: gensim_imitate_sorting_sequence_episode0
+requires: {scene_contract: gensim_imitate_sorting_sequence_episode0, embodiment_contract: dual_arm_parallel_gripper}
+scene_binding:
+  contract_id: gensim_imitate_sorting_sequence_episode0
+  registry_id: gensim_imitate_sorting_sequence_episode0
+  rigid_objects:
+    - entity_id: aim0
+      simulation_uid: aim0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: aim0_pinch
+          internal_axis: [0.0017424807883799074, 0.004710197914391755, 0.9999873638153075]
+          pick_object_to_eef: [
+            -0.00547410647532287, 0.991238104141483, -0.13197401381670562, -0.004, 0.02655614988860007, 0.1320734585713445,
+            0.9908841071181878, 0.019, 0.9996323291380609, 0.001919533481655697, -0.027046455889096776, -0.006, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: aim1
+      simulation_uid: aim1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: aim1_pinch
+          internal_axis: [-0.9456381094374712, 0.13663251361806036, -0.29512733219517784]
+          pick_object_to_eef: [-0.762851129, 0.632962163, -0.13197401381670562, 0, -0.084104175, 0.105238374, 0.9908841071181878, -0.007, 0.641080827, 0.766996643, -0.027046455889096776, -0.012, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: aim2
+      simulation_uid: aim2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: aim2_pinch
+          internal_axis: [8.304011079754062e-08, 1.0000000895957724, 2.5044527741847716e-08]
+          pick_object_to_eef: [
+            -0.991238104141483, -0.00547410647532287, -0.13197401381670562, 0.00022488109569763988, -0.1320734585713445, 0.02655614988860007,
+            0.9908841071181878, -0.002, -0.001919533481655697, 0.9996323291380609, -0.027046455889096776, -0.012348294314196546, 0.0, 0.0,
+            0.0, 1.0]
+    - entity_id: aim3
+      simulation_uid: aim3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: aim3_pinch
+          pick_object_to_eef: [
+            -0.991238104141483, -0.00547410647532287, -0.13197401381670562, 0.00022488109569763988, -0.1320734585713445, 0.02655614988860007,
+            0.9908841071181878, -0.004732956978681936, -0.001919533481655697, 0.9996323291380609, -0.027046455889096776,
+            -0.012348294314196546, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: aim4
+      simulation_uid: aim4
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: aim4_pinch
+          internal_axis: [-0.0001237243413925171, 0.0004582519759424031, 0.9999998807907104]
+          pick_object_to_eef: [
+            -0.991238104141483, -0.00547410647532287, -0.13197401381670562, 0.00022488109569763988, -0.1320734585713445, 0.02655614988860007,
+            0.9908841071181878, -0.004732956978681936, -0.001919533481655697, 0.9996323291380609, -0.027046455889096776,
+            -0.012348294314196546, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: t0
+      simulation_uid: t0
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: t0_pinch
+          internal_axis: [0.0017420744989067316, 0.0047738561406731606, 0.9999870657920837]
+          pick_object_to_eef: [6.123233995736766e-17, 1.0, 0.0, 0.001, 1.0, -6.123233995736766e-17, 0.0, -0.001, 0.0, 0.0, -1.0, 0.026, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: t1
+      simulation_uid: t1
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: t1_pinch
+          internal_axis: [-0.9717246294021606, -0.23611411452293396, -0.001159071922302246]
+          pick_object_to_eef: [
+            -0.0, -0.0, 1.0, -0.005, 6.123233995736766e-17, 1.0, 0.0, -0.004, -1.0, 6.123233995736766e-17, -0.0, -0.002, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: t2
+      simulation_uid: t2
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: t2_pinch
+          internal_axis: [1.875777034562125e-08, -0.9999999940724836, -1.7006634415915167e-08]
+          receive_object_to_eef: [1.0, 0.0, -0.0, 0, 0.0, 0.438371147, 0.898794046, -0.005, 0, -0.898794046, 0.438371147, 0.021, 0, 0, 0, 1]
+          pick_object_to_eef: [-1.0, 0.0, -0.0, 0, -0.0, 0.469471563, 0.882947593, -0.0055, 0, 0.882947593, -0.469471563, 0.09, 0, 0, 0, 1]
+    - entity_id: t3
+      simulation_uid: t3
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: t3_pinch
+          internal_axis: [-0.0012701451778411863, -0.9961671233177184, 0.0874606966972351]
+          receive_object_to_eef: [1.0, 0, 0, 0, 0, 0.438371147, 0.898794046, -0.006, 0, -0.898794046, 0.438371147, -0.032, 0, 0, 0, 1]
+          pick_object_to_eef: [-1.0, 0, 0, 0, 0, 0.629320391, 0.777145961, -0.005, 0, 0.777145961, -0.629320391, 0.031, 0, 0, 0, 1]
+    - entity_id: t4
+      simulation_uid: t4
+      dynamics: dynamic
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: antipodal_grasp
+          entity_id: t4_pinch
+          internal_axis: [-0.00012378390238154677, 0.0004581131506711244, 0.9999998807907103]
+          pick_object_to_eef: [6.123233995736766e-17, 1.0, 0.0, 0.0, 1.0, -6.123233995736766e-17, 0.0, 0.0, 0.0, 0.0, -1.0, 0.002, 0.0, 0.0, 0.0, 1.0]
+    - entity_id: basket0
+      simulation_uid: basket0
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: container
+          entity_id: t3_player_slot
+          native_name: t3_player_slot
+          object_target_pose: [
+            0.9931937524608149, -0.02592062717215116, 0.11355324829817545, -0.06499999999999999, -0.11124954764598836, 0.07760054678035957,
+            0.9907581702522329, -0.048999999999999974, -0.03449285030364989, -0.9966475367546078, 0.07418870925903318, 0.12199999999999997,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: t0_player_slot
+          native_name: t0_player_slot
+          object_target_pose: [1.0, 0.0, 0.0, -0.084, 0.0, 1.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.106, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: t1_player_slot
+          native_name: t1_player_slot
+          object_target_pose: [1.0, 0.0, 0.0, -0.052, 0.0, 1.0, 0.0, 0.023, 0.0, 0.0, 1.0, 0.089, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: t4_player_slot
+          native_name: t4_player_slot
+          object_target_pose: [1.0, 0.0, 0.0, 0.038, 0.0, 1.0, 0.0, -0.018, 0.0, 0.0, 1.0, 0.078, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: t2_player_slot
+          native_name: t2_player_slot
+          object_target_pose: [1.0, 0.0, 0.0, 0.102, 0.0, 1.0, 0.0, -0.029, 0.0, 0.0, 1.0, 0.071, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - entity_id: basket1
+      simulation_uid: basket1
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: container
+          entity_id: aim3_demonstration_slot
+          native_name: aim3_demonstration_slot
+          object_target_pose: [1.0, 0.0, 0.0, -0.063, 0.0, 1.0, 0.0, 0.022, 0.0, 0.0, 1.0, 0.045, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: aim0_demonstration_slot
+          native_name: aim0_demonstration_slot
+          object_target_pose: [
+            -0.9906012626776197, -0.13438984118549924, -0.025461829009585053, -0.08349375821754959, 0.029494002850968697,
+            -0.028097897228558162, -0.9991698936497728, -0.044616518922915155, 0.13356279137616445, -0.9905301530204221, 0.03179750813159766,
+            0.07365303003239979, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: aim1_demonstration_slot
+          native_name: aim1_demonstration_slot
+          object_target_pose: [
+            -0.4804093188755319, 0.5323696988019261, -0.6969858545872897, 0.06372925038329688, -0.07246498095414676, -0.8160753967512075,
+            -0.573384510250702, -0.042839949098764624, -0.8740455421303187, -0.2249522343942203, 0.4306284488766829, 0.1608938184451124, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: aim4_demonstration_slot
+          native_name: aim4_demonstration_slot
+          object_target_pose: [
+            -0.05736042676782832, 0.01973014785389417, 0.9981585564182939, 0.05426050137164488, -0.9895323924725342, -0.13373643083532238,
+            -0.0542211627554826, 0.03421559555330719, 0.13242029665243482, -0.990820546903588, 0.02719479834217508, 0.05645874959629859, 0.0,
+            0.0, 0.0, 1.0]
+          object_target_frame: parent
+        - kind: container
+          entity_id: aim2_demonstration_slot
+          native_name: aim2_demonstration_slot
+          object_target_pose: [
+            0.19180398711703667, 0.10499203156822651, 0.9758011499572786, 0.043230782172819275, -0.9715819195678678, -0.12020723073280723,
+            0.20390845739111108, 0.014570186129731152, 0.13870710980137266, -0.9871813209178778, 0.07895214006953087, 0.17157377434908191,
+            0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - entity_id: table
+      simulation_uid: table
+      dynamics: static
+      semantic_type: object
+      collision_role: none
+      affordances:
+        - kind: support_surface
+          entity_id: t1_table_relay
+          native_name: t1_table_relay
+          object_target_pose: [1.0, 0.0, 0.0, -0.035, 0.0, 1.0, 0.0, -0.165, 0.0, 0.0, 1.0, 0.05799247646331783, 0.0, 0.0, 0.0, 1.0]
+          object_target_frame: parent
+    - {entity_id: room_floor, simulation_uid: room_floor, dynamics: static, semantic_type: object, collision_role: none}
+  articulations: []
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params: {attached_rotation_threshold: 0.326, consecutive_samples: 3}
+    place: {monitor_id: builtin.composite_effect, revision: '1'}
+    simulation.place_relative: {monitor_id: builtin.composite_effect, revision: '1'}
+    hand_over: {monitor_id: builtin.composite_effect, revision: '1'}
+  skill_presets: {pick_up: safe, hand_over: safe}
+  grounding_providers: {hand_over: simulation.configured_handover_pose}
+  skill_options:
+    hand_over:
+      kind: hand_over
+      arm_selection: bound
+      release_at_target: false
+      receive_pick_object_part: center
+      pre_grasp_distance: 0.045
+      retreat_distance: 0.11
+      hand_interp_steps: 6
+      hold_steps: 6
+      retreat_steps: 10
+      lift_height: 0.0
+      receive_prefer_least_joint_motion: true
+      receive_prefer_least_joint_motion_within_pair: true
+      maintain_source_grasp_command: true
+      use_target_as_exchange: true
+    pick:
+      kind: pick_up
+      lift_height: 0.083
+      pre_grasp_distance: 0.038
+      hand_interp_steps: 8
+      grasp_settle_steps: 13
+      prefer_least_joint_motion: true
+      least_motion_candidates: 36
+      approach_along_grasp_axis: false
+      initial_lift_height: 0.0
+      cartesian_lift: false
+      grasp_commit_fraction: 0.68
+    place:
+      kind: place
+      lift_height: 0.062
+      release_settle_duration: 0.16
+      approach_lift_height: 0.097
+      preserve_current_object_orientation: true
+      cartesian_approach: false
+    simulation.park: {kind: move_joints}
+    simulation.place_relative:
+      kind: place
+      cartesian_approach: false
+      lift_height: 0.061
+      release_settle_duration: 0.26
+      approach_lift_height: 0.148
+      preserve_current_object_orientation: true
+      cartesian_waypoint_count: 4
+runtime_services:
+  handover_pose_providers:
+    - kind: configured_pose
+      final_position: [-0.054, -0.211, 0.938]
+      final_quaternion_xyzw: [-0.5609855268, 0.4304593346, -0.4304593346, 0.5609855268]
+  registered_semantic_lowerers:
+    - {kind: park}
+    - kind: place_relative
+      routes:
+        - {object_id: aim0, reference_entity_id: basket1, relation: above, world_displacement: [-0.04, 0.024, 0.136]}
+        - object_id: aim1
+          reference_entity_id: basket1
+          relation: above
+          world_displacement: [0.042839949098764624, 0.06372925038329688, 0.118]
+        - {object_id: aim4, reference_entity_id: basket1, relation: above, world_displacement: [0.03, -0.037, 0.146]}
+        - {object_id: aim2, reference_entity_id: basket1, relation: above, world_displacement: [0.008, 0.011, 0.131]}
+  settle_presets:
+    rigid_object:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.062
+      min_steps: 3
+      max_steps: 70
+      check_interval_steps: 1
+      required_stable_checks: 3
+    first_figurine_in_basket:
+      linear_velocity_threshold: 0.007
+      angular_velocity_threshold: 0.022
+      min_steps: 9
+      max_steps: 58
+      check_interval_steps: 1
+      required_stable_checks: 3
+    third_figure_in_basket:
+      linear_velocity_threshold: 0.013
+      angular_velocity_threshold: 0.071
+      min_steps: 3
+      max_steps: 80
+      check_interval_steps: 1
+      required_stable_checks: 3
+  grasp_pose_generator_overrides:
+    left_eef: {max_candidates: 56, sample_count: 8700, approach_direction_samples: 28}
+    right_eef: {max_candidates: 56, sample_count: 8700, approach_direction_samples: 28}

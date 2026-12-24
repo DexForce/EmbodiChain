@@ -1,0 +1,18 @@
+{
+  "program_id": "gensim_sort_nesting_dolls_by_size_dexuni",
+  "instruction": "Arrange the five nesting dolls in a row from left to right, from smallest to largest.",
+  "targets": {},
+  "program": {"kind": "sequence", "items": [
+    {"kind": "segment", "name": "right_pick_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "smallest_doll", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "smallest_doll", "on": "first_row_position", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_second_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "second_smallest_doll", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_second_smallest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "second_smallest_doll", "on": "second_row_position", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_pick_medium_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "medium_doll", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "right_place_medium_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "medium_doll", "on": "third_row_position", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_pick_second_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "second_largest_doll", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_pick_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "pick", "object": "largest_doll", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "left_place_second_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "second_largest_doll", "on": "fourth_row_position", "resources": {"primary": "left"}}}},
+    {"kind": "segment", "name": "right_place_largest_doll", "steps": {"kind": "invoke", "call": {"kind": "place", "object": "largest_doll", "on": "fifth_row_position", "resources": {"primary": "right"}}}},
+    {"kind": "segment", "name": "both_park", "steps": {"kind": "invoke", "call": {"kind": "registered", "call_id": "simulation.park", "arguments": {}, "resources": {"primary": "both"}}}}
+  ]}
+}
