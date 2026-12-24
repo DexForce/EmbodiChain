@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TypeAlias
 
@@ -687,6 +687,19 @@ class CompiledTaskProgramSegment:
         default=None, metadata={"omit_none_from_provenance": True}
     )
 
+    wait_before: CompiledPostPolicy | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+
+    @property
+    def boundary_policies(
+        self,
+    ) -> tuple[CompiledPostPolicy | CompiledHoldPostPolicy, ...]:
+        """Return hooks in execution order without changing post-policy indices."""
+        if self.wait_before is None:
+            return self.post_policies
+        return (self.wait_before, *self.post_policies)
+
     def __post_init__(self) -> None:
         if type(self.segment_index) is not int or self.segment_index < 0:
             raise ValueError("segment_index must be a non-negative integer.")
@@ -714,6 +727,11 @@ class CompiledTaskProgramSegment:
         if type(self.source_path) is not tuple:
             raise TypeError("source_path must be a ConfigPath tuple.")
         frames = tuple(self.repeat_frames)
+        if (
+            self.wait_before is not None
+            and type(self.wait_before) is not CompiledPostPolicy
+        ):
+            raise TypeError("wait_before must be one compiled wait_stable policy.")
         post = tuple(self.post_policies)
         validators = tuple(self.validators)
         if not all(type(frame) is CompiledRepeatFrame for frame in frames):
@@ -901,6 +919,7 @@ class _SegmentTemplate:
     name: str
     instruction: str | None
     steps: _NodeTemplate
+    wait_before: CompiledPostPolicy | None
     post: tuple[_PostTemplate, ...]
     validators: tuple[_ValidatorTemplate, ...]
     source_path: ConfigPath
@@ -1331,6 +1350,10 @@ def _iter_segments(
         calls=tuple(calls),
         source_path=template.source_path,
         repeat_frames=repeat_frames,
+        # The simulation port tracks results by policy identity per occurrence.
+        wait_before=(
+            replace(template.wait_before) if template.wait_before is not None else None
+        ),
         post_policies=post_policies,
         validators=tuple(validators),
         parallel_block=parallel_block,
@@ -1968,6 +1991,23 @@ class TaskProgramCompiler:
                 raise TaskProgramCompileError(
                     "invalid_discriminator", (*path, "kind"), "Expected 'segment'."
                 )
+            wait_before = None
+            if node.wait_before is not None:
+                if type(node.wait_before) is not WaitStablePostCfg:
+                    raise TaskProgramCompileError(
+                        "unsupported_wait_before",
+                        (*path, "wait_before"),
+                        "Only wait_stable can precede a segment.",
+                    )
+                wait_before = CompiledPostPolicy(
+                    cfg=node.wait_before,
+                    entity=self._resolve_scene(
+                        node.wait_before.entity,
+                        expected_types=_SCENE_REF_TYPES,
+                        path=(*path, "wait_before", "entity"),
+                    ),
+                    source_path=(*path, "wait_before"),
+                )
             post: list[_PostTemplate] = []
             for index, cfg in enumerate(node.post):
                 post_path = (*path, "post", index)
@@ -2170,6 +2210,7 @@ class TaskProgramCompiler:
                 name=node.name,
                 instruction=node.instruction,
                 steps=steps,
+                wait_before=wait_before,
                 post=tuple(post),
                 validators=tuple(validators),
                 source_path=path,

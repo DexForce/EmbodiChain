@@ -31,6 +31,11 @@ The owning runtime observer supplies evidence; policy code never advances time.
 See the [authoring guide](../../../docs/source/overview/task_program/authoring.md)
 for syntax, units and target sampling rules.
 
+For moving inputs, an explicit segment can declare `wait_before` with one
+`wait_stable` policy. The Gym bridge steps the environment and filters timed-out
+rows before checking prerequisites or planning calls. This hook leaves the
+indices of `post` outcomes unchanged.
+
 The program's root `instruction` owns its overall task language; each explicit
 segment may declare a finer `instruction`. The compiler freezes both levels,
 including repeated/parallel segments. The Gym bridge and common demo executor

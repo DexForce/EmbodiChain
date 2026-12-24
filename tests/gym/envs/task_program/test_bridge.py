@@ -263,6 +263,7 @@ class _FakeSegment:
     )
     source_path: tuple[object, ...] = ("program", "steps", 0)
     post_policies: tuple[object, ...] = ()
+    wait_before: object | None = None
     validators: tuple[object, ...] = ()
     parallel_block: object | None = None
     implicit: bool = False
@@ -2172,9 +2173,16 @@ def test_post_policy_and_validator_ports_stay_at_demo_boundary(mode) -> None:
 @pytest.mark.parametrize("mode", ["position", "position_velocity"])
 @pytest.mark.parametrize("reject_tick", [0, 2])
 @pytest.mark.parametrize("process", [False, True])
+@pytest.mark.parametrize("before", [False, True])
 def test_row_rejection_holds_commands_without_disrupting_policy_clock(
-    mode, reject_tick, process
+    mode, reject_tick, process, before
 ) -> None:
+    class PreviousValidator(_ValidatorPort):
+        _evaluation_fields = ("previous_segment",)
+
+        def _observe_segment_frame(self, frame, *, step, episode_owner):
+            pytest.fail("Entry waits must not update a previous segment's validator")
+
     class ExactClockPolicy(_PostPolicyPort):
         def actions(self, policy, *, segment, active_mask):
             self.active_masks.append(active_mask.clone())
@@ -2185,14 +2193,24 @@ def test_row_rejection_holds_commands_without_disrupting_policy_clock(
                 assert clock.step_index == start + tick + 1
 
     port = ExactClockPolicy(torch.ones(BATCH_SIZE, ROBOT_DOF))
-    bridge, _, clock = _bridge(
+    bridge, runtime, clock = _bridge(
         duration=STEP_DT,
-        segment=_FakeSegment(post_policies=(object(),)),
+        segment=(
+            _FakeSegment(wait_before=object())
+            if before
+            else _FakeSegment(post_policies=(object(),))
+        ),
         post_policy_port=port,
+        validator_port=(
+            PreviousValidator(torch.ones(BATCH_SIZE, dtype=torch.bool))
+            if before
+            else None
+        ),
         joint_command_mode=mode,
     )
     segment = next(bridge.iter_segments())
     policy_commands = []
+    kind = "program_pre_policy" if before else "program_post_policy"
     stopped = False
     holds = 0
     for action in segment.actions:
@@ -2204,7 +2222,9 @@ def test_row_rejection_holds_commands_without_disrupting_policy_clock(
         if action.metadata.get("rejected_env_ids"):
             assert action.metadata["rejected_env_ids"] == [7]
             holds += 1
-        if action.metadata["bridge_action_kind"] == "program_post_policy":
+        if action.metadata["bridge_action_kind"] == kind:
+            if before:
+                assert bridge._pending_evaluation_fields() == ()
             policy_commands.append(positions[1].clone())
             if len(policy_commands) == reject_tick + 1:
                 hold = action.value.clone()
@@ -2238,6 +2258,9 @@ def test_row_rejection_holds_commands_without_disrupting_policy_clock(
                     )
                 stopped = True
     assert holds == 1
+    if before:
+        assert runtime.eligible_masks[0].tolist() == [False, True]
+        assert segment.metadata["pre_policies"][0]["result_mask"] == [False, True]
     torch.testing.assert_close(
         torch.stack(policy_commands),
         torch.arange(1.0, 4.0)[:, None].expand(3, ROBOT_DOF),
@@ -2280,6 +2303,112 @@ def test_post_policy_receives_only_rows_surviving_partial_runtime_failure() -> N
     assert post_port.active_masks[0].tolist() == [True, False]
     assert demo_segment.metadata["post_policies"][0]["result_mask"] == [True, False]
     assert demo_segment.validator().tolist() == [True, False]
+
+
+@pytest.mark.parametrize("settled", [[True, False], [False, False]])
+def test_wait_before_gates_planning_on_live_rows(settled: list[bool]) -> None:
+    """Observe the entry wait through Gym before starting any semantic call."""
+
+    class ArrivalPort(_PostPolicyPort):
+        def post_policy_result(
+            self, policy: object, *, segment: object
+        ) -> torch.Tensor:
+            return torch.tensor(settled)
+
+    port = ArrivalPort(torch.zeros(BATCH_SIZE, ROBOT_DOF))
+    bridge, runtime, clock = _bridge(
+        duration=STEP_DT,
+        segment=_FakeSegment(wait_before=object()),
+        post_policy_port=port,
+    )
+    segment = next(bridge.iter_segments())
+    actions = iter(segment.actions)
+    first = next(actions)
+    assert first.metadata["bridge_action_kind"] == "program_pre_policy"
+    assert runtime.start_count == 0
+    remaining = list(actions)
+    assert clock.step_index == 1 + len(remaining)
+    assert runtime.start_count == int(any(settled))
+    if any(settled):
+        assert runtime.eligible_masks[0].tolist() == settled
+    else:
+        assert not remaining
+    assert segment.validator().tolist() == settled
+    assert segment.metadata["pre_policies"][0]["result_mask"] == settled
+    assert not segment.metadata["post_policies"]
+
+
+@pytest.mark.parametrize("consumed", [True, False])
+def test_wait_before_abort_holds_without_starting_the_executor(consumed: bool) -> None:
+    bridge, runtime, clock = _bridge(
+        duration=STEP_DT,
+        segment=_FakeSegment(wait_before=object()),
+        post_policy_port=_PostPolicyPort(torch.ones(BATCH_SIZE, ROBOT_DOF)),
+        joint_command_mode="position_velocity",
+    )
+    segment = next(bridge.iter_segments())
+    actions = iter(segment.actions)
+    next(actions)
+    stops = list(segment.abort_actions("stop", last_action_consumed=consumed))
+    actions.close()
+    assert runtime.start_count == runtime.cancel_count == 0
+    assert clock.step_index == 1
+    if consumed:
+        assert not stops
+    else:
+        (hold,) = stops
+        assert hold.metadata["bridge_action_kind"] == "runtime_abort_safe_hold"
+        assert not hold.value["qpos"].any()
+        assert not hold.value["qvel"].any()
+
+
+def test_wait_before_last_tick_rejection_holds_all_rows_without_planning() -> None:
+    bridge, runtime, clock = _bridge(
+        duration=STEP_DT,
+        segment=_FakeSegment(wait_before=object()),
+        post_policy_port=_PostPolicyPort(torch.zeros(BATCH_SIZE, ROBOT_DOF)),
+    )
+    segment = next(bridge.iter_segments())
+    actions = iter(segment.actions)
+    hold = torch.ones_like(next(actions).value)
+    bridge.request_row_rejection((7, 3), ControllerAction(hold), reason="stop")
+    (stop,) = list(actions)
+    torch.testing.assert_close(stop.value, hold)
+    assert stop.metadata["rejected_env_ids"] == [7, 3]
+    assert clock.step_index == 2
+    assert runtime.start_count == 0
+    assert not segment.validator().any()
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_wait_before_zero_step_timeout_is_a_validation_failure(partial: bool) -> None:
+    class ImmediatePort(_PostPolicyPort):
+        def actions(self, policy, *, segment, active_mask):
+            return ()
+
+        def post_policy_result(self, policy, *, segment):
+            return torch.tensor([partial, False])
+
+    clock = EnvironmentStepClock(STEP_DT)
+    sink = BufferedGymCommandSink(
+        RuntimeCommandFrameEncoder(_QposProvider(torch.zeros(BATCH_SIZE, ROBOT_DOF))),
+        clock,
+    )
+    runtime = _PartialSuccessRuntime(sink, clock, _joint_frame(duration=STEP_DT))
+    bridge = TaskProgramDemoBridge(
+        _FakeProgram(_FakeSegment(wait_before=object())),
+        runtime,
+        sink,
+        clock,
+        post_policy_port=ImmediatePort(torch.zeros(BATCH_SIZE, ROBOT_DOF)),
+    )
+    result = execute_demo_episode(_BridgeExecutorEnv(bridge))
+    assert runtime.start_count == int(partial)
+    assert result.terminal_reasons[1] == "segment_validation_failed"
+    assert result.segments[0].outcome_kinds == (
+        "succeeded" if partial else "validation_failed",
+        "validation_failed",
+    )
 
 
 def test_later_post_policy_receives_only_rows_passing_prior_policy() -> None:

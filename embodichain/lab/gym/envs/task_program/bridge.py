@@ -1021,6 +1021,10 @@ class BufferedGymCommandSink:
         self._last_emitted = action.snapshot()
         return action
 
+    def _idle_hold(self, env_ids: torch.Tensor) -> ControllerAction:
+        """Capture the current targets without reusing a previous segment's command."""
+        return ControllerAction(value=self._encoder.encode_idle_hold(env_ids))
+
     def wait_hold(self, env_ids: torch.Tensor) -> ControllerAction:
         """Return an owned hold action for one runtime waiting step."""
         if self._last_emitted is None:
@@ -1744,6 +1748,7 @@ class TaskProgramDemoBridge:
         """Count fixed Pick/Place samples without analyzing downstream calls."""
         if (
             getattr(segment, "parallel_block", None) is not None
+            or getattr(segment, "wait_before", None) is not None
             or segment.post_policies
             or self._runner_cfg.minimum_cycle_time != 0.0
             or self._runner_cfg.hold_on_completion
@@ -1835,7 +1840,10 @@ class TaskProgramDemoBridge:
         *,
         segment: Any,
         result: (
-            SemanticExecutionResult | ParallelSemanticExecutionResult | _RuntimeProgress
+            SemanticExecutionResult
+            | ParallelSemanticExecutionResult
+            | _RuntimeProgress
+            | None
         ),
         action_kind: str | None = None,
     ) -> ControllerAction:
@@ -1870,7 +1878,11 @@ class TaskProgramDemoBridge:
                 "program_segment_id": segment.segment_id,
                 "program_segment_index": segment.segment_index,
                 "environment_step": self._clock.step_index,
-                "runtime_status": result.status.value,
+                "runtime_status": (
+                    result.status.value
+                    if result is not None
+                    else SemanticExecutionStatus.IDLE.value
+                ),
                 "runtime_call_index": getattr(result, "current_call_index", None),
             }
         )
@@ -1885,11 +1897,16 @@ class TaskProgramDemoBridge:
             or lifecycle.observed_step == self._clock.step_index + 1
         ):
             return None
+        if lifecycle.runtime is None:
+            # Process constraints still run, but the next segment's validator
+            # has not captured a baseline and the previous one is closed.
+            return ()
         return getattr(self._validator_port, "_evaluation_fields", ())
 
     def _segment_start_observation(self, field):
         if (
             self._pending_evaluation_fields() is None
+            or self._last_segment_lifecycle.runtime is None
             or self._clock.step_index + 1
             != getattr(self._validator_port, "_evaluation_start", None)
         ):
@@ -1915,7 +1932,7 @@ class TaskProgramDemoBridge:
             return
         observe = getattr(self._validator_port, "_observe_segment_frame", None)
         step = self._clock.step_index + 1
-        if observe is not None:
+        if lifecycle.runtime is not None and observe is not None:
             observe(frame, step=step, episode_owner=episode_owner)
         lifecycle.observed_step = step
         if process_check is not None:
@@ -2015,7 +2032,10 @@ class TaskProgramDemoBridge:
             mask, hold, reason = self._row_rejection
             self._row_rejection = None
             runtime = lifecycle.runtime
-            if runtime.result.status is SemanticExecutionStatus.RUNNING:
+            if (
+                runtime is not None
+                and runtime.result.status is SemanticExecutionStatus.RUNNING
+            ):
                 deactivate = getattr(runtime, "deactivate_rows", None)
                 if not callable(deactivate):
                     raise TaskProgramBridgeError(
@@ -2034,6 +2054,20 @@ class TaskProgramDemoBridge:
                 hold.value[previous_mask] = previous_hold.value[previous_mask]
                 mask |= previous_mask
             self._row_hold = mask, hold
+
+    def _flush_rejected_rows(
+        self, lifecycle: _SegmentLifecycle
+    ) -> Iterator[ControllerAction]:
+        """Surface a last-tick rejection when no next command can carry its hold."""
+        while self._pending_rejected_ids:
+            assert self._row_hold is not None
+            yield from self._yield_and_advance(
+                ControllerAction(
+                    self._row_hold[1].value,
+                    metadata={"bridge_action_kind": "runtime_row_rejection_hold"},
+                ),
+                lifecycle,
+            )
 
     def _segment_actions(
         self,
@@ -2057,6 +2091,24 @@ class TaskProgramDemoBridge:
         ) = self._runtime
         is_parallel = getattr(segment, "parallel_block", None) is not None
         try:
+            if getattr(segment, "wait_before", None) is not None:
+                # The simulation clock must advance before the first live snapshot
+                # is used for grounding. A timeout must never start the executor.
+                yield from self._policy_actions(segment, None, lifecycle)
+                if self._eligible_mask is None:
+                    raise TaskProgramBridgeError(
+                        "The entry wait did not report a row mask."
+                    )
+                if not self._eligible_mask.any():
+                    yield from self._flush_rejected_rows(lifecycle)
+                    lifecycle.metadata["entry_wait_rejected_all"] = True
+                    lifecycle.validation = self._eligible_mask.clone()
+                    lifecycle.metadata["validation"] = {
+                        "env_ids": self.env_ids.tolist(),
+                        "accepted_mask": lifecycle.validation.tolist(),
+                    }
+                    lifecycle.complete = True
+                    return
             contract = getattr(segment, "contract", None)
             if contract is not None:
                 rows = self.env_ids
@@ -2091,6 +2143,7 @@ class TaskProgramDemoBridge:
                 }
                 self._retain_eligible_rows(qualified)
                 if blocked:
+                    yield from self._flush_rejected_rows(lifecycle)
                     mask = qualified.tolist()
                     lifecycle.metadata["segment_contract"].update(
                         acceptance_step=self._clock.step_index, accepted_mask=mask
@@ -2243,18 +2296,8 @@ class TaskProgramDemoBridge:
             if is_parallel:
                 self._runtime.adopt_verified_task_state(result.task_state)
             if result.success_mask.any():
-                yield from self._post_policy_actions(segment, result, lifecycle)
-            # A last policy observation can reject a row just as its iterator
-            # finishes. Surface its hold outside the policy's exact step clock.
-            while self._pending_rejected_ids:
-                assert self._row_hold is not None
-                yield from self._yield_and_advance(
-                    ControllerAction(
-                        self._row_hold[1].value,
-                        metadata={"bridge_action_kind": "runtime_row_rejection_hold"},
-                    ),
-                    lifecycle,
-                )
+                yield from self._policy_actions(segment, result, lifecycle)
+            yield from self._flush_rejected_rows(lifecycle)
             lifecycle.complete = True
         finally:
             if not lifecycle.abort_started and lifecycle.pending_action is not None:
@@ -2351,7 +2394,10 @@ class TaskProgramDemoBridge:
             return
         runtime = lifecycle.runtime
         pending = lifecycle.pending_action
-        if runtime is None:
+        if runtime is None and (
+            getattr(segment, "wait_before", None) is None
+            or self._sink.accepted_action_count != baseline
+        ):
             raise TaskProgramBridgeError(
                 f"Segment {segment.segment_id!r} accepted or yielded a controller "
                 "action without retaining a runtime capable of strict safe-stop."
@@ -2363,6 +2409,21 @@ class TaskProgramDemoBridge:
             self._record_consumed_action(pending)
             self._clock.advance_after_env_step()
         lifecycle.pending_action = None
+
+        if runtime is None:
+            # Entry waits only issue position holds. A consumed hold already
+            # stopped the controller. For an unconsumed proposal, sample a fresh
+            # hold rather than draining the previous segment's command buffer.
+            if pending is not None and not last_action_consumed:
+                yield self._decorate_action(
+                    self._sink._idle_hold(self.env_ids),
+                    segment=segment,
+                    result=None,
+                    action_kind="runtime_abort_safe_hold",
+                )
+                self._clock.advance_after_env_step()
+            lifecycle.abort_complete = True
+            return
 
         result = _validate_runtime_result(runtime.result)
         if not result.terminal:
@@ -2479,26 +2540,34 @@ class TaskProgramDemoBridge:
             raise ValueError("Environment rows changed across program segments.")
         self._eligible_mask &= accepted
 
-    def _post_policy_actions(
+    def _policy_actions(
         self,
         segment: Any,
-        result: SemanticExecutionResult | ParallelSemanticExecutionResult,
+        result: SemanticExecutionResult | ParallelSemanticExecutionResult | None,
         lifecycle: _SegmentLifecycle,
     ) -> Iterator[ControllerAction]:
-        """Route environment-aware post-policy actions through the same generator."""
-        policies = tuple(segment.post_policies)
+        """Run measured boundary policies through the normal Gym step loop."""
+        if result is None:
+            policies = (segment.wait_before,)
+            success = torch.ones_like(self.env_ids, dtype=torch.bool)
+            traces = lifecycle.metadata["pre_policies"] = []
+            action_kind = "program_pre_policy"
+        else:
+            policies = tuple(segment.post_policies)
+            success = result.success_mask
+            traces = lifecycle.metadata["post_policies"]
+            action_kind = "program_post_policy"
         if policies and self._post_policy_port is None:
             raise TaskProgramBridgeError(
                 f"Segment {segment.segment_id!r} declares post-policies, but no "
                 "SegmentPostPolicyPort was installed."
             )
-        traces = lifecycle.metadata["post_policies"]
         if not isinstance(traces, list):
             raise TypeError("Segment post-policy metadata storage must be a list.")
         for policy_index, policy in enumerate(policies):
             assert self._post_policy_port is not None
             active_mask = (
-                result.success_mask.clone()
+                success.clone()
                 if self._eligible_mask is None
                 else self._eligible_mask.clone()
             )
@@ -2529,7 +2598,7 @@ class TaskProgramDemoBridge:
                         action,
                         segment=segment,
                         result=result,
-                        action_kind="program_post_policy",
+                        action_kind=action_kind,
                     )
                     if isinstance(processed.value, torch.Tensor):
                         processed = ControllerAction(
@@ -2560,21 +2629,25 @@ class TaskProgramDemoBridge:
                         != policy.source_path
                         else {}
                     ),
-                    "result_mask": result.success_mask.detach().cpu().tolist(),
+                    "result_mask": active_mask.detach().cpu().tolist(),
                     "result": None,
                 }
                 port = self._post_policy_port
                 try:
                     policy_success = active_mask & _normalize_validation(
                         port.post_policy_result(policy, segment=segment),
-                        batch_size=result.env_ids.numel(),
-                        device=result.env_ids.device,
+                        batch_size=active_mask.numel(),
+                        device=active_mask.device,
                     )
                 except Exception:
                     if iteration_error is None:
                         raise
                     policy_success = active_mask.clone()
-                if lifecycle.post_policy_success is None:
+                if result is None:
+                    if self._eligible_mask is not None:
+                        policy_success &= self._eligible_mask
+                    self._retain_eligible_rows(policy_success)
+                elif lifecycle.post_policy_success is None:
                     lifecycle.post_policy_success = policy_success.clone()
                 else:
                     lifecycle.post_policy_success &= policy_success

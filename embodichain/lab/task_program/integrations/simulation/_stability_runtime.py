@@ -264,7 +264,7 @@ class _ConditionStabilityRuntime:
         """Validate declared identity and membership without reading live state."""
         if type(policy) is not CompiledPostPolicy:
             raise TypeError("Expected an exact CompiledPostPolicy.")
-        if not any(item is policy for item in segment.post_policies):
+        if not any(item is policy for item in segment.boundary_policies):
             raise ValueError("Task stability policy does not belong to this segment.")
         cfg = self._presets[policy.cfg.preset]
         if policy.cfg.kind != "wait_stable" or policy.entity.entity_id != cfg.entity:

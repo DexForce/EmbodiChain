@@ -393,6 +393,14 @@ def _segment_outcome_kind(
         return "cancelled"
 
     validation = metadata.get("validation")
+    pre_policies = metadata.get("pre_policies")
+    if isinstance(pre_policies, (list, tuple)):
+        for policy in pre_policies:
+            if (
+                isinstance(policy, Mapping)
+                and _validation_mask_value(policy, "result_mask", env_id) is False
+            ):
+                return "validation_failed"
     contract = metadata.get("segment_contract")
     if isinstance(contract, Mapping) and (
         _validation_mask_value(contract, "prerequisite_mask", env_id) is False
@@ -1516,6 +1524,7 @@ def execute_demo_episode(
                 and segment.validator is not None
                 and (
                     _has_terminal_runtime_failure_trace(segment)
+                    or segment.metadata.get("entry_wait_rejected_all") is True
                     or (
                         isinstance(contract, Mapping)
                         and contract.get("prerequisites_rejected_all") is True
