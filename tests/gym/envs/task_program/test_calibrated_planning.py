@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import gc
+import weakref
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -128,6 +129,11 @@ def test_physical_rows_and_collision_gate(
     hold = selected.command_sink.wait_hold(rows)
     torch.testing.assert_close(hold.value, env.robot.get_qpos(target=True)[rows])
     assert hold.calibration_ids == tuple(env.calibration.sample_id(i) for i in (1, 0))
+    # An evaluation rejection must keep the physical drive target exactly once.
+    process_hold = selected.command_sink._post_policy_action(
+        env._process_hold_qpos()[rows]
+    )
+    torch.testing.assert_close(process_hold.value, hold.value)
     commands = tuple(
         EndpointCommand(
             target=JointPositionTarget(key, (col,)),
@@ -155,6 +161,10 @@ def test_physical_rows_and_collision_gate(
         patch.setattr(env.robots["unit_a"], "get_local_pose", lambda *_: poses)
         with pytest.raises(ParallelSafetyError, match="Collision in env 1"):
             gate.validate(branch_frames=lanes, merged_frame=frame(*commands))
+    with monkeypatch.context() as patch:
+        patch.setattr(env.robots["unit_a"].cfg, "body_scale", (2.0,) * 3)
+        with pytest.raises(ValueError, match="scale"):
+            env.task_program_adapter.for_env_ids((0,)).assemble_runtime(integration)
     kept = env.task_program_adapter.for_env_ids((0,)).assemble_runtime(integration)
     # A replay may reuse the same sample ID after a physical reset.
     env.reset(
@@ -170,6 +180,10 @@ def test_physical_rows_and_collision_gate(
         kept.command_sink.wait_hold(torch.tensor([0])).value,
         env.robot.get_qpos(target=True)[:1],
     )
+    retired = weakref.ref(gate)
+    del selected, gate
+    gc.collect()
+    assert retired() is None
 
 
 @pytest.mark.parametrize("calibrated_env", ["calibrated_pick"], indirect=True)

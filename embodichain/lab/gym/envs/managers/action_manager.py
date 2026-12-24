@@ -626,4 +626,8 @@ class ActionManager(ManagerBase):
                         )
                     owners[key] = (term_name, joint_name)
 
+        if getattr(self._env, "calibration", None) is not None and any(
+            ("qpos", int(index)) not in owners for index in self._env.active_joint_ids
+        ):
+            raise ValueError("Calibrated action terms must cover every packed joint")
         self._descriptors = tuple(descriptors)

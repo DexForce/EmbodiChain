@@ -200,6 +200,41 @@ def test_joint_fit_projection_version_and_drift(tmp_path: Path) -> None:
         save_version(tmp_path, p, {**r, "passed": False})
 
 
+def test_verification_keeps_fitted_coverage_and_noise(tmp_path: Path) -> None:
+    raw = _survey()
+    raw["min_coverage_95"] = {"other/tool": 0.85}
+    profile, report = fit_calibration(raw)
+    saved = CalibrationProfile.load(
+        save_version(tmp_path, profile, report) / "profile.json"
+    )
+    assert verify_calibration(saved, raw)["passed"]
+    raw["min_coverage_95"].clear()
+    raw["noise"]["rotation_rad"] = 1.0
+    for frame in raw["frames"]:
+        if frame["split"] == "check":
+            arm = frame["arms"]["other"]
+            arm["tool"] = (
+                np.asarray(arm["tool"]) @ _matrix([0, 0, 0], [0.02] * 3)
+            ).tolist()
+    result = verify_calibration(saved, raw)
+    assert not result["passed"]
+    assert result["violations"] == ["other/tool/coverage_95"]
+
+
+def test_per_arm_acceptance_requires_an_exact_name() -> None:
+    raw = _survey()
+    for arm, name in zip(raw["profile"]["arms"], ("cell/probe", "cell"), strict=True):
+        old = arm["arm_id"]
+        arm["arm_id"] = name
+        raw["chains"][name] = raw["chains"].pop(old)
+        for frame in raw["frames"]:
+            frame["arms"][name] = frame["arms"].pop(old)
+    raw["profile"]["constraints"][0]["arms"] = ["cell/probe", "cell"]
+    raw["limits"] = {"cell/probe/position_mm": 1.0, "cell/probe/reprojection_px": 1.0}
+    with pytest.raises(ValueError, match="Missing acceptance limit for arm cell$"):
+        fit_calibration(raw)
+
+
 def _drift(raw: dict) -> dict:
     changed = copy.deepcopy(raw)
     changed["limits"]["probe/position_mm"] = 1e6

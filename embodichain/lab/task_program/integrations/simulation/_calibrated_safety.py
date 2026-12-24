@@ -134,6 +134,8 @@ class _CalibratedSafety:
         self._chains: list[_CollisionChain] = []
         observation_start = robot.dof
         for uid, native in robot.session.robots.items():
+            if not np.allclose(native.cfg.body_scale, (1.0, 1.0, 1.0)):
+                raise ValueError(f"{uid}: calibrated safety requires unit body scale")
             path = _asset_file_path(native.cfg)
             if (
                 not native.cfg.root_props.fixed_base

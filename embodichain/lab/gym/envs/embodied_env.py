@@ -1954,11 +1954,22 @@ class EmbodiedEnv(BaseEnv):
                     process_check=lambda: _evaluate_process_frame(
                         process_rules, frame, self.device
                     ),
-                    hold_qpos=lambda: self.robot.get_qpos(target=True),
+                    hold_qpos=self._process_hold_qpos,
                 )
             else:
                 bridge._observe_segment_frame(frame, episode_owner=self.episode_context)
         self._update_episode_success_status(info, dones)
+
+    def _process_hold_qpos(self) -> torch.Tensor:
+        """Return drive targets in planning coordinates before command encoding."""
+        if getattr(self, "calibration", None) is None:
+            return self.robot.get_qpos(target=True)
+        return self.calibration.pack(
+            {
+                uid: robot.get_qpos(target=True)
+                for uid, robot in self.calibration.robots.items()
+            }
+        )
 
     def _update_episode_success_status(
         self, info: Dict[str, Any], dones: torch.Tensor

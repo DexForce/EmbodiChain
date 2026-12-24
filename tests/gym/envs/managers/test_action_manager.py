@@ -238,6 +238,13 @@ def test_joint_action_reset_preserves_unselected_rows() -> None:
     torch.testing.assert_close(term.processed_actions[1], action[1])
 
 
+def test_calibrated_terms_cannot_drop_a_planned_arm() -> None:
+    env = make_action_env(joint_names=("a", "b"), parts={"west": (0,), "east": (1,)})
+    env.calibration = object()
+    with pytest.raises(ValueError, match="every packed joint"):
+        ActionManager({"west": make_cfg(JointPositionAction, part_name="west")}, env)
+
+
 def test_manager_masks_inactive_position_rows_with_measured_joint_hold() -> None:
     """Completed vector-demo rows hold measured qpos before term application."""
     env = make_action_env(num_envs=2, joint_names=("joint_0", "joint_1"))

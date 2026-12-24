@@ -21,11 +21,13 @@ from __future__ import annotations
 import gc
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import torch
 from scipy.spatial.transform import Rotation
 
+from embodichain.lab.calibration.session import CalibrationSession
 from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.envs.types import ControllerAction
 from embodichain.lab.gym.envs.wrapper.replay import ReplayWrapper
@@ -167,6 +169,39 @@ def test_newton_reset_clears_both_arms_only_in_selected_world() -> None:
         SimulationManager.flush_cleanup_queue()
 
 
+def test_calibrated_camera_rejects_intrinsic_randomization() -> None:
+    from embodichain.lab.gym.envs.managers.cfg import EventCfg, SceneEntityCfg
+    from embodichain.lab.gym.envs.managers.randomization.calibrated import (
+        _profile_for_env,
+    )
+    from embodichain.lab.gym.envs.managers.randomization.visual import (
+        randomize_camera_intrinsics,
+    )
+
+    cfg = _configuration()
+    cfg.enable_sensor = True
+    profile = cfg.events.calibration.params["profile"]
+    profile.pop("posterior")
+    profile["arms"][0]["camera"] = dict(
+        uid="wrist",
+        parent="base",
+        mount_cv=torch.eye(4).tolist(),
+        cov_b=torch.zeros(6, 6).tolist(),
+    )
+    cfg.events.intrinsic = EventCfg(
+        func=randomize_camera_intrinsics,
+        mode="reset",
+        params=dict(entity_cfg=SceneEntityCfg(uid="wrist"), focal_x_range=(10.0, 20.0)),
+    )
+    env = SimpleNamespace(
+        cfg=cfg,
+        sim_cfg=SimpleNamespace(device="cpu"),
+        _configured_functor_callable=EmbodiedEnv._configured_functor_callable,
+    )
+    with pytest.raises(ValueError, match="conflicts with event intrinsic"):
+        _profile_for_env(env)
+
+
 @pytest.mark.requires_sim
 class TestCalibratedArms:
     @pytest.fixture(
@@ -186,6 +221,8 @@ class TestCalibratedArms:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         env = self.env
+        env.reset(seed=0)
+        assert env.calibration.metadata(1)["seed"] == 0
         obs, _ = env.reset(seed=42)
         assert torch.allclose(obs["robot"]["qpos"], torch.zeros(2, 2), atol=1e-6)
         saved = json.loads(json.dumps(env.get_demo_episode_metadata(1)["calibration"]))
@@ -245,7 +282,9 @@ class TestCalibratedArms:
 
 @pytest.mark.requires_sim
 @pytest.mark.parametrize("managed", [False, True])
-def test_physical_plans_and_recorded_calibration(tmp_path: Path, managed: bool) -> None:
+def test_physical_plans_and_recorded_calibration(
+    tmp_path: Path, managed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Convert unequal-width plans once and bind asynchronous row exports to their samples."""
     cfg = _configuration(managed, heterogeneous=True)
     cfg.expert_trajectory.use_action_manager = managed
@@ -273,6 +312,19 @@ def test_physical_plans_and_recorded_calibration(tmp_path: Path, managed: bool) 
                 {"east": east, "west": west[:, :2]}, layout="robot"
             )
         first = session.metadata(1)
+        if not managed:
+            robot = env.robots["east"]
+            with monkeypatch.context() as patch:
+                original = robot.get_joint_ids
+                patch.setattr(
+                    robot,
+                    "get_joint_ids",
+                    lambda *a, **kw: list(reversed(original(*a, **kw))),
+                )
+                reordered = CalibrationSession(env.sim, session.profile)
+                reordered.reset(seed=42)
+                assert reordered.sample_id(1) != session.sample_id(1)
+            env.reset(seed=42)
         # The manager owns raw policy recordings. Direct expert recordings
         # store the final encoder command after masking.
         env.step(actions[0].snapshot())

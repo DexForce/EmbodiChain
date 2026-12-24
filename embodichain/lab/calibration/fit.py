@@ -204,6 +204,18 @@ def _coverage(
     }
 
 
+def _require_coverage(
+    validation: dict, measured: dict[str, float], floors: dict[str, float]
+) -> None:
+    for key, minimum in floors.items():
+        if key not in measured or not 0 < minimum <= 1:
+            raise ValueError(f"Invalid deployed coverage requirement for {key}")
+        if measured[key] < minimum:
+            validation["violations"].append(f"{key}/coverage_95")
+    validation["min_coverage_95"] = floors
+    validation["passed"] = not validation["violations"]
+
+
 def fit_calibration(
     capture: dict[str, Any], *, root: str | Path = "."
 ) -> tuple[CalibrationProfile, dict[str, Any]]:
@@ -218,6 +230,8 @@ def fit_calibration(
         passed flag before deployment. Holdout rows never enter the optimizer.
     """
     c = _Capture(capture, Path(root))
+    if any("~" in key for key in c.chains):
+        raise ValueError("Arm names must not contain the pair metric separator '~'")
     train = _Observations(c, "fit")
     holdout = _Observations(c, "holdout")
     workspace = (
@@ -255,7 +269,7 @@ def fit_calibration(
     effective[c.profile.width : c.hardware_end] = 0
     validation = _qualify(holdout.metrics(effective), capture["limits"])
     for key in c.chains:
-        if not any(name.startswith(key + "/") for name in validation["limits"]):
+        if not any(name.rpartition("/")[0] == key for name in validation["limits"]):
             raise ValueError(f"Missing acceptance limit for arm {key}")
         if (
             key in holdout.corners
@@ -283,14 +297,7 @@ def fit_calibration(
             effective_state = np.r_[effective_state, np.zeros(6)]
     deployed_coverage = _coverage(holdout, effective_state, deployed)
     if "min_coverage_95" in capture:
-        thresholds = capture["min_coverage_95"]
-        for key, minimum in thresholds.items():
-            if key not in deployed_coverage or not 0 < minimum <= 1:
-                raise ValueError(f"Invalid deployed coverage requirement for {key}")
-            if deployed_coverage[key] < minimum:
-                validation["violations"].append(f"{key}/coverage_95")
-        validation["min_coverage_95"] = thresholds
-        validation["passed"] = not validation["violations"]
+        _require_coverage(validation, deployed_coverage, capture["min_coverage_95"])
     board = c.board_at(center)
     identity = {
         "schema": "embodichain.fitted/1",
@@ -317,6 +324,16 @@ def fit_calibration(
         "limits": validation["limits"],
         "validated": validation["passed"],
     }
+    if validation.get("min_coverage_95"):
+        # Keep the original board chart and the cross-covariances used to
+        # qualify the deployment. Checkpoint input cannot widen its intervals.
+        identity["coverage"] = {
+            "minimum": validation["min_coverage_95"],
+            "noise": capture["noise"],
+            "board": capture.get("board"),
+            "state": effective_state.tolist(),
+            "covariance": deployed.tolist(),
+        }
     data["source"] = identity
     profile = CalibrationProfile(data)
     report = {
@@ -372,7 +389,13 @@ def verify_calibration(
         raise ValueError("Drift checks require a qualified fit")
     fitted = data.pop("posterior")
     raw = {**capture, "profile": data}
-    if source["board_pose"] is not None:
+    coverage = source.get("coverage")
+    raw.pop("board", None)
+    if coverage:
+        raw["noise"] = coverage["noise"]
+        if coverage["board"] is not None:
+            raw["board"] = coverage["board"]
+    elif source["board_pose"] is not None:
         raw["board"] = {"pose": source["board_pose"]}
     c = _Capture(raw, Path(root))
     if source["hardware_id"] != c.hardware_id or source[
@@ -399,10 +422,14 @@ def verify_calibration(
             raise ValueError("Wrong checkpoint IDs, arm set or encoder poses")
     x = np.zeros(c.width)
     x[: c.profile.width] = fitted["shift"]
-    return {
-        "profile_digest": profile.digest,
-        **_qualify(check.metrics(x), source["limits"]),
-    }
+    if coverage:
+        x = np.asarray(coverage["state"])
+    result = _qualify(check.metrics(x), source["limits"])
+    if coverage:
+        measured = _coverage(check, x, np.asarray(coverage["covariance"]))
+        _require_coverage(result, measured, coverage["minimum"])
+        result["deployed_coverage_95"] = measured
+    return {"profile_digest": profile.digest, **result}
 
 
 def select_calibration_poses(

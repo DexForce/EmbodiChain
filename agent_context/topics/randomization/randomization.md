@@ -32,7 +32,9 @@ connects `embodichain calibration` to the Task Program example.
 
 Use `lab/calibration/fit.py` for generic URDF chains with named encoders and
 synchronized tool or board observations. Fit, projection and acceptance use
-separate partitions. Keep fixed checkpoints for `verify`. The
+separate partitions. Keep fixed checkpoints for `verify`. It enforces the
+fitted per-arm limits and any required predictive coverage using the original
+noise model. Do not randomize the intrinsics of a bound wrist camera. The
 `roboras.py` importer is specific to the layered Piper package. Map arms by
 explicit source side, use `joint_uniform` for G3 and `joint_gaussian` for the
 other main5 variants. Never apply a package's fitted offsets to unmatched
@@ -48,7 +50,9 @@ Gym joint view uses encoder coordinates in profile order. Query
 an action term or observation functor. Replay through the reset option
 `calibration_replay`, keyed by selected destination row, using the calibration
 record from `get_demo_episode_metadata`. Each `sample_id` covers the profile,
-source draw key, joint ordering, initial positions and camera intrinsics.
+source draw key, native and packed joint order, initial positions and camera
+intrinsics. Unseeded sessions retain a generated seed in the record. Explicit
+zero is a reproducible seed. Managed control must own every packed joint.
 The separate `record_digest` covers the exact numerical draw, roots and
 wrist installations, which can differ slightly across devices. A rejected write invalidates the affected rows
 until a successful reset. The [paired reach benchmark](../../../scripts/benchmark/robotics/calibrated_arms.py)

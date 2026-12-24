@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import math
+import secrets
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -59,6 +60,7 @@ def _profile_for_env(env: EmbodiedEnv) -> CalibrationProfile | None:
             "randomize_robot_qpos",
             "randomize_articulation_root_pose",
             "randomize_camera_extrinsics",
+            "randomize_camera_intrinsics",
         }:
             writes.append((name, term))
     if not selected:
@@ -110,6 +112,9 @@ class _EncoderRobot:
         self.dof = len(self.joint_names)
         self.active_joint_ids = list(range(self.dof))
         self.uid = "calibrated"
+        # Observation capture caches physical state by asset UID.
+        while self.uid in session.sim.asset_uids:
+            self.uid = "_" + self.uid
         self.body_data = SimpleNamespace(qpos_limits=session.limits)
 
     def get_joint_ids(
@@ -156,6 +161,7 @@ class ApplyCalibratedRandomization(Functor):
         if not isinstance(getattr(env, "calibration", None), CalibrationSession):
             raise ValueError("Declare calibration before initializing the environment")
         self.revision = None
+        self._default_seed = secrets.randbits(63)
         params = cfg.params
         distribution = params.get("distribution", "joint_gaussian")
         if (
@@ -191,7 +197,7 @@ class ApplyCalibratedRandomization(Functor):
         with env.episode_context.check(f"events/{self.name}", env_ids) as finish:
             env.calibration.reset(
                 env_ids,
-                seed=manager.seed or 0,
+                seed=self._default_seed if manager.seed is None else manager.seed,
                 worker=worker,
                 distribution=distribution,
                 gamma=gamma,

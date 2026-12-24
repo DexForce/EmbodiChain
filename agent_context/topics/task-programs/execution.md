@@ -273,7 +273,7 @@ own that row even when replay restores the same sample ID.
 Expert position control supports TOPPRA and trapezoidal planners. There is
 no shared root pose or aggregate cuRobo model. A configured integration can
 opt into `runtime_services.parallel_safety: calibrated_empty_arena` for fully
-controlled fixed-base scalar URDFs without ground or other physical bodies.
+controlled fixed-base scalar URDFs at unit scale without ground or other physical bodies.
 Pinocchio checks sampled self and inter-robot collisions in the selected
 arenas for each merged parallel tick. The validator does not cover serial
 transits or certify continuous clearance. Other parallel programs still need

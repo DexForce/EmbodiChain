@@ -89,6 +89,7 @@ class CalibrationSession:
         }
         self.robots = {}
         self.cameras = {}
+        self._intrinsics = {}
         self.parts = {}
         self._indices = {}
         self._zero_ids = {}
@@ -174,6 +175,12 @@ class CalibrationSession:
                         raise ValueError(
                             f"{key}: incompatible calibrated camera intrinsics or resolution"
                         )
+                    fx, fy, cx, cy = expected["intrinsics"]
+                    self._intrinsics[arm.camera_uid] = torch.tensor(
+                        [[fx, 0, cx], [0, fy, cy], [0, 0, 1]],
+                        device=profile.device,
+                        dtype=torch.float32,
+                    )
                 self.cameras[arm.camera_uid] = cam
         for name, (uid, part) in profile.routes.items():
             robot = self.robots[uid]
@@ -191,6 +198,7 @@ class CalibrationSession:
             self._indices[name] = torch.tensor(ids, device=profile.device)
         self._binding = _digest(
             {
+                "packed_joints": self.joint_names,
                 "robots": {
                     uid: [list(robot.joint_names), self._initial[uid].tolist()]
                     for uid, robot in self.robots.items()
@@ -372,6 +380,12 @@ class CalibrationSession:
             )
             if a.camera_uid:
                 cam = self.cameras[a.camera_uid]
+                if a.camera_uid in self._intrinsics:
+                    _check(
+                        cam.get_intrinsics()[ids],
+                        self._intrinsics[a.camera_uid],
+                        k + "/intrinsics",
+                    )
                 mount = cameras[a.camera_uid]
                 _check(cam.get_local_pose(True)[ids], mount, k + "/mount")
                 parent = r.get_link_pose(a.camera_link, to_matrix=True)[ids]
