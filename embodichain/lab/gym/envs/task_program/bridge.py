@@ -776,6 +776,17 @@ class RuntimeCommandFrameEncoder:
                     base_action=action,
                     active_mask=frame.active_mask,
                 )
+        check = getattr(self._qpos_provider, "joint_transition_check", None)
+        if check is not None:
+            active = frame.active_mask.nonzero(as_tuple=True)[0]
+            if active.numel():
+                position = (
+                    action if isinstance(action, torch.Tensor) else action["qpos"]
+                )
+                check(
+                    frame.env_ids.index_select(0, active),
+                    position.index_select(0, active),
+                )
         self._remember_joint_targets(action, frame.env_ids, frame.active_mask)
         return action
 

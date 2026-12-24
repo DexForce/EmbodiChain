@@ -1734,6 +1734,28 @@ def test_pour_water_registered_lowerers_build_only_typed_goals() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("max_extensions", 0),
+        ("resolution", float("nan")),
+        ("clearance_m", -0.01),
+        ("ignore_collisions", True),
+    ],
+)
+def test_obstacle_avoidance_rejects_invalid_search_settings(
+    field: str, value: object
+) -> None:
+    """Keep the planning budget, finite physical limits and field set closed."""
+    payload = _tableware_integration_payload("pour_water")
+    payload["runtime_services"]["obstacle_avoidance"] = {
+        "kind": "rrt_connect",
+        field: value,
+    }
+    with pytest.raises(ValueError, match="obstacle_avoidance"):
+        _decode_configured_task_program_integration(payload)
+
+
 def test_move_held_object_lowerer_rejects_non_se3_relative_pose() -> None:
     """Configured live-relative transport fails closed on malformed transforms."""
     payload = deepcopy(_tableware_integration_payload("pour_water"))

@@ -197,6 +197,20 @@ checkpoint capture, state restore, and suffix resume are deferred. Recorder
 commit, deduplication and partial-failure behavior are owned by
 [data persistence](../data-pipeline/persistence.md).
 
+## Automatic obstacle avoidance
+
+The [multi-arm deployment](../../../examples/sim/task_program/multi_arm_avoidance/README.md)
+opts into task-owned `runtime_services.obstacle_avoidance`. The closed
+`rrt_connect` declaration supplies both a motion generator and the registered
+parallel validator. The generator routes adaptive `ik_interp` free-space
+joint keyframes after IK, retaining the physical row order and all required
+goals. `simulation/_avoidance_world.py` owns URDF and rigid-body geometry,
+including idle robots. Each planning query samples current poses. The
+parallel coordinator scopes reservations to one synchronous planning pass,
+in branch order. Later branches may delay departure. Keep the merged-frame
+validator and the Gym encoder's final physical transition check before
+buffering. Neither sampled check certifies continuous clearance.
+
 ## Parallel and registered calls
 
 Parallel execution requires disjoint resource claims and runtime targets,

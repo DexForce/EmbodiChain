@@ -148,6 +148,7 @@ from embodichain.lab.task_program.semantics import (
 
 if TYPE_CHECKING:
     from .environment import TaskProgramEnvironmentAdapter
+    from .simulation._avoidance import _AvoidanceFactory
 
 __all__: list[str] = []
 
@@ -3459,6 +3460,7 @@ class _DecodedRuntimeServices:
     control_part_evidence: _JointPositionConstraintEvidenceProviderFactory | None = None
     nominal_motion_sources: tuple[_ConfiguredPrototypeSource, ...] = ()
     cable_material: object | None = None
+    obstacle_avoidance: _AvoidanceFactory | None = None
     settle_presets: (
         tuple[
             tuple[
@@ -3577,6 +3579,7 @@ def _decode_runtime_services(
                 "nominal_motion_sources",
                 "cable_material",
                 "settle_presets",
+                "obstacle_avoidance",
             }
         ),
     )
@@ -3825,7 +3828,48 @@ def _decode_runtime_services(
         nominal.append(declaration)
     if len({item.call_index for item in nominal}) != len(nominal):
         raise ValueError(f"{path}.nominal_motion_sources has duplicate call indices")
+    avoidance = None
+    if "obstacle_avoidance" in config:
+        from .simulation._avoidance import _AvoidanceFactory
+
+        scope = f"{path}.obstacle_avoidance"
+        spec = _mapping(
+            config["obstacle_avoidance"],
+            path=scope,
+            required=frozenset({"kind"}),
+            optional=frozenset(
+                {"seed", "max_extensions", "step", "resolution", "clearance_m"}
+            ),
+        )
+        if spec["kind"] != "rrt_connect":
+            raise ValueError(f"{scope}.kind must be rrt_connect")
+        avoidance = _AvoidanceFactory(
+            seed=_integer(spec.get("seed", 0), path=f"{scope}.seed", minimum=0),
+            max_extensions=_integer(
+                spec.get("max_extensions", 512),
+                path=f"{scope}.max_extensions",
+                minimum=1,
+                maximum=10000,
+            ),
+            step=_real(
+                spec.get("step", 0.35),
+                path=f"{scope}.step",
+                minimum=0,
+                strict_minimum=True,
+                maximum=1.0,
+            ),
+            clearance_m=_real(
+                spec.get("clearance_m", 0.0), path=f"{scope}.clearance_m", minimum=0
+            ),
+            resolution=_real(
+                spec.get("resolution", 0.025),
+                path=f"{scope}.resolution",
+                minimum=0.001,
+                maximum=0.05,
+            ),
+        )
     return _DecodedRuntimeServices(
+        obstacle_avoidance=avoidance,
         grasp_pose_generators=generators,
         hand_geometries=hand_geometries,
         handover_pose_providers=handover,
@@ -4151,6 +4195,7 @@ def _decode_configured_task_program_integration(
         episode_measurement=measurement_plan,
         robot_profile_binding=robot_profile_binding,
         call_catalog=call_catalog,
+        parallel_safety_factory=services.obstacle_avoidance,
         handover_pose_providers=services.handover_pose_providers,
         control_part_evidence_factory=services.control_part_evidence,
         registered_semantic_lowerer_factories=(services.registered_semantic_lowerers),

@@ -1,5 +1,6 @@
 # Task Program examples
 
+- [Multi-arm obstacle avoidance](multi_arm_avoidance/README.md) plans parallel free-space transits around physical obstacles with bounded RRT-Connect.
 - [Fault recovery](recovery/README.md) runs physical fault injections and verifies the Task Program response.
 - [Franka Pick/Place](franka_pick_place.py) runs a packaged program with direct simulation stepping.
 - [SO101 PickUp](so101_pickup.py) runs the `pick_cube` segment of the packaged SO101 Follower workbench task with the arm's own gripper.

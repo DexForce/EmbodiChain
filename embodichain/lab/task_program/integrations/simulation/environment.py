@@ -561,6 +561,9 @@ class SimulationPlanningObservationProvider(GymPlanningObservationProvider):
             raise ValueError("env_ids must be unique.")
         self._robot = robot
         self._world_batch_size = qpos.shape[0]
+        self.joint_transition_check: (
+            Callable[[torch.Tensor, torch.Tensor], None] | None
+        ) = None
         self._scene_provider = scene_provider
         self._clock = clock
         self._env_ids = env_ids.clone()
@@ -1361,6 +1364,10 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
             raise RuntimeError(
                 "The task registration does not declare a parallel safety factory."
             )
+        from ._avoidance import _CommandGate
+
+        if isinstance(validator, _CommandGate):
+            observation_provider.joint_transition_check = validator.check
         return validator
 
     def create_adapter(self) -> TaskProgramEnvironmentAdapter:
@@ -1379,7 +1386,15 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
 
     def _create_motion_generator(self) -> MotionGenerator:
         """Create and validate one exact motion generator."""
+        from ._avoidance import _AvoidanceFactory, _AvoidanceGenerator
+
+        safety = self._registration.parallel_safety_factory
+        avoidance = isinstance(safety, _AvoidanceFactory)
         if self._motion_generator_factory is not None:
+            if avoidance:
+                raise ValueError(
+                    "rrt_connect cannot override a custom motion generator"
+                )
             generator = self._motion_generator_factory()
             if tuple(self._env_ids.tolist()) != tuple(
                 range(self._robot.get_qpos().shape[0])
@@ -1402,9 +1417,16 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
                 != tuple(range(self._robot.get_qpos().shape[0]))
                 else {}
             )
-            generator = MotionGenerator(
-                MotionGenCfg(planner_cfg=planner_cfg), **selection_kwargs
-            )
+            cfg = MotionGenCfg(planner_cfg=planner_cfg)
+            if avoidance:
+                generator = _AvoidanceGenerator(
+                    cfg,
+                    simulation=self._simulation,
+                    settings=safety,
+                    **selection_kwargs,
+                )
+            else:
+                generator = MotionGenerator(cfg, **selection_kwargs)
         if not isinstance(generator, MotionGenerator):
             raise TypeError(
                 "motion_generator_factory must return a MotionGenerator instance."
