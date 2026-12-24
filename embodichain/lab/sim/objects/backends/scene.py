@@ -27,6 +27,7 @@ path does not materialize DexSim selection indices on the host.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from numbers import Integral
 from typing import TYPE_CHECKING, Any, Sequence
 
@@ -1177,14 +1178,21 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         if propagate_root and rows is not None:
             batch = batch.select(rows)
             rows = None
-        _checked_batch_call(
-            batch,
-            "apply_state",
-            rows=rows,
-            dof_ids=columns,
-            clear_dynamics=clear_dynamics,
-            **fields,
+        use_inference_reset = (
+            clear_dynamics
+            and self.is_newton_backend
+            and not torch.is_grad_enabled()
+            and not any(value.requires_grad for value in fields.values())
         )
+        with torch.inference_mode() if use_inference_reset else nullcontext():
+            _checked_batch_call(
+                batch,
+                "apply_state",
+                rows=rows,
+                dof_ids=columns,
+                clear_dynamics=clear_dynamics,
+                **fields,
+            )
         if propagate_root:
             # Root-only Default writes need a descendant update. Reuse the
             # written batch because the root writer has already waited for its
