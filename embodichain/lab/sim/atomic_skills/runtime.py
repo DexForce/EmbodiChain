@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping
 from copy import deepcopy
 from contextlib import contextmanager
@@ -59,6 +60,9 @@ from .tracking import (
 )
 
 if TYPE_CHECKING:
+    from .invocation import ResolvedSkillRequest
+    from .plans import SkillPlan
+    from .state import PlanningContext
     from .primitives.contact import ContactPhaseSource
     from .primitives.move_joints import ObservedJointTrajectorySource
     from embodichain.lab.sim.objects import Robot
@@ -77,6 +81,26 @@ def _physical_identity(
     if set(result) & set(physical):
         raise ValueError("Caller metadata cannot override captured native identity.")
     return {**result, **physical}
+
+
+class _TrajectoryMonitor(ABC):
+    """Opt-in physical checks owned by the engine's motion generator."""
+
+    @abstractmethod
+    def _prepare_planning_context(
+        self, context: PlanningContext, request: ResolvedSkillRequest
+    ) -> None:
+        """Bind the current observation before planning, including recovery."""
+
+    @abstractmethod
+    def _trajectory_conflicts(
+        self,
+        context: PlanningContext,
+        plan: SkillPlan,
+        index: int,
+        active: torch.Tensor,
+    ) -> tuple[torch.Tensor, bool]:
+        """Return threatened rows and whether restarting the action is safe."""
 
 
 class SkillPlanningServices:

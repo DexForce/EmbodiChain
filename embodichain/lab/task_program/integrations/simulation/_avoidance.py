@@ -32,6 +32,7 @@ from embodichain.lab.sim.atomic_skills import (
     JointPositionTarget,
     RuntimeCommandFrame,
 )
+from embodichain.lab.sim.atomic_skills.runtime import _TrajectoryMonitor
 from embodichain.lab.sim.motion._rrt_connect import _connect, _edge_clear
 from embodichain.lab.sim.motion.motion_generator import (
     MotionGenerator,
@@ -41,10 +42,15 @@ from embodichain.lab.sim.motion.motion_generator import (
 from embodichain.lab.sim.motion.planners.utils import PlanResult, PlanState
 from embodichain.lab.task_program.runtime.parallel_executor import ParallelSafetyError
 
-from ._avoidance_world import _World, _numpy
+from ._avoidance_world import _Payload, _World, _numpy
 
 if TYPE_CHECKING:
-    from embodichain.lab.sim.atomic_skills import AtomicSkillEngine
+    from embodichain.lab.sim.atomic_skills import (
+        AtomicSkillEngine,
+        PlanningContext,
+        ResolvedSkillRequest,
+        SkillPlan,
+    )
     from embodichain.lab.sim.objects import Robot
     from embodichain.lab.sim.sim_manager import SimulationManager
     from embodichain.lab.task_program.semantics import SceneRegistry
@@ -57,7 +63,7 @@ class _AvoidanceFactory:
     """One immutable registration for both search and the merged-frame gate."""
 
     validator_id: ClassVar[str] = "builtin.simulation.rrt_connect"
-    revision: ClassVar[str] = "1"
+    revision: ClassVar[str] = "2"
     supported_transport_ids: ClassVar[frozenset[str]] = frozenset(
         {JointPositionTarget.TRANSPORT_ID}
     )
@@ -67,6 +73,9 @@ class _AvoidanceFactory:
     step: float
     resolution: float
     clearance_m: float
+    prediction_horizon_s: float = 1.0
+    lookahead_steps: int = 12
+    payloads: tuple[_Payload, ...] = ()
 
     def create(
         self,
@@ -103,10 +112,13 @@ class _CommandGate:
         if self.generator.reservations is not None:
             raise RuntimeError("Nested parallel planning is unsupported")
         self.generator.reservations = {}
+        self.world.grouped = True
+        self.world.phases.clear()
         try:
             yield
         finally:
             self.generator.reservations = None
+            self.world.grouped = False
 
     def check(self, rows: torch.Tensor, positions: torch.Tensor) -> None:
         """Check actual positions through the complete physical command."""
@@ -116,8 +128,8 @@ class _CommandGate:
         for i, row in enumerate(rows.tolist()):
             self.world.select(row, poses[i])
             self.world.expand(target[i])
-            if not np.isfinite(target[i]).all() or not _edge_clear(
-                actual[i], target[i], self.world.valid, self.resolution
+            if not np.isfinite(target[i]).all() or not self.world.edge(
+                actual[i], target[i], self.resolution, 0.0, self.generator.control_dt
             ):
                 raise ParallelSafetyError(
                     f"Unsafe joint transition in environment {row}"
@@ -165,7 +177,7 @@ class _CommandGate:
         self.check(rows, positions)
 
 
-class _AvoidanceGenerator(MotionGenerator):
+class _AvoidanceGenerator(MotionGenerator, _TrajectoryMonitor):
     """Route only free joint transitions. Keep IK and normalization in the facade."""
 
     def __init__(
@@ -174,13 +186,104 @@ class _AvoidanceGenerator(MotionGenerator):
         *,
         simulation: SimulationManager,
         settings: _AvoidanceFactory,
+        control_dt: float,
         env_ids: tuple[int, ...] | None = None,
         robot: Robot | None = None,
     ) -> None:
         super().__init__(cfg, robot=robot, env_ids=env_ids)
         self.settings = settings
-        self.world = _World(simulation, self.robot, settings.clearance_m)
+        self.control_dt = control_dt
+        self.world = _World(
+            simulation,
+            self.robot,
+            settings.clearance_m,
+            settings.prediction_horizon_s,
+            settings.payloads,
+        )
         self.reservations: dict[int, np.ndarray] | None = None
+        self._cartesian_contact = False
+
+    def _prepare_planning_context(
+        self, context: PlanningContext, request: ResolvedSkillRequest
+    ) -> None:
+        self.world.observe_holds(context.task, context.env_ids)
+        self._cartesian_contact = request.skill_id in {"pick_up", "place"}
+        if self._cartesian_contact:
+            motion = request.binding.endpoint("primary", "motion")
+            resource = motion.task_state_key
+            joint_ids = motion.require_target(JointPositionTarget).joint_ids
+            rows = context.env_ids
+            if context.planning_mask is not None:
+                rows = rows[context.planning_mask]
+            if request.skill_id == "pick_up":
+                semantics = getattr(request.goal, "semantics", None)
+                if semantics is None:
+                    raise ParallelSafetyError(
+                        "Pickup avoidance requires a named payload"
+                    )
+                self.world.grasp_phase(
+                    resource, semantics.entity_id, "approach", rows, joint_ids
+                )
+            else:
+                self.world.grasp_phase(resource, None, "place", rows, joint_ids)
+
+    def _trajectory_conflicts(
+        self,
+        context: PlanningContext,
+        plan: SkillPlan,
+        index: int,
+        active: torch.Tensor,
+    ) -> tuple[torch.Tensor, bool]:
+        """Check upcoming commands from the latest measured start."""
+        world = self.world
+        world.observe_holds(context.task, context.env_ids)
+        restartable = True
+        stop = index + self.settings.lookahead_steps
+        if plan.skill_id in {"pick_up", "place"}:
+            phase = next((s for s in plan.segments if s.start <= index < s.stop), None)
+            if phase is None:
+                raise ParallelSafetyError("Missing grasp phase for payload avoidance")
+            # Replaying a close, lift or release would repeat a physical effect.
+            restartable = phase.name == "approach"
+            stop = min(stop, phase.stop)
+            for resource, update in plan.expected_effects.held_object_updates.items():
+                name = (
+                    "place"
+                    if plan.skill_id == "place" and phase.name == "approach"
+                    else phase.name
+                )
+                entity = None if update is None else update.semantics.entity_id
+                world.grasp_phase(resource, entity, name, context.env_ids[active])
+        frames = plan.commands.frames[index:stop]
+        # A lane owns only its endpoints. Other columns in a full-robot
+        # trajectory are snapshots, not commands for independently moving peers.
+        routes = tuple(cmd.target.joint_ids for cmd in frames[0].commands)
+        if not routes or any(
+            tuple(c.target.joint_ids for c in f.commands) != routes for f in frames
+        ):
+            raise ParallelSafetyError("Avoidance needs stable joint endpoints")
+        cols = world.columns[[j for group in routes for j in group]]
+        positions = _numpy(
+            torch.stack(
+                [
+                    torch.cat([c.payload.positions for c in f.commands], dim=-1)
+                    for f in frames
+                ],
+                dim=1,
+            )
+        )
+        poses, actual = world.snapshot(context.env_ids)
+        conflicts = np.zeros(len(poses), dtype=bool)
+        rows = context.env_ids.tolist()
+        for i in active.nonzero(as_tuple=True)[0].tolist():
+            row = rows[i]
+            world.select(row, poses[i])
+            full = self._merge(row, actual[i], cols, positions[i], 0)
+            if not self._clear(actual[i], full[: len(frames)]):
+                conflicts[i] = True
+            elif self.reservations is not None:
+                self.reservations[row] = full
+        return torch.as_tensor(conflicts, device=active.device), restartable
 
     def generate(
         self,
@@ -194,8 +297,10 @@ class _AvoidanceGenerator(MotionGenerator):
             options is None
             or options.strategy != "ik_interp"
             or options.interpolation_mode != "adaptive"
-            or options.is_linear
-            or options.preserve_cartesian_samples
+            or (
+                (options.is_linear or options.preserve_cartesian_samples)
+                and not (self._cartesian_contact and options.preserve_cartesian_samples)
+            )
             or options.waypoint_modes
         ):
             raise ValueError("rrt_connect requires adaptive ik_interp free-space moves")
@@ -274,6 +379,7 @@ class _AvoidanceGenerator(MotionGenerator):
         # Verify the actual output after timing, casting and any resampling.
         samples = _numpy(positions)
         delays = []
+        schedules = {}
         for i, row in enumerate(rows):
             wait = 0
             if valid[i]:
@@ -283,10 +389,29 @@ class _AvoidanceGenerator(MotionGenerator):
                     valid[i] = False
                 else:
                     wait, full = schedule
-                    if self.reservations is not None:
-                        self.reservations[row] = full
+                    schedules[row] = full
             delays.append(wait)
         extra = max(delays, default=0)
+        for i, row in enumerate(rows):
+            if row not in schedules:
+                continue
+            full = schedules[row]
+            # Another row's wait extends this row's terminal hold. A moving
+            # obstacle can reach the held endpoint during the extra ticks.
+            stop = len(samples[i]) + extra
+            if len(full) < stop:
+                world.select(row, poses[i])
+                if world.moving and not world.edge(
+                    full[-1],
+                    full[-1],
+                    self.settings.resolution,
+                    len(full) * self.control_dt,
+                    (stop - len(full)) * self.control_dt,
+                ):
+                    valid[i] = False
+                    continue
+            if self.reservations is not None:
+                self.reservations[row] = full
         if extra:
             ticks = torch.arange(positions.shape[1] + extra, device=positions.device)
             ticks = (ticks[None, :] - ticks.new_tensor(delays)[:, None]).clamp(
@@ -305,24 +430,47 @@ class _AvoidanceGenerator(MotionGenerator):
         conflict. Actual combined commands are checked again at dispatch.
         """
         peers = None if self.reservations is None else self.reservations.get(row)
-        if peers is None:
-            peers = start[None, :]
-        horizon = len(peers) - 1
+        horizon = 0 if peers is None else len(peers) - 1
+        if self.world.moving:
+            horizon = max(
+                horizon, min(512, int(np.ceil(self.world.horizon / self.control_dt)))
+            )
         for delay in np.unique(np.ceil(np.linspace(0, horizon, 9)).astype(int)):
-            ticks = np.arange(max(len(peers), delay + len(samples)))
-            merged = peers[ticks.clip(max=horizon)]
-            merged[:, cols] = samples[(ticks - delay).clip(0, len(samples) - 1)]
-            last = start
-            for target in merged:
-                self.world.expand(target)
-                if not _edge_clear(
-                    last, target, self.world.valid, self.settings.resolution
-                ):
-                    break
-                last = target
-            else:
+            merged = self._merge(row, start, cols, samples, int(delay))
+            if self._clear(start, merged):
                 return int(delay), merged
         return None
+
+    def _merge(
+        self,
+        row: int,
+        start: np.ndarray,
+        cols: np.ndarray,
+        samples: np.ndarray,
+        delay: int,
+    ) -> np.ndarray:
+        peers = None if self.reservations is None else self.reservations.get(row)
+        if peers is None:
+            peers = start[None, :]
+        ticks = np.arange(max(len(peers), delay + len(samples)))
+        merged = peers[ticks.clip(max=len(peers) - 1)]
+        merged[:, cols] = samples[(ticks - delay).clip(0, len(samples) - 1)]
+        return merged
+
+    def _clear(self, start: np.ndarray, merged: np.ndarray) -> bool:
+        last = start
+        for tick, target in enumerate(merged):
+            self.world.expand(target)
+            if not self.world.edge(
+                last,
+                target,
+                self.settings.resolution,
+                tick * self.control_dt,
+                self.control_dt,
+            ):
+                return False
+            last = target
+        return True
 
     def _route(
         self,
@@ -348,13 +496,26 @@ class _AvoidanceGenerator(MotionGenerator):
             world.expand(full)
             return full
 
-        def clear(a: np.ndarray, b: np.ndarray) -> bool:
-            return _edge_clear(
-                expand(a), expand(b), world.valid, self.settings.resolution
-            )
-
-        if not world.valid(current) or not all(world.valid(expand(q)) for q in targets):
+        # A moving body may still cover a required goal at observation
+        # time. Search against the forecast endpoint in that case. The
+        # entire time-parametrized result must still pass _schedule.
+        if not world.valid(current):
             return None
+        query = world.valid
+        if not all(query(expand(q)) for q in targets):
+            if not world.moving:
+                return None
+
+            def future(q: np.ndarray) -> bool:
+                return world.valid(q, world.horizon)
+
+            query = future
+            if not all(query(expand(q)) for q in targets):
+                return None
+
+        def clear(a: np.ndarray, b: np.ndarray) -> bool:
+            return _edge_clear(expand(a), expand(b), query, self.settings.resolution)
+
         path = [targets[0]]
         for leg, goal in enumerate(targets[1:]):
             segment = _connect(

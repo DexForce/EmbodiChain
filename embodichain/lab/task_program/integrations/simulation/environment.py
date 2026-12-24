@@ -1423,6 +1423,7 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
                     cfg,
                     simulation=self._simulation,
                     settings=safety,
+                    control_dt=self._step_dt,
                     **selection_kwargs,
                 )
             else:

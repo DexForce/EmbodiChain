@@ -40,6 +40,8 @@ runtime_services:
     step: 0.35
     resolution: 0.025
     clearance_m: 0.01
+    prediction_horizon_s: 1.0
+    lookahead_steps: 12
 ```
 
 | Setting | Default | Meaning |
@@ -49,6 +51,9 @@ runtime_services:
 | `step` | 0.35 | Maximum Euclidean extension in joint coordinates, greater than 0 and at most 1. |
 | `resolution` | 0.025 | Largest sampled increment along any physical joint in rad or m, from 0.001 to 0.05. |
 | `clearance_m` | 0 | Nonnegative separation requested from Coal for each tested geometry pair. |
+| `prediction_horizon_s` | 1.0 | Forecast time in seconds, from 0 to 10. Zero uses current poses. |
+| `lookahead_steps` | 12 | Number of upcoming command frames checked on each tick, from 1 to 128. |
+| `payloads` | [] | Optional bindings between logical grasps and physical rigid bodies. |
 
 Use named motion endpoints from the [embodiment](embodiment.yaml). A group
 can span several arms. Joint indices come from the live robot, including
@@ -73,6 +78,68 @@ different priority order or a joint search across a combined group.
 The merged command and the final encoded joint transition are checked again
 against live physical poses. A newly blocked command is rejected.
 
+## Moving obstacles and replanning
+
+The service uses measured linear and angular velocities for dynamic rigid
+bodies. For a scripted kinematic body it estimates velocity from two
+consistent pose increments on the physics clock. A jump updates the current
+pose immediately. Reading the same physics step twice preserves the estimate.
+The forecast integrates constant world-frame velocities until the horizon,
+then holds the predicted pose. The checker samples translations every 10 mm
+or less and rotations every 0.025 rad or less, including while an arm waits.
+A moving obstacle can delay even the first arm by up to the forecast horizon
+(rounded up to control ticks, capped at 512 ticks). The planner tries
+eight delays in addition to immediate departure.
+
+The execution session checks the next `lookahead_steps` joint commands
+from measured positions before dispatch. The example allows three local
+replans in [policy.yaml](policy.yaml). Set `recovery.max_replans` to zero
+to fail the affected rows immediately. When a row needs a new path, only
+that row consumes a replan credit. The active cohort gets a fresh plan on
+its shared clock. Inspect `plan_attempts[].recovery_counters.replans` in
+the runtime metadata. A failed plan, exhausted budget or unsafe merged
+command cannot authorize the old trajectory.
+
+## Carrying objects
+
+A deployment with a gripper can declare the following binding inside
+`obstacle_avoidance`. Replace the names with the actual task and URDF names.
+
+```yaml
+payloads:
+  - resource: south
+    robot: south_fr3
+    link: fr3_hand
+    object: south_cube
+    contact_links: [fr3_leftfinger, fr3_rightfinger]
+    support_contacts: [default_plane, south_stand]
+```
+
+`resource` is the task-state key shared by the motion and grasp endpoints.
+`robot` and `object` are physical UIDs. Set `entity_id` if the object's
+semantic ID differs from its UID. Use a movable URDF body frame on the
+carrier for `link`. Every held relation needs a binding. Each object has a
+single rigid carrier. Two arms sharing one object require a separate
+coordinated constraint model.
+
+On each observation the service measures the transform from the link to
+the physical object. Candidate FK moves all of its collision shapes with
+that link. They are checked against other links, other payloads, obstacles
+and the ground. The service does not change the object's physics state.
+Only the named pads can touch their assigned object during pickup, transport
+and release. The lift uses the measured grasp before the symbolic pickup
+commits. Release returns the object to the scene. During closure and release
+the checker uses fresh poses for the contacting object because finger
+impulses make free-motion extrapolation unreliable. Optional
+`support_contacts` allow up to 2 mm of settling only on the specified bodies
+during lift and placement approach. Omit both contact lists for strict
+separation.
+
+Free-space transport can detour. Prescribed Cartesian pickup and placement
+samples retain their geometry and receive execution checks within the
+current phase. A collision during closure, lift, release or retraction
+fails the affected rows to avoid repeating a contact effect.
+
 ## Physical scope
 
 - The service uses CPU collision queries for both CPU and CUDA simulation.
@@ -84,13 +151,14 @@ against live physical poses. A newly blocked command is rejected.
   bridge after topology or scale changes.
 - Checks include non-adjacent self pairs, peer links, rigid bodies and the
   default ground except fixed mounting links. Unsupported physical assets
-  and constraints are rejected. No grasp contact exemptions are implied.
-- This service is for free-space transits. It does not reroute Cartesian
-  lines, fixed grids, recorded samples, contact tasks or attached payloads.
-  `dynamic_collision_mode` controls the backend planning world separately.
-  The service reads current simulator poses at planning and command time.
-  It does not predict obstacle motion or guarantee continuous separation.
+  and constraints are rejected.
+- Adaptive `ik_interp` remains required. Fixed grids, external recordings
+  and arbitrary contact tasks are outside this service. The backend
+  `dynamic_collision_mode` setting is independent of the simulation checks.
+- The forecast cannot anticipate a change in acceleration or a teleport.
+  Bounded search and discrete queries provide no continuous clearance
+  guarantee. The final command checks still use the latest observation.
 
 The [simulation tests](../../../../tests/gym/envs/task_program/test_obstacle_avoidance.py)
-also face the arms towards each other to exercise a shared crossing and
-move one post onto a goal to check failure isolation with reversed rows.
+cover a shared crossing, reordered rows, a load that strikes an overhead
+beam on a direct path, a moving post and an obstacle introduced after dispatch.

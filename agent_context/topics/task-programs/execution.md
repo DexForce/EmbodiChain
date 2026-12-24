@@ -205,7 +205,13 @@ opts into task-owned `runtime_services.obstacle_avoidance`. The closed
 parallel validator. The generator routes adaptive `ik_interp` free-space
 joint keyframes after IK, retaining the physical row order and all required
 goals. `simulation/_avoidance_world.py` owns URDF and rigid-body geometry,
-including idle robots. Each planning query samples current poses. The
+including idle robots. It binds each configured payload to one physical
+carrier through the observed task-state resource and semantic ID. Measured
+link-relative shapes follow FK during lift and transport. Release restores
+the free body. Contact permissions name specific links and supports.
+The same scene forecasts dynamic twists and consistent kinematic movement
+through `prediction_horizon_s`, including delayed starts. Each live tick
+checks up to `lookahead_steps` upcoming commands before dispatch. The
 parallel coordinator scopes reservations to one synchronous planning pass,
 in branch order. Later branches may delay departure. Keep the merged-frame
 validator and the Gym encoder's final physical transition check before

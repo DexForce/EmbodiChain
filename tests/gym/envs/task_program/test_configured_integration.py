@@ -1741,6 +1741,9 @@ def test_pour_water_registered_lowerers_build_only_typed_goals() -> None:
         ("resolution", float("nan")),
         ("clearance_m", -0.01),
         ("ignore_collisions", True),
+        ("lookahead_steps", 0),
+        ("prediction_horizon_s", float("inf")),
+        ("payloads", [{"resource": "west"}]),
     ],
 )
 def test_obstacle_avoidance_rejects_invalid_search_settings(

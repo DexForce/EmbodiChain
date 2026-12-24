@@ -31,6 +31,9 @@ from embodichain.lab.gym.utils.registration import discover_task_packages, make
 from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     TaskState,
+    HeldObjectState,
+    Affordance,
+    ObjectSemantics,
     EndpointCommand,
     JointPositionPayload,
     JointPositionTarget,
@@ -182,6 +185,135 @@ def test_parallel_transit(crossing: bool, tmp_path: Path) -> None:
             )
             actual = robot.get_link_pose(name + "_ee_link", to_matrix=True)
             assert (target[:, :3, 3] - actual[:, :3, 3]).norm(dim=1).max() < 0.015
+    finally:
+        env.close()
+        SimulationManager.flush_cleanup_queue()
+
+
+def test_loaded_transit_prediction_and_live_recovery(tmp_path: Path) -> None:
+    """Only the load reaches the high beam. A moving post needs a timed wait."""
+    discover_task_packages()
+    folder = tmp_path / "loaded"
+    shutil.copytree(_EXAMPLE, folder)
+    path = folder / "env.yaml"
+    scene = yaml.safe_load(path.read_text())
+    scene["simulation"]["background"].append(
+        {
+            "uid": "parcel",
+            "body_type": "kinematic",
+            "init_pos": [-0.558, -0.563, 1.16],
+            "shape": {"shape_type": "Cube", "size": [0.1, 0.1, 0.1]},
+        }
+    )
+    path.write_text(yaml.safe_dump(scene))
+    path = folder / "task_program/integration.yaml"
+    integration = yaml.safe_load(path.read_text())
+    integration["runtime_services"]["obstacle_avoidance"].update(
+        prediction_horizon_s=2.0,
+        payloads=[
+            dict(resource="west", object="parcel", robot="DualUR5", link="left_ee_link")
+        ],
+    )
+    path.write_text(yaml.safe_dump(integration))
+    source = folder / "task.yaml"
+    payload = load_config(source)
+    payload["id"] = "MultiArmAvoidance-Loaded-v0"
+    payload.pop("renderer", None)
+    cfg = config_to_cfg(payload, source_path=source)
+    cfg.init_rollout_buffer = False
+    env = make(payload["id"], cfg=cfg)
+    try:
+        env.reset(seed=42, options={"save_data": False})
+        assembly = env.task_program_adapter.for_env_ids((1, 0)).assemble_runtime(
+            env.cfg.task_program.integration
+        )
+        planner = assembly.engine.motion_generator
+        rows = torch.tensor([1, 0])
+        post = env.sim.get_rigid_object("west_post")
+        initial = post.get_local_pose().clone()
+        moved = initial.clone()
+        moved[:, :3] = torch.tensor([-0.62, -0.96, 1.335])
+        post.set_local_pose(moved)
+        ids = env.robot.get_joint_ids("left_arm")
+        start = env.robot.get_qpos()[rows][:, ids]
+        goal = start.clone()
+        goal[:, 0] = 0.65
+        options = MotionGenOptions(
+            strategy="ik_interp",
+            control_part="left_arm",
+            start_qpos=start,
+            sample_count=50,
+            interpolation_dt=env.step_dt,
+            acceleration_limit=3.0,
+        )
+        empty = TaskState(batch_size=2, device="cpu")
+        loaded = TaskState(
+            batch_size=2,
+            device="cpu",
+            held_objects={
+                "west": HeldObjectState(
+                    semantics=ObjectSemantics(
+                        affordance=Affordance(), geometry={}, entity_id="parcel"
+                    ),
+                    object_to_eef=torch.eye(4),
+                    grasp_xpos=torch.eye(4),
+                    env_mask=torch.tensor([True, False]),
+                )
+            },
+        )
+        planner.world.observe_holds(loaded, rows)
+        loaded_path = planner.generate([PlanState(qpos=goal)], options)
+        assert loaded_path.success.all()
+        changes = (
+            (loaded_path.positions[:, :, 1:] - start[:, None, 1:]).abs().amax((1, 2))
+        )
+        assert changes[0] > 0.05 and changes[1] < 1e-5
+        planner.world.observe_holds(empty, rows)
+        direct = planner.generate([PlanState(qpos=goal)], options)
+        assert direct.success.all()
+        torch.testing.assert_close(
+            direct.positions[:, :, 1:],
+            start[:, None, 1:].expand_as(direct.positions[:, :, 1:]),
+        )
+        # Sample the same scripted speed twice in arena 1. The object is
+        # clear now but will cross the direct path near its midpoint.
+        moved[:, :3] = torch.tensor([-0.32, -0.96, 0.60])
+        dt = env.sim.sim_config.physics_dt
+        for step in range(3):
+            if step:
+                env.sim.update(step=1)
+            moved[1, 0] = -0.32 - (step - 2) * dt * 0.32
+            post.set_local_pose(moved)
+            planner.world.snapshot(rows)
+        timed = planner.generate([PlanState(qpos=goal)], options)
+        assert timed.success.all()
+        assert timed.positions.shape[1] > direct.positions.shape[1]
+        delay = timed.positions.shape[1] - direct.positions.shape[1]
+        torch.testing.assert_close(timed.positions[0, delay:], direct.positions[0])
+        torch.testing.assert_close(timed.positions[1, :-delay], direct.positions[1])
+
+        # Start without a west obstacle in row 1. Restore it only after
+        # dispatch and require a new attempt from the live observation.
+        env.reset(seed=42, options={"save_data": False})
+        moved = initial.clone()
+        moved[1, 0] = 2.0
+        post.set_local_pose(moved)
+        steps = 0
+
+        def restore(*args: object) -> None:
+            nonlocal steps
+            steps += 1
+            if steps == 9:
+                post.set_local_pose(initial)
+
+        result = execute_demo_episode(env, step_observer=restore)
+        assert result.completed and result.all_success
+        branches = result.to_metadata()["segments"][0]["metadata"]["runtime"][
+            "branches"
+        ]
+        attempts = branches["branch_0"]["calls"][0]["plan_attempts"]
+        assert [a["recovery_counters"]["replans"] for a in attempts] == [[0, 0], [0, 1]]
+        assert len(branches["branch_1"]["calls"][0]["plan_attempts"]) == 1
     finally:
         env.close()
         SimulationManager.flush_cleanup_queue()

@@ -38,6 +38,7 @@ from .plans import (
     TrajectorySegment,
 )
 from .policies import RecoveryPolicy
+from .runtime import _TrajectoryMonitor
 from .runtime_commands import RuntimeCommandFrame, TimedCommandSequence
 from .state import EntityState, PlanningContext, TaskState
 from .verification import (
@@ -1739,11 +1740,22 @@ class ExecutionSession:
                 "Action attempt timeout exceeded.",
             )
         collision_mask = execution_mask & self._collision_world_change_mask(plan)
+        monitor = self._engine.motion_generator
+        restartable = True
+        if (
+            isinstance(monitor, _TrajectoryMonitor)
+            and self._waypoint_index < plan.commands.frame_count
+        ):
+            threats, restartable = monitor._trajectory_conflicts(
+                self._context, plan, self._waypoint_index, execution_mask
+            )
+            collision_mask |= execution_mask & threats
         if collision_mask.any():
             return self._attempt_replan(
                 collision_mask,
                 ExecutionEventKind.COLLISION_WORLD_CHANGED,
                 "The collision world changed after this trajectory was planned.",
+                restartable=restartable,
             )
         in_flight = plan.tracking_policy.in_flight
         if (
@@ -1818,6 +1830,8 @@ class ExecutionSession:
         trigger_mask: torch.Tensor,
         reason: ExecutionEventKind,
         message: str,
+        *,
+        restartable: bool = True,
     ) -> list[ExecutionEvent]:
         """Apply per-row budgets and replan the synchronized active cohort."""
         assert self._plan is not None
@@ -1825,6 +1839,7 @@ class ExecutionSession:
         events = [self._event(reason, trigger_mask, message)]
         allowed = (
             trigger_mask
+            & restartable
             & plan.replannable
             & (self._replans < plan.recovery_policy.max_replans)
         )
@@ -1836,7 +1851,11 @@ class ExecutionSession:
                 self._event(
                     ExecutionEventKind.RECOVERY_EXHAUSTED,
                     exhausted,
-                    "Local replan budget exhausted.",
+                    (
+                        "Local replan budget exhausted."
+                        if restartable
+                        else "Cannot replay an in-progress contact effect."
+                    ),
                 )
             )
         if allowed.any():

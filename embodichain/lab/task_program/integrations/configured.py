@@ -3832,18 +3832,76 @@ def _decode_runtime_services(
     if "obstacle_avoidance" in config:
         from .simulation._avoidance import _AvoidanceFactory
 
+        from .simulation._avoidance_world import _Payload
+
         scope = f"{path}.obstacle_avoidance"
         spec = _mapping(
             config["obstacle_avoidance"],
             path=scope,
             required=frozenset({"kind"}),
             optional=frozenset(
-                {"seed", "max_extensions", "step", "resolution", "clearance_m"}
+                {
+                    "seed",
+                    "max_extensions",
+                    "step",
+                    "resolution",
+                    "clearance_m",
+                    "prediction_horizon_s",
+                    "lookahead_steps",
+                    "payloads",
+                }
             ),
         )
         if spec["kind"] != "rrt_connect":
             raise ValueError(f"{scope}.kind must be rrt_connect")
+        loads = []
+        for index, raw in enumerate(
+            _sequence(spec.get("payloads", ()), path=f"{scope}.payloads")
+        ):
+            prefix = f"{scope}.payloads[{index}]"
+            item = _mapping(
+                raw,
+                path=prefix,
+                required=frozenset({"resource", "object", "robot", "link"}),
+                optional=frozenset({"entity_id", "contact_links", "support_contacts"}),
+            )
+            loads.append(
+                _Payload(
+                    resource=_identifier(item["resource"], path=f"{prefix}.resource"),
+                    body=_identifier(item["object"], path=f"{prefix}.object"),
+                    entity=_identifier(
+                        item.get("entity_id", item["object"]),
+                        path=f"{prefix}.entity_id",
+                    ),
+                    robot=_identifier(item["robot"], path=f"{prefix}.robot"),
+                    link=_identifier(item["link"], path=f"{prefix}.link"),
+                    supports=_identifier_tuple(
+                        item.get("support_contacts", ()),
+                        path=f"{prefix}.support_contacts",
+                    ),
+                    contacts=_identifier_tuple(
+                        item.get("contact_links", ()), path=f"{prefix}.contact_links"
+                    ),
+                )
+            )
+        if len({(item.resource, item.entity) for item in loads}) != len(loads):
+            raise ValueError(
+                f"{scope}.payloads must uniquely bind each resource and entity"
+            )
         avoidance = _AvoidanceFactory(
+            payloads=tuple(loads),
+            prediction_horizon_s=_real(
+                spec.get("prediction_horizon_s", 1.0),
+                path=f"{scope}.prediction_horizon_s",
+                minimum=0,
+                maximum=10,
+            ),
+            lookahead_steps=_integer(
+                spec.get("lookahead_steps", 12),
+                path=f"{scope}.lookahead_steps",
+                minimum=1,
+                maximum=128,
+            ),
             seed=_integer(spec.get("seed", 0), path=f"{scope}.seed", minimum=0),
             max_extensions=_integer(
                 spec.get("max_extensions", 512),

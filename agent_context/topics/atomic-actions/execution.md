@@ -133,6 +133,13 @@ Scene-relative goals declare the exact entity poses they consume. The session
 compares dependency revisions against fresh snapshots and replans only within
 the selected `RecoveryPolicy`.
 
+An engine-owned motion generator may explicitly implement the private
+`_TrajectoryMonitor` contract. The engine provides the current observation
+before each planning attempt. The session combines upcoming physical
+conflicts with collision revision changes before dispatch. Keep the existing
+row-local replan counters and shared cursor. A non-restartable contact phase
+must stop the threatened rows. See [simulation avoidance](../task-programs/execution.md#automatic-obstacle-avoidance).
+
 `PlanningContext.control_dt` is the authoritative control grid. Every emitted
 trajectory or endpoint command must align to it; integrations must not silently
 resample fractional durations.

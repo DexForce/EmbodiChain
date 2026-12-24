@@ -31,3 +31,5 @@ runtime_services:
     seed: 42
     max_extensions: 512
     clearance_m: 0.01
+    prediction_horizon_s: 1.0
+    lookahead_steps: 12
