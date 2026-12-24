@@ -173,15 +173,21 @@ def _deformable_desc_from_usd(
 def _configure_deformable_usd(
     cfg: DeformableObjectCfg, descriptor, *, newton_solver_type: str | None = None
 ) -> None:
-    from dexsim.spawn import SoftBodyDesc, ClothDesc
+    from dexsim.spawn import TetrahedralBodyDesc, TriangleSurfaceBodyDesc
 
     if getattr(cfg, "model", None) is not None:
         raise ValueError("The USD source already owns the deformable model.")
-    expected = SoftBodyDesc if cfg.deformable_type == "volume" else ClothDesc
+    expected = (
+        TetrahedralBodyDesc
+        if cfg.deformable_type == "volume"
+        else TriangleSurfaceBodyDesc
+    )
     if not isinstance(descriptor, expected):
         raise ValueError(f"USD source is not a {cfg.deformable_type} deformable.")
     attrs = cfg.attrs
-    cha_material = attrs.newton_cha if isinstance(descriptor, ClothDesc) else None
+    cha_material = (
+        attrs.newton_cha if isinstance(descriptor, TriangleSurfaceBodyDesc) else None
+    )
     source_overrides = (
         replace(attrs, newton_cha=None) if cha_material is not None else attrs
     )
@@ -214,7 +220,7 @@ def _configure_deformable_usd(
         descriptor.particle_radius = cfg.particle_radius
     if cfg.particle_flags is not None:
         descriptor.particle_flags = _particle_flags_from_cfg(cfg.particle_flags)
-    if isinstance(descriptor, ClothDesc):
+    if isinstance(descriptor, TriangleSurfaceBodyDesc):
         _configure_cha_cloth(
             descriptor, cha_material, newton_solver_type, from_usd=True
         )

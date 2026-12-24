@@ -47,6 +47,20 @@ remeshing, simplification, and embedding. `attrs.surface_props` uses
 resolved to zero for volume descriptors. `attrs.contact_material` can specify
 a DexUni per-object contact material on SDK builds that support it.
 
+## Permanent indentation
+
+For tetrahedral solids on DexUni or DexUniCHA, set
+`TetrahedralModelCfg.attrs.plasticity` to
+`SoftBodyPlasticityCfg(tet_yield_strain=0.035, tet_hardening=0.2)`.
+For local yielding use one value per simulation tetrahedron in input order.
+Hardening must be nonnegative. A negative threshold leaves the corresponding
+tetrahedron elastic. Material-point volumes use their own MJMPM constitutive law.
+
+Run `python -m examples.sim.plasticity.clay_stamp` for an elastic comparison.
+`clay.reset(env_ids=[0])` restores that replica's initial geometry and
+plastic history. Other solids keep their shape and hardening state. The
+operation preserves the global step and time.
+
 ## Setup & Initialization
 
 This headless example uses an explicit tetrahedron to keep the four

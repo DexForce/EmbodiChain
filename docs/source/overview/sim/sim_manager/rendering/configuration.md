@@ -10,6 +10,8 @@ path-depth limits, and NRD settings used by
 | Parameter | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `renderer` | `str` | `"auto"` | Startup renderer. Choose `auto`, `no-render`, `hybrid`, `fast-rt`, or `rt`. |
+| `offline_lobe_sampling` | `str` | `"legacy"` | Select `legacy`, `energy` or `mixture` on eligible opaque glTF surfaces in OfflineRT RAW or OptiX mode. |
+| `offscreen_renderer` | `str` or `None` | `None` | Start cameras with `fast-rt` or `rt` independently of the window. Omit to follow the window. |
 | `pipeline_residency` | `str` or `None` | `None` | Unified pipeline policy for `fast-rt` and `rt`. See {doc}`pipelines`. |
 | `spp` | `int` | `1` | Samples per pixel for ray-traced rendering. Must be at least `1`. |
 | `min_bounces` | `int` | `4` | Path depth at which Russian Roulette may start terminating rays. Must be non-negative. |

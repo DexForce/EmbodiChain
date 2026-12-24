@@ -20,18 +20,12 @@ from __future__ import annotations
 
 from hashlib import sha256
 from pathlib import Path
-import re
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
 import xml.etree.ElementTree as ET
 
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
-from embodichain.lab.sim.cfg import (
-    CollisionPropertiesCfg,
-    JointDrivePropertiesCfg,
-    LinkPhysicsOverrideCfg,
-    RigidBodyPhysicsCfg,
-)
+from embodichain.lab.sim.cfg import JointDrivePropertiesCfg
 
 from .cfg import DexforceH1Cfg
 
@@ -118,26 +112,7 @@ def h1_motion_robot_cfg(
     if joint_drive_props is not None:
         fields["joint_drive_props"] = joint_drive_props
     cfg = DexforceH1Cfg.from_dict(fields)
-    source = Path(cfg.fpath)
-    model = ET.parse(source).getroot()
-    # DexSim #301: the Skeleton importer may synthesize collision meshes from
-    # visuals. Use the source declarations, not the already populated cache.
-    visual_only = [
-        re.escape(link.attrib["name"])
-        for link in model.iterfind("link")
-        if link.find("visual") is not None and link.find("collision") is None
-    ]
-    if visual_only:
-        cfg.link_attrs = {
-            "h1_visual_only": LinkPhysicsOverrideCfg(
-                link_names_expr=visual_only,
-                attrs=RigidBodyPhysicsCfg(
-                    collision_props=CollisionPropertiesCfg(
-                        collision_enabled=False, contact_offset=None, rest_offset=None
-                    )
-                ),
-            )
-        }
     if foot_collision == "spheres":
-        cfg.fpath = str(_sphere_urdf(source, model))
+        source = Path(cfg.fpath)
+        cfg.fpath = str(_sphere_urdf(source, ET.parse(source).getroot()))
     return cfg

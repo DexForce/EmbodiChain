@@ -90,7 +90,9 @@ Headless native rendering still requires the host's offscreen display setup.
 ## Unified native render pipelines
 
 `RenderCfg.pipeline_residency` selects a DexSim unified pipeline for `fast-rt`
-and `rt`. Both targets start in the requested pass. A fixed pipeline reserves
+and `rt`. The window and cameras share a pass unless
+`offscreen_renderer` selects another one. Mixed startup defaults to lazy
+residency. `offline_lobe_sampling` is passed to the OfflineRT world config. A fixed pipeline reserves
 that pass, lazy initialization allows on-demand switching, and prewarm
 initializes all three passes at startup. Native targets own their current
 FastRT, OfflineRT or Raster selection. RenderCfg lowers its per-target

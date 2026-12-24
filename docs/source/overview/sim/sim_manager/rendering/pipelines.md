@@ -2,9 +2,9 @@
 
 DexSim's unified renderer lets a native window and offscreen camera groups
 use FastRT, OfflineRT, or Raster independently. Set `RenderCfg.renderer` to
-`"fast-rt"` or `"rt"` for the initial pass of both targets, then choose
-`pipeline_residency` before creating `SimulationManager`. DexSim builds
-without the unified API use the equivalent legacy renderer.
+`"fast-rt"` or `"rt"` for the window. Cameras inherit it unless you set
+`offscreen_renderer`. Choose `pipeline_residency` before creating
+`SimulationManager`.
 
 | `pipeline_residency` | Startup and runtime behavior |
 | :--- | :--- |
@@ -23,6 +23,14 @@ across Worlds in the process. `renderer="auto"` normally reuses the initialized
 native startup renderer. Use a fresh process to change the process policy.
 For the pass running now, read `get_render_pipeline_state()` on the target.
 The World renderer identifies the process backend.
+
+## Start the window and cameras with different passes
+
+Configure `RenderCfg(renderer="fast-rt", offscreen_renderer="rt",
+pipeline_residency="lazy", offline_lobe_sampling="energy")` on the first
+World. Mixed startup uses lazy residency by default. Prewarming also
+supports it. Fixed residency requires identical passes. Keep the startup
+layout consistent across Worlds in the same process.
 
 ## Fixed OfflineRT for task cameras
 

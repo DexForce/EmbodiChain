@@ -368,6 +368,14 @@ class StereoCamera(Camera):
             right_poses, dim=0
         ).to(self.device)
 
+    def _overlay_rows(self, rows: list[int], eye: str | None) -> list[int]:
+        if eye not in (None, "left", "right"):
+            raise ValueError("eye must be left, right or None.")
+        if eye == "left":
+            return rows
+        right = [row + self.num_instances for row in rows]
+        return right if eye == "right" else rows + right
+
     def _view_rows(self, env_ids: Sequence[int] | torch.Tensor | None):
         """Expand selections into left-then-right native view order."""
         if env_ids is None:

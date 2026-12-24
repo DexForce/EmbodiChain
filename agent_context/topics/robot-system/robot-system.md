@@ -55,6 +55,10 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 `embodichain/lab/sim/dexsim_session/robot_state.py` resolves current DOF spans
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
+`embodichain_solve_ik` uses `dexsim_session/ik.py` to select the same
+control-part joints, invoke native Arena-frame IK, and reorder the solution.
+`mcp/capabilities.py` owns cancellable policy steps and optional motion
+reports separately from the read-only server.
 
 The same package supplies DexSim `ControlHub` controllers for one session robot
 each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`

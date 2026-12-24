@@ -46,6 +46,33 @@ Register nodal trajectories before preparing the scene and clear Newton's
 `ACTIVE` flag for the driven nodes in the configuration.
 
 (cha-cloth-panels)=
+## Permanent creases
+
+Set `TriangleSurfaceModelCfg.attrs.plasticity` to a `ClothPlasticityCfg`
+or a mapping. Both composed DexUni and DexUniCHA support plasticity.
+Omit this block for ordinary elastic cloth.
+
+```yaml
+attrs:
+  plasticity:
+    tri_yield_strain: 0.03
+    tri_hardening: 0.15
+    edge_bend_yield_strain: 0.0001
+    edge_thickness: 0.0034
+```
+
+For each hinge choose a strain with positive thickness in metres or an
+`edge_bend_yield_angle` in radians. A negative or absent yield threshold
+disables that mode. Zero allows yielding immediately. Scalars apply to all
+elements. Per-element arrays follow the simulation triangles or generated
+edges, including boundary edges. Only interior hinges bend.
+
+Between physics updates, `paper.reset(env_ids=[0])` restores the original
+shape and clears its bending and in-plane history only in environment 0.
+Writing nodal positions alone preserves plasticity. Use
+`python -m examples.sim.plasticity.paper_crease` to compare two sheets
+under one sliding press and inspect the residual fold after release.
+
 ## Cloth panels and seams with DexUniCHA
 
 Select {ref}`DexUniCHA <dexunicha>` and provide a flat pattern for the cloth.

@@ -92,6 +92,54 @@ def test_static_friction_preserves_selected_rows_across_rebuild(backend: str) ->
 
 @pytest.mark.requires_sim
 @pytest.mark.gpu
+def test_live_contact_edit_respects_scheduled_fields_and_replicas() -> None:
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            device="cuda:0",
+            num_envs=2,
+            physics_cfg=physics_cfg_for_backend("newton"),
+        )
+    )
+    try:
+        surface = sim.add_rigid_object(
+            RigidObjectCfg(uid="surface", body_type="static", shape=CubeCfg())
+        )
+        # A static-only DexUni scene has no active contact solver.
+        sim.add_rigid_object(
+            RigidObjectCfg(uid="slider", shape=CubeCfg(), init_pos=(0, 0, 4))
+        )
+        sim.register_contact_material_schedule(
+            "surface", {"stiffness": ((0.0, 1200.0),)}
+        )
+        sim.prepare()
+        expected = surface.get_friction().clone()
+        with pytest.raises(ValueError, match="scheduled writer"):
+            sim.set_newton_contact_properties(
+                "surface", dynamic_friction=0.0, ke=2000.0
+            )
+        torch.testing.assert_close(surface.get_friction(), expected)
+        assert (
+            sim.set_newton_contact_properties(
+                "surface", env_ids=[1], dynamic_friction=0.0
+            )
+            == 1
+        )
+        expected[1] = 0.0
+        sim.update(step=1)
+        torch.testing.assert_close(surface.get_friction(), expected)
+        assert not sim.spawn_result.needs_rebuild
+        sim.add_rigid_object(
+            RigidObjectCfg(uid="extra", shape=CubeCfg(), init_pos=(0, 0, 2))
+        )
+        sim.prepare()
+        torch.testing.assert_close(surface.get_friction(), expected)
+    finally:
+        sim.close()
+
+
+@pytest.mark.requires_sim
+@pytest.mark.gpu
 @pytest.mark.parametrize("backend", ["default", "newton"])
 @pytest.mark.parametrize("change", ["disabled", "geometry"])
 def test_ground_configuration_changes_live_collision(backend: str, change: str) -> None:

@@ -101,6 +101,35 @@ _SURFACE_FIELDS = (
 )
 
 
+_ElementValue = float | Sequence[float] | np.ndarray
+
+
+@configclass
+class ClothPlasticityCfg:
+    """DexUni plasticity in simulation triangle and edge order.
+
+    Use scalars or one value per element, including boundary edges. Choose
+    strain (with positive thickness in metres) or angle (radians) per hinge.
+    Negative or omitted yield thresholds disable that mode, zero enables it.
+    """
+
+    tri_yield_strain: _ElementValue | None = None
+    tri_hardening: _ElementValue = 0.0
+    edge_bend_yield_strain: _ElementValue | None = None
+    edge_thickness: _ElementValue | None = None
+    edge_bend_yield_angle: _ElementValue | None = None
+    edge_bend_hardening: _ElementValue = 0.0
+    edge_bend_max_plastic_angle: _ElementValue = 1.3
+
+
+@configclass
+class SoftBodyPlasticityCfg:
+    """Yield thresholds and linear hardening in simulation tetrahedron order."""
+
+    tet_yield_strain: _ElementValue | None = None
+    tet_hardening: _ElementValue = 0.0
+
+
 @configclass
 class VolumeDeformablePhysicsCfg:
     """Volume density, elasticity, and optional Newton surface constraints."""
@@ -134,7 +163,16 @@ class VolumeDeformablePhysicsCfg:
     backend defaults; explicit materials require a supporting DexSim build.
     """
 
+    plasticity: SoftBodyPlasticityCfg | None = field(default=None, kw_only=True)
+    """Optional per-object plasticity. Omission preserves the solver defaults."""
+
     def __post_init__(self) -> None:
+        if isinstance(self.plasticity, Mapping):
+            self.plasticity = SoftBodyPlasticityCfg(**self.plasticity)
+        elif self.plasticity is not None and not isinstance(
+            self.plasticity, SoftBodyPlasticityCfg
+        ):
+            raise TypeError("plasticity must be SoftBodyPlasticityCfg or a mapping.")
         if isinstance(self.surface_props, Mapping):
             self.surface_props = SurfaceElementPropertiesCfg(**self.surface_props)
 
@@ -199,7 +237,16 @@ class SurfaceDeformablePhysicsCfg:
     wheels; an explicit block requires a supporting DexSim build.
     """
 
+    plasticity: ClothPlasticityCfg | None = field(default=None, kw_only=True)
+    """Optional per-object plasticity. Omission preserves the solver defaults."""
+
     def __post_init__(self) -> None:
+        if isinstance(self.plasticity, Mapping):
+            self.plasticity = ClothPlasticityCfg(**self.plasticity)
+        elif self.plasticity is not None and not isinstance(
+            self.plasticity, ClothPlasticityCfg
+        ):
+            raise TypeError("plasticity must be ClothPlasticityCfg or a mapping.")
         if isinstance(self.surface_props, Mapping):
             self.surface_props = SurfaceElementPropertiesCfg(**self.surface_props)
 

@@ -94,6 +94,18 @@ per selected environment. Negative segment indices count from the tip.
 Loads clear automatically after the next outer update. Call
 `clear_wrenches(env_ids=...)` to discard pending loads before that update.
 
+## Permanent bending
+
+For composed DexUni, set `CablePhysicsCfg.plasticity` to
+`CablePlasticityCfg(dahl_eps_max=0.18, dahl_tau=0.025)`. The first value
+sets the angular hysteresis envelope. The second is a positive strain scale.
+An explicit zero envelope keeps that cable elastic even when the scene
+enables Dahl history. Omitting the block inherits the solver settings.
+The same fields may be provided in a sparse USD cable override.
+
+Run `python -m examples.sim.plasticity.wire_bending` to compare two clamped
+cables after the same torque pulse. Add `--no-graph` to step directly.
+
 ## State writes and reset
 
 To initialize a perturbed cable after a scene reset, edit the selected
@@ -108,7 +120,12 @@ are preserved. Contact measurements become current after another physics
 update.
 
 `cable.reset(env_ids=...)` restores that cable's creation state and clears
-its loads. For an episode reset including attached robots, other physical
+its loads and Dahl history while leaving other cables intact. Each welded
+endpoint must still match its original fixed frame. If the parent moved,
+restore the attachment first or reset the entire environment. A conflicting
+attachment rejects the selection before the first state change.
+
+For an episode reset including attached robots, other physical
 assets, targets, and supported controls, call
 `sim.reset_objects_state(env_ids=...)`. This path resets all physical
 assets in the selected environments together. Runtime material changes are

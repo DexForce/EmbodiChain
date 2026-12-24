@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import MISSING
+from dataclasses import MISSING, field
 from typing import Any, Literal
 
 import numpy as np
@@ -31,7 +31,24 @@ from ..shapes import MeshCfg
 from .asset import ObjectBaseCfg
 from .rigid import CollisionPropertiesCfg, RigidBodyMaterialCfg, RigidBodyPhysicsCfg
 
-__all__ = ["CablePhysicsCfg", "CableAttachmentCfg", "CableObjectCfg"]
+__all__ = [
+    "CablePlasticityCfg",
+    "CablePhysicsCfg",
+    "CableAttachmentCfg",
+    "CableObjectCfg",
+]
+
+
+@configclass
+class CablePlasticityCfg:
+    """Per-cable Dahl hysteresis for DexUni VBD bend and twist.
+
+    A zero envelope disables hysteresis even when enabled scene-wide.
+    The positive tau parameter controls the angular strain scale.
+    """
+
+    dahl_eps_max: float = 0.0
+    dahl_tau: float = 0.1
 
 
 @configclass
@@ -40,8 +57,7 @@ class CablePhysicsCfg:
 
     Linear stiffness/damping use N/m and N s/m; angular coefficients use
     N m/rad and N m s/rad. ``None`` preserves DexSim's solver defaults and
-    is distinct from an explicit zero. Dahl options remain scene-owned in
-    ``NewtonPhysicsCfg.solver_cfg``.
+    is distinct from an explicit zero. Omitting plasticity inherits scene-wide Dahl options.
     """
 
     density: float = 1000.0
@@ -65,7 +81,16 @@ class CablePhysicsCfg:
     material_props: RigidBodyMaterialCfg | None = None
     """Existing contact-material configuration for segment capsules."""
 
+    plasticity: CablePlasticityCfg | None = field(default=None, kw_only=True)
+    """Optional per-object plasticity. Omission preserves the solver defaults."""
+
     def __post_init__(self) -> None:
+        if isinstance(self.plasticity, Mapping):
+            self.plasticity = CablePlasticityCfg(**self.plasticity)
+        elif self.plasticity is not None and not isinstance(
+            self.plasticity, CablePlasticityCfg
+        ):
+            raise TypeError("plasticity must be CablePlasticityCfg or a mapping.")
         contact = RigidBodyPhysicsCfg.from_dict(
             {
                 "collision_props": self.collision_props,

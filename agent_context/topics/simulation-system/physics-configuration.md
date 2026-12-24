@@ -192,6 +192,11 @@ COM adapters follow the [quaternion boundary](simulation-system.md#quaternion-an
 
 ## Geometry and contact policy
 
+Static Newton terrain uses `MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=...)`. The collision adapter must fetch the cooked
+height grid and native cell diagonals. Source triangles and render geometry
+cannot stand in for that surface.
+
 `MeshCfg.collision` owns collision approximation and cooking, including Newton
 SDF/hydroelastic settings. The strategy is explicit, not inferred from numeric
 parameters. Rigid physics and articulation link overlays do not own cooking;

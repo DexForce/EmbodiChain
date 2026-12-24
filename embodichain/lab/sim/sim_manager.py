@@ -1538,6 +1538,12 @@ class SimulationManager:
                 self._renderer_selection_reason = "reuse process renderer"
             elif (
                 cfg.DEFAULT_RENDERER == "auto"
+                and sim_config.render_cfg.offscreen_renderer is not None
+            ):
+                resolved_renderer = sim_config.render_cfg.offscreen_renderer
+                self._renderer_selection_reason = "explicit offscreen renderer"
+            elif (
+                cfg.DEFAULT_RENDERER == "auto"
                 and getattr(self, "_requires_native_renderer", None) is False
                 and sim_config.headless
                 and sim_config.visualization.backend == "none"
@@ -1588,6 +1594,7 @@ class SimulationManager:
             inherited_pipeline is not None
             and sim_config.render_cfg.renderer == process_renderer
             and sim_config.render_cfg.pipeline_residency is None
+            and sim_config.render_cfg.offscreen_renderer is None
         ):
             world_config.renderer = inherited_pipeline.renderer
             world_config.render_pipeline = inherited_pipeline.render_pipeline
@@ -1760,6 +1767,77 @@ class SimulationManager:
         )
         for control in controls:
             scene.builder.add_runtime_control(control)
+
+    def set_newton_contact_properties(
+        self,
+        uid: str,
+        *,
+        link_name: str | None = None,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+        dynamic_friction: float | None = None,
+        torsional_friction: float | None = None,
+        rolling_friction: float | None = None,
+        ke: float | None = None,
+        kd: float | None = None,
+        kf: float | None = None,
+        ka: float | None = None,
+        kh: float | None = None,
+        restitution: float | None = None,
+        solimp: Sequence[float] | None = None,
+        solmix: float | None = None,
+    ) -> int:
+        """Apply one sparse Newton material update to selected replicas.
+
+        Call between updates after :meth:`prepare`. Use the exact link name
+        for a robot or articulation. Coefficients use the same units as
+        NewtonRigidBodyMaterialCfg. Unspecified fields stay unchanged.
+        Rebuild-only fields such as condim belong in the initial config.
+        The selected solver must support each field. An explicit contact
+        pair can override the edited shape properties.
+
+        Returns:
+            Number of object replicas edited. A failed preflight writes none.
+        """
+        from ._startup_summary import scene_is_ready
+
+        if not self.is_newton_backend or not scene_is_ready(self):
+            raise RuntimeError(
+                "Prepare the Newton scene before editing contact properties."
+            )
+        if (
+            uid not in self._rigid_objects
+            and uid not in self._robots
+            and uid not in self._articulations
+        ):
+            raise KeyError(f"No rigid object, robot or articulation named {uid!r}.")
+        ids = self._normalize_env_ids(env_ids, self.num_envs)
+        if not ids:
+            return 0
+        handles = self._spawn_scene.handles(uid)
+        if len(handles) == self.num_envs:
+            targets = [handles[i] for i in ids]
+        elif len(handles) == 1 and len(ids) == self.num_envs:
+            targets = list(handles)
+        else:
+            raise ValueError("A shared contact target needs all environments.")
+        values = dict(
+            mu=dynamic_friction,
+            mu_torsional=torsional_friction,
+            mu_rolling=rolling_friction,
+            ke=ke,
+            kd=kd,
+            kf=kf,
+            ka=ka,
+            kh=kh,
+            restitution=restitution,
+            solimp=solimp,
+            solmix=solmix,
+        )
+        return self.spawn_result.apply_newton_contact_properties(
+            targets,
+            link_name=link_name,
+            **{key: value for key, value in values.items() if value is not None},
+        )
 
     def register_contact_material_schedule(
         self,
@@ -7502,10 +7580,10 @@ class SimulationManager:
     ) -> None:
         """Reset the state of the simulated assets given the environment IDs and excluded UIDs.
 
-        Cable, material-point and deformable attachment/control scenes restore each selected environment through
+        Cable, plasticity, material-point and deformable attachment/control scenes restore each selected environment through
         one native episode reset. This restores every physical asset in those
         environments and the native solver history while preserving global time.
-        The scene reset rejects physical exclusions. Both backends restore the
+        When only cables or plastic deformables remain selected, their object reset can preserve excluded robots and background. Other partial physical resets require backend support. Both backends restore the
         declared activation and frames of constraints touching a reset owner.
         Exclude both owners to leave a constraint unchanged.
 
@@ -7571,6 +7649,11 @@ class SimulationManager:
         sparse_reset = use_coordinated_newton_clear and _requires_mujoco_reset(
             self.spawn_result
         )
+        if use_coordinated_newton_clear:
+            # Reject unsupported writes before resetting any sibling assets.
+            newton_articulation_batch.check_state(
+                "root_pose", "joint_position", clear_dynamics=True
+            )
         if not sparse_reset:
             for group in (self._robots, self._articulations):
                 for uid, obj in group.items():

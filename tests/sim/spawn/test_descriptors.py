@@ -32,7 +32,7 @@ import dexsim
 from dexsim.types import DriveType
 from dexsim.spawn import (
     ArticulationDesc,
-    ClothDesc,
+    TriangleSurfaceBodyDesc,
     CollisionDesc,
     CollisionApproximation,
     ConstraintDesc,
@@ -46,7 +46,7 @@ from dexsim.spawn import (
     ObjectDesc,
     RigidBodyPhysicsDesc,
     SceneDesc,
-    SoftBodyDesc,
+    TetrahedralBodyDesc,
 )
 
 from embodichain.lab.sim.cfg import (
@@ -430,7 +430,7 @@ def test_soft_descriptor_uses_newton_particle_schema() -> None:
 
     descriptor, materials = volume_deformable_desc_from_cfg(cfg, per_env=False)
 
-    assert isinstance(descriptor, SoftBodyDesc)
+    assert isinstance(descriptor, TetrahedralBodyDesc)
     assert descriptor.mesh.file_path == DEFORMABLE_MESH_PATH
     assert descriptor.particle_radius == pytest.approx(0.02)
     assert descriptor.particle_flags == 0
@@ -445,9 +445,9 @@ def test_soft_descriptor_uses_newton_particle_schema() -> None:
     assert descriptor.physics.surface_tri_ke == pytest.approx(1.0)
     assert descriptor.physics.surface_edge_ke == pytest.approx(2.0)
     assert descriptor.physics.dexsim is None
-    assert descriptor.meshing.proxy_simplify_target == 40
-    assert descriptor.meshing.proxy_remesh_resolution == 12
-    assert descriptor.meshing.voxel_resolution == 16
+    assert descriptor.meshing.triangle_simplify_target == 40
+    assert descriptor.meshing.triangle_remesh_resolution == 12
+    assert descriptor.meshing.simulation_mesh_resolution == 16
     assert descriptor.meshing.voxel_num_relaxation_iters == 7
     assert descriptor.meshing.voxel_rel_min_tet_volume == pytest.approx(0.08)
     assert descriptor.meshing.voxel_surface_dist_ratio == pytest.approx(0.3)
@@ -479,7 +479,7 @@ def test_cloth_descriptor_uses_newton_particle_schema() -> None:
 
     descriptor, materials = surface_deformable_desc_from_cfg(cfg, per_env=False)
 
-    assert isinstance(descriptor, ClothDesc)
+    assert isinstance(descriptor, TriangleSurfaceBodyDesc)
     assert descriptor.mesh.file_path == DEFORMABLE_MESH_PATH
     assert descriptor.particle_radius == pytest.approx(0.01)
     np.testing.assert_array_equal(descriptor.particle_flags, [0, 1, 0])

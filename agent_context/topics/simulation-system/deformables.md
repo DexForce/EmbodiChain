@@ -28,8 +28,14 @@ bind authored soft-body/cloth descriptors through these same facades. Keep the
 source simulation/render topology when overriding identity, pose, or particle
 flags and radius. CHA cloth also accepts explicit panel material.
 
-`spawn/descriptors.py` translates volume/surface configs to typed `SoftBodyDesc`
-and `ClothDesc`; volume meshing uses `SoftBodyMeshingDesc`. Runtime mutation
+`spawn/descriptors.py` translates tetrahedra and surfaces to
+`TetrahedralBodyDesc` and `TriangleSurfaceBodyDesc`. Meshing uses
+`TetrahedralMeshingDesc`. Optional `attrs.plasticity` preserves explicit
+zero thresholds and simulation element order. `DeformableObject.reset`
+uses `Scene.reset_objects` for plastic materials. Merely writing a pose
+cannot clear retained solver history. Keep initial binding separate from
+object resets. The manager uses `Scene.reset(reset_clock=False)` for
+whole plastic worlds. Runtime mutation
 uses `Scene.create_particle_set_batch()`, not renderer buffers or legacy native
 SoftBody/ClothBody objects. Consumers use `data.nodal_pos_w`, `nodal_vel_w` and
 `nodal_state_w`. Models with `has_fixed_surface_topology` also provide
@@ -82,7 +88,7 @@ deformable scenes are qualified in a single Arena on the current SDK.
 A volume with `model=MaterialPointModelCfg(...)` uses the same UID and
 `add_deformable_object()` path. The model owns a local lattice, explicit
 points, or a named array from a registered asset, and per-particle physics.
-Spawn lowers it to `MPMDesc`, and DexUni selects
+Spawn lowers it to `MaterialPointSetDesc`, and DexUni selects
 MJMPM from scene content. The installed SDK must support DexUni MJMPM before
 the declaration is admitted. The solver grid belongs to
 `solver_cfg.particle_options.mpm_options`. Published AOT wheels require a
@@ -208,8 +214,10 @@ External force/torque and pending-load clearing use public `SpawnedCable`
 methods. `write_segment_state_to_sim()` accepts world states in the same public
 layout and uses `CableBatch.apply_state()` for both engine buffers. This teleport
 clears history for each owning world, including other cables, while preserving
-controls and loads. Object reset restores that cable's defaults and clears its
-loads. It is not a complete episode reset or a solver-history checkpoint.
+controls and loads. `CableObject.reset` uses `Scene.reset_objects` to
+clear only its own loads and Dahl history. An incompatible fixed weld rejects
+the selection before mutation. Per-cable `attrs.plasticity` overrides the
+scene's Dahl parameters.
 
 `EmbodiedEnvCfg.cable_object` declares Gym cables before preparation and belongs
 to the physical environment component. Cable recordings and replay restrictions
@@ -236,7 +244,9 @@ Newton's scene-reset backend hook uses one public `Scene.reset_arenas()` call fo
 targets, loads and supported controls in selected environments. The manager then
 resets selected visual objects, lights and sensors once, honoring their exclusions. Resolve Arena
 indices by name: the Scene's default Arena means environment IDs are not Arena
-indices. Physical exclusions are rejected before mutation. Runtime property edits
+indices. If replay excludes the other physical actors, the manager can
+reset just the remaining material objects in one SDK call. Other unsupported
+physical exclusions fail before mutation. Runtime property edits
 are outside this reset contract. Engine preflight rejects unsupported controls,
 selected particles and unsupported solver modes. Global time remains monotonic;
 contact queries need another update. For seeded initialization, reset the manager

@@ -23,6 +23,12 @@ Declare an {class}`~cfg.ArticulationCfg` with `sim.add_articulation(cfg)`.
 | `attrs`, `link_attrs` | Shared rigid-body properties and per-link overrides. |
 | `build_pk_chain` | Defaults to `True` for FK and Jacobians. Set `False` to load a supported simulation topology that cannot be represented as a kinematic tree. |
 
+URDF links collide only through their explicit `<collision>` elements.
+A link with visual geometry alone can still render, carry inertia and
+participate in the joint chain. Add collision geometry to the source when
+contact is required. For an existing collision link, see the
+[Newton contact material API](sim_rigid_object.md#edit-newton-contact-material).
+
 ## Setup & Initialization
 
 Run this headless example from the repository root. The bundled hinge URDF

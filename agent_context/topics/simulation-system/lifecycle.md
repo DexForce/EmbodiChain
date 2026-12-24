@@ -51,6 +51,11 @@ Pending Newton topology/descriptor changes requiring a new immutable model
 become usable only after preparation. Keep model rebuilding in Spawn; object
 facades must not create a second runtime ownership path.
 
+`SimulationManager.set_newton_contact_properties` edits a prepared Newton
+rigid body or exact link. Resolve handles from the current Spawn revision.
+DexSim checks all selected shapes and schedule conflicts before applying
+the sparse update. Rebuild-only options stay in creation-time configuration.
+
 ## Reset and native lifetime
 
 `RigidBodyData`, `ArticulationData` and `RigidBodyGroupData` capture resolved

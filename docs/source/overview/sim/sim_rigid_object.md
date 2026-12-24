@@ -152,6 +152,15 @@ use three inertia values per selected body. `set_com_pose()` uses one local
 `xyz + xyzw` pose per selection. Runtime write support depends on the backend
 and the prepared object's topology.
 
+### Static Newton terrain
+
+For a single-valued terrain surface use a static `RigidObjectCfg` with
+`MeshCfg(collision=MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=0.05), ...)`. Resolution is positive XY spacing in
+metres. The height map cannot represent overhangs. After preparation,
+`terrain.get_collision_shapes()` returns the sampled contact grid as an
+actor-local triangle mesh, including the solver's cell diagonals.
+
 ### Geometry & Body Type
 
 Choose the actor type and geometry when declaring the asset. Actor type is
@@ -160,6 +169,26 @@ Explicit composed visuals retain their
 prepared scale. Use `get_vertices()` and `get_triangles()` for mesh queries,
 and `get_collision_shapes()` to inspect the resolved collision geometry.
 `is_static` and `is_non_dynamic` describe the body's runtime actor type.
+
+### Edit Newton contact material
+
+After `sim.prepare()`, call the manager between steps. Omit `link_name`
+for a rigid object. Supply the asset-defined collision link for a robot.
+
+```python
+sim.set_newton_contact_properties("block", env_ids=[0], dynamic_friction=0.25)
+sim.set_newton_contact_properties(
+    "press", link_name="finger", env_ids=[0], dynamic_friction=0.8
+)
+```
+
+Only explicitly supplied fields change. The same values apply to all selected
+replicas and all their target collision shapes. Existing contacts respond on
+the next physics step. The method returns the number of updated replicas.
+The solver must support the requested material fields. A missing collider,
+a field controlled by a registered schedule, or an unsupported field fails
+before writes. Set `condim`, `priority`, `solref` and collision masks before
+building the scene. Explicit pair settings can override a shape value.
 
 ### Collision & Filtering
 

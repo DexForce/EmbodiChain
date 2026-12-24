@@ -194,6 +194,25 @@ Elasticity, friction, and damping belong to the object or articulation material
 configuration. See the asset guides linked above for material settings.
 
 (dexuni-mujoco-adjoint)=
+## Dynamic solve capacity
+
+Use `mujoco_options` in the composed solver for CUDA forward simulation
+with sleeping enabled and active MuJoCo Warp contacts.
+
+```yaml
+solver_cfg:
+  solver_type: dexuni
+  mujoco_options:
+    enable_sleeping: true
+    nvmax_buckets: auto
+```
+
+A strictly increasing list of positive DOF limits can replace `auto`.
+The solver retains full capacity for wake-up. Omit fixed `nvmax`.
+Use pure MuJoCo or a supported two-way rigid coupling. CPU execution,
+one-way coupling, VBD particles, MJMPM, CHA and the analytical adjoint
+do not support these buckets.
+
 ## Differentiable rigid dynamics (MuJoCo adjoint)
 
 DexUni's `composed` kernel provides a native C++/CUDA analytic adjoint for

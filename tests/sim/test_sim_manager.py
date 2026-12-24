@@ -4298,6 +4298,12 @@ def test_newton_reset_clears_all_articulations_in_selected_worlds_together(
     articulation.reset.assert_called_once_with([1], clear_dynamics=False)
     spawn_result.create_articulation_batch.assert_called_once_with(["robot_1", "arm_1"])
     native_batch.clear_dynamics.assert_called_once_with()
+    native_batch.check_state.side_effect = ValueError("incompatible target")
+    with pytest.raises(ValueError, match="incompatible target"):
+        sim.reset_objects_state(env_ids=[0])
+    robot.reset.assert_called_once()
+    articulation.reset.assert_called_once()
+    native_batch.clear_dynamics.assert_called_once()
 
 
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
@@ -5500,3 +5506,23 @@ def test_group_file_batches_reject_before_losing_appearance(explicit):
     cfg = RigidObjectGroupCfg(uid="group", rigid_objects={"piece": member})
     with pytest.raises(NotImplementedError, match="declare individual RigidObjects"):
         SimulationManager.add_rigid_object_group(SimpleNamespace(), cfg)
+
+
+@pytest.mark.parametrize("sampling", ["legacy", "energy", "mixture"])
+def test_split_render_pipeline_and_offline_sampling(sampling: str) -> None:
+    config = RenderCfg.from_dict(
+        {
+            "renderer": "fast-rt",
+            "offscreen_renderer": "rt",
+            "offline_lobe_sampling": sampling,
+        }
+    )
+    world = dexsim.WorldConfig()
+    config.apply_to_dexsim_config(world)
+    assert world.render_pipeline.window == dexsim.types.Renderer.FASTRT
+    assert world.render_pipeline.offscreen == dexsim.types.Renderer.OFFLINERT
+    assert world.raytrace_config.offline_lobe_sampling.name == sampling.upper()
+    with pytest.raises(ValueError, match="fixed"):
+        RenderCfg(
+            renderer="rt", offscreen_renderer="fast-rt", pipeline_residency="fixed"
+        )

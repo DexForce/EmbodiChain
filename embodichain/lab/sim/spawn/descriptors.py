@@ -44,8 +44,10 @@ from embodichain.lab.sim.cfg.source import _asset_file_path
 import numpy as np
 from dexsim.spawn import (
     ArticulationDesc,
-    ClothDesc,
-    ClothPhysicsDesc,
+    TriangleSurfaceBodyDesc,
+    TriangleSurfaceBodyPhysicsDesc,
+    ClothPlasticityDesc,
+    SoftBodyPlasticityDesc,
     CollisionApproximation,
     CollisionDesc,
     DexsimCollisionDesc,
@@ -58,9 +60,9 @@ from dexsim.spawn import (
     ObjectDesc,
     RenderDesc,
     RigidBodyPhysicsDesc,
-    SoftBodyDesc,
-    SoftBodyMeshingDesc,
-    SoftBodyPhysicsDesc,
+    TetrahedralBodyDesc,
+    TetrahedralMeshingDesc,
+    TetrahedralBodyPhysicsDesc,
 )
 from dexsim.spawn.descs import NEWTON_CONTACT_SOLVER_FIELDS
 from dexsim.types import ActorType, DriveType, LoadOption as DexsimLoadOption
@@ -104,7 +106,12 @@ from embodichain.utils.string import (
 )
 
 if TYPE_CHECKING:
-    from dexsim.spawn import CableAttachmentDesc, CableDesc, CablePhysicsDesc, MPMDesc
+    from dexsim.spawn import (
+        CableAttachmentDesc,
+        CableDesc,
+        CablePhysicsDesc,
+        MaterialPointSetDesc,
+    )
     from embodichain.lab.sim.material import VisualMaterialCfg
     from embodichain.lab.sim.cfg import VisualObjectCfg
 
@@ -415,6 +422,15 @@ def rigid_desc_from_cfg(
             geometry.segment_name = f"{uid}_part_{index}"
         if part is not None:
             geometry.local_transform = _part_transform(part)
+        if (
+            isinstance(part_shape, MeshCfg)
+            and part_shape.collision is not None
+            and part_shape.collision.approximation == "heightfield"
+            and (newton_solver_type is None or cfg.body_type != "static")
+        ):
+            raise ValueError(
+                "Heightfield collision requires a static Newton rigid body."
+            )
         collision = CollisionDesc.from_geometry(geometry, approximation=approximation)
         if approximation == CollisionApproximation.CONVEX_DECOMPOSITION:
             collision = replace(collision, decomp_algorithm=acd_method)
@@ -760,7 +776,7 @@ def _explicit_tet_mesh_from_cfg(
     order of ``shape.vertices`` and the render mesh holds only surface nodes.
     """
     from dexsim.spawn.soft_body_meshing import (
-        SoftBodyMeshingStats,
+        TetrahedralMeshingStats,
         extract_tet_surface_triangles,
     )
 
@@ -811,7 +827,7 @@ def _explicit_tet_mesh_from_cfg(
         "tetrahedra": tetrahedra,
         "surface_triangles": surface_triangles,
         "render_geometry": render_geometry,
-        "meshing_stats": SoftBodyMeshingStats(
+        "meshing_stats": TetrahedralMeshingStats(
             source_kind="tet_mesh",
             source_vertex_count=len(positions),
             source_triangle_count=len(surface_triangles),
@@ -840,6 +856,29 @@ def _cable_contact_spec(attrs: CablePhysicsCfg) -> _RigidPhysicsSpec:
     )
 
 
+def _cable_physics_desc(attrs: CablePhysicsCfg) -> CablePhysicsDesc:
+    """Translate authored cable fields independently of extra SDK defaults."""
+    from dexsim.spawn import CablePhysicsDesc, CablePlasticityDesc
+
+    return CablePhysicsDesc(
+        density=attrs.density,
+        stretch_stiffness=attrs.stretch_stiffness,
+        stretch_damping=attrs.stretch_damping,
+        shear_stiffness=attrs.shear_stiffness,
+        shear_damping=attrs.shear_damping,
+        bend_stiffness=attrs.bend_stiffness,
+        bend_damping=attrs.bend_damping,
+        twist_stiffness=attrs.twist_stiffness,
+        twist_damping=attrs.twist_damping,
+        wall_thickness=attrs.wall_thickness,
+        plasticity=(
+            CablePlasticityDesc(**attrs.plasticity.to_dict())
+            if attrs.plasticity is not None
+            else None
+        ),
+    )
+
+
 def cable_desc_from_cfg(
     cfg: CableObjectCfg,
     *,
@@ -858,12 +897,7 @@ def cable_desc_from_cfg(
         NotImplementedError: The installed DexSim build lacks cable descriptors.
     """
     try:
-        from dexsim.spawn import (
-            CableAttachmentDesc,
-            CableDesc,
-            CablePhysicsDesc,
-            MPMDesc,
-        )
+        from dexsim.spawn import CableAttachmentDesc, CableDesc
     except ImportError as exc:
         raise NotImplementedError(
             "Cable creation requires a DexSim build exposing CableDesc, "
@@ -925,12 +959,7 @@ def cable_desc_from_cfg(
             True if contact.collision_enabled is None else contact.collision_enabled
         ),
         fixed_segments=tuple(cfg.fixed_segments),
-        physics=CablePhysicsDesc(
-            **{
-                item.name: getattr(cfg.attrs, item.name)
-                for item in fields(CablePhysicsDesc)
-            }
-        ),
+        physics=_cable_physics_desc(cfg.attrs),
         collision=collision,
         collision_filter_span=cfg.collision_filter_span,
         renders=renders,
@@ -947,9 +976,13 @@ def cable_desc_from_cfg(
 
 def material_point_desc_from_cfg(
     cfg: VolumeDeformableObjectCfg, *, per_env: bool = True
-) -> tuple[MPMDesc, dict[str, MaterialDesc]]:
+) -> tuple[MaterialPointSetDesc, dict[str, MaterialDesc]]:
     """Lower a volume's local lattice or explicit point sample exactly once."""
-    from dexsim.spawn import MPMDesc, MPMMeshSurfaceRenderDesc, MPMPhysicsDesc
+    from dexsim.spawn import (
+        MaterialPointSetDesc,
+        MaterialPointMeshSurfaceRenderDesc,
+        MaterialPointPhysicsDesc,
+    )
 
     model = cfg.model
     if not isinstance(model, MaterialPointModelCfg):
@@ -1021,7 +1054,7 @@ def material_point_desc_from_cfg(
     if set(render) - {"material", "radius", "mode", "mesh_surface"}:
         raise ValueError(f"Unknown material-point render settings for {uid!r}.")
     return (
-        MPMDesc(
+        MaterialPointSetDesc(
             name=uid,
             pose=_pose_from_cfg(cfg),
             positions=np.ascontiguousarray(points),
@@ -1029,10 +1062,12 @@ def material_point_desc_from_cfg(
             particle_radius=cfg.particle_radius,
             particle_flags=cfg.particle_flags,
             particle_Jp=jp,
-            physics=MPMPhysicsDesc(**params),
+            physics=MaterialPointPhysicsDesc(**params),
             render_radius=render.get("radius"),
             render_mode=render.get("mode", "particles"),
-            mesh_surface=MPMMeshSurfaceRenderDesc(**render.get("mesh_surface", {})),
+            mesh_surface=MaterialPointMeshSurfaceRenderDesc(
+                **render.get("mesh_surface", {})
+            ),
             per_env=per_env,
         ),
         {},
@@ -1091,7 +1126,7 @@ def volume_deformable_desc_from_cfg(
     cfg: VolumeDeformableObjectCfg,
     *,
     per_env: bool = True,
-) -> tuple[SoftBodyDesc, dict[str, MaterialDesc]]:
+) -> tuple[TetrahedralBodyDesc, dict[str, MaterialDesc]]:
     """Translate a volume deformable into a Newton particle-set descriptor."""
     model = cfg.model if cfg.model is not None else cfg
     if isinstance(model, MaterialPointModelCfg):
@@ -1131,7 +1166,7 @@ def volume_deformable_desc_from_cfg(
             "Soft-body particle_radius must be finite and positive when set."
         )
 
-    descriptor = SoftBodyDesc(
+    descriptor = TetrahedralBodyDesc(
         name=uid,
         pose=_pose_from_cfg(cfg),
         mesh=RenderDesc.from_geometry(
@@ -1139,7 +1174,12 @@ def volume_deformable_desc_from_cfg(
             load_option=_compile_load_option(model.shape),
             material_ref=material_ref,
         ),
-        physics=SoftBodyPhysicsDesc(
+        physics=TetrahedralBodyPhysicsDesc(
+            plasticity=(
+                SoftBodyPlasticityDesc(**attrs.plasticity.to_dict())
+                if attrs.plasticity is not None
+                else None
+            ),
             volume_density=density,
             **_particle_contact_material_options(attrs.contact_material),
             k_mu=youngs / (2.0 * (1.0 + poissons)),
@@ -1158,10 +1198,10 @@ def volume_deformable_desc_from_cfg(
         meshing=(
             None
             if explicit_tets is not None
-            else SoftBodyMeshingDesc(
-                proxy_simplify_target=model.meshing.triangle_simplify_target,
-                proxy_remesh_resolution=model.meshing.triangle_remesh_resolution,
-                voxel_resolution=model.meshing.simulation_mesh_resolution,
+            else TetrahedralMeshingDesc(
+                triangle_simplify_target=model.meshing.triangle_simplify_target,
+                triangle_remesh_resolution=model.meshing.triangle_remesh_resolution,
+                simulation_mesh_resolution=model.meshing.simulation_mesh_resolution,
                 voxel_num_relaxation_iters=model.meshing.voxel_num_relaxation_iters,
                 voxel_rel_min_tet_volume=model.meshing.voxel_rel_min_tet_volume,
                 voxel_surface_dist_ratio=model.meshing.voxel_surface_dist_ratio,
@@ -1202,17 +1242,17 @@ def _pneumatic_cloth_options(
 
     native_type = getattr(spawn, "PneumaticPhysicsDesc", None)
     if native_type is None or "pneumatic" not in {
-        item.name for item in fields(ClothPhysicsDesc)
+        item.name for item in fields(TriangleSurfaceBodyPhysicsDesc)
     }:
         raise NotImplementedError(
             "Cloth pneumatic requires a DexSim build with PneumaticPhysicsDesc "
-            "and ClothPhysicsDesc.pneumatic support."
+            "and TriangleSurfaceBodyPhysicsDesc.pneumatic support."
         )
     return {"pneumatic": native_type(**dict(values))}
 
 
 def _configure_cha_cloth(
-    desc: ClothDesc,
+    desc: TriangleSurfaceBodyDesc,
     material: Mapping[str, Any] | None,
     solver_type: str | None,
     *,
@@ -1285,7 +1325,7 @@ def surface_deformable_desc_from_cfg(
     *,
     per_env: bool = True,
     newton_solver_type: str | None = None,
-) -> tuple[ClothDesc, dict[str, MaterialDesc]]:
+) -> tuple[TriangleSurfaceBodyDesc, dict[str, MaterialDesc]]:
     """Translate a surface deformable into a Newton particle-set descriptor."""
     if cfg.model is not None:
         cfg._require_exclusive_model()
@@ -1324,7 +1364,7 @@ def surface_deformable_desc_from_cfg(
         not math.isfinite(particle_radius) or particle_radius <= 0.0
     ):
         raise ValueError("Cloth particle_radius must be finite and positive when set.")
-    descriptor = ClothDesc(
+    descriptor = TriangleSurfaceBodyDesc(
         name=uid,
         pose=_pose_from_cfg(cfg),
         mesh=(
@@ -1346,7 +1386,12 @@ def surface_deformable_desc_from_cfg(
             )
         ),
         visual_binding_mode=model.visual_binding_mode,
-        physics=ClothPhysicsDesc(
+        physics=TriangleSurfaceBodyPhysicsDesc(
+            plasticity=(
+                ClothPlasticityDesc(**attrs.plasticity.to_dict())
+                if attrs.plasticity is not None
+                else None
+            ),
             surface_density=density,
             **({"edge_rest_angle": rest_angle} if rest_angle is not None else {}),
             **_pneumatic_cloth_options(attrs.pneumatic),
@@ -2408,6 +2453,9 @@ def _compile_newton_collision(
                 )
             values["gap"] = gap
     values.update(physics.newton_collision_props)
+    if mesh_collision is not None and mesh_collision.approximation == "heightfield":
+        values["convert_to_heightfield"] = True
+        values["heightfield_resolution"] = mesh_collision.heightfield_resolution
     if mesh_collision is not None and mesh_collision.approximation == "sdf":
         values["force_sdf"] = (
             True if mesh_collision.force_sdf is None else mesh_collision.force_sdf
@@ -2460,6 +2508,7 @@ def _compile_shape_geometry(
             "convex_hull": CollisionApproximation.CONVEX_HULL,
             "convex_decomposition": CollisionApproximation.CONVEX_DECOMPOSITION,
             "triangle_mesh": CollisionApproximation.NONE,
+            "heightfield": CollisionApproximation.NONE,
             "sdf": CollisionApproximation.SDF,
         }[collision_cfg.approximation]
         max_hulls = collision_cfg.max_hulls or 1

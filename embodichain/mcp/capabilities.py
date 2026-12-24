@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import threading
 import os
 import subprocess
 import sys
@@ -36,6 +37,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import anyio
 import yaml
 from dexsim.runtime import Session
 from dexsim.runtime.errors import DexSimRuntimeError
@@ -223,8 +225,10 @@ def create_server(
             values=values,
         )
 
+    execution_lock = threading.Lock()
+
     @server.tool()
-    def execute_capability(
+    async def execute_capability(
         capability: str,
         robot: str,
         command: str | None = None,
@@ -233,8 +237,9 @@ def create_server(
         duration_s: float | None = None,
         steps: int | None = None,
         max_steps: int = 20000,
+        watch: bool = False,
     ) -> dict[str, Any]:
-        """Command an attached capability and advance simulation appropriately.
+        """Command an attached capability. Set watch to report moved rigid bodies.
 
         For ``episodic`` capabilities (such as Atomic Skills or finite clips),
         steps until ``controllers_idle`` (up to ``max_steps``). For ``continuous``
@@ -242,6 +247,44 @@ def create_server(
         ``duration_s`` (falling back to the capability's ``default_duration_s``
         or 5.0 s) so execution terminates cleanly without waiting for idle.
         """
+        cancel = threading.Event()
+
+        def execute() -> dict[str, Any]:
+            if not execution_lock.acquire(blocking=False):
+                raise ToolError("WORLD_BUSY: a capability is still executing")
+            try:
+                return _execute(
+                    capability,
+                    robot,
+                    command,
+                    bindings,
+                    values,
+                    duration_s,
+                    steps,
+                    max_steps,
+                    watch,
+                    cancel,
+                )
+            finally:
+                execution_lock.release()
+
+        try:
+            return await anyio.to_thread.run_sync(execute, abandon_on_cancel=True)
+        finally:
+            cancel.set()
+
+    def _execute(
+        capability: str,
+        robot: str,
+        command: str | None,
+        bindings: dict[str, str] | None,
+        values: dict[str, float] | None,
+        duration_s: float | None,
+        steps: int | None,
+        max_steps: int,
+        watch: bool,
+        cancel: threading.Event,
+    ) -> dict[str, Any]:
         path, reg_spec = find(capability)
         if path is None:
             raise ToolError(f"{capability} needs prepare_capability first")
@@ -249,9 +292,20 @@ def create_server(
         if "prepare" in cap:
             raise ToolError(f"{capability} needs prepare_capability first")
 
+        def request(module: str, **arguments: Any) -> dict[str, Any]:
+            # The client can disconnect while resolving the capability or
+            # while a request is still waiting for the World owner.
+            if cancel.is_set():
+                raise ToolError("Execution cancelled")
+            try:
+                return session.invoke_cancellable(module, cancel, **arguments)
+            except DexSimRuntimeError as exc:
+                raise ToolError(f"{exc.code}: {exc}") from exc
+
         if command is not None:
-            invoke(
-                capability,
+            request(
+                _LOADER,
+                capability=str(path),
                 action="command",
                 robot=robot,
                 command=command,
@@ -271,7 +325,7 @@ def create_server(
         if default_dur is None and reg_spec is not None:
             default_dur = reg_spec.interface.default_duration_s
 
-        status = call(_CONTROL, action="status")
+        status = request(_CONTROL, action="status")
         dt = float(status["physics_dt"])
         controllers_list = status.get("controllers")
         target_pre: Mapping[str, Any] | None = None
@@ -295,37 +349,25 @@ def create_server(
                 return max_steps
             return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
 
-        if execution_mode == "continuous":
-            step_budget = _horizon_budget(fallback_s=5.0)
-            stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+        until_idle = execution_mode != "continuous" and (
+            target_pre is None or target_pre.get("busy") is not None
+        )
+        if until_idle and steps is None and duration_s is None:
+            step_budget = max_steps
         else:
-            # Adapters without a ``busy()`` hook report ``busy: None`` in ControlHub
-            # and would cause ``until="controllers_idle"`` to exit after one physics
-            # step. Advance them to their declared horizon instead.
-            adapter_has_busy = (target_pre is None) or (
-                target_pre.get("busy") is not None
+            step_budget = _horizon_budget(
+                fallback_s=5.0 if execution_mode == "continuous" else None
             )
-            if adapter_has_busy:
-                if steps is not None:
-                    step_budget = min(max(1, int(steps)), max_steps)
-                elif duration_s is not None:
-                    step_budget = min(
-                        max(1, math.ceil(float(duration_s) / dt)), max_steps
-                    )
-                else:
-                    step_budget = max_steps
-                stepped = call(
-                    _CONTROL,
-                    action="step",
-                    dt=dt,
-                    steps=step_budget,
-                    until="controllers_idle",
-                )
-            else:
-                step_budget = _horizon_budget(fallback_s=None)
-                stepped = call(_CONTROL, action="step", dt=dt, steps=step_budget)
+        options: dict[str, Any] = dict(action="step", dt=dt, steps=step_budget)
+        if until_idle:
+            options["until"] = "controllers_idle"
+        if watch:
+            options["watch"] = True
+        stepped = request(_CONTROL, **options)
+        if cancel.is_set():
+            raise ToolError(f"Execution cancelled after {stepped['steps']} steps")
 
-        robot_status = call(_CONTROL, action="status", robot=robot)
+        robot_status = request(_CONTROL, action="status", robot=robot)
         hub_state = robot_status.get("state")
         hub_reason = robot_status.get("reason")
         report = robot_status.get("adapter_report") or {}
@@ -364,6 +406,8 @@ def create_server(
             "error": error,
             "outcome": outcome,
         }
+        if watch:
+            result["moved"] = stepped.get("moved", [])
         if hub_reason is not None:
             result["reason"] = hub_reason
         if "control_step" in robot_status:

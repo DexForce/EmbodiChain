@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from dexsim.runtime import Session
 from dexsim.runtime.errors import DexSimRuntimeError
 from mcp.server import MCPServer
@@ -51,6 +53,44 @@ def register_robot_tools(server: MCPServer, session: Session) -> None:
                 robot_cfg=robot_cfg,
                 variant=variant,
                 control_part=control_part,
+            )
+        except DexSimRuntimeError as exc:
+            raise ToolError(f"{exc.code}: {exc}") from exc
+
+    @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
+    def embodichain_solve_ik(
+        object_ref: str,
+        robot_cfg: str,
+        control_part: str,
+        end_link: str,
+        targets: list[dict[str, Any]],
+        variant: str | None = None,
+        tcp_offset: list[float] | None = None,
+        iterations: int = 200,
+        restarts: int = 8,
+        position_tolerance: float = 0.002,
+        rotation_tolerance_deg: float = 1.0,
+    ) -> dict[str, Any]:
+        """Check IK for an unscaled URDF control part without moving the robot.
+
+        Each target is an Arena-frame 4x4 pose or position and rotation_euler_deg.
+        The optional TCP translation is in end-link metres. Results use the
+        configured joint order and do not certify a collision-free trajectory.
+        """
+        try:
+            return session.invoke(
+                "embodichain.lab.sim.dexsim_session.ik",
+                object_ref=object_ref,
+                robot_cfg=robot_cfg,
+                variant=variant,
+                control_part=control_part,
+                end_link=end_link,
+                targets=targets,
+                tcp_offset=tcp_offset,
+                iterations=iterations,
+                restarts=restarts,
+                position_tolerance=position_tolerance,
+                rotation_tolerance_deg=rotation_tolerance_deg,
             )
         except DexSimRuntimeError as exc:
             raise ToolError(f"{exc.code}: {exc}") from exc

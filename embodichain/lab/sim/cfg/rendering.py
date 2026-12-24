@@ -458,6 +458,8 @@ from .visuals import GaussianRenderCfg
 
 @configclass
 class RenderCfg:
+    """Configure startup pipelines, ray tracing, reconstruction and output color."""
+
     renderer: Literal["auto", "no-render", "hybrid", "fast-rt", "rt"] = "auto"
     """Renderer backend to use for the simulation.
 
@@ -518,6 +520,16 @@ class RenderCfg:
     NRD's indirect-lighting budget is controlled separately by
     :attr:`NRDCfg.max_indirect_bounces`.
     """
+
+    offline_lobe_sampling: Literal["legacy", "energy", "mixture"] = field(
+        default="legacy", kw_only=True
+    )
+    """OfflineRT opaque glTF lobe sampling. Legacy preserves existing scenes."""
+
+    offscreen_renderer: Literal["fast-rt", "rt"] | None = field(
+        default=None, kw_only=True
+    )
+    """Independent offscreen pipeline. Omit to inherit the window renderer."""
 
     pipeline_residency: Literal["fixed", "lazy", "prewarm"] | None = None
     """Unified pipeline policy for ``fast-rt`` and ``rt`` on supporting SDKs.
@@ -637,6 +649,23 @@ class RenderCfg:
 
     def __post_init__(self) -> None:
         """Validate rendering parameters."""
+        if self.offline_lobe_sampling not in ("legacy", "energy", "mixture"):
+            raise ValueError("offline_lobe_sampling must be legacy, energy or mixture.")
+        if self.offscreen_renderer is not None:
+            if self.offscreen_renderer not in (
+                "fast-rt",
+                "rt",
+            ) or self.renderer not in ("fast-rt", "rt", "auto"):
+                raise ValueError(
+                    "offscreen_renderer requires FastRT or OfflineRT pipelines."
+                )
+            if self.pipeline_residency == "fixed" and self.renderer not in (
+                "auto",
+                self.offscreen_renderer,
+            ):
+                raise ValueError(
+                    "A fixed pipeline cannot use different window and offscreen renderers."
+                )
         if self.pipeline_residency not in (None, "fixed", "lazy", "prewarm"):
             raise ValueError(
                 "RenderCfg.pipeline_residency must be None, 'fixed', 'lazy', or 'prewarm'."
@@ -697,6 +726,16 @@ class RenderCfg:
             return
         self._validate_gaussian_pipeline_modes(_renderer_name(renderer))
         residency = self.pipeline_residency
+        offscreen = _RENDERER_FLAGS.get(self.offscreen_renderer, renderer)
+        if renderer != offscreen:
+            if (
+                renderer not in (Renderer.FASTRT, Renderer.OFFLINERT)
+                or residency == "fixed"
+            ):
+                raise ValueError(
+                    "Different renderers require unified lazy or prewarm residency."
+                )
+            residency = residency or "lazy"
         set_fixed = getattr(world_config, "set_fixed_render_pipeline", None)
         unified = (
             residency is not None
@@ -712,7 +751,8 @@ class RenderCfg:
                 pipeline.residency = getattr(
                     dexsim.types.RenderPipelineResidency, residency.upper()
                 )
-                pipeline.window = pipeline.offscreen = renderer
+                pipeline.window = renderer
+                pipeline.offscreen = offscreen
         self.gaussian.apply(world_config)
         window_mode, offscreen_mode = self.denoising.to_dexsim_modes()
         set_rt_render_modes = getattr(world_config, "set_rt_render_modes", None)
@@ -735,6 +775,9 @@ class RenderCfg:
             window_height=world_config.win_config.height,
         )
         world_config.nrd_config = self.nrd.to_dexsim_cfg()
+        world_config.raytrace_config.offline_lobe_sampling = getattr(
+            dexsim.types.OfflineRTLobeSampling, self.offline_lobe_sampling.upper()
+        )
         world_config.raytrace_config.render_iterations_per_frame = self.spp
         world_config.raytrace_config.min_bounces = self.min_bounces
         world_config.raytrace_config.max_bounces = self.max_bounces

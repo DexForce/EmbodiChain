@@ -19,6 +19,7 @@ from __future__ import annotations
 import dexsim
 import operator
 import weakref
+from dataclasses import field
 import numpy as np
 import torch
 import dexsim.render as dr
@@ -80,6 +81,13 @@ class CameraCfg(SensorCfg):
     visualization_role: Literal["sensor", "record"] = "sensor"
     """Role used to group this camera in live visualization previews."""
 
+    independent_selection: bool = field(default=False, kw_only=True)
+    """Allocate a separate native selection target per environment and eye.
+
+    Opt in for preview cameras. This costs an additional framebuffer per
+    view and prevents sharing with training cameras.
+    """
+
     include_visual_overlays: bool = False
     """Include native visual overlays and scene-lit markers in captured images."""
 
@@ -122,6 +130,8 @@ class CameraCfg(SensorCfg):
     cy: float = intrinsics[3]
 
     def __post_init__(self) -> None:
+        if not isinstance(self.independent_selection, bool):
+            raise ValueError("CameraCfg.independent_selection must be a bool.")
         if type(self.gaussian_sort_mode) is not str or self.gaussian_sort_mode not in {
             "depth",
             "radial",
@@ -414,6 +424,83 @@ class Camera(BaseSensor):
         for index in changed:
             self._entities[index].set_excluded_render_categories(excluded)
             self._ground_plane_visibility[index] = visible
+
+    def _overlay_rows(self, rows: list[int], eye: str | None) -> list[int]:
+        if eye is not None:
+            raise ValueError("Eye selection requires StereoCamera.")
+        return rows
+
+    def set_overlay_selection(
+        self,
+        meshes: Sequence[tuple[int, int]],
+        *,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+        eye: Literal["left", "right"] | None = None,
+        highlight_color: Sequence[float] | None = None,
+        outline_color: Sequence[float] | None = None,
+        outline_width: float | None = None,
+        occluded_alpha_scale: float | None = None,
+    ) -> None:
+        """Highlight (render ID, mesh index) pairs on selected camera outputs.
+
+        Requires a unified target. Set ``CameraCfg.independent_selection``
+        for per-eye, per-environment or independently pooled preview images.
+        Use mesh index -1 for all meshes and an empty sequence to clear.
+        By default both stereo eyes are selected. Supply all four style fields
+        together. A custom selection is drawn into the target RGB image even
+        with helpers hidden. Use a separate preview camera for clean recordings.
+        """
+        if self._is_destroyed or not self._camera_handles:
+            raise RuntimeError("Overlay selection requires a live, bound camera.")
+        selected, _ = _normalize_render_rows(env_ids, self.num_instances)
+        rows = self._overlay_rows(
+            list(range(self.num_instances)) if selected is None else selected, eye
+        )
+        style = (highlight_color, outline_color, outline_width, occluded_alpha_scale)
+        if any(x is not None for x in style) and any(x is None for x in style):
+            raise ValueError("Supply all four selection style fields together.")
+        targets = [(operator.index(uid), operator.index(mesh)) for uid, mesh in meshes]
+        if not rows:
+            return
+        # Selection lives on the native framebuffer. Updating a single view
+        # of a shared target would also tint observations in other views.
+        lease = self._camera_lease
+        if (
+            lease is None
+            or not lease.owns_targets
+            or (
+                len(rows) != len(self._camera_handles)
+                and len(lease.groups) != len(self._camera_handles)
+            )
+        ):
+            raise ValueError(
+                "Set CameraCfg.independent_selection=True before creating separate preview views."
+            )
+        groups = lease.camera_groups
+        selected_groups = {id(groups[row]): groups[row] for row in rows}
+        if any(
+            not group.get_render_pipeline_state()["styled_selection"]
+            for group in selected_groups.values()
+        ):
+            raise NotImplementedError(
+                "Selection requires a unified Vulkan target. Use renderer='fast-rt' "
+                "or 'rt' with pipeline_residency='lazy'."
+            )
+        if targets and highlight_color is None and not self.cfg.include_visual_overlays:
+            # An unstyled selection is hidden along with ordinary helpers.
+            highlight_color = (1.0, 0.82, 0.45, 0.22)
+            outline_color = (1.0, 0.63, 0.2, 1.0)
+            outline_width = 3.0
+            occluded_alpha_scale = 0.35
+        self._capture_metadata = None
+        for group in selected_groups.values():
+            group.set_overlay_selection(
+                targets,
+                highlight_color=highlight_color,
+                outline_color=outline_color,
+                outline_width=outline_width,
+                occluded_alpha_scale=occluded_alpha_scale,
+            )
 
     def set_gaussian_sort_mode(
         self,

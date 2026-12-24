@@ -518,9 +518,9 @@ def test_writes_convert_once_and_preserve_unselected_environment() -> None:
     torch.testing.assert_close(cable.data.segment_state_w[0], before[0])
     assert batch.writes == 1
     cable.reset(env_ids=[1])
-    torch.testing.assert_close(cable.data.segment_state_w, before)
-    cable._entities[1].clear_wrenches.assert_called_once()
-    cable._entities[0].clear_wrenches.assert_not_called()
+    cable._spawn_result.reset_objects.assert_called_once_with([cable._entities[1]])
+    # A segment teleport would clear history for other cables as well.
+    assert batch.writes == 1
 
 
 @pytest.mark.parametrize("invalid", ["shape", "dtype", "grad", "stride", "ids"])

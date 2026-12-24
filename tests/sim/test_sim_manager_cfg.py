@@ -931,3 +931,18 @@ def test_enable_ground_plane_is_an_explicit_independent_boolean():
     assert SimulationManagerCfg(enable_ground_plane=False).enable_ground_plane is False
     with pytest.raises(TypeError, match="enable_ground_plane"):
         SimulationManagerCfg(enable_ground_plane="false")
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("limits", ["auto", [4, 12, 24]])
+def test_dexuni_nvmax_buckets_round_trip(limits):
+    cfg = NewtonPhysicsCfg(
+        solver_cfg={
+            "solver_type": "dexuni",
+            "mujoco_options": {"enable_sleeping": True, "nvmax_buckets": limits},
+        }
+    )
+    restored = NewtonPhysicsCfg(**cfg.to_dict())
+    options = restored.to_dexsim_cfg(gpu_id=0).solver_cfg.mujoco_options
+    assert options["nvmax_buckets"] == limits
+    assert options["enable_sleeping"]

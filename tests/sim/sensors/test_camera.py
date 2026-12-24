@@ -863,3 +863,40 @@ def test_failed_image_read_invalidates_capture_metadata() -> None:
     with pytest.raises(RuntimeError, match="read failed"):
         camera.update(fetch_only=True)
     assert camera.get_capture_metadata() is None
+
+
+@pytest.mark.no_sim
+def test_stereo_selection_is_scoped_to_the_selected_eye_and_arena():
+    camera = object.__new__(StereoCamera)
+    camera._is_destroyed = False
+    camera._camera_handles = tuple(MagicMock() for _ in range(4))
+    camera._num_instances = 2
+    camera.cfg = StereoCameraCfg(uid="preview", independent_selection=True)
+    groups = [MagicMock() for _ in range(4)]
+    for group in groups:
+        group.get_render_pipeline_state.return_value = {"styled_selection": True}
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", tuple(_CameraGroupSlice(group, 0, 1) for group in groups)
+    )
+    camera.set_overlay_selection([(42, -1)], env_ids=[1], eye="right")
+    assert [h.set_overlay_selection.call_count for h in groups] == [
+        0,
+        0,
+        0,
+        1,
+    ]
+    camera.set_overlay_selection([], env_ids=[0])
+    assert [h.set_overlay_selection.call_count for h in groups] == [
+        1,
+        0,
+        1,
+        1,
+    ]
+    with pytest.raises(ValueError, match="four"):
+        camera.set_overlay_selection([(42, -1)], outline_width=3.0)
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", (_CameraGroupSlice(groups[0], 0, 4),), owns_targets=False
+    )
+    with pytest.raises(ValueError, match="independent_selection"):
+        camera.set_overlay_selection([(42, -1)])
+    assert groups[0].set_overlay_selection.call_count == 1
