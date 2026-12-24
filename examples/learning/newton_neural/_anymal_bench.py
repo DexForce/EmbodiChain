@@ -274,9 +274,6 @@ class _ANYmalCFlatNeuralBenchEnv(ANYmalCFlatEnv):
         self._ground_contacts = _AnalyticPlaneGroundContact(
             self.sim, self.foot_link_names, self.illegal_contact_link_names
         )
-        self._zero_torque = torch.zeros(
-            (self.num_envs, len(self.policy_joint_ids)), device=self.device
-        )
         self._illegal_force = torch.zeros(
             (self.num_envs, len(self.illegal_contact_link_names)), device=self.device
         )
@@ -312,11 +309,10 @@ class _ANYmalCFlatNeuralBenchEnv(ANYmalCFlatEnv):
             "joint_pos": state["qpos"][:, self.policy_joint_ids],
             "joint_vel": state["qvel"][:, self.policy_joint_ids],
             "joint_acc": self._joint_acceleration,
-            # Standalone SolverNeRD predicts state increments only and does not
-            # populate generalized joint torques (joint_qf stays zero). This
-            # benchmark environment measures throughput parity rather than
-            # torque-regularized policy training.
-            "joint_torque": self._zero_torque,
+            # Match EmbodiChainVelocityEnv._common_state(); note that standalone
+            # SolverNeRD does not compute actuator torques, so joint_qf remains
+            # zero unless populated by the solver.
+            "joint_torque": self.robot.get_qf()[:, self.policy_joint_ids],
             "action": self.locomotion_action,
             "last_action": self.last_locomotion_action,
             "episode_step": self._episode_step,
@@ -489,8 +485,15 @@ def setup_anymal_benchmark(
             state = backend.state_0
             if pipeline is not None:
                 pipeline.collide(state, contacts)
-            pre_state = binding.read_state(state)
-            contact_frames = sensor.update(state, contacts)
+            # Clone zero-copy Warp/Torch state and contact views BEFORE stepping
+            # so rt.env.step(act) cannot overwrite pre-step values in place.
+            pre_state = {
+                key: value.clone() for key, value in binding.read_state(state).items()
+            }
+            contact_frames = {
+                key: value.clone()
+                for key, value in sensor.update(state, contacts).items()
+            }
             act = (
                 torch.randn((setup_envs, 12), generator=generator, device=torch_device)
                 * action_scale
@@ -498,10 +501,13 @@ def setup_anymal_benchmark(
             _, _, terminated, truncated, _ = rt.env.step(act)
             # Capture the control applied during this step (valid on all
             # non-reset transitions filtered below).
-            applied_control = binding.read_control(backend.control)
+            applied_control = {
+                key: value.clone()
+                for key, value in binding.read_control(backend.control).items()
+            }
             frame_data = pre_state | applied_control | contact_frames
             for key, value in frame_data.items():
-                frames.setdefault(key, []).append(value.clone())
+                frames.setdefault(key, []).append(value)
             done_steps.append(
                 (
                     torch.as_tensor(terminated, device=torch_device, dtype=torch.bool)
