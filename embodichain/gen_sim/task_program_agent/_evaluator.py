@@ -378,23 +378,44 @@ def _sim_rw_binds(
     *,
     extra: Sequence[tuple[Path, str]] = (),
 ) -> tuple[tuple[Path, str], ...]:
-    """Return writable sandbox binds while keeping ``/data`` assets read-only."""
+    """Return writable sandbox cache binds while keeping ``/data`` mounted via ``_sim_data_overlay_args``."""
+    del data_root
     cache_dir = cache_dir.resolve()
-    data_root = data_root.resolve()
-    binds: list[tuple[Path, str]] = [
+    return (
         (cache_dir, "/cache"),
         (cache_dir, "/tmp/.cache"),
         *extra,
-    ]
+    )
+
+
+def _sim_data_overlay_args(data_root: Path, cache_dir: Path) -> list[str]:
+    """Mount ``data_root`` read-only at ``/data`` with writable cache overlays.
+
+    Mounts each existing top-level entry of ``data_root`` read-only under a
+    read-only ``/data`` tmpfs, while providing isolated writable overlays for
+    ``/data/download/.locks``, ``/data/assembled``, and ``/data/derived`` (used
+    by ``embodichain.data.urdf.materialize_urdf_subtree`` for single-URDF robots
+    such as Tianji Marvin) without ever mutating the host data root.
+    """
+    data_root = data_root.resolve()
+    cache_dir = cache_dir.resolve()
+    args = ["--tmpfs", "/data"]
+    if data_root.is_dir():
+        for entry in sorted(data_root.iterdir(), key=lambda p: p.name):
+            args += ["--ro-bind", str(entry), f"/data/{entry.name}"]
     if (data_root / "download" / ".locks").is_dir():
         locks_dir = cache_dir / "data_locks"
         locks_dir.mkdir(parents=True, exist_ok=True)
-        binds.append((locks_dir, "/data/download/.locks"))
-    if (data_root / "assembled").is_dir():
-        assembled_dir = cache_dir / "data_assembled"
-        assembled_dir.mkdir(parents=True, exist_ok=True)
-        binds.append((assembled_dir, "/data/assembled"))
-    return tuple(binds)
+        args += ["--bind", str(locks_dir), "/data/download/.locks"]
+    for sub, cache_sub in (
+        ("assembled", "data_assembled"),
+        ("derived", "data_derived"),
+    ):
+        overlay = cache_dir / cache_sub
+        overlay.mkdir(parents=True, exist_ok=True)
+        args += ["--bind", str(overlay), f"/data/{sub}"]
+    args += ["--remount-ro", "/data"]
+    return args
 
 
 def _stock_cli_args(
@@ -578,10 +599,7 @@ def run_reset_sanity_probe(
         gpu=True,
         python=python_env,
         pythonpath=EVAL_GPU_PYTHONPATH,
-        ro_binds=(
-            (repo_root, "/src"),
-            (data_root, "/data"),
-        ),
+        ro_binds=((repo_root, "/src"),),
         rw_binds=_sim_rw_binds(
             cache_dir,
             data_root,
@@ -589,6 +607,7 @@ def run_reset_sanity_probe(
         ),
         masked_paths=job.masked_paths,
     )
+    cmd += _sim_data_overlay_args(data_root, cache_dir)
     for name in ("task.yaml", "frozen", "editable"):
         cmd += ["--ro-bind", str(job.work_dir / name), f"/job/{name}"]
     cmd += [
@@ -1091,7 +1110,6 @@ class SimBridge:
             python=self.python_prefix,
             ro_binds=(
                 (self.repo_root, "/src"),
-                (self.data_root, "/data"),
                 (self.job.output_dir / "runs", "/runs"),
             ),
             rw_binds=_sim_rw_binds(
@@ -1102,6 +1120,7 @@ class SimBridge:
             masked_paths=self.job.masked_paths,
             omp_threads=omp_threads,
         )
+        cmd += _sim_data_overlay_args(self.data_root, cache_dir)
         for base in ("/cache", "/tmp/.cache"):
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
@@ -1841,29 +1860,32 @@ def evaluate_independent(
     ) -> tuple[list[str], Path]:
         s_dir, s_log = seed_dirs[seed]
         # Independent evaluation mounts ONLY eval_bundle as read-only and never adds /job to PYTHONPATH.
-        cmd = sandbox(
-            s_dir,
-            gpu=True,
-            python=python_env,
-            pythonpath=EVAL_GPU_PYTHONPATH,
-            ro_binds=(
-                (repo_root, "/src"),
-                (data_root, "/data"),
-                (eval_bundle, "/bundle"),
-            ),
-            rw_binds=_sim_rw_binds(worker_cache, data_root),
-            omp_threads=omp_threads,
-        ) + [
-            "--",
-            *_stock_cli_args(
-                "/bundle/task.yaml",
-                seed=seed,
-                device=effective_device,
-                trajectory_dir="/job",
-                renderer=effective_renderer,
-                disable_sensor=disable_sensor,
-            ),
-        ]
+        cmd = (
+            sandbox(
+                s_dir,
+                gpu=True,
+                python=python_env,
+                pythonpath=EVAL_GPU_PYTHONPATH,
+                ro_binds=(
+                    (repo_root, "/src"),
+                    (eval_bundle, "/bundle"),
+                ),
+                rw_binds=_sim_rw_binds(worker_cache, data_root),
+                omp_threads=omp_threads,
+            )
+            + _sim_data_overlay_args(data_root, worker_cache)
+            + [
+                "--",
+                *_stock_cli_args(
+                    "/bundle/task.yaml",
+                    seed=seed,
+                    device=effective_device,
+                    trajectory_dir="/job",
+                    renderer=effective_renderer,
+                    disable_sensor=disable_sensor,
+                ),
+            ]
+        )
         return cmd, s_log
 
     gpu_heavy = effective_renderer != "no-render" or effective_device.startswith("cuda")

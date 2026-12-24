@@ -758,7 +758,7 @@ class ResidentSimWorker:
     def _build_worker_cmd(self) -> list[str]:
         if self._cmd_builder is not None:
             return self._cmd_builder()
-        from ._evaluator import _LABEL_DIR, _sim_rw_binds
+        from ._evaluator import _LABEL_DIR, _sim_data_overlay_args, _sim_rw_binds
         from ._workspace import HARNESS_REPO_RELPATH
 
         runs_dir = self.job.output_dir / "runs"
@@ -783,10 +783,7 @@ class ResidentSimWorker:
             gpu=True,
             python=self.python_prefix,
             pythonpath=EVAL_GPU_PYTHONPATH,
-            ro_binds=(
-                (self.repo_root, "/src"),
-                (self.data_root, "/data"),
-            ),
+            ro_binds=((self.repo_root, "/src"),),
             rw_binds=_sim_rw_binds(
                 self.cache_dir,
                 self.data_root,
@@ -794,6 +791,7 @@ class ResidentSimWorker:
             ),
             masked_paths=effective_masked,
         )
+        cmd += _sim_data_overlay_args(self.data_root, self.cache_dir)
         for base in ("/cache", "/tmp/.cache"):
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
