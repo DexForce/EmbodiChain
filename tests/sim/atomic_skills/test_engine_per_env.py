@@ -1741,6 +1741,48 @@ def test_scene_motion_replans_late_bound_goal() -> None:
     assert tick.command is not None
 
 
+def test_cooperative_tracking_follows_correction_and_cannot_repeat_release() -> None:
+    """A perfect response to feedback must not trigger a second pickup."""
+    from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
+
+    class Transport(DynamicAction):
+        skill_id = "coordinated_pickment"
+        binding_contract = DynamicAction.binding_contract
+
+    engine, _ = _engine()
+    action = Transport()
+    engine.register(action)
+    generator = engine.motion_generator
+    generator.__class__ = _CooperativePlanner
+    generator._trajectory_conflicts.return_value = (torch.tensor([False]), True)
+
+    def adjust(
+        plan: SkillPlan, index: int, frame: RuntimeCommandFrame
+    ) -> RuntimeCommandFrame:
+        (cmd,) = frame.commands
+        moved = replace(
+            cmd, payload=JointPositionPayload(positions=cmd.payload.positions + 0.5)
+        )
+        return replace(frame, commands=(moved,))
+
+    generator._grip_frame.side_effect = adjust
+    session = engine.start(
+        (_invocation(engine, skill_id=action.skill_id),), _context(0.0, 0.0, 0.1, 0)
+    )
+    first = session.tick(_context(0.0, 0.0, 0.1, 0))
+    torch.testing.assert_close(_joint_positions(first.command), torch.full((1, 2), 0.5))
+    next_tick = session.tick(_context(0.1, 0.5, 0.1, 0))
+    torch.testing.assert_close(
+        _joint_positions(next_tick.command), torch.full((1, 2), 0.6)
+    )
+    terminal = session.tick(_context(0.2, 0.6, 0.3, 1))
+    kinds = {event.kind for event in terminal.events}
+    assert ExecutionEventKind.DYNAMIC_GOAL_CHANGED in kinds
+    assert ExecutionEventKind.RECOVERY_EXHAUSTED in kinds
+    assert ExecutionEventKind.REPLANNED not in kinds
+    assert action.plan_count == 1
+
+
 def test_execution_session_applies_call_scoped_plan_transform() -> None:
     engine, _ = _engine()
     calls: list[int] = []

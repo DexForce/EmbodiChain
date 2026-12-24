@@ -18,7 +18,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+import weakref
 from dataclasses import dataclass, field, fields, is_dataclass
 from enum import Enum
 import hashlib
@@ -1850,7 +1851,9 @@ class SimulationTaskProgramRegistration:
     )
     """Optional physical measurement declaration identified by evaluation channel bindings."""
     catalog: TaskProgramIntegrationCatalog = field(init=False)
-    _parallel_safety_validator_history: list[ParallelCommandSafetyValidator] = field(
+    _parallel_safety_validator_history: list[
+        Callable[[], ParallelCommandSafetyValidator | None]
+    ] = field(
         init=False,
         repr=False,
         compare=False,
@@ -2430,16 +2433,21 @@ class SimulationTaskProgramRegistration:
                     "parallel_safety_factory.create() must return a "
                     "ParallelCommandSafetyValidator."
                 )
-            if any(
-                validator is previous
-                for previous in self._parallel_safety_validator_history
-            ):
+            # Retaining retired validators also retains their simulation and
+            # collision models. A factory can only reuse an instance still alive.
+            history = self._parallel_safety_validator_history
+            history[:] = [ref for ref in history if ref() is not None]
+            if any(validator is ref() for ref in history):
                 raise ValueError(
                     "ParallelCommandSafetyValidatorFactory.create() must return a "
                     "fresh validator for every runtime assembly owned by this "
                     "registration."
                 )
-            self._parallel_safety_validator_history.append(validator)
+            try:
+                history.append(weakref.ref(validator))
+            except TypeError:
+                # Preserve the existing identity check for non-weakrefable slots.
+                history.append(lambda: validator)
         return validator
 
     def validate_scene_registry(self, registry: SceneRegistry) -> None:

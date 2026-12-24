@@ -1605,6 +1605,21 @@ def test_atomic_demo_bridge_is_lazy_and_waits_with_hold_actions() -> None:
     assert demo_segment.validator().tolist() == [True, True]
 
 
+def test_wait_hold_rechecks_current_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    bridge, _, _ = _bridge(duration=2 * STEP_DT)
+    actions = iter(next(bridge.iter_segments()).actions)
+    command = next(actions)
+
+    def blocked(self: _QposProvider, rows: torch.Tensor, target: torch.Tensor) -> None:
+        assert rows.tolist() == [7, 3]
+        torch.testing.assert_close(target, command.value)
+        raise RuntimeError("obstacle entered hold path")
+
+    monkeypatch.setattr(_QposProvider, "controller_hold_check", blocked, raising=False)
+    with pytest.raises(RuntimeError, match="obstacle entered"):
+        next(actions)
+
+
 def test_bridge_publishes_completion_only_after_normal_program_exhaustion() -> None:
     """Task success cannot observe a partial segment lifecycle as completion."""
     bridge, _, _ = _bridge(duration=STEP_DT)

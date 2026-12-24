@@ -1391,10 +1391,7 @@ class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
             )
             # A transform relative to the transported object is a one-shot
             # displacement. Freeze it before the object itself starts moving.
-            if (
-                len(self.slots) >= 3
-                and route_cfg.reference_entity_id == route_cfg.object_id
-            ):
+            if route_cfg.reference_entity_id == route_cfg.object_id:
                 from embodichain.lab.sim.atomic_skills.goals import resolve_pose_goal
 
                 object_target_pose = resolve_pose_goal(

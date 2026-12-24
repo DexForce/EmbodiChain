@@ -126,6 +126,13 @@ class _CommandGate:
             self.generator.reservations = None
             self.world.grouped = False
 
+    def check_hold(self, rows: torch.Tensor, positions: torch.Tensor) -> None:
+        """Decode buffered controller targets before checking a physical edge."""
+        session = getattr(self.world.robot, "session", None)
+        if session is not None:
+            positions = session._physical_target(positions, rows)
+        self.check(rows, positions)
+
     def check(self, rows: torch.Tensor, positions: torch.Tensor) -> None:
         """Check actual positions through the complete physical command."""
         poses, actual = self.world.snapshot(rows)
@@ -332,6 +339,14 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
             q = current[i].copy()
             q[world.columns] = commands[i]
             world.expand(q)
+            # Keep the original pickup region on a mid-carry replan. The
+            # interruption point is not a permitted new contact location.
+            pickup = (
+                starts[i, :3, 3]
+                if self._resume_qpos is None
+                else world.support_endpoints[row, body][0]
+            )
+            world.support_endpoints[row, body] = np.stack((pickup, goals[i, :3, 3]))
             world.select(row, poses[i], grasp_q=q)
             if self._resume_qpos is not None and not world.grasp_intact(row, body):
                 success[i] = False

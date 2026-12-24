@@ -117,6 +117,8 @@ class _Chain:
 def _model(native: Robot, offset: int, scene: Any) -> _Chain:
     import pinocchio as pin
 
+    if not np.allclose(native.cfg.body_scale, (1.0, 1.0, 1.0)):
+        raise ValueError(f"{native.uid}: avoidance requires unit robot scale")
     path = _asset_file_path(native.cfg)
     if (
         not native.cfg.root_props.fixed_base
@@ -190,6 +192,7 @@ class _World:
         self.horizon = prediction_horizon_s
         self._observed: dict[int, tuple[np.ndarray, np.ndarray]] = {}
         self._history: dict[int, tuple[int, np.ndarray, np.ndarray]] = {}
+        self.support_endpoints: dict[tuple[int, str], np.ndarray] = {}
         self._grasp_refs: dict[tuple[int, _Payload], Any] = {}
         self._held: dict[int, dict[str, tuple[_Payload, ...]]] = {}
         self.payloads = {(p.resource, p.entity): p for p in payloads}
@@ -587,11 +590,13 @@ class _World:
         step = self.sim.physics_step_index
         prev = self._history.get(row)
         delta = np.zeros_like(velocity)
-        if prev is not None and step == prev[0] and np.array_equal(poses, prev[1]):
+        if prev is not None and step == prev[0]:
             for j, body in enumerate(self.bodies.values()):
-                if body.body_type == "kinematic":
+                if body.body_type == "kinematic" and np.array_equal(
+                    poses[j], prev[1][j]
+                ):
                     velocity[j] = self._observed[row][1][j]
-            return
+                    delta[j] = prev[2][j]
         if prev is not None and step > prev[0]:
             dt = (step - prev[0]) * self.sim.sim_config.physics_dt
             for j, body in enumerate(self.bodies.values()):
@@ -647,23 +652,26 @@ class _World:
                 self.attachments[name][spec] = (
                     self.link_pose(spec).inverse() * transforms[index]
                 )
+        self._settling = []
         for pair, a, b in self._payload_pairs:
             if a in held or b in held:
                 self.data.activateCollisionPair(pair)
                 # Permit only shallow settling against declared supports while
                 # lifting off or lowering onto them. Still reject penetration.
-                contact = any(
-                    all(
-                        phases.get(spec) in {"lift", "place", "move", "hold"}
-                        and other in spec.supports
-                        for spec in held[body]
-                    )
-                    for body, other in ((a, b or "default_plane"), (b, a))
-                    if body in held
-                )
-                self.data.collisionRequests[pair].security_margin = (
-                    -0.002 if contact else self.clearance
-                )
+                request = self.data.collisionRequests[pair]
+                request.security_margin = self.clearance
+                for body, other in ((a, b or "default_plane"), (b, a)):
+                    if body not in held or not all(
+                        other in spec.supports for spec in held[body]
+                    ):
+                        continue
+                    stages = {phases.get(spec) for spec in held[body]}
+                    if stages <= {"lift", "place"}:
+                        request.security_margin = -0.002
+                    elif stages <= {"move", "hold"}:
+                        endpoints = self.support_endpoints.get((row, body))
+                        if endpoints is not None:
+                            self._settling.append((request, body, endpoints))
             else:
                 self.data.deactivateCollisionPair(pair)
         names = list(self.bodies)
@@ -738,6 +746,15 @@ class _World:
             loads = {name: self.load_pose(name) for name in self.attachments}
             if any(pose is None for pose in loads.values()):
                 return False
+            for request, name, endpoints in self._settling:
+                # Only allow the named support near pickup and placement.
+                # Include the grasp agreement tolerance and settling depth.
+                distance = np.linalg.norm(endpoints - loads[name].translation, axis=1)
+                request.security_margin = (
+                    -0.002
+                    if distance.min() <= self.clearance + 0.006
+                    else self.clearance
+                )
             for idx, name, local in self.carried:
                 self.data.oMg[idx] = loads[name] * local
         t = min(time_s, self.horizon)

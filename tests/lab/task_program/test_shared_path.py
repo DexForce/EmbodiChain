@@ -55,7 +55,8 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     frame = model.addFrame(pin.Frame("pad", z, 0, identity, pin.BODY))
     shapes = pin.GeometryModel()
     specs = [
-        _Payload(name, "bar", "bar", name, "pad", (), ()) for name in ("a", "b", "c")
+        _Payload(name, "bar", "bar", name, "pad", (), ("post",))
+        for name in ("a", "b", "c")
     ]
     world = object.__new__(_World)
     world.chains = [
@@ -140,10 +141,40 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     valid, path = planner._plan_joint_keyframes(targets, torch.tensor([True]), options)
     assert not valid.item() and not torch.count_nonzero(path)
 
+    # A declared support may settle by 1 mm at a placement endpoint.
+    # There is no exemption when the same contact occurs mid-transfer.
+    world.support_endpoints = {(0, "bar"): np.array([[0.0, 0.0, 0.0], [0.3, 0.0, 0.0]])}
+    world.phases = {0: {spec: "move" for spec in specs}}
+    poses[4, 2, 3] = -0.069
+    world.select(0, poses)
+    assert not world.valid(np.tile([0.15, 0.0], 3))
+    poses[4, 0, 3] = 0.3
+    world.select(0, poses)
+    assert world.valid(np.tile([0.3, 0.0], 3))
     assert world.grasp_intact(0, "bar")
     poses[3, 0, 3] += 0.025
     world.select(0, poses)
     assert not world.grasp_intact(0, "bar")
+
+
+def test_one_teleport_preserves_another_obstacles_prediction() -> None:
+    pytest.importorskip("pinocchio")
+    world = object.__new__(_World)
+    world.sim = SimpleNamespace(sim_config=SimpleNamespace(physics_dt=0.01))
+    world.bodies = {k: SimpleNamespace(body_type="kinematic") for k in ("a", "b")}
+    world._history, world._observed = {}, {}
+    poses = np.tile(np.eye(4), (2, 1, 1))
+    for tick, jump in ((0, False), (1, False), (2, False), (2, True), (3, True)):
+        world.sim.physics_step_index = tick
+        poses[:, 0, 3] = tick * 0.01
+        poses[1, 1, 3] = float(jump)
+        velocity = np.zeros((2, 6))
+        world._estimate_kinematic(0, poses, velocity)
+        if tick >= 2:
+            assert velocity[0, 0] == pytest.approx(1.0)
+        if jump:
+            assert not velocity[1].any()
+        world._observed[0] = None, velocity
 
 
 def test_bounded_gravity_sharing_and_internal_wrench() -> None:
@@ -175,12 +206,81 @@ def test_bounded_gravity_sharing_and_internal_wrench() -> None:
     assert _allocate(load, 30.0) is None
     assert _allocate(replace(load, com_m=(0.6, 0.0, 0.0)), 8.0) is None
     assert _allocate(replace(load, com_m=(0.0, 0.2, 0.0)), 8.0) is None
+    raised = replace(load, com_m=(0.0, 0.0, -0.1))
+    assert _allocate(raised, 3.0) is not None
+    assert _allocate(raised, 3.0, vertical=np.array([0.0, 0.5, np.sqrt(0.75)])) is None
     _, projector = _internal_projector(load)
     # Translation and yaw are external loads. Equal-and-opposite wrist
     # forces with zero moment may be relieved without moving the bar.
     np.testing.assert_allclose(projector @ [1.0, 1.0, 1.0], 0.0, atol=1e-12)
     np.testing.assert_allclose(projector @ [-1.0, 0.0, 1.0], 0.0, atol=1e-12)
     np.testing.assert_allclose(projector @ [1.0, -2.0, 1.0], [1.0, -2.0, 1.0])
+
+
+def test_stroke_limits_apply_per_row_during_acceleration() -> None:
+    from embodichain.lab.task_program.integrations.simulation._grip_control import (
+        _GripControl,
+    )
+
+    grip = object.__new__(_GripControl)
+    grip.load = SimpleNamespace(com_m=(0.0, 0.0, 0.0), friction=0.5)
+    grip.wrench = None
+    grip.control_dt = 0.04
+    grip.gravity = np.array([0.0, 0.0, -10.0])
+    grip.support_kg = np.full((2, 3), 0.1)
+    grip.support_center = np.zeros((2, 3))
+    grip.axes = np.tile([0.0, 1.0, 0.0], (3, 1))
+    grip.nominal_n = np.full((2, 3), 2.0)
+    grip.maximum_n = np.array([[2.0] * 3, [3.0] * 3])
+    poses = np.tile(np.eye(4), (3, 1, 1))
+    assert grip.supports_path(0, poses, start=0)
+    poses[:, 1, 3] = [0.0, 0.0016, 0.0032]
+    assert not grip.supports_path(0, poses, start=0)
+    assert grip.supports_path(1, poses, start=0)
+    grip.support_center[1, 0] = 0.001
+    assert not grip.supports_path(1, poses, start=0)
+
+
+def test_vertical_jaws_support_weight_through_normal_forces() -> None:
+    """An upward jaw axis should need no tangential force to support gravity."""
+    from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+        _Carrier,
+        _LoadSharing,
+    )
+    from embodichain.lab.task_program.integrations.simulation._wrench_control import (
+        _WrenchControl,
+    )
+
+    carriers = []
+    for x in (-0.4, 0.0, 0.4):
+        pose = np.eye(4)
+        pose[:3, :3] = [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]]
+        pose[0, 3] = x
+        carriers.append(
+            _Carrier(tuple(pose.flat), 0.025, 500.0, 3.0, 1.0, (0.002, 0.025, 0.002))
+        )
+    load = _LoadSharing(
+        tuple(carriers), (0.0, 0.0, 0.0), friction=0.1, reserve=1.0, preload_n=1.0
+    )
+    body = SimpleNamespace(
+        body_data=SimpleNamespace(
+            com_pose=torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
+        ),
+        get_inertia=lambda: torch.tensor([[0.01, 0.02, 0.03]]),
+        get_local_pose=lambda matrix: torch.eye(4)[None],
+    )
+    control = _WrenchControl(
+        load,
+        body,
+        torch.tensor([0]),
+        [0.3],
+        np.full((1, 3), 3.0),
+        np.array([0.0, 0.0, -10.0]),
+        0.04,
+    )
+    assert control.valid[0]
+    np.testing.assert_allclose(control.support, 1.0, atol=1e-6)
+    assert control.required_normal.abs().max() < 1e-6
 
 
 def test_rotating_payload_inertia_and_bounded_patch_allocation() -> None:

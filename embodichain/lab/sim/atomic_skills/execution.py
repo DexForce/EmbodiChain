@@ -1168,7 +1168,7 @@ class ExecutionSession:
                 )
             try:
                 accepted, valid, normalized_error = self._evaluate_tracking_frame(
-                    plan.tracking.frames[-1],
+                    self._last_tracking_frame or plan.tracking.frames[-1],
                     terminal.metrics,
                 )
             except Exception as exc:  # noqa: BLE001 - fail required feedback closed
@@ -1741,7 +1741,11 @@ class ExecutionSession:
             )
         collision_mask = execution_mask & self._collision_world_change_mask(plan)
         monitor = self._engine.motion_generator
-        restartable = True
+        restartable = not (
+            isinstance(monitor, _TrajectoryMonitor)
+            and self._waypoint_index >= plan.commands.frame_count
+            and plan.skill_id in {"pick_up", "place", "coordinated_pickment"}
+        )
         if (
             isinstance(monitor, _TrajectoryMonitor)
             and self._waypoint_index < plan.commands.frame_count
@@ -2234,7 +2238,29 @@ class ExecutionSession:
             isinstance(generator, _CooperativePlanner)
             and plan.skill_id == "coordinated_pickment"
         ):
-            frame = generator._grip_frame(plan, waypoint_index, frame)
+            adjusted = generator._grip_frame(plan, waypoint_index, frame)
+            if adjusted is not frame and self._last_tracking_frame is not None:
+                # Keep the configured feedback channels, but project the
+                # command actually sent after wrist admittance corrections.
+                binding = self._requests[self._invocation_index].binding
+                commands = {cmd.destination_key: cmd for cmd in adjusted.commands}
+                self._last_tracking_frame = TrackingFrame(
+                    tuple(
+                        replace(
+                            point,
+                            desired=self._engine.tracking_runtime.project(
+                                commands[
+                                    binding.endpoint(
+                                        *point.endpoint_key
+                                    ).destination_key
+                                ],
+                                point.binding,
+                            ),
+                        )
+                        for point in self._last_tracking_frame.setpoints
+                    )
+                )
+            frame = adjusted
         self._last_command_mask = frame.active_mask.clone()
         if waypoint_index == plan.commands.frame_count - 1:
             self._terminal_started_at = self._context.robot.timestamp

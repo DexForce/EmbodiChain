@@ -45,7 +45,11 @@ __all__: list[str] = []
 
 
 def _allocate(
-    load: _LoadSharing, gravity_n: float, limits: np.ndarray | None = None
+    load: _LoadSharing,
+    gravity_n: float,
+    limits: np.ndarray | None = None,
+    *,
+    vertical: np.ndarray | None = None,
 ) -> np.ndarray | None:
     """Minimize weighted effort subject to vertical force and moment balance.
 
@@ -59,8 +63,12 @@ def _allocate(
         :, :3, 3
     ]
     r = points - np.asarray(load.com_m)
-    matrix = np.stack((np.ones(len(points)), r[:, 1], -r[:, 0]))
-    rhs = np.array([gravity_n, 0.0, 0.0])
+    # Gravity is vertical in the arena. Express that axis in the load
+    # frame so roll and pitch moments remain correct for tilted loads.
+    if vertical is None:
+        vertical = np.array([0.0, 0.0, 1.0])
+    matrix = np.vstack((np.ones(len(points)), np.cross(r, vertical).T))
+    rhs = np.array([gravity_n, 0.0, 0.0, 0.0])
     weights = np.array([c.weight for c in load.carriers])
     maximum = np.array([c.max_normal_n for c in load.carriers])
     if limits is not None:
@@ -209,7 +217,10 @@ class _GripControl:
         self.stroke = stroke
         coeffs = np.array([c.stiffness_n_m for c in load.carriers])
         contacts = np.array([c.contact_position_m for c in load.carriers])
-        limits = (contacts - stroke.detach().cpu().numpy()) * coeffs
+        limits = np.minimum(
+            (contacts - stroke.detach().cpu().numpy()) * coeffs,
+            [c.max_normal_n for c in load.carriers],
+        )
         ref = context.last_qpos
         self.wrench = None
         if load.carriers[0].patch_half_extents_m is not None:
@@ -233,9 +244,24 @@ class _GripControl:
             self.support = ref.new_tensor(self.wrench.support)
             self.valid = torch.as_tensor(self.wrench.valid, device=ref.device)
         else:
-            keys = [(m, tuple(row)) for m, row in zip(mass, limits, strict=True)]
+            vertical = (
+                world.bodies[body]
+                .get_local_pose(True)[self.rows, 2, :3]
+                .detach()
+                .cpu()
+                .numpy()
+            )
+            keys = [
+                (m, tuple(row), tuple(axis))
+                for m, row, axis in zip(mass, limits, vertical, strict=True)
+            ]
             solutions = {
-                k: _allocate(load, -gravity[2] * k[0], np.asarray(k[1]))
+                k: _allocate(
+                    load,
+                    -gravity[2] * k[0],
+                    np.asarray(k[1]),
+                    vertical=np.asarray(k[2]),
+                )
                 for k in set(keys)
             }
             self.valid = torch.tensor(
@@ -249,8 +275,16 @@ class _GripControl:
             )
             self.support = ref.new_tensor(share)
             self.support_kg = share / (-gravity[2])
+            points = np.array([c.object_to_eef for c in load.carriers]).reshape(
+                -1, 4, 4
+            )
+            # Normalize by load so the allowed line-of-action error is in
+            # metres and is independent of object mass. Failed rows never run.
+            self.support_center = (
+                share @ (points[:, :3, 3] - np.asarray(load.com_m))
+            ) / np.maximum(share.sum(axis=1, keepdims=True), 1e-12)
             self.nominal_n = load.preload_n + load.reserve * share / (2 * load.friction)
-        self.maximum_n = np.array([c.max_normal_n for c in load.carriers])
+        self.maximum_n = limits
         self.desired = ref.new_tensor(self.nominal_n)
         self.limit = ref.new_tensor(self.maximum_n)
         self.stiffness = ref.new_tensor(coeffs)
@@ -305,7 +339,11 @@ class _GripControl:
         strong = self.nominal_n[i] + np.abs(axial) * 0.5
         return bool(
             np.all(tangent <= 2 * self.load.friction * weak + 1e-6)
-            and np.all(strong <= self.maximum_n + 1e-6)
+            and np.all(strong <= self.maximum_n[i] + 1e-6)
+            # Allow 10 micrometres of measured pose noise at a replan.
+            and np.all(
+                np.linalg.norm(rotation[:, :2] @ self.support_center[i], axis=1) <= 1e-5
+            )
         )
 
     def still_touching(self) -> torch.Tensor:
@@ -350,9 +388,13 @@ class _GripControl:
         # translate the payload and fight the other wrists.
         self.filtered.lerp_(self.measured.mean(-1), 0.25)
         self.trim = torch.clamp(0.4 * (self.desired - self.filtered), min=-1.0, max=1.0)
-        # Each opposing pad must retain its unreserved static friction share.
-        required = (self.support / (2 * self.load.friction)).clamp_min(0.05)
-        missing = (self.measured < required[..., None]).any(dim=(1, 2))
+        if self.wrench is None:
+            required = self.support[..., None] / (2 * self.load.friction)
+        else:
+            # Tilted pads support part of the weight through their normal.
+            # Only the tangential share consumes friction capacity.
+            required = self.wrench.required_normal
+        missing = (self.measured < required.clamp_min(0.05)).any(dim=(1, 2))
         overload = (self.measured.amax(-1) > self.limit).any(dim=1)
         fault = missing | overload
         if self.wrench is not None:

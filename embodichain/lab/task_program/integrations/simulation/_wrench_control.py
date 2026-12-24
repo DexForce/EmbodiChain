@@ -90,7 +90,15 @@ class _WrenchControl:
             if result is not None and self.mass[i] > 0:
                 self.static[i] = result[0]
                 self.valid[i] = True
-        self.squeeze = (self.static[..., :3] * self.model.normals).sum(-1).mean(-1)
+        force = self.static[..., :3]
+        pressure = (force * self.model.normals).sum(-1)
+        self.squeeze = pressure.mean(-1)
+        shear = force - pressure[..., None] * self.model.normals
+        self.required_normal = torch.as_tensor(
+            np.linalg.norm(shear, axis=-1) / load.friction,
+            device=rows.device,
+            dtype=torch.float32,
+        )
         self.support = np.einsum(
             "bni,bi->bn", self.static[..., :3].sum(2), poses[:, 2, :3]
         )

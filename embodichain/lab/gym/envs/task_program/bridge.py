@@ -776,19 +776,29 @@ class RuntimeCommandFrameEncoder:
                     base_action=action,
                     active_mask=frame.active_mask,
                 )
-        check = getattr(self._qpos_provider, "joint_transition_check", None)
-        if check is not None:
-            active = frame.active_mask.nonzero(as_tuple=True)[0]
-            if active.numel():
-                position = (
-                    action if isinstance(action, torch.Tensor) else action["qpos"]
-                )
-                check(
-                    frame.env_ids.index_select(0, active),
-                    position.index_select(0, active),
-                )
+        self._check_transition(frame.env_ids, action, frame.active_mask)
         self._remember_joint_targets(action, frame.env_ids, frame.active_mask)
         return action
+
+    def _check_transition(
+        self,
+        rows: torch.Tensor,
+        action: EnvAction,
+        mask: torch.Tensor | None,
+        *,
+        controller_hold: bool = False,
+    ) -> None:
+        key = "controller_hold_check" if controller_hold else "joint_transition_check"
+        check = getattr(self._qpos_provider, key, None)
+        if check is None:
+            return
+        position = action if isinstance(action, torch.Tensor) else action["qpos"]
+        if mask is not None:
+            active = mask.nonzero(as_tuple=True)[0]
+            rows = rows.index_select(0, active)
+            position = position.index_select(0, active)
+        if rows.numel():
+            check(rows, position)
 
     def _restore_joint_targets(
         self,
@@ -1967,8 +1977,19 @@ class TaskProgramDemoBridge:
         """Yield once and advance only after explicit consumption acknowledgement."""
         if lifecycle.pending_action is not None:
             raise RuntimeError("A prior demo action is still awaiting acknowledgement.")
+        # Obstacles may move during waits or after the final waypoint.
+        if action.metadata.get("bridge_action_kind") in {
+            "runtime_wait_hold",
+            "program_post_policy",
+        }:
+            self._sink._encoder._check_transition(
+                self.env_ids, action.value, self._eligible_mask, controller_hold=True
+            )
         if self._row_hold is not None:
             mask, hold = self._row_hold
+            self._sink._encoder._check_transition(
+                self.env_ids, hold.value, mask, controller_hold=True
+            )
             value = action.value.clone()
             value[mask] = hold.value[mask]
             metadata = dict(action.metadata)

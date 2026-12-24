@@ -144,7 +144,7 @@ release or retraction fails the affected rows to avoid repeating a contact effec
 ## Physical scope
 
 - The service uses CPU collision queries for both CPU and CUDA simulation.
-  It supports fixed-base scalar URDF chains with collision geometry and
+  It supports unit-scale fixed-base scalar URDF chains with collision geometry and
   direct mimic followers. Command independent joints only.
 - Rigid obstacles use physical box, sphere and capsule descriptors or a
   convex hull of collision vertices. A hull can close openings in a concave

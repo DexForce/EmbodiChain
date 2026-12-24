@@ -564,6 +564,9 @@ class SimulationPlanningObservationProvider(GymPlanningObservationProvider):
         self.joint_transition_check: (
             Callable[[torch.Tensor, torch.Tensor], None] | None
         ) = None
+        self.controller_hold_check: (
+            Callable[[torch.Tensor, torch.Tensor], None] | None
+        ) = None
         self._scene_provider = scene_provider
         self._clock = clock
         self._env_ids = env_ids.clone()
@@ -1371,6 +1374,7 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
 
         if isinstance(validator, _CommandGate):
             observation_provider.joint_transition_check = validator.check
+            observation_provider.controller_hold_check = validator.check_hold
         return validator
 
     def create_adapter(self) -> TaskProgramEnvironmentAdapter:

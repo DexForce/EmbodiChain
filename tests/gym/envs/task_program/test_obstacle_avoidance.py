@@ -84,7 +84,9 @@ def _face_arms(folder: Path) -> None:
 
 
 @pytest.mark.parametrize("crossing", [False, True], ids=["posts", "crossing"])
-def test_parallel_transit(crossing: bool, tmp_path: Path) -> None:
+def test_parallel_transit(
+    crossing: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Spatial detours and time offsets must both survive native execution."""
     discover_task_packages()
     folder = _EXAMPLE
@@ -104,6 +106,13 @@ def test_parallel_transit(crossing: bool, tmp_path: Path) -> None:
     try:
         env.reset(seed=42, options={"save_data": False})
         robot = env.robot
+        if not crossing:
+            with monkeypatch.context() as patch:
+                patch.setattr(robot.cfg, "body_scale", (2.0, 2.0, 2.0))
+                with pytest.raises(ValueError, match="unit robot scale"):
+                    env.task_program_adapter.for_env_ids((1, 0)).assemble_runtime(
+                        env.cfg.task_program.integration
+                    )
         assembly = env.task_program_adapter.for_env_ids((1, 0)).assemble_runtime(
             env.cfg.task_program.integration
         )

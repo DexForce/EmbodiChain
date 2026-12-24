@@ -3993,9 +3993,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "SimulationTaskProgramFactory._create_motion_generator",
-          "start_line": 1094,
-          "end_line": 1095,
-          "excerpt": "            generator = MotionGenerator(\n                MotionGenCfg(planner_cfg=planner_cfg), **selection_kwargs"
+          "start_line": 1427,
+          "end_line": 1437,
+          "excerpt": "            cfg = MotionGenCfg(planner_cfg=planner_cfg)\n            if avoidance:\n                generator = _AvoidanceGenerator(\n                    cfg,\n                    simulation=self._simulation,\n                    settings=safety,\n                    control_dt=self._step_dt,\n                    **selection_kwargs,\n                )\n            else:\n                generator = MotionGenerator(cfg, **selection_kwargs)"
         }
       ]
     },

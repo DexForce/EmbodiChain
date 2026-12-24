@@ -1803,22 +1803,32 @@ def test_coordinated_transport_lowerer_builds_one_releasing_atomic_goal() -> Non
         (semantics,),
     )
 
+    tray = torch.eye(4).unsqueeze(0)
+    tray[:, 2, 3] = 0.4
+    qpos = torch.zeros(1, 2)
+    context = PlanningContext(
+        robot=RobotObservation(timestamp=1.0, qpos=qpos, qvel=torch.zeros_like(qpos)),
+        task=TaskState(batch_size=1, device="cpu"),
+        scene=SceneSnapshot(
+            timestamp=1.0, version=1, entities={"tray": EntityState(tray)}
+        ),
+        env_ids=torch.tensor([0]),
+    )
     lowering = lowerer.lower(
         RegisteredSemanticCall(
             call_id="simulation.coordinated_transport",
             arguments={"object": "tray", "target": "tray_forward"},
         ),
-        context=None,  # type: ignore[arg-type]
+        context=context,
         bound=None,  # type: ignore[arg-type]
         option_template=CoordinatedPickmentOptions(release=True),
     )
 
     assert type(lowering.goal) is CoordinatedPickGoal
     assert lowering.goal.object_initial_pose is None
-    assert lowering.goal.object_target_pose.entity_id == "tray"
-    assert lowering.goal.object_target_pose.relative_pose == pytest.approx(
-        torch.tensor(relative_pose, dtype=torch.float32).reshape(4, 4)
-    )
+    expected = tray @ torch.tensor(relative_pose, dtype=torch.float32).reshape(4, 4)
+    tray[:, 2, 3] += 0.08
+    torch.testing.assert_close(lowering.goal.object_target_pose, expected)
     assert lowering.registered_effect is not None
     assert lowering.registered_effect.effect_kind is SemanticEffectKind.RELEASE
     assert tuple(
