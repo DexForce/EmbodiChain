@@ -1,14 +1,14 @@
 # Independent reinforcement learning runs
 
-**33 of 57 pairs pass with 4,096 parallel training environments** as of
+**34 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 28/42 | 5/15 | 33/57 |
-| All recorded sizes | 28/42 | 5/15 | 33/57 |
+| 4,096 | 29/42 | 5/15 | 34/57 |
+| All recorded sizes | 29/42 | 5/15 | 34/57 |
 
 The five priority reruns all passed at 4,096 environments. Each task and
 method pair counts once, including when a separate historical transfer
@@ -26,6 +26,14 @@ A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
 or a training objective that prescribes the actor's actions disqualifies a run.
 Each run starts from random weights or continues its own task and algorithm.
+
+## SO-101 keyboard APG
+
+The [keyboard APG run](diff_so101_keyboard/apg/README.md) reached
+**209/256** on validation and **211/256** on the benchmark after 350 updates
+(11,468,800 transitions). The policy learned all six commands from random
+weights using key travel estimated from observed positions. This result
+counts independently of the withdrawn keyboard controller experiments.
 
 ## Navigation APG with direct rotor commands
 
