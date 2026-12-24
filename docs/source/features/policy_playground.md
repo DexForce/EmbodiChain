@@ -36,7 +36,7 @@ embodichain playground info g1-flat-ppo-newton
 
 ### Official built-in policies
 
-Installing `embodichain[extensions]` registers official policies via the
+Installing the local `extensions/` project registers official policies via the
 `embodichain.policies` entry point:
 
 | Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
@@ -249,8 +249,9 @@ For a source build, record the Git commit alongside the SDK version.
 
 ## Prerequisites and limitations
 
-- **Official policies**: Require `embodichain[extensions]`; RP1 and MicroDuck
-  ONNX scenes additionally require the `policy-deploy` extra.
+- Install official policies with `python -m pip install -e . -e ./extensions`
+  from the repository root. For RP1 and MicroDuck ONNX scenes, use
+  `python -m pip install -e ".[policy-deploy]" -e ./extensions`.
 - **Launch modes vary by policy**: Check `supports_viewer`, `supports_headless`,
   and `supports_web` via `embodichain playground info <policy_id>`. Motion
   tracking evaluators (`g1-supermimic`, `dexforce-h1-motion-rwm-dexuni`) are

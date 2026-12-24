@@ -201,7 +201,8 @@ def _run_grasp_pose_generator_cli(_: argparse.Namespace) -> None:
             if error.name != "embodichain.extensions":
                 raise
             raise SystemExit(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             ) from None
     else:
         from scripts.benchmark.grasp_pose_generator.run_benchmark import main
@@ -268,7 +269,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             if error.name != "embodichain.extensions":
                 raise
             motion_generation_parser.error(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
 
         add_parser_arguments(motion_generation_parser)

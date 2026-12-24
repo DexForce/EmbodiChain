@@ -11,11 +11,11 @@ the common SL trainer. The community `rigidformer` package is not a runtime depe
 
 ## Setup and ownership
 
-Use a Python 3.11 environment and a CUDA-capable Torch installation:
+Run from the repository root with Python 3.11 and CUDA-capable PyTorch.
 
 ```bash
 conda activate py311
-python -m pip install 'embodichain[rigidformer]'
+python -m pip install -e '.[rigidformer]' -e ./extensions
 embodichain run-example learning/rigidformer --help
 ```
 

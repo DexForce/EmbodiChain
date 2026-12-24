@@ -139,7 +139,8 @@ def create_neural_provider(
         if not candidates:
             raise RuntimeError(
                 f"Neural provider {name!r} is unavailable. Install its provider package "
-                "(use pip install 'embodichain[extensions]' for official providers) "
+                "(for official providers, run "
+                "'python -m pip install -e . -e ./extensions' from the repository root) "
                 "or call register_neural_provider before constructing NeuralPlanner."
             )
         factory = candidates[0].load()

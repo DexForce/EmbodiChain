@@ -268,7 +268,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if "DualArmRobot" in entries and not entries["DualArmRobot"].get("variants"):
         print(
             "DualArmRobot is a composition template. Supply a registered base_robot "
-            "or install official presets with pip install 'embodichain[extensions]'."
+            "or install official presets with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
         )
         entries = {
             name: spec for name, spec in entries.items() if name != "DualArmRobot"

@@ -5,9 +5,8 @@ online tracking. See [Yang et al. (2026), arXiv:2612.18506](https://arxiv.org/ab
 for the method and the [NMG guide](../../../../../docs/source/resources/models/policy/nmg.md#references)
 for the BibTeX entry.
 
-Install the paired SDK and extensions with
-`python -m pip install -e . -e ./extensions` from the checkout, or use
-`python -m pip install 'embodichain[extensions]'` for a packaged release.
+Install the SDK and extensions from the checkout root with
+`python -m pip install -e . -e ./extensions`.
 The official extension supplies `embodichain.extensions.models.policy.nmg`,
 the `provider="nmg"` entry point and the robot presets. No private `nmg`
 package is needed.

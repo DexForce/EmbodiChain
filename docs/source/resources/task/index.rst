@@ -4,7 +4,7 @@ Tasks
 Task environments combine a simulation scene, robot, and task logic behind a
 Gymnasium-compatible interface.
 
-The optional ``embodichain-extensions`` wheel provides the official task
+The optional ``embodichain-extensions`` source package provides the official task
 environments under ``embodichain.extensions.tasks``. The source tree under
 ``extensions/src/embodichain/extensions/tasks/configs/tasks`` uses the same
 hierarchy as this section and the ``list-task`` output.

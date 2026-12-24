@@ -8,6 +8,7 @@ description = "Official tasks, robots, models, solvers, sensors, and benchmarks 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
+classifiers = ["Private :: Do Not Upload"]
 license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
 dynamic = ["version", "dependencies"]
 
