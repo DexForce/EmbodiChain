@@ -202,8 +202,6 @@ def task_and_state():
 def test_g1_robot_relative_goals_and_strided_preview() -> None:
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         TrackingOptions,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         resolve_options,
     )
 
@@ -217,18 +215,17 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     torch.testing.assert_close(actor[:, :3], torch.zeros_like(state["pos"]))
     torch.testing.assert_close(critic[:, :3], -torch.ones_like(state["pos"]))
     torch.testing.assert_close(actor[:, 3:], critic[:, 3:])
-    task.reference_displacement = TrackingOptions.from_options(
-        {"reference_displacement": False}
+    task.reference_displacement = TrackingOptions(
+        reference_displacement=False
     ).reference_displacement
     explicit, _ = task.goals(shifted, state, preview)
     torch.testing.assert_close(explicit, critic)
 
     offsets = list(range(0, 50, 5))
-    cfg = TrackingOptions.from_options(
+    _, cfg = resolve_options(
         dict(
-            future_offsets=offsets,
-            align_body_velocity_heading=True,
-            reference_displacement=True,
+            profile="unitree/g1",
+            task=dict(future_offsets=offsets, align_body_velocity_heading=True),
         )
     )
     assert cfg.task.future_offsets == tuple(offsets)

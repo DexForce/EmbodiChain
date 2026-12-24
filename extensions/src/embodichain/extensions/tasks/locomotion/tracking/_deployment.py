@@ -18,8 +18,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSamplerCfg
 from embodichain.extensions.robots._motion import TrackingProfile, load_tracking_profile
 from embodichain.utils import configclass
@@ -51,23 +49,13 @@ class TrackingOptions:
     gamma: float = 0.99
     task: MotionTrackingCfg = MotionTrackingCfg()
 
-    @classmethod
-    def from_options(cls, options: dict[str, Any]) -> TrackingOptions:
-        """Accept the shared Gym switches alongside the existing nested task."""
-        options = options.copy()
-        options.pop("profile", None)
-        task = options.pop("task", {})
-        settings = task.to_dict() if isinstance(task, MotionTrackingCfg) else dict(task)
-        for key in ("future_offsets", "align_body_velocity_heading"):
-            if key in options:
-                settings[key] = options.pop(key)
-        result = cls(**options, task=MotionTrackingCfg(**settings))
-        if isinstance(result.sampler, dict):
-            result.sampler = MotionStartSamplerCfg(**result.sampler)
-        result.validate()
-        if not 0 < result.gamma < 1:
+    def __post_init__(self) -> None:
+        if isinstance(self.task, dict):
+            self.task = MotionTrackingCfg(**self.task)
+        if isinstance(self.sampler, dict):
+            self.sampler = MotionStartSamplerCfg(**self.sampler)
+        if not 0 < self.gamma < 1:
             raise ValueError("Tracking discount must lie in (0, 1).")
-        return result
 
 
 def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
@@ -80,7 +68,9 @@ def resolve_options(options: dict) -> tuple[TrackingProfile, TrackingOptions]:
     options.setdefault("motion_path", profile.motion_path)
     if not options["motion_path"]:
         raise ValueError("A reference motion archive is required")
-    return profile, TrackingOptions.from_options(options)
+    settings = TrackingOptions(**options)
+    settings.validate()
+    return profile, settings
 
 
 def deployment_options(gym: dict) -> dict:

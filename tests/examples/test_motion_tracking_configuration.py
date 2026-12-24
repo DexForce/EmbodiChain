@@ -89,11 +89,11 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
     assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        TrackingOptions,
+        resolve_options,
     )
 
     gym = deployment(config)
-    options = TrackingOptions.from_options(gym["env"]["extensions"]["motion_tracking"])
+    _, options = resolve_options(gym["env"]["extensions"]["motion_tracking"])
     assert options.reference_displacement and not options.xy_feedback
     assert not options.randomize_com_once and not options.full_reference_residual
     assert not options.reference_orientation_history

@@ -91,8 +91,8 @@ the actor sees future displacements in the current reference frame and
 orientations relative to the robot. Only the critic goal uses measured XYZ.
 Self-contained checkpoints bind the policy to the observation settings and
 deployment. Training and evaluation require the saved identity, configuration
-and policy. Shared options `future_offsets` and `align_body_velocity_heading`
-control preview timing and the reward frame.
+and policy. Under `env.extensions.motion_tracking.task`, `future_offsets` and
+`align_body_velocity_heading` control preview timing and the reward frame.
 `_training/evaluation/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
 used by the shared physical RWM evaluator.
 

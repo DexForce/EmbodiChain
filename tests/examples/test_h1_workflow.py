@@ -347,7 +347,7 @@ def test_tracking_discount_rejects_singular_sampling_normalization() -> None:
     )
 
     with pytest.raises(ValueError, match="discount"):
-        TrackingOptions.from_options({"gamma": 1.0})
+        TrackingOptions(gamma=1.0)
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
@@ -528,8 +528,7 @@ def _train_and_resume(directory: str) -> None:
         gym = deployment(cfg)
         offsets = [1, 2, 3, 4, 5]
         gym["env"]["extensions"]["motion_tracking"].update(
-            future_offsets=offsets,
-            align_body_velocity_heading=True,
+            task=dict(future_offsets=offsets, align_body_velocity_heading=True),
             observation_noise=False,
         )
         path = root / "preview.json"

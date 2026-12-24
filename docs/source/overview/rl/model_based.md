@@ -99,7 +99,7 @@ Use the same deployment, dataset and scoring protocol for comparisons.
 ### Reference preview and body velocity rewards
 
 For G1, H1 and RP1, edit a copy of the Gym YAML selected by the recipe. Set
-these options under `env.extensions.motion_tracking`. Each is independent.
+these options under `env.extensions.motion_tracking.task`. Each is independent.
 The packaged defaults use offsets 1 through 10 (20–200 ms at 50 Hz) and
 `align_body_velocity_heading: false`. The following optional settings
 include the current frame and extend the preview to 900 ms.

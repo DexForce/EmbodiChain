@@ -285,8 +285,8 @@ Numbered snapshots and `last.pt` store that actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
 
-All three robots accept `future_offsets` and `align_body_velocity_heading` in the
-same Gym options. By default, the actor previews steps 1–10 and body
+For all three robots, set `future_offsets` and `align_body_velocity_heading`
+under `env.extensions.motion_tracking.task`. By default, the actor previews steps 1–10 and body
 velocity rewards use world coordinates. For a 0.9 s preview at 50 Hz, use
 `future_offsets: [0, 5, 10, 15, 20, 25, 30, 35, 40, 45]`. Use
 `align_body_velocity_heading: true` to rotate reference body velocities
