@@ -152,7 +152,7 @@ from embodichain.lab.task_program.semantics import (
 
 if TYPE_CHECKING:
     from .environment import TaskProgramEnvironmentAdapter
-    from .simulation._avoidance import _AvoidanceFactory
+    from .extensions import ParallelCommandSafetyValidatorFactory
 
 __all__: list[str] = []
 
@@ -3546,10 +3546,10 @@ class _DecodedRuntimeServices:
         | _TrajectoryPhaseFactory,
         ...,
     ] = ()
+    parallel_safety: ParallelCommandSafetyValidatorFactory | None = None
     control_part_evidence: _JointPositionConstraintEvidenceProviderFactory | None = None
     nominal_motion_sources: tuple[_ConfiguredPrototypeSource, ...] = ()
     cable_material: object | None = None
-    obstacle_avoidance: _AvoidanceFactory | None = None
     settle_presets: (
         tuple[
             tuple[
@@ -3672,6 +3672,7 @@ def _decode_runtime_services(
             }
         ),
     )
+    safety: ParallelCommandSafetyValidatorFactory | None = None
     generators_value = config.get("grasp_pose_generators", {})
     if not isinstance(generators_value, Mapping):
         raise TypeError(f"{path}.grasp_pose_generators must be a mapping.")
@@ -3917,8 +3918,9 @@ def _decode_runtime_services(
         nominal.append(declaration)
     if len({item.call_index for item in nominal}) != len(nominal):
         raise ValueError(f"{path}.nominal_motion_sources has duplicate call indices")
-    avoidance = None
     if "obstacle_avoidance" in config:
+        if safety is not None:
+            raise ValueError("Choose exactly one collision service per integration")
         from .simulation._avoidance import _AvoidanceFactory
 
         from .simulation._avoidance_world import _Payload
@@ -3977,7 +3979,7 @@ def _decode_runtime_services(
             raise ValueError(
                 f"{scope}.payloads must uniquely bind each resource and entity"
             )
-        avoidance = _AvoidanceFactory(
+        safety = _AvoidanceFactory(
             payloads=tuple(loads),
             prediction_horizon_s=_real(
                 spec.get("prediction_horizon_s", 1.0),
@@ -4016,13 +4018,13 @@ def _decode_runtime_services(
             ),
         )
     return _DecodedRuntimeServices(
-        obstacle_avoidance=avoidance,
         grasp_pose_generators=generators,
         hand_geometries=hand_geometries,
         handover_pose_providers=handover,
         registered_semantic_lowerers=lowerers,
         cable_material=cable,
         control_part_evidence=evidence,
+        parallel_safety=safety,
         nominal_motion_sources=tuple(nominal),
         settle_presets=(
             None
@@ -4342,7 +4344,7 @@ def _decode_configured_task_program_integration(
         episode_measurement=measurement_plan,
         robot_profile_binding=robot_profile_binding,
         call_catalog=call_catalog,
-        parallel_safety_factory=services.obstacle_avoidance,
+        parallel_safety_factory=services.parallel_safety,
         handover_pose_providers=services.handover_pose_providers,
         control_part_evidence_factory=services.control_part_evidence,
         registered_semantic_lowerer_factories=(services.registered_semantic_lowerers),
