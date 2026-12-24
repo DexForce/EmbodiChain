@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 """Fly the ARL Robot 1 multirotor to a goal through a room of box obstacles."""
 
-# Task, controller and motor equations adapted from Isaac Lab v3.0.0 (BSD-3-Clause).
+# Task and motor equations adapted from Isaac Lab v3.0.0 (BSD-3-Clause).
 from __future__ import annotations
 
 import math
@@ -60,13 +60,12 @@ _OBSTACLES = (
 
 @register_env("DiffArlNav-v1", supports_rl=True, supports_handwritten_demo=False)
 class DiffArlNavEnv(DiffArlHoverEnv):
-    """Velocity commands that fly a multirotor to a goal behind random boxes.
+    """Fly through random boxes by commanding four rotor thrusts directly.
 
-    The policy commands a forward speed, a climb angle and a yaw rate. A
-    geometric velocity controller turns the command into four rotor thrusts
-    at every physics interval, and the rotors follow them with the lag of
-    :class:`DiffArlHoverEnv`. The observation is the goal direction and the
-    body state followed by a coarse depth image.
+    Each policy output sets one motor's target thrust using the fixed scaling
+    and rotor lag of :class:`DiffArlHoverEnv`. The observation contains the goal
+    direction and distance, attitude, velocities, the previous four actions
+    and a coarse depth image.
 
     The walls and obstacles do not move and an episode ends at the first
     touch, so they are not part of the physics model: a touch is the airframe
@@ -94,34 +93,18 @@ class DiffArlNavEnv(DiffArlHoverEnv):
     DEPTH_RANGE: float = 10.0
     CAMERA_OFFSET: tuple[float, float, float] = (0.15, 0.0, 0.04)
     STATE_DIM: int = 16
-    #: Principal inertia of the airframe in the task URDF, used by the controller.
-    INERTIA: tuple[float, float, float] = (0.013404, 0.014404, 0.013804)
-    GRAVITY: float = 9.81
-    #: Lower and upper velocity, attitude and body-rate gains of the controller.
-    GAINS: tuple[tuple[tuple[float, ...], tuple[float, ...]], ...] = (
-        ((2.5, 2.5, 1.5), (3.5, 3.5, 2.0)),
-        ((1.6, 1.6, 0.25), (1.85, 1.85, 0.4)),
-        ((0.4, 0.4, 0.075), (0.5, 0.5, 0.09)),
-    )
-
     #: Obstacle level used for every episode, or ``None`` to follow the outcomes.
     fixed_level: int | None = None
 
     def _setup_robot(self, **kwargs: Any) -> Robot:
         self.single_action_space = gym.spaces.Box(
-            -1.0, 1.0, shape=(3,), dtype=np.float32
+            -1.0, 1.0, shape=(4,), dtype=np.float32
         )
         return self.robot
 
     def _setup_differentiation(self) -> None:
         super()._setup_differentiation()
         new = self._home.new_tensor
-        allocation = torch.cat((torch.ones_like(self._arms[:1]), self._arms), 0)
-        self._allocation_inverse = torch.linalg.inv(allocation)
-        self._mass = self.dynamics_view.body_mass("base_link")
-        self._weight = new((0.0, 0.0, self.GRAVITY * self._mass))
-        self._inertia = new(self.INERTIA)
-        self._gains = new(self.GAINS)
         room = new(self.ROOM)
         # Room coordinates start at the centre of the floor.
         centre = new((0.5, 0.5, 0.0)) * room
@@ -177,10 +160,9 @@ class DiffArlNavEnv(DiffArlHoverEnv):
         def draw(*shape: int) -> torch.Tensor:
             return torch.rand((count, *shape), device=device, generator=rng)
 
-        spin_up = self.SPIN_UP[0] + (self.SPIN_UP[1] - self.SPIN_UP[0]) * draw(4)
-        low, high = self.THRUST_COEFFICIENT
-        coefficient = low + (high - low) * draw(4)
-        gains = self._gains[:, 0] + draw(3, 3) * (self._gains[:, 1] - self._gains[:, 0])
+        rotors = super()._initial_task_state(ids, rng)
+        # Preserve the seeded goal and obstacle layouts from the original task.
+        draw(3, 3)
         unit = draw(3)
         target = torch.stack(
             (4.0 + unit[:, 0], 6.0 * unit[:, 1] - 3.0, 1.0 + 4.0 * unit[:, 2]), 1
@@ -206,14 +188,7 @@ class DiffArlNavEnv(DiffArlHoverEnv):
         walls = len(_WALLS)
         wall_rotation = torch.eye(3, device=device).expand(count, walls, 3, 3)
         return {
-            "steps": torch.zeros(count, device=device),
-            "action": torch.zeros((count, 3), device=device),
-            "spin_up": spin_up,
-            "coefficient": coefficient,
-            "thrust": self.START_SPEED_SQUARED * coefficient,
-            "velocity_gain": gains[:, 0],
-            "attitude_gain": gains[:, 1],
-            "rate_gain": gains[:, 2],
+            **rotors,
             "target": target,
             "level": level,
             "outcome": torch.zeros_like(level),
@@ -229,85 +204,6 @@ class DiffArlNavEnv(DiffArlHoverEnv):
                 1,
             ),
         }
-
-    @staticmethod
-    def _command(action: torch.Tensor) -> torch.Tensor:
-        """Map the policy output to a velocity in the heading frame and a yaw rate."""
-        a = action.clamp(-1.0, 1.0)
-        speed = a[:, 0] + 1.0
-        climb = (3.14 / 4.0) * a[:, 1]
-        return torch.stack(
-            (
-                speed * climb.cos(),
-                torch.zeros_like(speed),
-                speed * climb.sin(),
-                a[:, 2] * (3.14 / 3.0),
-            ),
-            1,
-        )
-
-    def _controller_wrench(
-        self,
-        x: torch.Tensor,
-        rot: torch.Tensor,
-        command: torch.Tensor,
-        task: dict[str, torch.Tensor],
-    ) -> torch.Tensor:
-        """Collective thrust and body torque of the geometric velocity controller."""
-        yaw = torch.atan2(rot[:, 1, 0], rot[:, 0, 0])
-        roll = torch.atan2(rot[:, 2, 1], rot[:, 2, 2])
-        sin_pitch = (-rot[:, 2, 0]).clamp(-1.0, 1.0)
-        cos_pitch = (1.0 - sin_pitch.square()).clamp_min(0.0).sqrt()
-        cy, sy = yaw.cos(), yaw.sin()
-        velocity = torch.stack(
-            (
-                cy * command[:, 0] - sy * command[:, 1],
-                sy * command[:, 0] + cy * command[:, 1],
-                command[:, 2],
-            ),
-            1,
-        )
-        force = task["velocity_gain"] * (velocity - x[:, 7:10]) * self._mass
-        force = force + self._weight
-        thrust = (force * rot[:, :, 2]).sum(1)
-        b3 = force / (force.norm(dim=1, keepdim=True) + 1e-12)
-        heading = torch.stack((cy, sy, torch.zeros_like(cy)), 1)
-        b2 = torch.linalg.cross(b3, heading)
-        b2 = b2 / (b2.norm(dim=1, keepdim=True) + 1e-12)
-        b1 = torch.linalg.cross(b2, b3)
-        error = rot.transpose(1, 2) @ torch.stack((b1, b2, b3), 2)
-        skew = error.transpose(1, 2) - error
-        tilt = 0.5 * torch.stack((-skew[:, 1, 2], skew[:, 0, 2], -skew[:, 0, 1]), 1)
-        rate = command[:, 3]
-        spin = torch.stack(
-            (
-                -sin_pitch * rate,
-                roll.sin() * cos_pitch * rate,
-                (roll.cos() * cos_pitch * rate).clamp(-math.pi / 3, math.pi / 3),
-            ),
-            1,
-        )
-        omega = x[:, 10:13]
-        torque = (
-            -task["attitude_gain"] * tilt
-            - task["rate_gain"] * (omega - spin)
-            + torch.linalg.cross(omega, self._inertia * omega)
-        )
-        return torch.cat((thrust[:, None], torque), 1)
-
-    def _map_interval_action(
-        self,
-        state: FunctionalSolverState,
-        action: torch.Tensor,
-        task: dict[str, torch.Tensor],
-        interval: int,
-    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor]]:
-        del interval
-        x = self.dynamics_view.mujoco_state(state)
-        rot = _rotation(x[:, 3:7])
-        wrench = self._controller_wrench(x, rot, self._command(action), task)
-        desired = (wrench @ self._allocation_inverse.T).clamp(0.1, 10.0)
-        return self._rotor_response(rot, desired, task)
 
     def _clearance(
         self, position: torch.Tensor, task: dict[str, torch.Tensor]
@@ -369,7 +265,7 @@ class DiffArlNavEnv(DiffArlHoverEnv):
                 pitch[:, None],
                 (x[:, None, 7:10] @ rot).squeeze(1),
                 x[:, 10:13],
-                self._command(task["action"]),
+                task["action"],
                 self._depth(position, rot, task),
             ),
             1,

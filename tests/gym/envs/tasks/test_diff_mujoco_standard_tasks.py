@@ -685,6 +685,23 @@ def _exercise_standard_diff_mujoco_task_gpu(
         if env_file == "env.centering.yaml":
             _check_reward_option(env, device, "_cart_centering", expect_change=True)
 
+        if env_id == "DiffArlNav-v1":
+            env.reset(seed=11)
+            assert env.single_action_space.shape == (4,)
+            probe = torch.tensor([-0.3, -0.1, 0.1, 0.3], device=device).expand(8, -1)
+            # Equal motor states and actions must yield the same thrusts even
+            # when the eight worlds have different velocities and attitudes.
+            task = dict(env._task_state)
+            for key in ("spin_up", "coefficient", "thrust"):
+                task[key] = task[key][:1, :1].expand_as(task[key])
+            with torch.no_grad():
+                _, updated = env._map_interval_action(env._state, probe, task, 0)
+                thrust = updated["thrust"]
+                torch.testing.assert_close(thrust, thrust[:1].expand_as(thrust))
+                assert bool((thrust.diff(dim=1) > 0).all())
+                obs, *_ = env.step(probe)
+                torch.testing.assert_close(obs[:, 12:16], probe)
+
         # 1. Multi-step central FD directional gradient check along gradient direction.
         env.reset(seed=11)
         snap_t, snap_m = env.capture_checkpoint_state()

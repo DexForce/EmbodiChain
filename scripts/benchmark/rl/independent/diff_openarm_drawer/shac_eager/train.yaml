@@ -1,24 +1,24 @@
 trainer:
   renderer: no-render
   gym_config: embodichain/extensions/tasks/configs/tasks/manipulation/diff_openarm_drawer/env.clamp.yaml
-  exp_name: diff_openarm_drawer_clamp_shac_eager
-  seed: 1
+  exp_name: strict_open_shac
+  seed: 14264
   device: cuda:0
-  num_envs: 4096
-  iterations: 1240
-  total_timesteps: 81264640
+  num_envs: 1536
+  iterations: 3600
+  total_timesteps: 88473600
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
   clip_actions_to_space: true
-  action_adjoint_max_norm: 0.000244140625
+  action_adjoint_max_norm: 0.15
   normalize_observations: true
   enable_eval: false
   eval_freq: 0
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 40
+  save_frequency_updates: 100
   rollout_mode: segmented
 policy:
   name: actor_critic
@@ -45,7 +45,7 @@ algorithm:
   cfg:
     optimizer:
       name: adam
-      learning_rate: 6.5e-05
+      learning_rate: 0.0003
     critic_optimizer:
       name: adam
       learning_rate: 0.001
@@ -62,4 +62,4 @@ algorithm:
     lr_scheduler:
       name: cosine
       kwargs:
-        eta_min: 9.75e-06
+        eta_min: 6.4e-05
