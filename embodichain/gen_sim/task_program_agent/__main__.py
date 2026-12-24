@@ -152,7 +152,6 @@ def _cmd_run(args: argparse.Namespace) -> int:
             admit_gib=args.admit_gib,
             stop_gib=args.stop_gib,
             min_gpu_free_mib=args.min_gpu_mib,
-            max_workers=args.eval_workers,
         )
         if not sanity_probe["passed"]:
             report = {
