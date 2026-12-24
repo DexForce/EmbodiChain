@@ -6,10 +6,10 @@ package supplies official tasks, robot presets, models, solver adapters, sensor
 presets, and benchmarks. Both packages use the same release version.
 
 > [!NOTE]
-> The split applies to this checkout and releases that publish both packages.
-> Version 0.3.3 still bundles the official features. Until the first paired
-> release, use the [source instructions](#install-from-source) for the new CLI
-> and package layout.
+> Starting with 0.4.0, `pip install embodichain` installs the SDK alone.
+> If you use the official features bundled in 0.3.3, follow the
+> [upgrade instructions](#upgrade-from-a-bundled-release) to install both
+> packages with `--upgrade` and the `extensions` extra.
 
 ## Licensing before installation
 
@@ -70,7 +70,7 @@ Python version. The core SDK installs Torch and torchvision independently.
 
 | Python | LeRobot | Hugging Face Hub | Torch / torchvision / TorchCodec | TensorDict |
 | --- | --- | --- | --- | --- |
-| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.10.x | >=0.13, <0.15 |
+| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.10.x / 0.25.x / 0.10.x | >=0.13, <0.15 |
 | 3.12 | 0.7.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
 
 TorchCodec must match the Torch binary interface. LeRobot's wider
@@ -267,11 +267,13 @@ The extension wheel registers `embodichain.extensions.tasks` through the
 still work. Use the logical path above even though the checkout stores these
 files under `extensions/src/`.
 
-To keep official features when upgrading a bundled installation to a paired release,
-upgrade with the extra in the same command.
+#### Upgrade from a bundled release
+
+Set the [package index variables](#package-indexes) in your current shell.
+Upgrade the SDK and install the matching official extensions together.
 
 ```bash
-python -m pip install --upgrade 'embodichain[extensions]' ${PIP_EXTRA_ARGS}
+python -m pip install --upgrade 'embodichain[extensions]>=0.4.0' ${PIP_EXTRA_ARGS}
 embodichain doctor
 embodichain list-task
 embodichain list-robot
