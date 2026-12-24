@@ -1824,7 +1824,9 @@ class SemanticCallCompiler:
             skill_id=bound.linked.descriptor.skill_id,
             goal=lowering.goal,
             binding=bound.binding.skill_binding,
-            motion_policy=bound.preset.motion_policy,
+            motion_policy=bound.preset.motion_policy_for(
+                bound.linked.descriptor.skill_id
+            ),
             tracking_policy=bound.preset.tracking_policy,
             recovery_policy=bound.preset.recovery_policy,
             skill_options=lowering.skill_options,

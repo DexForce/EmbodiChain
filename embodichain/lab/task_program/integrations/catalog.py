@@ -150,6 +150,10 @@ _VALIDATOR_KINDS = frozenset(
         "object_upright",
     }
 )
+# Kinds added after the published registration format. Accepting them leaves
+# existing registration identities unchanged; programs that use one carry its
+# kind in their own fingerprint.
+_ADDED_VALIDATOR_KINDS = frozenset({"object_axis_aligned"})
 
 
 class IntegrationFingerprintMismatch(RuntimeError):
@@ -1213,10 +1217,10 @@ class TaskProgramIntegrationCatalog:
                     f"Unknown deployment evaluation condition {validator.ref!r}.",
                 )
             return
-        if validator.kind not in _VALIDATOR_KINDS:
+        if validator.kind not in _VALIDATOR_KINDS | _ADDED_VALIDATOR_KINDS:
             raise KeyError(
                 f"Unknown validator kind {validator.kind!r}; available kinds are "
-                f"{sorted(_VALIDATOR_KINDS)}."
+                f"{sorted(_VALIDATOR_KINDS | _ADDED_VALIDATOR_KINDS)}."
             )
 
     def preflight(

@@ -65,6 +65,7 @@ from ..language.schema import (
     ObjectLiftedValidatorCfg,
     ObjectRelativePositionValidatorCfg,
     ObjectUprightValidatorCfg,
+    ObjectAxisAlignedValidatorCfg,
     ParallelCfg,
     PickCfg,
     PlaceCfg,
@@ -284,6 +285,16 @@ class _ObjectStateValues:
     )
     maximum_tilt_degrees: float | None = None
     reference_frame: str = "world_axes"
+    # Added after published program identities; omitted from them while unset.
+    axis: tuple[float, float, float] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    target_axis: tuple[float, float, float] | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
+    maximum_angle_degrees: float | None = field(
+        default=None, metadata={"omit_none_from_provenance": True}
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -491,6 +502,7 @@ class CompiledObjectStateValidator:
         ObjectLiftedValidatorCfg
         | ObjectRelativePositionValidatorCfg
         | ObjectUprightValidatorCfg
+        | ObjectAxisAlignedValidatorCfg
         | _ObjectStateValues
     )
     object: SceneObjectRef
@@ -503,6 +515,7 @@ class CompiledObjectStateValidator:
             ObjectLiftedValidatorCfg,
             ObjectRelativePositionValidatorCfg,
             ObjectUprightValidatorCfg,
+            ObjectAxisAlignedValidatorCfg,
             _ObjectStateValues,
         ):
             raise TypeError("cfg must be an exact object-state validator config.")
@@ -522,6 +535,10 @@ class CompiledObjectStateValidator:
                 ),
             ),
             "object_upright": (ObjectUprightValidatorCfg, ("maximum_tilt_degrees",)),
+            "object_axis_aligned": (
+                ObjectAxisAlignedValidatorCfg,
+                ("axis", "target_axis", "maximum_angle_degrees"),
+            ),
         }
         if self.cfg.kind not in kinds:
             raise ValueError("Unsupported object-state validator kind.")
@@ -881,6 +898,7 @@ class _ObjectStateValidatorTemplate:
         ObjectLiftedValidatorCfg
         | ObjectRelativePositionValidatorCfg
         | ObjectUprightValidatorCfg
+        | ObjectAxisAlignedValidatorCfg
     )
     object: SceneObjectRef
     reference: SceneObjectRef | SceneLinkRef | None
@@ -2098,6 +2116,7 @@ class TaskProgramCompiler:
                     ObjectLiftedValidatorCfg,
                     ObjectRelativePositionValidatorCfg,
                     ObjectUprightValidatorCfg,
+                    ObjectAxisAlignedValidatorCfg,
                 ):
                     object_ref = self._resolve_scene(
                         cfg.object,

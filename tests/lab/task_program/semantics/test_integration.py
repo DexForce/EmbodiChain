@@ -776,6 +776,70 @@ def test_safe_preset_requires_dynamic_collision_for_dynamic_scene(
     assert provider.calls == 0
 
 
+def test_safe_preset_requires_dynamic_collision_for_each_skill_motion() -> None:
+    registry, provider = _scene_registry(with_default=True, dynamic_collision=True)
+    pick_skill_id = builtin_semantic_call_catalog().descriptors["pick"].skill_id
+    integration = _semantic_integration(
+        registry,
+        preset=_preset(
+            "safe",
+            motion_policy=MotionPolicy(strategy="motion_gen"),
+            skill_motion_policies={
+                pick_skill_id: MotionPolicy(
+                    strategy="motion_gen",
+                    dynamic_collision_mode=DynamicCollisionMode.OFF,
+                )
+            },
+        ),
+    )
+    engine = _engine_for_integration(integration, supports_dynamic_collision_world=True)
+
+    bound = integration.bind(registry, engine).link_call(
+        Pick(object=SceneObjectRef("cube"))
+    )
+
+    assert (
+        bound.preset.motion_policy_for(pick_skill_id).dynamic_collision_mode
+        is DynamicCollisionMode.REQUIRED
+    )
+    source = integration.robot_profile.presets["safe"]
+    assert (
+        source.motion_policy_for(pick_skill_id).dynamic_collision_mode
+        is DynamicCollisionMode.OFF
+    )
+    assert provider.calls == 0
+
+
+def test_safe_preset_rejects_interpolated_skill_motion_in_a_dynamic_scene() -> None:
+    registry, provider = _scene_registry(with_default=True, dynamic_collision=True)
+    pick_skill_id = builtin_semantic_call_catalog().descriptors["pick"].skill_id
+    integration = _semantic_integration(
+        registry,
+        preset=_preset(
+            "safe",
+            motion_policy=MotionPolicy(strategy="motion_gen"),
+            skill_motion_policies={pick_skill_id: MotionPolicy(strategy="ik_interp")},
+        ),
+    )
+    engine = _engine_for_integration(integration, supports_dynamic_collision_world=True)
+
+    with pytest.raises(SemanticValidationError) as error:
+        integration.bind(registry, engine)
+
+    diagnostic = error.value.diagnostic
+    assert diagnostic.code == "safe_dynamic_collision_unsupported"
+    assert diagnostic.path == (
+        "integration",
+        "robot_profile",
+        "presets",
+        "safe",
+        "skill_motion_policies",
+        pick_skill_id,
+        "strategy",
+    )
+    assert provider.calls == 0
+
+
 def test_safe_preset_rejects_unsupported_dynamic_planner_before_observation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

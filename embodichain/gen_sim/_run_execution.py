@@ -83,6 +83,16 @@ class _EpisodeRecording:
         for uid in self.env.sim.get_rigid_object_uid_list():
             pose = self.env.sim.get_rigid_object(uid).get_local_pose(to_matrix=True)
             state["objects"][uid] = pose[0, :3, 3].detach().cpu().tolist()
+        for uid in self.env.sim.get_articulation_uid_list():
+            # Joint positions of articulated assets, such as a pressed button
+            # or an opened door, by joint name.
+            articulation = self.env.sim.get_articulation(uid)
+            state.setdefault("articulations", {})[uid] = dict(
+                zip(
+                    articulation.joint_names,
+                    articulation.get_qpos()[0].detach().cpu().tolist(),
+                )
+            )
         self.states.write(json.dumps(state) + "\n")
         self.steps += 1
 

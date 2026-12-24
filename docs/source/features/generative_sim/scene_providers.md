@@ -73,6 +73,19 @@ coordinates in meters.
 | `graph.nodes` | One node for each published object ID. |
 | `artifacts` | Relative paths and SHA-256 digests for the files in the publication. |
 
+Each object `pose` places it in the runtime Z-up world: `position` in meters,
+`scale` per axis, and `rotation_euler_xyz_degrees` as intrinsic X-Y-Z Euler
+angles in degrees, the order of `init_rot`. The object turns about its X axis,
+then about its new Y axis, then about its new Z axis, so its rotation matrix
+is Rx·Ry·Rz. USD `xformOp:rotateXYZ` applies the same three angles about fixed
+axes (Rz·Ry·Rx), so convert such a triple before publishing it, for example
+with `scipy.spatial.transform.Rotation`:
+`Rotation.from_euler("xyz", angles, degrees=True).as_euler("XYZ", degrees=True)`.
+A rotation about one axis alone, such as a turn about the vertical, reads the
+same in either order. Simulation keeps each prim's authored pose, while GenSim
+measures where objects rest and land, and how they turn, from the manifest pose
+and the GLB mesh, so both must describe the same placement.
+
 Use `load_generated_scene` to check the publication. `qualify_task_scene`
 matches the plan's image and requirements digests, binds the logical roles
 to actual objects, and checks role requirements and placement geometry.

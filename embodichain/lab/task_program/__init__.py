@@ -59,6 +59,7 @@ __all__ = [
     "ObjectLiftedValidatorCfg",
     "ObjectRelativePositionValidatorCfg",
     "ObjectUprightValidatorCfg",
+    "ObjectAxisAlignedValidatorCfg",
     "ParallelCfg",
     "PickCfg",
     "PlaceCfg",
@@ -112,6 +113,10 @@ _EXPORTS = {
         "ObjectRelativePositionValidatorCfg",
     ),
     "ObjectUprightValidatorCfg": (".language", "ObjectUprightValidatorCfg"),
+    "ObjectAxisAlignedValidatorCfg": (
+        ".language",
+        "ObjectAxisAlignedValidatorCfg",
+    ),
     "ParallelCfg": (".language", "ParallelCfg"),
     "PoseTargetCfg": (".language", "PoseTargetCfg"),
     "SceneRelativePoseTargetCfg": (".language", "SceneRelativePoseTargetCfg"),

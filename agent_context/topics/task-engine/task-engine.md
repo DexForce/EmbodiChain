@@ -29,7 +29,10 @@ without guessing physical aliases.
 Without deployment or explicit grounding, `authoring_intent.py` supports scoped
 typed steps when native E1–E9 lose source requirements. Effects hold at step
 end; `maintain` holds during a step. The audit matches source obligations to
-facts in their required scope, not role labels. A `before` check uses cited
+facts in their required scope, not role labels. A source statement no fact of the
+format can express (such as an "about the same distance" comparison) is listed
+as `unencodable` with its quote and reason and recorded in the published source
+audits instead of rejecting the plan; the run's `intent_lowering.json` repeats it. A `before` check uses cited
 facts still valid at the start of its latest cited step, not that step's effects.
 Final checks use a compatible final condition or a cited effect that survives
 subsequent actions. Restating a stale fact as a final condition does not recover
@@ -62,8 +65,13 @@ control's other position requires an explicit action effect relative to its
 initial position, not `pressed`. A typed source audit may cite indexed source
 spans on its first pass or bounded citation repair; they resolve to verbatim
 instruction text without changing the graph or weakening its reviewed constraints.
-`task_engine.intent.*` remains unbound `authoring_only` (`source_reviewed`),
-not executable or lowerable.
+`task_engine.intent.*` remains unbound `authoring_only` (`source_reviewed`) and
+never passes qualification. Only the legacy-scene `gensim run` binder lowers it,
+through `intent_lowering.py`, to the closest bindable calls (see
+[GenSim](../gen-sim/gen-sim.md)). A step that points a part needs the part's
+starting direction; when no initial condition states it, publication asks the
+image model once and writes the answers to `image_observations.json`, apart
+from the quoted conditions and outside the spec and graph digests.
 
 `--scene-context FILE` accepts `embodichain.task-scene-context/v1` scene facts and
 case-sensitive ASCII object IDs, not additional actions. An object is rigid unless

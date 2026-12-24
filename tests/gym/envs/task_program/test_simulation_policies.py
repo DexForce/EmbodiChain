@@ -1277,6 +1277,34 @@ def test_upright_rejects_angle_boundary_and_nonfinite_rows() -> None:
     )
 
 
+def test_axis_aligned_measures_the_declared_object_axis() -> None:
+    segment = _measured_object_segment(
+        [
+            {
+                "kind": "object_axis_aligned",
+                "object": "cube",
+                "axis": [2.0, 0.0, 0.0],
+                "target_axis": [0.0, 1.0, 0.0],
+                "maximum_angle_degrees": 15.0,
+            }
+        ]
+    )
+    port, objects = _measured_object_port(3)
+    # Row 0 turns local X onto world Y; row 1 keeps it on world X, 90 degrees off.
+    objects["cube"]._pose[0, :3, :3] = torch.tensor(
+        [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=torch.float64
+    )
+    objects["cube"]._pose[2, 0, 0] = float("nan")
+    assert port.validate(segment.validators[0], segment=segment).tolist() == [
+        True,
+        False,
+        False,
+    ]
+    metadata = port.validator_metadata(segment.validators[0], segment=segment)
+    assert metadata["angle_degrees"][:2] == pytest.approx([0.0, 90.0])
+    json.dumps(metadata, allow_nan=False)
+
+
 def test_measured_validator_rejects_a_different_segment_and_missing_binding() -> None:
     segment = _measured_object_segment(
         [{"kind": "object_lifted", "object": "reference"}]
