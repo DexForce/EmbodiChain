@@ -94,11 +94,18 @@ def sha256_file(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+_POSE_ORIENTATION_KEYS = frozenset({"quaternion_xyzw", "rotation_matrix", "euler_xyz"})
+
+
 def _merge_mapping(
     base: dict[str, Any], overrides: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Recursively merge dict overrides into a deep-copied mapping (lists replace whole)."""
     merged = deepcopy(base)
+    override_ori = _POSE_ORIENTATION_KEYS.intersection(overrides.keys())
+    if override_ori:
+        for ori_key in _POSE_ORIENTATION_KEYS - override_ori:
+            merged.pop(ori_key, None)
     for key, value in overrides.items():
         if isinstance(value, Mapping) and isinstance(merged.get(key), dict):
             merged[key] = _merge_mapping(merged[key], value)

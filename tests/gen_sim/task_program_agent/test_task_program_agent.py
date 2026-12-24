@@ -289,6 +289,21 @@ def test_stage_workspace_handles_overrides_resources_and_blind_mask(
     assert rel_usd.startswith("resources/")
     assert (cable_job.work_dir / "frozen" / rel_usd).is_file()
 
+    # 3. Pose orientation override (quaternion_xyzw replacing base rotation_matrix) on blocks_ranking_rgb
+    br_out = tmp_path / "blocks_ranking"
+    br_job = stage_workspace(
+        TASKS_DIR / "manipulation/tableware/blocks_ranking_rgb/task.tianji_marvin.yaml",
+        br_out,
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+    )
+    br_integ = yaml.safe_load(
+        (br_job.work_dir / "editable/integration.yaml").read_text()
+    )
+    fixed_pose = br_integ["profile"]["skill_options"]["pick"]["fixed_object_to_eef"]
+    assert "quaternion_xyzw" in fixed_pose
+    assert "rotation_matrix" not in fixed_pose
+
 
 @pytest.mark.no_sim
 def test_block_invalid_candidate_before_simulation_and_allow_repair(
