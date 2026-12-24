@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Trace prepared collision inputs back to editable assets without constructing datasets."""
+"""Trace prepared collision inputs back to editable assets."""
 
 from __future__ import annotations
 
@@ -139,14 +139,43 @@ def _frame_links(cfg) -> set[str]:
     }
 
 
+def _asset_path(name: str) -> Path:
+    """Resolve mesh and attachment IDs using the same registry as URDF composition."""
+    from embodichain.data import get_data_path
+
+    try:
+        return Path(get_data_path(name)).resolve()
+    except (AttributeError, KeyError, OSError, RuntimeError, ValueError) as exc:
+        local = _EXTRACT / name
+        if local.is_file():
+            return local.resolve()
+        raise ValueError(f"Cannot resolve collision asset {name!r}: {exc}") from exc
+
+
 def _collisions(
-    path: Path, link: str, prefix: str | None = None, case: str | None = None
+    path: Path,
+    link: str,
+    prefix: str | None = None,
+    case: str | None = None,
+    *,
+    root_links: list[str] | None = None,
 ) -> list[Path]:
     normalizer = NameNormalizer({"link": case or "original"})
     try:
         root = ET.parse(path)
     except (ET.ParseError, OSError):
         return []
+    if root_links is not None:
+        # An attachment can mount only selected subtrees of a larger URDF.
+        parents = {
+            joint.find("child").attrib["link"]: joint.find("parent").attrib["link"]
+            for joint in root.findall("joint")
+        }
+        ancestor = link
+        while ancestor not in root_links:
+            if ancestor not in parents:
+                return []
+            ancestor = parents.pop(ancestor)
     for node in root.findall("link"):
         if normalizer.component_name("link", node.get("name", ""), prefix) != link:
             continue
@@ -158,7 +187,8 @@ def _collisions(
                 package, _, name = name[10:].partition("/")
                 base = next((p for p in path.parents if p.name == package), None)
             elif name.startswith("asset://"):
-                base, name = _EXTRACT, name[8:]
+                files.append(_asset_path(name.removeprefix("asset://")))
+                continue
             if base and name:
                 files.append((base / name.removeprefix("file://")).resolve())
         return files
@@ -195,6 +225,15 @@ def _sources(cfg, link: str | None, owners: list[str]) -> dict:
             if len(matches) == 1:
                 files = matches[0] + files
         files = files or [path]
+    if link:
+        for attachment in getattr(cfg, "urdf_attachments", ()) or ():
+            fragment = _asset_path(attachment["file_path"])
+            source = _collisions(
+                fragment, link, root_links=attachment.get("root_links")
+            )
+            if source:
+                files = source + files
+                break
     shape = getattr(cfg, "shape", None)
     source = getattr(cfg, "source", None)
     paths = [getattr(source, "file_path", None), getattr(shape, "fpath", None)]

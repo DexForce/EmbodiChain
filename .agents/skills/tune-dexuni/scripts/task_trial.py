@@ -28,7 +28,7 @@ from time import perf_counter
 from typing import Any
 from unittest.mock import patch
 
-from inspect_task import _inspect
+from inspect_task import _inspect, _newton_config
 from run_trials import _solver_path, _validated_grasp, _write
 
 
@@ -178,7 +178,6 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         CompiledObjectNearTargetValidator,
     )
     from embodichain.lab.task_program.semantics.calls import SemanticPose
-    from embodichain.utils.utility import load_config
 
     request = json.loads((directory / "request.json").read_text())
     info = _inspect(request["case"])
@@ -186,7 +185,7 @@ def _trial(directory: Path) -> dict[str, Any] | None:
     if info["execution"] != "expert" or info["effect_assurance"] != "verified":
         raise ValueError("This adapter requires verified expert execution.")
     path = Path(info["components"]["deployment"])
-    data = load_config(path)
+    data = _newton_config(path)
     # Let Gym select the renderer from the deployment's enabled sensors.
     data["headless"] = True
     cfg = config_to_cfg(data, source_path=path)

@@ -37,6 +37,9 @@ adapter directly or exercising a different gripper.
   enabled collision shapes stops tuning. Check both the source model and
   the collision flags on the prepared link.
 - `inside` passes when the COM lies in at least one collision solid within 1 µm.
+  For closed triangle meshes the check uses signed winding numbers so
+  overlapping outward shells count as solid and an inward shell can bound
+  a cavity.
   A `gap` places the COM outside **all** solids but inside their combined convex
   hull within the same tolerance. Report the gap and continue tuning even
   when the nearest surface is far away. A hollow part can have a large gap.
@@ -69,6 +72,10 @@ mesh, USD prim, task configuration, NPZ or creation code. Label generated
 assembly files separately. Follow component prefixes, derived subtrees and
 symlinks back to the original inputs. If automated attribution is incomplete,
 trace the selected configuration and source assets before advising edits.
+For `urdf_attachments`, use the source fragment that declares the affected
+link. The generated `embodichain-urdf-*/robot.urdf` expires when the scene
+closes. Resolve `asset://` meshes through `get_data_path` because cache
+directories can include a version suffix absent from the asset ID.
 Keep uncertain mappings explicit.
 
 A COM in a real hollow part or slot can be valid. Treat the finding as a

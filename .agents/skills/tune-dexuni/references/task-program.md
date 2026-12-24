@@ -13,11 +13,18 @@ python "$S/inspect_task.py" TaskProgramRepeatedPickPlace-SO101Follower-DexUni-v1
 An exact Gym ID must resolve to a single local deployment. A runnable YAML path
 also works. The inspector uses the installed catalog, physical component resolver
 and Task Program preflight. It rejects Default, other Newton solvers and CHA.
+For deployments with `environment.newton` or `environment.variants.newton`,
+both inspection and replay select that authored component. A deployment with
+only a Default variant cannot be used. Check `components.environment` for
+the selected file before applying any task-specific changes.
 Use `components` for file ownership, `robot` for composed drive declarations
 and `rigid_bindings` to translate semantic IDs to simulator UIDs. Preset defaults,
 asset inertia and active contact ownership still need verification after prepare.
-For all compiled calls and policy overrides use
-`embodichain task-program inspect DEPLOYMENT --explain --json`.
+For compiled calls and policy overrides on a single-backend deployment use
+`embodichain task-program inspect DEPLOYMENT --explain --json`. On multi-backend
+deployments this general command retains its Default selection. A successful
+Newton inspection alone does not qualify a projected execution policy for
+the verified expert adapter.
 
 The task adapter runs [collision preflight](collision.md) after reset, before
 preparing program grasps or executing commands. Use `--preflight-only` to

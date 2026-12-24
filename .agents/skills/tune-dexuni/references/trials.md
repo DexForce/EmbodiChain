@@ -40,8 +40,11 @@ Each `--candidate` supplies a flat JSON object of absolute numeric values.
 Only keys in the adapter's baseline `parameters` are eligible. Reject
 ineffective overrides, solver path switches, changes to the input fingerprint
 or outer physics clock, missing metrics and non-finite losses. Inspect
-`run.log` for contact capacity errors and convergence warnings. Preserve
-the native diagnostics when narrowing a reproduction.
+`run.log` for contact capacity errors and convergence warnings. The driver
+rejects MuJoCo Warp capacity warnings, Newton and VBD buffer or cache
+overflows, and contact reduction hash table insertion failures even if the
+process exits successfully. Contacts can be lost before the query counts
+dropped rows. Preserve the native diagnostics when narrowing a reproduction.
 
 A candidate must succeed every time without a severe overlap flag. Repeated
 entries with the same effective settings share one score. A failed
@@ -51,16 +54,18 @@ fails or returns invalid evidence during the search, the run exits with
 Without a readback the failed request may match a successful setting after
 solver rounding.
 
-If the baseline always succeeds, the candidate's worst loss must beat the baseline's
+Only a baseline that succeeds without severe overlap on every repeat sets a
+loss bound. In that case the candidate's worst loss must beat the baseline's
 best by more than the tolerance. Among eligible candidates prefer the lowest
 worst loss.
 The baseline wins ties. For sampled grasps the driver automatically requests
 new poses **after** the search, using the selected settings for PickUp planning.
 Manually supplied holdouts are additional checks. With `--holdout`, evaluate the selected setting
 against the held-out case's baseline. Repeated command digests, repeated grasp
-labels and unchanged settings cannot qualify. A successful baseline must
-remain successful with worst loss within tolerance. Require success even if that
-baseline failed. Check that each holdout represents different physical input,
+labels and unchanged settings cannot qualify. Require the candidate to succeed
+without severe overlap on every holdout repeat. Compare worst losses within
+tolerance only when the holdout baseline also meets those requirements.
+Check that each holdout represents different physical input,
 and that a shared override makes sense in both cases. Do not use holdout
 results to pick another candidate.
 
@@ -147,6 +152,17 @@ For measured trials, write `result.json` with these fields.
 | `parameters` | Flat numeric readbacks of permitted knobs, including unmodified values |
 | `fingerprint` | Stable digest of immutable inputs, including executed commands and durations for open-loop replay |
 | `metrics` | Boolean `success`, nonnegative numeric `loss` (smaller is better), named physical metrics with units |
+
+Use positive finite numbers for solver `dt` and `last_substep_dt` and a
+positive integer for `num_substeps`. Collision evidence requires a positive
+integer `pieces` and three finite `com_mm` coordinates for each measured body.
+Boolean values cannot substitute for numbers. Check `preflight.md` when
+the driver rejects incomplete evidence.
+
+An adapter can report a physical metric named `error`. The driver records
+execution and validation failures separately in `trial_error`. Keep the
+reserved names `trial`, `case`, `name`, `overrides`, `wall_s`, `trial_error`,
+`grasp`, `fingerprint` and `parameters` out of `metrics`.
 
 Use null for unavailable optional data. Exit nonzero on an incomplete trial.
 Save a measured failed attempt with `success=false` when it reached execution.

@@ -421,6 +421,10 @@ retain their URDF mimic constraints.
 
 Omit ``--headless`` to watch the cylinder transfer. The example stops before
 release and reports lift, contact frames and peak drift relative to the palm.
+A contact frame requires at least one robot–cylinder pair with signed distance
+at or below zero at the end of the command. The solver can report nearby
+pairs with a positive gap. These are excluded from the count. The reported
+peak penetration is the deepest overlap sampled during transport.
 Use ``--trajectory`` with another recorded NPZ as described in the example
 README. The recording supplies the commands, so no grasp sampling or motion
 planning is needed.
@@ -433,6 +437,9 @@ recordings keep the original settings. Passing a standalone physics YAML to
 To preview a tuning result, pass ``--config /path/to/best_config.yaml``.
 The replay recognizes a ``tune-dexuni`` report by its ``verdict`` field and
 applies its overrides on top of the recording's automatic settings.
+For Revo1, both ``coupling_options.proxy_relaxation`` and
+``vbd_options.rigid_avbd_contact_alpha`` accept values from 0 to 1 inclusive.
+The finger effort limit is fixed at 0.4 and cannot be overridden in the profile.
 The tuned profile adds joint inertia (``pip.armature``) to the four passive
 finger joints while keeping their position and velocity drives off.
 This changes their response to contact without changing the link masses

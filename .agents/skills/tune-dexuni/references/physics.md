@@ -54,7 +54,7 @@ DexUni collisions use `solver_cfg.collision_options`. The external Newton
 | Unstable placement | Check support contact, release height and post-release motion through the full hold. Inspect contact resolution and solver convergence. |
 
 For VBD rigid contacts, probe `vbd_options.iterations`, `friction_epsilon` or
-`rigid_avbd_contact_alpha` where supported. Test `rigid_contact_history=True`
+`rigid_avbd_contact_alpha` (in [0, 1]) where supported. Test `rigid_contact_history=True`
 with `collision_options.contact_matching="latest"` as one combined change.
 Two-way probes can bracket `mass_scale` (positive, e.g. 0.5, 1, 2),
 `proxy_relaxation` (in [0, 1]) or `iterations` (positive integer). These

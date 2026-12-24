@@ -153,7 +153,9 @@ values for `num_substeps`, `vbd_options` (`iterations`,
 `rigid_avbd_contact_alpha`, `friction_epsilon` and
 `rigid_contact_stick_freeze_translation_eps` when readable), `coupling_options`
 (`mass_scale`, `iterations`, `proxy_relaxation`) and uniform `eef` drives
-(`stiffness`, `damping`, `armature`). Keep the four PIP followers passive.
+(`stiffness`, `damping`, `armature`). The adapter verifies the fixed
+`eef.max_effort` of 0.4 and excludes it from the tunable parameters.
+Keep the four PIP followers passive.
 Compare finger tracking during lift before attributing a loss to carry.
 Inspect `trace.npz` for measured joint positions and the poses of the object
 and `right_hand_base`. Use `joint_names` for the measured order and the
@@ -211,9 +213,15 @@ contact was missing at the lift boundary. Compare `peak_lift_m` and
 `peak_lift_index` with `lift_m` to distinguish a failed pickup from a drop
 during ascent. Later contact cannot repair it.
 For a lost grip, inspect `first_missing_contact_s` relative to the first
-carry command. For excessive drift with contact, inspect
-`peak_rotation_rad` and the object track through descent. Geometric contact
-with a robot link does not establish fingertip force.
+carry command. In `trace.npz`, compare `candidate_contacts` with `contacts`
+at the end of each command. Only robot–object rows with signed distance
+at or below zero count as geometric contact. A positive `min_distance_m`
+means all reported pairs are separated. A NaN means there was no pair.
+`peak_penetration_m` records the deepest overlap at each sample, or zero
+when none is reported. The same field in the metrics is the maximum over
+the carry. For excessive drift with contact, inspect `peak_rotation_rad`
+and the object track through descent. These distances cannot establish
+fingertip force or continuous contact between samples.
 
 After [task-specific writeback](trials.md#task-specific-writeback), verify
 the default recording with `python -m examples.sim.atomic_skill.revo1_qpos`

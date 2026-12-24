@@ -122,11 +122,16 @@ def _configs(data, overrides=None):
     )
     for key, value in (overrides or {}).items():
         group, _, name = key.partition(".")
-        allow_zero = name in ("armature", "rigid_contact_stick_freeze_translation_eps")
+        unit_interval = name in ("proxy_relaxation", "rigid_avbd_contact_alpha")
+        allow_zero = unit_interval or name in (
+            "armature",
+            "rigid_contact_stick_freeze_translation_eps",
+        )
         if (
             type(value) not in (float, int)
             or not np.isfinite(value)
             or value < 0
+            or (unit_interval and value > 1)
             or (value == 0 and not allow_zero)
             or (key.endswith(("iterations", "num_substeps")) and type(value) is not int)
         ):
@@ -223,6 +228,14 @@ def _scene(data, physics, cfg, *, headless=True):
         yield sim, robot, obj
 
 
+def _object_contacts(report, rows, obj_id):
+    """Reduce the current robot–object rows before the query reuses its buffer."""
+    pair = (rows < report.count_device) & (report.actor_ids == obj_id).any(dim=1)
+    # VBD also reports separated candidates within the collision gap.
+    distance = torch.where(pair, report.distance, torch.inf)
+    return pair.sum(), (distance <= 0.0).sum(), distance.amin()
+
+
 def _play(data, cfg, sim, robot, obj):
     names, steps, targets, carry = _commands(data, cfg)
     ids = [robot.joint_names.index(name) for name in names]
@@ -248,26 +261,30 @@ def _play(data, cfg, sim, robot, obj):
         robot.set_qpos(qpos, joint_ids=ids, clamp_target_qpos=False)
         sim.update(step=count)
         report = query.fetch_solver_report_async()
-        pair = (rows < report.count_device) & (report.actor_ids == obj_id).any(dim=1)
         frames.append(
             (
                 obj.get_local_pose(to_matrix=True)[0].clone(),
                 robot.get_link_pose("right_hand_base", to_matrix=True)[0].clone(),
-                pair.sum(),
+                *_object_contacts(report, rows, obj_id),
                 report.dropped_count_device.clone(),
                 robot.get_qpos()[0].clone(),
                 robot.get_qpos(target=True)[0, ids],
             )
         )
-    poses, palms, contacts, drops, joints, sent = (
+    poses, palms, candidates, contacts, min_distance, drops, joints, sent = (
         torch.stack(v).cpu().numpy() for v in zip(*frames)
     )
     if (
         drops.any()
+        or not np.isfinite(min_distance[candidates > 0]).all()
         or not np.isfinite(joints).all()
         or not np.array_equal(sent, targets)
     ):
-        raise RuntimeError("Truncated contacts, invalid state or altered joint targets")
+        raise RuntimeError(
+            "Invalid or truncated contacts, invalid state or altered joint targets"
+        )
+    min_distance[candidates == 0] = np.nan
+    penetration = np.fmax(-min_distance, 0.0)
     if not np.isfinite(poses).all() or not np.isfinite(palms).all():
         raise RuntimeError("Invalid cylinder or palm trajectory")
     relative = np.linalg.inv(palms) @ poses
@@ -295,19 +312,25 @@ def _play(data, cfg, sim, robot, obj):
         peak_rotation_rad=float(angles.max()),
         first_missing_contact_s=float(missing[0] * 0.01) if missing.size else None,
         drift_060_m=float(slip[carry + 60]),
+        candidate_contact_frames=int((candidates[carry:] > 0).sum()),
         contact_frames=int(touch[carry:].sum()),
         carry_frames=len(steps) - carry,
+        peak_penetration_m=float(penetration[carry:].max()),
     )
     print(
         f"Lift {1000*metrics['lift_m']:.2f} mm, peak palm drift {1000*metrics['loss']:.2f} mm, "
         f"contact {metrics['contact_frames']}/{metrics['carry_frames']} frames. "
+        f"Peak carry penetration {1000*metrics['peak_penetration_m']:.3f} mm. "
         f"Result: {failure or 'retained'}",
         flush=True,
     )
     trace = dict(
         poses=poses,
         palms=palms,
+        candidate_contacts=candidates,
         contacts=contacts,
+        min_distance_m=min_distance,
+        peak_penetration_m=penetration,
         joints=joints,
         targets=sent,
         slip_m=slip,

@@ -49,16 +49,30 @@ def _deployment(target: str) -> Path:
     return paths.pop()
 
 
+def _newton_config(path: Path) -> dict:
+    """Use the launcher's environment selection for both inspection and replay."""
+    from embodichain.lab.gym.utils._component_composition import (
+        _resolve_environment_component,
+    )
+    from embodichain.utils.utility import load_config
+
+    config = load_config(path)
+    if "environment" in config:
+        config = _resolve_environment_component(
+            config, base_dir=path.parent, selected_backend="newton"
+        )
+    return config
+
+
 def _inspect(target: str) -> dict[str, Any]:
     from embodichain.cli.task_program import _inspect_deployment
     from embodichain.lab.gym.utils.composition import resolve_gym_components
     from embodichain.lab.gym.utils.control_timing import resolve_control_timing
     from embodichain.lab.gym.utils.gym_utils import _physics_cfg_from_dict
     from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
-    from embodichain.utils.utility import load_config
 
     path = _deployment(target)
-    config = resolve_gym_components(load_config(path), base_dir=path.parent).config
+    config = resolve_gym_components(_newton_config(path), base_dir=path.parent).config
     if config.get("physics") != "newton":
         raise ValueError(
             f"DexUni requires Newton. Found physics={config.get('physics')!r}."
@@ -69,7 +83,7 @@ def _inspect(target: str) -> dict[str, Any]:
         raise ValueError(f"Expected composed DexUni. Found solver={solver!r}.")
     if type(physics.num_substeps) is not int or physics.num_substeps <= 0:
         raise ValueError("Expected a positive integer num_substeps.")
-    info = _inspect_deployment(path, explain=True)
+    info = _inspect_deployment(path, explain=True, selected_backend="newton")
     view = info["resolved_configuration"]
     timing = resolve_control_timing(
         physics.physics_dt,

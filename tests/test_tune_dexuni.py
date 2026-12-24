@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 import sys
@@ -39,6 +40,25 @@ _DIAG = {
     "num_substeps": 1,
     "last_substep_dt": 0.01,
 }
+
+
+def test_dexuni_uses_the_authored_newton_variant_without_changing_the_cli_default(
+    monkeypatch,
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from inspect_task import _inspect, _newton_config
+    from embodichain.cli.task_program import _inspect_deployment
+
+    path = (
+        _ROOT
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml"
+    )
+    assert _inspect_deployment(path)["physics"] == "default"
+    summary = _inspect(str(path))
+    assert summary["physics"] == _newton_config(path)["physics"] == "newton"
+    assert (
+        Path(summary["components"]["environment"]) == path.parent / "envs/newton.yaml"
+    )
 
 
 def test_pickup_resampling_checks_the_whole_recorded_batch(tmp_path, monkeypatch):
@@ -162,10 +182,35 @@ def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
 
 
 @pytest.mark.parametrize(
-    "repeat", [dict(success=False, loss=0.1), dict(success=True, loss=0.8), None]
+    "message",
+    [
+        "nefc overflow - please increase njmax beyond 32",
+        "Warning: Per-body rigid contact buffer overflowed 33 > 32.",
+        "Warning: Narrow phase cache overflowed 33 > 32.",
+        "Warning: Contact reduction hashtable insert failures 2.",
+    ],
 )
-def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
-    tmp_path, monkeypatch, repeat
+def test_solver_overflow_invalidates_a_clean_subprocess_exit(
+    tmp_path, monkeypatch, message
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from run_trials import _run_script
+
+    with pytest.raises(ValueError, match="Solver capacity overflow"):
+        _run_script(tmp_path / "run.log", "-c", f"print({message!r})")
+
+
+@pytest.mark.parametrize(
+    "repeat, baseline_overlap",
+    [
+        (dict(success=False, loss=0.1), False),
+        (dict(success=True, loss=0.8), False),
+        (None, False),
+        (dict(success=True, loss=0.8), True),
+    ],
+)
+def test_trial_selection_checks_repeats_and_qualifies_baselines(
+    tmp_path, monkeypatch, repeat, baseline_overlap
 ):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
     import run_trials
@@ -183,6 +228,9 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
         params = {"gain": 1, "damping": 0.1} | request["overrides"]
         params["damping"] = float(np.float32(params["damping"]))
         metrics = dict(success=True, loss={1: 1.0, 2: 0.1, 3: 0.2}[params["gain"]])
+        if baseline_overlap and not request["overrides"]:
+            # Neither the search nor the holdout may use this slip as a bound.
+            metrics.update(loss=0.0, severe_overlap=True)
         if "damping" in request["overrides"] and request["case"] == "search":
             if repeat is None:
                 raise ValueError("Failed before parameter readback")
@@ -197,7 +245,7 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
                 ),
                 dexsim="test",
                 parameters=params,
-                metrics=metrics,
+                metrics=dict(metrics, error=0.012),
                 fingerprint=request["case"],
             ),
         )
@@ -225,9 +273,67 @@ def test_repeated_setting_cannot_hide_a_failed_or_worse_trial(
         assert not (output / "regression.csv").exists()
         return
     run_trials._main()
+    with (output / "trials.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert len([r for r in rows if r["name"] == "baseline"]) == 2
+    assert all(float(r["error"]) == 0.012 and "trial_error" not in r for r in rows)
     report = yaml.safe_load((output / "best_config.yaml").read_text())
     assert report["verdict"] == "Holdout passed"
     assert report["overrides"] == {"gain": 3}
+
+
+def test_custom_metrics_and_solver_clock_validation(monkeypatch):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from run_trials import _validate
+
+    result = dict(
+        solver_diagnostics=_DIAG,
+        dexsim="test",
+        parameters={"gain": 1},
+        metrics=dict(success=True, loss=0.1),
+        fingerprint="case",
+    )
+    inspected = ("pure_vbd", False, "test")
+    for key in ("trial", "wall_s", "trial_error", "overrides"):
+        with pytest.raises(ValueError, match="Reserved trial fields"):
+            _validate(
+                dict(result, metrics=result["metrics"] | {key: 1}), None, {}, inspected
+            )
+    for clock in (
+        dict(num_substeps=True),
+        dict(num_substeps=1.0),
+        dict(dt=True, last_substep_dt=1.0),
+        dict(dt=1.0, last_substep_dt=True),
+        dict(dt=float("inf"), last_substep_dt=float("inf")),
+    ):
+        with pytest.raises(ValueError, match="timestep"):
+            _validate(
+                dict(result, solver_diagnostics=_DIAG | clock), None, {}, inspected
+            )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        dict(uid="tip", status="inside", pieces=True, com_mm=[0, 0, 0]),
+        dict(uid="tip", status="inside", pieces=1, com_mm=[False, 0, 0]),
+        dict(status="unresolved"),
+        dict(uid="tip", status="unresolved", assets=[{}]),
+    ],
+)
+def test_malformed_collision_evidence_still_writes_a_report(
+    tmp_path, monkeypatch, body
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    import run_trials
+
+    def adapter(_, directory):
+        run_trials._write(directory / "collision.json", dict(_PREFLIGHT, bodies=[body]))
+
+    monkeypatch.setattr(run_trials, "_run_adapter", adapter)
+    with pytest.raises(SystemExit, match="Incomplete collision inspection"):
+        run_trials._preflight(tmp_path, ["case"], _SCRIPTS / "pickup_trial.py")
+    assert "Stopped before tuning" in (tmp_path / "preflight.md").read_text()
 
 
 def test_preflight_grades_the_combined_hull_offset_across_cases(tmp_path, monkeypatch):
@@ -272,6 +378,40 @@ def test_preflight_grades_the_combined_hull_offset_across_cases(tmp_path, monkey
             run_trials._preflight(root, ["gap", case], script)
         report = (root / "preflight.md").read_text()
         assert "gap · warning" in report and "outside_hull · block" in report
+
+
+def test_collision_report_follows_selected_attachment_and_versioned_mesh(
+    tmp_path, monkeypatch
+):
+    import embodichain.data
+
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from _collision_sources import _sources
+    from run_trials import _collision_findings
+
+    mesh = tmp_path / "extract/ToolV4/pad.stl"
+    mesh.parent.mkdir(parents=True)
+    mesh.touch()
+    fragment = tmp_path / "gripper.urdf"
+    fragment.write_text("""<robot name="gripper">
+      <link name="mount"/><link name="tip"><collision><geometry>
+        <mesh filename="asset://Tool/pad.stl"/>
+      </geometry></collision></link><link name="unused"/>
+      <joint name="pad" type="fixed"><parent link="mount"/><child link="tip"/></joint>
+    </robot>""")
+    files = {"Tool/gripper.urdf": str(fragment), "Tool/pad.stl": str(mesh)}
+    monkeypatch.setattr(embodichain.data, "get_data_path", files.__getitem__)
+    # The simulation's temporary assembly has already been removed.
+    generated = tmp_path / "embodichain-urdf-test/robot.urdf"
+    cfg = SimpleNamespace(
+        fpath=generated,
+        urdf_attachments=[dict(file_path="Tool/gripper.urdf", root_links=["mount"])],
+    )
+    sources = _sources(cfg, "tip", [])
+    assert sources["files"] == [str(fragment), str(mesh), str(generated)]
+    assert str(fragment) not in _sources(cfg, "unused", [])["files"]
+    row = dict(sources, uid="robot", link="tip", status="unresolved", severity="block")
+    assert f"Generated file `{generated}`" in "\n".join(_collision_findings([row]))
 
 
 def test_missing_finger_stops_preflight_but_fixed_frame_is_exempt(
@@ -324,6 +464,49 @@ def test_missing_finger_stops_preflight_but_fixed_frame_is_exempt(
     report = (tmp_path / "preflight.md").read_text()
     assert "hand/tip" in report and "hand/pad" in report and str(urdf) in report
     assert "hand/frame" not in report
+
+
+def test_revo1_solver_fraction_limits_and_fixed_effort(monkeypatch):
+    from examples.sim.atomic_skill import revo1_qpos
+
+    # Construct the solver options without loading robot assets.
+    hand = SimpleNamespace(fpath="hand.urdf", control_parts={})
+    monkeypatch.setattr(revo1_qpos.BrainCoRevo1Cfg, "from_dict", lambda _: hand)
+    monkeypatch.setattr(revo1_qpos.URRobotCfg, "from_dict", lambda _: None)
+    data = dict(joint_names=np.array([]), q0=np.array([]))
+    for key in (
+        "coupling_options.proxy_relaxation",
+        "vbd_options.rigid_avbd_contact_alpha",
+    ):
+        group, name = key.split(".")
+        for value in (0.0, 1.0):
+            physics, _ = revo1_qpos._configs(data, {key: value})
+            assert physics.solver_cfg[group][name] == value
+        for value in (-0.001, 1.001):
+            with pytest.raises(ValueError, match="Invalid"):
+                revo1_qpos._configs(data, {key: value})
+    with pytest.raises(ValueError, match="Unsupported override eef.max_effort"):
+        revo1_qpos._configs(data, {"eef.max_effort": 0.5})
+
+
+def test_revo1_contact_requires_nonpositive_distance_on_a_current_object_pair():
+    import torch
+    from examples.sim.atomic_skill.revo1_qpos import _object_contacts
+
+    # Robot self-contact, a positive gap, exact touch, penetration, stale row.
+    report = SimpleNamespace(
+        actor_ids=torch.tensor([[1, 2], [1, 3], [3, 1], [2, 3], [3, 2]]),
+        distance=torch.tensor([-0.01, 0.002, 0.0, -0.0005, -0.1]),
+        count_device=torch.tensor([2]),
+    )
+    rows = torch.arange(5)
+    candidates, contacts, distance = _object_contacts(report, rows, 3)
+    assert (candidates, contacts) == (1, 0)
+    assert distance.item() == pytest.approx(0.002)
+    report.count_device.fill_(4)
+    candidates, contacts, distance = _object_contacts(report, rows, 3)
+    assert (candidates, contacts) == (3, 2)
+    assert distance.item() == pytest.approx(-0.0005)
 
 
 def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch):
@@ -446,6 +629,32 @@ def test_cylinder_containment_uses_native_dimensions(monkeypatch):
         result = _classify(np.array(point), shapes)
         assert result["status"] == "outside_hull"
         assert result["distance_mm"] == pytest.approx(offset, abs=2e-6)
+
+
+def test_mesh_com_inside_overlapping_shells_but_outside_a_hollow_solid(monkeypatch):
+    trimesh = pytest.importorskip("trimesh")
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from collision_check import _classify
+
+    def at_origin(*shells):
+        mesh = trimesh.util.concatenate(shells)
+        shape = SimpleNamespace(
+            name="shells",
+            shape_type=SimpleNamespace(name="MESH"),
+            vertices=mesh.vertices,
+            triangles=mesh.faces,
+            local_pose=np.eye(4),
+        )
+        return _classify(np.zeros(3), [shape])
+
+    box = trimesh.creation.box(extents=[0.2] * 3)
+    other = box.copy().apply_translation([0.05, 0, 0])
+    assert at_origin(box, other)["status"] == "inside"
+    cavity = box.copy().apply_scale(0.5)
+    cavity.invert()
+    result = at_origin(box, cavity)
+    assert result["status"] == "gap"
+    assert result["distance_mm"] == pytest.approx(50.0)
 
 
 @pytest.mark.parametrize("kind", ["CONVEX", "MESH"])

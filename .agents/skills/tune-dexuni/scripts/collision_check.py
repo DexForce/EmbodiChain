@@ -53,6 +53,19 @@ def _convex_distance(vertices: np.ndarray, point: np.ndarray) -> float:
     return _surface_distance(vertices[hull.simplices], point)
 
 
+def _inside_mesh(triangles: np.ndarray, point: np.ndarray) -> bool:
+    """Use signed solid angles for closed meshes away from the surface."""
+    # Overlapping outward shells add their winding numbers. An oppositely
+    # oriented inner shell still cancels the outer shell inside a cavity.
+    rays = triangles - point
+    rays /= np.linalg.norm(rays, axis=2, keepdims=True)
+    a, b, c = rays.transpose(1, 0, 2)
+    denominator = 1.0 + (a * b + b * c + c * a).sum(axis=1)
+    angles = 2.0 * np.arctan2(np.linalg.det(rays), denominator)
+    winding = angles.sum() / (4.0 * np.pi)
+    return bool(abs(winding) > 0.5)
+
+
 def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
     """Test in shape coordinates and return vertices in the common body frame."""
     pose = np.asarray(shape.local_pose, dtype=float)
@@ -101,7 +114,7 @@ def _piece(shape, com: np.ndarray) -> tuple[float, np.ndarray]:
             if not mesh.is_watertight or not mesh.is_winding_consistent:
                 raise ValueError("Triangle mesh has no reliable closed interior")
             distance = _surface_distance(mesh.triangles, point)
-            if distance > _COM_TOLERANCE_M and mesh.contains(point[None])[0]:
+            if distance > _COM_TOLERANCE_M and _inside_mesh(mesh.triangles, point):
                 distance = 0.0
     else:
         raise ValueError(f"Unsupported collision geometry {kind}")

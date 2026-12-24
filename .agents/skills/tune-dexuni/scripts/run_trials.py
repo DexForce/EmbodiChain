@@ -33,6 +33,22 @@ import yaml
 # Allow float32 pose noise at surfaces. The ratio screens for possible model errors.
 _COM_TOLERANCE_M = 1e-6
 _HULL_BLOCK_RATIO = 0.10
+_RESERVED_METRICS = {
+    "trial",
+    "case",
+    "name",
+    "overrides",
+    "wall_s",
+    "trial_error",
+    "grasp",
+    "fingerprint",
+    "parameters",
+}
+
+
+def _finite_number(value: object) -> bool:
+    """JSON booleans are not numeric solver or geometry evidence."""
+    return type(value) in (int, float) and math.isfinite(value)
 
 
 def _solver_ownership(path: str, feedback: bool) -> tuple[str, bool]:
@@ -161,27 +177,32 @@ def _validate(
             "Solver path, coupling or DexSim version differs from preflight"
         )
     if (
-        diag["num_substeps"] <= 0
+        type(diag["num_substeps"]) is not int
+        or diag["num_substeps"] <= 0
+        or not _finite_number(diag["dt"])
+        or not _finite_number(diag["last_substep_dt"])
         or diag["dt"] <= 0
+        or diag["last_substep_dt"] <= 0
         or not math.isclose(
             diag["last_substep_dt"] * diag["num_substeps"], diag["dt"], rel_tol=1e-5
         )
     ):
         raise ValueError("Native timestep disagrees with the reported outer interval")
     metrics = result["metrics"]
+    if not isinstance(metrics, dict):
+        raise ValueError("Expected a metrics object")
+    if reserved := _RESERVED_METRICS.intersection(metrics):
+        raise ValueError(f"Reserved trial fields in metrics: {sorted(reserved)}")
     if (
         type(metrics["success"]) is not bool
-        or type(metrics["loss"]) not in (float, int)
+        or not _finite_number(metrics["loss"])
         or metrics["loss"] < 0
-        or not math.isfinite(metrics["loss"])
     ):
         raise ValueError("Missing physical verdict or invalid loss")
     if not isinstance(result["fingerprint"], str) or not result["fingerprint"]:
         raise ValueError("Missing input fingerprint")
     params = result["parameters"]
-    if not isinstance(params, dict) or not all(
-        type(v) in (int, float) and math.isfinite(v) for v in params.values()
-    ):
+    if not isinstance(params, dict) or not all(map(_finite_number, params.values())):
         raise ValueError("Invalid effective parameter readback")
     if params.get("num_substeps", diag["num_substeps"]) != diag["num_substeps"]:
         raise ValueError("Substeps disagree with solver diagnostics")
@@ -223,7 +244,7 @@ def _candidate(raw: str) -> dict:
     if (
         not isinstance(value, dict)
         or not value
-        or not all(type(v) in (int, float) and math.isfinite(v) for v in value.values())
+        or not all(map(_finite_number, value.values()))
     ):
         raise argparse.ArgumentTypeError(
             "Expected a flat JSON object of finite numeric overrides"
@@ -258,9 +279,15 @@ def _collision_severity(row: dict) -> str:
     if row["status"] not in ("gap", "outside_hull"):
         return "block"
     tolerance_mm = 1000 * _COM_TOLERANCE_M
-    if not (row["nearest_shape"] and tolerance_mm < row["distance_mm"] < math.inf):
+    if not (
+        row["nearest_shape"]
+        and _finite_number(row["distance_mm"])
+        and row["distance_mm"] > tolerance_mm
+    ):
         raise ValueError("Missing nearest collision surface or distance.")
     offset = row["hull_distance_mm"]
+    if not _finite_number(offset):
+        raise ValueError("Expected a finite hull distance.")
     if row["status"] == "gap":
         if not 0 <= offset <= tolerance_mm:
             raise ValueError(
@@ -270,9 +297,11 @@ def _collision_severity(row: dict) -> str:
     diagonal = row["bbox_diagonal_mm"]
     ratio = row["hull_offset_ratio"]
     if not (
-        tolerance_mm < offset < math.inf
-        and 0 < diagonal < math.inf
-        and 0 < ratio < math.inf
+        tolerance_mm < offset
+        and _finite_number(diagonal)
+        and diagonal > 0
+        and _finite_number(ratio)
+        and ratio > 0
         and math.isclose(ratio, offset / diagonal)
     ):
         raise ValueError("Invalid COM offset or collision bounding box.")
@@ -312,14 +341,16 @@ def _collision_findings(issues: list[dict]) -> list[str]:
                     "",
                 ]
         else:
-            lines += [row.get("error", "Unresolved collision geometry."), ""]
+            lines += [str(row.get("error", "Unresolved collision geometry.")), ""]
         if row.get("source_error"):
             lines += [f"Verify source paths manually. {row['source_error']}", ""]
         for file in row.get("files", []):
-            folders = Path(file).parts
+            path = Path(file)
+            folders = path.parts
             label = (
                 "Generated file"
                 if {"assembled", "derived"}.intersection(folders)
+                or path.parent.name.startswith("embodichain-urdf-")
                 else "Extracted asset" if "extract" in folders else "Input"
             )
             lines.append(f"- {label} `{file}`")
@@ -371,9 +402,20 @@ def _run_script(log_path: Path, *args: str | Path) -> None:
             env=env,
             check=True,
         )
+    # Newton and VBD can drop contacts before the query's own drop counter.
+    capacity_warnings = (
+        "overflow - please increase",
+        "buffer overflowed",
+        "cache overflowed",
+        "hashtable insert failures",
+    )
     with log_path.open(errors="replace") as output:
-        if any("overflow - please increase" in line for line in output):
-            raise ValueError(f"Solver capacity overflow. Inspect {log_path}")
+        for line in output:
+            message = line.lower()
+            if any(marker in message for marker in capacity_warnings):
+                raise ValueError(
+                    f"Solver capacity overflow in {log_path}: {line.strip()}"
+                )
 
 
 def _run_adapter(adapter: Path, directory: Path) -> None:
@@ -462,9 +504,11 @@ def _preflight(
             if any(
                 row["status"] in ("inside", "gap", "outside_hull")
                 and not (
-                    row["pieces"] > 0
+                    type(row["pieces"]) is int
+                    and row["pieces"] > 0
+                    and isinstance(row["com_mm"], list)
                     and len(row["com_mm"]) == 3
-                    and all(map(math.isfinite, row["com_mm"]))
+                    and all(map(_finite_number, row["com_mm"]))
                 )
                 for row in bodies
             ):
@@ -475,9 +519,11 @@ def _preflight(
             for row in issues:
                 # Recheck the evidence even for custom adapters.
                 row["severity"] = _collision_severity(row)
+            findings = _collision_findings(issues) if issues else []
         except (
             subprocess.CalledProcessError,
             OSError,
+            OverflowError,
             KeyError,
             TypeError,
             ValueError,
@@ -495,8 +541,7 @@ def _preflight(
             f"Checked {checked} bodies (warnings {warned}, blockers {blocked}).",
             "",
         ]
-        if issues:
-            lines.extend(_collision_findings(issues))
+        lines.extend(findings)
         if warned:
             print(f"Collision warnings for {case} ({warned}). See {report}", flush=True)
         if blocked:
@@ -615,11 +660,12 @@ def _main() -> None:
             except (
                 subprocess.CalledProcessError,
                 OSError,
+                OverflowError,
                 ValueError,
                 KeyError,
                 TypeError,
             ) as exc:
-                row["error"] = str(exc)
+                row["trial_error"] = str(exc)
                 with (directory / "run.log").open("a") as log:
                     print(f"\nTrial rejected: {exc}", file=log)
                 print(
@@ -629,7 +675,7 @@ def _main() -> None:
             row["wall_s"] = round(time.monotonic() - start, 3)
             rows.append(row)
             _table(root / "trials.csv", rows)
-            if "error" in row:
+            if "trial_error" in row:
                 break
         return samples
 
@@ -645,7 +691,7 @@ def _main() -> None:
     best = {}
     bound = (
         min(m["loss"] for m in baseline) - args.tolerance
-        if all(m["success"] for m in baseline)
+        if all(_qualified(m) for m in baseline)
         else math.inf
     )
     batches = []
@@ -660,7 +706,7 @@ def _main() -> None:
 
     # An invalid run may have no readback and alias a successful setting after
     # solver rounding. Keep diagnostics, but never validate or export a winner.
-    if any("error" in row for row in rows):
+    if len(batches) != len(args.candidate):
         _report(root, ref, rows, {}, "Invalid trials", args.repeats, args.tolerance, [])
         raise SystemExit("Invalid trials. Inspect trials.csv and the numbered logs.")
 
@@ -688,7 +734,7 @@ def _main() -> None:
             return
         initial = max(m["loss"] for m in base)
         final = max(m["loss"] for m in test)
-        if all(m["success"] for m in base) and final > initial + args.tolerance:
+        if all(_qualified(m) for m in base) and final > initial + args.tolerance:
             rejected.append(
                 f"`{name}` worst loss rose from {initial:.6g} to {final:.6g}, "
                 f"exceeding the allowed increase of {args.tolerance:g}."
@@ -816,7 +862,7 @@ def _report(
         lines += [
             "The supplied qpos recording fixes the grasp. Affordance resampling was skipped.",
             "",
-            "Success requires lift above 50 mm, continuous robot contact from the end of lift and peak palm-relative drift below 50 mm until release. Loss is peak drift in metres.",
+            "Success requires lift above 50 mm, a robot–object signed distance at or below zero at the lift boundary and every carry sample, and peak palm-relative drift below 50 mm until release. Loss is peak drift in metres.",
             "",
             "| Trial | Case | Setting | Result | Lift (mm) | Drift at 0.60 s (mm) | Peak drift (mm) | Rotation (deg) | Contact frames | Wall (s) |",
             "|---|---|---|---|---:|---:|---:|---:|---:|---:|",
@@ -836,7 +882,7 @@ def _report(
         case = Path(row["case"]).name
         result = row.get("failure") or row.get("success", "invalid")
         line = f"| [{trial}]({trial}/run.log) | {case} | {row['name']} `{row['overrides']}` | {result} |"
-        if "error" in row:
+        if "trial_error" in row:
             line += " — |" * (6 if transport else 5 if pickup else 2)
         elif pickup:
             line += f" {1000*row['loss']:.3f} | {1000*row['final_lift_m']:.2f} | {row['max_rotation_rad']:.4f} | {1000*row['peak_ground_overlap_m']:.2f} | {row['replay_s']:.2f} |"

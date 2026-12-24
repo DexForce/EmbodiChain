@@ -118,8 +118,8 @@ def _record(directory, path, data, cfg, sim, robot, metrics, trace):
     params["pip.armature"] = armature[0, pip].unique().item()
     for key, drive in zip(_DRIVES, (kp, kd, armature), strict=True):
         params[f"eef.{key}"] = drive[0, hand].unique().item()
-    params["eef.max_effort"] = effort[0, hand].unique().item()
-    if not np.isclose(params["eef.max_effort"], 0.4):
+    # Keep the fixed finger effort limit out of the override allowlist.
+    if not np.isclose(effort[0, hand].unique().item(), 0.4):
         raise ValueError("Finger effort limit changed")
     carry = int(data.get("carry", 288))
     # A low final height can also mean that a lifted cylinder slipped back.
