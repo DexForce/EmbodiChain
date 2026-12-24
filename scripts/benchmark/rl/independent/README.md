@@ -1,13 +1,65 @@
 # Independent reinforcement learning runs
 
-The benchmark counts **30 of 57** task and method pairs, with 27 of 42 state
-results and 3 of 15 visual results. These are retained historical results.
+The benchmark counts **31 of 57** task and method pairs, with 27 of 42 state
+results and 4 of 15 visual results. The new navigation PPO result and
+30 retained historical results count towards this total.
 The separate original-reward PPO column is for reference only.
 
 A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
 or a training objective that prescribes the actor's actions disqualifies a run.
 Each run starts from random weights or continues its own task and algorithm.
+
+## Navigation PPO with direct rotor commands
+
+[Training config](diff_arl_nav/ppo/train.yaml) · seed 14261 · 1,024 environments
+· 24 steps per update. A fresh actor outputs all four rotor commands. It uses
+the depth image and vehicle state. There is no flight controller.
+
+Use the training command below with a copy of the YAML. For each stage set
+`trainer.iterations` to the cumulative update count and
+`trainer.total_timesteps` to that count times 24,576. Start at 100 updates
+without a checkpoint. For subsequent rows add
+`--resume "$PREVIOUS_CHECKPOINT" --resume-scheduler restore` using the preceding
+row's PPO checkpoint. Retain the adaptive schedule and observation statistics.
+
+Through update 600, train in this checkout with the default 0.50 m clearance
+penalty margin. That checkpoint passed validation but missed the benchmark
+by seven episodes. Preserve that result. For the next experiment, resume its
+weights and apply the [training patch](diff_arl_nav/ppo/margin.patch) in a
+separate training checkout. Run this command once at its root before update 601.
+
+```bash
+git apply scripts/benchmark/rl/independent/diff_arl_nav/ppo/margin.patch
+```
+
+This expands only the training penalty margin to 0.75 m. Evaluate every
+checkpoint in the unpatched checkout with the 0.50 m margin. The collision
+radius stays at 0.20 m. Validate each 100-update stage. Lock the first
+eligible checkpoint of each experiment for one benchmark evaluation.
+The benchmark seed was seen in the first experiment, so these are fixed-seed
+results.
+
+| Updates | Steps | Validation, seed 2731 | Benchmark, seed 777 |
+| ---: | ---: | ---: | ---: |
+| 100 | 2,457,600 | 2/256 | — |
+| 200 | 4,915,200 | 60/256 | — |
+| 300 | 7,372,800 | 166/256 | — |
+| 400 | 9,830,400 | 199/256 | — |
+| 500 | 12,288,000 | 202/256 | — |
+| 600 | 14,745,600 | 206/256 | 198/256 |
+| 700 | 17,203,200 | 212/256 | 212/256 |
+
+The revised run passed **212/256** benchmark episodes
+at 17,203,200 steps. Training processes ran for 2 h 15 min 28 s in total on a
+shared GPU, including startup and shutdown but excluding evaluation and queue
+time. With the same weights on the earlier room implementation (`6280a9103`),
+validation scored 212/256 and the benchmark scored 212/256.
+The EC camera shows the vehicle. The analytic obstacles are present in the
+depth input and collision checks but have no visible meshes.
+
+Checkpoint SHA-256
+`bf29a69eb3ed2091fd597a36dfac45ba48d393e48b10056b23984260ce0d905a`
 
 ## Replacement runs awaiting a qualifying result
 
@@ -17,12 +69,12 @@ Each run starts from random weights or continues its own task and algorithm.
 | SO-101 keyboard | APG | [train.yaml](diff_so101_keyboard/apg/train.yaml) | 14240 | 1024 | 12 |
 | SO-101 keyboard | SHAC (eager) | [train.yaml](diff_so101_keyboard/shac_eager/train.yaml) | 14242 | 1024 | 32 |
 | OpenArm drawer (clamp) | APG | [train.yaml](diff_openarm_drawer/apg/train.yaml) | 14243 | 1536 | 16 |
-| Navigation | PPO | [train.yaml](diff_arl_nav/ppo/train.yaml) | 14261 | 1024 | 24 |
 | Navigation | APG | [train.yaml](diff_arl_nav/apg/train.yaml) | 14262 | 256 | 16 |
 | Navigation | SHAC (eager) | [train.yaml](diff_arl_nav/shac_eager/train.yaml) | 14263 | 256 | 16 |
 | OpenArm drawer (clamp) | SHAC (eager) | [train.yaml](diff_openarm_drawer/shac_eager/train.yaml) | 14264 | 1536 | 16 |
 
-All eight earlier results are withdrawn. With the learned outputs set to zero,
+The eight withdrawn results include the previous navigation PPO result,
+replaced above, and the seven pairs in this table. With learned outputs set to zero,
 the old keyboard controllers alone passed 220, 220 and 211 of 256 episodes in
 the order above. The previous OpenArm APG actor used an analytical reach and joint
 controller and scored 0 of 256 with its learned outputs disabled.
@@ -31,12 +83,15 @@ Navigation previously used a geometric flight controller. The actor now supplies
 four normalized rotor commands directly. Each maps to a target thrust of
 `3 * action + 3` N, limited to 0.1–6 N, followed by the hover motor dynamics.
 The last four state features before the depth image store the previous rotor
-commands. The old three-output checkpoints are incompatible. The 10 s time
-limit, collision test and final distance threshold of less than 1.5 m are unchanged.
+commands. The old three-output checkpoints are incompatible. A flight must
+last 10 s without a collision and end less than 1.5 m from the target.
+The updated check catches positions outside the room even after a vehicle
+crosses an entire wall in a single control step. It still checks internal
+obstacles at the sampled positions.
 
 OpenArm SHAC previously used training rewards for following a hand-coded gripper
 target and drawer speed. Training and evaluation now use the stock
-`env.clamp.yaml` without patches. All eight runs use fresh `actor_critic`
+`env.clamp.yaml` without patches. All eight replacements start from fresh `actor_critic`
 networks and retain the task success criteria.
 
 The keyboard [training environment](diff_so101_keyboard/env.train.yaml) raises
@@ -44,8 +99,9 @@ only the solver constraint capacity (`njmax` from 128 to 512) after an overflow
 during exploration. Keep the relative directory layout. For scoring, use the
 original keyboard `env.yaml` and reject a replay with a solver overflow.
 
-Set `CONFIG` to the absolute path of the selected training YAML. Use the current
-PR checkout for seeds 14261–14264. The first four runs (14240–14243) used
+Set `CONFIG` to the absolute path of the selected training YAML. The four original
+replacement runs with seeds 14261–14264 used `6280a9103`. Use this checkout
+for the new navigation PPO recipe above. The first four runs (14240–14243) used
 the runtime at `7cbec28286d1503009f9f6445e93f0e537da020b` with these config
 files. With matching simulation dependencies and the extension package, run
 

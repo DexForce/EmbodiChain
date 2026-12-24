@@ -1,0 +1,11 @@
+--- a/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
++++ b/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
+@@ -86,7 +86,7 @@
+     #: Bounding sphere of the airframe and propellers.
+     RADIUS: float = 0.2
+     #: Clearance below which the smooth touch penalty starts.
+-    MARGIN: float = 0.5
++    MARGIN: float = 0.75
+     GOAL_RADIUS: float = 1.5
+     #: Rows and columns of the depth image, its range and the camera mount.
+     DEPTH_SHAPE: tuple[int, int] = (18, 32)
