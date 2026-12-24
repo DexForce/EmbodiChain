@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -25,6 +27,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 import pytest
@@ -169,6 +172,90 @@ def test_publisher_requires_complete_matching_pair(tmp_path: Path) -> None:
     (dist / "embodichain_extensions-1.2.2.tar.gz").unlink()
     source.unlink()
     assert check() != 0
+
+
+def test_publisher_runs_projects_independently() -> None:
+    job = _load_workflow("release-publish.yml")["jobs"]["publish"]
+    assert job["strategy"]["fail-fast"] == "false"
+    assert set(job["strategy"]["matrix"]["package"]) == {"sdk", "extensions"}
+    (upload,) = [
+        step
+        for step in job["steps"]
+        if "gh-action-pypi-publish" in step.get("uses", "")
+    ]
+    assert upload["with"]["packages-dir"] == "publish/${{ matrix.package }}/"
+
+
+def test_publisher_resume_requires_main() -> None:
+    assert _eligible_jobs("release-publish.yml", "workflow_dispatch") == {"publish"}
+    assert not _eligible_jobs(
+        "release-publish.yml", "workflow_dispatch", ref="refs/heads/other"
+    )
+
+
+@pytest.mark.parametrize(
+    "mode", ["fresh", "partial", "complete", "mismatch", "unavailable"]
+)
+def test_publisher_stages_only_missing_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """A retry must preserve the validated input and never replace published files."""
+    steps = _load_workflow("release-publish.yml")["jobs"]["publish"]["steps"]
+    stage = next(step for step in steps if step.get("id") == "stage")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("RELEASE_TAG", "v0.4.0")
+    monkeypatch.setenv(
+        "GITHUB_EVENT_NAME", "release" if mode == "fresh" else "workflow_dispatch"
+    )
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    files = {}
+    for project in ("embodichain", "embodichain-extensions"):
+        files[project] = []
+        for suffix in ("-py3-none-any.whl", ".tar.gz"):
+            name = f"{project.replace('-', '_')}-0.4.0{suffix}"
+            (dist / name).write_bytes(name.encode())
+            files[project].append(name)
+
+    def lookup(url: str, *, timeout: int) -> BytesIO:
+        assert mode != "fresh"
+        project = url.split("/")[-3]
+        assert url == f"https://pypi.org/pypi/{project}/0.4.0/json"
+        if mode == "unavailable":
+            raise HTTPError(url, 503, "Unavailable", {}, None)
+        if mode == "partial" and project == "embodichain-extensions":
+            raise HTTPError(url, 404, "Not found", {}, None)
+        rows = []
+        for name in files[project][: 1 if mode == "partial" else 2]:
+            digest = hashlib.sha256(name.encode()).hexdigest()
+            if mode == "mismatch" and project == "embodichain-extensions":
+                digest = "0" * 64
+            rows.append({"filename": name, "digests": {"sha256": digest}})
+        return BytesIO(json.dumps({"urls": rows}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", lookup)
+    if mode in {"mismatch", "unavailable"}:
+        with pytest.raises(SystemExit if mode == "mismatch" else HTTPError):
+            exec(stage["run"], {})
+        return
+    exec(stage["run"], {})
+    for key, project in (
+        ("sdk", "embodichain"),
+        ("extensions", "embodichain-extensions"),
+    ):
+        expected = set(files[project])
+        if mode == "complete":
+            expected.clear()
+        elif mode == "partial" and key == "sdk":
+            expected.remove(files[project][0])
+        staged = tmp_path / "publish" / key
+        assert {path.name for path in staged.iterdir()} == expected
+        assert f"{key}={str(bool(expected)).lower()}" in output.read_text().splitlines()
+        for name in expected:
+            assert (staged / name).read_bytes() == (dist / name).read_bytes()
+    assert len(list(dist.iterdir())) == 4
 
 
 @pytest.mark.parametrize("event_name", ["schedule", "workflow_dispatch"])
