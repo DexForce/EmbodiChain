@@ -17,6 +17,30 @@ including startup. Recording the benchmark replay reproduced all 256 outcomes.
 Checkpoint SHA-256
 `71833941e01e2117951cab5580fa90ca3f974bf393f79d108934f28b4b272345`.
 
+## APG
+
+[Initial config](apg/train.yaml) · [Continuation](apg/continue.yaml) ·
+seed 0 · 4,096 environments · 64 steps per update · 262,144 transitions per
+update. The initial run started from random weights. The continuation used
+only its own APG checkpoint and optimizer state. Both stages used the
+original task reward. The earlier 256-environment run scored 243/256 at
+3,276,800 transitions.
+
+| Stage | Update | Transitions | Validation, seed 2731 | Benchmark, seed 777 |
+| --- | ---: | ---: | ---: | ---: |
+| Initial | 60 | 15,728,640 | 210/256 | 200/256 |
+| Continued | 70 | 18,350,080 | 226/256 | 226/256 |
+
+Validation runs every 10 updates. The first checkpoint to qualify for the
+benchmark fell five episodes short there. The second stage restarted the
+cosine schedule at 0.0002. Ten more updates passed both checks. The two
+training intervals took 51 min 9 s and 6 min 53 s through each listed
+checkpoint, including startup and excluding evaluation. The EC replay
+reproduced all 256 outcomes. The two checkpoints have these SHA-256 digests.
+
+- Update 60 · `daa524910cf0d203e7e521b2b16eb50f0a763704972c6f51fd36042a15501238`
+- Update 70 · `b34e245eaf835e82fdc611a3ed161464cfa17c6d4bfabb9cd84b4e7c9f7df60c`
+
 ## SHAC (eager)
 
 [Training config](shac_eager/train.yaml) · [Evaluation config](shac_eager/eval.yaml) ·
@@ -55,6 +79,16 @@ python -m embodichain.learning.rl.train --config "$RECIPE/ppo/train.yaml"
 python -m embodichain.learning.rl.train --config "$RECIPE/shac_eager/train.yaml"
 ```
 
+For APG, start with the initial configuration. Set `APG60` to the absolute
+path of its `v4096_cart_apg_step_15728640.pt` file. Continue from that
+checkpoint using the same training checkout.
+
+```bash
+python -m embodichain.learning.rl.train --config "$RECIPE/apg/train.yaml"
+python -m embodichain.learning.rl.train --config "$RECIPE/apg/continue.yaml" \
+    --resume "$APG60" --resume-scheduler restart
+```
+
 The patch is specific to the default differentiable, two-frame RGB
 observation. Use one environment instance per training process. It binds
 that instance's image generator to the image network for the lifetime of
@@ -74,9 +108,9 @@ observation while keeping its pixels fixed left the actor output unchanged.
 
 ## Evaluation
 
-Start a fresh process in the **unpatched** checkout. Use the PPO training
-YAML or the SHAC evaluation YAML with the original `env.yaml`, 256 evaluation environments and deterministic
-actions. The full observation contains the four state values followed by
+Start a fresh process in the **unpatched** checkout. Use the PPO or APG
+training YAML for the relevant stage or the SHAC evaluation YAML with the
+original `env.yaml`, 256 evaluation environments and deterministic actions. The full observation contains the four state values followed by
 55,296 RGB values. Load the policy state strictly. Count only each world's
 first episode. All worlds must finish. Select the first checkpoint scoring
 at least 205/256 on seed 2731, then evaluate those exact weights once on
