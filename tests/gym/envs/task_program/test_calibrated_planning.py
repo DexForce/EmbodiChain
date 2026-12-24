@@ -154,11 +154,17 @@ def test_physical_rows_and_collision_gate(
 
     gate = selected.parallel_safety_validator
     lanes = {"west": frame(commands[0]), "east": frame(commands[1])}
+    # The last active lane is still checked against the idle arm.
+    gate.validate(branch_frames={"west": lanes["west"]}, merged_frame=lanes["west"])
     gate.validate(branch_frames=lanes, merged_frame=frame(*commands))
     with monkeypatch.context() as patch:
         poses = env.robots["unit_a"].get_local_pose(True).clone()
         poses[1] = env.robots["unit_b"].get_local_pose(True)[1]
         patch.setattr(env.robots["unit_a"], "get_local_pose", lambda *_: poses)
+        with pytest.raises(ParallelSafetyError, match="Collision in env 1"):
+            gate.validate(
+                branch_frames={"west": lanes["west"]}, merged_frame=lanes["west"]
+            )
         with pytest.raises(ParallelSafetyError, match="Collision in env 1"):
             gate.validate(branch_frames=lanes, merged_frame=frame(*commands))
     with monkeypatch.context() as patch:

@@ -273,7 +273,7 @@ class _CalibratedSafety:
     ) -> None:
         """Validate the actual joint targets, including idle drive holds."""
         rows = merged_frame.env_ids
-        if len(branch_frames) < 2 or any(
+        if not branch_frames or any(
             not torch.equal(f.env_ids, rows) for f in branch_frames.values()
         ):
             raise ParallelSafetyError(

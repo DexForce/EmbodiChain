@@ -502,6 +502,21 @@ def _robot_cfg_from_dict(config: dict) -> RobotCfg:
     return RobotCfg.from_dict(robot_config)
 
 
+def _robot_declarations(declaration: dict) -> list[RobotCfg]:
+    """Use the same robots and mounted sensors for live and shared rollouts."""
+    if "robots" in declaration:
+        if (
+            set(declaration) != {"robots"}
+            or not isinstance(declaration["robots"], list)
+            or not declaration["robots"]
+        ):
+            raise ValueError(
+                "simulation.robots must be a nonempty list without inline robot fields"
+            )
+        return [_robot_cfg_from_dict(row) for row in declaration["robots"]]
+    return [_robot_cfg_from_dict(declaration)]
+
+
 def _collect_sensor_cfgs(
     robot_cfg: RobotCfg | None, sensors: Sequence[SensorCfg]
 ) -> list[SensorCfg]:
@@ -1039,19 +1054,7 @@ def config_to_cfg(
         ),
     )
 
-    declaration = config["robot"]
-    if "robots" in declaration:
-        if (
-            set(declaration) != {"robots"}
-            or not isinstance(declaration["robots"], list)
-            or not declaration["robots"]
-        ):
-            raise ValueError(
-                "simulation.robots must be a nonempty list without inline robot fields"
-            )
-        robots = [_robot_cfg_from_dict(row) for row in declaration["robots"]]
-    else:
-        robots = [_robot_cfg_from_dict(declaration)]
+    robots = _robot_declarations(config["robot"])
     for robot in robots:
         robot.enable_sensor = env_cfg.enable_sensor
         if getattr(robot, "source", None) is not None:
@@ -2392,12 +2395,16 @@ def init_rollout_buffer_from_config(
     # Parse sensor
     sensor_desc = {}
     if config.get("enable_sensor", True):
-        robot_cfg = _robot_cfg_from_dict(config["robot"]) if "robot" in config else None
+        robots = _robot_declarations(config["robot"]) if "robot" in config else []
+        independent = [
+            SensorCfg.from_dict({"sensor_type": "Camera", **s})
+            for s in config.get("sensor", [])
+        ]
         sensor_cfgs = _collect_sensor_cfgs(
-            robot_cfg,
+            None,
             [
-                SensorCfg.from_dict({"sensor_type": "Camera", **s})
-                for s in config.get("sensor", [])
+                *independent,
+                *(s for robot in robots for s in getattr(robot, "sensors", ())),
             ],
         )
         for sensor_cfg in sensor_cfgs:
