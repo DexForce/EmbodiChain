@@ -17,22 +17,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from unittest.mock import MagicMock
 
-import numpy as np
 import pytest
 import torch
 
 from embodichain.lab.sim.sensors.camera import Camera, CameraCfg
 
 pytestmark = pytest.mark.no_sim
-
-
-class _View:
-    def __init__(self) -> None:
-        self.pose = np.zeros((4, 4), dtype=np.float32)
-
-    def set_local_pose(self, pose: np.ndarray) -> None:
-        self.pose = pose.copy()
 
 
 # Pose exercises every shared env_ids normalization path. Each look-at
@@ -58,7 +50,9 @@ _RESET_CASES = [
 
 @pytest.mark.parametrize(("extrinsics_kind", "env_ids"), _RESET_CASES)
 def test_reset_preserves_batch_dimension_and_unselected_views(
-    extrinsics_kind: str, env_ids: Sequence[int] | torch.Tensor | None
+    monkeypatch: pytest.MonkeyPatch,
+    extrinsics_kind: str,
+    env_ids: Sequence[int] | torch.Tensor | None,
 ) -> None:
     """Sequence indices select camera rows for both extrinsics representations."""
     if extrinsics_kind == "pose":
@@ -72,17 +66,19 @@ def test_reset_preserves_batch_dimension_and_unselected_views(
     camera = Camera.__new__(Camera)
     camera.cfg = CameraCfg(uid="camera", extrinsics=extrinsics)
     camera.device = torch.device("cpu")
-    camera._entities = [_View() for _ in range(3)]
-    camera._num_instances = len(camera._entities)
+    camera._num_instances = 3
+    batch = MagicMock()
+    monkeypatch.setattr(Camera, "_batch", batch)
     camera._is_destroyed = False
     camera._ground_plane_visibility = [camera.cfg.ground_plane_visible] * 3
     camera.reset(env_ids)
 
     expected = camera.cfg.extrinsics.transformation.clone()
     expected[:3, 1:3].neg_()
-    selected = set(range(3) if env_ids is None else map(int, env_ids))
-    for row, view in enumerate(camera._entities):
-        torch.testing.assert_close(
-            torch.from_numpy(view.pose),
-            expected if row in selected else torch.zeros((4, 4)),
-        )
+    rows = None if env_ids is None else list(map(int, env_ids))
+    batch.apply_pose.assert_called_once()
+    assert batch.apply_pose.call_args.kwargs == {"rows": rows, "frame": "local"}
+    count = 3 if rows is None else len(rows)
+    torch.testing.assert_close(
+        batch.apply_pose.call_args.args[0], expected.expand(count, 4, 4)
+    )

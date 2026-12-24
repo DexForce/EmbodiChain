@@ -31,7 +31,11 @@ from embodichain.lab.sim._render_selection import (
     _normalize_render_rows,
     _select_render_values,
 )
-from embodichain.utils.math import matrix_from_quat, quat_from_matrix, look_at_to_pose
+from embodichain.utils.math import (
+    look_at_to_pose,
+    quat_from_matrix,
+    xyz_quat_to_4x4_matrix,
+)
 from embodichain.utils import logger, configclass
 
 if TYPE_CHECKING:
@@ -878,25 +882,19 @@ class Camera(BaseSensor):
                 ``(N, 7)`` vectors in ``(x, y, z, qx, qy, qz, qw)`` order.
             env_ids (Sequence[int] | None): The environment IDs to set the pose for. If None, set for all environments.
         """
-        if env_ids is None:
-            local_env_ids = range(len(self._entities))
-        else:
-            local_env_ids = env_ids
-
-        pose = pose.cpu()
+        rows, offsets = _normalize_render_rows(env_ids, self.num_instances)
+        pose = pose.float()
         if pose.dim() == 2 and pose.shape[1] == 7:
-            pose_matrix = torch.eye(4).unsqueeze(0).repeat(pose.shape[0], 1, 1)
-            pose_matrix[:, :3, 3] = pose[:, :3]
-            pose_matrix[:, :3, :3] = matrix_from_quat(pose[:, 3:7])
-            for i, env_idx in enumerate(local_env_ids):
-                self._entities[env_idx].set_local_pose(pose_matrix[i].numpy())
-        elif pose.dim() == 3 and pose.shape[1:] == (4, 4):
-            for i, env_idx in enumerate(local_env_ids):
-                self._entities[env_idx].set_local_pose(pose[i].numpy())
-        else:
+            pose = xyz_quat_to_4x4_matrix(pose)
+        elif pose.dim() != 3 or pose.shape[1:] != (4, 4):
             logger.log_error(
                 f"Invalid pose shape {pose.shape}. Expected (N, 7) or (N, 4, 4)."
             )
+        # apply_ordered() observes batch writes, but can overtake scalar view setters.
+        self._apply_local_pose(_select_render_values(pose, offsets, 2), rows)
+
+    def _apply_local_pose(self, pose: torch.Tensor, rows: list[int] | None) -> None:
+        self._batch.apply_pose(pose, rows=rows, frame="local")
 
     def get_local_pose(self, to_matrix: bool = False) -> torch.Tensor:
         """Get the local pose of the camera.
