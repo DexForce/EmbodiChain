@@ -91,6 +91,40 @@ def _recorded_pick(request, plan) -> dict:
     return identity
 
 
+def _refined_grasp(request, plan, report: dict) -> dict:
+    """Read the selected anchor and paired closing target from the final Pick."""
+    import torch
+
+    index = report["candidate_index"]
+    endpoint = request.binding.endpoint("primary", "grasp")
+    held = plan.expected_effects.held_object_updates[endpoint.task_state_key]
+    if held is None or type(index) is not int or index < 0:
+        raise ValueError("Missing refined Pick candidate or held-object transform")
+    pose = held.object_to_eef
+    close = held.grasp_qpos
+    if close is None:
+        # Recorded fingers retain the closed command through the last lift sample.
+        close = plan.joint_trajectory.positions[:, -1, list(endpoint.target.joint_ids)]
+    if (
+        pose.shape != (1, 4, 4)
+        or close.shape != (1, len(endpoint.target.joint_ids))
+        or not close.numel()
+        or not torch.isfinite(pose).all()
+        or not torch.isfinite(close).all()
+    ):
+        raise ValueError("Invalid refined Pick pose or closing command")
+    return {
+        "skill": request.skill_id,
+        "endpoint": "grasp",
+        "entity_id": request.goal.semantics.entity_id,
+        "hand": endpoint.target.target_id,
+        "label": f"{report.get('label_key', 'mesh')}:{report.get('label_id', index)}:None",
+        "candidate_index": index,
+        "pose": pose[0].tolist(),
+        "close_qpos": close[0].tolist(),
+    }
+
+
 def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed: int):
     """Observe the final label choice, changing only grasp sampling for holdouts."""
     from embodichain.lab.sim.affordance.sampling import AffordanceSamplingContext
@@ -106,24 +140,27 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
     def plan(engine, request, context=None, **kwargs):
         if request.skill_id not in SAMPLED_GRASP_SKILLS:
             return original(engine, request, context, **kwargs)
-        if request.skill_id == "pick_up" and kwargs.get("nominal_source") is not None:
-            result = original(engine, request, context, **kwargs)
-            if result.plan_success.any():
-                recorded.append(_recorded_pick(request, result))
-            return result
+        source = kwargs.get("nominal_source") if request.skill_id == "pick_up" else None
         current = context if context is not None else engine.initial_context()
-        sampled = any(
-            _grasp_label_inputs(
-                request,
-                engine.grasp_pose_generators,
-                current,
-                require_all_hands=False,
-                handover_from_held=False,
+        if source is not None:
+            sampled = (
+                getattr(source, "refinement", None) is not None
+                and request.goal.grasp_xpos is None
+                and request.skill_options.fixed_object_to_eef is None
             )
-        )
-        if not sampled:
+        else:
+            sampled = any(
+                _grasp_label_inputs(
+                    request,
+                    engine.grasp_pose_generators,
+                    current,
+                    require_all_hands=False,
+                    handover_from_held=False,
+                )
+            )
+        if not sampled and source is None:
             return original(engine, request, context, **kwargs)
-        if branch:
+        if branch and sampled:
             stream = current.affordance_sampling or AffordanceSamplingContext(seed=seed)
             current = replace(
                 current,
@@ -134,6 +171,23 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
         result = original(engine, request, current, **kwargs)
         if not result.plan_success.any():
             # Preserve the planner's own failure code in the runtime events.
+            return result
+        if source is not None:
+            identity = _recorded_pick(request, result)
+            report = result.diagnostics.metadata.get("refinement") or {}
+            origin = report.get("anchor_origin")
+            if sampled and origin != "affordance_mesh":
+                raise ValueError(
+                    "Missing sampled refinement evidence for external Pick"
+                )
+            if report:
+                identity["anchor_origin"] = origin
+                grasp = _refined_grasp(request, result, report)
+                if origin == "affordance_mesh":
+                    selected.append(grasp)
+                else:
+                    identity["fixed_grasp"] = grasp
+            recorded.append(identity)
             return result
         before = len(selected)
         samples = result.diagnostics.metadata.get("affordance_sample") or {}
@@ -262,7 +316,14 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         if selected:
             identity = json.dumps(
                 [
-                    (g["skill"], g["endpoint"], g["entity_id"], g["hand"], g["label"])
+                    (
+                        g["skill"],
+                        g["endpoint"],
+                        g["entity_id"],
+                        g["hand"],
+                        g["label"],
+                        g.get("candidate_index"),
+                    )
                     for g in selected
                 ]
             )

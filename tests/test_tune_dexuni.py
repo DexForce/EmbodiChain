@@ -814,3 +814,96 @@ def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
         labels.clear()
         with pytest.raises(ValueError, match="Missing physical grasp selection"):
             AtomicSkillEngine._plan_request(engine, request, context)
+
+
+def test_refined_external_pick_freezes_the_selected_grasp_and_resamples(monkeypatch):
+    from dataclasses import make_dataclass
+    import torch
+    from embodichain.lab.sim.atomic_skills import AtomicSkillEngine
+
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from task_trial import _record_grasps
+    from run_trials import _validate, _check_distinct
+
+    hand = SimpleNamespace(
+        target=SimpleNamespace(target_id="eef", joint_ids=(1,)), task_state_key="arm"
+    )
+    request = SimpleNamespace(
+        skill_id="pick_up",
+        binding=SimpleNamespace(endpoint=lambda *_: hand),
+        goal=SimpleNamespace(
+            semantics=SimpleNamespace(entity_id="cube"), grasp_xpos=None
+        ),
+        skill_options=SimpleNamespace(fixed_object_to_eef=None),
+    )
+    context = make_dataclass("Context", ["affordance_sampling"])(None)
+    source = SimpleNamespace(refinement=object())
+
+    def plan(_, request, current, *, nominal_source):
+        assert nominal_source is source
+        index = (
+            current.affordance_sampling.branch_override
+            if current.affordance_sampling
+            else 0
+        )
+        pose = torch.eye(4)[None]
+        pose[0, 0, 3] = 0.005 * index
+        held = SimpleNamespace(object_to_eef=pose, grasp_qpos=torch.tensor([[0.01]]))
+        metadata = dict(
+            source_id="src",
+            source_revision="r",
+            unit_id="u",
+            authority="eef_pose",
+            prototype_sha256="a" * 64,
+            gripper_mode="semantic",
+            refinement=dict(
+                anchor_origin="affordance_mesh",
+                candidate_index=index,
+                label_key="cube",
+                label_id=10 + index,
+            ),
+        )
+        return SimpleNamespace(
+            diagnostics=SimpleNamespace(backend="external_nominal", metadata=metadata),
+            plan_success=torch.tensor([True]),
+            expected_effects=SimpleNamespace(held_object_updates={"arm": held}),
+        )
+
+    monkeypatch.setattr(AtomicSkillEngine, "_plan_request", plan)
+    trials = []
+    for branch in (0, 1, 2):
+        selected, recorded = [], []
+        with _record_grasps(selected, recorded, branch=branch, seed=7):
+            AtomicSkillEngine._plan_request(
+                object(), request, context, nominal_source=source
+            )
+        assert selected[0]["label"] == f"cube:{10 + branch}:None"
+        assert selected[0]["candidate_index"] == branch
+        assert selected[0]["pose"][0][3] == pytest.approx(0.005 * branch)
+        assert selected[0]["close_qpos"] == pytest.approx([0.01])
+        result = dict(
+            solver_diagnostics=_DIAG,
+            dexsim="test",
+            parameters={},
+            metrics=dict(success=True, loss=0.1),
+            fingerprint=str(branch),
+            recorded_picks=recorded,
+            program_grasps=selected,
+        )
+        if branch:
+            _check_distinct(result, trials, trials[0]["program_grasps"])
+        trials.append(result)
+
+    baseline = trials[0]
+    grasp = baseline["program_grasps"][0]
+    for change in (
+        dict(label="other:10:None"),
+        dict(candidate_index=1),
+        dict(pose=trials[1]["program_grasps"][0]["pose"]),
+        dict(close_qpos=[0.02]),
+    ):
+        changed = dict(baseline, program_grasps=[grasp | change])
+        with pytest.raises(
+            ValueError, match="grasp identity, pose or closing command changed"
+        ):
+            _validate(changed, baseline, {}, ("pure_vbd", False, "test"))

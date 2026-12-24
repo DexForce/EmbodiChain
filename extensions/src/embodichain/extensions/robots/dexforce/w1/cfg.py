@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 import typing
 
 import numpy as np
@@ -95,6 +96,17 @@ class DexforceW1Cfg(RobotCfg):
 
         cfg = cls()
         cfg._build_defaults(init_dict)
+        # The shared merge operates on dictionary keys. Drop only preset PIPs
+        # covered by user patterns so each joint still matches one rule.
+        drives = init_dict.get("joint_drive_props")
+        overrides = drives.get("armature") if isinstance(drives, dict) else None
+        defaults = cfg.joint_drive_props.armature
+        if isinstance(defaults, dict) and isinstance(overrides, dict):
+            cfg.joint_drive_props.armature = {
+                joint: value
+                for joint, value in defaults.items()
+                if not any(re.fullmatch(pattern, joint) for pattern in overrides)
+            }
         cfg = merge_robot_cfg(cfg, init_dict)
         cfg._compose_user_eef_overrides(init_dict)
         return cfg
@@ -344,10 +356,11 @@ class DexforceW1Cfg(RobotCfg):
             # Keep the light passive PIP joints close to their mimic targets
             # with an open hand at 100 Hz and one integration substep.
             joint_drive_props.armature = {
-                f"{side.name}_(INDEX|MIDDLE|RING|PINKY)_PIP": 5e-6
+                f"{side.name}_{finger}_PIP": 5e-6
                 for side in DexforceW1ArmSide
                 if self.hand_types.get(side, DexforceW1HandBrand.BRAINCO_HAND)
                 == DexforceW1HandBrand.BRAINCO_HAND
+                for finger in ("INDEX", "MIDDLE", "RING", "PINKY")
             } or None
 
         return {

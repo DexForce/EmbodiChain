@@ -18,6 +18,7 @@ needs a different local entry hint.
 | Skill | Canonical path | Purpose |
 | --- | --- | --- |
 | `/add-atomic-skill` | `.agents/skills/add-atomic-skill/SKILL.md` | Scaffold simulation atomic skills. |
+| `/tune-dexuni` | `.agents/skills/tune-dexuni/SKILL.md` | Check collision models and tune DexUni physics for atomic skill examples and Task Programs. |
 | `/add-task-env` | `.agents/skills/add-task-env/SKILL.md` | Scaffold `EmbodiedEnv` task environments. |
 | `/add-functor` | `.agents/skills/add-functor/SKILL.md` | Add observation, reward, event, action, dataset, or randomization functors. |
 | `/add-test` | `.agents/skills/add-test/SKILL.md` | Write tests following project conventions. |

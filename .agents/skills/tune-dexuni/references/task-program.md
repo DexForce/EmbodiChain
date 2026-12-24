@@ -53,12 +53,16 @@ pose, endpoint, order or closing target. After selection it requests two new
 affordance branches with the deployment seed unchanged. For each object and
 hand, every sampled grasp must differ in label and object-relative pose from
 all grasps used in the search and earlier branches, even across repeated
-calls. Each branch must pass its own paired checks. Only calls that
-sample a grasp require selection evidence and fresh branches. An external
-Pick takes its motion from the bound prototype. Its refinement may consult
-labels, but the adapter keeps its source identity fixed in `recorded_picks`
-and checks the joint commands and timing for qpos replay. Other Picks in
-the same program can still sample independently.
+calls. Each branch must pass its own paired checks.
+
+For an external Pick, `recorded_picks` keeps the prototype identity fixed.
+The adapter checks joint commands and timing for qpos replay. Fixed recordings
+and explicit grasp targets do not consume sampling branches. When an
+`eef_pose` refinement selects a mesh grasp, `program_grasps` also records
+the selected label, candidate index, object-relative pose and closing target.
+Branches 1 and 2 request the next two feasible anchors within the original
+refinement limits. Missing or repeated grasps fail the holdout.
+
 The expert can respond to measured state, so inspect retries
 and segment boundaries before attributing a change to contacts alone.
 

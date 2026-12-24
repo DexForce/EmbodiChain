@@ -332,6 +332,29 @@ def test_dexforce_w1_roundtrip():
     assert type(cfg2.root_props) is ArticulationRootPropertiesCfg
 
 
+def test_w1_brainco_armature_overrides_preserve_unmatched_followers(
+    monkeypatch, tmp_path
+):
+    from embodichain.utils.string import resolve_matching_names_values
+
+    _mock_w1_asset_paths(monkeypatch, tmp_path)
+    joints = [
+        f"{side}_{finger}_PIP"
+        for side in ("LEFT", "RIGHT")
+        for finger in ("INDEX", "MIDDLE", "RING", "PINKY")
+    ]
+    overrides = {"LEFT_INDEX_PIP": 1e-4, "RIGHT_(INDEX|RING)_PIP": 2e-4}
+    cfg = DexforceW1Cfg.from_dict(
+        {"version": "v021", "joint_drive_props": {"armature": overrides}}
+    )
+    for robot in (cfg, DexforceW1Cfg.from_dict(cfg.to_dict())):
+        _, matched, values = resolve_matching_names_values(
+            robot.joint_drive_props.armature, joints
+        )
+        assert matched == joints
+        assert values == [1e-4, 5e-6, 5e-6, 5e-6, 2e-4, 5e-6, 2e-4, 5e-6]
+
+
 def test_dexforce_w1_solver_cfg_is_srs_and_set_once():
     cfg = DexforceW1Cfg.from_dict({})
     assert isinstance(cfg.solver_cfg["left_arm"], SRSSolverCfg)

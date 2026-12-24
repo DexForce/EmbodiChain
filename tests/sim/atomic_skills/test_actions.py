@@ -2193,6 +2193,24 @@ def test_pick_uses_normalized_prototype_and_rejects_moved_fixed_scene() -> None:
     refined = engine.plan(sampled_invocation, changed, nominal_source=refined_provider)
     held = refined.expected_effects.held_object_updates["arm"]
     torch.testing.assert_close(held.grasp_qpos, commands[1:])
+    assert refined.diagnostics.metadata["refinement"]["label_id"] == 1
+    alternate = engine.plan(
+        sampled_invocation,
+        replace(
+            changed,
+            affordance_sampling=AffordanceSamplingContext(count=2, branch_override=1),
+        ),
+        nominal_source=refined_provider,
+    )
+    report = alternate.diagnostics.metadata["refinement"]
+    assert (report["label_key"], report["label_id"], report["candidate_index"]) == (
+        "physical",
+        0,
+        1,
+    )
+    other = alternate.expected_effects.held_object_updates["arm"]
+    torch.testing.assert_close(other.object_to_eef, poses[:1])
+    torch.testing.assert_close(other.grasp_qpos, commands[:1])
     for stale in (
         replace(ranked, close_qpos=commands.flip(0)),
         replace(ranked, poses=poses.flip(0)),

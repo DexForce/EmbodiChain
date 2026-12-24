@@ -229,9 +229,16 @@ def _validate(
             or not frozen
             or _program_calls(planned) != _program_calls(frozen)
             or not _same_poses(planned, frozen)
-            or [g["close_qpos"] for g in planned] != [g["close_qpos"] for g in frozen]
+            or any(
+                new["label"] != old["label"]
+                or new.get("candidate_index") != old.get("candidate_index")
+                or new["close_qpos"] != old["close_qpos"]
+                for new, old in zip(planned, frozen, strict=True)
+            )
         ):
-            raise ValueError("Task Program grasp pose or closing command changed")
+            raise ValueError(
+                "Task Program grasp identity, pose or closing command changed"
+            )
     expected = {**reference["parameters"], **overrides}
     if expected.keys() != params.keys():
         raise ValueError("Parameter set changed")
