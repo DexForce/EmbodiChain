@@ -7,9 +7,9 @@ presets, and benchmarks. Both packages use the same release version.
 
 > [!NOTE]
 > Starting with 0.4.0, `pip install embodichain` installs the SDK alone.
-> To keep the official features bundled in 0.3.3, upgrade with
-> `embodichain[extensions]`. See the [installation options](#local-installation)
-> for package indexes and commands.
+> If you use the official features bundled in 0.3.3, follow the
+> [upgrade instructions](#upgrade-from-a-bundled-release) to install both
+> packages with `--upgrade` and the `extensions` extra.
 
 ## Licensing before installation
 
@@ -267,11 +267,13 @@ The extension wheel registers `embodichain.extensions.tasks` through the
 still work. Use the logical path above even though the checkout stores these
 files under `extensions/src/`.
 
-To keep official features when upgrading a bundled installation to a paired release,
-upgrade with the extra in the same command.
+#### Upgrade from a bundled release
+
+Set the [package index variables](#package-indexes) in your current shell.
+Upgrade the SDK and install the matching official extensions together.
 
 ```bash
-python -m pip install --upgrade 'embodichain[extensions]' ${PIP_EXTRA_ARGS}
+python -m pip install --upgrade 'embodichain[extensions]>=0.4.0' ${PIP_EXTRA_ARGS}
 embodichain doctor
 embodichain list-task
 embodichain list-robot
