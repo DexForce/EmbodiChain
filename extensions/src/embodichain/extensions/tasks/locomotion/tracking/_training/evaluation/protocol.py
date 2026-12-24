@@ -50,7 +50,7 @@ class ContactProtocol:
     protocol: str = MISSING
     clips: int = MISSING
     turns: int = MISSING
-    min_reward: float = MISSING
+    min_contact_return: float = MISSING
     max_joint_rad: float = MISSING
     max_root_m: float = MISSING
     max_worst_root_m: float = MISSING
@@ -105,7 +105,7 @@ class ContactProtocol:
             s["complete"] == s["clips"] == self.clips
             and s["turns"] == s["passed"] == self.turns
             and s["head"] == 0
-            and s["reward"] >= self.min_reward
+            and s["contact_return"] >= self.min_contact_return
             and s["joint"] <= self.max_joint_rad
             and s["root"] <= self.max_root_m
             and s["worst_root"] <= self.max_worst_root_m
@@ -133,7 +133,7 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
         or any(
             type(v) not in (int, float) or not math.isfinite(v) or v < 0
             for v in (
-                cfg.min_reward,
+                cfg.min_contact_return,
                 cfg.max_joint_rad,
                 cfg.max_root_m,
                 cfg.max_worst_root_m,
@@ -224,7 +224,6 @@ def contact_scores(
     state: dict,
     reference: dict,
     actions: torch.Tensor,
-    task_return: float,
 ) -> dict:
     """Add contact and turn measures to the same physical episode as task scoring."""
     from embodichain.utils.math import quat_from_matrix
@@ -241,10 +240,9 @@ def contact_scores(
 
     return dict(
         joint_rmse_rad=float((post["q"] - expected["q"]).square().mean().sqrt()),
-        normalized_return=contact_score(
+        contact_return=contact_score(
             original, post, expected, actions, prev, gap, len(reference["pos"]) - 1
         ),
-        task_return=task_return,
         slip_mps=slip,
         head_contact_frames=int((gap < 0).sum()),
         min_head_gap_m=float(gap.min()),
@@ -336,21 +334,12 @@ def summarize_tracking(
             float(np.mean([r["tracking_rmse"]["root_ori"] for r in rows]))
         ),
         slip=avg("slip_mps"),
-        task_return=avg("task_return"),
+        contact_return=avg("contact_return"),
     )
     s["qualified"] = full and protocol.qualified(s)
     return s
 
 
 def checkpoint_rank(metrics: dict) -> tuple:
-    """Order complete physical evaluations within the selected scoring protocol."""
-    if "qualified" in metrics:
-        # Rank qualification ahead of returns for deployments with contact checks.
-        return tuple(
-            metrics[k]
-            for k in ("qualified", "complete", "coverage", "passed", "solved")
-        ) + (
-            -metrics["head"],
-            metrics["reward"],
-        )
+    """Rank all deployments by completion, coverage and ordinary task reward."""
     return metrics["complete"], metrics["coverage"], metrics["reward"]

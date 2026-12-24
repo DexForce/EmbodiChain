@@ -19,16 +19,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-import re
 from typing import Any, Literal
-import xml.etree.ElementTree as ET
 
-from ..._motion import load_tracking_profile
+from ..._motion import load_tracking_profile, source_collision_overrides
 from embodichain.lab.sim.cfg import (
-    CollisionPropertiesCfg,
     JointDrivePropertiesCfg,
-    LinkPhysicsOverrideCfg,
-    RigidBodyPhysicsCfg,
 )
 
 from .cfg import DexforceH1Cfg
@@ -71,25 +66,7 @@ def h1_motion_robot_cfg(
         fields["joint_drive_props"] = joint_drive_props
     cfg = DexforceH1Cfg.from_dict(fields)
     source = Path(cfg.fpath)
-    model = ET.parse(source).getroot()
-    # DexSim #301: the Skeleton importer may synthesize collision meshes from
-    # visuals. Use the source declarations, not the already populated cache.
-    visual_only = [
-        re.escape(link.attrib["name"])
-        for link in model.iterfind("link")
-        if link.find("visual") is not None and link.find("collision") is None
-    ]
-    if visual_only:
-        cfg.link_attrs = {
-            "h1_visual_only": LinkPhysicsOverrideCfg(
-                link_names_expr=visual_only,
-                attrs=RigidBodyPhysicsCfg(
-                    collision_props=CollisionPropertiesCfg(
-                        collision_enabled=False, contact_offset=None, rest_offset=None
-                    )
-                ),
-            )
-        }
+    cfg.link_attrs = source_collision_overrides(source.read_text())
     if foot_collision == "spheres":
         cfg.fpath = str(load_tracking_profile("dexforce/h1").collision_asset(source))
     return cfg

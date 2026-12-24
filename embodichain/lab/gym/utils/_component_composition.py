@@ -41,7 +41,10 @@ _EMBODIMENT_CALIBRATION_FIELDS = frozenset(
 _DRIVE_GAIN_OVERRIDE_FIELDS = frozenset({"stiffness", "damping"})
 _DRIVE_RULE_OVERRIDE_FIELDS = frozenset({"target_mode", "passive_damping"})
 _GRIPPER_COMMAND_OVERRIDE_NAMES = frozenset({"open", "grasp"})
-_ENVIRONMENT_COMPONENT_FIELDS = frozenset(
+# A reusable simulation may provide launch defaults. Deployment overrides
+# are independent of the component-owned solver and timestep.
+_LAUNCH_DEFAULTS = frozenset({"device", "headless", "renderer", "scene_node_capacity"})
+_ENVIRONMENT_COMPONENT_FIELDS = _LAUNCH_DEFAULTS | frozenset(
     {
         "max_episodes",
         "demo_max_attempts",
@@ -57,7 +60,7 @@ _ENVIRONMENT_COMPONENT_FIELDS = frozenset(
         "env",
     }
 )
-_ENVIRONMENT_DEPLOYMENT_OVERRIDE_FIELDS = frozenset(
+_ENVIRONMENT_DEPLOYMENT_OVERRIDE_FIELDS = _LAUNCH_DEFAULTS | frozenset(
     {
         "max_episodes",
         "num_envs",

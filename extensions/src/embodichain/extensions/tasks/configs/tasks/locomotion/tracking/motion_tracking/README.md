@@ -4,11 +4,11 @@ All deployments register `MotionTrackingRL-v1`. Select the Newton solver with th
 deployment file and select the learning method separately. Every combination
 runs at 50 Hz with four 5 ms physics steps per control interval.
 
-| Robot | Newton + MuJoCo Warp | Newton + DexUni | Reference archive |
+| Robot | Newton + MuJoCo Warp (default) | Newton + DexUni | Reference archive |
 | --- | --- | --- | --- |
-| Unitree G1 | `env.g1.newton.yaml` | `env.g1.dexuni.yaml` | `LAFAN1G1/motion.npz` |
-| DexForce H1 | `env.h1.newton.yaml` | `env.h1.dexuni.yaml` | `LAFAN1H1/motion.npz` |
-| RoboParty RP1 | `env.rp1.newton.yaml` | `env.rp1.dexuni.yaml` | `LAFAN1RP1/motion.npz` |
+| Unitree G1 | `env.g1.mujoco_warp.yaml` | `env.g1.dexuni.yaml` | `LAFAN1G1/motion.npz` |
+| DexForce H1 | `env.h1.mujoco_warp.yaml` | `env.h1.dexuni.yaml` | `LAFAN1H1/motion.npz` |
+| RoboParty RP1 | `env.rp1.mujoco_warp.yaml` | `env.rp1.dexuni.yaml` | `LAFAN1RP1/motion.npz` |
 
 Prepare the matching robot asset and retargeted archive using the
 [example guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md).
@@ -18,7 +18,7 @@ Run these commands from the source checkout with a CUDA device available.
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 ex=examples/learning/motion_tracking
 embodichain show-task motion_tracking
-embodichain train-rl --config "$task/agents/blinkmimic.yaml" --gym-config "$task/env.h1.dexuni.yaml" --num-envs 64 --updates 2 --output outputs/h1-check
+embodichain train-rl --config "$task/agents/blinkmimic.yaml" --gym-config "$task/env.h1.mujoco_warp.yaml" --num-envs 64 --updates 2 --output outputs/h1-check
 python "$ex/evaluate.py" outputs/h1-check/last.pt --max-steps 32 --output outputs/h1-check/eval.json
 ```
 
@@ -40,18 +40,22 @@ SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
    ordered joints. Describe the physical robot, spawn pose and sensors once
    in `configs/components/embodiments/`.
 2. Supply `robots/<vendor>/<model>/tracking.yaml` with the archive, joint order,
-   rest positions, action scales, drive tables, tracked links, mirror pairs and
-   signs. See `roboparty/rp1` for explicit tables. List rest-relative joints
+   rest positions, action scales, drive tables and tracked links. Supply
+   `mirror_pairs` and `negated_joints` for augmentation or a tied actor.
+   SuperMimic and PPO can use asymmetric profiles without these fields. See `roboparty/rp1` for explicit tables. List rest-relative joints
    in `absolute_joints`. Enabling `full_reference_residual` uses the next
    reference angle for every joint. An optional `floor` block specifies
    the calibrated surface material and collision properties for both solvers.
    The embodiment supplies the joint limit gains. Omit them to retain the
    source model's limit response.
 3. Add a deployment selecting the embodiment, its `profile` and either
-   `env.yaml` or `env.dexuni.yaml`. Register its name in `catalog.yaml`.
+   `env.mujoco_warp.yaml` or `env.dexuni.yaml`. Register its name in `catalog.yaml`.
+   Use the unsuffixed robot key for MuJoCo Warp and a `_dexuni` suffix for
+   DexUni. Each component owns physics, timing and launch defaults. The
+   deployment selects the embodiment, profile and optional evaluation file.
    Resolve components relative to the deployment file. No new environment,
    algorithm or evaluator class is required.
-4. Omit `motion_evaluation` for normalized task return. The optional contact
+4. All robots use normalized task return for scoring. The optional contact
    protocol needs head geometry, feet with configured spherical pads, and
    dataset thresholds. A path such as `evaluation.h1.yaml` resolves beside the deployment.
    Anchor paths resolve beside their protocol file. For a

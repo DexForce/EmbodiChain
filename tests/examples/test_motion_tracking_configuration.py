@@ -48,12 +48,14 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
     shared_recipe = None
     for robot, dof in (("g1", 29), ("h1", 31), ("rp1", 28)):
         physical = None
-        for suffix, solver in (("newton", "mujoco_warp"), ("dexuni", "dexuni")):
-            selector["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.{suffix}.yaml"
+        for solver in ("mujoco_warp", "dexuni"):
+            selector["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.{solver}.yaml"
             config = compose(selector, Path.cwd())
             gym = deployment(config)
             physics = gym["physics_config"]
             assert gym["physics"] == "newton"
+            assert gym["headless"] and gym["renderer"] == "no-render"
+            assert gym["scene_node_capacity"] == 131071
             assert physics["solver_cfg"]["solver_type"] == solver
             assert physics["physics_dt"] * gym["env"][
                 "sim_steps_per_control"
@@ -73,7 +75,7 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
 def test_supermimic_retains_original_schedule_and_observations(robot):
     """Lock down the SuperMimic baseline independently of compact method defaults."""
     config = compose(_load_recipe(f"supermimic.{robot}"), Path.cwd())
-    validate_recipe(config)
+    validate_recipe(config, deployment(config))
     flow = config["workflow"]
     assert (flow["collections"], flow["updates_per_collect"], flow["wm_batches"]) == (
         60000,
@@ -111,7 +113,7 @@ def test_component_can_own_complete_task_options(tmp_path, method):
 
     source = _load_recipe(method + ".rp1")
     inline = deployment(compose(source, Path.cwd()))
-    env = load_config(f"{_ROOT}/env.yaml")
+    env = load_config(f"{_ROOT}/env.mujoco_warp.yaml")
     env["env"] = inline["env"]
     entry = {
         "id": inline["id"],
@@ -138,7 +140,7 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     saved_identity = recipe_identity(config)
     resumed = deepcopy(config)
     resumed["workflow"]["collections"] = 20
-    validate_recipe(resumed)
+    validate_recipe(resumed, deployment(resumed))
     assert config == original
     original["workflow"]["collections"] = 20
     assert resumed == original
@@ -150,14 +152,10 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
 
 @pytest.mark.parametrize("name", ["ppo", None, 1])
 def test_recipe_validation_rejects_unsupported_algorithm_names(name):
-    config = {
-        "trainer": {},
-        "policy": {"name": "motion_tracking"},
-        "algorithm": {"name": name},
-        "workflow": {},
-    }
+    config = compose(_load_recipe("supermimic.g1"), Path.cwd())
+    config["algorithm"]["name"] = name
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
-        validate_recipe(config)
+        validate_recipe(config, deployment(config))
 
 
 def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
@@ -344,9 +342,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
 def _load_recipe(recipe: str) -> dict:
     preset, robot = recipe.split(".")
     data = load_config(f"{_ROOT}/agents/{preset}.yaml")
-    data["trainer"][
-        "gym_config"
-    ] = f"{_ROOT}/env.{robot}.{'dexuni' if robot == 'h1' else 'newton'}.yaml"
+    data["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.mujoco_warp.yaml"
     return data
 
 
@@ -379,8 +375,24 @@ def test_compact_optional_workflow_fields(recipe):
     selector["workflow"].update(clips=clips, eval_cap=32)
     config = compose(selector, Path.cwd())
     options = deployment(config)["env"]["extensions"]["motion_tracking"]
-    validate_recipe(config)
+    validate_recipe(config, deployment(config))
     assert options["clips"] == clips and config["workflow"]["eval_cap"] == 32
     selector["workflow"]["eval_caps"] = 32
     with pytest.raises(ValueError, match="eval_caps"):
         compose(selector, Path.cwd())
+
+
+def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
+    config = compose(_load_recipe("supermimic.rp1"), Path.cwd())
+    gym = deployment(config)
+    settings = gym["env"]["extensions"]["motion_tracking"]
+    config["workflow"].update(buffer_steps=8, prefill_steps=4, wm_horizon=4)
+    settings["task"] = {"history_steps": 4}
+    validate_recipe(config, gym)
+    settings["task"]["history_steps"] = 5
+    with pytest.raises(ValueError, match="replay window"):
+        validate_recipe(config, gym)
+    settings["task"]["history_steps"] = 3
+    config["workflow"]["wm_horizon"] = 5
+    with pytest.raises(ValueError, match="replay window"):
+        validate_recipe(config, gym)

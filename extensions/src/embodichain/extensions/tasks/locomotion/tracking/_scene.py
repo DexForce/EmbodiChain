@@ -18,19 +18,18 @@
 
 from __future__ import annotations
 
-import re
-from xml.etree import ElementTree
 from typing import TYPE_CHECKING
 
 from embodichain.lab.gym.envs import EmbodiedEnvCfg
 from embodichain.lab.gym.envs.managers.cfg import ActionTermCfg, EventCfg
 from embodichain.lab.sim.cfg import (
-    CollisionPropertiesCfg,
     JointDrivePropertiesCfg,
-    LinkPhysicsOverrideCfg,
     RigidBodyPhysicsCfg,
 )
-from embodichain.extensions.robots._motion import TrackingProfile
+from embodichain.extensions.robots._motion import (
+    TrackingProfile,
+    source_collision_overrides,
+)
 from ..managers.actions import ReferenceJointPositionAction
 from ..managers.events import randomize_motion_context
 
@@ -65,23 +64,7 @@ def configure_scene(
     robot.init_qpos_joint_names = list(profile.joint_names)
     if robot.root_props.fixed_base:
         raise ValueError("Motion tracking requires a floating base")
-    robot.root_props.fixed_base = False
-    no_collision = [
-        re.escape(link.attrib["name"])
-        for link in ElementTree.fromstring(urdf).findall("link")
-        if link.find("collision") is None
-    ]
-    if no_collision:
-        robot.link_attrs = dict(robot.link_attrs or {})
-        robot.link_attrs.setdefault(
-            "source_without_collision",
-            LinkPhysicsOverrideCfg(
-                link_names_expr=no_collision,
-                attrs=RigidBodyPhysicsCfg(
-                    collision_props=CollisionPropertiesCfg(collision_enabled=False)
-                ),
-            ),
-        )
+    robot.link_attrs = {**source_collision_overrides(urdf), **(robot.link_attrs or {})}
     robot.joint_drive_props = JointDrivePropertiesCfg(
         target_mode="position",
         friction=0.0,

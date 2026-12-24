@@ -220,7 +220,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
             "motion_inference": {
                 "reference_displacement": False,
-                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml",
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml",
             },
             "playground_setup": {
                 "downloads": ("motion_inference",),

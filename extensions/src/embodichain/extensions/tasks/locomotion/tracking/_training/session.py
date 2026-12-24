@@ -89,7 +89,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output = output
         self.config = config
         self.workflow = config["workflow"]
-        self.method = self.workflow.get("mimic", {}).get("name", "rwm")
+        self.method = self.workflow.get("mimic", {}).get("name", "supermimic")
         self.run_id = uuid4().hex
         self.gym_config = gym
         self.best = None
@@ -137,7 +137,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             **identity(self.env),
             "task": task,
             "gym": gym,
-            "reflection": self.env.profile.reflection(),
+            "reflection": self.learning.reflection,
             "model_weights": self.env.profile.model_weights,
             "motion": dict(
                 names=motion.names,

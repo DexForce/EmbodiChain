@@ -25,12 +25,19 @@ from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from dataclasses import MISSING
 import math
+import os
+import re
+from typing import TYPE_CHECKING
 
 import numpy as np
 import yaml
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.utils import configclass
 from .locomotion_profiles import load_locomotion_robot_profile
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
+
 
 __all__: list[str] = []
 
@@ -47,8 +54,8 @@ class TrackingProfile:
     rest: tuple[float, ...] = MISSING
     scale: tuple[float, ...] = MISSING
     drives: dict[str, dict[str, float]] = MISSING
-    mirror_pairs: list[list[str]] = MISSING
-    negated_joints: list[str] = MISSING
+    mirror_pairs: list[list[str]] | None = None
+    negated_joints: list[str] | None = None
     absolute_joints: tuple[str, ...] = ()
     model_weights: tuple[float, ...] = ()
     floor: dict | None = None
@@ -91,8 +98,8 @@ class TrackingProfile:
                 )
         return _cache_collision_asset(source, model)
 
-    def reflection(self) -> tuple[list[int], list[float]]:
-        """Validate an involution on the actual joint order before allocating a scene."""
+    def validate_layout(self) -> None:
+        """Validate control coordinates without assuming bilateral symmetry."""
         names = self.joint_names
         known = set(names)
         if (
@@ -104,9 +111,18 @@ class TrackingProfile:
             raise ValueError("Invalid tracking joint layout")
         if not all(math.isfinite(v) and v > 0 for v in self.scale):
             raise ValueError("Expected finite positive tracking action scales")
-        if not set(self.absolute_joints).issubset(known) or not set(
-            self.negated_joints
-        ).issubset(known):
+        if not set(self.absolute_joints).issubset(known):
+            raise ValueError("Unknown tracking joint")
+
+    def reflection(self) -> tuple[list[int], list[float]]:
+        """Require a signed involution only when the method uses reflection."""
+        if self.mirror_pairs is None or self.negated_joints is None:
+            raise ValueError(
+                "Symmetry requires explicit mirror_pairs and negated_joints"
+            )
+        names = self.joint_names
+        known = set(names)
+        if not set(self.negated_joints).issubset(known):
             raise ValueError("Unknown tracking joint")
         pairs = {}
         for left, right in self.mirror_pairs:
@@ -133,6 +149,31 @@ class TrackingProfile:
         return indices, signs
 
 
+def source_collision_overrides(urdf: str) -> dict[str, LinkPhysicsOverrideCfg]:
+    """Prevent the importer from adding collision shapes to bare URDF links."""
+    from embodichain.lab.sim.cfg import (
+        CollisionPropertiesCfg,
+        LinkPhysicsOverrideCfg,
+        RigidBodyPhysicsCfg,
+    )
+
+    excluded = [
+        re.escape(link.attrib["name"])
+        for link in ET.fromstring(urdf).findall("link")
+        if link.find("collision") is None
+    ]
+    if not excluded:
+        return {}
+    return {
+        "source_without_collision": LinkPhysicsOverrideCfg(
+            link_names_expr=excluded,
+            attrs=RigidBodyPhysicsCfg(
+                collision_props=CollisionPropertiesCfg(collision_enabled=False)
+            ),
+        )
+    }
+
+
 def _cache_collision_asset(source: Path, model: ET.Element) -> Path:
     """Publish a content-addressed URDF without changing the source or its meshes."""
     # DexSim resolves meshes relative to the derived URDF. Link each asset
@@ -149,7 +190,9 @@ def _cache_collision_asset(source: Path, model: ET.Element) -> Path:
         name = local.parts[0]
         meshes[name] = (source.parent / name).resolve(strict=True)
     content = ET.tostring(model, encoding="utf-8", xml_declaration=True)
-    key = sha256(b"\0".join([content, *map(bytes, meshes.values())])).hexdigest()
+    key = sha256(
+        b"\0".join([os.fsencode(source.name), content, *map(bytes, meshes.values())])
+    ).hexdigest()
     cache = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "motion_tracking"
     target = cache / key
     path = target / source.name
@@ -216,7 +259,7 @@ def load_tracking_profile(key: str) -> TrackingProfile:
         data["model_weights"] = tuple(weights[n] for n in data["joint_names"])
     profile = TrackingProfile(**data)
     profile.validate()
-    profile.reflection()
+    profile.validate_layout()
     if not all(math.isfinite(v) for v in profile.rest) or not profile.tracked_links:
         raise ValueError("Expected finite rest positions and tracked links")
     if any(set(field) != set(profile.joint_names) for field in profile.drives.values()):

@@ -54,7 +54,9 @@ from its supplied component snapshot. See
 
 A deployment may supply the complete `env` block when its physical environment
 component leaves it out. Exactly one of the two owns this field. The component
-always owns the physical backend and solver configuration.
+always owns the physical backend and solver configuration. It may supply
+`headless`, `renderer`, `device` and `scene_node_capacity` defaults that
+the deployment can override independently of physics.
 
 | File / component | Owns | Must not own |
 |---|---|---|

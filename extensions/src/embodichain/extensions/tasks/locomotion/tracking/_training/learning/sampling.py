@@ -45,7 +45,7 @@ class WindowGraph:
         batch: int,
         horizon: int,
         *,
-        mirror: Mirror,
+        mirror: Mirror | None,
         priority: torch.Tensor | None,
         hard: int,
         flip: int,
@@ -75,7 +75,8 @@ class WindowGraph:
         self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         data = self.sampler.fetch(rows, envs, order)
-        self.mirror.augment(data, self.flip)
+        if self.flip:
+            self.mirror.augment(data, self.flip)
         return data
 
     def __call__(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:

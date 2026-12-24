@@ -74,7 +74,7 @@ def _prepare(
     ):
         raise ValueError("Fixed-model training requires --wm-checkpoint or --resume")
     gym = deployment(recipe)
-    validate_recipe(recipe)
+    validate_recipe(recipe, gym)
     rate = flow["updates_per_collect"]
     if updates is not None:
         target = math.ceil(updates / rate - 1e-12)

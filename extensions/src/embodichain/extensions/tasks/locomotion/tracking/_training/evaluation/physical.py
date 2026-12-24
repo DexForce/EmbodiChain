@@ -35,7 +35,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
     unpack_robot_state,
 )
 from embodichain.lab.gym.utils.registration import build_env
-from ..._deployment import resolve_options
+from ..._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from .metrics import clip_metrics
 from ..storage.identity import identity, verify_deployment
@@ -51,6 +51,22 @@ from ...motion_tracking import MotionTrackingEnv
 from ..storage.metadata import write_run_metadata
 
 __all__: list[str] = []
+
+
+def prepare_evaluation(gym: dict) -> dict:
+    """Disable all training perturbations before creating managers or drawing resets."""
+    options = deployment_options(gym)
+    options.update(
+        compile_mode=None,
+        observation_noise=False,
+        random_start=False,
+        adaptive_sampling=False,
+        reset_noise=False,
+        domain_randomization=False,
+        fixed_clip_assignment=False,
+    )
+    gym["max_episode_steps"] = 2**31 - 1
+    return options
 
 
 def evaluate_isolated(checkpoint: Path, output: Path, cap: int | None) -> dict:
@@ -94,15 +110,9 @@ def evaluate(
         else wp.DeterministicMode.NOT_GUARANTEED
     )
     gym = state["gym_config"]
-    options = gym["env"]["extensions"]["motion_tracking"]
+    options = prepare_evaluation(gym)
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
-    options["compile_mode"] = None
-    options["observation_noise"] = False
-    options["random_start"] = False
-    options["adaptive_sampling"] = False
-    options["reset_noise"] = False
-    options["domain_randomization"] = False
     # A full pass defaults to one parallel environment per clip.
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
@@ -123,8 +133,6 @@ def evaluate(
     if num_envs < 1:
         raise ValueError("Evaluation requires a positive environment count")
     gym["num_envs"] = num_envs
-    options["fixed_clip_assignment"] = False
-    gym["max_episode_steps"] = 2**31 - 1
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
     env = build_env(gym["id"], base_env_cfg=cfg)
@@ -327,7 +335,6 @@ def score(
                         unpack_robot_state(state),
                         reference,
                         actions[:n, j],
-                        normalized,
                     )
                 )
             rows.append(row)
@@ -354,10 +361,10 @@ def score(
     hits = np.asarray(successes, dtype=int).reshape(-1, TRIALS).sum(1).tolist()
     metrics = summarize_tracking(rows, hits, full=full, protocol=protocol)
     return dict(
-        protocol=(
-            protocol.to_dict()
-            if protocol
-            else {"protocol": "task", "settings": env.task.cfg.to_dict()}
+        protocol=dict(
+            protocol="task",
+            settings=env.task.cfg.to_dict(),
+            contact=protocol.to_dict() if protocol else None,
         ),
         metrics=metrics,
         clips=rows,

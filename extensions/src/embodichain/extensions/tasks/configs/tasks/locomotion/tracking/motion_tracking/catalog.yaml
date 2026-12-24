@@ -7,14 +7,14 @@ tags:
 default_deployment: g1
 deployments:
   g1:
-    config: env.g1.newton.yaml
+    config: env.g1.mujoco_warp.yaml
   g1_dexuni:
     config: env.g1.dexuni.yaml
   rp1:
-    config: env.rp1.newton.yaml
+    config: env.rp1.mujoco_warp.yaml
   rp1_dexuni:
     config: env.rp1.dexuni.yaml
   h1:
-    config: env.h1.newton.yaml
+    config: env.h1.mujoco_warp.yaml
   h1_dexuni:
     config: env.h1.dexuni.yaml

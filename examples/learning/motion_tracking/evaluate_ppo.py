@@ -26,6 +26,7 @@ from embodichain.lab.gym.utils.registration import (
     execute_init_hooks,
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+    prepare_evaluation,
     score,
 )
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
@@ -44,6 +45,8 @@ def main() -> None:
     manifest = RunManifest.load(args.run)
     _, checkpoint = manifest.select_checkpoint("latest")
     config = load_config(manifest.configs["train"])
+    gym = load_config(manifest.configs["gym"])
+    prepare_evaluation(gym)
     config["trainer"]["gym_config"] = str(manifest.configs["gym"])
     discover_task_packages()
     execute_init_hooks()
@@ -54,6 +57,8 @@ def main() -> None:
         renderer="no-render",
         num_envs=args.num_envs,
         gpu_id=0,
+        seed=0,
+        resolved_gym=gym,
     )
     try:
         env = runtime.env.unwrapped
@@ -61,9 +66,6 @@ def main() -> None:
             torch.load(checkpoint, map_location="cpu", weights_only=True)["policy"]
         )
         runtime.policy.eval()
-        env.motion_cfg.observation_noise = False
-        env.motion_cfg.random_start = False
-        env.max_episode_steps = 2**31 - 1
         result = score(env, runtime.policy, max_steps=args.max_steps, seed=0)
         result["checkpoint"] = str(checkpoint)
         output = manifest.root / "evaluations/motion-clips.json"

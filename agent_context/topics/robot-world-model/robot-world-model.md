@@ -63,11 +63,12 @@ policy performance.
 `tracking/motion_tracking.py` registers `MotionTrackingRL-v1`. Pair one deployment
 in `configs/tasks/locomotion/tracking/motion_tracking/` with one algorithm from
 `presets.yaml`. Shared `agents/` templates use `trainer.gym_config: null`.
-Bind them with `train-rl --gym-config`. Every robot uses either the Newton
-MuJoCo Warp component `env.yaml` or the Newton DexUni component `env.dexuni.yaml`.
+Bind them with `train-rl --gym-config`. The robot keys select Newton with MuJoCo Warp
+(`env.mujoco_warp.yaml`). Keys ending in `_dexuni` select Newton with DexUni
+(`env.dexuni.yaml`).
 A deployment also selects a floating embodiment and a robot-owned
 `robots/<vendor>/<model>/tracking.yaml` profile. Read `robots/_motion.py`
-for drive tables, foot collision pads, joint order and signed symmetry.
+for drive tables, foot collision pads, joint order and optional signed symmetry.
 `_deployment.py` resolves options. `_scene.py` configures managed actions.
 `MotionTrackingEnv` owns the Gym lifecycle and pre-reset measurements.
 PPO and model-based recipes use the same physical task registration.
@@ -98,7 +99,9 @@ used by the shared physical RWM evaluator.
 
 The tracking package registers the `motion_tracking` workflow for `train-rl`
 and `eval-policy`. Under `tracking/_training/`, `config.py` expands compact
-selectors and validates all model-based recipes. `trainer.gym_config` picks
+selectors and validates all model-based recipes. The registry resolves a
+unique `workflow.preset` without an explicit policy block. Prefill covers
+both the deployed history and the world-model horizon. `trainer.gym_config` picks
 the deployment. `trainer.num_envs` counts physical worlds and
 `workflow.learning_batch` counts imagined starts. `collections`, `snapshot_every`,
 `checkpoint_every` and `eval_every` all count collections. `workflow.py` maps
@@ -109,12 +112,15 @@ applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
 residuals are enabled. `storage/identity.py` binds controls to the robot.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 6 artifacts and records the training identity for curve comparisons.
+loads schema 7 artifacts and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
 of the robot profile. It validates clip-local windows and owns turn scoring
-and checkpoint ranking. The converter and evaluator share
+and checkpoint ranking. Every deployment ranks by completion, coverage
+and normalized task return. Optional `contact_return` only affects contact
+qualification. `prepare_evaluation` removes training perturbations before
+the physical evaluator and PPO instantiate the task. The converter and evaluator share
 `embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model

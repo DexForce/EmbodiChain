@@ -97,6 +97,7 @@ class TrackingMethod:
             round(config["wm_batch"] * mimic.get("hard_fraction", 0.0)) if mimic else 0
         )
         self.flip = round(config["wm_batch"] * mimic["mirror_fraction"]) if mimic else 0
+        self.reflection = self.mirror = None
         self.ema = None
         self.tied = None
         self._windows = self.priority = None
@@ -104,7 +105,9 @@ class TrackingMethod:
             from .optimizers import HiddenMuon
             from .symmetry import Mirror
 
-            self.mirror = Mirror(env.profile.reflection(), device)
+            if self.flip or mimic["tie_actor"]:
+                self.reflection = env.profile.reflection()
+                self.mirror = Mirror(self.reflection, device)
             learner.optimizer = HiddenMuon([learner.model.net], learner.optimizer)
             algorithm.optimizer = HiddenMuon(
                 [actor.encoder, actor.decoder], algorithm.optimizer

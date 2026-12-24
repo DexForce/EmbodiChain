@@ -117,6 +117,11 @@ def _exercise(motion: str) -> None:
         assert e.step_dt == pytest.approx(0.02) and e.single_action_space.shape == (31,)
         obs, _ = e.reset(options={"motion_frames": [6, 8]})
         assert e.motion_frame.tolist() == [6, 8]
+        actual = e.sim.get_rigid_object("floor").get_friction()
+        assert actual.tolist() == pytest.approx([0.5, 0.5])
+        torch.testing.assert_close(
+            e.capture_transition_start()["context"][:, 0], actual
+        )
         assert obs["policy"].shape == (2, 1840)
         action = torch.zeros(2, 31, device=e.device)
         obs, _, term, timeout, info = e.step(action)

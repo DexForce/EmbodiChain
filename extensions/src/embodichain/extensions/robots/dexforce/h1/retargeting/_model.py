@@ -105,7 +105,7 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
                 physics_dt=profile.PHYSICS_DT,
                 num_substeps=1,
                 use_cuda_graph=False,
-                solver_cfg={"solver_type": "dexuni"},
+                solver_cfg={"solver_type": "mujoco_warp"},
             ),
         )
     )

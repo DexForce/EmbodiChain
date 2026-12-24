@@ -2,8 +2,8 @@ Reference Motion Tracking
 =========================
 
 Use ``embodichain show-task motion_tracking`` to list deployments of
-``MotionTrackingRL-v1``. Each robot has two Newton configurations. Select
-the solver with the deployment file. The same Gym task handles observation
+``MotionTrackingRL-v1``. Each robot defaults to Newton with MuJoCo Warp.
+Select a deployment ending in ``_dexuni`` for Newton with DexUni. The same Gym task handles observation
 history, physical stepping, reset and transition recording for both solvers.
 
 .. list-table:: Physical deployments
@@ -13,13 +13,13 @@ history, physical stepping, reset and transition recording for both solvers.
      - Newton + MuJoCo Warp
      - Newton + DexUni
    * - Unitree G1
-     - ``env.g1.newton.yaml``
+     - ``env.g1.mujoco_warp.yaml``
      - ``env.g1.dexuni.yaml``
    * - DexForce H1
-     - ``env.h1.newton.yaml``
+     - ``env.h1.mujoco_warp.yaml``
      - ``env.h1.dexuni.yaml``
    * - RoboParty RP1
-     - ``env.rp1.newton.yaml``
+     - ``env.rp1.mujoco_warp.yaml``
      - ``env.rp1.dexuni.yaml``
 
 Prepare the G1 archive under ``EMBODICHAIN_DATA_ROOT``. Run
@@ -32,7 +32,7 @@ short training and evaluation check on one CUDA device.
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    ex=examples/learning/motion_tracking
    out=outputs/g1-check
-   python "$ex/train.py" --env "$task/env.g1.newton.yaml" --agent xmimic_v2 --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v2 --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
    python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
 
 Use ``--agent supermimic``, ``--agent blinkmimic`` or ``--agent xmimic_v2``
@@ -45,11 +45,13 @@ Adding a robot
 
 Provide a floating-base embodiment component and a robot-owned
 ``robots/<vendor>/<model>/tracking.yaml``. The profile describes calibration,
-controlled joints, reference data, tracked links and reflection. Select that
-profile and embodiment in a deployment, reference ``env.yaml`` for MuJoCo
+controlled joints, reference data, tracked links and optional reflection data. Select that
+profile and embodiment in a deployment, reference ``env.mujoco_warp.yaml`` for MuJoCo
 Warp or ``env.dexuni.yaml`` for DexUni, and list it in ``catalog.yaml``.
 Use a motion archive with the same joint order and control period.
-The optional contact score needs local foot sphere centers and head geometry.
+All three methods use normalized task reward for scoring and time to threshold.
+Contact diagnostics need local foot sphere centers and head geometry.
+Mirrored sampling and tied actors require explicit joint pairs and signs.
 
 See :ref:`the control and scoring settings <tracking-control-score>`,
 :doc:`/guides/cli` and :doc:`/overview/rl/model_based`. The

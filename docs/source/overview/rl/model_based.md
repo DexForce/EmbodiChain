@@ -74,7 +74,7 @@ tracking workflow before constructing a generic Gym or learning environment.
 G1, H1 and RP1 use the same `OnlineModelBasedSchedule`, measured transition replay,
 supervised world-model fitting and `DifferentiableTrainer.update_once()`.
 The world model stays frozen while policy gradients pass through imagined states.
-Every robot supports Newton with MuJoCo Warp and Newton with DexUni.
+Every robot defaults to Newton with MuJoCo Warp and can select Newton with DexUni.
 Choose the physical deployment through `trainer.gym_config` or bind an
 unassigned agent template with `train-rl --gym-config`. Each collection
 advances all physical environments by 20 ms. Gym records terminal successors
@@ -117,9 +117,8 @@ The trainer saves the resolved configuration and observation settings.
 Heading alignment rotates reference body linear and angular velocities by
 the difference between the robot and reference headings before computing
 the tracking reward. It leaves the world-space root errors and actor inputs
-unchanged. The H1 benchmark return keeps its original world-space velocity
-terms for comparability. The task return (`task_return`) follows the
-configured reward. Evaluation restores the checkpoint's preview and reward
+unchanged. The common score follows the configured reward.
+The optional contact diagnostic uses world-space velocity terms. Evaluation restores the checkpoint's preview and reward
 frame. Keep these settings unchanged when resuming training. The packaged PPO recipe uses reference displacements.
 
 (tracking-control-score)=
@@ -130,13 +129,19 @@ Joints in the robot profile's `absolute_joints` start from their rest angle
 instead. Set `env.extensions.motion_tracking.full_reference_residual` to
 `true` for all-reference control. Resets and rewards use the unmodified motion.
 
-The deployment selects scoring independently of robot geometry. Omit
-`env.extensions.motion_evaluation` or set it to `{protocol: task}` to use
-task return. The H1 example uses `protocol: contact`, with calibrated
-head and foot geometry. Its YAML specifies the expected clips and turns,
-the minimum return, error limits and optional anchor file. Adapt these
-to the reference library before training. Checkpoints retain the chosen
-protocol. A capped rollout cannot qualify.
+Each clip contributes its realized task reward divided by the maximum
+reward over the entire reference. The macro mean (`metrics.reward`) is
+the score used for the 0.82 threshold. Checkpoints rank by completed
+clips, then coverage, then this score. PPO and model-based evaluation
+disable training noise, domain randomization and random starts before
+constructing the simulator. Every clip begins at its first frame.
+
+Set `env.extensions.motion_evaluation` to a contact protocol file to
+add diagnostics. The H1 example uses `protocol: contact` with calibrated
+head and foot geometry. Its `min_contact_return` applies only to
+`contact_return` and the optional qualification gate. The YAML also
+specifies the expected clips and turns, error limits and anchor file.
+Adapt these to the reference library. A capped rollout cannot qualify.
 
 Reference `evaluation.h1.yaml` to share one protocol across both H1 deployments.
 Resolve a relative anchor path beside the YAML file that declares it. Each JSON entry
@@ -144,7 +149,7 @@ maps a clip name to its integer frame count (`length`) and zero-based
 `frames`. For a clip of length N, use integer frame indices from 95 through
 N − 101 inclusive. The nine trials start 25 to 95 frames before the anchor
 and end 100 frames after it. At least eight successful trials solve an
-anchor. This count participates in checkpoint ranking.
+anchor. The evaluator reports solved anchors separately.
 
 The curve scorer checks the saved physical collection count against each
 filename and requires matching motion content, control calibration, clip
@@ -201,7 +206,7 @@ error propagates and the previous best policy stays available. To continue
 training, resume from `latest.pt` with a higher target. Recovery discards an
 incomplete final metrics record before appending new events.
 
-Training and evaluation use schema 6 checkpoints with a resolved physical
+Training and evaluation use schema 7 checkpoints with a resolved physical
 deployment. A curve must use one run ID, method, training seed and recipe digest.
 Resume keeps the run ID and evaluation cap. The evaluator rejects incomplete EMA state.
 All deployments check the ordered joint targets, scales, drives

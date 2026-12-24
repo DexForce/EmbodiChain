@@ -39,7 +39,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
 def _deployment(robot: str) -> str:
-    return f"{_ROOT}/motion_tracking/env.{robot}.{'dexuni' if robot == 'h1' else 'newton'}.yaml"
+    return f"{_ROOT}/motion_tracking/env.{robot}.mujoco_warp.yaml"
 
 
 @pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
@@ -67,7 +67,7 @@ def test_tracking_recipe_budget_and_observability(
     selector["trainer"]["gym_config"] = _deployment(robot)
     config = compose(selector, Path.cwd())
     trainer = config["trainer"]
-    validate_recipe(config)
+    validate_recipe(config, deployment(config))
     flow = config["workflow"]
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         deployment_options,
@@ -99,11 +99,11 @@ def test_tracking_recipe_budget_and_observability(
     optimizer = config["algorithm"]["cfg"]["optimizer"]
     optimizer["name"] = "sgd"
     with pytest.raises(ValueError, match="Adam"):
-        validate_recipe(config)
+        validate_recipe(config, deployment(config))
     optimizer["name"] = "adam"
     flow["mimic"]["name"] = "blinkmimic" if name == "xmimic_v2" else "xmimic_v2"
     with pytest.raises(ValueError, match="tracking preset"):
-        validate_recipe(config)
+        validate_recipe(config, deployment(config))
 
 
 @pytest.mark.parametrize(
@@ -241,6 +241,7 @@ def test_h1_mirror_without_randomization_context() -> None:
 @pytest.mark.parametrize(
     ("robot", "recipe", "expected"),
     [
+        ("rp1", "blinkmimic", 5),
         ("g1", "model_based", 5),
         ("h1", "supermimic", 5),
         ("g1", "xmimic_v2", 7),
@@ -911,6 +912,14 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     profile.mirror_pairs.append(["mid", "b"])
     with pytest.raises(ValueError, match="disjoint"):
         profile.reflection()
+    source = folder / "tracking.yaml"
+    source.write_text(
+        source.read_text().replace("mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\n", "")
+    )
+    asymmetric = _motion.load_tracking_profile("vendor/test_rig")
+    assert asymmetric.reference_weights(False) == [1.0, 0.0, 1.0]
+    with pytest.raises(ValueError, match="mirror_pairs"):
+        asymmetric.reflection()
 
 
 @pytest.mark.parametrize("poll", [1, 64])

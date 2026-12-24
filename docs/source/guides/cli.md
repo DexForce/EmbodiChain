@@ -627,13 +627,15 @@ covers conversion to `LAFAN1H1`. Run each recipe in a separate directory.
 ```bash
 embodichain show-task motion_tracking
 AGENTS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
-embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.g1.newton.yaml" --output outputs/g1
-embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.dexuni.yaml" --output outputs/h1
+embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.g1.mujoco_warp.yaml" --output outputs/g1
+embodichain train-rl --config "$AGENTS/supermimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.mujoco_warp.yaml" --output outputs/h1
 ```
 
 Use `blinkmimic.yaml` or `xmimic_v2.yaml` with the same deployment to
-select BlinkMimic or XMimic v2. The three robot profiles support both
-Newton solver choices, MuJoCo Warp and DexUni.
+select BlinkMimic or XMimic v2. All three robots default to Newton with MuJoCo Warp.
+Use `env.<robot>.dexuni.yaml` for Newton with DexUni. For a bound recipe
+with only `trainer.gym_config` and `workflow.preset`, run
+`embodichain train-rl --config run.yaml`.
 The [motion tracking task](../resources/task/locomotion/tracking.rst)
 shows how to choose the environment and algorithm independently.
 

@@ -21,6 +21,8 @@ from typing import Any
 import torch
 from torch import nn
 
+from ..._task import history_fields, preview_fields
+
 __all__: list[str] = []
 
 
@@ -93,13 +95,27 @@ class TiedActor:
         vector, angular = diagonal(v), diagonal(-v)
         rotation = diagonal(torch.cat((v, -v)))
         joint = mirror.index, mirror.sign
-        history = [joint, joint, angular, vector, joint]
-        if task.reference_orientation_history:
-            history.append(rotation)
-        if task.xy_feedback:
-            history.append(diagonal(v[:2]))
-        obs = _join(*history)
-        preview = _join(vector, rotation, joint, joint, vector, angular)
+        obs = _join(
+            *history_fields(
+                position=joint,
+                velocity=joint,
+                gyro=angular,
+                gravity=vector,
+                action=joint,
+                orientation=rotation if task.reference_orientation_history else None,
+                xy=diagonal(v[:2]) if task.xy_feedback else None,
+            )
+        )
+        preview = _join(
+            *preview_fields(
+                vector,
+                orientation=rotation,
+                position=joint,
+                velocity=joint,
+                linear=vector,
+                angular=angular,
+            )
+        )
         self.history = _join(*([obs] * task.cfg.history_steps))
         self.goal = _join(*([preview] * len(task.cfg.future_offsets)))
         latent = halves(actor.cfg.latent_dim)

@@ -227,7 +227,6 @@ class MotionTrackingEnv(EmbodiedEnv):
         self._failed = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
         self._continuation = torch.ones(self.num_envs, device=self.device)
         self._reward_terms = {}
-        self._friction = torch.ones(self.num_envs, 1, device=self.device)
         self._com_offset = torch.zeros(self.num_envs, 3, device=self.device)
         self._joint_order = [self.robot.joint_names.index(n) for n in self.names]
         self.policy_joint_ids = torch.tensor(
@@ -246,6 +245,8 @@ class MotionTrackingEnv(EmbodiedEnv):
         # COM properties can only be written in batch after scene preparation.
         self._torso_com_initialized = False
         self.sim.prepare()
+        floor = self.sim.get_rigid_object("floor")
+        self._friction = floor.get_friction().reshape(self.num_envs, 1).clone()
         self._refresh(
             torch.arange(self.num_envs, device=self.device), reset_history=True
         )

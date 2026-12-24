@@ -164,7 +164,11 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         } == limits.keys()
         assert not cfg.root_props.fixed_base and cfg.root_props.self_collision_enabled
         (group,) = cfg.link_attrs.values()
-        assert set(group.link_names_expr) == visual_only
+        assert set(group.link_names_expr) == visual_only | {"imu_link"}
+        assert all(
+            model.find(f"link[@name='{name}']/collision") is None
+            for name in group.link_names_expr
+        )
         assert group.attrs.collision_props.collision_enabled is False
     assert Path(box.fpath) == source
     assert len(model.findall("link/collision/geometry/box")) == 2
@@ -203,6 +207,11 @@ def test_h1_sphere_contacts_without_visual_assets(
     derived = Path(cfg.fpath)
     assert len(ET.parse(derived).findall("link/collision/geometry/sphere")) == 20
     assert not (derived.parent / "glb").is_symlink()
+    renamed = tmp_path / "renamed.urdf"
+    renamed.write_bytes(source.read_bytes())
+    second = motion.h1_motion_robot_cfg(fpath=str(renamed), foot_collision="spheres")
+    assert Path(second.fpath).read_bytes() == derived.read_bytes()
+    assert Path(second.fpath).name == renamed.name
 
 
 @pytest.mark.no_sim

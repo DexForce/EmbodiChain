@@ -77,7 +77,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     root = Path(__file__).resolve().parents[4]
     config_path = (
         root
-        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml"
     )
     from embodichain.lab.gym.utils.composition import resolve_gym_components
 

@@ -92,6 +92,8 @@ def test_motion_tracking_displays_shared_presets_per_deployment(
         "h1_dexuni",
     }
     for dep in task.deployments:
+        robot, _, explicit = dep.name.partition("_")
+        assert dep.resource.name == f"env.{robot}.{explicit or 'mujoco_warp'}.yaml"
         expected = {"supermimic.yaml", "blinkmimic.yaml", "xmimic_v2.yaml"}
         expected.update(
             {

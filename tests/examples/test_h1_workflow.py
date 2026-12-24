@@ -193,6 +193,71 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
     assert stats["transitions_per_s"] == pytest.approx(800)
 
 
+def test_final_only_timing_needs_only_last_policy(tmp_path, monkeypatch) -> None:
+    import os
+    from examples.learning.motion_tracking import score_checkpoints as scoring
+
+    stamps = tmp_path / "stamps"
+    stamps.write_text("1970-01-01T00:00:00+00:00\n1970-01-01T00:10:01+00:00\n")
+    final = tmp_path / "policy-060000.pt"
+    final.touch()
+    os.utime(final, (600, 600))
+
+    def replay(policy, root, repeat, comparison):
+        assert policy == final
+        errors = dict(root_pos=0.1, body_pos=0.1, root_ori=0.0, body_ori=0.0)
+        return [
+            dict(
+                iteration=60000,
+                training={},
+                identity={},
+                protocol={},
+                metrics=dict(reward=0.85, complete=1),
+                clips=[dict(clip="dance", reference_steps=99, tracking_rmse=errors)],
+            )
+        ] * repeat
+
+    monkeypatch.setattr(scoring, "_replay", replay)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "score",
+            str(tmp_path),
+            "--output",
+            str(tmp_path),
+            "--timing",
+            str(stamps),
+            "--final-only",
+        ],
+    )
+    scoring.main()
+    result = json.loads((tmp_path / "final.json").read_text())
+    assert result["final"]["elapsed_s"] == 600 and result["wall_s"] == 601
+    assert "first_s" not in result and "steady_ms" not in result
+
+
+def test_evaluation_disables_training_events_before_build() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+        prepare_evaluation,
+    )
+
+    gym = deployment(_recipe("blinkmimic"))
+    options = gym["env"]["extensions"]["motion_tracking"]
+    flags = (
+        "observation_noise",
+        "adaptive_sampling",
+        "domain_randomization",
+        "reset_noise",
+        "random_start",
+        "fixed_clip_assignment",
+    )
+    options.update(dict.fromkeys(flags, True), compile_mode="reduce-overhead")
+    prepare_evaluation(gym)
+    assert all(options[k] is False for k in flags)
+    assert options["compile_mode"] is None and gym["max_episode_steps"] > 100000
+
+
 @pytest.mark.parametrize("change", ["iteration", "identity", "protocol", "training"])
 def test_curve_rejects_inconsistent_checkpoints(
     tmp_path, monkeypatch, change: str
@@ -424,7 +489,7 @@ def test_signed_turn_and_strict_gate() -> None:
         joint_rmse_rad=0.1,
         slip_mps=0.05,
         normalized_return=0.93,
-        task_return=0.92,
+        contact_return=0.92,
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
@@ -436,7 +501,17 @@ def test_signed_turn_and_strict_gate() -> None:
     def summary(clips, *, full=True):
         return summarize_tracking(clips, [8] * 51, full=full, protocol=protocol)
 
-    assert summary(rows)["qualified"]
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+        checkpoint_rank,
+    )
+
+    contact = summary(rows)
+    basic = summarize_tracking(rows, [], full=True, protocol=None)
+    assert contact["qualified"]
+    assert contact["contact_return"] == pytest.approx(0.92)
+    assert contact["reward"] == pytest.approx(0.93)
+    assert checkpoint_rank(contact) == checkpoint_rank(basic)
+    assert not summary([dict(r, contact_return=0.0) for r in rows])["qualified"]
     assert not summary(rows, full=False)["qualified"]
     extra = dict(row, complete=False, coverage=0.01, normalized_return=0.0)
     assert not summary(rows + [extra])["qualified"]
@@ -612,7 +687,9 @@ def _train_and_resume(directory: str) -> None:
             assert policy.actor(e.get_obs()["policy"]).shape == (8, 31)
             if name == "supermimic":
                 contact = physical.score(e, policy, max_steps=3)
-                assert contact["protocol"]["protocol"] == "contact"
+                assert contact["protocol"]["protocol"] == "task"
+                assert contact["protocol"]["contact"]["protocol"] == "contact"
+                assert "contact_return" in contact["metrics"]
                 assert not contact["metrics"]["qualified"]
                 e.cfg.extensions.pop("motion_evaluation")
                 task = physical.score(e, policy, max_steps=3)

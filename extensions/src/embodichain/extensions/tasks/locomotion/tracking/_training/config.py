@@ -37,7 +37,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 
 def preset_names() -> tuple[str, ...]:
     """Keep CLI selection and recipe validation on the same packaged method list."""
-    return ("supermimic", *load_config(f"{_ROOT}/presets.yaml")["methods"])
+    return tuple(load_config(f"{_ROOT}/presets.yaml")["methods"])
 
 
 _WORKFLOW_KEYS = frozenset(
@@ -136,18 +136,18 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         raise ValueError("Full recipes require policy and algorithm")
     if preset is not None:
         presets = load_config(f"{_ROOT}/presets.yaml")
-        if "mimic" in data["workflow"]:
-            raise ValueError("Choose a single known motion tracking preset")
-        if preset == "supermimic":
-            defaults = presets[preset]
-        elif preset in presets["methods"]:
-            defaults = presets["defaults"]
-            _override(defaults, presets["methods"][preset], strict=False)
-            defaults["workflow"]["mimic"]["name"] = preset
-        else:
+        if (
+            not isinstance(preset, str)
+            or preset not in presets["methods"]
+            or "mimic" in data["workflow"]
+        ):
             raise ValueError(
                 "Choose a single known motion tracking preset for this deployment"
             )
+        defaults = presets["defaults"]
+        _override(defaults, presets["methods"][preset], strict=False)
+        if "mimic" in defaults["workflow"]:
+            defaults["workflow"]["mimic"]["name"] = preset
         # Optional workflow fields need not have defaults. Nested blocks still
         # reject misspelled settings against the selected preset.
         _override(defaults["workflow"], data.pop("workflow"), allowed=_WORKFLOW_KEYS)
@@ -193,7 +193,9 @@ def validate_mimic(workflow: dict[str, Any], algorithm: dict[str, Any]) -> None:
     if mimic is not None:
         methods = load_config(f"{_ROOT}/presets.yaml")["methods"]
         name = mimic.get("name") if isinstance(mimic, dict) else None
-        if not isinstance(name, str) or name not in methods:
+        if not isinstance(name, str) or "mimic" not in methods.get(name, {}).get(
+            "workflow", {}
+        ):
             raise ValueError("Invalid tracking preset")
         spec = methods[name]["workflow"]["mimic"]
         if (
@@ -221,7 +223,7 @@ def validate_mimic(workflow: dict[str, Any], algorithm: dict[str, Any]) -> None:
             )
 
 
-def validate_recipe(config: dict) -> None:
+def validate_recipe(config: dict, gym: dict) -> None:
     """Validate all learning settings before allocating simulation or replay state."""
     for path, expected in (
         ("policy", "motion_tracking"),
@@ -232,6 +234,9 @@ def validate_recipe(config: dict) -> None:
             raise ValueError(
                 f"Motion training requires {path}.name={expected!r}, got {name!r}"
             )
+    from .._task import MotionTrackingCfg
+
+    task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
     unknown = set(w) - _WORKFLOW_KEYS
     if unknown:
@@ -249,7 +254,9 @@ def validate_recipe(config: dict) -> None:
         or w.get("learning_mode", "online") not in ("online", "fixed_world_model")
         or not 0 < config["algorithm"]["cfg"]["gamma"] < 1
         or not 0 < w["updates_per_collect"] <= 1
-        or not w["buffer_steps"] >= w["prefill_steps"] >= max(10, w["wm_horizon"])
+        or not w["buffer_steps"]
+        >= w["prefill_steps"]
+        >= max(task.history_steps, w["wm_horizon"])
         or (fixed and (w["wm_batches"] or w["warmup_updates"]))
         or (not fixed and w["wm_batches"] < 1)
         or min(

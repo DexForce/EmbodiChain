@@ -33,6 +33,7 @@ __all__: list[str] = []
 
 _PROFILE = load_tracking_profile("dexforce/h1")
 JOINTS = _PROFILE.joint_names
+PAD_RADIUS = _PROFILE.foot_pad_radius
 FPS = 50
 DT = 1 / FPS
 STEPS_PER_CONTROL = 4

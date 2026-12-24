@@ -122,7 +122,7 @@ def _replay(
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     reports = []
     for i in range(repeat):
-        folder = root / policy.stem / digest / f"run-{i+1}"
+        folder = root / policy.stem / "task-reward" / digest / f"run-{i+1}"
         report = folder / "evaluation.json"
         if not report.exists():
             folder.parent.mkdir(parents=True, exist_ok=True)
@@ -149,7 +149,7 @@ def _replay(
             or frames != comparison.frames
             or (
                 "qualified" in result["metrics"]
-                and result["metrics"]["turns"] != result["protocol"]["turns"]
+                and result["metrics"]["turns"] != result["protocol"]["contact"]["turns"]
             )
             or len(names) != comparison.clips
             or len(set(names)) != comparison.clips
@@ -190,6 +190,7 @@ def _pool(batch: list[dict[str, Any]]) -> dict[str, Any]:
         )
     if "qualified" in metrics[0]:
         row.update(
+            contact_return=mean(m["contact_return"] for m in metrics),
             slip_mps=mean(m["slip"] for m in metrics),
             qualified=sum(m["qualified"] for m in metrics),
             head_frames=sum(m["head"] for m in metrics),
@@ -226,11 +227,13 @@ def main() -> None:
     comparison = Comparison(**load_config(args.protocol))
     grid = comparison.checkpoints()
     steps = tuple(grid)
+    if args.final_only:
+        steps = steps[-1:]
     times, summary = _timing(args.run, args.timing, steps) if args.timing else ({}, {})
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
     expected = None
-    for step in (steps[-1:] if args.final_only else steps):
+    for step in steps:
         batch = _replay(
             args.run / f"policy-{step:06d}.pt",
             args.output / args.robot,

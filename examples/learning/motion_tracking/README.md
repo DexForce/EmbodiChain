@@ -87,7 +87,7 @@ upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 ## Retarget the G1 library to DexForce H1
 
 After preparing G1, install the matching official extensions and run the
-converter in the same environment. It builds the floating H1 with DexUni once
+converter in the same environment. It builds the floating H1 with MuJoCo Warp once
 on a CUDA-capable machine. The numerical work runs on CPU, one clip at a time
 per process. No trained policy, binary model cache or custom compiler is
 required. The converter uses the 31-joint H1 geometry with spherical soles
@@ -150,11 +150,11 @@ replay sampler, learned dynamics rollout and evaluation code. The shared
 `MotionTrackingModelRL` environment predicts motion while the actor is updated.
 Gradients flow through that model. The simulator collects physical measurements.
 
-| Robot | Newton + MuJoCo Warp | Newton + DexUni | Joints |
+| Robot | Newton + MuJoCo Warp (default) | Newton + DexUni | Joints |
 | --- | --- | --- | ---: |
-| Unitree G1 | `env.g1.newton.yaml` | `env.g1.dexuni.yaml` | 29 |
-| DexForce H1 | `env.h1.newton.yaml` | `env.h1.dexuni.yaml` | 31 |
-| RoboParty RP1 | `env.rp1.newton.yaml` | `env.rp1.dexuni.yaml` | 28 |
+| Unitree G1 | `env.g1.mujoco_warp.yaml` | `env.g1.dexuni.yaml` | 29 |
+| DexForce H1 | `env.h1.mujoco_warp.yaml` | `env.h1.dexuni.yaml` | 31 |
+| RoboParty RP1 | `env.rp1.mujoco_warp.yaml` | `env.rp1.dexuni.yaml` | 28 |
 
 ## Train RoboParty RP1
 
@@ -174,7 +174,7 @@ ex=examples/learning/motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 CONFIGS="$task/agents"
 embodichain show-task motion_tracking
-python "$ex/train.py" --env "$task/env.rp1.dexuni.yaml" --agent xmimic_v2 \
+python "$ex/train.py" --env "$task/env.rp1.mujoco_warp.yaml" --agent xmimic_v2 \
   --num-envs 64 --iterations 10 --no-evaluate-final --output outputs/check
 python "$ex/evaluate.py" outputs/check/last.pt --max-steps 32 \
   --output outputs/check/evaluation.json --trajectories outputs/check/trajectory.npz
@@ -192,19 +192,20 @@ the scoring rules and anchor frames, even when the deployment references a
 relative scoring file. Pass the run directory to the evaluator.
 
 ```bash
-embodichain train-rl --config "$CONFIGS/ppo.yaml" --gym-config "$task/env.h1.newton.yaml"
+embodichain train-rl --config "$CONFIGS/ppo.yaml" --gym-config "$task/env.h1.mujoco_warp.yaml"
 run=$(ls -dt outputs/motion_tracking_ppo_* | head -1)
 python "$ex/evaluate_ppo.py" "$run" --max-steps 32
 ```
 
 ### Select a preset or override its settings
 
-This complete recipe can be saved as `run.yaml` and executed with
+Save the following recipe as `run.yaml`. Run it with either
+`embodichain train-rl --config run.yaml --output outputs/example` or
 `python "$ex/train.py" --config run.yaml --output outputs/example`.
 
 ```yaml
 trainer:
-  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.dexuni.yaml
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.mujoco_warp.yaml
   num_envs: 128
 workflow:
   preset: blinkmimic
@@ -302,18 +303,18 @@ comparing runs. See the [drift metric definitions](../../../docs/source/overview
 
 ## Train and evaluate DexForce H1
 
-Use `env.h1.newton.yaml` or `env.h1.dexuni.yaml`. Each H1 foot has ten
+Use `env.h1.mujoco_warp.yaml` or `env.h1.dexuni.yaml`. Each H1 foot has ten
 5 mm contact spheres. Their centers, head shape and drive calibration are in
 `robots/dexforce/h1/tracking.yaml`. Keep the 1 mm ground rest offset with
-these pads on both solvers. Both deployments select a
-contact score with slip, head clearance, signed turns and challenge windows.
-`task_return` records the ordinary tracking objective. To compare the same
-objective across robot types use `protocol: task` in every deployment.
-Keep the dataset and scoring criteria fixed within an experiment.
+these pads on both solvers. The shared scorer always records the task return
+in `normalized_return` for each clip and its macro average in `metrics.reward`.
+H1 adds `contact_return`, foot slip, head clearance, signed turns and challenge
+windows through `evaluation.h1.yaml`. These diagnostics and the optional
+qualification gate do not affect checkpoint ranking or the 0.82 threshold.
 
 ```bash
 embodichain train-rl --config "$CONFIGS/supermimic.yaml" \
-  --gym-config "$task/env.h1.dexuni.yaml" --output outputs/h1-full
+  --gym-config "$task/env.h1.mujoco_warp.yaml" --output outputs/h1-full
 embodichain eval-policy outputs/h1-full --checkpoint latest
 ```
 
@@ -337,7 +338,7 @@ fixed-shape replay gathers and optimizer updates with `mimic_cuda_graph`.
 #### BlinkMimic
 
 ```bash
-embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --gym-config "$task/env.g1.newton.yaml" --output outputs/g1-blinkmimic
+embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --output outputs/g1-blinkmimic
 ```
 
 The [BlinkMimic](https://github.com/fuyichen0725/blinkmimic/tree/d264658d6c9ce61fb52f9f0f8985a369f3ccc409)
@@ -348,7 +349,7 @@ adaptive reset sampler replaces the upstream probe process. See [license](blinkm
 #### XMimic v2
 
 ```bash
-embodichain train-rl --config "$CONFIGS/xmimic_v2.yaml" --gym-config "$task/env.g1.newton.yaml" --output outputs/g1-xmimic
+embodichain train-rl --config "$CONFIGS/xmimic_v2.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --output outputs/g1-xmimic
 ```
 
 The [XMimic v2](https://github.com/nico-bohlinger/xmimic/tree/7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5)
@@ -360,7 +361,9 @@ Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE)
 
 ### Compare G1, H1 and RP1
 
-Use the same solver suffix for each run in a comparison. Replace `newton`
+Use the same solver suffix for each run in a comparison. The catalog uses
+MuJoCo Warp for `g1`, `h1` and `rp1`. Select `g1_dexuni`, `h1_dexuni` or
+`rp1_dexuni` for the second solver. Both use `physics: newton`. Replace `mujoco_warp`
 with `dexuni` to test the second solver. Save start and end timestamps
 outside the output directory. Warmup and compilation are part of wall time.
 
@@ -372,7 +375,7 @@ for robot in g1 h1 rp1; do
     run=outputs/$robot-$method
     test ! -e "$run"
     date -Is > "$run.time"
-    python "$ex/train.py" --env "$task/env.$robot.newton.yaml" \
+    python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" \
       --agent "$method" --no-evaluate-final --output "$run"
     date -Is >> "$run.time"
   done
@@ -381,9 +384,11 @@ done
 
 #### Check training throughput
 
-For a short comparison, add `--iterations 700` to the training command above
+For a short comparison, add `--iterations 400` to the training command above
 and leave the two batch sizes and model horizon unchanged. The first 100
-collections include compilation and CUDA Graph warmup. Use the online
+collections include compilation and CUDA Graph warmup. For each solver,
+keep the per-method settings, seed and clip order fixed. Compare the median
+of three 100-collection windows. Do not mix different solver runs in one curve. Use the online
 records from one invocation for a steady-state estimate. A 100-collection
 window includes a whole number of scheduled policy and model updates for
 all three presets.
@@ -395,7 +400,7 @@ import json, statistics, sys
 with open(sys.argv[1]) as log:
     rows = [json.loads(line) for line in log]
 online = {r["iteration"]: r for r in rows if r["phase"] == "online"}
-windows = [online[i] for i in range(100, 701, 100)]
+windows = [online[i] for i in range(100, 401, 100)]
 assert len({r["invocation_started_at"] for r in windows}) == 1
 ms = [10 * (b["training_s"] - a["training_s"]) for a, b in zip(windows, windows[1:])]
 print("median ms/collection", statistics.median(ms))
@@ -415,7 +420,7 @@ Use `last.pt` for the final actor and `latest.pt` to resume. Both compact method
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 6 binds the resolved deployment and training settings to the policy.
+Schema 7 binds the resolved deployment and training settings to the policy.
 Use the producing revision for older checkpoints.
 
 #### Add a tracking deployment
@@ -423,11 +428,17 @@ Use the producing revision for older checkpoints.
 See the [deployment checklist](../../../extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/README.md#add-a-deployment).
 An explicit profile can declare joint arrays directly. The shared task infers
 actor and critic dimensions from the ordered joints and the selected preview.
+Choose `prefill_steps` at least as large as both `task.history_steps` and
+`wm_horizon`. Mirroring needs explicit `mirror_pairs` and `negated_joints`.
+An asymmetric profile can omit them for SuperMimic, PPO or an untied
+method with mirroring disabled.
 
 #### Score the checkpoints
 
 Run the following block after training. Append `--final-only` to the Python
-command to replay just the final policy. You can omit `--timing` when evaluating
+command to replay just the final policy. With `--timing`, this mode reads
+only the final snapshot timestamp and reports wall time. A time to threshold
+requires the full grid. You can omit `--timing` when evaluating
 copied weights that have lost their original modification times.
 
 ```bash
@@ -477,13 +488,13 @@ physics runtime or library.
 
 ```bash
 embodichain train-rl --config "$CONFIGS/model_based.yaml" \
-  --gym-config "$task/env.g1.newton.yaml" --output outputs/functional
+  --gym-config "$task/env.g1.mujoco_warp.yaml" --output outputs/functional
 ```
 
 ### Train on all 40 clips
 
 ```bash
-python "$ex/train.py" --env "$task/env.g1.newton.yaml" --agent supermimic \
+python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent supermimic \
   --seed 0 --output outputs/full-seed0
 ```
 
@@ -540,7 +551,7 @@ motion library.
 ## Resume training
 
 ```bash
-embodichain train-rl --config "$CONFIGS/model_based.yaml" --gym-config "$task/env.g1.newton.yaml" --updates 40 --output outputs/recovery
+embodichain train-rl --config "$CONFIGS/model_based.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --updates 40 --output outputs/recovery
 embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/recovery --resume latest --updates 80
 ```
 
@@ -577,7 +588,7 @@ Use the downloaded bundle as the world-model checkpoint.
 ```bash
 CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
 CUDA_VISIBLE_DEVICES=0 embodichain train-rl \
-  --config "$CONFIGS/model_based_fixed_wm.yaml" --gym-config "$task/env.g1.newton.yaml" --wm-checkpoint "$MODEL" \
+  --config "$CONFIGS/model_based_fixed_wm.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --wm-checkpoint "$MODEL" \
   --output outputs/fixed-world-model
 ```
 
