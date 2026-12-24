@@ -5,9 +5,9 @@ Measure where a robot arm can reach, cache valid reachability envelopes for
 fast runtime pose sampling, and connect workspace constraints to scene and
 robot feasibility checks before launching task execution or data expansion.
 
-.. image:: /_static/workspace_analyzer/pose_workspace1.jpg
-   :alt: Reachable pose workspace visualization around a robot arm.
-   :width: 85%
+.. image:: /_static/workspace_analyzer/robot_workspace_hero.png
+   :alt: FrankaPanda 3D reachability and manipulability cutaway envelope, tabletop grasp feasibility screening, and Jacobian manipulability ellipsoids.
+   :width: 100%
 
 Choose a workflow
 -----------------
