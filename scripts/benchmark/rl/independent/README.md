@@ -1,14 +1,14 @@
 # Independent reinforcement learning runs
 
-**32 of 57 pairs pass with 4,096 parallel training environments** as of
+**33 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 28/42 | 4/15 | 32/57 |
-| All recorded sizes | 28/42 | 4/15 | 32/57 |
+| 4,096 | 28/42 | 5/15 | 33/57 |
+| All recorded sizes | 28/42 | 5/15 | 33/57 |
 
 The five priority reruns all passed at 4,096 environments. Each task and
 method pair counts once, including when a separate historical transfer
@@ -26,6 +26,13 @@ A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
 or a training objective that prescribes the actor's actions disqualifies a run.
 Each run starts from random weights or continues its own task and algorithm.
+
+## Navigation APG with direct rotor commands
+
+The [three-stage APG run](diff_arl_nav/apg/README.md) passed at update 1,150
+with **209/256** on validation and **205/256** on the benchmark. It continued
+from its own 204/256 checkpoint and used a longer clearance forecast during
+training. Evaluation used the original task at every stage.
 
 ## Navigation PPO with direct rotor commands
 

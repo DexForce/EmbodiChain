@@ -1,0 +1,14 @@
+--- a/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
++++ b/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
+@@ -308,6 +308,11 @@
+             + 4.0 * torch.exp(-distance_squared / 0.25)
+             + 0.5 * toward
+         )
++        # Encourage stable flight during training. No action is prescribed.
++        upright = _rotation(x[:, 3:7])[:, 2, 2]
++        speed2 = x[:, 7:10].square().sum(1)
++        spin2 = x[:, 10:13].square().sum(1)
++        score = score + 3.0 * upright - 0.09 * speed2 - 0.08 * spin2
+         change = (action - task["action"]).square() + action.square()
+         cost = (
+             0.05 * change.sum(1)

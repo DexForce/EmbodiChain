@@ -1,0 +1,41 @@
+--- a/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
++++ b/extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_nav.py
+@@ -86,7 +86,7 @@
+     #: Bounding sphere of the airframe and propellers.
+     RADIUS: float = 0.2
+     #: Clearance below which the smooth touch penalty starts.
+-    MARGIN: float = 0.5
++    MARGIN: float = 0.75
+     GOAL_RADIUS: float = 1.5
+     #: Rows and columns of the depth image, its range and the camera mount.
+     DEPTH_SHAPE: tuple[int, int] = (18, 32)
+@@ -308,12 +308,29 @@
+             + 4.0 * torch.exp(-distance_squared / 0.25)
+             + 0.5 * toward
+         )
++        # Encourage stable flight during training. No action is prescribed.
++        upright = _rotation(x[:, 3:7])[:, 2, 2]
++        speed2 = x[:, 7:10].square().sum(1)
++        spin2 = x[:, 10:13].square().sum(1)
++        score = score + 3.0 * upright - 0.09 * speed2 - 0.08 * spin2
+         change = (action - task["action"]).square() + action.square()
+         cost = (
+             0.05 * change.sum(1)
+             + 100.0 * touch.float()
+             # Smooth counterpart of the touch termination.
+             + 10.0 * soft_bound(clearance, self.MARGIN, 0.0)
++        )
++        # Use the same boxes and airframe radius as at evaluation. Account for
++        # the clearance ahead of the vehicle as well as the current gap.
++        forecast = self._clearance(position + 0.24 * x[:, 7:10], task)
++        risk = torch.nn.functional.softplus((self.MARGIN - clearance) / 0.125)
++        ahead = torch.nn.functional.softplus((self.MARGIN - forecast) / 0.125)
++        proximity = torch.sigmoid((0.90 - clearance) / 0.20)
++        cost = (
++            cost
++            + 0.25 * risk.square()
++            + 0.25 * ahead.square()
++            + 0.35 * proximity * speed2
+         )
+         close = distance.detach() < self.GOAL_RADIUS
+         # The obstacle level moves only when the episode ends at this step.
