@@ -107,7 +107,7 @@ sim_cfg = SimulationManagerCfg(
 `CameraCfg` exposes synchronized multimodal buffers across Gaussian and mesh
 geometry:
 
-- **RGBA color (`enable_rgb`)**: Pinhole color composited seamlessly across
+- **RGBA color (`enable_color`)**: Pinhole color composited seamlessly across
   meshes and Gaussians.
 - **Cumulative-opacity view-Z depth (`enable_depth`)**: Tunable via
   `GaussianRenderCfg.depth_opacity_threshold` (default `0.5`, in `(0, 1 - 1e-4]`).

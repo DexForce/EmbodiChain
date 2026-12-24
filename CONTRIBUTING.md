@@ -105,17 +105,14 @@ Keep the six CUDA Fundamentals lessons and four project tracks (Robotics, Task
 Development, Data Generation, and Robot Learning) on the tutorial page.
 Put online learning, streaming and differentiable labs in Advanced Tutorials.
 Long reference material belongs in guides. Place each new page under the
-directory of the `toctree` that owns it. For a new gallery workflow include
-a measured result and a short variation in `docs/source/examples/details/`.
-The gallery uses the `workflow` and `highlight` sections in presentation order.
+directory of the `toctree` that owns it.
 
-For a featured demo, verify the command, capture a preview from that run and
-add a distinct capability to [featured.yaml](examples/featured.yaml).
-Set `video: true` for a short MP4 beside a poster under `docs/source/_static/`,
-or `embed` for a static HTML replay. Record hardware, first-run preparation,
-arguments, measured outcomes and a related lesson. Keep large videos and
-weights out of the wheel. Run `python docs/scripts/sync_examples.py`, then
-repeat with `--check`. Ordinary examples are discovered without a gallery entry.
+For a featured example in `embodichain run-example --list --featured`, verify
+the command, capture a preview from that run and add a distinct capability to
+[featured.yaml](examples/featured.yaml) and [examples/README.md](examples/README.md).
+Record hardware, first-run preparation, arguments, measured outcomes and a
+related lesson. Keep large videos and weights out of the wheel. Ordinary
+examples are discovered automatically without a featured entry.
 
 ## Contribute specific environments
 

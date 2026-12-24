@@ -1,5 +1,5 @@
 # ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+# Copyright (c) 2026 The EmbodiChain Project Developers
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -235,7 +235,7 @@ class GaussianCameras:
         camera: Camera,
         *,
         env_ids: Sequence[int] | None = None,
-        device: str | torch.device = "cuda",
+        device: str | torch.device | None = None,
     ) -> GaussianCameras:
         """Build calibrated ``GaussianCameras`` from a prepared EmbodiChain :class:`Camera`.
 
@@ -247,7 +247,8 @@ class GaussianCameras:
             camera: Prepared :class:`~embodichain.lab.sim.sensors.Camera` sensor.
             env_ids: Optional subset of environment indices (defaults to all
                 camera instances in environment order).
-            device: Target device for ``K`` and ``world_to_optical`` tensors.
+            device: Target device for ``K`` and ``world_to_optical`` tensors
+                (defaults to ``"cuda"`` when CUDA is available, else ``"cpu"``).
 
         Returns:
             Calibrated :class:`GaussianCameras` matching the sensor's intrinsics,
@@ -261,7 +262,11 @@ class GaussianCameras:
         )
         if not ids:
             raise ValueError("GaussianCameras.from_camera() requires at least one env.")
-        target_device = torch.device(device)
+        target_device = (
+            torch.device(device)
+            if device is not None
+            else torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        )
         all_K = camera.get_intrinsics()
         K = torch.as_tensor(
             all_K[list(ids)], dtype=torch.float32, device=target_device

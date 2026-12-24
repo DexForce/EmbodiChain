@@ -52,10 +52,8 @@ Reference-motion task state/snapshots live under
 
 `run-example --list` scans paths without importing scripts. Only
 `--list --featured` reads the ordered `examples/featured.yaml` subset.
-The selection never controls which scripts can launch. Run
-`python docs/scripts/sync_examples.py` after changing cards. The GitHub and
-Sphinx galleries share those records. Tutorial scripts require a checkout,
-so installed examples must not import them.
+The selection never controls which scripts can launch. Tutorial scripts
+require a checkout, so installed examples must not import them.
 
 ## Launcher argument ownership
 

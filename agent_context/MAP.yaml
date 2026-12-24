@@ -97,7 +97,6 @@ topics:
   - embodichain/cli/_example_runner.py
   - examples/README.md
   - examples/featured.yaml
-  - docs/scripts/sync_examples.py
   - embodichain/lab/gym/envs/objectives/
   - embodichain/lab/evaluation/
   - embodichain/lab/scripts/evaluate_task_objective.py
@@ -129,7 +128,6 @@ topics:
   - docs/source/overview/gym/recording.md
   - docs/source/guides/configuration.md
   - docs/source/guides/cli.md
-  - docs/source/examples/
   - docs/source/tutorial/index.rst
   - docs/source/guides/run_task.md
   - docs/source/guides/task_catalog.md
@@ -965,7 +963,6 @@ topics:
   - docs/source/tutorial/learning/supervised.rst
   - docs/source/tutorial/learning/act.rst
   - docs/source/tutorial/advanced/
-  - docs/source/examples/streaming.rst
   - docs/source/resources/models/policy/act.md
   - docs/source/guides/lerobot.md
   - docs/source/guides/data_and_training.rst

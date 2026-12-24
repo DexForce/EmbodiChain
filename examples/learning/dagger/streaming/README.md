@@ -1,6 +1,6 @@
 # Learn while simulating
 
-[Explore the measured run](https://dexforce.github.io/EmbodiChain/main/examples/streaming.html)
+Read the [Streaming DAgger tutorial](https://dexforce.github.io/EmbodiChain/main/tutorial/advanced/streaming.html)
 or train a Panda arm from scratch. The learner and the ODS producer run in
 separate processes. Collection and evaluation both run Newton with DexUni
 on CPU. No pre-trained model, renderer or external dataset is needed.
