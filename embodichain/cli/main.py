@@ -299,7 +299,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         if error.name == "embodichain.extensions":
             parser.error(
-                "Install official providers with pip install 'embodichain[extensions]'."
+                "Install official providers with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
         raise
 

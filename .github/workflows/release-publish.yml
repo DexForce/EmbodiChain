@@ -21,11 +21,6 @@ jobs:
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     env:
       RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        package: [sdk, extensions]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -113,28 +108,7 @@ jobs:
           run-id: ${{ steps.tag-build.outputs.run-id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify paired release files
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="${RELEASE_TAG#v}"
-          shopt -s nullglob dotglob
-          artifacts=(dist/*)
-          if [[ "${#artifacts[@]}" != 4 ]]; then
-            echo "Expected exactly two wheels and two source archives for $RELEASE_TAG"
-            exit 1
-          fi
-          for package in embodichain embodichain_extensions; do
-            for suffix in -py3-none-any.whl .tar.gz; do
-              file="dist/${package}-${version}${suffix}"
-              if [[ ! -f "$file" || ! -s "$file" ]]; then
-                echo "Missing or empty release artifact $file"
-                exit 1
-              fi
-            done
-          done
-
-      - name: Stage missing distributions by project
+      - name: Stage verified SDK files for PyPI
         id: stage
         shell: python
         run: |
@@ -147,35 +121,44 @@ jobs:
           from urllib.request import urlopen
 
           version = os.environ["RELEASE_TAG"].removeprefix("v")
+          suffixes = ("-py3-none-any.whl", ".tar.gz")
+          sdk = {f"embodichain-{version}{suffix}" for suffix in suffixes}
+          dist = Path("dist")
+          names = {p.name for p in dist.iterdir()}
+          # The v0.4.0 artifact also contained two local extension builds.
+          if version == "0.4.0":
+              legacy = {f"embodichain_extensions-{version}{suffix}" for suffix in suffixes}
+              if names == sdk | legacy:
+                  names = names - legacy
+          if names != sdk:
+              raise SystemExit(f"Expected the SDK wheel and source archive for {version}")
 
-          def published_files(project):
-              if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
-                  return {}
+          published = {}
+          if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
               try:
-                  with urlopen(f"https://pypi.org/pypi/{project}/{version}/json", timeout=30) as response:
-                      return {f["filename"]: f["digests"]["sha256"] for f in json.load(response)["urls"]}
+                  with urlopen(f"https://pypi.org/pypi/embodichain/{version}/json", timeout=30) as response:
+                      published = {f["filename"]: f["digests"]["sha256"] for f in json.load(response)["urls"]}
               except HTTPError as exc:
-                  if exc.code == 404:
-                      return {}
-                  raise
+                  if exc.code != 404:
+                      raise
 
-          # Validate both projects before either upload. Keep the tag artifact intact.
-          for key, project in (("sdk", "embodichain"), ("extensions", "embodichain-extensions")):
-              published = published_files(project)
-              dest = Path("publish") / key
-              dest.mkdir(parents=True)
-              for path in Path("dist").glob(f"{project.replace('-', '_')}-{version}*"):
-                  if path.name not in published:
-                      shutil.copyfile(path, dest / path.name)
-                  elif hashlib.sha256(path.read_bytes()).hexdigest() != published[path.name]:
-                      raise SystemExit(f"Published file differs from tag build: {path.name}")
-                  else:
-                      print(f"Already published with matching SHA-256: {path.name}")
-              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  print(f"{key}={str(any(dest.iterdir())).lower()}", file=output)
+          dest = Path("publish/sdk")
+          dest.mkdir(parents=True)
+          for name in sorted(sdk):
+              path = dist / name
+              if not path.is_file() or not path.stat().st_size:
+                  raise SystemExit(f"Missing or empty SDK distribution: {name}")
+              if name not in published:
+                  shutil.copyfile(path, dest / name)
+              elif hashlib.sha256(path.read_bytes()).hexdigest() != published[name]:
+                  raise SystemExit(f"Published file differs from tag build: {name}")
+              else:
+                  print(f"Already published with matching SHA-256: {name}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"pending={str(any(dest.iterdir())).lower()}", file=output)
 
-      - name: Publish ${{ matrix.package }} to PyPI
-        if: steps.stage.outputs[matrix.package] == 'true'
+      - name: Publish SDK to PyPI
+        if: steps.stage.outputs.pending == 'true'
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
-          packages-dir: publish/${{ matrix.package }}/
+          packages-dir: publish/sdk/

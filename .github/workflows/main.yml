@@ -880,6 +880,7 @@ jobs:
           from zipfile import ZipFile
 
           from packaging.requirements import Requirement
+          from packaging.utils import canonicalize_name
 
           version = Path("VERSION").read_text(encoding="utf-8").strip()
           dist = Path("dist")
@@ -960,7 +961,7 @@ jobs:
           extension_requirements = {
               requirement
               for requirement in map(Requirement, core_metadata.get_all("Requires-Dist", []))
-              if requirement.name == "embodichain-extensions"
+              if canonicalize_name(requirement.name) == "embodichain-extensions"
           }
           extension_core_requirements = [
               requirement
@@ -968,10 +969,9 @@ jobs:
               if requirement.name == "embodichain"
           ]
           dependency_metadata_ok = (
-              extension_requirements == {
-                  Requirement(f'embodichain-extensions; extra == "{extra}"')
-                  for extra in ("extensions", "policy-deploy", "rigidformer")
-              }
+              not extension_requirements
+              and "extensions" not in core_metadata.get_all("Provides-Extra", [])
+              and "Private :: Do Not Upload" in extension_metadata.get_all("Classifier", [])
               and extension_core_requirements == [Requirement(f"embodichain[learning]=={version}")]
           )
           core_extension_entry_points = [
@@ -1075,5 +1075,5 @@ jobs:
           name: python-distributions
           if-no-files-found: error
           path: |
-            dist/*.whl
-            dist/*.tar.gz
+            dist/embodichain-*-py3-none-any.whl
+            dist/embodichain-*.tar.gz

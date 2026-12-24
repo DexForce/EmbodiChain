@@ -85,34 +85,34 @@ in a separate environment.
 
 ## Official Extensions
 
-The default installation contains the SDK. To keep the official tasks,
-robots, models, solvers, sensors, and benchmarks when upgrading from a
-bundled release, install both matching distributions together.
+PyPI provides the `embodichain` SDK. For the official tasks, robot presets,
+models, Playground scenarios, solvers, sensors and benchmarks, clone the
+repository and install both projects from its root. Choose the release tag
+you want to run and [configure the DexSim index](https://dexforce.github.io/EmbodiChain/main/quick_start/install.html#package-indexes)
+before installing.
 
 ```bash
-pip install --upgrade 'embodichain[extensions]'
+git clone --branch v0.4.0 --depth 1 https://github.com/DexForce/EmbodiChain.git
+cd EmbodiChain
+python -m pip install -e . -e ./extensions
+embodichain doctor
 ```
 
-The extra installs the matching `embodichain-extensions` distribution, which
-provides the `embodichain.extensions` Python packages. Run `embodichain doctor`
-to check the active versions and paths. Use `pip uninstall embodichain-extensions`
-to return to the SDK alone after upgrading.
+For development on `main`, omit `--branch v0.4.0`. On Linux x86-64 you can
+also use `uv sync --locked --all-packages --python 3.12`. Keep the checkout
+in place for editable installs. The local `embodichain-extensions` project
+selects the matching SDK and its learning dependencies.
 
-For training and LeRobot without official tasks, install `embodichain[learning]`.
-The official package already selects this profile for its learning workflows.
-Add `[gensim]` for scene generation, `[dev]` for Black and pytest, or `[all]` for
-all runtime profiles. The SDK includes the simulation engine and Torch.
-
-From a checkout, install the two editable projects using
-`python -m pip install -e . -e ./extensions` or
-`uv sync --locked --all-packages --python 3.12` on Linux x86-64.
-See the [workspace guide](extensions/README.md) for build and installation details.
+Use `embodichain[learning]` for training with your own tasks. To add GenSim
+or ONNX deployment to an official setup, run `python -m pip install -e ".[gensim,policy-deploy]" -e ./extensions`
+from the same checkout. See the [workspace guide](extensions/README.md).
 
 | Module | What it provides | Explore |
 | --- | --- | --- |
 | `embodichain.extensions.tasks` | Official task environments, runnable deployments, and reusable scene and embodiment components for manipulation, locomotion, and classic control. | [Task configurations and authoring](extensions/src/embodichain/extensions/tasks/README.md) |
 | `embodichain.extensions.robots` | Concrete robot presets, model assets, and calibrated defaults, organized by vendor and model. | [Robot catalog and configuration](extensions/src/embodichain/extensions/robots/README.md) |
 | `embodichain.extensions.models` | Policy models for action prediction, and world models / neural dynamics models for predicting future states and environment dynamics. | [Model families and workflows](extensions/src/embodichain/extensions/models/README.md) |
+| `embodichain.extensions.playground` | Policy providers, scenarios and presentations. | [Playground sources](https://github.com/DexForce/EmbodiChain/tree/main/extensions/src/embodichain/extensions/playground) |
 | `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](extensions/src/embodichain/extensions/solvers/README.md) |
 | `embodichain.extensions.sensors` | Official sensor presets, including the nominal VLP-16 lidar. | [Sensor backend support](docs/source/overview/sim/sensors/backend_support.md) |
 | `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md) |

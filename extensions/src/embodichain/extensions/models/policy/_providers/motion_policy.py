@@ -55,11 +55,13 @@ __all__ = ["MotionPolicyProvider"]
 _EXTRA_DEPENDENCY_MAP: dict[str, tuple[str, str]] = {
     "policy-deploy": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "onnxruntime": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "huggingface-hub": (
         "huggingface_hub",

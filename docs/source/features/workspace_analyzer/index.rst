@@ -38,7 +38,7 @@ Minimal runnable start
 ----------------------
 
 Analyze and cache a predefined robot's joint-space reachability (requires
-``embodichain[extensions]`` for official robot presets, or pass ``--asset``
+the local ``extensions/`` project for official robot presets, or pass ``--asset``
 for a standalone URDF/USD):
 
 .. code-block:: bash

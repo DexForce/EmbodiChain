@@ -1,7 +1,7 @@
 # Official models
 
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 The package groups official implementations by model family.
 
 Import a named model package explicitly. The top-level package and family

@@ -48,7 +48,7 @@ geometry or scale.
 
 ## VLP16 preset
 
-Install `embodichain[extensions]` or run `python scripts/install_dev.py` from a
+Run `python scripts/install_dev.py` from a
 checkout to register the official sensor presets.
 
 ```bash

@@ -17,8 +17,7 @@ topic below. Each Panda lesson includes its own table, cube and robot.
       **Before you start**
 
       The four Panda lessons run on CPU. Install the core SDK and
-      official extensions (``pip install 'embodichain[extensions]'``, or from
-      a checkout root below). The first run may download the Panda assets.
+      official extensions from the repository root. The first run may download the Panda assets.
 
       .. code-block:: bash
 
