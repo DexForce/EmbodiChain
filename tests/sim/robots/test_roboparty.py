@@ -331,8 +331,7 @@ def test_rp_hand_loads_a_local_usd_source(
             _THUMB_COMMAND_RANGE
         )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim
@@ -403,8 +402,7 @@ def test_rp_hand_reset_by_name_preserves_partial_joint_limits(
             robot.set_qpos(torch.tensor([[command]]), joint_ids=[thumb])
             assert robot.get_qpos(target=True)[0, thumb].item() == pytest.approx(limit)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim
@@ -488,8 +486,7 @@ def test_rp1_newton_index_followers_track_from_first_step(device: str) -> None:
             )
         assert torch.all(qpos[:, leaders] > 0.0)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

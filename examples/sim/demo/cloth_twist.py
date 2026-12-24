@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Twist two fixed cloth edges in opposite directions with Newton VBD."""
+"""Twist two fixed cloth edges in opposite directions with Newton DexUni."""
 
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ def build_twist_trajectory(
 
 
 def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
-    """Create the zero-gravity Newton VBD simulation manager."""
+    """Create the zero-gravity Newton DexUni simulation manager."""
     cfg = SimulationManagerCfg(
         width=1920,
         height=1080,
@@ -273,16 +273,18 @@ def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
             gravity=(0.0, 0.0, 0.0),
             num_substeps=NUM_SUBSTEPS,
             use_cuda_graph=False,
+            collision_cfg=None,
             solver_cfg={
-                "solver_type": "vbd",
-                "iterations": SOLVER_ITERATIONS,
-                "particle_enable_self_contact": True,
-                "particle_self_contact_radius": 0.002,
-                "particle_self_contact_margin": 0.0035,
-                "particle_enable_tile_solve": True,
-                "soft_contact_ke": 1.0e3,
-                "soft_contact_kd": 1.0e-1,
-                "soft_contact_mu": 0.2,
+                "solver_type": "dexuni",
+                "contact_mode": "soft",
+                "vbd_options": {
+                    "iterations": SOLVER_ITERATIONS,
+                    "particle_enable_self_contact": True,
+                    "particle_self_contact_radius": 0.002,
+                    "particle_self_contact_margin": 0.0035,
+                    "particle_enable_tile_solve": True,
+                    "rigid_contact_k_start": 1.0e3,
+                },
             },
         ),
         visualization=visualization_cfg_from_args(args),

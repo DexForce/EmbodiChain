@@ -1090,6 +1090,7 @@ def test_handover_tutorial_defaults_to_cpu_for_grasp_planning() -> None:
         args = module.parse_arguments()
 
     assert args.device == "cpu"
+    assert args.physics == "newton"
 
 
 def test_assemble_tutorial_uses_center_grasp_for_laid_soda_can() -> None:
@@ -1192,7 +1193,8 @@ def test_place_tutorial_registers_pick_object_with_simulation_engine_factory() -
         patch.object(module, "create_parallel_jaw_grasp_pose_generator"),
         patch.object(module, "prepare_tutorial_scene", return_value=False),
     ):
-        module.main()
+        with pytest.raises(RuntimeError, match="Failed to plan Place"):
+            module.main()
 
     assert engine_factory.call_args.kwargs["scene_entities"] == (obj,)
     engine.initial_context.assert_called_once_with(control_dt=PHYSICS_DT)

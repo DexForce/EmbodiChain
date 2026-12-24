@@ -115,8 +115,7 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
         backend = get_newton_backend(sim.get_world())
         model = copy(backend.mujoco_solver.mj_model)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
     profile.validate_model(model)
     for group, columns in groups.items():
         if profile.JOINTS[columns] != tuple(robot.control_parts[group]):

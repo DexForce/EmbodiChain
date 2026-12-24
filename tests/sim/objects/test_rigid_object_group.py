@@ -184,8 +184,7 @@ class BaseRigidObjectGroupTest:
 
     @staticmethod
     def _destroy_simulation(sim: SimulationManager, physics: str) -> None:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         if physics == "newton":
             _teardown_newton_physics()
 

@@ -840,7 +840,7 @@ def _run_mode_worker(mode: RenderMode, cfg: BenchmarkCfg, run_dir: Path) -> None
         )
     finally:
         if sim is not None:
-            sim.destroy(exit_process=False)
+            sim.close()
             del cameras
             del sim
 

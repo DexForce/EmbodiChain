@@ -170,11 +170,11 @@ The planner yields actions; the common executor calls `env.step()`.
 
 The official stacking and RGB-ranking experts use configured Task Programs.
 Their `task_program/program.yaml` files own segment instructions and measured
-validators; see {doc}`/tutorial/data_expansion` for the shared execution path.
+validators; see {doc}`/guides/data_expansion` for the shared execution path.
 
 Legacy `create_demo_action_list()` tasks continue to work as one `legacy`
 segment. A single action list does not acquire finer labels merely because an
-overall instruction has been added. See {doc}`/tutorial/data_expansion` for
+overall instruction has been added. See {doc}`/guides/data_expansion` for
 expert authoring and collection lifecycle details.
 
 ## Override one episode and understand fallback

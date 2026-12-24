@@ -30,10 +30,7 @@ from typing import Any
 
 import numpy as np
 import torch
-import yaml
 
-from embodichain.robot_registry import resolve_robot_cfg
-from embodichain.utils.config_paths import resolve_config_path
 from embodichain.lab.sim.cfg import RigidObjectCfg, RobotCfg
 from embodichain.lab.sim.motion.workspace.analyzer import (
     AnalysisMode,
@@ -90,28 +87,16 @@ class _Candidate:
     checks: SceneCheckReport
 
 
-def _embodiment() -> dict[str, Any]:
-    # Importing embodichain.extensions.tasks auto-registers Gym environments. Resolve the
-    # physical resource through the core path helper instead, including wheels.
-    path = resolve_config_path(
-        "embodichain/extensions/tasks/configs/components/embodiments/ur5_dh_pgi_140_80.yaml",
-        base_dir=Path(__file__).parent,
-    )
-    from embodichain.lab.gym.utils.composition import resolve_gym_components
-
-    physical = resolve_gym_components(
-        {"embodiment": {"component": str(path)}}, base_dir=path.parent
-    )
-    return {"simulation": physical.config["robot"]}
-
-
 def _robot_cfg() -> RobotCfg:
-    physical = _embodiment()["simulation"]
-    physical.update(
+    # Build the same UR5 and PGI in both modes without loading Gym in scene mode.
+    from embodichain.extensions.robots._manipulation.arms import (
+        create_ur5_gripper_robot_cfg,
+    )
+
+    return create_ur5_gripper_robot_cfg(
         init_pos=[0.0, 0.0, TABLE_Z],
         init_qpos=[0.0, -1.57, 1.57, -1.57, -1.57, 0.0, 0.0, 0.0],
     )
-    return resolve_robot_cfg("ur5", overrides=physical)
 
 
 def _fragment() -> SceneFragment:
@@ -227,7 +212,9 @@ def _choose_grasp(
         ParallelJawGraspCollisionCfg,
     )
 
-    from examples.sim.atomic_skill.gripper_geometry import mounted_gripper_geometry
+    from embodichain.extensions.robots._manipulation.gripper_geometry import (
+        mounted_gripper_geometry,
+    )
 
     model, geometry = mounted_gripper_geometry(robot.cfg)
     mesh = trimesh.creation.box(extents=[CUBE_SIZE] * 3)

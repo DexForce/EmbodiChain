@@ -1,7 +1,7 @@
 # Geometric ray scans
 
 Run from the root of an installed EmbodiChain checkout with Torch, Warp, and
-Matplotlib. This example uses the Default physics backend on CPU with DexSim
+Matplotlib. This example uses Newton with DexUni on CPU with DexSim
 offscreen rendering. Install FFmpeg with an H.264 encoder for the optional
 video.
 

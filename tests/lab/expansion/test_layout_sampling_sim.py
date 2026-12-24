@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -108,7 +107,6 @@ def test_conditional_layout_uses_one_world_and_real_rows(
 ) -> None:
     result = subprocess.run(
         [sys.executable, __file__, str(tmp_path), str(row_count)],
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
         text=True,
         timeout=600,

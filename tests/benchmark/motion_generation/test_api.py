@@ -230,8 +230,7 @@ def test_external_adapter_runs_without_global_registration_or_input_mutation(
     )
     resolved = load_suite(result.run_dir / "resolved_suite.yaml")
     assert [(row.id, row.enabled) for row in resolved.planners] == [("external", True)]
-    fake_runtime[0].return_value.destroy.assert_called_once_with(exit_process=False)
-    fake_runtime[0].flush_cleanup_queue.assert_called_once()
+    fake_runtime[0].return_value.close.assert_called_once_with()
 
 
 def test_quality_capture_persists_exact_result_and_excludes_comparable_timing(
@@ -383,8 +382,7 @@ def test_failing_teardown_still_releases_simulation_and_adapter(
             output_root=tmp_path,
         )
     assert ExternalAdapter.events[-1] == "close"
-    factory.return_value.destroy.assert_called_once_with(exit_process=False)
-    factory.flush_cleanup_queue.assert_called_once()
+    factory.return_value.close.assert_called_once_with()
 
 
 def test_robot_creation_failure_cleans_up_simulation(
@@ -394,8 +392,7 @@ def test_robot_creation_failure_cleans_up_simulation(
     provider.add_robot.side_effect = RuntimeError("robot construction")
     with pytest.raises(RuntimeError, match="robot construction"):
         run_benchmark(device="cpu", output_root=tmp_path)
-    factory.return_value.destroy.assert_called_once_with(exit_process=False)
-    factory.flush_cleanup_queue.assert_called_once()
+    factory.return_value.close.assert_called_once_with()
 
 
 def test_partial_scene_creation_failure_releases_scenario_and_simulation(
@@ -412,8 +409,7 @@ def test_partial_scene_creation_failure_releases_scenario_and_simulation(
     with pytest.raises(RuntimeError, match="scene setup"):
         run_benchmark(device="cpu", output_root=tmp_path)
     close.assert_called_once()
-    factory.return_value.destroy.assert_called_once_with(exit_process=False)
-    factory.flush_cleanup_queue.assert_called_once()
+    factory.return_value.close.assert_called_once_with()
 
 
 def test_in_place_adapter_changes_cannot_modify_canonical_cases(fake_runtime, tmp_path):
@@ -549,7 +545,7 @@ def test_prepare_case_manifest_is_planner_independent_and_never_overwrites(
     payload = json.loads(output.read_text())
     assert len(payload["cases"]) == 1
     assert payload["resolved_embodiment"]["embodiment_id"]
-    fake_runtime[0].return_value.destroy.assert_called_once_with(exit_process=False)
+    fake_runtime[0].return_value.close.assert_called_once_with()
     original = output.read_bytes()
     with pytest.raises(FileExistsError):
         prepare_case_manifest(suite, output=output, device="cpu")

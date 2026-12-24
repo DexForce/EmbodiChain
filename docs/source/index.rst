@@ -32,6 +32,7 @@
    overview/sim/index
    overview/gym/index
    overview/task_program/index
+   overview/generative_sim/index
    overview/learning/index
 
 .. toctree::
@@ -40,11 +41,12 @@
    :caption: Features
    :glob:
 
+   features/gaussian_splatting.md
+   features/differentiable_simulation.md
    features/online_data.md
-   features/generative_sim/index*
+   features/policy_playground.md
    features/workspace_analyzer/index*
    features/toolkits/index*
-   features/mcp/index
 
 .. toctree::
    :hidden:

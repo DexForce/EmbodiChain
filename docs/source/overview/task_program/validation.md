@@ -1,9 +1,12 @@
 (task-program-validation)=
 
-# Quickstart validation record
+# Default backend validation record
 
-This records the scope of the first-user walkthrough, rather than qualifying
-all Task Program tasks, robots, seeds or physics backends.
+This page preserves the earlier Default backend measurements. The current
+{doc}`quickstart` uses Newton with DexUni and a shorter transfer. The programs
+behind this record are {download}`two_moves.yaml <examples/two_moves.yaml>`
+and {download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>`.
+Keep these results separate when comparing contact behavior across backends.
 
 ## Environment and scope
 
@@ -61,8 +64,8 @@ simulation-time capture at 20 FPS and one fixed viewpoint. The documentation's
 three JPEGs are compressed frames 1, 31 and 191 from that original-program video.
 No scene objects, targets, policy or robot configuration were changed for capture.
 Raw logs, episode metadata, videos and the capture harness are retained with the
-implementation's validation artifacts; the documentation only ships the three
-compressed frames and the two program downloads.
+implementation's validation artifacts; this record includes the three compressed frames and both historical
+program downloads.
 
 ## Maintainer checks
 
@@ -87,3 +90,30 @@ No new runtime API, configuration field, tutorial-specific test or production
 behavior is introduced by these pages. Future changes to the example, robot,
 policy, physics dependencies or validator semantics require repeating the
 physical checks, not just rebuilding HTML.
+
+
+## Original program on Default
+
+These frames show the original A → B → A program before changing the
+repetition count. They were recorded with a fixed camera.
+
+```{figure} /_static/task_program/initial.jpg
+:alt: Franka above the floor with the cube at its starting position before the first approach.
+:width: 85%
+
+Original program, start of the first Pick (video frame 1).
+```
+
+```{figure} /_static/task_program/pick.jpg
+:alt: Franka gripper around the cube during the first Pick and lift.
+:width: 85%
+
+Original program, first Pick and lift (frame 31).
+```
+
+```{figure} /_static/task_program/place.jpg
+:alt: Cube below the open Franka gripper at target A after the final Place motion.
+:width: 85%
+
+Original program, end of the third Place at A (frame 191).
+```

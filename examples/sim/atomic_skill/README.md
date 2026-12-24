@@ -18,8 +18,17 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
 `push_object`. The default robot is `ur5` and the default planner is
-`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
-samples default to `--physics default`.
+`trapezoidal`. The launcher and standalone samples default to Newton with
+DexUni. Use `--physics default` to select the Default backend explicitly.
+
+For the standalone UR5 scenes, start with the built-in sampling budgets.
+PickUp, Place and Rubik's cube use 64 samples, the cup and Pour use 128,
+assembly uses 160, HandOver uses 256, and OpenDoor uses 1600. The horizontal
+HandOver on `--physics default` uses 10,000 to cover both ends of the stick.
+Override these counts with `--n_sample`. A small candidate set can miss the
+approach direction required by a handle or the receiving hand. Changing the
+hand, its drives or the validation physics can trigger first-run grasp
+labeling. Planning failures return a nonzero exit status.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
 validated original orientations. Both settings use the same label file.
@@ -245,6 +254,14 @@ speed and lateral travel during closure and settling before lift.
 
 ### Dual-arm handover
 
+To reproduce the gallery, run the upright can with the gallery sampling
+budget. The first run validates grasps for both hands and can take several
+minutes. Open the video and compare pickup, transfer and placement.
+
+```bash
+embodichain run-example sim/atomic_skill/handover --n_sample 256 --headless --auto_play --auto_play_video_path outputs/handover.mp4
+```
+
 The HandOver can scene uses Robotiq 2F-140. The standalone horizontal-stick
 variant selects two DH PGC-140-50 grippers, their short-pad TCPs and a 50 mm
 grasp model. The stick rests with its local +Z face on the table. Its
@@ -271,6 +288,25 @@ MoveJoint and PushObject support trajectory expansion only; explicitly selecting
 `affordance` for either is an error. `--num-envs` remains a compatibility check
 and must equal N; `--no-expansion` requires N = 1. The old fixed-bank
 `--recipe-indices` selector has been removed.
+
+## One task, multiple robots
+
+The same two invocations move a cube using interchangeable motion and grasp
+bindings. Use the measured task outcome and final placement error in the log.
+The UR5 with Pika and the Panda use object-relative grasps calibrated for the
+40 mm cube. Other combinations prepare grasp labels on the first run.
+The independent source walkthroughs in
+`scripts/tutorials/atomic_skill/` use the same calibrated robot presets.
+
+```bash
+embodichain run-example sim/atomic_skill/embodiment_switching --robot franka --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot ur5 --n_sample 64 --headless --renderer no-render
+embodichain run-example sim/atomic_skill/embodiment_switching --robot arx5 --headless --renderer no-render
+```
+
+Use `--task handover --robot cobotmagic` to exercise the two-role transfer.
+See the [binding and calibration guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
+for recorded trials and device-specific settings.
 
 ## Standalone demonstrations
 
@@ -301,10 +337,13 @@ than passing fixed-scene expansion options such as `--variants`. Their
 `--auto_play` option skips prompts and records a native video. `--headless`
 alone skips the viewer and prompts without enabling recording.
 
-The two teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
+The single-arm and dual-arm teaching scripts in `scripts/tutorials/atomic_skill/single_arm.py` and
 `dual_arm.py` explain PickUp→Place and HandOver using the typed engine API.
-They reuse this directory's physical setup and calibration. The tutorial
-chapter at `docs/source/tutorial/atomic_skills.rst` walks through their code;
+They reuse this directory's physical setup and calibration. The
+[Atomic Skills tutorial](https://dexforce.github.io/EmbodiChain/main/tutorial/atomic_skills.html)
+introduces single-arm composition, and the
+[Atomic Skill recipes guide](https://dexforce.github.io/EmbodiChain/main/guides/atomic_skill_recipes.html)
+walks through dual-arm, embodiment-switching, and recovery patterns;
 per-skill commands, additional scenes, recovery and shared helpers belong here.
 
 ## Fixed-scene expansion

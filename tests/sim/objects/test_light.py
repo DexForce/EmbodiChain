@@ -122,9 +122,8 @@ class TestLight:
             yield sim, light
         finally:
             light = None
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     @pytest.fixture(autouse=True)
     def _bind_and_reset(self, _class_sim):
@@ -269,9 +268,8 @@ class TestLightTypes:
         try:
             yield sim
         finally:
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     @pytest.fixture(autouse=True)
     def setup(self, _shared_sim):
@@ -415,9 +413,8 @@ class TestLightTypes:
                 light.set_intensity(torch.tensor(10.0))
         finally:
             light = None
-            sim.destroy()
+            sim.close()
             sim = None
-            SimulationManager.flush_cleanup_queue()
 
     def test_angle_and_rectangle_batches_preserve_unselected_rows(self):
         """Coupled field setters validate complete pairs before mutation."""
@@ -538,8 +535,7 @@ def test_shared_mesh_binding_preserves_legacy_selection_contract():
         light.set_mesh(mesh)
         assert light._entities[0].get_render_state()["mesh_entity_id"] == first_binding
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -561,5 +557,4 @@ def test_light_getters_preserve_cpu_snapshots_with_cuda_manager():
             light.get_color(), torch.tensor([[0.4, 0.5, 0.6]] * 3)
         )
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

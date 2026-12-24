@@ -157,8 +157,7 @@ def test_default_contact_sensor_preserves_contact_multiplicity(
             )
             assert overflow.check()[:, 0].cpu().tolist() == [4, 4]
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_resultant_does_not_claim_normal_force_from_total_default_cpu_impulse() -> None:
@@ -192,5 +191,4 @@ def test_resultant_does_not_claim_normal_force_from_total_default_cpu_impulse() 
         sim.reset_objects_state(env_ids=[0])
         assert sensor.get_sample_metadata()["valid"].tolist() == [False, True]
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

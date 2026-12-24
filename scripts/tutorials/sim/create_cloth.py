@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create a simulation scene with SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.add_argument("--steps", type=int, help="Stop after this many physics steps.")
     parser.set_defaults(device="cuda", physics="newton")
     return parser
 
@@ -51,7 +52,6 @@ from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.cfg import (
     SurfaceElementPropertiesCfg,
     MassPropertiesCfg,
-    NewtonCollisionPipelineCfg,
     NewtonPhysicsCfg,
     RenderCfg,
     SurfaceDeformableObjectCfg,
@@ -107,6 +107,8 @@ def main(args: argparse.Namespace | None = None) -> None:
     parser = build_parser()
     if args is None:
         args = parser.parse_args()
+    if args.steps is not None and args.steps < 1:
+        parser.error("--steps must be positive.")
     if args.physics != "newton":
         parser.error("Cloth requires --physics newton.")
     if not str(args.device).startswith("cuda"):
@@ -125,20 +127,19 @@ def main(args: argparse.Namespace | None = None) -> None:
         render_cfg=RenderCfg(renderer=args.renderer),
         physics_cfg=NewtonPhysicsCfg(
             num_substeps=4,
+            collision_cfg=None,
             solver_cfg={
-                "solver_type": "vbd",
-                "iterations": 5,
-                "particle_enable_self_contact": False,
-                "particle_self_contact_radius": 0.002,
-                "particle_self_contact_margin": 0.002,
-                "particle_enable_tile_solve": True,
-                "soft_contact_ke": 1.0e4,
-                "soft_contact_kd": 1.0e-2,
-                "soft_contact_mu": 0.8,
+                "solver_type": "dexuni",
+                "vbd_options": {
+                    "iterations": 5,
+                    "particle_enable_self_contact": False,
+                    "particle_self_contact_radius": 0.002,
+                    "particle_self_contact_margin": 0.002,
+                    "particle_enable_tile_solve": True,
+                    "rigid_contact_k_start": 1.0e4,
+                },
+                "collision_options": {"soft_contact_margin": 0.002},
             },
-            collision_cfg=NewtonCollisionPipelineCfg(
-                soft_contact_margin=0.002,
-            ),
         ),
         visualization=visualization_cfg_from_args(args),
     )
@@ -211,22 +212,25 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     print("[INFO]: Press Ctrl+C to stop the simulation")
 
     # Run the simulation
-    run_simulation(sim, cloth)
+    run_simulation(sim, cloth, steps=args.steps)
 
 
-def run_simulation(sim: SimulationManager, cloth: SurfaceDeformableObject) -> None:
+def run_simulation(
+    sim: SimulationManager, cloth: SurfaceDeformableObject, *, steps: int | None = None
+) -> None:
     """Run the simulation loop.
 
     Args:
         sim: The SimulationManager instance to run
         cloth: The cloth object to simulate.
+        steps: Number of physics steps, or None to run until interrupted.
     """
 
     try:
         step_count = 0
         last_time = time.perf_counter()
         last_step = 0
-        while True:
+        while steps is None or step_count < steps:
             # Update physics simulation
             sim.update(step=1)
             step_count += 1

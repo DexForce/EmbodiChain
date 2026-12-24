@@ -77,6 +77,8 @@ def test_current_docs_preserves_preview_homepage(tmp_path: Path) -> None:
             "make",
             "-o",
             "sync-readme",
+            "-o",
+            "check-examples",
             "current-docs",
             "BUILDDIR=preview",
             f"SPHINXBUILD={shlex.quote(sys.executable)} -m sphinx",

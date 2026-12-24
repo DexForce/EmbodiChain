@@ -36,7 +36,6 @@ from embodichain.lab.sim.atomic_skills import (
 from embodichain.lab.sim.cfg import RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.shapes import CubeCfg
-from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
     DEFAULT_GRIPPER_CLOSE_QPOS,
     DEXUNI_CUBE_CLOSE_QPOS,
@@ -155,7 +154,7 @@ def run(args: argparse.Namespace) -> None:
 
 
 def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
-    robot = add_ur5_gripper_robot(sim, tcp_point="grasp")
+    robot = add_ur5_gripper_robot(sim, tcp_point="grasp", newton_mimic_stabilizer=True)
     obj = create_align_object(sim)
     hand_open, hand_close = get_hand_open_close_qpos(
         robot,
@@ -255,8 +254,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
             raise RuntimeError(
                 f"Atomic planning failed: {compiled.plan_success.tolist()}"
             )
-        logger.log_warning("Failed to plan AxisAlign demo trajectory.")
-        return
+        raise RuntimeError("Failed to plan AxisAlign demo trajectory.")
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the AxisAlign demo...")
@@ -270,6 +268,15 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
         look_at=RECORD_LOOK_AT,
         compiled=compiled,
     )
+    # Check the object's axis after settling. The commanded wrist angle
+    # alone cannot reveal sliding between the finger pads.
+    rotation = obj.get_local_pose(to_matrix=True)[:, :3, :3]
+    actual_axis = rotation @ rotation.new_tensor(obj_internal_axis)
+    cosine = actual_axis @ rotation.new_tensor(align_target_axis)
+    error = torch.acos(cosine.clamp(-1.0, 1.0))
+    print("Measured axis error (deg)", error.rad2deg().tolist())
+    if not (error <= 0.1).all():
+        raise RuntimeError("Axis alignment error exceeded 0.1 rad after settling.")
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")
 

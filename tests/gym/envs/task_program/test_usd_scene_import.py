@@ -34,7 +34,6 @@ import yaml
 
 from embodichain.lab.gym.envs.demo import execute_demo_episode
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-from embodichain.lab.sim import SimulationManager
 from embodichain.utils.utility import load_config
 
 pytestmark = pytest.mark.subprocess_sim
@@ -60,7 +59,7 @@ def test_imported_scene_completes_verified_pick_place_and_resets(
     tmp_path: Path,
     input_kind: str,
 ) -> None:
-    env = dict(os.environ, EMBODICHAIN_SIM_EXIT_PROCESS="0")
+    env = os.environ.copy()
     subprocess.run(
         [
             sys.executable,
@@ -233,8 +232,7 @@ def _exercise_imported_scene_verified_pick_place(
     finally:
         camera = None
         if env is not None:
-            env.unwrapped.close(exit_process=False)
+            env.close()
         env = None
-        SimulationManager.flush_cleanup_queue()
     if input_kind == "gaussian_zip":
         assert not resolved.exists()

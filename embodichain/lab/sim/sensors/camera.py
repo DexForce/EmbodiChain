@@ -116,7 +116,7 @@ class CameraCfg(SensorCfg):
 
     ``"depth"`` sorts by camera-space view-Z (default); ``"radial"`` sorts by
     Euclidean distance from the camera center and reduces popping under wide
-    rotations. Requires DexSim 0.7.0+ and Gaussian Splatting (RTX approaches
+    rotations. Requires a supporting DexSim build and Gaussian Splatting (RTX approaches
     reject ``"radial"``).
     """
 
@@ -428,7 +428,7 @@ class Camera(BaseSensor):
 
         ``"depth"`` sorts splats by camera-space view-Z; ``"radial"`` sorts by
         Euclidean distance from the camera center. Reported depth remains
-        view-Z. ``"radial"`` requires DexSim 0.7.0+ with enabled Gaussian
+        view-Z. ``"radial"`` requires a supporting DexSim build with enabled Gaussian
         Splatting (RTX approaches reject ``"radial"``).
 
         Args:
@@ -535,7 +535,7 @@ class Camera(BaseSensor):
     ) -> bool:
         """Switch this camera's active native render pipeline in place.
 
-        Requires a unified DexSim 0.7.0+ World (``RenderCfg.pipeline_residency``
+        Requires a unified DexSim World (``RenderCfg.pipeline_residency``
         set to ``"lazy"`` or ``"prewarm"``) or a supporting target.
 
         Args:

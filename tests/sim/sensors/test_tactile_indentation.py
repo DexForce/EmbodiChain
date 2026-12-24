@@ -215,8 +215,7 @@ def test_registered_indentation_observes_motion_in_only_selected_arena() -> None
         assert not sensor.get_data()["marker_displacement"][0].any()
         assert sensor.get_sample_metadata()["valid"].tolist() == [False, True]
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize(

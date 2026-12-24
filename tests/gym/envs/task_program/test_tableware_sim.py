@@ -167,7 +167,6 @@ def _run_real_sim_episode(
     from embodichain.lab.gym.envs.wrapper import ReplayWrapper
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import discover_task_packages, make
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     discover_task_packages()
@@ -238,15 +237,13 @@ def _run_real_sim_episode(
         return report
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _run_child(
     task_name: str, seed: int, output_directory: str, variant: str = "cobotmagic"
 ) -> None:
     """Keep native interpreter teardown from masking a checked simulation result."""
-    os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     exit_code = 1
     try:
         output_dir = Path(output_directory)

@@ -510,7 +510,7 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/env",
+          "docname": "overview/gym/base_env",
           "label": "BaseEnv documentation"
         }
       ],
@@ -609,11 +609,7 @@
       "documentation": [
         {
           "docname": "guides/mcp",
-          "label": "Connect a stdio client"
-        },
-        {
-          "docname": "features/mcp/index",
-          "label": "EmbodiChain MCP tool contract"
+          "label": "Connect a stdio client & tool contract"
         },
         {
           "docname": "api_reference/embodichain/embodichain.mcp",
@@ -700,8 +696,12 @@
       ],
       "documentation": [
         {
-          "docname": "overview/gym/index",
-          "label": "Gym managers and environment lifecycle"
+          "docname": "overview/gym/managers",
+          "label": "Managers & Functors"
+        },
+        {
+          "docname": "overview/gym/runtime",
+          "label": "Runtime & Lifecycle"
         }
       ],
       "details": "Managers organize task behavior around observations, actions, rewards, events, and dataset recording. Each manager invokes functors with its own contract, letting tasks compose behavior while sharing the environment reset and step lifecycle."
@@ -980,7 +980,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ],
@@ -1304,6 +1304,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/expansion_engine",
+          "label": "Expansion Engine"
+        },
+        {
           "docname": "api_reference/embodichain/embodichain.lab.sim.motion.expansion",
           "label": "Trajectory augmentation documentation"
         }
@@ -1395,6 +1399,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/differentiable_env",
+          "label": "DifferentiableEnv overview"
+        },
         {
           "docname": "overview/rl/model_based",
           "label": "Differentiable and model-based RL guide"
@@ -1707,6 +1715,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
+        {
           "docname": "overview/gym/dataset_functors",
           "label": "LeRobot recording documentation"
         }
@@ -1734,6 +1746,10 @@
         }
       ],
       "documentation": [
+        {
+          "docname": "overview/gym/recording",
+          "label": "Recording & Replay"
+        },
         {
           "docname": "overview/gym/dataset_functors",
           "label": "Async recording documentation"
@@ -2084,7 +2100,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2112,7 +2128,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2140,7 +2156,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2486,17 +2502,17 @@
       "topic_ids": [
         "simulation-system"
       ],
-      "summary": "Wraps per-arena fixed constraints between two rigid objects.",
-      "details": "The manager creates native fixed constraints and stores their handles with references to both RigidObject endpoints. Inactive arenas retain empty handle slots, so indexing remains aligned with environment IDs.",
+      "summary": "Wraps per-arena fixed constraints between two rigid bodies.",
+      "details": "The manager registers both endpoint owners and a stable constraint object. Shared tensor state tracks each arena. Backend views create Default joints or enable DexUni welds.",
       "boundaries": [
-        "Currently a Default-backend resource; only fixed constraints are supported. This wrapper does not inherit BatchEntity."
+        "DexUni requires two bodies in its dynamic MuJoCo partition and accepts one articulation link endpoint. The wrapper is independent of BatchEntity."
       ],
       "evidence": [
         {
           "path": "embodichain/lab/sim/objects/constraint.py",
           "symbol": "RigidConstraint",
-          "start_line": 36,
-          "end_line": 36,
+          "start_line": 107,
+          "end_line": 107,
           "excerpt": "class RigidConstraint:"
         }
       ],
@@ -2726,7 +2742,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2754,7 +2770,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2782,7 +2798,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -2810,7 +2826,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene editing documentation"
         }
       ]
@@ -2838,7 +2854,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene export documentation"
         }
       ]
@@ -2866,7 +2882,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/asset_engine",
+          "docname": "overview/generative_sim/asset_engine",
           "label": "Asset Engine guide"
         }
       ]
@@ -2894,7 +2910,11 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/scene_engine",
+          "docname": "overview/generative_sim/index",
+          "label": "Generative Simulation overview"
+        },
+        {
+          "docname": "overview/generative_sim/scene_engine",
           "label": "Scene Engine guide"
         }
       ]
@@ -3663,6 +3683,10 @@
       ],
       "documentation": [
         {
+          "docname": "overview/generative_sim/task_spec",
+          "label": "Task Specification"
+        },
+        {
           "docname": "api_reference/public_api",
           "label": "TaskSpec protocol API"
         }
@@ -3714,7 +3738,7 @@
       ],
       "documentation": [
         {
-          "docname": "features/generative_sim/task_engine",
+          "docname": "overview/generative_sim/task_engine",
           "label": "Task Engine workflow and artifact guide"
         },
         {
@@ -5376,15 +5400,15 @@
       "source": "simulation-manager",
       "target": "rigid-constraints",
       "relation": "constructs",
-      "description": "Creates a fixed constraint wrapper for two registered rigid objects.",
+      "description": "Creates a fixed constraint batch for two registered endpoints.",
       "provenance": "source-reviewed",
-      "scope": "Only when the selected backend supports native rigid constraints.",
+      "scope": "Default creates native joints. Composed DexUni binds reserved weld rows.",
       "evidence": [
         {
           "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "SimulationManager.create_rigid_constraint",
-          "start_line": 2723,
-          "end_line": 2723,
+          "symbol": "SimulationManager._register_rigid_constraint",
+          "start_line": 5040,
+          "end_line": 5040,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]
@@ -5432,14 +5456,14 @@
       "relation": "holds",
       "description": "Keeps references to the rigid objects linked by the constraint.",
       "provenance": "source-reviewed",
-      "scope": "Two endpoints are assigned when SimulationManager creates the wrapper; native actors remain scene-owned.",
+      "scope": "The wrapper holds the endpoint owners. The scene owns native actors.",
       "evidence": [
         {
           "path": "embodichain/lab/sim/objects/constraint.py",
-          "symbol": "RigidConstraint",
-          "start_line": 55,
-          "end_line": 55,
-          "excerpt": "    rigid_object_a: RigidObject | None = None"
+          "symbol": "RigidConstraint.__init__",
+          "start_line": 130,
+          "end_line": 130,
+          "excerpt": "        self.rigid_object_a = rigid_object_a"
         }
       ]
     },

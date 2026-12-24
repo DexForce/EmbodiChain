@@ -34,9 +34,8 @@ from embodichain.lab.sim.atomic_skills import (
     MotionPolicy,
 )
 from embodichain.lab.sim.cfg import RigidObjectCfg
-from embodichain.lab.sim.objects import RigidObject
+from embodichain.lab.sim.objects import RigidObject, Robot
 from embodichain.lab.sim.shapes import CubeCfg
-from embodichain.utils import logger
 from embodichain.utils.math import matrix_from_euler
 from examples.sim.atomic_skill.support import (
     DEFAULT_GRIPPER_CLOSE_QPOS,
@@ -67,7 +66,6 @@ from examples.sim.atomic_skill.support import (
     trajectory_variant_rows,
 )
 from examples.sim.atomic_skill.support import (
-    compute_pick_close_end_step,
     initialize_benchmark_simulation,
 )
 
@@ -104,6 +102,7 @@ def parse_arguments() -> argparse.Namespace:
             "physics period. It must be an integer multiple of physics_dt."
         ),
     )
+    parser.set_defaults(n_sample=64)
     args = parse_trajectory_variant_arguments(parser)
     if args.trajectory_control_dt is not None and (
         not math.isfinite(args.trajectory_control_dt) or args.trajectory_control_dt <= 0
@@ -164,31 +163,18 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    with sample_simulation(
-        args,
-        newton_solver_options=(
-            {
-                "vbd_options": {
-                    "rigid_contact_history": True,
-                    "rigid_avbd_contact_alpha": 0.5,
-                },
-                "collision_options": {"contact_matching": "latest"},
-            }
-            if args.physics == "newton" and args.robot == "ur5"
-            else None
-        ),
-    ) as sim:
+    with sample_simulation(args) as sim:
         _simulate(sim, args)
 
 
 def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
-    use_vbd_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
+    use_dexuni_grasp = args.robot == "ur5" and sim.physics.solver_type == "dexuni"
     robot = add_tutorial_robot(
         sim,
         args.robot,
         tcp_point="grasp",
-        newton_gripper_friction=4.0 if use_vbd_grasp else None,
-        arm_damping=1000.0 if use_vbd_grasp else None,
+        newton_gripper_friction=4.0 if use_dexuni_grasp else None,
+        arm_damping=1000.0 if use_dexuni_grasp else None,
     )
     obj = create_pick_object(sim)
     sim.prepare()
@@ -215,7 +201,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
     hand_open, hand_close = get_hand_open_close_qpos(
         robot,
         close_qpos=(
-            DEXUNI_CUBE_CLOSE_QPOS if use_vbd_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
+            DEXUNI_CUBE_CLOSE_QPOS if use_dexuni_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
         ),
     )
     initialize_pre_pick_robot_pose(robot, obj, hand_open)
@@ -306,8 +292,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
             raise RuntimeError(
                 f"Atomic planning failed: {compiled.plan_success.tolist()}"
             )
-        logger.log_warning("Failed to plan Place demo trajectory.")
-        return
+        raise RuntimeError("Failed to plan Place demo trajectory.")
 
     if getattr(args, "run", None) is None:
         # Each row replays a different way of executing the same plan. Only the

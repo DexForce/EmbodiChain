@@ -1,11 +1,11 @@
 .. _tutorial_simulate_robot:
 
-Simulating a Robot
-==================
+Assemble an SR5 and a BrainCo hand
+==================================
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial shows you how to create and simulate a robot using SimulationManager. You'll learn how to load a robot from URDF files, configure control systems, and run basic robot simulation with joint control.
+After :doc:`robotics/control`, combine separate arm and hand assets. Compare the full hand joint count with the number of independent commands after removing mimic joints. What happens if you send targets only to the arm?
 
 The Code
 ~~~~~~~~
@@ -23,7 +23,8 @@ The tutorial corresponds to the ``create_robot.py`` script in the ``scripts/tuto
 The Code Explained
 ~~~~~~~~~~~~~~~~~~
 
-Similar to the previous tutorial on creating a simulation scene, we use the :class:`SimulationManager` class to set up the simulation environment. If you haven't read that tutorial yet, please refer to :doc:`create_scene` first.
+Use the simulation lifecycle from :doc:`basics/scene`. This time you will
+compose a robot from a separate arm and hand before calling ``sim.prepare()``.
 
 Loading Robot URDF
 -------------------

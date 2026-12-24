@@ -192,9 +192,7 @@ class EmbodiedEnvTest:
         """Clean up resources after each test method."""
         if hasattr(self, "env") and self.env is not None:
             self.env.close()
-        import embodichain.lab.sim as om
 
-        om.SimulationManager.flush_cleanup_queue()
         import gc
 
         gc.collect()

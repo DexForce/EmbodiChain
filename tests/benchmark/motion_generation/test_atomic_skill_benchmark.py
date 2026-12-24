@@ -2569,9 +2569,6 @@ def test_runner_freezes_domain_manifest_before_each_planner(
     )
     monkeypatch.setattr(runner_module, "environment_metadata", lambda: {})
     monkeypatch.setattr(
-        runner_module.SimulationManager, "flush_cleanup_queue", lambda: None
-    )
-    monkeypatch.setattr(
         runner, "_create_simulation", lambda batch_size: (Mock(), Mock())
     )
     manifests = []
@@ -3651,9 +3648,6 @@ def test_atomic_preparation_resumes_cases_without_renumbering_random_streams(
 ):
     """A failed later case cannot discard or regenerate an accepted earlier case."""
     from embodichain.extensions.benchmarks.motion_generation import (
-        runner as runner_module,
-    )
-    from embodichain.extensions.benchmarks.motion_generation import (
         prepare_case_manifest,
     )
     from embodichain.extensions.benchmarks.motion_generation.config import TrackCfg
@@ -3705,9 +3699,6 @@ def test_atomic_preparation_resumes_cases_without_renumbering_random_streams(
     robot = SimpleNamespace(device=torch.device("cpu"))
     monkeypatch.setattr(
         BenchmarkRunner, "_create_simulation", lambda *args: (Mock(), robot)
-    )
-    monkeypatch.setattr(
-        runner_module.SimulationManager, "flush_cleanup_queue", lambda: None
     )
     monkeypatch.setattr(
         AtomicSkillScenario, "create_runtime_entities", lambda *args: None

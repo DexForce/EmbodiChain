@@ -251,8 +251,7 @@ def test_gaussian_four_environment_rigid_link_capture_reset_and_removal(
         assert camera.capture_metadata == {}
     finally:
         visual = rigid = arm = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_gaussian_workspace_failure_cannot_publish_a_valid_capture(tmp_path):
@@ -300,8 +299,7 @@ def test_gaussian_workspace_failure_cannot_publish_a_valid_capture(tmp_path):
         assert camera.capture_metadata["valid"] is False
     finally:
         camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize(
@@ -457,8 +455,7 @@ def test_gaussian_randomization_parallel_cameras_isolation_and_reset(
     finally:
         cameras.clear()
         visual = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_static_visual_collision_group_moves_together(tmp_path):
@@ -539,8 +536,7 @@ def test_native_usd_static_visual_collision_group_moves_together(tmp_path):
             relative, torch.linalg.inv(before[collider.uid]) @ before[visual.uid]
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("entry", ["scene", "recipe", "rigid", "visual"])
@@ -653,8 +649,7 @@ def test_native_usd_gaussian_import_keeps_physics_and_capture(tmp_path, entry):
             camera.update(fetch_only=True)
             assert camera.capture_metadata == {}
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_requires_replication_capability_before_declaration(
@@ -695,8 +690,7 @@ def test_native_usd_gaussian_requires_replication_capability_before_declaration(
             for desc in sim._spawn_scene.builder.mesh_objects
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("entry", ["scene", "rigid", "visual"])
@@ -778,8 +772,7 @@ def test_native_usd_gaussian_four_arena_capture_visibility_reset_and_removal(
         )
     finally:
         asset = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_rejects_unapplied_visual_replacement(tmp_path):
@@ -811,8 +804,7 @@ def test_native_usd_gaussian_rejects_unapplied_visual_replacement(tmp_path):
             for desc in sim._spawn_scene.builder.mesh_objects
         )
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 def test_native_usd_gaussian_with_mesh_keeps_semantic_surface(tmp_path):
@@ -843,8 +835,7 @@ def test_native_usd_gaussian_with_mesh_keeps_semantic_surface(tmp_path):
         assert faces.shape[1] > 0
         assert len(body.get_collision_shapes()) == 1
     finally:
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.subprocess_sim
@@ -877,8 +868,7 @@ try:
     else:
         raise AssertionError("Gaussian-only USD needs a semantic proxy")
 finally:
-    sim.destroy(exit_process=False)
-    sim.flush_cleanup_queue()
+    sim.close()
 """
     completed = subprocess.run(
         [sys.executable, "-c", code, str(usd)],
@@ -926,7 +916,7 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
     if not hasattr(dexsim, "GaussianSortMode"):
         pytest.skip("requires DexSim 0.7.0+")
-    from dexsim.render.gaussian import GaussianCameras, GaussianCaptureInputs
+    from embodichain.lab.sim.diff import GaussianCameras
 
     splat = tmp_path / "normal_splat.ply"
     _write_splat_with_normal(splat, (0.0, -1.0, 0.0))
@@ -1003,38 +993,13 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
 
         if torch.cuda.is_available():
             binding = sim.bind_gaussian_capture([visual])
-            world_to_optical = torch.tensor(
-                [
-                    [
-                        [1.0, 0.0, 0.0, 0.0],
-                        [0.0, 0.0, -1.0, 1.0],
-                        [0.0, 1.0, 0.0, 1.5],
-                        [0.0, 0.0, 0.0, 1.0],
-                    ]
-                ],
-                dtype=torch.float32,
-                device="cuda",
-            )
-            intrinsics = torch.tensor(
-                [[[64.0, 0.0, 32.0], [0.0, 64.0, 32.0], [0.0, 0.0, 1.0]]],
-                dtype=torch.float32,
-                device="cuda",
-            )
-            cameras = GaussianCameras(
-                K=intrinsics,
-                world_to_optical=world_to_optical,
-                width=64,
-                height=64,
-                arenas=(sim._spawn_scene.arena_names[0],),
-            )
+            cameras = GaussianCameras.from_camera(camera, device="cuda")
             pose = (
                 binding.initial_object_to_world(device="cuda")
                 .clone()
                 .requires_grad_(True)
             )
-            result = binding.capture(
-                GaussianCaptureInputs(cameras=cameras, object_to_world=pose)
-            )
+            result = binding.capture(cameras=cameras, object_to_world=pose)
             loss = result.rgb.pow(2).mean()
             loss.backward()
             assert pose.grad is not None and torch.isfinite(pose.grad).all()
@@ -1062,8 +1027,7 @@ def test_gaussian_070_geometry_outputs_sort_mode_and_differentiable_capture(tmp_
             )
     finally:
         visual = camera = None
-        sim.destroy(exit_process=False)
-        sim.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.subprocess_sim

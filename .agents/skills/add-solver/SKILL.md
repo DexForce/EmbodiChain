@@ -236,7 +236,7 @@ exactly:
     4. Re-run FK on the IK output; assert `sample_qpos ≈ ik_qpos` and
        `fk_xpos ≈ ik_xpos` with `atol=5e-3, rtol=5e-3`.
     5. Feed an unreachable pose; assert `res[0] == False` and the output shape.
-  - `teardown_method` calling `self.sim.destroy()`.
+  - `teardown_method` calling `self.sim.close()`.
 - Two concrete subclasses driving `setup_method`:
   - `class TestFooSolverCUDA(BaseSolverTest): setup_method → "cuda"`
   - `class TestFooSolver(BaseSolverTest): setup_method → "cpu"`

@@ -25,6 +25,7 @@ from IPython import embed
 
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import DexforceW1Cfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
@@ -42,6 +43,7 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     device = "cpu"
     with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=False,
             device=device,
             width=2200,

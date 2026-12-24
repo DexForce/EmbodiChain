@@ -14,9 +14,9 @@ multiphysics simulation, reusable task execution, and Real2Sim/Gen2Sim
 workflows so you can build interactive worlds, scale robot experience,
 and learn both policies and dynamics models in simulation.
 
-**DexSim** is EmbodiChain’s GPU-accelerated simulation engine. It
-provides multiphysics and batched sensor rendering for parallel robot
-environments. See the `EmbodiChain Technical Report
+**DexSim** is the required GPU-accelerated simulation runtime from
+DexForce. It provides multiphysics and batched sensor rendering for
+parallel robot environments. See the `EmbodiChain Technical Report
 (PDF) <https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf>`__.
 
 Key Features
@@ -37,7 +37,7 @@ Key Features
   demonstrations, and instructions. Expand experience by varying
   layouts, motions, appearance, and physical properties under the same
   task objectives. See the `Real2Sim and Gen2Sim
-  settings <features/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
+  settings <overview/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
 - ⚡ **Policy and dynamics model learning** covers imitation learning,
   model-free and model-based reinforcement learning, and supervised
   dynamics fitting from measured transitions. Online Data Streaming
@@ -55,10 +55,16 @@ Getting Started
    installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the
    `First Run guide <quick_start/first_run.html>`__.
-3. **Explore runnable workflows** in the
+3. **Learn by doing** with the `simulation
+   fundamentals <tutorial/basics/index.html>`__, browse runnable scripts
+   in
    `examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__,
    or consult the `API Reference <api_reference/index.html>`__ to build
    your own.
+4. **Learn while simulating** with the `Streaming DAgger
+   tutorial <tutorial/advanced/streaming.html>`__ and the `Advanced
+   Tutorials <tutorial/advanced/index.html>`__ on online data and
+   interactive imitation.
 
 After installing the `official extensions <#official-extensions>`__,
 discover the available tasks, robots, and examples.
@@ -67,6 +73,7 @@ discover the available tasks, robots, and examples.
 
    embodichain list-task
    embodichain list-robot
+   embodichain run-example --list --featured
    embodichain run-example --list
 
 Task Environments
@@ -188,6 +195,23 @@ dependencies.
 See the `extension development
 guide <https://github.com/DexForce/EmbodiChain/blob/main/extensions/README.md>`__
 for installation from a checkout and package layout.
+
+Licensing
+---------
+
+The EmbodiChain framework and official extensions use the `Apache
+License
+2.0 <https://github.com/DexForce/EmbodiChain/blob/main/LICENSE>`__
+except where separately indicated. See
+`NOTICE <https://github.com/DexForce/EmbodiChain/blob/main/NOTICE>`__
+and the license files included with individual components and assets.
+
+DexSim is a proprietary dependency with separate terms. Both the default
+and Newton physics backends use it. Before installing, obtain the terms
+for your DexSim version from DexForce or your distributor. Check
+redistribution rights before sharing a `container
+image <https://github.com/DexForce/EmbodiChain/blob/main/docker/LICENSING.md>`__
+that includes the runtime.
 
 Contribution Guide
 ------------------

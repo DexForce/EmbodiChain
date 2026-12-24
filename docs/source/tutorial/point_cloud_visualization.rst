@@ -105,7 +105,7 @@ portable visual check of both point placement and per-point colors.
 Next Steps
 ~~~~~~~~~~
 
-- :doc:`create_scene` — Add rigid objects and sensors to the same scene.
+- :doc:`data/camera` — Capture colour and depth from a fixed camera.
 - :doc:`sensor` — Capture and process camera data that can be visualized as
   point samples.
 - :doc:`/overview/sim/sim_manager` — Learn about the simulation lifecycle and

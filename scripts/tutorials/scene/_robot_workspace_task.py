@@ -194,15 +194,27 @@ def _task_config(display: Any) -> tuple[Any, Any]:
         "embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml",
         base_dir=Path(__file__).parent,
     )
-    cfg = config_to_cfg(load_config(path), source_path=path)
+    deployment = load_config(path)
+    deployment["environment"] = {"component": deployment["environment"]["newton"]}
+    cfg = config_to_cfg(deployment, source_path=path)
     registration = REGISTERED_ENVS[
         "TaskProgramRepeatedPickPlace-v1"
     ].task_program_registration
     cfg.num_envs = 1
-    cfg.sim_cfg = display.config()
-    cfg.robot = _robot_cfg()
+    cfg.sim_cfg = display.config(cfg.sim_cfg.physics_cfg)
+    # Solve the PGI and the cube together in DexUni. This arena has 11 URDF
+    # joints (including fixed connectors), the fixed base and one free cube.
+    cfg.sim_cfg.physics_cfg.dexuni_mujoco_joints_per_arena = 13
+    # Use the same mounted tool as scene mode and keep the deployment's
+    # Newton contact materials on the fingers.
+    robot = _robot_cfg()
+    robot.root_props.newton_mimic_stabilizer = True
+    robot.link_attrs = cfg.robot.link_attrs
+    cfg.robot = robot
     entities = _fragment().entities
-    cfg.rigid_object = [entity for entity in entities if entity.body_type == "dynamic"]
+    cube = next(entity for entity in entities if entity.uid == "cube")
+    cube.attrs = next(obj.attrs for obj in cfg.rigid_object if obj.uid == "cube")
+    cfg.rigid_object = [cube]
     cfg.background = [entity for entity in entities if entity.body_type == "static"]
     cfg.light.direct = (
         []

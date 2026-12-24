@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn while simulating · EmbodiChain</title>
+<style>
+:root{color-scheme:dark;--ink:#ecf4fd;--muted:#9bb1ce;--border:#283b55;--green:#60edca;--blue:#8bb4ff;--base:#0a1321}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--ink);font:14px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1160px;padding:22px clamp(12px,3vw,38px);margin:auto}
+header,.line,nav,.controls,.caption{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+small,.tag,th{font:600 11px/1.5 system-ui;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+.tag{color:var(--green)}
+h1{font-size:clamp(23px,3vw,34px);letter-spacing:-.04em;line-height:1.16;margin:4px 0 6px}
+p{color:var(--muted);margin:6px 0 12px}button,select{background:#101e31;border:1px solid var(--border);border-radius:7px;color:var(--ink);font:inherit;cursor:pointer;padding:7px 12px}
+button:hover,select:hover{border-color:var(--blue)}
+button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{background:#173948;border-color:#2c736b;color:var(--green)}
+nav{margin:6px 0 14px;justify-content:flex-start;gap:6px}
+input{accent-color:var(--green);cursor:pointer;min-width:0}
+.panel,figure{margin:0;background:#101e30;border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figure{position:relative;background:radial-gradient(ellipse at top,#223857,#101c2d 80%)}
+figcaption{position:absolute;left:16px;top:12px;font-weight:600}
+figure strong{position:absolute;right:16px;top:12px;color:var(--blue)}
+figure+figure strong{color:var(--green)}
+canvas{display:block;width:100%;touch-action:pan-y;cursor:grab}
+.caption{color:var(--muted);font-size:12px;margin:8px 0}
+.controls{padding:10px 14px;gap:12px}
+#frame{flex:1}
+#play{min-width:80px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.stats div,.metrics{padding:10px 15px}
+.stats b{font-size:22px;font-weight:600;display:block;letter-spacing:-.02em}
+.stats div+div{border-left:1px solid var(--border)}
+#charts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+svg{display:block;width:100%;height:66px;margin-top:8px}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}
+td,th{padding:9px 12px;border-bottom:1px solid var(--border)}
+td:first-child,th:first-child{text-align:left}
+tr:last-child td{border-bottom:0}
+tr.selected{color:var(--green)}
+#comparison{overflow:auto;margin:12px 0}
+#notice{padding:20px 0;white-space:pre-wrap}
+footer{font-size:12px;color:var(--muted)}
+@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}.stats div+div{border:0}.pair,#charts{grid-template-columns:1fr}main{padding:14px}figure canvas{max-height:280px;object-fit:contain}button,select{padding:6px 8px;font-size:13px}#frame{flex-basis:45%}nav{margin-bottom:8px}.stats b{font-size:19px}.controls{gap:7px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="tag">EmbodiChain &nbsp;/&nbsp; Imitation learning</div><h1>Learn while simulating</h1></div><small id="status" aria-live="polite">Connecting</small></header>
+<p id="intro">A Panda arm learns to reach a target with three controlled joints.</p>
+<div id="notice" role="status">Waiting for the first measured trajectory…</div>
+<section id="dashboard" hidden>
+<div class="line"><nav aria-label="Training method" id="modes"></nav>
+<label>Arena &nbsp;<select id="lane"></select></label></div>
+<div class="pair">
+<figure><figcaption>Initial policy</figcaption><strong id="before"></strong><canvas width="960" height="540" id="left" aria-label="Initial policy link positions"></canvas></figure>
+<figure><figcaption id="title">Student</figcaption><strong id="after"></strong><canvas width="960" height="540" id="right" aria-label="Updated policy link positions"></canvas></figure>
+</div>
+<div class="caption"><span>Measured link origins · drag to rotate · <span style="color:#ffbc6b">◎ target</span></span><span>Distance at the selected step</span></div>
+<div class="controls panel"><button id="play" type="button">Play</button><input id="frame" type="range" aria-label="Evaluation step" value="0" min="0"><output id="step"></output>
+<label>Policy &nbsp;<select id="checkpoint"></select></label></div>
+<div class="stats panel">
+<div><small>Held-out success</small><b id="success"></b></div>
+<div><small>Mean final error</small><b id="error"></b></div>
+<div><small>Labels in archive</small><b id="labels"></b></div>
+<div><small>Used for learning</small><b id="used"></b></div>
+</div>
+<div class="metrics panel"><div id="charts"></div><div class="caption" id="flow"></div><div class="caption" id="queue"></div></div>
+<div class="panel" id="comparison"><table><thead><tr><th>Final model</th><th>Updates</th><th>Labels</th><th>Used</th><th>After student</th><th>Success</th><th>Error</th><th>Time</th></tr></thead><tbody id="rows"></tbody></table></div>
+<footer id="note"></footer>
+</section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const names={streaming:"Streaming DAgger",bc:"Offline BC",standard:"Standard DAgger",ods:"ODS · Expert BC"};
+const mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
+const mm=e=>mean(e.error_mm).toFixed(1)+" mm";
+const rate=e=>Number((e.success*100).toFixed(1))+"%";
+let report,mode,stage=0,lane=0,frame=0,yaw=-.78,playing=false;
+function plot(id,label,values,value,color){
+  const box=document.createElement("div");
+  const max=values.reduce((largest,v)=>Math.max(largest,v),1e-12);
+  const points=values.map((v,i)=>[i*250/Math.max(1,values.length-1),61-55*v/max].join(",")).join(" ");
+  box.innerHTML='<div class="line"><small>'+label+'</small><b>'+value+'</b></div>'+
+    '<svg role="img" aria-label="'+label+'" viewBox="0 0 250 66" preserveAspectRatio="none">'+
+    '<path d="M0 6H250M0 34H250M0 61H250" stroke="#29415d"/>'+
+    '<polygon points="0,61 '+points+' 250,61" fill="'+color+'" opacity=".10"/>'+
+    '<polyline fill="none" stroke="'+color+'" points="'+points+'" stroke-width="2.4" vector-effect="non-scaling-stroke"/></svg>';
+  $(id).append(box);
+}
+function draw(id,pose,tone,label){
+  const c=$(id).getContext("2d"), track=pose.trace[lane],links=track[frame];
+  const goal=pose.goal_mm[lane];
+  const project=([x,y,z])=>{
+    const u=x-150, h=u*Math.cos(yaw)+y*Math.sin(yaw),d=u*Math.sin(yaw)-y*Math.cos(yaw);
+    return [480+h*.66,455-z*.607+d*.26];
+  };
+  const line=(a,b,color,width)=>{
+    c.strokeStyle=color;c.lineWidth=width;c.lineCap="round";c.beginPath();c.moveTo(...a);c.lineTo(...b);c.stroke();
+  };
+  const circle=(a,r,color)=>{c.beginPath();c.arc(...a,r,0,7);c.fillStyle=color;c.fill()};
+  c.clearRect(0,0,960,540);
+  for(let i=-900;i<=900;i+=100){
+    line(project([i,-900,0]),project([i,900,0]),"#293c55",1.4);
+    line(project([-900,i,0]),project([900,i,0]),"#293c55",1.4);
+  }
+  const chain=[0,1,3,4,5,7,8].map(i=>project(links[i]));
+  const target=project(goal),tip=chain.at(-1),base=chain[0];
+  c.setLineDash([7,8]);line(target,project([goal[0],goal[1],0]),"#e898515c",2.5);c.setLineDash([]);
+  c.fillStyle="#070d1980";c.beginPath();c.ellipse(base[0],base[1]+10,100,18,0,0,7);c.fill();
+  for(let i=1;i<chain.length;i++){
+    const a=chain[i-1],b=chain[i],r=[0,56,47,39,39,30,22][i];
+    line(a,b,"#081426",r+5);line(a,b,"#839ab1",r);
+    line([a[0]-4,a[1]-4],[b[0]-4,b[1]-4],"#e2eaf5",r*.72);
+    circle(a,r*.52,"#13243a");circle(a,r*.35,"#425671");circle(a,r*.21,tone);
+  }
+  for(let i=1;i<=frame;i++)line(project(track[i-1].at(-1)),project(track[i].at(-1)),tone,4);
+  c.setLineDash([6,7]);line(tip,target,"#ffbc6b",3);c.setLineDash([]);
+  circle(tip,12,tone);circle(tip,5,"#102334");
+  circle(target,21,"#ffbc6b22");c.lineWidth=3;c.strokeStyle="#ffbc6b";c.stroke();circle(target,5,"#ffbc6b");
+  const distance=Math.hypot(...links.at(-1).map((x,i)=>x-goal[i]));
+  $(label).textContent=(frame===report.steps?pose.error_mm[lane]:distance).toFixed(1)+" mm";
+}
+function render(){
+  const run=report.runs[mode],point=run.history[stage-1]||run.initial;
+  draw("left",run.initial,"#8bb4ff","before");draw("right",point,"#60edca","after");
+  $("frame").value=frame;$("step").textContent=frame+" / "+report.steps;
+}
+function selectOptions(id,options,index){
+  $(id).replaceChildren(...options.map((text,i)=>new Option(text,i,false,i===index)));
+}
+function show(){
+  const run=report.runs[mode],h=run.history.slice(0,stage),last=h.at(-1),e=last||run.initial;
+  const done=run.status==="done" && stage===run.history.length;
+  $("modes").replaceChildren(...Object.keys(report.runs).map(k=>{
+    const b=document.createElement("button");b.textContent=names[k];
+    b.setAttribute("aria-pressed",mode===k);b.onclick=()=>{mode=k;stage=report.runs[k].history.length;show()};return b;
+  }));
+  selectOptions("checkpoint",["Initial",...run.history.map(v=>"Update "+v.update)],stage);
+  $("title").textContent=last?"Update "+last.update:run.history.length?"Initial policy":"Waiting for updates";
+  $("success").textContent=rate(e);$("error").textContent=mm(e);
+  $("labels").textContent=done?run.labels:(last?.labels||0);$("used").textContent=last?.used||0;
+  const loss=run.loss.slice(0,last?.update||0),history=[run.initial,...h];
+  $("charts").replaceChildren();
+  plot("charts","Success · eval",history.map(x=>x.success),rate(e),"#60edca");
+  plot("charts","Loss · rad²",loss,loss.length?loss.at(-1).toExponential(1):"—","#96b7ff");
+  const speeds=h.map(x=>x.labels/x.seconds);
+  plot("charts","Archive · labels/s",speeds,speeds.length?speeds.at(-1).toFixed(1):"—","#efb16d");
+  $("flow").textContent=last?"Collector v"+last.version+"   →   Expert action probability "+Math.round(100*last.beta)+"%   →   "+last.groups+" groups at update   →   "+last.used+" unique training frames":run.history.length?"Before any gradient updates":"Preparing the first group…";
+  const flow=last?.flow;
+  $("queue").hidden=!flow;
+  $("queue").textContent=flow?
+    "ODS at update "+last.update+" · "+flow.completed_generation+" / "+flow.requested_generation+" requested groups published · "+flow.successful_episodes+" episodes total · "+run.capacity+" ring slots":"";
+  $("rows").replaceChildren();
+  for(const [key,r] of Object.entries(report.runs)){
+    if(r.status!=="done")continue;
+    const p=r.history.at(-1),tr=document.createElement("tr");
+    if(key===mode)tr.className="selected";
+    const afterStudent=p.after_student ?? r.after_student;
+    for(const value of [names[key],p.update,r.labels,r.used,afterStudent,rate(p),mm(p),r.seconds.toFixed(1)+" s"]){
+      const td=document.createElement("td");td.textContent=value;tr.append(td);
+    }
+    $("rows").append(tr);
+  }
+  $("comparison").hidden=!$("rows").children.length;
+  const drainNotes=Object.entries(report.runs)
+    .filter(([,r])=>r.status==="done" && r.generations && typeof r.drained==="number")
+    .map(([k,r])=>names[k]+": ODS generations "+r.generations.join(", ")+" · "+r.drained+" labels arrived after training.");
+  $("note").textContent="One row per completed method. Used counts distinct labels drawn in successful updates. After student counts archived labels following a student action available at the final update (excluding post-training drained labels). Times include collection, evaluation and storage. Streaming includes worker startup. Chart values run from the first sample to the selected update. Methods use different collection backends."+
+    (drainNotes.length?" "+drainNotes.join(" "):"");
+  render();
+}
+function pause(){playing=false;$("play").textContent="Play"}
+$("lane").onchange=e=>{lane=Number(e.target.value);render()};
+$("checkpoint").onchange=e=>{stage=Number(e.target.value);show()};
+$("frame").oninput=e=>{pause();frame=Number(e.target.value);render()};
+$("play").onclick=()=>{
+  if(playing){pause();return}
+  if(frame===report.steps)frame=0;
+  playing=true;$("play").textContent="Pause";render();
+};
+setInterval(()=>{if(playing){if(frame===report.steps)pause();else{frame++;render()}}},100);
+for(const canvas of document.querySelectorAll("canvas")){
+  let start;
+  canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);start=e.clientX};
+  canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){yaw+=(e.clientX-start)*.012;start=e.clientX;render()}};
+}
+window.observeRun=data=>{
+  const previous=report;
+  report=data;
+  $("status").textContent=data.status==="done"?"Recorded run  /  seed "+data.seed:data.status;
+  $("notice").hidden=Boolean(Object.keys(data.runs).length)&&data.status!=="failed";
+  if(data.status==="failed")$("notice").textContent=data.error;
+  if(!Object.keys(data.runs).length)return;
+  if (data.status==="running") $("status").textContent="Live  /  "+names[Object.keys(data.runs).at(-1)];
+  mode=mode||Object.keys(data.runs)[0];
+  if(!previous?.runs[mode]||stage===previous.runs[mode].history.length)stage=data.runs[mode].history.length;
+  if(!previous?.runs[mode])frame=data.steps;
+  $("frame").max=data.steps;
+  $("dashboard").hidden=false;
+  if(!$("lane").options.length)selectOptions("lane",Array.from({length:data.width},(_,i)=>String(i+1)),lane);
+  $("intro").textContent="Panda reach   /   "+data.width+" held-out goals   /   "+data.threshold_mm+" mm final tolerance   /   evaluation seed "+data.eval_seed;
+  show();
+};
+function refresh(){
+  const s=document.createElement("script");
+  s.src="progress.js?t="+Date.now();
+  s.onload=()=>{s.remove();if(report?.status==="running")setTimeout(refresh,450)};
+  s.onerror=()=>{$("notice").hidden=false;$("notice").textContent="Could not load progress.js. Keep it next to index.html."};
+  document.head.append(s);
+}
+refresh();
+</script>
+</body>
+</html>

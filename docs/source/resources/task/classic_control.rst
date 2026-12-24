@@ -64,7 +64,7 @@ error and linear velocity) and reward on headless ``NoRender`` Newton scenes:
 
 * ``differentiable_hover/env.fk.yaml`` + ``agents/apg.fk.yaml``
   (``DifferentiableHoverFK-v0``) uses ``env.differentiation.mode: kinematics``
-  with ``semi_implicit`` and owned Newton FK velocity commands.
+  with owned Newton FK velocity commands (no dynamics stepping).
 * ``differentiable_hover/env.yaml`` + ``agents/apg.yaml``
   (``DifferentiableHover-v0``) uses ``env.differentiation.mode: dynamics`` on
   CUDA with DexUni's native MuJoCo analytic adjoint, residual force controls,

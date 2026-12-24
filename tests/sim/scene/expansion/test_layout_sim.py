@@ -20,7 +20,6 @@ from embodichain.lab.gym.envs.episode_context import EpisodeContext
 
 from types import SimpleNamespace
 from pathlib import Path
-import os
 import subprocess
 import sys
 
@@ -130,9 +129,8 @@ def _native_layout_probe(backend: str) -> None:
         env.event_manager = None
         env = None
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
         sim = None
-        SimulationManager.flush_cleanup_queue()
 
 
 def _native_gym_probe(backend: str) -> None:
@@ -143,7 +141,6 @@ def _native_gym_probe(backend: str) -> None:
     from embodichain.lab.gym.envs.managers.randomization import ExpandSceneLayout
     from embodichain.lab.sim.cfg import RigidObjectCfg, physics_cfg_for_backend
     from embodichain.lab.sim.shapes import CubeCfg
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.gym.envs.managers.record import record_camera_data
     from embodichain.utils.utility import load_config
     import numpy as np
@@ -264,9 +261,8 @@ def _native_gym_probe(backend: str) -> None:
         )
     finally:
         if env is not None:
-            env.close(exit_process=False)
+            env.close()
         env = None
-        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.requires_sim
@@ -290,7 +286,6 @@ def test_native_four_row_functor_publication_is_selective(
             backend,
             frontend,
         ],
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

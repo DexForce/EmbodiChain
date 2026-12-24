@@ -70,8 +70,8 @@ Python version. The core SDK installs Torch and torchvision independently.
 
 | Python | LeRobot | Hugging Face Hub | Torch / torchvision / TorchCodec | TensorDict |
 | --- | --- | --- | --- | --- |
-| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.5.x | >=0.13, <0.15 |
-| 3.12 | 0.6.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
+| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.10.x | >=0.13, <0.15 |
+| 3.12 | 0.7.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
 
 TorchCodec must match the Torch binary interface. LeRobot's wider
 dependency ranges alone do not enforce that pairing. CI pins exact patch
@@ -98,7 +98,7 @@ both routes. LeRobot 0.6.1 exposes `subtask_index` but does not automatically
 resolve `meta/subtasks.parquet`; the EmbodiChain preview resolves it explicitly.
 Use the [standalone exporter](https://github.com/DexForce/EmbodiChain/blob/main/tools/lerobot_export/README.md) for native 0.6.1
 persistent-language annotations and depth features. The [ACT example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md) uses the official LeRobot
-0.6.1 trainer and policy on Python 3.12. Historical custom ACT checkpoints require
+0.7.1 trainer and policy on Python 3.12. Historical custom ACT checkpoints require
 retraining.
 
 ## Package indexes
@@ -461,7 +461,8 @@ The installer applies the locked Blender dependencies and the wheel metadata
 correction described in the
 [Blender runtime notes](https://github.com/DexForce/EmbodiChain/blob/main/docker/README.md#blender-and-native-library-isolation).
 
-For Asset Engine usage and LLM configuration, see [Asset Engine](../features/generative_sim/asset_engine.md).
+Start with [Generative Simulation](../overview/generative_sim/index.rst) to choose an engine.
+For credentials and role selection, see [Configure GenSim model services](../guides/gensim_model_services.md).
 
 ## Troubleshooting
 

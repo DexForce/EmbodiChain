@@ -33,7 +33,7 @@ See the [EmbodiChain Technical Report (PDF)](https://dexforce.github.io/embodich
   scenes, and executable tasks from observations, demonstrations, and
   instructions. Expand experience by varying layouts, motions, appearance,
   and physical properties under the same task objectives.
-  See the [Real2Sim and Gen2Sim settings](https://dexforce.github.io/EmbodiChain/main/features/generative_sim/index.html#real2sim-and-gen2sim-settings).
+  See the [Real2Sim and Gen2Sim settings](https://dexforce.github.io/EmbodiChain/main/overview/generative_sim/index.html#real2sim-and-gen2sim-settings).
 - ⚡ **Policy and dynamics model learning** covers imitation learning,
   model-free and model-based reinforcement learning, and supervised dynamics
   fitting from measured transitions. Online Data Streaming delivers expert
@@ -46,7 +46,8 @@ Explore EmbodiChain's module relationships with the [interactive architecture vi
 
 1. **Set up your environment** with the [Installation Guide](https://dexforce.github.io/EmbodiChain/main/quick_start/install.html), including Docker, local installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the [First Run guide](https://dexforce.github.io/EmbodiChain/main/quick_start/first_run.html).
-3. **Explore runnable workflows** in the [examples](examples/README.md), or consult the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
+3. **Learn by doing** with the [simulation fundamentals](https://dexforce.github.io/EmbodiChain/main/tutorial/basics/index.html), browse runnable scripts in [examples](examples/README.md), or consult the [API Reference](https://dexforce.github.io/EmbodiChain/main/api_reference/index.html) to build your own.
+4. **Learn while simulating** with the [Streaming DAgger tutorial](https://dexforce.github.io/EmbodiChain/main/tutorial/advanced/streaming.html) and the [Advanced Tutorials](https://dexforce.github.io/EmbodiChain/main/tutorial/advanced/index.html) on online data and interactive imitation.
 
 After installing the [official extensions](#official-extensions), discover the
 available tasks, robots, and examples.
@@ -54,6 +55,7 @@ available tasks, robots, and examples.
 ```bash
 embodichain list-task
 embodichain list-robot
+embodichain run-example --list --featured
 embodichain run-example --list
 ```
 

@@ -45,19 +45,9 @@ Follow the planning workflow
 Compare physical tracking
 -------------------------
 
-To compare position-only and position-plus-velocity commands with the same
-initial state, gains, reference, and cadence, run:
-
-.. code-block:: bash
-
-   python examples/sim/motion/trajectory_velocity_tracking.py --headless \
-       --device cpu --output-dir trajectory_velocity_results
-
-The script restores the configured initial state before each trial. The
-position-only trial explicitly writes zero target velocity. Outputs include
-``tracking.csv`` with measurement timestamps, ``tracking.png`` with joint
-errors, and printed RMSE, P95, and maximum absolute error. These measurements
-apply to the selected robot, drive gains, physics backend, and cadence.
+Record joint positions after each control step and compare them with the
+planned positions at the same time. Which joint lags most? Repeat with a
+slower replay and keep the physics step and drive gains fixed.
 
 Next steps
 ----------

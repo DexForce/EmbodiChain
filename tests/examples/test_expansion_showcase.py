@@ -546,3 +546,33 @@ def test_carton_present_preparation_needs_no_demonstration_assets(
     monkeypatch.setattr(references, "_resolve_data_reference", offline)
     path = prepare(tmp_path / "present")
     assert path.is_file()
+
+
+def test_demo_requires_selected_physics_and_replay_without_claiming_full_acceptance(
+    tmp_path: Path,
+) -> None:
+    from examples.expansion.engine.showcase.__main__ import _demo_passed
+
+    dump(
+        tmp_path / "cases.json",
+        {
+            "cases": [
+                {"id": "pick", "selected": True},
+                {"id": "long", "selected": False},
+            ]
+        },
+    )
+    report = {
+        "acceptance_passed": False,
+        "checks": [
+            {"id": "pick", "required": True, "status": "passed"},
+            {"id": "long", "required": True, "status": "not_run"},
+        ],
+    }
+    path = tmp_path / "results/replay.job.pick.json"
+    assert not _demo_passed(tmp_path, report)
+    dump(path, {"ok": True, "episodes": 2, "native_fk_agreement": True})
+    assert _demo_passed(tmp_path, report)
+    assert not report["acceptance_passed"]
+    report["checks"][0]["status"] = "not_qualified"
+    assert not _demo_passed(tmp_path, report)

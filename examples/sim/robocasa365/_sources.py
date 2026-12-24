@@ -43,6 +43,8 @@ _TASKS = _INDEX["tasks"]
 _BUNDLE_VERSION = f"v1-{hashlib.sha256(_INDEX_BYTES).hexdigest()[:12]}"
 _CONVERTER_REQUIREMENTS = (
     "mujoco-usd-converter==0.10.0",
+    # The converter still calls tinyobjloader.ObjReader.
+    "tinyobjloader==2.0.0rc13",
     "mujoco-core==4.0.1",
     "newton-usd-schemas==0.7.0",
     "usd-exchange==3.0.1",
@@ -180,7 +182,10 @@ def _cache_assets(
 
 
 def _converter(cache: Path) -> Path:
-    path = cache / f"converter-py{sys.version_info.major}{sys.version_info.minor}"
+    pins = hashlib.sha256("\n".join(_CONVERTER_REQUIREMENTS).encode()).hexdigest()[:12]
+    path = (
+        cache / f"converter-py{sys.version_info.major}{sys.version_info.minor}-{pins}"
+    )
     python = path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     marker = path / ".installed"
     if not (python.is_file() and marker.is_file()):

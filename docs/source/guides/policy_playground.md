@@ -1,156 +1,16 @@
 (policy-playground)=
-# Robot–Policy Composition & Playground
+# Compose & Register Playground Policies
 
 EmbodiChain pairs integrated robots from {doc}`robot_catalog` with runnable
 policies through a lightweight metadata catalog (`embodichain.policy_registry`),
 a reusable composition & controller runtime (`embodichain.lab.policy`), a
 unified CLI (`embodichain playground`), and automatic discovery in DexPilot MCP.
 
-## Discover Policies for a Robot
-
-Start from the robot catalog to see which robots have registered runnable
-policies, without importing PyTorch, ONNX Runtime, or DexSim:
-
-```bash
-# Show all robots together with their registered policy counts (* marks a default)
-embodichain list-robot
-
-# Show only robots that have runnable policies
-embodichain list-robot --with-policies
-
-# List all registered runnable policies (alias: embodichain list-policy)
-embodichain playground list
-
-# Filter policies for a specific robot, physics backend, or DexPilot support
-embodichain playground list --robot UnitreeG1
-embodichain playground list --robot ANYmalC --session-ready
-embodichain playground list --family rl_bundle --json
-
-# Inspect full binding, timing, DexPilot capability schema, and local cache status
-embodichain playground info g1-flat-ppo-newton
-```
-
-### Official Built-in Policies
-
-Installing `embodichain[extensions]` registers official policies via the
-`embodichain.policies` entry point:
-
-| Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
-|---|---|---|---|---|---|---|---|
-| `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
-| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
-| `microduck-walking`* and other `microduck-*` releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
-
-`*` marks the default policy registered for its robot. For a `custom_scene`
-policy, the provider assembles the robot, fixtures and initial state. Check
-`supports_viewer`, `supports_headless` and `supports_web` for launch modes.
-Attachment to an existing DexPilot session is a separate capability.
-
-## Export launch commands and first-run requirements
-
-`embodichain playground list --json` includes a `playground` object on each
-record. To inspect one policy without probing the cache, run
-`embodichain playground info microduck-basketball --no-cache-check --json`.
-The same object is available from
-`embodichain.cli.playground_export.playground_launch(spec)`.
-
-Schema version 1 reports `sdk_version`, `auto_prepare`, `extras` and
-`requires_checkpoint`. Each entry in `launches` describes one supported
-scenario and mode. Use its `run` command directly, or choose `offline` or
-`cache` for a separate run. The ordered `prepare` commands populate the
-default cache, including presentation assets for the selected viewer.
-`downloads` and `dependencies` describe the expected resources and prerequisites
-on a fresh machine. A required checkpoint path is a placeholder for a local
-file. An empty launch list means standalone execution is unavailable.
-For a source build, record the Git commit alongside the SDK version.
-
-## Prepare Artifacts and Launch in Playground
-
-`embodichain playground run` opens the interactive desktop viewer by default and
-automatically downloads missing weights into the shared policy cache
-(`EMBODICHAIN_POLICY_CACHE` or `~/.cache/embodichain/policies`).
-
-```bash
-# Pre-download and verify artifacts ahead of time (or offline-verify with --offline)
-embodichain playground prepare g1-flat-ppo-newton
-embodichain playground prepare --robot ANYmalC
-
-# Run directly by policy ID (auto-selects its bound robot)
-embodichain playground run g1-flat-ppo-newton
-
-# Run by robot ID (auto-selects the robot's default policy)
-embodichain playground run --robot ANYmalC
-
-# Headless smoke rollout with a fixed velocity command
-embodichain playground run anymal-c-newton-velocity \
-  --headless --command 0.8 0.0 0.0 --control-steps 200 --json
-
-# WebRTC viewport (for supported policies)
-embodichain playground run g1-flat-ppo-newton --web
-
-# Run a local train-rl checkpoint directory directly
-embodichain playground run --run outputs/my_rl_run --headless --episodes 1
-```
-
-Use `--no-auto-prepare` or `--offline` to require locally cached artifacts
-without network access.
-
-### Run the carrying and MicroDuck scenes
-
-Install the `policy-deploy` extra. Select a policy by ID or use `--robot` and
-`--scenario` to select a matching policy. The desktop viewer uses the DexSim
-camera, materials and lighting from each example. RP1 uses FastRT and its
-converted USD scene. MicroDuck uses OfflineRT and follows the measured robot
-and props in the corresponding Motion Lab bay. Drag to orbit and scroll to
-zoom. The viewer requires a supported NVIDIA GPU and a desktop display.
-Use `--headless` to skip rendering and presentation assets. These scenes
-run one episode in one World and use CPU ONNX inference.
-They do not support WebRTC or external velocity commands.
-
-```bash
-embodichain playground run rp1-partymimic-sparse5 --scenario walk
-embodichain playground run --robot RoboPartyRP1 --scenario step-up --headless --output outputs/rp1
-embodichain playground list --robot MicroDuck
-embodichain playground run microduck-roulade
-embodichain playground run --robot MicroDuck --scenario basketball --headless --json
-```
-
-`embodichain playground prepare rp1-partymimic-sparse5` uses Git and `uv`
-to cache the robot description, USD converter and matching ONNX/YAML pair. `walk` carries a 2 kg crate on
-level ground. `step-up` carries a 1.5 kg crate onto a 48 cm platform. Both
-use the RP Hands and wrist welds. Use `--policy-params '{"unloaded":true}'`
-to remove the payload. CUDA selects Newton/DexUni. `--sim-device cpu`
-selects Newton's CPU MuJoCo path. With `--output`, the generated scene
-and JSON report are retained. Inspect `episodes[0].passed` after a complete
-reference. A shortened run leaves this result unset.
-
-MicroDuck policy IDs use the original release name after `microduck-`.
-Each selects its own reset pose, props, actuator model and optional fallback
-weights. For example, `kick-left` adds a free ball and `roller-crouch` uses
-the wheel scene. The simulation uses DexUni CPU physics. `--seed` selects
-the reset seed. Community scenarios such as basketball use the pinned
-mjlab environment only to export a reset. Set
-`MICRODUCK_SCENE_PREPARATION_PYTHON` and, when needed,
-`MICRODUCK_SCENE_PREPARATION_PYTHONPATH` as described in the
-[MicroDuck example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/microduck_policies).
-For the 318 Lab jump, supply `--checkpoint /path/to/jump.onnx`. Other
-MicroDuck releases also accept a local actor with the matching digest.
-An offline run uses that file directly and still checks the scene sources,
-any fallback weights and the fixture for the requested seed. Completion of a replay records the measured motion
-and does not certify success at climbing, jumping or other tasks.
-
-The first MicroDuck viewer launch downloads and checks the Motion Lab texture
-pack. Before using the viewer offline, launch once online or run
-`embodichain run-example learning/microduck_policies/motion_lab --prepare-assets`.
-With a custom policy cache, pass `--assets-cache <cache-dir>/microduck/motion-lab-v1`
-to the asset preparation command.
-
-Both providers reuse the original example caches by default when available.
-Use `--cache-dir` to isolate a deployment. `--control-steps` or `--duration`
-can shorten the release horizon. To generate a cinematic Motion Lab replay,
-use the example's trace and rendering workflow. Playground rejects
-`--record-video` for these scenes.
+To discover official built-in robot–policy pairs, inspect launch requirements,
+and launch an existing policy from the CLI, start with
+{doc}`/features/policy_playground`. Use this guide to compose policies in
+Python or YAML, connect them to DexPilot MCP, or register new policies and
+custom providers.
 
 ## Compose Robots and Policies in Python
 
@@ -261,8 +121,8 @@ YAMLs:
   while `continuous` locomotion policies step for a bounded `duration_s` /
   `steps` horizon (defaulting to `default_duration_s` or `5.0` seconds).
 
-See {doc}`dexsim_session_controllers` for low-level `ControlHub` session
-attachment details.
+See {doc}`DexSim Runtime <dexsim_session_controllers>` to attach a controller
+to an existing session through `ControlHub`.
 
 (register-robot-policy)=
 ## Register a Policy for a Robot
@@ -399,7 +259,7 @@ reusing one of the two generic built-in providers:
   `embodichain playground run --run <dir>` even without registration.
 * **`MotionPolicyProvider`**
   (`embodichain.extensions.models.policy._providers.motion_policy:MotionPolicyProvider`):
-  Data-driven provider for TorchScript, ONNX, and custom
+  Data-driven provider for standalone motion checkpoints, TorchScript, ONNX, and custom
   `dexsim.kit.motion_policy` Python adapters (`setup` / `reset` / `infer` /
   `close`). Configure three blocks in `provider_config`:
   * `artifact_source.kind`: `"hf_hub"` (`repo_id`, `revision`, `subpath`,
@@ -407,8 +267,10 @@ reusing one of the two generic built-in providers:
     `includes`, `verify`, `paths`), or `"none"` (local model supplied via
     `adapter_config.checkpoint` or CLI `--checkpoint`).
   * `session_backend`: `"simulation"` (uses `adapter_entrypoint` inside
-    `SimulationPlaygroundSession`) or `"motion_policy"` (renders
-    `policy_spec_template` for `MotionPolicyPlaygroundSession`).
+    `SimulationPlaygroundSession`), `"motion_policy"` (renders
+    `policy_spec_template` for `MotionPolicyPlaygroundSession`), or
+    `"native_gym"` (pairs a standalone checkpoint with a packaged
+    `train_config` to select the registered motion evaluation workflow).
   * Optional `adapter_config`, `required_resources`, and `session_capability`
     (`model_keys`, `config`) for DexPilot / `ControlHub` export.
 

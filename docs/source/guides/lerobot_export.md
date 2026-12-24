@@ -9,8 +9,8 @@ in the SDK's existing environment:
 
 | Component | Python | LeRobot dependency |
 | --- | --- | --- |
-| EmbodiChain collection (older profile) | 3.10 / 3.11 | `==0.4.4` |
-| EmbodiChain collection / ACT (newer profile) | 3.12 workflow | `lerobot[training]==0.6.1` |
+| EmbodiChain collection (older profile) | 3.11 | `==0.4.4` |
+| EmbodiChain collection / ACT (newer profile) | 3.12 workflow | `lerobot[training]==0.7.1` |
 | Standalone exporter | `>=3.12` | `lerobot[dataset]==0.6.1` |
 
 For official ACT training and simulation evaluation, see {doc}`lerobot`.

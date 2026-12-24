@@ -37,6 +37,7 @@ if str(_REPO_ROOT) not in sys.path:
 import torch
 
 from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim._runtime_controls import _DexUniAllJointOwnership
 from embodichain.lab.sim.atomic_skills import (
     AssembleAffordance,
     AssembleGoal,
@@ -138,6 +139,7 @@ def parse_arguments() -> argparse.Namespace:
         ),
         default_renderer="hybrid",
     )
+    parser.set_defaults(n_sample=160)
     return parser.parse_args()
 
 
@@ -153,8 +155,10 @@ def create_dual_robot(
         urdf_name=f"dual_{robot_type}_assemble",
         tcp_z=GRIPPER_TCP_Z,
         ur_ik_nearest_weight=(1.0, 4.0, 1.0, 1.0, 1.0, 1.0),
-        hand_stiffness=1e2,
-        hand_damping=1e1,
+        # Keep both pads loaded throughout the transfer, including the turn.
+        hand_stiffness=650.0 if sim.is_newton_backend else 1e2,
+        hand_damping=65.0 if sim.is_newton_backend else 1e1,
+        newton_mimic_stabilizer=True if sim.is_newton_backend else None,
         hand_max_effort=1e3,
     )
 
@@ -255,6 +259,9 @@ def run_assemble_demo(
     create_support_surface(sim)
     can = create_assemble_object(sim)
     cube = create_base_object(sim)
+    if sim.is_newton_backend:
+        # Keep the grasped meshes and both hands in the same rigid solve.
+        sim.add_runtime_control(_DexUniAllJointOwnership())
     sim.prepare()
 
     settle_object(sim, can, step=0)
@@ -299,7 +306,8 @@ def run_assemble_demo(
         pick_object_part=PICKUP_OBJECT_PART,
         pre_grasp_distance=PICKUP_PRE_GRASP_DISTANCE,
         lift_height=PICKUP_LIFT_HEIGHT,
-        hand_interp_steps=PICKUP_HAND_INTERP_STEPS,
+        hand_interp_steps=20 if sim.is_newton_backend else PICKUP_HAND_INTERP_STEPS,
+        grasp_settle_steps=12 if sim.is_newton_backend else 0,
         approach_direction=torch.as_tensor(
             [0.0, -math.sqrt(0.5), -math.sqrt(0.5)], dtype=torch.float32
         ),
@@ -375,8 +383,7 @@ def run_assemble_demo(
     traj = compiled.trajectory.positions
 
     if not success.all():
-        logger.log_warning("Failed to plan the assemble demo trajectory.")
-        return
+        raise RuntimeError("Failed to plan the assemble demo trajectory.")
 
     if args.diagnose_plan:
         logger.log_info(f"Planned full trajectory with {traj.shape[1]} waypoints.")
