@@ -9,7 +9,7 @@ the cube is 0.05 m tall. What should the **centre** height be at rest?
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/scene.jpg" aria-label="A falling cube settles with its centre at 0.425 metres.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/scene.jpg" aria-label="A falling cube settles with its centre at 0.425 metres.">
        <source src="../../_static/tutorials/fundamentals/scene.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/scene.mp4">Watch the simulation</a>
      </video>

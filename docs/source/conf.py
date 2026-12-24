@@ -130,7 +130,7 @@ html_static_path = ["_static"]
 html_css_files = ["sidebar.css", "tutorials/recordings.css"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root
-html_js_files = []
+html_js_files = ["tutorials/recordings.js"]
 
 # Configure HTML base URL for better local previewing
 # Use empty string to use relative paths from the build directory

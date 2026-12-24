@@ -9,7 +9,7 @@ travel horizontally in 0.1 seconds?
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/states.jpg" aria-label="The cube moves 40 mm along X before the position and velocity reset.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/states.jpg" aria-label="The cube moves 40 mm along X before the position and velocity reset.">
        <source src="../../_static/tutorials/fundamentals/states.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/states.mp4">Watch the simulation</a>
      </video>

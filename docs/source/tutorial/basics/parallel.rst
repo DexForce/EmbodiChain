@@ -9,7 +9,7 @@ when it reaches the table and reset only arenas 1 and 3.
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/parallel.jpg" aria-label="Four arenas advance together, then only arenas one and three reset.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/parallel.jpg" aria-label="Four arenas advance together, then only arenas one and three reset.">
        <source src="../../_static/tutorials/fundamentals/parallel.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/parallel.mp4">Watch the simulation</a>
      </video>

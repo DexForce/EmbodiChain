@@ -14,18 +14,28 @@
  * limitations under the License.
  */
 
-/* Reserve the last 4rem for the browser controls so pausing a 16:9
-   recording leaves the measurements along its lower edge readable. */
+/* --------------------------------------------------------------------------
+ * Progressive-enhancement video player for Fundamentals & Tutorial recordings
+ * -------------------------------------------------------------------------- */
+
+/* No-JS fallback: reserve 4rem below the 16:9 frame so native browser controls
+   do not obscure the measurement strip baked into the lower edge. */
 .tutorial-recording {
   position: relative;
-  padding-top: calc(56.25% + 4rem);
   margin-bottom: 1rem;
   background-color: #0d2034;
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(148, 163, 184, 0.22);
   overflow: hidden;
+  box-shadow: 0 10px 28px -14px rgba(4, 12, 24, 0.55);
+  container-type: inline-size;
 }
 
-.tutorial-recording video {
+.tutorial-recording:not(.is-enhanced) {
+  padding-top: calc(56.25% + 4rem);
+}
+
+.tutorial-recording:not(.is-enhanced) > video {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -36,4 +46,513 @@
 
 .tutorial-recording video:fullscreen {
   object-position: center;
+}
+
+/* Enhanced seamless stage + custom control bar */
+.tutorial-recording.is-enhanced {
+  display: flex;
+  flex-direction: column;
+}
+
+.tutorial-recording__viewport {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background-color: #0d2034;
+  cursor: pointer;
+  overflow: hidden;
+  user-select: none;
+}
+
+.tutorial-recording__viewport > video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background-color: #0d2034;
+}
+
+/* Centered frosted play button when paused */
+.tutorial-recording__overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(
+    circle at center,
+    rgba(9, 22, 38, 0.24) 0%,
+    rgba(9, 22, 38, 0.04) 55%,
+    transparent 100%
+  );
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  opacity: 1;
+  transition: opacity 0.2s ease, background 0.2s ease;
+}
+
+.tutorial-recording__overlay:focus-visible {
+  outline: 2px solid #58c4b8;
+  outline-offset: -2px;
+}
+
+.tutorial-recording__play-badge {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(13, 32, 52, 0.78);
+  color: #f8fafc;
+  border: 1.5px solid rgba(88, 196, 184, 0.75);
+  box-shadow: 0 8px 24px rgba(4, 12, 24, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.tutorial-recording__play-badge svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-left: 0.15rem;
+  fill: currentColor;
+}
+
+.tutorial-recording__viewport:hover .tutorial-recording__play-badge {
+  transform: scale(1.07);
+  background: rgba(13, 32, 52, 0.92);
+  border-color: #58c4b8;
+}
+
+.tutorial-recording.is-playing .tutorial-recording__overlay {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Integrated control bar matched to the video HUD navy (#0d2034) */
+.tutorial-recording__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background-color: #0b1c2e;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  color: #dbe7f3;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.tutorial-recording__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #dbe7f3;
+  width: 1.85rem;
+  height: 1.85rem;
+  padding: 0;
+  border-radius: 0.375rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.tutorial-recording__btn:hover {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: #ffffff;
+}
+
+.tutorial-recording__btn:focus-visible {
+  outline: 2px solid #58c4b8;
+  outline-offset: 1px;
+}
+
+.tutorial-recording__btn svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+.tutorial-recording__time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+  color: #9fb3c8;
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 5.8em;
+  text-align: center;
+}
+
+/* Custom range scrubber */
+.tutorial-recording__scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1 1 auto;
+  min-width: 3rem;
+  height: 1.5rem;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  --progress: 0%;
+}
+
+.tutorial-recording__scrubber:focus-visible {
+  outline: none;
+}
+
+.tutorial-recording__scrubber::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    #58c4b8 0%,
+    #58c4b8 var(--progress),
+    rgba(148, 163, 184, 0.28) var(--progress),
+    rgba(148, 163, 184, 0.28) 100%
+  );
+}
+
+.tutorial-recording__scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 9999px;
+  background: #f8fafc;
+  border: 2px solid #58c4b8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 0.12s ease;
+}
+
+.tutorial-recording__scrubber:hover::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.tutorial-recording__scrubber::-moz-range-track {
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.tutorial-recording__scrubber::-moz-range-progress {
+  height: 4px;
+  border-radius: 9999px;
+  background: #58c4b8;
+}
+
+.tutorial-recording__scrubber::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #f8fafc;
+  border: 2px solid #58c4b8;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.tutorial-recording__rate {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.08);
+  color: #c7d6e6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  padding: 0.24rem 0.45rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.tutorial-recording__rate:hover {
+  background: rgba(148, 163, 184, 0.18);
+  color: #ffffff;
+}
+
+.tutorial-recording__rate[aria-pressed="true"] {
+  background: rgba(88, 196, 184, 0.18);
+  border-color: rgba(88, 196, 184, 0.75);
+  color: #7ee2d6;
+}
+
+.tutorial-recording__rate:focus-visible {
+  outline: 2px solid #58c4b8;
+  outline-offset: 1px;
+}
+
+/* Fullscreen polish */
+.tutorial-recording:fullscreen {
+  border-radius: 0;
+  border: 0;
+  background: #071320;
+  justify-content: center;
+}
+
+.tutorial-recording:fullscreen .tutorial-recording__viewport {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  min-height: 0;
+}
+
+/* Compact adjustments for narrow containers (e.g. two-column Tutorials hero) */
+@container (max-width: 420px) {
+  .tutorial-recording__controls {
+    gap: 0.3rem;
+    padding: 0.4rem 0.5rem;
+  }
+
+  .tutorial-recording__btn--restart {
+    display: none;
+  }
+
+  .tutorial-recording__time {
+    font-size: 0.68rem;
+    min-width: 4.8em;
+  }
+
+  .tutorial-recording__play-badge {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .tutorial-recording__play-badge svg {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * Fundamentals Lab Showcase (Main Stage + 6-Lesson Filmstrip)
+ * -------------------------------------------------------------------------- */
+
+.fundamentals-showcase {
+  margin: 1.25rem 0 1.75rem;
+}
+
+.fundamentals-stage {
+  background-color: #0d2034;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+  box-shadow: 0 14px 34px -16px rgba(4, 12, 24, 0.62);
+}
+
+html[data-theme="light"] .fundamentals-stage {
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 14px 32px -18px rgba(15, 23, 42, 0.38);
+}
+
+.fundamentals-stage .tutorial-recording {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.fundamentals-stage__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  background: linear-gradient(180deg, #0a1828 0%, #081421 100%);
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.fundamentals-stage__meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+}
+
+.fundamentals-stage__heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: #f1f5f9;
+  line-height: 1.3;
+}
+
+.fundamentals-stage__num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.12rem 0.42rem;
+  border-radius: 0.3rem;
+  background: rgba(88, 196, 184, 0.16);
+  border: 1px solid rgba(88, 196, 184, 0.42);
+  color: #7ee2d6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.fundamentals-stage__caption {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #9fb3c8;
+  line-height: 1.4;
+}
+
+.fundamentals-stage__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.45rem;
+  background: rgba(88, 196, 184, 0.14);
+  border: 1px solid rgba(88, 196, 184, 0.5);
+  color: #8ee8dd !important;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.fundamentals-stage__cta:hover {
+  background: rgba(88, 196, 184, 0.26);
+  border-color: #58c4b8;
+  color: #ffffff !important;
+  transform: translateX(1px);
+}
+
+.fundamentals-stage__cta:focus-visible {
+  outline: 2px solid #58c4b8;
+  outline-offset: 2px;
+}
+
+/* 6-lesson single-row thumbnail filmstrip */
+.fundamentals-filmstrip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+
+.fundamentals-thumb {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--pst-color-surface, #161b22);
+  border: 1.5px solid var(--pst-color-border, rgba(148, 163, 184, 0.22));
+  color: var(--pst-color-text-muted, #94a3b8);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+
+.fundamentals-thumb:hover {
+  border-color: rgba(88, 196, 184, 0.65);
+  color: var(--pst-color-text-base, #f8fafc);
+  transform: translateY(-1px);
+}
+
+.fundamentals-thumb:focus-visible {
+  outline: 2px solid #58c4b8;
+  outline-offset: 2px;
+}
+
+.fundamentals-thumb[aria-selected="true"] {
+  border-color: #58c4b8;
+  color: var(--pst-color-text-base, #f8fafc);
+  box-shadow: 0 0 0 1px rgba(88, 196, 184, 0.5), 0 6px 16px -8px rgba(88, 196, 184, 0.45);
+  transform: translateY(-1px);
+}
+
+.fundamentals-thumb__media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background-color: #0d2034;
+  overflow: hidden;
+}
+
+.fundamentals-thumb__media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.84;
+  transition: opacity 0.16s ease, transform 0.22s ease;
+}
+
+.fundamentals-thumb:hover .fundamentals-thumb__media img,
+.fundamentals-thumb[aria-selected="true"] .fundamentals-thumb__media img {
+  opacity: 1;
+}
+
+.fundamentals-thumb:hover .fundamentals-thumb__media img {
+  transform: scale(1.03);
+}
+
+.fundamentals-thumb__badge {
+  position: absolute;
+  top: 0.26rem;
+  left: 0.28rem;
+  padding: 0.08rem 0.28rem;
+  border-radius: 0.25rem;
+  background: rgba(9, 22, 38, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.fundamentals-thumb[aria-selected="true"] .fundamentals-thumb__badge {
+  background: #58c4b8;
+  border-color: #58c4b8;
+  color: #071320;
+}
+
+.fundamentals-thumb__label {
+  padding: 0.36rem 0.42rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fundamentals-showcase__hint {
+  margin: 0.55rem 0 0;
+  font-size: 0.78rem;
+  color: var(--pst-color-text-muted);
+}
+
+@media (max-width: 640px) {
+  .fundamentals-stage__footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.65rem;
+  }
+
+  .fundamentals-stage__cta {
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .fundamentals-filmstrip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

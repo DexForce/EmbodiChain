@@ -10,7 +10,7 @@ dip in the cloth **before** the ball touches it?
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/cloth_contact.jpg" aria-label="A rigid orange ball lands on a teal cloth. Two plots track ball height and cloth sag.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/cloth_contact.jpg" aria-label="A rigid orange ball lands on a teal cloth. Two plots track ball height and cloth sag.">
        <source src="../../_static/tutorials/fundamentals/cloth_contact.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/cloth_contact.mp4">Watch the ball land on the sheet</a>
      </video>

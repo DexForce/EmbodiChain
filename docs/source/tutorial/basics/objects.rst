@@ -9,7 +9,7 @@ farther in half a second? All three start at X = 0 in separate lanes.
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/objects.jpg" aria-label="The green cube slides and the yellow ball rolls past the rough red cube.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/objects.jpg" aria-label="The green cube slides and the yellow ball rolls past the rough red cube.">
        <source src="../../_static/tutorials/fundamentals/objects.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/objects.mp4">Watch the simulation</a>
      </video>

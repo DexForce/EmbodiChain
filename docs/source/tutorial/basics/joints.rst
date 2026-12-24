@@ -9,7 +9,7 @@ happen if you command only the right lever to hold +0.70 rad?
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/fundamentals/joints.jpg" aria-label="The left hinge swings under gravity and the right robot tracks an angle.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/fundamentals/joints.jpg" aria-label="The left hinge swings under gravity and the right robot tracks an angle.">
        <source src="../../_static/tutorials/fundamentals/joints.mp4" type="video/mp4">
        <a href="../../_static/tutorials/fundamentals/joints.mp4">Watch the two joints move</a>
      </video>

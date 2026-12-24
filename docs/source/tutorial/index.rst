@@ -19,7 +19,7 @@ Tutorials
       .. raw:: html
 
          <div class="tutorial-recording">
-           <video controls muted playsinline preload="none" poster="../_static/tutorials/fundamentals/cloth_contact.jpg" aria-label="A rigid ball falls onto a flexible sheet and rebounds as the sheet sags.">
+           <video controls loop muted playsinline preload="metadata" poster="../_static/tutorials/fundamentals/cloth_contact.jpg" aria-label="A rigid ball falls onto a flexible sheet and rebounds as the sheet sags.">
              <source src="../_static/tutorials/fundamentals/cloth_contact.mp4" type="video/mp4">
              <a href="../_static/tutorials/fundamentals/cloth_contact.mp4">Watch the ball and cloth</a>
            </video>
