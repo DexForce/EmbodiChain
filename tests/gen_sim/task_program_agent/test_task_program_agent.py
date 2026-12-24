@@ -37,6 +37,17 @@ from embodichain.gen_sim.task_program_agent._codex import (
     normalize_service_tier,
     run_native,
 )
+from embodichain.gen_sim.task_program_agent._diagnose import (
+    LAYER_AFFORDANCE_GRASP,
+    LAYER_DYNAMIC_EXEC,
+    LAYER_NONE,
+    LAYER_PLANNING_IK,
+    LAYER_POST_EVAL,
+    LAYER_STATIC_DECODE,
+    classify_first_failure,
+    compute_object_displacements,
+    format_diagnosis_summary,
+)
 from embodichain.gen_sim.task_program_agent._evaluator import (
     MAX_EVAL_WORKERS,
     SimBridge,
@@ -47,6 +58,10 @@ from embodichain.gen_sim.task_program_agent._evaluator import (
     evaluate_independent,
     inspect_trajectory,
     run_reset_sanity_probe,
+)
+from embodichain.gen_sim.task_program_agent._resident import (
+    SegmentCheckpoint,
+    SegmentCheckpointCache,
 )
 from embodichain.gen_sim.task_program_agent._isolate import (
     DEFAULT_GPU_PYTHONPATH,
@@ -1184,3 +1199,350 @@ def test_parallel_dev_gate_short_circuit_and_verify_fanout(
     assert [r["seed"] for r in receipt["results"]] == [0, 101, 202]
     assert receipt["peak_active_workers"] == 2
     assert receipt["diversity"]["distinct_trajectories"] == 3
+
+
+@pytest.mark.no_sim
+def test_diagnose_classification_displacements_and_cli_parsing() -> None:
+    # 1. Object displacement and unintended disturbance filtering (target ignored, bystander flagged).
+    reset = {
+        "block_a": [0.0, 0.0, 0.80, 0.0, 0.0, 0.0, 1.0],
+        "block_b": [0.2, 0.0, 0.80, 0.0, 0.0, 0.0, 1.0],
+        "block_c": [0.4, 0.0, 0.80, 0.0, 0.0, 0.0, 1.0],
+    }
+    after = {
+        "block_a": [
+            0.0,
+            0.0,
+            0.95,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ],  # target moved 15cm -> not disturbance
+        "block_b": [
+            0.24,
+            0.0,
+            0.80,
+            0.0,
+            0.0,
+            0.0,
+            1.0,
+        ],  # bystander bumped 4cm -> disturbance
+        "block_c": [0.4, 0.0, 0.80, 0.0, 0.0, 0.0, 1.0],  # untouched -> ignored
+    }
+    disps, dists = compute_object_displacements(
+        reset, after, reset, target_uid="block_a"
+    )
+    assert [d["uid"] for d in disps] == ["block_a", "block_b"]
+    assert [d["uid"] for d in dists] == ["block_b"]
+    assert dists[0]["delta_pos_m"] == pytest.approx(0.04, abs=1e-4)
+
+    # 2. All 5 canonical first-failure layers + clean pass.
+    assert (
+        classify_first_failure(static_error="ValueError: bad schema")["layer"]
+        == LAYER_STATIC_DECODE
+    )
+    assert (
+        classify_first_failure(
+            grasp_coverage=[
+                {"hand": "eef", "target": "handle", "cache_status": "missing_key"}
+            ],
+            segments=[
+                {
+                    "name": "open_drawer",
+                    "success": False,
+                    "outcome_kind": "runtime_failed",
+                    "runtime_failures": [
+                        {
+                            "code": "semantic_call_preparation_failed",
+                            "message": "_MissingLabelKey: Missing prepared grasp cache",
+                        }
+                    ],
+                }
+            ],
+        )["layer"]
+        == LAYER_AFFORDANCE_GRASP
+    )
+    assert (
+        classify_first_failure(
+            segments=[
+                {
+                    "name": "pick_cube",
+                    "success": False,
+                    "outcome_kind": "runtime_failed",
+                    "plan_failures": [
+                        {
+                            "backend": "toppra",
+                            "failure": {"code": "planning_failed"},
+                            "messages": ["cartesian timing interval budget exhausted"],
+                        }
+                    ],
+                }
+            ],
+        )["layer"]
+        == LAYER_PLANNING_IK
+    )
+    assert (
+        classify_first_failure(
+            segments=[
+                {
+                    "name": "pick_cube",
+                    "success": True,
+                    "outcome_kind": "succeeded",
+                    "unintended_disturbances": [
+                        {"uid": "block_b", "delta_pos_m": 0.05}
+                    ],
+                },
+                {
+                    "name": "place_cube",
+                    "success": False,
+                    "outcome_kind": "post_policy_failed",
+                    "failure_reason": "settle_timeout",
+                },
+            ],
+        )["layer"]
+        == LAYER_DYNAMIC_EXEC
+    )
+    assert (
+        classify_first_failure(
+            segments=[
+                {"name": "pick_cube", "success": True, "outcome_kind": "succeeded"}
+            ],
+            episode_completed=True,
+            episode_success=True,
+            final_acceptance={
+                "accepted": False,
+                "physical_satisfied": False,
+                "conditions": {"in_box": {"status": "unsatisfied"}},
+            },
+        )["layer"]
+        == LAYER_POST_EVAL
+    )
+    ok_ff = classify_first_failure(
+        segments=[{"name": "pick_cube", "success": True, "outcome_kind": "succeeded"}],
+        episode_completed=True,
+        episode_success=True,
+        final_acceptance={
+            "accepted": True,
+            "physical_satisfied": True,
+            "conditions": {},
+        },
+    )
+    assert ok_ff["layer"] == LAYER_NONE
+
+    summary_json = json.loads(
+        format_diagnosis_summary(
+            {
+                "schema": "task-program-diagnosis/v1",
+                "seed": 0,
+                "completed": True,
+                "success": True,
+                "first_failure": ok_ff,
+                "segments": [],
+            }
+        )
+    )
+    assert summary_json["first_failure"]["layer"] == LAYER_NONE
+
+    # 3. CLI parser accepts `diagnose` subcommand and `--no-resident-worker` on `run`.
+    parser = cli.build_parser()
+    diag_args = parser.parse_args(
+        ["diagnose", "--deployment", "task.yaml", "--seed", "7", "--sandboxed"]
+    )
+    assert diag_args.command == "diagnose"
+    assert diag_args.seed == 7
+    assert diag_args.sandboxed is True
+    run_default = parser.parse_args(
+        ["run", "--deployment", "task.yaml", "--output", "out"]
+    )
+    assert run_default.no_resident_worker is False
+    run_cold = parser.parse_args(
+        ["run", "--deployment", "task.yaml", "--output", "out", "--no-resident-worker"]
+    )
+    assert run_cold.no_resident_worker is True
+
+
+@pytest.mark.no_sim
+def test_segment_checkpoint_cache_lru_and_auto_resolution() -> None:
+    cache = SegmentCheckpointCache(max_entries=2)
+    for seg_idx in (0, 1, 2):
+        cache.put(
+            SegmentCheckpoint(
+                seed=0,
+                segment_index=seg_idx,
+                segment_name=f"seg_{seg_idx}",
+                scene_state={"s": seg_idx},
+                task_state={"t": seg_idx},
+                reset_rigid_poses={},
+                exit_rigid_poses={},
+                candidate_id="sim-01",
+                captured_at=float(seg_idx),
+            )
+        )
+    # Bounded LRU evicted segment 0, kept 1 and 2 -> resumable target segments are 2 and 3.
+    assert len(cache) == 2
+    assert cache.get(0, 0) is None
+    assert cache.available_segments(0) == [2, 3]
+
+    cache.record_failure(0, 3)
+    target, ckpt = cache.resolve_resume_target(0, "auto")
+    assert target == 3
+    assert ckpt is not None and ckpt.segment_index == 2
+
+    cache.record_failure(0, 0)
+    assert cache.resolve_resume_target(0, "auto") == (None, None)
+
+    with pytest.raises(ValueError, match=">= 1"):
+        cache.resolve_resume_target(0, 0)
+
+
+@pytest.mark.no_sim
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_simbridge_diagnose_resident_worker_resume_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.gen_sim.task_program_agent import _evaluator as evaluator
+
+    job = stage_workspace(
+        TASKS_DIR / "manipulation/hand_over/task.dual_ur5_dh_pgi_140_80.yaml",
+        tmp_path / "trial",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+        dev_seed=0,
+        dev_verify_seeds=(101,),
+        confirm_seeds=(777, 888),
+    )
+    data = tmp_path / "data"
+    data.mkdir()
+    runs_dir = job.output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(evaluator, "gpu_free_mib", lambda: None)
+    monkeypatch.setattr(
+        "embodichain.gen_sim.task_program_agent._resident.gpu_free_mib", lambda: None
+    )
+
+    # Lightweight fake persistent resident worker speaking the exact JSON-RPC protocol
+    # (and emitting noisy stdout on fd 1 before redirecting to prove FD isolation).
+    fake_worker = tmp_path / "fake_resident.py"
+    fake_worker.write_text(
+        "import json, os, pathlib, sys, torch\n"
+        "from tensordict import TensorDict\n"
+        "runs_host = pathlib.Path(sys.argv[1])\n"
+        "rpc_fd = os.dup(1)\n"
+        "os.dup2(2, 1)\n"
+        "rpc = os.fdopen(rpc_fd, 'w', buffering=1)\n"
+        "print('[DexSim WARNING] noisy startup stdout')\n"
+        "def emit(d): rpc.write(json.dumps(d) + '\\n'); rpc.flush()\n"
+        "emit({'event': 'ready', 'boot_wall_s': 0.01, 'checkpoints_supported': True, 'robot_uid': 'fake'})\n"
+        "def map_run(p): return runs_host / p.removeprefix('/runs/')\n"
+        "for line in sys.stdin:\n"
+        "    req = json.loads(line)\n"
+        "    op = req['op']\n"
+        "    if op == 'shutdown':\n"
+        "        emit({'id': req['id'], 'ok': True, 'op': 'shutdown'})\n"
+        "        break\n"
+        "    cand = map_run(req['candidate_dir'])\n"
+        "    assert (cand / 'integration.yaml').is_file()\n"
+        "    log_f = map_run(req['log_path'])\n"
+        "    log_f.parent.mkdir(parents=True, exist_ok=True)\n"
+        "    log_f.write_text(f'fake log op={op} seed={req.get(\"seed\")}\\n')\n"
+        "    if op == 'diagnose':\n"
+        "        out_j = map_run(req['out_json_path'])\n"
+        "        rep = {\n"
+        "            'schema': 'task-program-diagnosis/v1', 'seed': req['seed'],\n"
+        "            'completed': False, 'success': False, 'segments_passed': 1, 'segments_total': 2,\n"
+        "            'first_failure': {'layer': 'planning_or_ik_retiming', 'segment_index': 1, 'segment_name': 'place', 'reason': 'ik failed', 'evidence': {}},\n"
+        "            'grasp_coverage': [], 'segments': [],\n"
+        "        }\n"
+        "        out_j.write_text(json.dumps(rep))\n"
+        "        emit({'id': req['id'], 'ok': True, 'op': op, 'returncode': 2, 'wall_s': 0.02, 'resumable_segments': [1]})\n"
+        "    elif op == 'resume_segment':\n"
+        "        out_j = map_run(req['out_json_path'])\n"
+        "        rep = {\n"
+        "            'schema': 'task-program-diagnosis/v1', 'seed': req['seed'],\n"
+        "            'completed': True, 'success': True, 'segments_passed': 1, 'segments_total': 1,\n"
+        "            'resumed_from_segment': 1, 'checkpoint_candidate': 'sim-01', 'is_full_stock_qualification': False,\n"
+        "            'first_failure': {'layer': 'none', 'segment_index': None, 'segment_name': None, 'reason': 'all_passed', 'evidence': {}},\n"
+        "            'grasp_coverage': [], 'segments': [],\n"
+        "        }\n"
+        "        out_j.write_text(json.dumps(rep))\n"
+        "        emit({'id': req['id'], 'ok': True, 'op': op, 'returncode': 0, 'wall_s': 0.01, 'resumed_from_segment': 1, 'checkpoint_candidate': 'sim-01'})\n"
+        "    elif op == 'stock_run':\n"
+        "        if (runs_host / 'CRASH_NOW').exists():\n"
+        "            sys.exit(99)\n"
+        "        tdir = map_run(req['trajectory_dir'])\n"
+        "        tdir.mkdir(parents=True, exist_ok=True)\n"
+        "        seed = int(req['seed'])\n"
+        "        td = TensorDict({'pos': torch.tensor([[float(seed), float(seed) + 1.0]])}, batch_size=[1, 2])\n"
+        "        ep = {'completed': True, 'success': True, 'seed': seed, 'segments': [{'name': 's0', 'success': True}, {'name': 's1', 'success': True}]}\n"
+        "        torch.save({'states': td, 'actions': torch.zeros(1, 2, 1), 'terminal_states': td[:, -1], 'meta': {'demo_episodes': [ep]}}, tdir / 'traj_env0_000000.pt')\n"
+        "        emit({'id': req['id'], 'ok': True, 'op': op, 'returncode': 0, 'wall_s': 0.02, 'resumable_segments': [1]})\n",
+        encoding="utf-8",
+    )
+
+    stats: dict = {}
+    bridge = SimBridge(
+        job,
+        repo_root=REPO_ROOT,
+        cache_dir=tmp_path / "cache",
+        data_root=data,
+        lock_paths=(tmp_path / "lock",),
+        use_resident_worker=True,
+        resident_cmd_builder=lambda: [
+            sys.executable,
+            "-B",
+            str(fake_worker),
+            str(runs_dir),
+        ],
+        stats=stats,
+    )
+    try:
+        # Disallowed held-out seeds must be blocked on --diagnose and --resume-from-segment too.
+        with pytest.raises(ValueError, match="not in allowed development seeds"):
+            bridge(["--diagnose", "--seed", "777"])
+        with pytest.raises(ValueError, match="not in allowed development seeds"):
+            bridge(["--resume-from-segment", "auto", "--seed", "888"])
+        with pytest.raises(ValueError, match=">= 1"):
+            bridge(["--resume-from-segment", "0"])
+
+        # 1. --diagnose runs on resident worker and does NOT update best_stock_score.
+        out_diag = bridge(["--diagnose"])
+        assert "diagnose seed=0 resident" in out_diag
+        assert "planning_or_ik_retiming" in out_diag
+        assert "best_stock_score" not in stats
+        assert stats["diagnose_calls"] == 1
+        assert stats["resident_boots"] == 1
+
+        # 2. --resume-from-segment reuses the SAME warm resident worker (no second boot!)
+        # and even when resumed segments pass, it MUST NOT update best_stock_score/best_dev_gate_score.
+        out_res = bridge(["--resume-from-segment", "auto"])
+        assert "resume_segment seed=0 from_seg=1" in out_res
+        assert "is_full_stock_qualification=False" in out_res
+        assert "best_stock_score" not in stats
+        assert "best_dev_gate_score" not in stats
+        assert stats["resume_calls"] == 1
+        assert stats["resident_boots"] == 1
+
+        # 3. Full stock run and --verify-dev-seeds reuse the SAME worker and qualify cleanly.
+        out_stock = bridge([])
+        assert "stock_cli seed=0 resident" in out_stock and "exit=0" in out_stock
+        assert stats["best_stock_score"] == (True, 2)
+        out_gate = bridge(["--verify-dev-seeds"])
+        assert "dev_gate 2/2" in out_gate and "all_passed=True" in out_gate
+        assert stats["best_dev_gate_score"] == (True, 2, 4)
+        assert stats["resident_boots"] == 1
+        assert stats["resident_calls"] == 5
+
+        # 4. Unexpected worker crash triggers graceful cold fallback instead of killing session.
+        (runs_dir / "CRASH_NOW").write_text("boom")
+        monkeypatch.setattr(
+            evaluator,
+            "_stock_cli_args",
+            lambda *a, **kw: ["/usr/bin/python3", "-c", "print('cold fallback ok')"],
+        )
+        out_fb = bridge([])
+        assert "cold fallback ok" in out_fb
+        assert stats["resident_fallbacks"] == 1
+    finally:
+        bridge.close()
+        assert bridge._resident is None

@@ -15,12 +15,22 @@ Use a fresh source tree and output directory. The host hides its outputs, Git di
 | `_isolate.py` | Linux `bwrap` mount/network/GPU isolation, `/src:/src/extensions/src` SDK + extensions `PYTHONPATH` wiring, blind-test `/src` masking (`--tmpfs --remount-ro`), `MemAvailable` guard (> 2 GiB hard floor), serial GPU lock, process-group teardown |
 | `_codex.py` | Local `codex app-server --stdio` client (auto-discovers native binary, Fast mode `serviceTier="priority"`, unlimited local quota by default, optional advisory `stop_usd`, dynamic `sim_python` tool) |
 | `_workspace.py` | Resolves any Task Program deployment (including `{component, overrides}` selectors and relative scene resources), resolves `.glb`-safe DexSim renderer (`resolve_sim_renderer`), stages `/job/{frozen,editable,scratch}` with disjoint dev/confirm seeds, applies optional blind faults, runs preflight/final integrity audits, and builds a clean `eval_bundle` |
-| `_evaluator.py` | Pre-agent `run_reset_sanity_probe()`, `SimBridge` (`sim_python` offline GPU execution supporting primary dev seed, `--stock-seed`, RAM/VRAM-gated parallel `--verify-dev-seeds` multi-seed gate, candidate snapshots, and trajectory summaries), and `evaluate_independent()` (pristine repo + `eval_bundle` across dev + held-out seeds with bounded `--eval-workers` concurrency, `_replay_final_acceptance`, and physical trajectory fingerprints) |
-| `__main__.py` | Unified CLI (`run`, `audit`, `smoke`) |
+| `_diagnose.py` | Universal read-only physical diagnosis engine: one-pass structured report covering first-failure layer (5 canonical layers), PR #1379 grasp cache key/revision & approach-cone coverage, per-segment IK/joint continuity jumps & limit margins, inter-segment object displacements/unintended disturbances, and `evaluation.yaml` final acceptance rule margins |
+| `_resident.py` | Persistent offline GPU `bwrap` simulation worker (`ResidentSimWorker`, FD-isolated JSON-RPC over stdio, hot adapter rebind without re-running `gym.make()`) + bounded LRU `SegmentCheckpointCache` (`SceneState` + `TaskState`) enabling diagnostic-only `--resume-from-segment` late-segment iteration |
+| `_evaluator.py` | Pre-agent `run_reset_sanity_probe()`, `SimBridge` (`sim_python` offline GPU execution supporting `--diagnose`, `--resume-from-segment`, primary dev seed, `--stock-seed`, `--verify-dev-seeds` multi-seed gate, resident worker routing with cold fallback, candidate snapshots, and trajectory summaries), and `evaluate_independent()` (pristine repo + `eval_bundle` across cold read-only sandboxes with bounded `--eval-workers` concurrency, `_replay_final_acceptance`, and physical trajectory fingerprints) |
+| `__main__.py` | Unified CLI (`run`, `diagnose`, `audit`, `smoke`) |
 
 ## Usage
 
-Run a single deployment with local Codex in Fast mode:
+Run a one-command read-only physical diagnosis on any deployment (no Codex session needed):
+
+```bash
+python -m embodichain.gen_sim.task_program_agent diagnose \
+  --deployment extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/drawer_storage/task.franka.yaml \
+  --seed 0 --output outputs/diag_drawer.json
+```
+
+Run a single deployment with local Codex in Fast mode (resident worker enabled by default; pass `--no-resident-worker` to force cold subprocesses):
 
 ```bash
 python -m embodichain.gen_sim.task_program_agent run \

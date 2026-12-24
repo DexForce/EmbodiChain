@@ -25,7 +25,11 @@ Read `references/source-and-diagnostics.md` when you need the exact `/src` codeb
 
 ## 2. Triage the first divergence
 
-Reproduce the unedited failure once (or read the supplied baseline log). Always locate the **earliest** failing layer rather than only reacting to the final error:
+Before writing any custom Python probe, run the built-in read-only physical diagnosis once:
+```
+sim_python(args=["--diagnose"])
+```
+(or `sim_python(args=["--diagnose", "--seed", "<seed>"])` for a failing dev verify seed). In a single pass it returns the exact `first_failure.layer`, grasp cache revision/key & approach-cone coverage, per-segment planner/IK failures & max joint jumps, inter-segment object displacements & unintended disturbances, and `evaluation.yaml` rule margins. Always locate the **earliest** failing layer rather than only reacting to the final error:
 
 1. **Static / schema / contract decode**: unknown closed fields, invalid quaternion keys (`quaternion_xyzw` required), missing UIDs or presets.
 2. **Grounding / affordance coverage**: zero grasp candidates inside the active approach cone, missing grasp label cache, unresolved link/handle frame.
@@ -44,11 +48,13 @@ Reproduce the unedited failure once (or read the supplied baseline log). Always 
 ## 4. Native workspace and `sim_python`
 
 - Your normal shell runs on CPU with `/src` read-only and `/job` writable (`/job/frozen` and `/job/.agents` are read-only).
-- Use `sim_python` for offline GPU simulation against your current `/job` files:
-  - `sim_python(args=[])` runs the exact stock `embodichain run-task` CLI on the primary development seed (fast iterative debugging).
-  - `sim_python(args=["--verify-dev-seeds"])` runs the exact stock CLI across **all** declared development verification seeds on the same candidate snapshot and replays frozen `evaluation.yaml` rules if present.
+- Use `sim_python` for offline GPU simulation against your current `/job` files (backed by a warm resident simulator worker by default so repeated calls skip cold startup):
+  - `sim_python(args=["--diagnose"])` (or `["--diagnose", "--seed", "<seed>"]`) runs a built-in read-only physical diagnosis pass returning structured first-failure layer, grasp cache/cone coverage, joint continuity, object displacements/disturbances, and final acceptance margins, while caching passing-prefix segment checkpoints. Prefer this before hand-writing boilerplate probes.
+  - `sim_python(args=["--resume-from-segment", "auto"])` (or `["--resume-from-segment", "<k>", "--seed", "<seed>"]`) restores the cached `(SceneState, TaskState)` after passing segment `k - 1` and diagnoses only segments `k..N-1` on your edited YAML — ideal for fast inner-loop iteration on late-segment failures. **Resumed runs are diagnostic only (`is_full_stock_qualification=False`) and never replace a full segment-0 run.**
+  - `sim_python(args=[])` runs the exact stock `embodichain run-task` CLI from segment 0 on the primary development seed.
+  - `sim_python(args=["--verify-dev-seeds"])` runs the exact stock CLI from segment 0 across **all** declared development verification seeds on the same candidate snapshot and replays frozen `evaluation.yaml` rules if present.
   - `sim_python(args=["--stock-seed", "<seed>"])` runs the stock CLI on one specific allowed development seed (useful to diagnose a single failing dev seed cheaply).
-  - `sim_python(args=["scratch/probe.py", ...])` runs a custom diagnostic script inside the same offline GPU simulator. Always match the `--renderer` declared in `/job/TASK_BRIEF.md` (do not hardcode `no-render` if the brief specifies `hybrid`).
+  - `sim_python(args=["scratch/probe.py", ...])` runs a custom diagnostic script inside an isolated offline GPU simulator only when `--diagnose` does not already answer a specific geometry/candidate-comparison question. Always match the `--renderer` declared in `/job/TASK_BRIEF.md` (do not hardcode `no-render` if the brief specifies `hybrid`).
 - Inspect logs at `/runs/...` instead of rerunning simulation to read output. Track the returned time and call budget. A stock candidate snapshot can be restored from `/runs/sim-NN/candidate/`; the host's best prefix is a hint, not acceptance. Keep enough time and calls for final multi-seed verification.
 - In custom probes, always call `env.close()` in a `finally` block (or use `with env:`) so instance-local simulation teardown releases GPU memory cleanly without exiting the process.
 - **Anti-overfitting & multi-seed robustness gate**:

@@ -364,8 +364,14 @@ def _brief_text(
         seed_lines = (
             f"- Primary development seed (fast iteration via `sim_python(args=[])`): `{dev_seed}`\n"
             f"- Development verification seeds (robustness gate): `{list(dev_gate_seeds)}`\n"
+            '- **Built-in physical diagnosis (prefer before writing probes)**: run `sim_python(args=["--diagnose"])` '
+            '(or `["--diagnose", "--seed", "<seed>"]`) to get structured first-failure layer, grasp cone/cache '
+            "coverage, joint jumps, object displacements/disturbances, and final acceptance margins in one call.\n"
+            "- **Fast late-segment checkpoint resume (inner-loop only)**: after a full run or `--diagnose` fails "
+            'on segment `k >= 1`, run `sim_python(args=["--resume-from-segment", "auto"])` (or `"<k>"`) to test '
+            "YAML fixes directly from the cached passing prefix state. Resumed runs NEVER qualify submission.\n"
             '- **Required before concluding**: run `sim_python(args=["--verify-dev-seeds"])` and '
-            "confirm ALL development verification seeds pass cleanly on your final YAML. "
+            "confirm ALL development verification seeds pass cleanly from segment 0 on your final YAML. "
             "You may also debug a single allowed development seed via "
             '`sim_python(args=["--stock-seed", "<seed>"])`.\n'
             "- Use only the listed development seeds. Held-out confirmation evaluation is host-only.\n"
@@ -373,6 +379,9 @@ def _brief_text(
     else:
         seed_lines = (
             f"- Development seed (used by `sim_python(args=[])`): `{dev_seed}`\n"
+            '- **Built-in physical diagnosis**: run `sim_python(args=["--diagnose"])` first for one-pass '
+            'structured failure triage; use `sim_python(args=["--resume-from-segment", "auto"])` for fast '
+            "late-segment iteration before running full `sim_python(args=[])`.\n"
             "- Use only the development seed. Independent evaluation is host-only.\n"
         )
     return (
