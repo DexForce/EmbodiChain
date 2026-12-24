@@ -35,6 +35,17 @@ from .interpolation import (
 )
 from .resampling import resample_with_distance
 from .refinement import PoseRefinementResult, refine_pose_trajectory
+from .splines import (
+    BSplineTrajectoryParam,
+    BSplineTrajectorySpec,
+    DirectTrajectoryParam,
+    TrajectoryParamProtocol,
+    cubic_bspline_basis,
+    eval_cubic_bspline,
+    knot_hold_penalty,
+    knot_smoothness_penalty,
+    trajectory_velocity_penalty,
+)
 from .timing import (
     differentiate_positions,
     resample_in_time,
@@ -59,4 +70,13 @@ __all__ = [
     "warp_trajectory_qpos",
     "PoseRefinementResult",
     "refine_pose_trajectory",
+    "BSplineTrajectoryParam",
+    "BSplineTrajectorySpec",
+    "DirectTrajectoryParam",
+    "TrajectoryParamProtocol",
+    "cubic_bspline_basis",
+    "eval_cubic_bspline",
+    "knot_hold_penalty",
+    "knot_smoothness_penalty",
+    "trajectory_velocity_penalty",
 ]
