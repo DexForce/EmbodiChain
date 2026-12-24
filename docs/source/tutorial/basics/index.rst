@@ -103,6 +103,27 @@ dropping a rigid ball onto a flexible sheet.
      <p class="fundamentals-showcase__hint">Select any recording (or press &#8592; / &#8594;) to compare motion with measured values. The clock shows simulated time; brief impacts and reset frames are slowed down, and 0.5&#215; lets you inspect frames more closely.</p>
    </div>
 
+.. dropdown:: All six experiments at a glance
+
+   .. list-table::
+      :header-rows: 1
+      :widths: 42 58
+
+      * - Experiment
+        - What you will measure
+      * - :doc:`01 · Build a simulation <scene>`
+        - Predict the resting height of a falling cube (centre at 0.425 m).
+      * - :doc:`02 · Work with objects <objects>`
+        - Compare sliding and rolling friction on the same table.
+      * - :doc:`03 · Control simulation states <states>`
+        - Set a velocity, read the motion, and reset the scene.
+      * - :doc:`04 · Simulate in parallel <parallel>`
+        - Track four arenas and reset only two environments.
+      * - :doc:`05 · Compare a hinge and a robot <joints>`
+        - Compare a passive swinging hinge with a driven robot joint.
+      * - :doc:`06 · Explore multiphysics <cloth_contact>`
+        - Track a rigid ball height and the sag of the cloth catching it.
+
 Multiphysics with DexUni
 ------------------------
 

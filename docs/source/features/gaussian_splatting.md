@@ -7,11 +7,13 @@ and reflections, multi-environment appearance randomization, and differentiable
 CUDA capture.
 
 ```{raw} html
-<video controls playsinline preload="none" style="width:100%;max-width:860px"
-       poster="../_static/examples/featured/gaussian.jpg" aria-label="Physical Franka pick-and-place inside a 3D Gaussian Splatting office scene">
-  <source src="../_static/examples/featured/gaussian.mp4" type="video/mp4">
-  <a href="../_static/examples/featured/gaussian.mp4">Open the 3DGS pick-and-place demo recording</a>
-</video>
+<div class="tutorial-recording" style="--recording-aspect: 1920 / 576;">
+  <video controls loop muted playsinline preload="metadata"
+         poster="../_static/examples/featured/gaussian.jpg" aria-label="Physical Franka pick-and-place inside a 3D Gaussian Splatting office scene">
+    <source src="../_static/examples/featured/gaussian.mp4" type="video/mp4">
+    <a href="../_static/examples/featured/gaussian.mp4">Open the 3DGS pick-and-place demo recording</a>
+  </video>
+</div>
 ```
 
 *Physical Franka FR3 pick-and-place rendered from a fixed third-person camera

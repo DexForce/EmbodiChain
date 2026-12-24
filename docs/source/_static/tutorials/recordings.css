@@ -57,7 +57,7 @@
 .tutorial-recording__viewport {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: var(--recording-aspect, 16 / 9);
   background-color: #0d2034;
   cursor: pointer;
   overflow: hidden;

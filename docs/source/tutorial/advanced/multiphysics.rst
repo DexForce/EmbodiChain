@@ -8,7 +8,7 @@ compress as it hits the platform.
 .. raw:: html
 
    <div class="tutorial-recording">
-     <video controls muted playsinline preload="none" poster="../../_static/tutorials/advanced/multiphysics.jpg" aria-label="A sheet drapes over a beam while a gel cube lands on a rigid surface.">
+     <video controls loop muted playsinline preload="metadata" poster="../../_static/tutorials/advanced/multiphysics.jpg" aria-label="A sheet drapes over a beam while a gel cube lands on a rigid surface.">
        <source src="../../_static/tutorials/advanced/multiphysics.mp4" type="video/mp4">
        <a href="../../_static/tutorials/advanced/multiphysics.mp4">Watch the simulation</a>
      </video>

@@ -325,7 +325,7 @@ _public_types = {
         "TaskProgramPlanRequest",
         "TaskProgramPlanTransformFactory",
     ),
-    "learning.rl.policy_evaluation": ("PolicyViewerCameraCfg",),
+    "learning.rl.policy_evaluation": ("MotionProfile", "PolicyViewerCameraCfg"),
     "learning.sl": ("SupervisedLearner", "SupervisedTrainer"),
 }
 _type_targets = {
