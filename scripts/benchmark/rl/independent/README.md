@@ -11,7 +11,7 @@ that generates actions during evaluation is ineligible.
 | --- | --- | --- | ---: | ---: | ---: |
 | SO-101 keyboard | PPO | [train.yaml](diff_so101_keyboard/ppo/train.yaml) | 14241 | 1024 | 32 |
 | SO-101 keyboard | APG | [train.yaml](diff_so101_keyboard/apg/train.yaml) | 14240 | 1024 | 12 |
-| SO-101 keyboard | SHAC (eager) | [train.yaml](diff_so101_keyboard/shac_eager/train.yaml) | 14242 | 1024 | 12 |
+| SO-101 keyboard | SHAC (eager) | [train.yaml](diff_so101_keyboard/shac_eager/train.yaml) | 14242 | 1024 | 32 |
 | OpenArm drawer (clamp) | APG | [train.yaml](diff_openarm_drawer/apg/train.yaml) | 14243 | 1536 | 16 |
 
 The previous four results are withdrawn. With the learned outputs set to zero,
