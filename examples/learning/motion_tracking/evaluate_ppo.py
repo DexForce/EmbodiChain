@@ -28,9 +28,6 @@ from embodichain.lab.gym.utils.registration import (
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
     score,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
-    resolve_evaluation,
-)
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.runtime import build_gym_policy_runtime
 from embodichain.utils.utility import load_config
@@ -67,7 +64,6 @@ def main() -> None:
         env.motion_cfg.observation_noise = False
         env.motion_cfg.random_start = False
         env.max_episode_steps = 2**31 - 1
-        resolve_evaluation(env.cfg.extensions, config["trainer"]["gym_config"])
         result = score(env, runtime.policy, max_steps=args.max_steps, seed=0)
         result["checkpoint"] = str(checkpoint)
         output = manifest.root / "evaluations/motion-clips.json"

@@ -187,7 +187,9 @@ Set `--num-envs` to override physical parallelism and cap the learning batch.
 Use a fresh output folder per run. Parallel jobs need separate devices.
 
 The PPO smoke test uses the same deployment and clip scoring. It saves a
-native Gym run under `outputs/`. Pass its directory to the evaluator.
+native Gym run under `outputs/`. The saved Gym configuration includes
+the scoring rules and anchor frames, even when the deployment references a
+relative scoring file. Pass the run directory to the evaluator.
 
 ```bash
 embodichain train-rl --config "$CONFIGS/ppo.yaml" --gym-config "$task/env.h1.newton.yaml"

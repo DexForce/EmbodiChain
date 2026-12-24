@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import MISSING
 import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -145,12 +146,17 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
     return cfg
 
 
-def resolve_evaluation(extensions: dict, deployment: str) -> None:
+def export_evaluation(env: Any, gym: dict, config_dir: Path) -> dict:
+    """Freeze native Gym scoring resources beside the policy at snapshot time."""
+    resolve_evaluation(gym["env"]["extensions"], env.cfg.__deployment_dir__)
+    return gym
+
+
+def resolve_evaluation(extensions: dict, owner: Path) -> None:
     """Resolve deployment-local assets and validate them before allocating a scene."""
     source = extensions.get("motion_evaluation")
     if source is None:
         return
-    owner = resolve_config_path(deployment).resolve().parent
     if isinstance(source, str):
         path = resolve_config_path(source, base_dir=owner).resolve()
         extensions["motion_evaluation"] = load_config(path)

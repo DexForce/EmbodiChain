@@ -987,6 +987,9 @@ def config_to_cfg(
     env_cfg.usd_scene = (
         UsdImportCfg.from_dict(config["usd_scene"]) if "usd_scene" in config else None
     )
+    # Resource exporters need the owner of relative references after component
+    # expansion. Keep this runtime metadata out of the saved deployment.
+    env_cfg.__deployment_dir__ = base_dir.absolute()
     env_cfg._usd_scene_inventory = component_resolution.usd_scene_inventory
     env_cfg.enable_ground_plane = config.get("enable_ground_plane")
     if (

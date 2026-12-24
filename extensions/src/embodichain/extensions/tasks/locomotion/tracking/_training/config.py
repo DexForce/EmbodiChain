@@ -164,7 +164,7 @@ def deployment(recipe: dict) -> dict:
     gym = resolve_gym_components(load_config(path), base_dir=path.parent).config
     gym["num_envs"] = trainer["num_envs"]
     options = deployment_options(gym)
-    resolve_evaluation(gym["env"]["extensions"], trainer["gym_config"])
+    resolve_evaluation(gym["env"]["extensions"], path.parent)
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():
         if key == "profile":

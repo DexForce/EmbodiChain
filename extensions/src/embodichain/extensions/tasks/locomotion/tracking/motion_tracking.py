@@ -59,6 +59,9 @@ class _MeasuredStep(NamedTuple):
     max_episode_steps=500,
     supports_rl=True,
     supports_handwritten_demo=False,
+    resource_export={
+        "func": f"{__package__}._training.evaluation.protocol:export_evaluation"
+    },
 )
 class MotionTrackingEnv(EmbodiedEnv):
     """Track reference motion using a robot profile and a Newton solver."""

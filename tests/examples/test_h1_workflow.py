@@ -37,6 +37,7 @@ from examples.learning.motion_tracking import (
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
     contact_protocol,
+    export_evaluation,
     contact_score,
     challenge_windows,
     summarize_tracking,
@@ -291,6 +292,20 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     bank = directory / "anchors.json"
     bank.write_text(json.dumps({"second": {"length": 300, "frames": [95, 199]}}))
     protocol = contact_protocol(deployment(cfg)["env"]["extensions"])
+    # Native PPO relocates a flat Gym config. Freeze the scoring file and its
+    # relative frame bank before the deployment directory can change.
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+
+    settings = gym["env"]["extensions"]
+    (directory / "score.json").write_text(json.dumps(settings["motion_evaluation"]))
+    settings["motion_evaluation"] = "score.json"
+    env = SimpleNamespace(cfg=config_to_cfg(gym, source_path=path))
+    snapshot = export_evaluation(env, gym, tmp_path)
+    (directory / "score.json").unlink()
+    assert (
+        contact_protocol(snapshot["env"]["extensions"]).anchor_bank()
+        == protocol.anchor_bank()
+    )
     anchors = protocol.starts(
         SimpleNamespace(names=("first", "second"), lengths=torch.tensor([300, 300]))
     )
