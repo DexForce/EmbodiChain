@@ -442,7 +442,9 @@ def inspect_grasp_coverage(
                         src.affordance.validation_attrs,
                         src.pose_adjustment,
                     )
-                    poses = loaded.get("poses")
+                    poses = loaded.get("grasp_pose")
+                    if poses is None:
+                        poses = loaded.get("poses")
                     n_total = (
                         int(poses.shape[0]) if isinstance(poses, torch.Tensor) else 0
                     )
@@ -762,28 +764,56 @@ def diagnose_live_env(
     )
 
     final_acceptance: dict[str, Any] | None = None
-    if getattr(target_env, "_final_acceptance_rules", ()):
+    final_rules = getattr(target_env, "_final_acceptance_rules", ())
+    if final_rules:
         try:
+            from embodichain.lab.gym.envs.task_program._final_acceptance import (
+                _rule_report,
+            )
+
             accepted_mask, completion_mask, measurement = (
                 target_env._evaluate_final_task_acceptance()
             )
             conds: dict[str, Any] = {}
             if measurement is not None:
-                for cname, cres in (
-                    getattr(measurement, "conditions", None) or {}
-                ).items():
-                    conds[str(cname)] = {
-                        "status": getattr(cres, "status", None),
-                        "reason": getattr(cres, "reason", None),
-                        "metrics": {
-                            str(k): (
-                                float(v[0].item())
-                                if isinstance(v, torch.Tensor) and v.numel() >= 1
-                                else v
-                            )
-                            for k, v in (getattr(cres, "metrics", None) or {}).items()
-                        },
-                    }
+                raw_conds = getattr(measurement, "conditions", None)
+                if isinstance(raw_conds, Mapping):
+                    for cname, cres in raw_conds.items():
+                        conds[str(cname)] = {
+                            "status": getattr(cres, "status", None),
+                            "reason": getattr(cres, "reason", None),
+                            "metrics": {
+                                str(k): (
+                                    float(v[0].item())
+                                    if isinstance(v, torch.Tensor) and v.numel() >= 1
+                                    else v
+                                )
+                                for k, v in (
+                                    getattr(cres, "metrics", None) or {}
+                                ).items()
+                            },
+                        }
+                elif isinstance(raw_conds, Sequence):
+                    for idx, cres in enumerate(raw_conds):
+                        ref = (
+                            str(final_rules[idx][0])
+                            if idx < len(final_rules)
+                            else f"rule_{idx}"
+                        )
+                        try:
+                            rep_row = _rule_report(cres)
+                            if isinstance(rep_row, list) and rep_row:
+                                conds[ref] = rep_row[0]
+                            else:
+                                conds[ref] = rep_row
+                        except Exception:
+                            status_val = getattr(cres, "status", None)
+                            if (
+                                isinstance(status_val, torch.Tensor)
+                                and status_val.numel() >= 1
+                            ):
+                                status_val = int(status_val[0].item())
+                            conds[ref] = {"status": status_val}
             final_acceptance = {
                 "accepted": bool(accepted_mask[0].item()),
                 "program_completed": bool(completion_mask[0].item()),
