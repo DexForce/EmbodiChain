@@ -324,8 +324,10 @@ and cuDNN libraries using the
 [CUDA provider requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
 Installing the extra does not override a policy's execution-provider selection.
 
-If both ORT distributions are present, uninstall them before installing the
-shared GPU runtime to avoid overlapping files.
+When switching from the CPU package, run `python -m pip uninstall onnxruntime`
+first. If both packages are already installed, remove both with
+`python -m pip uninstall onnxruntime onnxruntime-gpu` to clear overlapping
+files. Then install the deployment dependencies and local extensions.
 
 ```bash
 python -m pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}
