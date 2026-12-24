@@ -1,5 +1,5 @@
 (feature-gaussian-splatting)=
-# Gaussian Splatting (3DGS)
+# Gaussian Splatting
 
 Combine photorealistic 3D Gaussian Splatting scenes and assets with physical
 simulation, multi-camera RGB-D/normal/mask sensing, RTX ray-traced relighting
