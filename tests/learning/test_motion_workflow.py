@@ -38,6 +38,10 @@ from embodichain.utils.utility import load_config
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking"
 
 
+def _deployment(robot: str) -> str:
+    return f"{_ROOT}/motion_tracking/env.{robot}.{'dexuni' if robot == 'h1' else 'newton'}.yaml"
+
+
 @pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
 @pytest.mark.parametrize(
     ("name", "updates"), [("blinkmimic", 24000), ("xmimic_v2", 18000)]
@@ -59,19 +63,20 @@ def test_tracking_recipe_budget_and_observability(
         compose,
     )
 
-    selector = load_config(f"{_ROOT}/motion_tracking/agents/{name}.{robot}.yaml")
+    selector = load_config(f"{_ROOT}/motion_tracking/agents/{name}.yaml")
+    selector["trainer"]["gym_config"] = _deployment(robot)
     config = compose(selector, Path.cwd())
     trainer = config["trainer"]
     layout = "packed" if robot == "h1" else "scene"
     validate_recipe(config, layout)
     flow = config["workflow"]
-    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
-        _deployment_options,
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        deployment_options,
     )
 
     scene = layout == "scene"
     gym = deployment(config)
-    options = _deployment_options(gym)
+    options = deployment_options(gym)
     assert options["state_layout"] == layout
     assert options["reference_displacement"]
     if scene:
@@ -130,7 +135,8 @@ def test_effective_rollout_config(
         trainer_config,
     )
 
-    selector = load_config(f"{_ROOT}/motion_tracking/agents/blinkmimic.{robot}.yaml")
+    selector = load_config(f"{_ROOT}/motion_tracking/agents/blinkmimic.yaml")
+    selector["trainer"]["gym_config"] = _deployment(robot)
     selector["trainer"]["num_envs"] = 128
     for clip in (None, 0.25, 0.0, -1.0):
         if clip is not None:
@@ -254,8 +260,16 @@ def test_cli_preserves_policy_update_target_and_workflow(
     tmp_path, monkeypatch, robot, recipe, expected
 ):
     """Both layouts stop at two updates, regardless of the collection ratio."""
-    cfg = f"{_ROOT}/motion_tracking/agents/{recipe}.{robot}.yaml"
+    shared = recipe == "xmimic_v2"
+    agent = recipe if shared else f"{recipe}.{robot}"
+    cfg = f"{_ROOT}/motion_tracking/agents/{agent}.yaml"
     dest = tmp_path / "run"
+    if shared:
+        with pytest.raises(ValueError, match="--gym-config"):
+            train_from_config(cfg, output=dest)
+    else:
+        with pytest.raises(ValueError, match="--gym-config"):
+            train_from_config(cfg, output=dest, gym_config=_deployment("rp1"))
     cap = 32
     if recipe == "model_based_full":
         saved = load_config(cfg)
@@ -279,7 +293,12 @@ def test_cli_preserves_policy_update_target_and_workflow(
 
     monkeypatch.setattr(session, "MotionTraining", Session)
     assert train_from_config(
-        cfg, output=dest, updates=2, num_envs=8, eval_cap=cap
+        cfg,
+        output=dest,
+        updates=2,
+        num_envs=8,
+        eval_cap=cap,
+        gym_config=_deployment(robot) if shared else None,
     ) == dict(cap=32, target=expected, method="rwm")
 
 
@@ -674,6 +693,7 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
     actor = MotionTrackingPolicy(
         MotionTrackingPolicyCfg(
             history_dim=36,
+            critic_dim=74,
             goal_dim=38,
             action_dim=2,
             latent_dim=4,
@@ -914,6 +934,11 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     )
     monkeypatch.setattr(_motion, "files", lambda _: tmp_path)
     profile = _motion.load_tracking_profile("vendor/test_rig")
+    from embodichain.extensions.tasks.locomotion.tracking._packed import prepare_packed
+
+    with pytest.raises(ValueError, match="armature.*damping"):
+        with prepare_packed(SimpleNamespace(), profile):
+            pytest.fail("Missing drives must fail before scene construction")
     mirror = Mirror(profile.reflection(), torch.device("cpu"))
     x = torch.arange(19, dtype=torch.float32)
     state = _state(x)
@@ -940,13 +965,13 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
 def test_mixed_joint_controls_match_scene(full_residual: bool) -> None:
     """Use the same mixed targets in physics and imagination without changing reference goals."""
     from embodichain.extensions.tasks.locomotion.tracking._packed import (
-        PackedTrackingEnv,
+        PackedState,
     )
     from embodichain.extensions.tasks.locomotion.tracking._task import (
         MotionTrackingTask,
     )
 
-    env = object.__new__(PackedTrackingEnv)
+    env = object.__new__(PackedState)
     env.options = SimpleNamespace(full_reference_residual=full_residual)
     env.profile = SimpleNamespace(absolute_joints=("mid",))
     env.nq = 9

@@ -79,7 +79,11 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
         root
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.newton.yaml"
     )
-    gym = yaml.safe_load(config_path.read_text())
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    gym = resolve_gym_components(
+        yaml.safe_load(config_path.read_text()), base_dir=config_path.parent
+    ).config
     gym["num_envs"] = 2
     gym["max_episode_steps"] = 2
     gym["physics_config"]["solver_cfg"]["update_data_interval"] = update_data_interval
@@ -93,6 +97,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     cfg.init_rollout_buffer = False
     env = MotionTrackingEnv(cfg)
     try:
+        assert type(env) is MotionTrackingEnv
         env.reset(seed=10000)
         env.sim.update(step=1, render_final_step=False)
         assert env.sim.physics.cuda_graph_status == "captured"
@@ -195,16 +200,17 @@ def task_and_state():
 
 
 def test_g1_robot_relative_goals_and_strided_preview() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneOptions
-    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
-        _resolve_options,
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
     )
 
     task, state = task_and_state()
-    _, settings = _resolve_options(
-        {"profile": "unitree/g1", "observation_noise": False}
+    _, options = resolve_options(
+        {"profile": "unitree/g1", "state_layout": "scene", "observation_noise": False}
     )
-    options = SceneOptions._from_options(settings)
     assert options.motion_path == "LAFAN1G1/motion.npz"
     task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
@@ -213,14 +219,14 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     torch.testing.assert_close(actor[:, :3], torch.zeros_like(state["pos"]))
     torch.testing.assert_close(critic[:, :3], -torch.ones_like(state["pos"]))
     torch.testing.assert_close(actor[:, 3:], critic[:, 3:])
-    task.reference_displacement = SceneOptions._from_options(
+    task.reference_displacement = TrackingOptions.from_options(
         {"reference_displacement": False}
     ).reference_displacement
     explicit, _ = task.goals(shifted, state, preview)
     torch.testing.assert_close(explicit, critic)
 
     offsets = list(range(0, 50, 5))
-    cfg = SceneOptions._from_options(
+    cfg = TrackingOptions.from_options(
         dict(
             future_offsets=offsets,
             align_body_velocity_heading=True,

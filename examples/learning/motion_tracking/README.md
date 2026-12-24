@@ -141,6 +141,16 @@ recomputed within each clip. Geometric acceptance does not guarantee dynamic
 balance. The H1 workflow uses the converted archive. G1 commands keep the
 original G1 library.
 
+### Environment and physical state
+
+`MotionTrackingEnv` owns the Gym lifecycle for every robot. It resolves a
+`TrackingOptions` configuration and robot profile, loads the motion library,
+creates the shared tracking task and exports observations and pre-reset transitions.
+With `state_layout: scene`, Gym managers advance the simulator. With
+`state_layout: packed`, a `PackedState` object holds the forward dynamics buffers
+and per-row cursors. Both layouts use the same trainer, policy dimensions derived
+from the task, and physical tracking metrics.
+
 ## Train RoboParty RP1
 
 Use the standard 28-joint RP1 with the pinned `RoboPartyRP1/rp1.urdf`.
@@ -154,7 +164,11 @@ task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracki
 python "$ex/retarget_rp1.py"
 for recipe in xmimic_v2 blinkmimic model_based_full; do
   out="outputs/rp1-$recipe"
-  python "$ex/train.py" --config "$task/agents/$recipe.rp1.yaml" --output "$out"
+  if [ "$recipe" = model_based_full ]; then
+    python "$ex/train.py" --config "$task/agents/model_based_full.rp1.yaml" --output "$out"
+  else
+    python "$ex/train.py" --env "$task/env.rp1.newton.yaml" --agent "$recipe" --output "$out"
+  fi
   python "$ex/evaluate.py" "$out/last.pt" --output "$out/eval.json" --trajectories "$out/trajectory.npz"
 done
 ```
@@ -205,15 +219,16 @@ Use the same deployment and algorithm when resuming a run.
 ### Select a preset or override its settings
 
 `embodichain show-task motion_tracking` lists the G1, H1 and RP1 deployments and their
-runnable recipes in `motion_tracking/agents/`. Each compact selector pairs a deployment
-with a method from `motion_tracking/presets.yaml`. For example, the following
+agents in `motion_tracking/agents/`. The two compact agent templates leave
+`trainer.gym_config` unbound. Supply `--gym-config` with the chosen deployment.
+A recipe that already names a deployment rejects this flag. The following command
 uses the same trainer as `--env env.g1.newton.yaml --agent xmimic_v2`.
 
 ```bash
-embodichain train-rl --config "$task/agents/xmimic_v2.g1.yaml" --output outputs/g1-xmimic-check --updates 30
+embodichain train-rl --config "$task/agents/xmimic_v2.yaml" --gym-config "$task/env.g1.newton.yaml" --output outputs/g1-xmimic-check --updates 30
 ```
 
-To run a smaller test, copy a selector, keep its `gym_config`, `preset`
+To run a smaller test, copy a template, set its `gym_config`, keep the `preset`
 and model names, and edit the following settings. Save this example as
 `small.yaml` and run `python "$ex/train.py" --config small.yaml --output outputs/small`.
 
@@ -412,11 +427,12 @@ embodichain run-example learning/motion_tracking/replay.py \
 ```
 
 The JSON report includes per-clip metrics. The optional trajectory records
-states at 50 Hz, including H1 frame zero. To limit a diagnostic to five seconds,
+states at 50 Hz, including frame zero. To limit a diagnostic to five seconds,
 add `--max-steps 250` to the evaluator.
 
-Each rollout starts at frame zero and stops on its first failure. Errors use
-the valid prefix. Both the H1 and G1-style returns are normalized against the
+Each rollout starts at frame zero and stops on its first failure. Pose errors
+use usable successors from frame one through the terminal frame. A failure on
+the final frame has full coverage and counts as a failed clip. Both the H1 and G1-style returns are normalized against the
 entire clip, so the omitted suffix contributes zero. The H1 score additionally
 accounts for angular velocity, joint tracking, head clearance and action
 magnitude. The G1-style score uses the task's six tracking terms and two
@@ -495,7 +511,7 @@ Disabling fused Adam selects eager optimizer updates.
 #### BlinkMimic
 
 ```bash
-embodichain train-rl --config "$CONFIGS/blinkmimic.g1.yaml" --output outputs/g1-blinkmimic
+embodichain train-rl --config "$CONFIGS/blinkmimic.yaml" --gym-config "${CONFIGS%/agents}/env.g1.newton.yaml" --output outputs/g1-blinkmimic
 ```
 
 The [BlinkMimic](https://github.com/fuyichen0725/blinkmimic/tree/d264658d6c9ce61fb52f9f0f8985a369f3ccc409)
@@ -506,7 +522,7 @@ adaptive reset sampler replaces the upstream probe process. See [license](blinkm
 #### XMimic v2
 
 ```bash
-embodichain train-rl --config "$CONFIGS/xmimic_v2.g1.yaml" --output outputs/g1-xmimic
+embodichain train-rl --config "$CONFIGS/xmimic_v2.yaml" --gym-config "${CONFIGS%/agents}/env.g1.newton.yaml" --output outputs/g1-xmimic
 ```
 
 The [XMimic v2](https://github.com/nico-bohlinger/xmimic/tree/7f99ee2f5bc3be6ccacb0b573639f4e1a5f98df5)
@@ -685,8 +701,13 @@ older training state. Use the producing revision for those artifacts.
    for Gym-managed state or `packed` for a compatible forward-only DexUni
    articulation. Use the corresponding example for solver settings, reset
    rules and observation options. Register the file in `catalog.yaml` for
-   discovery. To expose recipes in `show-task`, copy the small `agents/`
-   selectors and set `trainer.gym_config` to the new deployment. The policy
+   discovery. The shared `blinkmimic.yaml` and `xmimic_v2.yaml` templates are
+   available automatically. For a scene with the same ground and solver as
+   G1 and RP1, reuse the physical `env.yaml` via `environment.component`.
+   Keep `env` in exactly one file. Declare root properties and material
+   friction under `robot`. Packed deployments require stiffness, damping
+   and armature tables. Contact scoring requires spherical pads on every foot
+   and calibrated head geometry. Use task scoring for other geometries. The policy
    and critic widths follow the constructed task. The solver integrations per
    control step equal `sim_steps_per_control` times `num_substeps`.
 4. Run a short training, resume and capped evaluation with each algorithm.
@@ -710,7 +731,11 @@ for robot in g1 h1; do
 done
 ```
 
-The full pass writes `curve.csv` and `curve.json`. It samples every 500
+The full pass writes `curve.csv` and `curve.json`. The default
+[`score_lafan1.yaml`](score_lafan1.yaml) specifies the dataset size, threshold
+and inclusive ranges of collection numbers with their stride and repetition
+count. Use `--protocol path/to/comparison.yaml` to select a different dataset
+or grid. The default grid samples every 500
 steps through 15,000, every 1,000 through 30,000 and every 2,500 through
 60,000. The first 19 points use eight runs per clip, the remaining 38 use
 four. Full evaluation is expensive. Completed reports are cached by snapshot
@@ -722,7 +747,7 @@ physics runtime or library.
 
 - Each clip starts at frame zero. Untracked frames contribute zero to the
   full-clip return. Average per-clip RMSE across all clips and repetitions.
-  Root position uses world coordinates. G1 body positions are aligned in XY
+  Root position uses world coordinates. All body positions are aligned in XY
   and heading. H1 also reports joint and root rotation errors, foot slip,
   turn success over 95 signed turns per run and head contact frame counts.
 - The first sampled mean return at or above 0.82 determines time to threshold.
@@ -883,8 +908,8 @@ selected checkpoint.
 ## Render the recorded policy with FastRT
 
 Both layouts write the robot profile and first reference frame into the trajectory.
-Packed trajectories include frame zero. Managed trajectories begin with the first
-measured successor, frame one. Re-record trajectories missing this metadata.
+The first frame is the reset pose at time zero. A usable terminal successor is
+recorded exactly once. Re-record trajectories missing this metadata.
 Use the trajectory archive from [policy evaluation](#evaluate-the-policy-in-simulation).
 
 ```bash

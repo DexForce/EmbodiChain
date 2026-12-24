@@ -26,17 +26,15 @@ _TIMES = (30, 60, 120)
 _WINDOWS = {"500ms": 0.5, "2s": 2, "5s": 5}
 
 
-def root_drift(
-    error: np.ndarray, dt: float, *, include_start: bool = True
-) -> dict[str, float | None]:
+def root_drift(error: np.ndarray, dt: float) -> dict[str, float | None]:
     """Measure signed position differences before reducing over time.
 
-    Row zero is the physical start. The scene rollout excludes it from pose RMSE but needs
+    Row zero is the physical start. Both layouts exclude it from pose RMSE and use
     it for the first displacement window. Never pad an unreached timestamp.
     """
     error = np.asarray(error, dtype=np.float64)
     xy = error[:, :2]
-    measured = error if include_start else error[1:]
+    measured = error[1:]
     result = {
         "root_xy_rmse_m": (
             float(np.sqrt(np.square(measured[:, :2]).sum(1).mean()))

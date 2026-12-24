@@ -1,0 +1,8 @@
+trainer:
+  gym_config: null
+policy:
+  name: motion_tracking
+algorithm:
+  name: apg_actor_critic
+workflow:
+  preset: xmimic_v2

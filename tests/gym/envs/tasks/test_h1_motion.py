@@ -116,20 +116,29 @@ def _exercise(motion: str) -> None:
     gym["env"]["extensions"]["motion_tracking"]["motion_path"] = motion
     e = make_env(gym, seed=0, evaluation=True)
     try:
+        from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+            MotionTrackingEnv,
+        )
+
+        assert type(e) is MotionTrackingEnv
         assert e.solver_steps == 4
         assert e.step_dt == pytest.approx(0.02) and e.single_action_space.shape == (31,)
         obs, _ = e.reset(options={"reset_ids": [1, 0], "motion_frames": [8, 6]})
-        assert e.frame.tolist() == [6, 8]
+        assert e.packed.frame.tolist() == [6, 8]
         assert obs["policy"].shape == (2, 1760) and obs["critic"].shape == (2, 1031)
-        state = _state(e.x)
-        state["pos"] = state["pos"] + e.x.new_tensor([0.3, -0.4, 0.2])
-        moved = e.observe(state, e.frame, e.history)
-        actor = e.observe({"rot": state["rot"]}, e.frame, e.history, actor_only=True)
+        state = _state(e.packed.x)
+        state["pos"] = state["pos"] + e.packed.x.new_tensor([0.3, -0.4, 0.2])
+        moved = e.packed.observe(state, e.packed.frame, e.packed.history)
+        actor = e.packed.observe(
+            {"rot": state["rot"]}, e.packed.frame, e.packed.history, actor_only=True
+        )
         torch.testing.assert_close(actor, obs["policy"])
         torch.testing.assert_close(moved["policy"], actor)
         assert not torch.equal(moved["critic"], obs["critic"])
-        assert e.targets(e.frame)[0, 0].item() == pytest.approx(0.01)
-        torch.testing.assert_close(e.targets(e.frame)[1], torch.zeros_like(e.rest))
+        assert e.packed.targets(e.packed.frame)[0, 0].item() == pytest.approx(0.01)
+        torch.testing.assert_close(
+            e.packed.targets(e.packed.frame)[1], torch.zeros_like(e.rest)
+        )
         # A perfect model reaches clip end in row zero only. Preserve that
         # row's last reward while suppressing the terminal value bootstrap.
         from embodichain.extensions.tasks.locomotion.tracking._training.backends.packed_imagination import (
@@ -141,13 +150,18 @@ def _exercise(motion: str) -> None:
         )
 
         def predict(state, control, *, features):
-            return pack_robot_state(_state(e.reference[e.frame + 1]))
+            return pack_robot_state(_state(e.packed.reference[e.packed.frame + 1]))
 
         sim = _Imagined(e, predict, None, 1)
-        sim.frame, sim.prev, sim.bias, sim.history = e.frame, e.prev, e.bias, e.history
-        sim.state = pack_robot_state(_state(e.x))
+        sim.frame, sim.prev, sim.bias, sim.history = (
+            e.packed.frame,
+            e.packed.prev,
+            e.packed.bias,
+            e.packed.history,
+        )
+        sim.state = pack_robot_state(_state(e.packed.x))
         sim.features = None
-        _, reward, _, _, signals = sim.step(torch.zeros_like(e.prev))
+        _, reward, _, _, signals = sim.step(torch.zeros_like(e.packed.prev))
         assert reward[0] > 0
         assert signals["continuation"][0] == 0 and signals["continuation"][1] > 0
 
@@ -159,11 +173,17 @@ def _exercise(motion: str) -> None:
         def rollout(model, value):
             frames = [5, 8] if value > 0 else [9, 4]
             model.frame = torch.tensor(frames, device=e.device)
-            model.state = pack_robot_state(_state(e.x))
-            model.features = e.task.features(_state(e.x), e.task.links(_state(e.x)))
-            model.history, model.prev, model.bias = e.history, e.prev, e.bias
+            model.state = pack_robot_state(_state(e.packed.x))
+            model.features = e.task.features(
+                _state(e.packed.x), e.task.links(_state(e.packed.x))
+            )
+            model.history, model.prev, model.bias = (
+                e.packed.history,
+                e.packed.prev,
+                e.packed.bias,
+            )
             model._index = 0
-            first = torch.full_like(e.prev, value, requires_grad=True)
+            first = torch.full_like(e.packed.prev, value, requires_grad=True)
             o, r, _, _, _ = model.step(first)
             u = 0.2 * o["policy"][:, :31] + 0.03
             last, next_r, _, _, info = model.step(u)
@@ -204,24 +224,36 @@ def _exercise(motion: str) -> None:
         obs, r, term, timeout, info = e.step(a)
         assert term.tolist() == [True, False] and not timeout.any()
         assert info["continuation"][0] == 0 and info["continuation"][1] > 0
-        assert e.frame[1] == 9 and e.elapsed_steps.tolist() == [0, 1]
+        assert e.packed.frame[1] == 9 and e.elapsed_steps.tolist() == [0, 1]
         assert info["terminal_observation"]["policy"].shape == (2, 1760)
         assert not torch.equal(
             obs["policy"][0], info["terminal_observation"]["policy"][0]
         )
         # Independent physical evaluation must not overwrite collection state.
-        old = e.x.clone()
-        e.advance(e.reference[e.frame], e.frame, torch.ones_like(a))
-        torch.testing.assert_close(e.x, old, rtol=0, atol=0)
+        old = e.packed.x.clone()
+        e.packed.advance(
+            e.packed.reference[e.packed.frame], e.packed.frame, torch.ones_like(a)
+        )
+        torch.testing.assert_close(e.packed.x, old, rtol=0, atol=0)
         e.reset(options={"reset_ids": [0], "motion_frames": [0]})
-        torch.testing.assert_close(e.x[1], old[1])
+        torch.testing.assert_close(e.packed.x[1], old[1])
         e.max_episode_steps = 2
         _, r2, _, timeout, info = e.step(a)
         assert timeout.tolist() == [False, True] and torch.equal(
             timeout, info["terminal_observation_mask"]
         )
-        assert not any(v.requires_grad for v in (r, r2, e.x, e.obs["policy"]))
+        assert not any(
+            v.requires_grad for v in (r, r2, e.packed.x, e.packed.obs["policy"])
+        )
         assert not e.sim_cfg.physics_cfg.requires_grad
+        original = e.read_state()
+        injected = {k: v[:1].clone() for k, v in original.items()}
+        injected["pos"][:, 0] += 0.25
+        e.write_state(torch.tensor([0], device=e.device), injected)
+        actual = e.read_state()
+        torch.testing.assert_close(actual["pos"][:1], injected["pos"])
+        for key in original:
+            torch.testing.assert_close(actual[key][1], original[key][1])
         with pytest.raises(ValueError, match="successor"):
             e.reset(options={"motion_frames": [7, 9]})
     finally:

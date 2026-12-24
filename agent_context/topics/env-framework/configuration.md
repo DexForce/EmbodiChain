@@ -52,6 +52,10 @@ from its supplied component snapshot. See
 
 ### Component ownership
 
+A deployment may supply the complete `env` block when its physical environment
+component leaves it out. Exactly one of the two owns this field. The component
+always owns the physical backend and solver configuration.
+
 | File / component | Owns | Must not own |
 |---|---|---|
 | Reusable physical `env.yaml` | Exactly one `physics: default|newton` backend, its optional matching `physics_config`, scene entities, and ordinary environment values; `environment_id` identifies the environment | Runnable `id`, robot, sensor or Task Program fields |

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..._deployment import StateLayout
+
 if TYPE_CHECKING:
     from ...motion_tracking import MotionTrackingEnv
     from .packed import PackedBackend
@@ -31,15 +33,13 @@ __all__: list[str] = []
 
 def backend_type(layout: str) -> type[SceneBackend] | type[PackedBackend]:
     """Load only the implementation selected by the physical deployment."""
-    if layout == "scene":
+    if StateLayout(layout) is StateLayout.SCENE:
         from .scene import SceneBackend
 
         return SceneBackend
-    if layout == "packed":
-        from .packed import PackedBackend
+    from .packed import PackedBackend
 
-        return PackedBackend
-    raise ValueError(f"Unknown motion state layout {layout!r}")
+    return PackedBackend
 
 
 def control_identity(env: MotionTrackingEnv) -> dict:

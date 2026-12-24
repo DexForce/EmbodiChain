@@ -25,7 +25,6 @@ from pathlib import Path
 
 import torch
 
-from embodichain.data import get_data_path
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
     TransitionReplay,
@@ -34,13 +33,13 @@ from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 from embodichain.learning.rl.env import build_learning_env
 from . import control_identity
-from ..._scene import SceneTrackingEnv
+from ...motion_tracking import MotionTrackingEnv
 from ...motion_model import MotionModelEnv, replay_motion_starts
 
 __all__: list[str] = []
 
 
-def identity(env: SceneTrackingEnv) -> dict:
+def identity(env: MotionTrackingEnv) -> dict:
     """Include the physical robot definition and resolved actuator conventions."""
     return dict(
         **control_identity(env),
@@ -72,7 +71,7 @@ class SceneBackend:
             self.env.close()
             raise
         self.sampler = self.env.start_sampler
-        self.motion_path = Path(get_data_path(self.env.motion_cfg.motion_path))
+        self.motion_path = self.env.path
 
     consecutive_frames = False
 

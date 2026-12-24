@@ -31,7 +31,7 @@ from embodichain.data_pipeline.datasets.motion import signed_turn_windows
 from embodichain.utils import configclass
 from embodichain.utils.config_paths import resolve_config_path
 from ..._task import MotionTrackingCfg, MotionTrackingTask
-from .rollout import summary
+from .metrics import summary
 
 __all__: list[str] = []
 
@@ -55,13 +55,17 @@ class ContactProtocol:
     max_worst_root_m: float = MISSING
     max_rotation_deg: float = MISSING
     max_slip_mps: float = MISSING
-    anchors: str | None = None
+    anchors: str | dict | None = None
 
     def anchor_bank(self) -> dict:
         """Validate all clip-local windows before they become global tensor indices."""
         if self.anchors is None:
             return {}
-        bank = json.loads(resolve_config_path(self.anchors).read_text())
+        bank = (
+            json.loads(resolve_config_path(self.anchors).read_text())
+            if isinstance(self.anchors, str)
+            else self.anchors
+        )
         if not isinstance(bank, dict):
             raise ValueError("Expected a mapping of clip names to challenge frames")
         for key, entry in bank.items():
@@ -120,8 +124,8 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
         or extensions["motion_tracking"]["state_layout"] != "packed"
     ):
         raise ValueError("Expected task scoring or a packed contact protocol")
-    if "anchors" in block and not isinstance(block["anchors"], str):
-        raise ValueError("Expected an anchor file path")
+    if "anchors" in block and not isinstance(block["anchors"], (str, dict)):
+        raise ValueError("Expected an anchor path or resolved challenge frames")
     cfg = ContactProtocol(**block)
     cfg.validate()
     if (
@@ -150,13 +154,16 @@ def resolve_evaluation(extensions: dict, deployment: str) -> None:
     protocol = contact_protocol(extensions)
     if protocol is None or protocol.anchors is None:
         return
-    if not protocol.anchors.startswith("embodichain/extensions/tasks/configs/"):
+    if isinstance(protocol.anchors, str) and not protocol.anchors.startswith(
+        "embodichain/extensions/tasks/configs/"
+    ):
         owner = resolve_config_path(deployment).resolve().parent
         protocol.anchors = str(
             resolve_config_path(protocol.anchors, base_dir=owner).resolve()
         )
-        extensions["motion_evaluation"]["anchors"] = protocol.anchors
-    protocol.anchor_bank()
+    # Store the actual windows in the deployment and resume identity. A path
+    # alone can silently change the comparison set between evaluations.
+    extensions["motion_evaluation"]["anchors"] = protocol.anchor_bank()
 
 
 def contact_reference_task(e: Any) -> MotionTrackingTask:
@@ -237,24 +244,22 @@ def summarize_tracking(
     contacts = protocol is not None
     avg = lambda k: float(np.mean([r[k] for r in rows]))
     s = dict(
-        **summary(
-            rows,
-            complete=[r["complete"] for r in rows],
-            roots=[r["root_rmse_m"] for r in rows],
-            coverage=[r["coverage"] for r in rows],
-            invalid=0,
-        ),
-        worst_clip=min(rows, key=lambda r: (r["coverage"], -r["root_rmse_m"]))["clip"],
+        **summary(rows, invalid=0),
+        worst_clip=min(
+            rows, key=lambda r: (r["coverage"], -r["tracking_rmse"]["root_pos"])
+        )["clip"],
         turns=len(events),
         reached=sum(t["actual"] is not None for t in events),
         passed=sum(t["passed"] for t in events),
         solved=sum(n >= 8 for n in hits),
         anchors=len(hits),
         head=sum(r["head_contact_frames"] for r in rows) if contacts else None,
-        root=avg("root_rmse_m"),
-        worst_root=max(r["root_rmse_m"] for r in rows),
+        root=float(np.mean([r["tracking_rmse"]["root_pos"] for r in rows])),
+        worst_root=max(r["tracking_rmse"]["root_pos"] for r in rows),
         joint=avg("joint_rmse_rad"),
-        rotation=avg("rot_rmse_deg"),
+        rotation=math.degrees(
+            float(np.mean([r["tracking_rmse"]["root_ori"] for r in rows]))
+        ),
         slip=avg("slip_mps") if contacts else None,
         task_return=avg("task_return"),
     )

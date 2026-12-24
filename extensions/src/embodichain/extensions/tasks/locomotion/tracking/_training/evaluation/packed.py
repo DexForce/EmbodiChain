@@ -27,12 +27,10 @@ from torch import Tensor
 
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from ..._task import MotionTrackingTask
-from ..._packed import (
-    PackedTrackingEnv,
-    _state,
-)
+from ..._packed import _state
+from ...motion_tracking import MotionTrackingEnv
 
-from .drift import root_drift
+from .metrics import clip_metrics
 from .rollout import record_trajectory, rollout
 from ..backends import packed as backend, verify_deployment
 from .protocol import (
@@ -48,18 +46,18 @@ from .protocol import (
 __all__: list[str] = []
 
 
-def _initial(e: PackedTrackingEnv, f: Tensor) -> tuple[Tensor, Tensor]:
+def _initial(e: MotionTrackingEnv, f: Tensor) -> tuple[Tensor, Tensor]:
     idx = (
         f[:, None] + torch.arange(1 - e.task.cfg.history_steps, 1, device=e.device)
-    ).maximum(e.lo[f, None])
-    state = _state(e.reference[idx])
-    return e.reference[f], e.task.observation(
+    ).maximum(e.packed.lo[f, None])
+    state = _state(e.packed.reference[idx])
+    return e.packed.reference[f], e.task.observation(
         state, torch.zeros_like(state["q"]), torch.zeros_like(e.rest)
     )
 
 
 def _roll(
-    e: PackedTrackingEnv,
+    e: MotionTrackingEnv,
     actor: Any,
     starts: list[int],
     lengths: list[int],
@@ -79,28 +77,30 @@ def _roll(
         xs[0] = x[:count]
         actions = x.new_empty((max(lengths) - 1, count, *e.single_action_space.shape))
     bad = torch.zeros_like(active)
+    failed = torch.zeros_like(active)
 
     def advance(step: int, a: Tensor, active: Tensor) -> Tensor:
-        nonlocal x, h, f, bad, valid
-        nx, ok = e.advance(x, f, a)
+        nonlocal x, h, f, bad, valid, failed
+        nx, ok = e.packed.advance(x, f, a)
         ok = ok & nx.isfinite().all(1) & a.isfinite().all(1)
         bad |= active & ~ok
         nf = torch.minimum(f + 1, end)
-        fail, _ = e.task.termination(_state(nx), _state(e.reference[nf]))
-        good = active & ok & ~fail
-        valid += good
-        x = torch.where(good[:, None], nx, x)
-        f = torch.where(good, nf, f)
+        fail, _ = e.task.termination(_state(nx), _state(e.packed.reference[nf]))
+        measured = active & ok
+        failed |= measured & fail
+        valid += measured
+        x = torch.where(measured[:, None], nx, x)
+        f = torch.where(measured, nf, f)
         proprio = e.task.observation(_state(x), a, torch.zeros_like(e.rest))
         h = torch.cat((h[:, 1:], proprio[:, None]), 1)
         if record:
             xs[step] = x[:count]
             actions[step - 1] = a[:count]
-        return good & (f < end)
+        return measured & ~fail & (f < end)
 
     rollout(
         actor,
-        lambda: e.observe(_state(x), f, h, actor_only=True),
+        lambda: e.packed.observe(_state(x), f, h, actor_only=True),
         advance,
         active,
         max(lengths) - 1,
@@ -108,21 +108,41 @@ def _roll(
     )
     if bad.any():
         raise FloatingPointError("Non-finite packed rollout or contacts")
-    return valid[:count].tolist(), xs if record else None, actions if record else None
+    return (
+        valid[:count].tolist(),
+        failed[:count].tolist(),
+        xs if record else None,
+        actions if record else None,
+    )
 
 
 def _hard_cases(
-    e: PackedTrackingEnv, actor: Any, jobs: list[tuple[int, int]]
+    e: MotionTrackingEnv, actor: Any, jobs: list[tuple[int, int]]
 ) -> list[int]:
     hits = []
     for i in range(0, len(jobs), e.num_envs):
         starts, lengths = map(list, zip(*jobs[i : i + e.num_envs]))
-        valid, _, _ = _roll(e, actor, starts, lengths, record=False)
-        hits.extend(n == k for n, k in zip(valid, lengths, strict=True))
+        _, failed, _, _ = _roll(e, actor, starts, lengths, record=False)
+        hits.extend(not stopped for stopped in failed)
     return np.asarray(hits, dtype=int).reshape(-1, TRIALS).sum(1).tolist()
 
 
-def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
+def _foot_spheres(model: Any, feet: tuple[str, ...]) -> list[np.ndarray]:
+    """The slip calculation uses the lowest point of spherical collision pads."""
+    import mujoco as mj
+
+    pads = []
+    for name in feet:
+        ids = np.flatnonzero(model.geom_bodyid == model.body("arena_0_" + name).id)
+        if not len(ids) or not (model.geom_type[ids] == mj.mjtGeom.mjGEOM_SPHERE).all():
+            raise ValueError(
+                f"Contact scoring requires spherical pads on foot {name!r}"
+            )
+        pads.append(ids)
+    return pads
+
+
+def _contact_metrics(e: MotionTrackingEnv, links: Any) -> tuple[Tensor, float]:
     profile = e.profile
     head = e.kin.link_names.index(profile.head)
     x_offset, z_offset, radius, extent = profile.head_geometry
@@ -136,12 +156,13 @@ def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
     )
     speed = []
     near = []
-    for name in profile.feet:
+    for name, ids in zip(
+        profile.feet, _foot_spheres(e.packed.model, profile.feet), strict=True
+    ):
         j = e.kin.link_names.index(name)
-        ids = np.flatnonzero(e.model.geom_bodyid == e.model.body("arena_0_" + name).id)
-        centers = e.rest.new_tensor(e.model.geom_pos[ids])
+        centers = e.rest.new_tensor(e.packed.model.geom_pos[ids])
         offset = centers @ links.rotation[1:, j].transpose(-1, -2)
-        offset[:, :, 2] -= e.rest.new_tensor(e.model.geom_size[ids, 0])
+        offset[:, :, 2] -= e.rest.new_tensor(e.packed.model.geom_size[ids, 0])
         velocity = links.linear_velocity[1:, j, None] + torch.cross(
             links.angular_velocity[1:, j, None].expand_as(offset), offset, dim=-1
         )
@@ -152,48 +173,52 @@ def _contact_metrics(e: PackedTrackingEnv, links: Any) -> tuple[Tensor, float]:
 
 
 def _metrics(
-    e: PackedTrackingEnv,
+    e: MotionTrackingEnv,
     original: MotionTrackingTask | None,
     x: Tensor,
     ref: Tensor,
     a: Tensor,
+    failed: bool,
 ) -> dict:
-    s, r = _state(x), _state(ref[: len(x)])
     gap, slip = (
-        _contact_metrics(e, e.task.links(s)) if original is not None else (None, None)
+        _contact_metrics(e, e.task.links(_state(x)))
+        if original is not None
+        else (None, None)
     )
-    rot = e.task._angle_squared(s["rot"].transpose(-1, -2) @ r["rot"])
-    score = task_return = 0.0
-    if len(x) > 1:
-        post, expected = _state(x[1:]), _state(ref[1 : len(x)])
-        prev = torch.cat((torch.zeros_like(a[:1]), a[:-1]))
-        official, _ = e.task.reward(post, expected, a, prev)
-        task_return = float(official.sum() / ((len(ref) - 1) * e.task.max_step_reward))
-        if original is not None:
-            score = contact_score(original, post, expected, a, prev, gap, len(ref) - 1)
-    actual, expected = x.cpu().numpy(), ref.cpu().numpy()
+    post, expected = _state(x[1:]), _state(ref[1 : len(x)])
+    prev = torch.cat((torch.zeros_like(a[:1]), a[:-1]))
+    official, _ = e.task.reward(post, expected, a, prev)
+    task_return = float(official.sum() / ((len(ref) - 1) * e.task.max_step_reward))
+    score = (
+        contact_score(original, post, expected, a, prev, gap, len(ref) - 1)
+        if original is not None
+        else task_return
+    )
+    actual, target = x.cpu().numpy(), ref.cpu().numpy()
+    errors = e.task.tracking_errors(post, expected)
+    stats = clip_metrics(
+        {key: val.sum() for key, val in errors.items()},
+        actual[:, :3] - target[: len(x), :3],
+        e.step_dt,
+        len(ref) - 1,
+        failed,
+    )
     return dict(
-        reference_steps=len(ref) - 1,
-        alive_frames=len(x),
-        complete=len(x) == len(ref),
-        first_failure_frame=None if len(x) == len(ref) else len(x),
-        coverage=len(x) / len(ref),
-        root_rmse_m=float((s["pos"] - r["pos"]).square().sum(-1).mean().sqrt()),
-        joint_rmse_rad=float((s["q"] - r["q"]).square().mean().sqrt()),
-        rot_rmse_deg=float(rot.mean().sqrt().rad2deg()),
-        normalized_return=score if gap is not None else task_return,
+        **stats,
+        first_failure_frame=len(x) - 1 if failed else None,
+        joint_rmse_rad=float((post["q"] - expected["q"]).square().mean().sqrt()),
+        normalized_return=score,
         task_return=task_return,
         slip_mps=slip,
         head_contact_frames=int((gap < 0).sum()) if gap is not None else None,
         min_head_gap_m=float(gap.min()) if gap is not None else None,
-        turns=turn_scores(actual, expected),
-        **root_drift(actual[:, :3] - expected[: len(x), :3], e.step_dt),
+        turns=turn_scores(actual, target),
     )
 
 
 @torch.no_grad()
 def evaluate(
-    e: PackedTrackingEnv,
+    e: MotionTrackingEnv,
     actor: Any,
     *,
     cap: int | None = None,
@@ -220,14 +245,12 @@ def evaluate(
         for off in range(0, len(starts), e.num_envs):
             block = starts[off : off + e.num_envs]
             limits = [min(n, cap or n) for n in lengths[off : off + e.num_envs]]
-            valid, xs, acts = _roll(e, actor, block, limits, record=True)
+            valid, failed, xs, acts = _roll(e, actor, block, limits, record=True)
             for j, n in enumerate(valid):
                 i = off + j
-                ref = e.reference[block[j] : block[j] + lengths[i]]
+                ref = e.packed.reference[block[j] : block[j] + lengths[i]]
                 x = xs[:n, j]
-                row = _metrics(e, original, x, ref, acts[: n - 1, j])
-                if cap is not None and n == cap and cap < len(ref):
-                    row["first_failure_frame"] = None
+                row = _metrics(e, original, x, ref, acts[: n - 1, j], failed[j])
                 rows.append(dict(clip=e.motion.names[i], **row))
                 if record:
                     actual[:n, i] = pack_robot_state(_state(x)).cpu().numpy()
@@ -240,7 +263,7 @@ def evaluate(
         actor.cfg.amp_bfloat16 = amp
         actor.train(train)
     if record:
-        record_trajectory(record, e, actual, target, active, first_frame=0)
+        record_trajectory(record, e, actual, target, active)
     return dict(
         protocol=protocol.to_dict() if protocol else {"protocol": "task"},
         metrics=summarize_tracking(rows, hits, full=cap is None, protocol=protocol),

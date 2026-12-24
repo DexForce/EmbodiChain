@@ -18,53 +18,60 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-
-from copy import deepcopy
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, TYPE_CHECKING
 import xml.etree.ElementTree as ET
 
-import gymnasium as gym
 import numpy as np
 import torch
 from tensordict import TensorDict
 from torch import Tensor
 
-from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
-from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSampler
-from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-from .motion_tracking import MotionTrackingEnv, _MeasuredStep
+from embodichain.extensions.robots._motion import TrackingProfile
 from embodichain.lab.gym.envs import EmbodiedEnvCfg
-from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat, quat_from_euler_xyz, quat_mul
-from ._task import MotionTrackingCfg
+
+if TYPE_CHECKING:
+    from .motion_tracking import MotionTrackingEnv
 
 __all__: list[str] = []
 
 
-@configclass
-class _Options:
-    motion_path: str = ""
-    clips: list[str] | None = None
-    adaptive_sampling: bool = True
-    observation_noise: bool = True
-    reset_noise: bool = True
-    reference_displacement: bool = True
-    full_reference_residual: bool = False
-    gamma: float = 0.99
-    future_offsets: tuple[int, ...] = MotionTrackingCfg().future_offsets
-    align_body_velocity_heading: bool = False
-
-    def tracking_cfg(self) -> MotionTrackingCfg:
-        """Validate the packed actor against the selected preview."""
-        if not 0 < self.gamma < 1:
-            raise ValueError("Tracking discount must lie in (0, 1).")
-        return MotionTrackingCfg(
-            future_offsets=self.future_offsets,
-            align_body_velocity_heading=self.align_body_velocity_heading,
+@contextmanager
+def prepare_packed(cfg: EmbodiedEnvCfg, profile: TrackingProfile) -> Iterator[str]:
+    """Validate before allocating a world and compile a mesh-free training asset."""
+    missing = {"stiffness", "damping", "armature"} - profile.drives.keys()
+    if missing:
+        raise ValueError(f"Missing packed drive tables: {sorted(missing)}")
+    if (
+        not cfg.sim_cfg.headless
+        or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
+        or cfg.sim_cfg.arena_space != 0
+    ):
+        raise ValueError(
+            "Packed tracking requires headless, colocated, isolated arenas."
         )
+    if (
+        not cfg.sim_cfg.enable_ground_plane
+        or cfg.sim_cfg.arena_collision_policy != "isolated"
+    ):
+        raise ValueError("Packed tracking needs an isolated ground plane.")
+    robot = profile.prepare_robot(cfg.robot)
+    robot.uid = cfg.robot.uid
+    cfg.robot = robot
+    urdf = Path(robot.fpath).read_text()
+    with TemporaryDirectory() as scratch:
+        xml = ET.fromstring(urdf)
+        for link in xml.iterfind("link"):
+            for visual in link.findall("visual"):
+                link.remove(visual)
+        path = Path(scratch) / "physical.urdf"
+        ET.ElementTree(xml).write(path, encoding="utf-8")
+        robot.fpath = str(path)
+        yield urdf
 
 
 def _state(x: Tensor) -> dict[str, Tensor]:
@@ -88,69 +95,29 @@ def _pack(s: dict[str, Tensor]) -> Tensor:
     )
 
 
-class PackedTrackingEnv(MotionTrackingEnv):
-    """Own contiguous free-joint tensors and expose the pre-reset successor."""
+class PackedState:
+    """Forward dynamics and contiguous rollout buffers owned by MotionTrackingEnv."""
 
-    def __init__(self, cfg: EmbodiedEnvCfg, **kwargs: Any) -> None:
-        cfg = deepcopy(cfg)
-        self.options = _Options(**self._options(cfg))
-        self.nq = 7 + len(self.names)
-        self.options.validate()
-        self._tracking_cfg = self.options.tracking_cfg()
-        if (
-            not cfg.sim_cfg.headless
-            or cfg.sim_cfg.render_cfg.renderer not in ("auto", "no-render")
-            or cfg.sim_cfg.arena_space != 0
-        ):
-            raise ValueError(
-                "Packed tracking requires headless, colocated, isolated arenas."
-            )
-        if (
-            not cfg.sim_cfg.enable_ground_plane
-            or cfg.sim_cfg.arena_collision_policy != "isolated"
-        ):
-            raise ValueError("Packed tracking needs an isolated ground plane.")
-        robot = self.profile.prepare_robot(cfg.robot)
-        robot.uid = cfg.robot.uid
-        self.urdf = Path(robot.fpath).read_text()
-        cfg.robot = robot
-        # The training scene never renders. Avoid allocating visual mesh caches
-        # for every world. The original asset remains available for replay.
-        with TemporaryDirectory() as scratch:
-            xml = ET.fromstring(self.urdf)
-            for link in xml.iterfind("link"):
-                for visual in link.findall("visual"):
-                    link.remove(visual)
-            self._physics_file = Path(scratch) / "physical.urdf"
-            ET.ElementTree(xml).write(self._physics_file, encoding="utf-8")
-            super().__init__(cfg, **kwargs)
-
-    def _declare_robot(self, **kwargs: Any) -> Any:
-        robot = deepcopy(self.cfg.robot)
-        robot.fpath = str(self._physics_file)
-        robot.link_attrs = {}
-        return self.sim.add_robot(cfg=robot)
-
-    def _setup_robot(self, **kwargs: Any) -> Any:
-        self.single_action_space = gym.spaces.Box(
-            -np.inf, np.inf, (len(self.names),), dtype=np.float32
-        )
-        return self.robot
-
-    def _init_sim_state(self, **kwargs: Any) -> None:
+    def __init__(self, env: MotionTrackingEnv) -> None:
+        self.task, self.motion, self.options = env.task, env.motion, env.motion_cfg
+        self.rest, self.scale, self.profile = env.rest, env.scale, env.profile
+        self.device, self.num_envs = env.device, env.num_envs
+        self.sampler = env.start_sampler
+        self._elapsed_steps = env._elapsed_steps
+        self.nq = 7 + self.task.dof
         from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
         from ._forward import ForwardDynamics
 
-        solver = get_newton_backend(self.sim.get_world()).mujoco_solver
+        solver = get_newton_backend(env.sim.get_world()).mujoco_solver
         self.model = solver.mj_model
         m = self.model
         self.profile.validate_model(m)
         if (
-            m.nu != len(self.names)
+            m.nu != self.task.dof
             or m.nmesh
             or not np.array_equal(
-                m.actuator_trnid[:, 0], np.arange(1, len(self.names) + 1)
+                m.actuator_trnid[:, 0], np.arange(1, self.task.dof + 1)
             )
         ):
             raise ValueError("Unexpected packed tracking mesh or actuator mapping.")
@@ -161,31 +128,17 @@ class PackedTrackingEnv(MotionTrackingEnv):
             ("armature", m.dof_armature[6:]),
         ):
             if not np.allclose(
-                actual, [calibrated[key][name] for name in self.names], rtol=1e-5
+                actual, [calibrated[key][name] for name in env.names], rtol=1e-5
             ):
                 raise ValueError(
                     f"packed tracking {key} calibration did not reach the solver"
                 )
-        if not np.isclose(self.step_dt, self._tracking_cfg.control_dt):
-            raise ValueError("Control frequency and motion configuration disagree")
         self._physics = ForwardDynamics(
             solver,
             self.device,
-            dt=self.step_dt / self.solver_steps,
-            substeps=self.solver_steps,
+            dt=env.step_dt / env.solver_steps,
+            substeps=env.solver_steps,
         )
-        self.path = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / self.options.motion_path
-        if not self.path.is_file():
-            raise FileNotFoundError(
-                f"Missing {self.path}. Supply a retargeted motion archive."
-            )
-        self._init_tracking(
-            self.path,
-            self.urdf,
-            self.options,
-            self._tracking_cfg,
-        )
-        self.sampler = MotionStartSampler(self.motion)
         self.ids = torch.arange(self.num_envs, device=self.device)
         frames = torch.arange(self.motion.num_frames, device=self.device)
         self.clip_ids = self.motion.clip_ids(frames)
@@ -197,7 +150,6 @@ class PackedTrackingEnv(MotionTrackingEnv):
             [0.05, 0.05, 0.01, 0.1, 0.1, 0.2, 0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
         )
         self.discount = self.options.gamma
-        self.reset(seed=self.cfg.seed)
 
     def _control_references(self) -> Tensor:
         """Keep raw motion intact for goals, resets and rewards. Mask controls once."""
@@ -257,26 +209,6 @@ class PackedTrackingEnv(MotionTrackingEnv):
         )
         return TensorDict(
             dict(policy=actor, critic=critic), batch_size=[len(f)], device=self.device
-        )
-
-    def _measured_step(
-        self, start: dict[str, Any], action: torch.Tensor
-    ) -> _MeasuredStep:
-        control = self.model_control(start["frame"], action)
-        _, reward, terminated, truncated, info = self.step(action)
-        return _MeasuredStep(
-            pack_robot_state(start["state"]),
-            control,
-            pack_robot_state(_state(info["successor"])),
-            reward,
-            terminated,
-            truncated,
-            dict(
-                frame=start["frame"],
-                previous_action=start["previous_action"],
-                bias=start["bias"],
-            ),
-            action,
         )
 
     def capture_transition_start(self) -> dict[str, Any]:
@@ -341,30 +273,21 @@ class PackedTrackingEnv(MotionTrackingEnv):
             self.first[ids] = frames
             self.gain[ids] = 0
         self._elapsed_steps[ids] = 0
+        self.obs = self.observe(_state(self.x), self.frame, self.history)
 
-    def reset(
-        self, seed: int | None = None, options: dict | None = None
-    ) -> tuple[TensorDict, dict]:
-        """Reset all or selected rows, optionally at global motion frames."""
-        options = options or {}
-        if options.keys() - {"reset_ids", "motion_frames"}:
-            raise ValueError("Only reset_ids and motion_frames are supported")
-        ids = torch.as_tensor(
-            options.get("reset_ids", self.ids), device=self.device, dtype=torch.long
+    def set_rows(self, ids: Tensor, x: Tensor) -> None:
+        """Inject a physical state without advancing time or replacing other rows."""
+        self.x = self.x.index_copy(0, ids, x)
+        self.history[ids, -1] = self.task.observation(
+            _state(x), self.prev[ids], self.bias[ids]
         )
-        if (
-            ids.ndim != 1
-            or ids.numel() == 0
-            or ids.unique().numel() != ids.numel()
-            or ((ids < 0) | (ids >= self.num_envs)).any()
-        ):
-            raise ValueError("reset_ids must be nonempty, unique valid rows")
-        if seed is not None:
-            if len(ids) != self.num_envs:
-                raise ValueError("Seeded resets must cover all rows")
-            self._set_seed(seed)
-        self.rng = self.get_generator("motion")
-        frames = options.get("motion_frames")
+        self.obs = self.observe(_state(self.x), self.frame, self.history)
+
+    def reset_rows(
+        self, ids: Tensor, generator: torch.Generator, frames: Tensor | None
+    ) -> None:
+        """Initialize packed rows from the environment RNG or explicit clip frames."""
+        self.rng = generator
         if frames is None:
             frames = self._sample(len(ids))
         else:
@@ -380,24 +303,18 @@ class PackedTrackingEnv(MotionTrackingEnv):
             frames = frames[ids.argsort()]
             ids = self.ids
         self._replace(ids, frames)
-        self.obs = self.observe(_state(self.x), self.frame, self.history)
-        return self.obs, {}
-
-    def get_obs(self, **kwargs: Any) -> TensorDict:
-        """Return the observations associated with the functional state."""
-        return self.obs
 
     def advance(self, x: Tensor, f: Tensor, action: Tensor) -> tuple[Tensor, Tensor]:
-        """Apply the policy residual to next-frame joint targets for four substeps."""
+        """Apply the policy residual to next-frame joint targets for one control interval."""
         control = self.targets(f) + self.scale * action.clamp(-16, 16)
         return self._physics(x, control)
 
     @torch.no_grad()
-    def step(self, action: Tensor) -> tuple[TensorDict, Tensor, Tensor, Tensor, dict]:
+    def transition(
+        self, action: Tensor, max_episode_steps: int
+    ) -> tuple[TensorDict, Tensor, Tensor, Tensor, dict]:
         """Retain pre-reset terminal states for replay and timeout bootstrap."""
-        if self._closed:
-            raise RuntimeError("packed tracking scene is closed")
-        if action.shape != (self.num_envs, len(self.names)):
+        if action.shape != (self.num_envs, self.task.dof):
             raise ValueError("Expected one residual per joint and environment.")
         x, ok = self.advance(self.x, self.frame, action)
         f = self.frame + 1
@@ -412,8 +329,8 @@ class PackedTrackingEnv(MotionTrackingEnv):
                 "Non-finite packed tracking state, action, contact or reward"
             )
         term = failed | (f >= self.hi[self.frame])
-        self._elapsed_steps += 1
-        timeout = (self._elapsed_steps >= self.max_episode_steps) & ~term
+        self._elapsed_steps.add_(1)
+        timeout = (self._elapsed_steps >= max_episode_steps) & ~term
         obs = self.task.observation(s, action, self.bias)
         if self.options.observation_noise:
             obs = obs + self._noise(obs) * self.task.noise_scale
@@ -426,30 +343,22 @@ class PackedTrackingEnv(MotionTrackingEnv):
             continuation=continuation * (~term).float(),
             successor=x,
         )
-        with torch.no_grad():
-            self.gain += reward.detach() * self.discount ** (self._elapsed_steps - 1)
-            ids = torch.where(term | timeout)[0]
-            if len(ids) and self.options.adaptive_sampling:
-                start = self.first[ids]
-                n = (self.hi[start] - start).clamp(1, self.max_episode_steps)
-                self.sampler.update(
-                    start,
-                    self.gain[ids]
-                    / (
-                        self.task.max_step_reward
-                        * (1 - self.discount**n)
-                        / (1 - self.discount)
-                    ),
-                )
+        self.gain += reward.detach() * self.discount ** (self._elapsed_steps - 1)
+        ids = torch.where(term | timeout)[0]
+        if len(ids) and self.options.adaptive_sampling:
+            start = self.first[ids]
+            n = (self.hi[start] - start).clamp(1, max_episode_steps)
+            self.sampler.update(
+                start,
+                self.gain[ids]
+                / (
+                    self.task.max_step_reward
+                    * (1 - self.discount**n)
+                    / (1 - self.discount)
+                ),
+            )
         if len(ids):
-            frames = self._sample(len(ids))
-            self._replace(ids, frames)
-            self.obs = self.observe(_state(self.x), self.frame, self.history)
+            self._replace(ids, self._sample(len(ids)))
         else:
             self.obs = before
         return self.obs, reward, term, timeout, info
-
-    def _shutdown_steps(self, *, initializing: bool) -> Iterator[Callable[[], None]]:
-        """Drop the borrowed forward dynamics view before closing the World."""
-        self._physics = None
-        yield from super()._shutdown_steps(initializing=initializing)

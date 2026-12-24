@@ -31,7 +31,8 @@ from embodichain.extensions.models.dynamics.rwm import (
 )
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
-from ..._packed import PackedTrackingEnv, _state
+from ..._packed import _state
+from ...motion_tracking import MotionTrackingEnv
 from . import control_identity
 from .packed_imagination import _Imagined
 
@@ -40,7 +41,7 @@ __all__: list[str] = []
 _CURSORS = ("x", "frame", "prev", "history", "bias", "first", "gain", "_elapsed_steps")
 
 
-def make_env(gym: dict, seed: int, *, evaluation: bool = False) -> PackedTrackingEnv:
+def make_env(gym: dict, seed: int, *, evaluation: bool = False) -> MotionTrackingEnv:
     """Build training and independent evaluation from the same resolved deployment."""
     if gym["num_envs"] < 1:
         raise ValueError("Expected a positive environment count")
@@ -53,7 +54,7 @@ def make_env(gym: dict, seed: int, *, evaluation: bool = False) -> PackedTrackin
     return build_env(gym["id"], base_env_cfg=cfg)
 
 
-def identity(e: PackedTrackingEnv) -> dict:
+def identity(e: MotionTrackingEnv) -> dict:
     """Bind artifacts to motion content, ordered joints, actuator and geometry arrays."""
     digest = hashlib.sha256()
     for field in (
@@ -86,7 +87,7 @@ def identity(e: PackedTrackingEnv) -> dict:
         "actuator_trnid",
         "jnt_actfrcrange",
     ):
-        digest.update(getattr(e.model, field).tobytes())
+        digest.update(getattr(e.packed.model, field).tobytes())
     return dict(
         physics=digest.hexdigest(),
         motion=e.motion.content_digest,
@@ -99,7 +100,7 @@ class PackedBackend:
 
     def __init__(self, gym: dict, flow: dict) -> None:
         self.env = make_env(gym, flow["seed"])
-        self.sampler = self.env.sampler
+        self.sampler = self.env.start_sampler
         self.motion_path = self.env.path
         self.batch = flow["learning_batch"]
         self.horizon = flow["horizon"]
@@ -146,7 +147,7 @@ class PackedBackend:
         return identity(self.env)
 
     def capture(self, replay: TransitionReplay) -> dict:
-        e = self.env
+        e = self.env.packed
         return dict(
             replay=replay.state_dict(),
             env_rng=e.rng.get_state(),
@@ -154,10 +155,10 @@ class PackedBackend:
         )
 
     def restore(self, replay: TransitionReplay, state: dict) -> None:
-        e = self.env
+        e = self.env.packed
         replay.load_state_dict(state["replay"])
         for name in _CURSORS:
-            setattr(e, name, state["rows"][name].to(e.device))
+            getattr(e, name).copy_(state["rows"][name])
         e.rng.set_state(state["env_rng"])
         e.obs = e.observe(_state(e.x), e.frame, e.history)
 

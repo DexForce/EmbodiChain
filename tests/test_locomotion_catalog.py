@@ -95,12 +95,17 @@ def test_motion_tracking_displays_both_presets_per_deployment(
             "model_based_full",
         },
         "h1": {"blinkmimic", "xmimic_v2", "model_based_full"},
-        "g1_dexuni": set(),
+        "g1_dexuni": {"blinkmimic", "xmimic_v2"},
         "rp1": {"blinkmimic", "xmimic_v2", "model_based_full"},
     }
     for dep in task.deployments:
         assert {Path(ref).name for ref in dep.agent_refs} == {
-            f"{preset}.{dep.name}.yaml" for preset in expected[dep.name]
+            (
+                f"{preset}.yaml"
+                if preset in {"blinkmimic", "xmimic_v2"}
+                else f"{preset}.{dep.name}.yaml"
+            )
+            for preset in expected[dep.name]
         }
 
 

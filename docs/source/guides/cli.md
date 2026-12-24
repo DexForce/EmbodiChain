@@ -631,8 +631,9 @@ embodichain train-rl --config "$AGENTS/model_based_full.g1.yaml" --output output
 embodichain train-rl --config "$AGENTS/model_based_full.h1.yaml" --output outputs/h1
 ```
 
-For BlinkMimic or XMimic v2, select the matching `blinkmimic.g1.yaml`,
-`blinkmimic.h1.yaml`, `xmimic_v2.g1.yaml` or `xmimic_v2.h1.yaml`.
+Bind either shared template to one physical deployment. For example, run
+`embodichain train-rl --config "$AGENTS/blinkmimic.yaml" --gym-config "${AGENTS%/agents}/env.h1.dexuni.yaml" --output outputs/h1-blink`.
+Use `xmimic_v2.yaml` for XMimic v2.
 The [motion tracking task](../resources/task/locomotion/tracking.rst)
 shows how to choose the environment and algorithm independently.
 
@@ -642,6 +643,7 @@ The optional flags below require a workflow recipe.
 
 | Flag | Meaning |
 |---|---|
+| `--gym-config` | Bind a workflow template with `trainer.gym_config: null`. A recipe with an existing deployment rejects this option. |
 | `--output` | New or empty directory. A new run otherwise uses a timestamped directory under `outputs/`. Resuming defaults to the checkpoint directory. |
 | `--updates` | Absolute policy update target within the recipe budget. Both layouts convert this to collections using `workflow.updates_per_collect`. |
 | `--num-envs` | Override physical environments and cap the imagined rollout batch at this size. |

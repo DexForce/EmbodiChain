@@ -62,11 +62,13 @@ policy performance.
 
 `tracking/motion_tracking.py` registers `MotionTrackingRL-v1`. Pair one deployment
 in `configs/tasks/locomotion/tracking/motion_tracking/` with one algorithm from
-`presets.yaml`. The `agents/` selectors expose runnable pairs to `show-task`.
+`presets.yaml`. The two shared `agents/` templates use `trainer.gym_config: null`.
+Bind them with `train-rl --gym-config`. G1 and RP1 share the physical `env.yaml` component.
 The deployment chooses a robot-owned
 `robots/<vendor>/<model>/tracking.yaml` profile and a state layout.
-`_scene.py` owns manager state and `_packed.py` owns forward-only state.
-Both emit pre-reset measurements in model coordinates. Read
+`_deployment.py` resolves shared options. `MotionTrackingEnv` owns the single
+Gym lifecycle and pre-reset measurements. `_scene.py` configures managed actions
+and `_packed.py` stores forward-only tensors in `PackedState`. Read
 `robots/_motion.py` for drive calibration, joint order and signed symmetry.
 PPO and model-based recipes use the same physical task registration.
 
@@ -116,8 +118,8 @@ optimizer, window selection and decay rules. Both layouts honor profile
 `absolute_joints` unless full reference residuals are enabled.
 Both backends bind controls to the resolved profile in `backends/__init__.py`.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 5 artifacts, checks the selected robot and emits the training identity for curve comparisons. The rollout drivers keep their terminal frame
-conventions. `evaluation/protocol.py` reads the optional contact score, library
+loads schema 5 artifacts, checks the selected robot and emits the training identity for curve comparisons. `evaluation/metrics.py` reduces usable successors through termination.
+Both layouts record the initial pose and bind resolved challenge windows at deployment. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
 of the robot profile. It validates clip-local windows and owns turn scoring
 and checkpoint ranking. The converter and evaluator share

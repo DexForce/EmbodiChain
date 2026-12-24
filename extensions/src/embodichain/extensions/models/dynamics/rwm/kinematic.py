@@ -23,6 +23,7 @@ Geometry and feature evaluation use EmbodiChain's differentiable tree kinematics
 from __future__ import annotations
 
 from contextlib import nullcontext
+from dataclasses import MISSING
 from typing import Any
 
 import torch
@@ -123,8 +124,8 @@ class KinematicWorldModelCfg:
 
     joint_names: tuple[str, ...] = ()
     resting_position: tuple[float, ...] = ()
-    action_dim: int = 29
-    context_dim: int = 33
+    action_dim: int = MISSING
+    context_dim: int = MISSING
     hidden_dims: tuple[int, ...] = (2048, 2048, 2048)
     step_dt: float = 0.02
     action_semantics: str = "normalized_joint_position_setpoint"

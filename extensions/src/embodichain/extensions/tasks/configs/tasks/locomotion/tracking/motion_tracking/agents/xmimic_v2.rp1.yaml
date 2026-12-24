@@ -1,8 +1,0 @@
-trainer:
-  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.rp1.newton.yaml
-policy:
-  name: motion_tracking
-algorithm:
-  name: apg_actor_critic
-workflow:
-  preset: xmimic_v2

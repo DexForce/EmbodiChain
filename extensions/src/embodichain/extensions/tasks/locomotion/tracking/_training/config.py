@@ -23,9 +23,10 @@ import math
 from pathlib import Path
 from typing import Any
 
+from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from ..motion_tracking import _deployment_options
+from .._deployment import deployment_options
 from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
@@ -123,6 +124,10 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             "Expected top-level workflow and trainer.gym_config with optional num_envs"
         )
     path = trainer.pop("gym_config")
+    if not isinstance(path, str) or not path:
+        raise ValueError(
+            "Bind this agent to a deployment with train-rl --gym-config or train.py --env and --agent"
+        )
     if not path.startswith("embodichain/"):
         resolved = resolve_config_path(path, base_dir=directory).resolve()
         packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").resolve().parent
@@ -134,7 +139,7 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         raise ValueError("Full recipes require policy and algorithm")
     if preset is not None:
         presets = load_config(f"{_ROOT}/presets.yaml")
-        options = _deployment_options(load_config(path))
+        options = deployment_options(load_config(path))
         if "mimic" in data["workflow"]:
             raise ValueError("Choose a single known motion tracking preset")
         if preset == "supermimic" and options["state_layout"] == "scene":
@@ -160,9 +165,10 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
 def deployment(recipe: dict) -> dict:
     """Resolve the deployment and record the effective batch before saving the recipe."""
     trainer = recipe["trainer"]
-    gym = load_config(trainer["gym_config"])
+    path = resolve_config_path(trainer["gym_config"]).resolve()
+    gym = resolve_gym_components(load_config(path), base_dir=path.parent).config
     gym["num_envs"] = trainer["num_envs"]
-    options = _deployment_options(gym)
+    options = deployment_options(gym)
     resolve_evaluation(gym["env"]["extensions"], trainer["gym_config"])
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():

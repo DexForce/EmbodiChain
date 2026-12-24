@@ -281,8 +281,11 @@ def _resolve_environment_component(
             component_path, field_name="environment component", sources=sources
         ),
         path="environment component",
-        required=frozenset({"environment_id", "physics", "simulation", "env"}),
-        optional=_ENVIRONMENT_COMPONENT_FIELDS - {"physics", "simulation", "env"},
+        # A reusable scene may leave the complete task-specific env block to the
+        # deployment. The duplicate-field check below still enforces a single owner.
+        required=frozenset({"environment_id", "physics", "simulation"})
+        | (set() if "env" in resolved else {"env"}),
+        optional=_ENVIRONMENT_COMPONENT_FIELDS - {"physics", "simulation"},
     )
     _identifier(
         component["environment_id"],

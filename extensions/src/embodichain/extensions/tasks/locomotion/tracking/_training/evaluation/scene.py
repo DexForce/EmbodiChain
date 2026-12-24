@@ -30,10 +30,9 @@ from datetime import datetime, timezone
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.lab.gym.utils.registration import build_env
-from ..._scene import SceneOptions
-from ...motion_tracking import _resolve_options
-from .rollout import load_policy, record_trajectory, rollout, summary
-from .drift import root_drift
+from ..._deployment import resolve_options
+from .rollout import load_policy, record_trajectory, rollout
+from .metrics import clip_metrics, summary
 from ..backends import verify_deployment
 from ..backends.scene import identity
 from ..storage.metadata import write_run_metadata
@@ -95,8 +94,7 @@ def evaluate(
     from embodichain.data import get_data_path
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    profile, resolved = _resolve_options(options)
-    source = SceneOptions._from_options(resolved)
+    profile, source = resolve_options(options)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
     )
@@ -163,9 +161,13 @@ def evaluate(
         horizon = min(full_steps, max_steps) if max_steps else full_steps
         # Only store the signed XYZ error for drift. Transfer once after the rollout.
         position_error = total.new_empty((horizon + 1, env.num_envs, 3))
-        position_error[0] = (
-            env.read_state()["pos"] - env.motion.frame(env.motion.starts)["pos"]
-        )
+        initial = env.read_state()
+        first_reference = env.motion.frame(env.motion.starts)
+        position_error[0] = initial["pos"] - first_reference["pos"]
+        if trajectory_path:
+            trajectories.append(pack_robot_state(initial).cpu().numpy())
+            references.append(pack_robot_state(first_reference).cpu().numpy())
+            alive.append(active.cpu().numpy())
 
         def advance(
             step: int, action: torch.Tensor, active: torch.Tensor
@@ -193,7 +195,7 @@ def evaluate(
                     pack_robot_state(info["transition"]["state"]).cpu().numpy()
                 )
                 references.append(pack_robot_state(reference).cpu().numpy())
-                alive.append(active.cpu().numpy())
+                alive.append(measured.cpu().numpy())
             failed |= terminated & active
             return ~(terminated | truncated)
 
@@ -240,8 +242,6 @@ def evaluate(
                 {
                     "clip": name,
                     "steps": int(steps[i]),
-                    "reference_steps": int(env.motion.lengths[i]) - 1,
-                    "failed": bool(failed[i]),
                     "end_reasons": (
                         [
                             name
@@ -253,16 +253,13 @@ def evaluate(
                             "evaluation_limit" if bool(active[i]) else "reference_end"
                         ]
                     ),
-                    "measured_steps": counts[i],
-                    **root_drift(
-                        errors[: counts[i] + 1, i], env.step_dt, include_start=False
+                    **clip_metrics(
+                        {name: value[i] for name, value in error_sums.items()},
+                        errors[: counts[i] + 1, i],
+                        env.step_dt,
+                        int(env.motion.lengths[i]) - 1,
+                        bool(failed[i]),
                     ),
-                    "tracking_rmse": {
-                        name: (
-                            float((value[i] / counts[i]).sqrt()) if counts[i] else None
-                        )
-                        for name, value in error_sums.items()
-                    },
                     "return": float(total[i]),
                     "normalized_return": float(
                         total[i]
@@ -276,13 +273,6 @@ def evaluate(
         rows = result["clips"]
         result["metrics"] = summary(
             rows,
-            complete=[
-                not x["failed"] and x["steps"] >= x["reference_steps"] for x in rows
-            ],
-            roots=[x["tracking_rmse"]["root_pos"] for x in rows],
-            coverage=[
-                min(1.0, x["steps"] / max(1, x["reference_steps"])) for x in rows
-            ],
             invalid=sum("non_finite" in x["end_reasons"] for x in rows),
         )
         result["macro_normalized_return"] = result["metrics"]["reward"]
@@ -293,7 +283,6 @@ def evaluate(
                 np.asarray(trajectories),
                 np.asarray(references),
                 np.asarray(alive),
-                first_frame=1,
             )
         return result
     finally:

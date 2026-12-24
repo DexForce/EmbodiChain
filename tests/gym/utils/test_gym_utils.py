@@ -1780,6 +1780,28 @@ class TestConfigToCfgFromFile:
                 source_path=tmp_path / "task.ur5.yaml",
             )
 
+    def test_environment_and_deployment_have_one_env_owner(self, tmp_path) -> None:
+        from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+        component = self._environment_component_payload()
+        deployment = {
+            "id": "Test-v1",
+            "environment": {"component": "env.yaml"},
+            "env": {"extensions": {"custom": {"n": 2}}},
+        }
+        path = tmp_path / "env.yaml"
+        save_config(path, component)
+        with pytest.raises(ValueError, match="must not also appear"):
+            resolve_gym_components(deployment, base_dir=tmp_path)
+        component.pop("env")
+        save_config(path, component)
+        resolved = resolve_gym_components(deployment, base_dir=tmp_path).config
+        assert resolved["physics"] == "default"
+        assert resolved["env"] == deployment["env"]
+        deployment.pop("env")
+        with pytest.raises(ValueError, match="missing required fields.*env"):
+            resolve_gym_components(deployment, base_dir=tmp_path)
+
     def test_environment_component_requires_physics_backend(self, tmp_path) -> None:
         """A reusable physical environment owns one explicit backend."""
         self._write_deployment(tmp_path)

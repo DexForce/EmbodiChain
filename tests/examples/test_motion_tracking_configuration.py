@@ -58,10 +58,12 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     ) == (64, 4096, 2048, 32)
     assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
     assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
-    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneOptions
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
 
     gym = deployment(config)
-    options = SceneOptions._from_options(gym["env"]["extensions"]["motion_tracking"])
+    options = TrackingOptions.from_options(gym["env"]["extensions"]["motion_tracking"])
     assert options.reference_displacement and not options.xy_feedback
     assert not options.randomize_com_once and not options.full_reference_residual
     assert not options.reference_orientation_history
@@ -74,8 +76,8 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
 
 @pytest.mark.parametrize("layout", ["scene", "packed"])
 def test_deployment_requires_explicit_layout_and_profile(layout):
-    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
-        _deployment_options,
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        deployment_options,
     )
 
     path = "env.g1.newton.yaml" if layout == "scene" else "env.h1.dexuni.yaml"
@@ -83,7 +85,7 @@ def test_deployment_requires_explicit_layout_and_profile(layout):
         gym = load_config(f"{_ROOT}/{path}")
         del gym["env"]["extensions"]["motion_tracking"][key]
         with pytest.raises(ValueError, match="state_layout and profile"):
-            _deployment_options(gym)
+            deployment_options(gym)
 
 
 @pytest.mark.parametrize(
@@ -117,6 +119,53 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
     }
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
         validate_recipe(config, "scene")
+
+
+def test_packed_requires_complete_drive_calibration_before_simulation() -> None:
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._packed import prepare_packed
+
+    profile = SimpleNamespace(drives={"stiffness": {}, "damping": {}})
+    with pytest.raises(ValueError, match="Missing packed drive tables.*armature"):
+        with prepare_packed(SimpleNamespace(), profile):
+            pytest.fail("An incomplete calibration reached scene compilation")
+
+
+def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
+    from types import SimpleNamespace
+    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._scene import configure_scene
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
+    from embodichain.lab.sim.cfg import RobotCfg
+
+    robot = RobotCfg.from_dict(
+        dict(
+            uid="robot",
+            root_props={"fixed_base": False, "self_collision_enabled": True},
+            attrs={"material_props": {"dynamic_friction": 0.83}},
+            link_attrs={
+                "foot": {
+                    "link_names_expr": ["sole"],
+                    "attrs": {"material_props": {"dynamic_friction": 0.7}},
+                }
+            },
+        )
+    )
+    profile = load_tracking_profile("roboparty/rp1")
+    configure_scene(
+        SimpleNamespace(robot=robot),
+        profile,
+        TrackingOptions(),
+        '<robot><link name="empty"/></robot>',
+    )
+    assert robot.root_props.self_collision_enabled
+    assert robot.attrs.material_props.dynamic_friction == 0.83
+    assert robot.link_attrs["foot"].attrs.material_props.dynamic_friction == 0.7
+    assert dict(zip(robot.init_qpos_joint_names, robot.init_qpos, strict=True)) == dict(
+        zip(profile.joint_names, profile.rest, strict=True)
+    )
 
 
 def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
@@ -154,6 +203,10 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     saved = {"identity": identity(env)}
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    env.scale *= 2
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    env.scale /= 2
     profile.absolute_joints = ()
     task.reference_weight = torch.tensor(profile.reference_weights(False))
     with pytest.raises(ValueError, match="controls differ"):
@@ -265,6 +318,17 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         _load_evaluation_state(path)
 
 
+def _load_recipe(recipe: str) -> dict:
+    if recipe.startswith("model_based"):
+        return load_config(f"{_ROOT}/agents/{recipe}.yaml")
+    preset, robot = recipe.split(".")
+    data = load_config(f"{_ROOT}/agents/{preset}.yaml")
+    data["trainer"][
+        "gym_config"
+    ] = f"{_ROOT}/env.{robot}.{'dexuni' if robot == 'h1' else 'newton'}.yaml"
+    return data
+
+
 @pytest.mark.parametrize(
     "recipe",
     ["model_based_full.g1", "model_based_full.h1", "xmimic_v2.g1", "blinkmimic.h1"],
@@ -273,7 +337,7 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
     """An expanded run config must resolve to the same physical deployment."""
     import json
 
-    selector = load_config(f"{_ROOT}/agents/{recipe}.yaml")
+    selector = _load_recipe(recipe)
     expanded = compose(selector, Path.cwd())
     actual = compose(json.loads(json.dumps(expanded)), Path.cwd())
     for source in (selector, expanded):
@@ -289,7 +353,7 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
 @pytest.mark.parametrize("recipe", ["blinkmimic.g1", "xmimic_v2.h1"])
 def test_compact_optional_workflow_fields(recipe):
     """Optional clip and evaluation controls share the full recipe schema."""
-    selector = load_config(f"{_ROOT}/agents/{recipe}.yaml")
+    selector = _load_recipe(recipe)
     clips = ["walk1_subject1"]
     selector["workflow"].update(clips=clips, eval_cap=32)
     config = compose(selector, Path.cwd())

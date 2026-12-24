@@ -352,10 +352,13 @@ layout separates a reusable environment from runnable deployment choices:
 ```
 
 Each pure environment variant under `envs/` owns one physics backend,
-physical scene entities, and ordinary Gym values. It requires
-`environment_id`, `physics`, `simulation`, and `env`, may include
-`physics_config` and run controls such as `max_episode_steps`, and contains no
-runnable `id`, robot, sensor, or Task Program selection:
+physical scene entities and ordinary Gym values. It requires
+`environment_id`, `physics` and `simulation`. It may include `physics_config`
+and run controls such as `max_episode_steps`. Exactly one file supplies the
+complete `env` block. Put it in the component to share the task settings, or
+in each deployment for robot-specific settings such as the tracking profile.
+The runnable `id`, robot, sensor and Task Program selection belong to the
+deployment. This example shares the task settings.
 
 ```yaml
 environment_id: repeated_pick_place
@@ -408,9 +411,9 @@ legacy `candidate_indices` spelling remains accepted as an explicit recipe
 selection alias. Relative policy and resource paths inside the expansion file
 resolve from that file's directory.
 
-Component ownership is exclusive. Do not combine `environment.component` with
-inline environment or scene fields, and do not combine `embodiment.component`
-with inline `robot` or `sensor` fields. The original inline format and a
+Component ownership is exclusive. Each deployment must omit the scene fields
+and any `env` block supplied by `environment.component`. A deployment using
+`embodiment.component` must omit inline `robot` and `sensor` fields. The original inline format and a
 standalone physical `scene.component` remain supported when no environment
 component is selected. A registered handwritten-trajectory task may select the
 same environment and embodiment components while omitting `task_program`, so

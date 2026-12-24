@@ -25,8 +25,6 @@ from typing import Any
 import numpy as np
 import torch
 
-from .drift import summarize_drift
-
 __all__: list[str] = []
 
 
@@ -42,8 +40,7 @@ def rollout(
 ) -> torch.Tensor:
     """Run from the supplied clip starts. A stopped row can never rejoin a clip.
 
-    Managed scenes measure the last usable successor before auto-reset. Packed
-    scenes freeze each row on failure. Each driver owns just that transition
+    Both drivers measure the last usable successor before stopping a row. Each driver owns just that transition
     and its statistics. Polling packed rows by group avoids a host sync per tick.
     """
     for step in range(1, horizon + 1):
@@ -54,43 +51,18 @@ def rollout(
     return active
 
 
-def summary(
-    rows: list[dict],
-    *,
-    complete: list[bool],
-    roots: list[float | None],
-    coverage: list[float],
-    invalid: int,
-) -> dict:
-    """Reduce clip metrics using each recording format's original frame convention."""
-    return dict(
-        clips=len(rows),
-        complete=sum(complete),
-        complete_under_50cm=sum(
-            done and root is not None and root <= 0.5
-            for done, root in zip(complete, roots, strict=True)
-        ),
-        coverage=float(np.mean(coverage)),
-        reward=sum(r["normalized_return"] for r in rows) / len(rows),
-        invalid=invalid,
-        **summarize_drift(rows),
-    )
-
-
 def record_trajectory(
     path: Path,
     env: Any,
     state: np.ndarray,
     reference: np.ndarray,
     active: np.ndarray,
-    *,
-    first_frame: int,
 ) -> None:
     """Record a contiguous prefix per clip with its explicit reference frame origin."""
     np.savez_compressed(
         path,
         profile=env.profile_key,
-        first_frame=first_frame,
+        first_frame=0,
         state=state,
         reference=reference,
         active=active,

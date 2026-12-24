@@ -292,8 +292,8 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
 def test_physical_transition_excludes_nonfinite_rows(compiled):
     """Divergent state rows terminate with finite features and zero return."""
     from types import SimpleNamespace
-    from embodichain.extensions.tasks.locomotion.tracking._scene import (
-        SceneTrackingEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     env, _ = make_env()
@@ -309,7 +309,7 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     owner = SimpleNamespace(task=env.task)
 
     def evaluate(*args):
-        return SceneTrackingEnv._compute_transition(owner, *args)
+        return MotionTrackingEnv._compute_transition(owner, *args)
 
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
@@ -333,12 +333,12 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
     """Reset metrics remain writable when a compiled producer reuses its output."""
     from types import SimpleNamespace
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
-    from embodichain.extensions.tasks.locomotion.tracking._scene import (
-        SceneTrackingEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     model_env, _ = make_env()
-    env = object.__new__(SceneTrackingEnv)
+    env = object.__new__(MotionTrackingEnv)
     env.motion, env.task = model_env.motion, model_env.task
     env.motion_cfg = SimpleNamespace(gamma=0.99)
     env.motion_frame = torch.tensor([1, 3])
@@ -388,7 +388,15 @@ def test_configured_model_policy_update_shares_workflow_resources():
     source, model = make_env()
     with pytest.raises(ValueError, match="dimensions differ"):
         build_policy(
-            {"name": "motion_tracking", "cfg": {"action_dim": 29}},
+            {
+                "name": "motion_tracking",
+                "cfg": {
+                    "history_dim": 18,
+                    "goal_dim": 34,
+                    "critic_dim": 57,
+                    "action_dim": 29,
+                },
+            },
             source.single_observation_space,
             source.single_action_space,
             torch.device("cpu"),
@@ -916,7 +924,9 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     randomize_motion_context(env, torch.tensor([0]))
     assert not torch.equal(initial[0], env._com_offset[0])
     assert torch.equal(initial[1:], env._com_offset[1:])
-    from embodichain.extensions.tasks.locomotion.tracking._scene import SceneTrackingEnv
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
 
     # A stationary origin rotates about Z. Its COM translates at (-2y, 2x, 0).
     x, y, _ = env.robot.set_com_pose.call_args.args[0][0, 0, :3]
@@ -930,4 +940,7 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
         qpos=torch.zeros(3, 29),
         qvel=torch.zeros(3, 29),
     )
-    torch.testing.assert_close(SceneTrackingEnv.read_state(env)["v"], torch.zeros(3, 3))
+    env.packed = None
+    torch.testing.assert_close(
+        MotionTrackingEnv.read_state(env)["v"], torch.zeros(3, 3)
+    )

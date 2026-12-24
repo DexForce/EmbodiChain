@@ -26,7 +26,7 @@ from typing import Any
 
 import torch
 
-from ...motion_tracking import _deployment_options
+from ..._deployment import deployment_options
 from ..storage.checkpoint import SCHEMA
 from ..backends import backend_type
 
@@ -85,7 +85,7 @@ def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
     provider = get_policy_spec(policy_id).provider_config
     inference = provider["motion_inference"]
     gym = deployment(compose(load_config(provider["train_config"]), Path.cwd()))
-    _deployment_options(gym)["reference_displacement"] = inference[
+    deployment_options(gym)["reference_displacement"] = inference[
         "reference_displacement"
     ]
     weights = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
@@ -121,7 +121,7 @@ def evaluate(
         else _load_evaluation_state(checkpoint)
     )
     gym = state["gym_config"]
-    options = _deployment_options(gym)
+    options = deployment_options(gym)
     if expected_robot is not None:
         from embodichain.extensions.robots._motion import load_tracking_profile
 

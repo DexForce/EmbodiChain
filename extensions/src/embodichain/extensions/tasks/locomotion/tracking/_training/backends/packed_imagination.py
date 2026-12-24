@@ -30,7 +30,7 @@ from embodichain.extensions.models.dynamics.rwm import (
 from embodichain.extensions.models.dynamics.rwm.robot_state import (
     unpack_robot_state,
 )
-from ..._packed import PackedTrackingEnv
+from ...motion_tracking import MotionTrackingEnv
 from embodichain.learning.rl.env import DifferentiableRolloutSpec, DifferentiationSpec
 
 __all__: list[str] = []
@@ -41,7 +41,7 @@ class _Imagined:
 
     def __init__(
         self,
-        env: PackedTrackingEnv,
+        env: MotionTrackingEnv,
         model: KinematicWorldModel,
         replay: TransitionReplay,
         horizon: int,
@@ -73,7 +73,7 @@ class _Imagined:
             start = data["start"]
             f = start["frame"]
             indices = torch.where(
-                (f + self.horizon <= e.hi[f]) & data["history_complete"]
+                (f + self.horizon <= e.packed.hi[f]) & data["history_complete"]
             )[0][: self.num_envs]
             if len(indices) == self.num_envs:
                 break
@@ -91,12 +91,14 @@ class _Imagined:
             history["previous_action"][indices],
             self.bias[:, None],
         )
-        if e.options.observation_noise:
+        if e.motion_cfg.observation_noise:
             self.history += (2 * torch.rand_like(self.history) - 1) * e.task.noise_scale
         state = unpack_robot_state(self.state)
         self._index = 0
         self.features = e.task.features(state, e.task.links(state))
-        self.obs = e.observe(state, self.frame, self.history, features=self.features)
+        self.obs = e.packed.observe(
+            state, self.frame, self.history, features=self.features
+        )
         return self.obs, {}
 
     @torch.no_grad()
@@ -139,7 +141,7 @@ class _Imagined:
         noise: Tensor,
     ) -> tuple[Tensor, ...]:
         e = self.env
-        control = e.model_control(frame, action)
+        control = e.packed.model_control(frame, action)
         new = self.model(old, control, features=features)
         frame = frame + 1
         state = unpack_robot_state(new)
@@ -153,13 +155,15 @@ class _Imagined:
         reward, _ = e.task.reward(state, target, action, previous, links, reference)
         fail, continuation = e.task.termination(state, target)
         obs = e.task.observation(state, action, bias)
-        if e.options.observation_noise:
+        if e.motion_cfg.observation_noise:
             obs = obs + noise
         history = torch.cat((history[:, 1:], obs[:, None]), 1)
         # Keep the last reward but suppress the value beyond clip end or failure.
-        continuation = continuation * (~fail & (frame < e.hi[frame])).float()
+        continuation = continuation * (~fail & (frame < e.packed.hi[frame])).float()
         features = e.task.features(state, links)
-        actor, critic = e._observation_tensors(state, target, frame, history, features)
+        actor, critic = e.packed._observation_tensors(
+            state, target, frame, history, features
+        )
         return new, features, history, actor, critic, reward, continuation
 
     def _make_graphs(self, args: tuple[Tensor, ...]) -> tuple:
@@ -185,7 +189,7 @@ class _Imagined:
         shape = (self.num_envs, e.task.observation_dim)
         noise = (
             (2 * torch.rand(shape, device=self.device) - 1) * e.task.noise_scale
-            if e.options.observation_noise
+            if e.motion_cfg.observation_noise
             else torch.zeros(shape, device=self.device)
         )
         inputs = (

@@ -171,11 +171,17 @@ def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
 
 def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
     import os
-    from examples.learning.motion_tracking.score_checkpoints import _STEPS, _timing
+    from examples.learning.motion_tracking import score_checkpoints as scoring
+
+    grid = scoring.Comparison(
+        **load_config(Path(scoring.__file__).with_name("score_lafan1.yaml"))
+    ).checkpoints()
+    assert len(grid) == 57 and sum(grid.values()) == 304
+    assert grid[9500] == 8 and grid[10000] == 4
 
     stamps = tmp_path / "stamps"
     stamps.write_text("1970-01-01T00:00:00+00:00\n1970-01-01T00:10:01+00:00\n")
-    for step in _STEPS:
+    for step in grid:
         path = tmp_path / f"policy-{step:06d}.pt"
         path.touch()
         os.utime(path, (step / 100, step / 100))
@@ -183,7 +189,7 @@ def test_timing_uses_recorded_physical_batch(tmp_path) -> None:
     (tmp_path / "configs" / "train.json").write_text(
         json.dumps({"trainer": {"num_envs": 8}})
     )
-    _, stats = _timing(tmp_path, stamps)
+    _, stats = scoring._timing(tmp_path, stamps, tuple(grid))
     assert stats["transitions_per_s"] == pytest.approx(800)
 
 
@@ -194,7 +200,7 @@ def test_curve_rejects_inconsistent_checkpoints(
     """A mislabeled or incomparable second checkpoint cannot contribute to time-to-target."""
     from examples.learning.motion_tracking import score_checkpoints as scoring
 
-    def replay(policy, root, repeat):
+    def replay(policy, root, repeat, comparison):
         step = int(policy.stem.split("-")[-1])
         report = dict(
             iteration=step,
@@ -210,7 +216,15 @@ def test_curve_rejects_inconsistent_checkpoints(
                 turns=0,
                 passed=0,
             ),
-            clips=[dict(clip="dance", reference_steps=99)],
+            clips=[
+                dict(
+                    clip="dance",
+                    reference_steps=99,
+                    tracking_rmse=dict(
+                        root_pos=0.1, body_pos=0.1, root_ori=0.0, body_ori=0.0
+                    ),
+                )
+            ],
         )
         if step == 60000:
             report[change] = {
@@ -221,10 +235,22 @@ def test_curve_rejects_inconsistent_checkpoints(
             }[change]
         return [report] * repeat
 
-    monkeypatch.setattr(scoring, "_STEPS", (500, 60000))
+    path = tmp_path / "comparison.yaml"
+    path.write_text(
+        "ranges: [[500,60000,59500,1]]\nclips: 1\nframes: 100\nthreshold: 0.8\n"
+    )
     monkeypatch.setattr(scoring, "_replay", replay)
     monkeypatch.setattr(
-        sys, "argv", ["score_checkpoints.py", "run", "--output", str(tmp_path)]
+        sys,
+        "argv",
+        [
+            "score_checkpoints.py",
+            "run",
+            "--output",
+            str(tmp_path),
+            "--protocol",
+            str(path),
+        ],
     )
     with pytest.raises(ValueError, match="collection 60000"):
         scoring.main()
@@ -291,17 +317,65 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     windows = challenge_windows([0, 300], anchors)
     assert len(windows) == 18 and min(start for start, _ in windows) == 300
     assert max(start + length for start, length in windows) == 600
+    bank.write_text(json.dumps({"second": {"length": 300, "frames": [150]}}))
+    # A saved deployment must keep its ranking set even after the source changes.
+    motion = SimpleNamespace(
+        names=("first", "second"), lengths=torch.tensor([300, 300])
+    )
+    assert protocol.starts(motion) == [(1, 95), (1, 199)]
+    assert contact_protocol(deployment(cfg)["env"]["extensions"]).starts(motion) == [
+        (1, 150)
+    ]
     for frame in (94, 200, 100.5):
         bank.write_text(json.dumps({"second": {"length": 300, "frames": [frame]}}))
         with pytest.raises(ValueError, match="outside clip second"):
             deployment(cfg)
 
 
+def test_contact_requires_nonempty_spherical_feet() -> None:
+    mj = pytest.importorskip("mujoco")
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.packed import (
+        _foot_spheres,
+    )
+
+    model = SimpleNamespace(
+        body=lambda name: SimpleNamespace(id=1),
+        geom_bodyid=np.array([1]),
+        geom_type=np.array([int(mj.mjtGeom.mjGEOM_BOX)]),
+    )
+    with pytest.raises(ValueError, match="spherical pads"):
+        _foot_spheres(model, ("foot",))
+    model.geom_type[0] = int(mj.mjtGeom.mjGEOM_SPHERE)
+    assert _foot_spheres(model, ("foot",))[0].tolist() == [0]
+    model.geom_bodyid[0] = 2
+    with pytest.raises(ValueError, match="spherical pads"):
+        _foot_spheres(model, ("foot",))
+
+
+def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+        clip_metrics,
+    )
+
+    row = clip_metrics(
+        {"root_pos": torch.tensor(0.25), "body_pos": torch.tensor(0.04)},
+        np.array([[0.0, 0.0, 0.0], [0.3, 0.4, 0.0]]),
+        0.02,
+        1,
+        True,
+    )
+    assert row["coverage"] == 1.0 and not row["complete"]
+    assert row["root_xy_rmse_m"] == pytest.approx(0.5)
+    assert row["tracking_rmse"] == pytest.approx({"root_pos": 0.5, "body_pos": 0.2})
+
+
 def test_packed_discount_rejects_singular_sampling_normalization() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._packed import _Options
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
 
     with pytest.raises(ValueError, match="discount"):
-        _Options(gamma=1.0).tracking_cfg()
+        TrackingOptions.from_options({"state_layout": "packed", "gamma": 1.0})
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
@@ -315,7 +389,7 @@ def test_drift_uses_vector_differences_and_reached_frames() -> None:
     full = root_drift(error, 0.02)
     assert full["root_z_rmse_m"] == pytest.approx(0.25)
     assert full["root_xy_rmse_m"] == pytest.approx(
-        np.linalg.norm(5 + 0.05 * t) / np.sqrt(len(t))
+        np.linalg.norm(5 + 0.05 * t[1:]) / np.sqrt(len(t) - 1)
     )
     assert full["xy_drift_120s_m"] == pytest.approx(11.0)
     for label, seconds in (("500ms", 0.5), ("2s", 2), ("5s", 5)):
@@ -325,7 +399,7 @@ def test_drift_uses_vector_differences_and_reached_frames() -> None:
     summary = summarize_drift([short, full])
     assert summary["xy_drift_30s_m_count"] == 1
     assert summary["xy_drift_30s_m"] == pytest.approx(6.5)
-    assert root_drift(error[:1], 0.02, include_start=False)["root_xy_rmse_m"] is None
+    assert root_drift(error[:1], 0.02)["root_xy_rmse_m"] is None
     opposite = np.array([[1.0, 0.0, 0.0]] * 25 + [[-1.0, 0.0, 0.0]])
     assert root_drift(opposite, 0.02)["xy_disp_rmse_500ms_m"] == 2.0
 
@@ -358,9 +432,8 @@ def test_signed_turn_and_strict_gate() -> None:
         complete=True,
         turns=[],
         head_contact_frames=0,
-        root_rmse_m=0.05,
+        tracking_rmse={"root_pos": 0.05, "root_ori": np.deg2rad(3.0)},
         joint_rmse_rad=0.1,
-        rot_rmse_deg=3.0,
         slip_mps=0.05,
         normalized_return=0.93,
         task_return=0.92,
@@ -409,11 +482,11 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
         step_dt=0.02,
         motion=SimpleNamespace(names=["clip"]),
     )
-    record_trajectory(path, env, x, x, np.ones((3, 1), bool), first_frame=int(not h1))
+    record_trajectory(path, env, x, x, np.ones((3, 1), bool))
     args = replay.build_parser().parse_args([str(path), "--output", "demo.mp4"])
     data = replay._load(args)
     assert data["profile"].robot == profile.robot
-    assert data["clips"][0]["first_frame"] == int(not h1)
+    assert data["clips"][0]["first_frame"] == 0
 
 
 @pytest.mark.gpu
@@ -457,8 +530,12 @@ def _train_and_resume(directory: str) -> None:
 
     root = Path(directory)
     for name in ("model_based_full", "blinkmimic", "xmimic_v2"):
-        path = f"{TRACK}/motion_tracking/agents/{name}.h1.yaml"
-        cfg = compose(load_config(path), root)
+        agent = "model_based_full.h1" if name == "model_based_full" else name
+        selector = load_config(f"{TRACK}/motion_tracking/agents/{agent}.yaml")
+        selector["trainer"][
+            "gym_config"
+        ] = f"{TRACK}/motion_tracking/env.h1.dexuni.yaml"
+        cfg = compose(selector, root)
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["workflow"]
         flow["horizon"] = 4
@@ -506,7 +583,7 @@ def _train_and_resume(directory: str) -> None:
                 == (16 + math.ceil(1 / flow["updates_per_collect"])) * 8
             )
             assert first["imagined_steps"] == 4 * 8
-            cursor = e.frame.clone()
+            cursor = e.packed.frame.clone()
             assert run.snapshot()["identity"]["observation"]["reference_displacement"]
             run.checkpoint(root / "latest.pt")
             e.reset()
@@ -519,7 +596,7 @@ def _train_and_resume(directory: str) -> None:
             e = resumed.env
             assert resumed.index == math.ceil(
                 1 / flow["updates_per_collect"]
-            ) and torch.equal(cursor, e.frame)
+            ) and torch.equal(cursor, e.packed.frame)
             torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
             assert (
                 resumed.run_id == run.run_id
@@ -544,7 +621,7 @@ def _train_and_resume(directory: str) -> None:
                 offsets
             )
             actor = load_policy(e, snapshot["policy"]).actor
-            assert actor(e.obs["policy"]).shape == e.prev.shape
+            assert actor(e.get_obs()["policy"]).shape == e.packed.prev.shape
             if name == "model_based_full":
                 contact = packed_evaluation.evaluate(e, actor, cap=4)
                 assert contact["protocol"]["protocol"] == "contact"

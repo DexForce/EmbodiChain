@@ -24,13 +24,15 @@ embodichain show-task motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 ex=examples/learning/motion_tracking
 run=outputs/g1-xmimic
-python "$ex/train.py" --config "$task/agents/xmimic_v2.g1.yaml" --iterations 100 --output "$run"
+python "$ex/train.py" --env "$task/env.g1.newton.yaml" --agent xmimic_v2 --iterations 100 --output "$run"
 python "$ex/train.py" --config "$run/configs/train.json" --iterations 200 --output "$run" --resume "$run/latest.pt"
 python "$ex/evaluate.py" "$run/last.pt" --output "$run/eval.json" --max-steps 150 --trajectories "$run/replay.npz"
 ```
 
-For H1 use `xmimic_v2.h1.yaml` and a fresh directory. Use `blinkmimic.g1.yaml`
-or `blinkmimic.h1.yaml` for BlinkMimic. Omit `--iterations` for 60,000
+For H1 use `env.h1.dexuni.yaml` and a fresh directory. For RP1 use
+`env.rp1.newton.yaml`. Switch algorithms with `--agent blinkmimic`.
+The equivalent workflow command uses
+`embodichain train-rl --config "$task/agents/xmimic_v2.yaml" --gym-config "$task/env.g1.newton.yaml" --output outputs/check`. Omit `--iterations` for 60,000
 collections after 64 prefill steps. Omit `--max-steps` to evaluate complete clips.
 The CLI accepts a physical collection target. `embodichain train-rl --updates`
 accepts an absolute policy update count. For 100 collections the presets
@@ -77,9 +79,13 @@ python "$ex/fit_world_model.py" --config "$task/env.g1.newton.yaml" --output out
 Provide `robots/<vendor>/<model>/tracking.yaml` with joint order, drives,
 reference data, links and symmetry. Add an environment YAML with
 `env.extensions.motion_tracking.profile` and `state_layout` under this
-directory. List it in `catalog.yaml` and point an agent selector at it via
-`trainer.gym_config`. Robots with an existing state layout reuse the same
-task registration, trainer and evaluator.
+directory and list it in `catalog.yaml`. G1 and RP1 share the physical
+`env.yaml` component. Each deployment supplies the complete `env` block and
+its own robot settings, including self-collision, friction and spawn height.
+The shared agent templates appear for every deployment. `MotionTrackingEnv`
+owns both state layouts. Packed state requires per-joint stiffness, damping and
+armature. Contact scoring also requires spherical foot pads. The saved deployment
+includes the actual challenge frames used to rank checkpoints.
 
 List rest-relative joints in `absolute_joints` in the robot profile. The other
 joints track the next reference angle. Use `full_reference_residual: true`

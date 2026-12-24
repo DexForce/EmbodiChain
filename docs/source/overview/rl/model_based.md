@@ -78,7 +78,8 @@ H1 physical collection uses the CUDA MuJoCo Warp model built by DexUni.
 It advances a separate data buffer without recording simulator gradients.
 
 All model-based recipes use a top-level `workflow` and a physical deployment
-in `trainer.gym_config`. The deployment declares the robot `profile` and
+in `trainer.gym_config`. Use `train-rl --gym-config` to bind an unassigned template.
+One `MotionTrackingEnv` loads the robot `profile` and selects storage with
 `state_layout`. The `scene` backend uses Gym managers and builds a
 `MotionTrackingModelRL` learning environment. The `packed` backend owns
 the forward simulation rows and the differentiable rollout. Both run
@@ -183,14 +184,17 @@ that do not observe measured XYZ. Compare the same clips and sampling times.
 | `xy_drift_30s_m`, `xy_drift_60s_m`, `xy_drift_120s_m` | Horizontal distance from the reference at that instant | Median |
 | `xy_disp_rmse_500ms_m`, `xy_disp_rmse_2s_m`, `xy_disp_rmse_5s_m` | RMSE of actual minus reference horizontal displacement over each sliding window | Mean |
 
-H1 includes frame zero in pose RMSE. G1 scores usable successor frames.
-Both use frame zero as the time origin and the start of the first displacement
-window. Missing measurements are `null`. Each aggregate has a `_count` suffix
+G1, H1 and RP1 use the same tracking metrics. Pose RMSE covers usable
+successors including the terminal frame. Replay and drift windows start
+at frame zero. An early termination never counts as completion. Missing measurements are `null`. Each aggregate has a `_count` suffix
 on a companion field reporting its sample count. Always inspect the count
 and coverage, since early failure can hide late drift.
 `complete_under_50cm` counts complete clips with 3D root RMSE at most 0.50 m.
 For repeated evaluation, run `evaluate.py` in separate directories or
 use the example `score_checkpoints.py` for a full compact training run.
+Its `--protocol` flag selects a comparison YAML. The default `score_lafan1.yaml`
+specifies 57 checkpoints, the repetitions, clip and frame counts and the 0.82 target.
+The resolved challenge set forms part of the resume identity.
 
 ### CUDA Graph replay for online world-model fitting
 

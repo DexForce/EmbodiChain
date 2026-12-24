@@ -28,6 +28,12 @@ import time
 import torch
 
 from embodichain.data import get_data_path
+from embodichain.extensions.tasks.locomotion.tracking._training.backends import (
+    verify_deployment,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.backends.scene import (
+    identity as scene_identity,
+)
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
     write_run_metadata,
@@ -82,6 +88,7 @@ def main() -> None:
     workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
     try:
         model, policy, env = workflow.model, workflow.policy, workflow.env
+        verify_deployment(saved, scene_identity(env))
         model.load_state_dict(saved["model"]["model"])
         policy.load_state_dict(saved["policy"])
         model.eval()
