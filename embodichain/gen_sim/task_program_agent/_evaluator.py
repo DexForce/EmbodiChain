@@ -35,7 +35,12 @@ from typing import Any
 
 import yaml
 
-from ._diagnose import format_diagnosis_summary, run_diagnosis_sandboxed
+from ._diagnose import (
+    aggregate_multi_seed_diagnosis,
+    format_diagnosis_summary,
+    format_multi_seed_diagnosis_summary,
+    run_diagnosis_sandboxed,
+)
 from ._isolate import (
     DEFAULT_ADMIT_GIB,
     DEFAULT_STOP_GIB,
@@ -350,6 +355,46 @@ def _run_seeds_bounded(
 
 def _default_device(physics: str) -> str:
     return "cuda:0" if physics == "newton" else "cpu"
+
+
+def _dir_size_bytes(path: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for fname in files:
+            try:
+                total += (Path(root) / fname).lstat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def prune_scratch_caches(*cache_dirs: Path) -> dict[str, Any]:
+    """Remove ephemeral sandbox scratch caches and report reclaimed space."""
+    removed: list[str] = []
+    errors: list[str] = []
+    freed_bytes = 0
+    seen: set[Path] = set()
+    for raw in cache_dirs:
+        path = Path(raw).resolve()
+        if path in seen or not path.exists():
+            continue
+        seen.add(path)
+        size = _dir_size_bytes(path) if path.is_dir() else path.lstat().st_size
+        try:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+            freed_bytes += size
+            removed.append(str(path))
+        except OSError as err:
+            errors.append(f"{path}: {err}")
+    return {
+        "removed": removed,
+        "freed_bytes": freed_bytes,
+        "freed_mib": round(freed_bytes / (1024**2), 2),
+        "errors": errors,
+    }
 
 
 def seed_validated_grasp_cache(seed_dir: Path | None, cache_dir: Path) -> int:
@@ -1052,12 +1097,34 @@ class SimBridge:
         if args[0] == "--diagnose":
             if len(args) == 1:
                 return "diagnose", self.dev_seed, {}
+            if len(args) == 2 and args[1] == "--all-dev-seeds":
+                return "diagnose_multi", None, {"seeds": self.dev_gate_seeds}
             if len(args) == 3 and args[1] == "--seed":
                 seed = self._parse_allowed_seed(args[2], flag="--seed")
                 return "diagnose", seed, {}
+            if len(args) == 3 and args[1] == "--seeds":
+                raw_seeds = [
+                    item.strip() for item in args[2].split(",") if item.strip()
+                ]
+                if not raw_seeds:
+                    raise ValueError(
+                        "Invalid --diagnose --seeds usage; pass comma-separated allowed dev seeds"
+                    )
+                parsed = tuple(
+                    self._parse_allowed_seed(item, flag="--seeds") for item in raw_seeds
+                )
+                if len(set(parsed)) != len(parsed):
+                    raise ValueError(
+                        f"Duplicate seeds in --diagnose --seeds: {list(parsed)}"
+                    )
+                if len(parsed) == 1:
+                    return "diagnose", parsed[0], {}
+                return "diagnose_multi", None, {"seeds": parsed}
             raise ValueError(
-                "Invalid --diagnose usage; pass args=['--diagnose'] or "
-                "args=['--diagnose', '--seed', '<allowed_dev_seed>']"
+                "Invalid --diagnose usage; pass args=['--diagnose'], "
+                "['--diagnose', '--seed', '<allowed_dev_seed>'], "
+                "['--diagnose', '--seeds', '<s1,s2,...>'], or "
+                "['--diagnose', '--all-dev-seeds']"
             )
         if args[0] == "--resume-from-segment":
             if len(args) not in (2, 4):
@@ -1344,6 +1411,121 @@ class SimBridge:
         sections.append("diagnosis_summary:\n" + format_diagnosis_summary(report))
         return "\n".join(sections)
 
+    def _run_diagnose_multi(
+        self,
+        *,
+        call_name: str,
+        run_dir: Path,
+        snapshot: Path,
+        seeds: Sequence[int],
+    ) -> str:
+        """Aggregate read-only physical diagnosis across multiple allowed dev seeds."""
+        self.stats["diagnose_calls"] = self.stats.get("diagnose_calls", 0) + 1
+        seed_list = [int(s) for s in seeds]
+        multi_path = run_dir / "diagnosis_multi.json"
+        used_resident = False
+        total_wall = 0.0
+        reports: list[dict[str, Any]] = []
+
+        if self.use_resident_worker:
+            try:
+                worker = self._get_resident()
+                for seed in seed_list:
+                    s_dir = run_dir / f"seed-{seed}"
+                    s_dir.mkdir(parents=True, exist_ok=True)
+                    diag_path = s_dir / "diagnosis.json"
+                    started = time.monotonic()
+                    reply = worker.request(
+                        {
+                            "op": "diagnose",
+                            "seed": seed,
+                            "candidate_id": call_name,
+                            "candidate_dir": f"/runs/{call_name}/candidate",
+                            "out_json_path": f"/runs/{call_name}/seed-{seed}/diagnosis.json",
+                            "log_path": f"/runs/{call_name}/seed-{seed}/sim.log",
+                            "renderer_reason": self.job.renderer_reason,
+                        },
+                        timeout_s=self.per_call_timeout_s,
+                    )
+                    wall = time.monotonic() - started
+                    total_wall += wall
+                    self.stats["sim_wall_s"] = round(
+                        self.stats.get("sim_wall_s", 0.0) + wall, 3
+                    )
+                    if not reply.get("ok"):
+                        raise RuntimeError(
+                            f"Resident diagnose error ({reply.get('error_type')}): {reply.get('error')}"
+                        )
+                    reports.append(json.loads(diag_path.read_text(encoding="utf-8")))
+                agg = aggregate_multi_seed_diagnosis(reports)
+                multi_path.write_text(
+                    json.dumps(agg, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                rc = 0 if agg.get("all_passed") else 2
+                used_resident = True
+            except (MemoryError, TimeoutError):
+                raise
+            except Exception as err:
+                self._handle_resident_fallback(err, run_dir / "sim.log")
+
+        if not used_resident:
+            labels = self.cache_dir / _LABEL_DIR
+            labels.mkdir(parents=True, exist_ok=True)
+            extra_ro: list[tuple[Path, str]] = [
+                (self.job.output_dir / "runs", "/runs"),
+                (self.job.work_dir / "task.yaml", "/job/task.yaml"),
+                (self.job.work_dir / "frozen", "/job/frozen"),
+                (self.job.work_dir / ".agents", "/job/.agents"),
+                (snapshot, "/job/editable"),
+                (labels, f"/cache/{_LABEL_DIR}"),
+                (labels, f"/tmp/.cache/{_LABEL_DIR}"),
+            ]
+            timeout = self.per_call_timeout_s * max(1, len(seed_list))
+            if self.deadline is not None:
+                timeout = min(timeout, self.deadline - time.monotonic())
+                if timeout <= 0:
+                    raise TimeoutError("Agent wall budget exhausted")
+            agg, rc, total_wall = run_diagnosis_sandboxed(
+                "/job/task.yaml",
+                work_dir=self.job.work_dir,
+                repo_root=self.repo_root,
+                data_root=self.data_root,
+                cache_dir=self.cache_dir,
+                out_json_host=multi_path,
+                log_path=run_dir / "sim.log",
+                seeds=seed_list,
+                device=self.device,
+                renderer=self.renderer,
+                disable_sensor=self.disable_sensor,
+                python_prefix=self.python_prefix,
+                extra_ro_binds=extra_ro,
+                masked_paths=self.job.masked_paths,
+                timeout_s=timeout,
+                lock_paths=self.lock_paths,
+                admit_gib=self.admit_gib,
+                stop_gib=self.stop_gib,
+                min_gpu_free_mib=self.min_gpu_free_mib,
+                stats=self.stats,
+            )
+            self.stats["sim_wall_s"] = round(
+                self.stats.get("sim_wall_s", 0.0) + total_wall, 3
+            )
+
+        mode_tag = "resident" if used_resident else "cold"
+        header = (
+            f"sim_python {call_name} (diagnose_multi {agg.get('passed_count')}/{agg.get('total_count')} "
+            f"seeds={seed_list} {mode_tag}) exit={rc} wall={total_wall:.2f}s "
+            f"report=/runs/{call_name}/diagnosis_multi.json"
+        )
+        return "\n".join(
+            [
+                header,
+                "multi_seed_diagnosis_summary:\n"
+                + format_multi_seed_diagnosis_summary(agg),
+            ]
+        )
+
     def _run_resume_segment(
         self,
         *,
@@ -1446,6 +1628,13 @@ class SimBridge:
                 run_dir=run_dir,
                 snapshot=snapshot,
                 seed=target_seed,
+            )
+        if mode == "diagnose_multi":
+            return self._run_diagnose_multi(
+                call_name=call_name,
+                run_dir=run_dir,
+                snapshot=snapshot,
+                seeds=mode_opts["seeds"],
             )
         if mode == "resume_segment":
             assert target_seed is not None

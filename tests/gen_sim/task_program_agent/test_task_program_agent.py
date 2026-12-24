@@ -44,9 +44,12 @@ from embodichain.gen_sim.task_program_agent._diagnose import (
     LAYER_PLANNING_IK,
     LAYER_POST_EVAL,
     LAYER_STATIC_DECODE,
+    MULTI_SCHEMA_VERSION,
+    aggregate_multi_seed_diagnosis,
     classify_first_failure,
     compute_object_displacements,
     format_diagnosis_summary,
+    format_multi_seed_diagnosis_summary,
 )
 from embodichain.gen_sim.task_program_agent._evaluator import (
     MAX_EVAL_WORKERS,
@@ -57,6 +60,7 @@ from embodichain.gen_sim.task_program_agent._evaluator import (
     _seed_passed,
     evaluate_independent,
     inspect_trajectory,
+    prune_scratch_caches,
     run_reset_sanity_probe,
 )
 from embodichain.gen_sim.task_program_agent._resident import (
@@ -73,6 +77,7 @@ from embodichain.gen_sim.task_program_agent._isolate import (
 from embodichain.gen_sim.task_program_agent._workspace import (
     HARNESS_REPO_RELPATH,
     audit_submission,
+    count_deployment_segments,
     resolve_sim_renderer,
     stage_workspace,
 )
@@ -1519,6 +1524,10 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
         with pytest.raises(ValueError, match="not in allowed development seeds"):
             bridge(["--diagnose", "--seed", "777"])
         with pytest.raises(ValueError, match="not in allowed development seeds"):
+            bridge(["--diagnose", "--seeds", "0,777"])
+        with pytest.raises(ValueError, match="Duplicate seeds"):
+            bridge(["--diagnose", "--seeds", "0,0"])
+        with pytest.raises(ValueError, match="not in allowed development seeds"):
             bridge(["--resume-from-segment", "auto", "--seed", "888"])
         with pytest.raises(ValueError, match=">= 1"):
             bridge(["--resume-from-segment", "0"])
@@ -1530,6 +1539,15 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
         assert "best_stock_score" not in stats
         assert stats["diagnose_calls"] == 1
         assert stats["resident_boots"] == 1
+
+        # 1b. --diagnose --all-dev-seeds aggregates across all dev seeds on the SAME warm worker.
+        out_multi = bridge(["--diagnose", "--all-dev-seeds"])
+        assert "diagnose_multi 0/2 seeds=[0, 101] resident" in out_multi
+        assert "task-program-diagnosis-multi/v1" in out_multi
+        assert "best_stock_score" not in stats
+        assert stats["diagnose_calls"] == 2
+        assert stats["resident_boots"] == 1
+        assert (job.output_dir / "runs/sim-02/diagnosis_multi.json").is_file()
 
         # 2. --resume-from-segment reuses the SAME warm resident worker (no second boot!)
         # and even when resumed segments pass, it MUST NOT update best_stock_score/best_dev_gate_score.
@@ -1549,7 +1567,7 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
         assert "dev_gate 2/2" in out_gate and "all_passed=True" in out_gate
         assert stats["best_dev_gate_score"] == (True, 2, 4)
         assert stats["resident_boots"] == 1
-        assert stats["resident_calls"] == 5
+        assert stats["resident_calls"] == 7
 
         # 4. Inner execution error during resume_segment returns diagnostic text (non-fatal)
         # instead of aborting the Codex session.
@@ -1571,3 +1589,210 @@ def test_simbridge_diagnose_resident_worker_resume_and_fallback(
     finally:
         bridge.close()
         assert bridge._resident is None
+
+
+@pytest.mark.no_sim
+def test_prune_scratch_caches_multi_seed_aggregation_and_auto_long_horizon_gate(
+    tmp_path: Path,
+) -> None:
+    # 1. Scratch cache pruning reclaims space without touching adjacent report files.
+    out_dir = tmp_path / "trial"
+    sim_cache = out_dir / "sim_cache"
+    eval_cache = out_dir / "eval_cache"
+    (sim_cache / "dexsim").mkdir(parents=True)
+    (eval_cache / "cuda").mkdir(parents=True)
+    (sim_cache / "dexsim" / "blob.bin").write_bytes(b"a" * 4096)
+    (eval_cache / "cuda" / "blob.bin").write_bytes(b"b" * 2048)
+    report_file = out_dir / "report.json"
+    report_file.write_text('{"status": "verified"}\n', encoding="utf-8")
+
+    cleanup = prune_scratch_caches(
+        sim_cache, eval_cache, sim_cache, out_dir / "missing"
+    )
+    assert cleanup["freed_bytes"] == 6144
+    assert cleanup["errors"] == []
+    assert len(cleanup["removed"]) == 2
+    assert not sim_cache.exists() and not eval_cache.exists()
+    assert report_file.is_file()
+
+    # 2. Adaptive long-horizon dev_verify_seeds + static deployment segment counting.
+    assert cli._parse_dev_verify_seeds("auto", 0, segment_count=4) == (101, 202)
+    assert cli._parse_dev_verify_seeds("auto", 0, segment_count=10) == (
+        101,
+        202,
+        303,
+        404,
+    )
+    assert cli._parse_dev_verify_seeds("auto", 101, segment_count=12) == (202, 303, 404)
+    pour_sel = TASKS_DIR / "manipulation/tableware/pour_water/task.cobotmagic.yaml"
+    assert count_deployment_segments(pour_sel) == 4
+
+    parser = cli.build_parser()
+    run_args = parser.parse_args(
+        ["run", "--deployment", "task.yaml", "--output", "out"]
+    )
+    assert run_args.keep_caches is False
+    run_keep = parser.parse_args(
+        ["run", "--deployment", "task.yaml", "--output", "out", "--keep-caches"]
+    )
+    assert run_keep.keep_caches is True
+    diag_multi_args = parser.parse_args(
+        ["diagnose", "--deployment", "task.yaml", "--seeds", "0,101,202"]
+    )
+    assert diag_multi_args.seeds == "0,101,202"
+
+    # 3. Cross-seed physical diagnosis aggregation ranks fragile segments accurately.
+    reports = [
+        {
+            "schema": "task-program-diagnosis/v1",
+            "deployment": "task.yaml",
+            "renderer": "no-render",
+            "seed": 0,
+            "completed": True,
+            "success": True,
+            "wall_s": 10.0,
+            "segments_passed": 2,
+            "segments_total": 2,
+            "first_failure": {"layer": LAYER_NONE, "segment_index": None},
+            "grasp_coverage": [
+                {
+                    "hand": "eef",
+                    "target": "cup",
+                    "cache_status": "present",
+                    "in_cone_grasps": 12,
+                }
+            ],
+            "segments": [
+                {
+                    "segment_id": 0,
+                    "name": "pick_cup",
+                    "success": True,
+                    "outcome_kind": "succeeded",
+                    "joint_continuity": {
+                        "max_step_joint_delta_rad": 0.12,
+                        "min_joint_limit_margin_rad": 0.4,
+                    },
+                },
+                {
+                    "segment_id": 1,
+                    "name": "place_cup",
+                    "success": True,
+                    "outcome_kind": "succeeded",
+                    "joint_continuity": {
+                        "max_step_joint_delta_rad": 0.15,
+                        "min_joint_limit_margin_rad": 0.3,
+                    },
+                },
+            ],
+        },
+        {
+            "schema": "task-program-diagnosis/v1",
+            "deployment": "task.yaml",
+            "renderer": "no-render",
+            "seed": 101,
+            "completed": False,
+            "success": False,
+            "wall_s": 8.5,
+            "segments_passed": 1,
+            "segments_total": 2,
+            "first_failure": {
+                "layer": LAYER_PLANNING_IK,
+                "segment_index": 1,
+                "segment_name": "place_cup",
+                "reason": "no ik",
+            },
+            "grasp_coverage": [
+                {
+                    "hand": "eef",
+                    "target": "cup",
+                    "cache_status": "present",
+                    "in_cone_grasps": 4,
+                }
+            ],
+            "segments": [
+                {
+                    "segment_id": 0,
+                    "name": "pick_cup",
+                    "success": True,
+                    "outcome_kind": "succeeded",
+                },
+                {
+                    "segment_id": 1,
+                    "name": "place_cup",
+                    "success": False,
+                    "outcome_kind": "runtime_failed",
+                    "plan_failures": [{"messages": ["no ik"]}],
+                },
+            ],
+        },
+        {
+            "schema": "task-program-diagnosis/v1",
+            "deployment": "task.yaml",
+            "renderer": "no-render",
+            "seed": 202,
+            "completed": False,
+            "success": False,
+            "wall_s": 9.0,
+            "segments_passed": 1,
+            "segments_total": 2,
+            "first_failure": {
+                "layer": LAYER_DYNAMIC_EXEC,
+                "segment_index": 1,
+                "segment_name": "place_cup",
+                "reason": "settle timeout",
+            },
+            "grasp_coverage": [
+                {
+                    "hand": "eef",
+                    "target": "cup",
+                    "cache_status": "present",
+                    "in_cone_grasps": 8,
+                }
+            ],
+            "segments": [
+                {
+                    "segment_id": 0,
+                    "name": "pick_cup",
+                    "success": True,
+                    "outcome_kind": "succeeded",
+                    "unintended_disturbances": [{"uid": "tray", "delta_pos_m": 0.03}],
+                },
+                {
+                    "segment_id": 1,
+                    "name": "place_cup",
+                    "success": False,
+                    "outcome_kind": "post_policy_failed",
+                    "failure_reason": "settle_timeout",
+                },
+            ],
+        },
+    ]
+    agg = aggregate_multi_seed_diagnosis(reports)
+    assert agg["schema"] == MULTI_SCHEMA_VERSION
+    assert agg["passed_count"] == 1
+    assert agg["total_count"] == 3
+    assert agg["all_passed"] is False
+    assert agg["first_failure_layer_counts"] == {
+        LAYER_NONE: 1,
+        LAYER_PLANNING_IK: 1,
+        LAYER_DYNAMIC_EXEC: 1,
+    }
+    assert len(agg["fragile_segments"]) == 1
+    fragile = agg["fragile_segments"][0]
+    assert fragile["segment_id"] == 1
+    assert fragile["name"] == "place_cup"
+    assert fragile["failure_seeds"] == [101, 202]
+    assert fragile["pass_rate"] == pytest.approx(1 / 3, abs=1e-3)
+    assert agg["per_segment"][0]["disturbance_seeds"] == [202]
+    assert agg["grasp_coverage_summary"] == [
+        {
+            "hand": "eef",
+            "target": "cup",
+            "cache_statuses": ["present"],
+            "min_in_cone_grasps": 4,
+            "max_in_cone_grasps": 12,
+        }
+    ]
+    digest = json.loads(format_multi_seed_diagnosis_summary(agg))
+    assert digest["passed_count"] == 1
+    assert digest["fragile_segments"][0]["name"] == "place_cup"
