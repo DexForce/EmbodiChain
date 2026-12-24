@@ -1626,6 +1626,10 @@ def test_prune_scratch_caches_multi_seed_aggregation_and_auto_long_horizon_gate(
     assert cli._parse_dev_verify_seeds("auto", 101, segment_count=12) == (202, 303, 404)
     pour_sel = TASKS_DIR / "manipulation/tableware/pour_water/task.cobotmagic.yaml"
     assert count_deployment_segments(pour_sel) == 4
+    stack_sel = (
+        TASKS_DIR / "manipulation/tableware/stack_blocks_two/task.ur5.dexuni.yaml"
+    )
+    assert count_deployment_segments(stack_sel) == 2
 
     parser = cli.build_parser()
     run_args = parser.parse_args(
