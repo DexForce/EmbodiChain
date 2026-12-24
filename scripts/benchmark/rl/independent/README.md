@@ -1,17 +1,18 @@
 # Independent reinforcement learning runs
 
-**31 of 57 pairs pass with 4,096 parallel training environments** as of
+**32 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 27/42 | 4/15 | 31/57 |
-| All recorded sizes | 27/42 | 4/15 | 31/57 |
+| 4,096 | 28/42 | 4/15 | 32/57 |
+| All recorded sizes | 28/42 | 4/15 | 32/57 |
 
-All four visual results now have a 4,096-environment run. Earlier training
-sizes remain in the linked experiment records.
+The five priority reruns all passed at 4,096 environments. Each task and
+method pair counts once, including when a separate historical transfer
+also passed. The links give the training settings and earlier results.
 
 | Task and method | Update | Transitions | Validation | Benchmark |
 | --- | ---: | ---: | ---: | ---: |
@@ -19,10 +20,7 @@ sizes remain in the linked experiment records.
 | [Camera CartPole APG](diff_cartpole_camera/README.md#apg) | 70 | 18,350,080 | 226/256 | 226/256 |
 | [Camera CartPole SHAC](diff_cartpole_camera/README.md#shac-eager) | 280 | 36,700,160 | 236/256 | 246/256 |
 | [Navigation PPO](#navigation-ppo-with-direct-rotor-commands) | 275 | 27,033,600 | 209/256 | 220/256 |
-
-The [OpenArm APG transfer](diff_openarm_drawer/apg/README.md) is separate.
-The original policy trained in the example suite and transferred to the EC
-task. A fresh 4,096-environment run has yet to pass.
+| [OpenArm drawer APG](diff_openarm_drawer/apg/README.md) | 400 | 13,107,200 | 209/256 | 205/256 |
 
 A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
