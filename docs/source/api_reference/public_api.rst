@@ -79,6 +79,38 @@ Deterministic lattice sampling for primitive, revolved and closed mesh fill volu
 
 .. autofunction:: embodichain.compute.geometry.particles.sample_volume_particles
 
+embodichain.compute.geometry.dexterous
+--------------------------------------
+
+Prepare rigid collision shapes and find the first allowed contact of each
+independently driven finger in object coordinates.
+
+.. currentmodule:: embodichain.compute.geometry.dexterous
+
+.. autosummary::
+   :nosignatures:
+
+   GraspFinger
+   DexterousHand
+   GraspTarget
+   ContactHit
+   GraspRejected
+
+.. autoclass:: GraspFinger
+   :members:
+
+.. autoclass:: DexterousHand
+   :members:
+
+.. autoclass:: GraspTarget
+   :members:
+
+.. autoclass:: ContactHit
+   :members:
+
+.. autoclass:: GraspRejected
+   :members:
+
 embodichain.compute.geometry.polygon
 ------------------------------------
 
@@ -174,6 +206,21 @@ Cached URDF kinematics and mass/COM data provide simulator-independent holding t
 .. autoclass:: URDFGravityCompensation
    :members: torques
 
+
+embodichain.compute.kinematics.hand
+-----------------------------------
+
+Expand URDF mimic coordinates and compute link poses in the fixed root frame.
+
+.. currentmodule:: embodichain.compute.kinematics.hand
+
+.. autosummary::
+   :nosignatures:
+
+   HandFK
+
+.. autoclass:: HandFK
+   :members:
 
 embodichain.compute.kinematics.ik_path
 --------------------------------------
@@ -3558,7 +3605,7 @@ Run independent grasp retention trials on a dynamic target in replicated physics
    GraspValidator
 
 .. autoclass:: GraspValidator
-   :members: validate, drop_objects, restore_placement, close
+   :members: for_dexterous_hand, validate_joint_targets, validate, drop_objects, restore_placement, close
 
 embodichain.lab.sim.affordance.grasp.labeling
 ---------------------------------------------
@@ -7777,8 +7824,9 @@ environment while restoring the caller's existing global random states.
 Physical grasp validation
 =========================
 
-Run trials with :class:`~embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
-and summarize the results with the benchmark utilities below.
+Use :class:`~embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator`
+to run trials with parallel-jaw grippers or dexterous hands. The utilities
+below summarize results from the grasp pose generator benchmark.
 
 .. currentmodule:: embodichain.extensions.benchmarks.grasp_pose_generator.metrics
 

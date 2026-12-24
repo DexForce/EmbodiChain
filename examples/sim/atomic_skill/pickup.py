@@ -35,6 +35,7 @@ from embodichain.lab.sim.cfg import RigidObjectCfg
 from embodichain.lab.sim.objects import RigidObject, Robot
 from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.utils import logger
+from examples.sim.atomic_skill.defaults import _add_gripper_args, _validate_gripper
 from examples.sim.atomic_skill.support import (
     DEFAULT_GRIPPER_CLOSE_QPOS,
     DEXUNI_CUBE_CLOSE_QPOS,
@@ -77,14 +78,18 @@ def parse_arguments() -> argparse.Namespace:
     """Parse command-line arguments for the PickUp tutorial."""
     parser = create_tutorial_argument_parser(
         "Demonstrate PickUp on a cube.",
+        default_robot=None,
         features=("affordance_sampling", "grasp_sampling", "visualize_axes"),
     )
-    parser.add_argument("--gripper", choices=("default", "so101"), default="default")
+    _add_gripper_args(parser)
+    parser.set_defaults(skill="pickup")
     parser.add_argument(
         "--approach", choices=[*APPROACH_DIRECTIONS, "custom"], default="top"
     )
     parser.add_argument("--custom_approach_direction", type=float, nargs=3)
-    return parse_affordance_sampling_arguments(parser)
+    args = parse_affordance_sampling_arguments(parser)
+    _validate_gripper(args)
+    return args
 
 
 def _so101_fixture(
@@ -216,6 +221,12 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
+    if getattr(args, "gripper", "default") == "revo1":
+        from examples.sim.atomic_skill.revo1 import run as run_revo1
+
+        run_revo1(args)
+        return
+
     with sample_simulation(args) as sim:
         _simulate(sim, args)
 

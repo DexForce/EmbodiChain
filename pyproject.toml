@@ -59,7 +59,7 @@ dev = ["embodichain[dev]"]
 
 [project.optional-dependencies]
 dev = ["black==26.10.1", "pytest"]
-all = ["embodichain[extensions,learning,gensim,geometry,mcp,policy-deploy,rigidformer]"]
+all = ["embodichain[extensions,learning,gensim,geometry,dex-grasp,mcp,policy-deploy,rigidformer]"]
 learning = [
   "wandb>=0.21.0",
   "tensorboard>=2.20.0",
@@ -77,6 +77,13 @@ mcp = ["mcp>=2,<3"]
 geometry = [
   # Optional mesh inputs for pure numerical geometry; no simulation/FCL backend.
   "trimesh>=4.9",
+]
+dex-grasp = [
+  "trimesh>=4.9",
+  "coal>=3.0",
+  "coacd>=1.0",
+  "rtree>=1.4",
+  "open3d>=0.19",
 ]
 rigidformer = [
   "embodichain-extensions",

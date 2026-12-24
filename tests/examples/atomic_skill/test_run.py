@@ -16,11 +16,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 import torch
 
@@ -43,7 +46,7 @@ from examples.sim.atomic_skill.support import (
     create_franka_panda_robot_cfg,
 )
 from embodichain.lab.sim.atomic_skills import TimedTrajectory
-from embodichain.lab.sim.cfg import RobotCfg
+from embodichain.lab.sim.cfg import MimicComplianceCfg, RobotCfg
 from embodichain.extensions.benchmarks.motion_generation import _atomic_fixtures
 from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
     _create_franka_native_hand_cfg,
@@ -520,6 +523,7 @@ def test_every_sample_defaults_to_one_reference_environment(skill: str) -> None:
         launcher._create_parser().parse_args(["--skill", skill])
     )
     assert isinstance(cfg, AtomicSkillRunCfg)
+    assert cfg.robot == "ur5"
     assert cfg.variants == 1
     assert not cfg.affordance_enabled and not cfg.trajectory_enabled
     assert _scene_args(cfg).num_envs == 1
@@ -591,6 +595,328 @@ def test_variant_count_is_the_parallel_environment_count(count: int, mode: str) 
     )
 
 
+def test_revo1_preset_forwards_the_selected_grasp_to_the_scene() -> None:
+    parser = launcher._create_parser()
+    pickup = parser.parse_args(["--skill", "pickup", "--gripper", "revo1"])
+    defaults = _scene_args(launcher._resolve_sample(pickup))
+    assert (defaults.robot, defaults.gripper, defaults.num_envs) == ("ur10", "revo1", 1)
+    assert defaults.physics == "newton"
+    assert defaults.grasps is None and defaults.candidate_id is None
+
+    fresh = parser.parse_args(
+        [
+            "--skill",
+            "place",
+            "--gripper",
+            "revo1",
+            "--mesh",
+            "target.obj",
+            "--grasp-count",
+            "48",
+            "--approach-direction",
+            "0",
+            "1",
+            "0",
+            "--approach-direction",
+            "0",
+            "0",
+            "-1",
+            "--approach-samples",
+            "5",
+            "--approach-angle-deg",
+            "40",
+            "--pregrasp-clearance",
+            "0.003",
+            "--max-candidates",
+            "12",
+            "--seed",
+            "7",
+        ]
+    )
+    sampled = _scene_args(launcher._resolve_sample(fresh))
+    assert (sampled.mesh, sampled.grasp_count, sampled.sampling_seed) == (
+        "target.obj",
+        48,
+        7,
+    )
+    assert sampled.grasps is None
+    assert sampled.robot == "ur10"
+    assert sampled.physics == "newton"
+    assert sampled.approach_direction == [[0.0, 1.0, 0.0], [0.0, 0.0, -1.0]]
+    assert (
+        sampled.approach_samples,
+        sampled.approach_angle_deg,
+        sampled.max_candidates,
+        sampled.pregrasp_clearance,
+    ) == (5, 40.0, 12, 0.003)
+
+    place = parser.parse_args(
+        [
+            "--skill",
+            "place",
+            "--gripper",
+            "revo1",
+            "--robot",
+            "ur5",
+            "--physics",
+            "default",
+            "--grasps",
+            "cylinder/validated.npz",
+            "--candidate-id",
+            "0",
+        ]
+    )
+    selected = _scene_args(launcher._resolve_sample(place))
+    assert selected.robot == "ur5"
+    assert selected.physics == "default"
+    assert selected.grasps == "cylinder/validated.npz"
+    assert selected.candidate_id == 0
+
+
+@pytest.mark.parametrize(
+    "skill, extra, tuned",
+    [
+        ("pickup", [], True),
+        ("pickup", ["--object", "cylinder"], True),
+        ("pickup", ["--object", "cube"], True),
+        ("pickup", ["--object", "box"], True),
+        ("pickup", ["--mesh", "part.obj"], True),
+        ("pickup", ["--grasps", "validated.npz", "--candidate-id", "7"], True),
+        ("pickup", ["--physics", "default"], False),
+        ("pickup", ["--robot", "ur5"], False),
+        ("place", [], False),
+    ],
+)
+def test_revo1_mounted_pickup_physics(
+    monkeypatch: pytest.MonkeyPatch, skill: str, extra: list[str], tuned: bool
+) -> None:
+    from contextlib import nullcontext
+
+    from examples.sim.atomic_skill import revo1, support
+
+    args = launcher._create_parser().parse_args(
+        ["--skill", skill, "--gripper", "revo1", *extra]
+    )
+    scene = _scene_args(launcher._resolve_sample(args))
+    cfg = RobotCfg()
+    cfg.joint_drive_props.damping = {"arm": 1000.0, "eef": 0.06}
+    hand = SimpleNamespace(robot_cfg=cfg)
+    monkeypatch.setattr(revo1, "_validated_gripper", lambda _: hand)
+    simulation = Mock(return_value=nullcontext())
+    monkeypatch.setattr(revo1, "sample_simulation", simulation)
+    monkeypatch.setattr(revo1, "_simulate", Mock())
+    revo1.run(scene)
+
+    options = simulation.call_args.kwargs.get("newton_solver_options")
+    assert cfg.joint_drive_props.damping == {
+        "arm": 1000.0,
+        "eef": 0.18 if tuned else 0.06,
+    }
+    if tuned:
+        assert cfg.joint_drive_props.armature == {"eef": 0.003, "RIGHT_.*_PIP": 0.0003}
+        shared = support._tutorial_physics_cfg("newton", gripper="revo1")
+        assert options["vbd_options"] == {
+            **shared.solver_cfg["vbd_options"],
+            "rigid_contact_stick_freeze_translation_eps": 0.0,
+        }
+    else:
+        assert not cfg.joint_drive_props.armature
+        assert options is None
+
+
+def test_revo1_release_targets_the_supported_object_pose() -> None:
+    from examples.sim.atomic_skill._revo1_scene import Revo1Scene
+
+    scene = Revo1Scene.__new__(Revo1Scene)
+    scene.start = torch.eye(4, dtype=torch.float64)
+    scene.start[:3, 3] = torch.tensor([0.45, -0.1, 0.251])
+    scene.place_target = np.array([0.45, -0.1, 0.25])
+    held = np.array(
+        [[0, 0, 1, -0.06], [0, 1, 0, 0.02], [-1, 0, 0, 0.04], [0, 0, 0, 1]],
+        dtype=float,
+    )
+    scene.gripper = SimpleNamespace(measured_object_from_tcp=held)
+    palm = scene.release_pose(offset_y=0.16)
+    expected = torch.eye(4, dtype=scene.start.dtype)
+    expected[:3, 3] = expected.new_tensor([0.45, 0.06, 0.25])
+    torch.testing.assert_close(
+        palm @ torch.linalg.inv(torch.from_numpy(held)), expected
+    )
+
+
+def test_revo1_transport_excludes_release_and_flags_lost_evidence(
+    tmp_path: Path,
+) -> None:
+    from examples.sim.atomic_skill._revo1_scene import _pre_release
+
+    phases = ["pick_up.lift"] + ["place.approach"] * 4 + ["place.release", "settle"]
+    poses = np.tile(np.eye(4), (len(phases), 1, 1))
+    poses[4, :3, 3] = [0.003, 0.004, 0.212]
+    contacts = np.zeros((len(phases), 6), dtype=bool)
+    contacts[[1, 4], :3] = True
+    contacts[2, -1] = True  # Missing evidence is distinct from the loss at frame 3.
+    np.savez(
+        tmp_path / "trajectory.npz",
+        phase=phases,
+        contacts=contacts,
+        world_from_object=poses,
+        table_z=0.18,
+        place_target=[0.0, 0.0, 0.21],
+    )
+    report = _pre_release(tmp_path, np.array([[0, 0, 0.04], [0, 0, -0.03]]))
+    assert not report["complete_evidence"]
+    assert report["carry_frames"] == 4
+    assert report["opposing_contact_frames"] == 2
+    assert report["unsupported_loss_frames"] == 1
+    assert report["mesh_gap_mm"] == pytest.approx(2.0)
+    assert report["xy_error_mm"] == pytest.approx(5.0)
+
+
+def test_revo1_place_reports_a_late_drop_without_aborting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from examples.sim.atomic_skill import _revo1_scene as revo1
+
+    # The hand clears the object by the end of opening. Support is lost later.
+    phases = [
+        "pick_up.approach",
+        "pick_up.lift",
+        "place.approach",
+        "place.release",
+        "place.release",
+        "settle",
+    ]
+    poses = np.tile(np.eye(4), (len(phases), 1, 1))
+    poses[1, 2, 3] = 0.1
+    poses[-1, 0, 3] = 0.2
+    contacts = np.zeros((len(phases), 6), dtype=bool)
+    contacts[1:4, :3] = True
+    contacts[[0, 2, 3, 4], 3] = True
+    np.savez(
+        tmp_path / "trajectory.npz",
+        phase=phases,
+        contacts=contacts,
+        world_from_object=poses,
+        table_z=0.0,
+        place_target=np.zeros(3),
+        qpos=np.zeros((len(phases), 1)),
+        dt_s=0.01,
+        candidate_id=7,
+    )
+
+    run = Mock(replays=[{}])
+    scene = revo1.Revo1Scene.__new__(revo1.Revo1Scene)
+    scene.args = SimpleNamespace(skill="place", run=run)
+    scene.gripper = SimpleNamespace(candidate_id=7, mesh_vertices=np.zeros((1, 3)))
+    scene.out = tmp_path
+    scene.phases = phases
+    scene.sim = Mock()
+    scene.robot = Mock()
+    scene._play = Mock(return_value=False)
+    scene._record = Mock()
+    scene._save = Mock()
+    compiled = SimpleNamespace(plan_success=torch.tensor([True]))
+    monkeypatch.setattr(revo1, "_compile_demo", lambda *args: compiled)
+    scene.execute(Mock())
+
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["checks"]["release_endpoint"]
+    assert not result["checks"]["release"]
+    assert result["success"] is False
+    assert run.replays[0]["measured_task_success"] is False
+
+
+def test_revo1_accepts_only_the_command_pair_that_passed_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from examples.sim.atomic_skill import revo1_gripper as gripper
+    from embodichain.extensions.robots.universal_robots import ur_robot
+
+    urdf = tmp_path / "hand.urdf"
+    urdf.write_text(
+        '<robot><joint name="tip"><mimic joint="b" multiplier="1.2" offset="0.1"/></joint></robot>'
+    )
+    names = ["a", "b"]
+    source = SimpleNamespace(fpath=urdf, control_parts={"eef": names})
+    monkeypatch.setattr(gripper.BrainCoRevo1Cfg, "from_dict", lambda _: source)
+    hand = SimpleNamespace(
+        active_names=names,
+        full_names=[*names, "tip"],
+        expand=lambda q: np.r_[q, 1.2 * q[1] + 0.1],
+    )
+    monkeypatch.setattr(gripper, "HandFK", lambda *args, **kwargs: hand)
+    monkeypatch.setattr(ur_robot, "get_data_path", lambda path: path)
+    mesh = dict(mesh_vertices=np.eye(3), mesh_triangles=np.array([[0, 1, 2]]))
+    np.savez(tmp_path / "candidates.npz", **mesh)
+    archive = tmp_path / "validated.npz"
+    pose = np.eye(4)
+    held = pose.copy()
+    held[2, 3] = 0.003
+    fields = dict(
+        object_from_tcp=pose,
+        pregrasp_qpos=np.zeros(2),
+        contact_qpos=np.array([0.2, 0.3]),
+        target_qpos=np.array([0.25, 0.35]),
+    )
+    trial = dict(
+        candidate_id=8,
+        joint_names=names,
+        status="ok",
+        success=True,
+        lift_success=True,
+        disturbance={"success": True},
+        hold={"success": True},
+        hand_support_contact=False,
+        measured={"hold": {"object_from_tcp": held.tolist()}},
+        **{key: value.tolist() for key, value in fields.items()},
+    )
+    report = dict(
+        hand_urdf_sha256=hashlib.sha256(urdf.read_bytes()).hexdigest(), trials=[trial]
+    )
+    records = tmp_path / "trials.json"
+    records.write_text(json.dumps(report))
+    arrays = dict(
+        **mesh,
+        candidate_ids=[8],
+        joint_names=names,
+        object_from_palm=pose[None],
+        measured_object_from_tcp=held[None],
+        **{key: value[None] for key, value in fields.items()},
+    )
+    np.savez(archive, **arrays)
+    selected = gripper.load_revo1_gripper(archive)
+    assert selected.robot_cfg.solver_cfg["arm"].ur_type == "ur10"
+    assert selected.robot_cfg.control_parts["arm"][0] == "Joint1"
+    newton = gripper.load_revo1_gripper(archive, physics="newton")
+    assert newton.robot_cfg.mimic_compliance is None
+    assert newton.robot_cfg.root_props.newton_mimic_solref == (0.001, 1.0)
+    assert newton.robot_cfg.joint_drive_props.target_mode["tip"] == "none"
+    legacy = gripper.load_revo1_gripper(archive, robot="ur5")
+    assert legacy.robot_cfg.solver_cfg["arm"].ur_type == "ur5"
+    assert legacy.robot_cfg.control_parts["arm"][0] == "joint1"
+    for cfg in (selected.robot_cfg, legacy.robot_cfg):
+        assert cfg.mimic_compliance == {"b": MimicComplianceCfg(0.0, 0.0)}
+        assert cfg.joint_drive_props.target_mode["tip"] == "none"
+        assert cfg.init_qpos[-1] == pytest.approx(0.1)
+    np.testing.assert_array_equal(legacy.object_from_tcp, selected.object_from_tcp)
+    np.testing.assert_array_equal(legacy.target_qpos, selected.target_qpos)
+    assert selected.candidate_id == 8
+    np.testing.assert_array_equal(selected.object_from_tcp, pose)
+    np.testing.assert_array_equal(selected.measured_object_from_tcp, held)
+    np.testing.assert_array_equal(selected.contact_qpos, [0.2, 0.3])
+    with pytest.raises(ValueError, match="validated grasp with ID"):
+        gripper.load_revo1_gripper(archive, candidate_id=3)
+    np.savez(archive, **{**arrays, "target_qpos": [[0.25, 0.45]]})
+    with pytest.raises(ValueError, match="mismatched target_qpos"):
+        gripper.load_revo1_gripper(archive)
+    # A nominal success flag cannot override incomplete stage evidence.
+    np.savez(archive, **arrays)
+    trial["disturbance"] = None
+    records.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="did not pass"):
+        gripper.load_revo1_gripper(archive, candidate_id=8)
+
+
 @pytest.mark.parametrize(
     "arguments,message",
     (
@@ -603,6 +929,19 @@ def test_variant_count_is_the_parallel_environment_count(count: int, mode: str) 
         (["--arena-space", "nan"], "finite"),
         (["--device", ""], "device must"),
         (["--save-video", "--renderer", "no-render"], "requires a renderer"),
+        (["--record-size", "0", "720"], "positive even dimensions"),
+        (["--record-size", "1280", "721"], "positive even dimensions"),
+        (["--gripper", "revo1", "--robot", "franka"], "requires --robot ur10 or ur5"),
+        (["--gripper", "revo1", "--variants", "2"], "--variants 1"),
+        (["--candidate-id", "4"], "require --gripper revo1"),
+        (["--gripper", "revo1", "--grasp-count", "0"], "must be positive"),
+        (["--gripper", "revo1", "--approach-direction", "0", "0", "0"], "nonzero"),
+        (["--gripper", "revo1", "--max-candidates", "0"], "must be positive"),
+        (["--gripper", "revo1", "--pregrasp-clearance", "-1"], "nonnegative"),
+        (
+            ["--gripper", "revo1", "--grasp-count", "16", "--grasps", "validated.npz"],
+            "cannot be used",
+        ),
     ),
 )
 def test_invalid_cli_settings_fail_before_simulation(

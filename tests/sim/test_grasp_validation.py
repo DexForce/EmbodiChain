@@ -410,6 +410,194 @@ def test_width_targets_follow_native_joint_order_and_hold_through_lift(
     torch.testing.assert_close(commands[-1, :, 2], torch.full((2,), 0.18))
 
 
+@pytest.fixture
+def dexterous_trial(
+    tmp_path: Path, trial_validator: GraspValidator
+) -> tuple[GraspValidator, dict]:
+    """Permute input, simulator and URDF joint orders independently."""
+    source = tmp_path / "hand.urdf"
+    source.write_text("""<robot name="hand">
+        <link name="palm"/><link name="thumb"/><link name="prox"/><link name="tip"/>
+        <joint name="thumb_joint" type="revolute">
+            <parent link="palm"/><child link="thumb"/><limit lower="0" upper="1"/>
+        </joint>
+        <joint name="finger_joint" type="revolute">
+            <parent link="palm"/><child link="prox"/><limit lower="0" upper="1"/>
+        </joint>
+        <joint name="follower" type="revolute">
+            <parent link="prox"/><child link="tip"/><limit lower="0" upper="1.5"/>
+            <mimic joint="finger_joint" multiplier="2" offset="0.1"/>
+        </joint></robot>""")
+    v = trial_validator
+    v.root_tcp = torch.eye(4)
+    v.root_tcp[0, 3] = 0.02
+    v._dex = grasp_validation._DexterousHand(
+        source,
+        "palm",
+        ("thumb_joint", "finger_joint"),
+        v.root_tcp,
+        np.eye(4),
+        (("thumb",), ("prox", "tip")),
+        3.0,
+        0.06,
+        0.4,
+        0.8,
+    )
+    v.hand.joint_names = [
+        "stage_0",
+        "stage_1",
+        "stage_2",
+        "follower",
+        "thumb_joint",
+        "finger_joint",
+    ]
+    # Two real trials and a padded arena. Simulate the same planned TCP with
+    # distinct measured hand configurations and a moving object.
+    v.sim.num_envs = 3
+    v.initial = torch.eye(4).repeat(3, 1, 1)
+    palm = v.initial.clone()
+    palm[:, 0, 3] = 0.01
+    obj = v.initial.clone()
+    obj[:, 0, 3] = 0.025
+    v.hand.get_link_pose.return_value = palm
+    v.obj.get_local_pose.return_value = obj
+    v._clearance = lambda _: torch.full((3,), 0.09)
+    v.hand.get_qpos.return_value = torch.tensor(
+        [
+            [0.0, 0.0, 0.0, 0.7, 0.25, 0.30],
+            [0.0, 0.0, 0.0, 0.9, 0.35, 0.40],
+            [0.0, 0.0, 0.0, 0.9, 0.35, 0.40],
+        ]
+    )
+
+    v._geometry_contacts = False
+    v.target_id = torch.full((3, 1), 1)
+    v.support_id = torch.full((3, 1), 2)
+    v.pad_ids = torch.tensor([[3, 4, 5, 6]]).expand(3, -1)
+    # Target pairs for thumb, prox, tip, palm and support. Leave a stale
+    # hand/support pair in the final slot until marked valid by a test.
+    data = dict(
+        user_ids=torch.tensor(
+            [[[3, 1], [1, 4], [1, 5], [6, 1], [1, 2], [6, 2]]]
+        ).repeat(3, 1, 1),
+        is_valid=torch.zeros(3, 6, dtype=torch.bool),
+        impulse_valid=torch.ones(3, 6, dtype=torch.bool),
+        impulse=torch.ones(3, 6),
+        distance=torch.zeros(3, 6),
+    )
+
+    def contacts() -> None:
+        step = v.sim.update.call_count
+        # Transfer contact from the tip to the proximal link after lift.
+        touching = step > 60
+        data["is_valid"][:, :4] = torch.tensor(
+            [
+                [touching, step > 200, touching and step <= 200, False],
+                [True, False, step <= 320, True],
+                [False, False, False, False],
+            ]
+        )
+        data["is_valid"][:, 4] = step <= 120
+
+    v.sensor.update.side_effect = contacts
+    v.sensor.get_data.return_value = data
+    v.sensor.get_latest_contact_loss_mask.return_value = torch.zeros(
+        3, dtype=torch.bool
+    )
+    inputs = dict(
+        object_from_tcp=v.initial[:2],
+        joint_names=["finger_joint", "thumb_joint"],
+        pregrasp_qpos=[[0.1, 0.2], [0.2, 0.1]],
+        contact_qpos=[[0.35, 0.4], [0.45, 0.5]],
+        target_qpos=[[0.4, 0.45], [0.5, 0.6]],
+    )
+    return v, inputs
+
+
+def test_dexterous_targets_and_state_stay_paired_through_partial_batch(
+    dexterous_trial: tuple[GraspValidator, dict],
+) -> None:
+    v, inputs = dexterous_trial
+    # The finger itself can reach 0.8, but its coupled follower cannot.
+    with pytest.raises(ValueError, match="finger_joint"):
+        v.validate_joint_targets(**dict(inputs, target_qpos=[[0.8, 0.45], [0.5, 0.6]]))
+    v.hand.set_state.assert_not_called()
+    first, second = v.validate_joint_targets(**inputs, record_trajectory=True)
+    reset = v.hand.set_state.call_args.kwargs["qpos"]
+    torch.testing.assert_close(
+        reset[:2, 3:], torch.tensor([[0.3, 0.2, 0.1], [0.5, 0.1, 0.2]])
+    )
+    # Followers must be reset but never receive a drive command.
+    # The 60-step approach is followed by 32 steps to contact, then preload.
+    closure = v.hand.set_qpos.call_args_list[60 + 32 - 1]
+    assert closure.kwargs["joint_ids"] == [0, 1, 2, 5, 4]
+    torch.testing.assert_close(
+        closure.args[0][:2, 3:], torch.tensor(inputs["contact_qpos"])
+    )
+    torch.testing.assert_close(
+        v.hand.set_qpos.call_args.args[0][:2, 3:], torch.tensor(inputs["target_qpos"])
+    )
+    assert first["success"] and not first["approach_contact"]
+    assert not first["hand_support_contact"] and first["hand_support_stage"] is None
+    assert second["approach_contact"] and second["failure_stage"] == "hold"
+    hold = first["measured"]["hold"]
+    np.testing.assert_allclose(hold["measured_qpos"], [0.30, 0.25])
+    np.testing.assert_allclose(hold["measured_qpos_full"], [0.25, 0.30, 0.7])
+    assert hold["object_from_tcp"][0][3] == pytest.approx(0.005)
+    assert second["measured"]["hold"]["palm_contact"]
+    assert second["measured"]["hold"]["group_contacts"] == [True, False]
+    assert first["trajectory"]["phase"][199] == "lift"
+    assert first["trajectory"]["measured_qpos"][-1] == hold["measured_qpos"]
+
+
+@pytest.mark.parametrize("geometry", [False, True])
+def test_dexterous_transient_hand_support_disqualifies_an_airborne_grasp(
+    dexterous_trial: tuple[GraspValidator, dict], geometry: bool
+) -> None:
+    v, inputs = dexterous_trial
+    v._geometry_contacts = geometry
+    data = v.sensor.get_data.return_value
+    if geometry:
+        data["impulse_valid"][:, -1] = False
+        data["impulse"][:, -1] = 0.0
+    # A palm hits the table during approach. In the other row a finger touches
+    # only at the close endpoint, with the opposite contact actor order.
+    data["user_ids"][1, -1] = torch.tensor([2, 5])
+
+    def read_contacts() -> dict[str, torch.Tensor]:
+        step = v.sim.update.call_count
+        data["is_valid"][0, -1] = step == 11
+        data["is_valid"][1, -1] = step == 120
+        return data
+
+    v.sensor.get_data.side_effect = read_contacts
+    first, second = v.validate_joint_targets(**inputs, record_trajectory=geometry)
+    assert first["lift_success"] and first["hold"]["success"]
+    assert not first["success"] and first["failure_stage"] == "hand_support"
+    assert first["hand_support_contact"] and first["hand_support_stage"] == "approach"
+    assert not first["approach_contact"]
+    assert not first["measured"]["close"]["hand_support_contact"]
+    assert second["hand_support_stage"] == "close"
+    assert second["measured"]["close"]["hand_support_contact"]
+    if geometry:
+        assert np.flatnonzero(first["trajectory"]["hand_support_contact"]).tolist() == [
+            10
+        ]
+
+
+def test_dexterous_missing_observation_between_endpoints_disqualifies_only_its_row(
+    dexterous_trial: tuple[GraspValidator, dict],
+) -> None:
+    v, inputs = dexterous_trial
+    v.sensor.get_latest_contact_loss_mask.side_effect = lambda: torch.tensor(
+        [v.sim.update.call_count == 10, False, False]
+    )
+    missing, complete = v.validate_joint_targets(**inputs)
+    assert missing["status"] == "missing" and not missing["success"]
+    assert complete["status"] == "ok" and "trajectory" not in complete
+    assert complete["measured"]["hold"]["group_contacts"] == [True, False]
+
+
 @pytest.mark.parametrize("missing_stage", [None, "close", "lift", "shake_end", "hold"])
 def test_contact_at_close_is_independent_of_lift_and_later_evidence(
     trial_validator: GraspValidator, missing_stage: str | None
@@ -516,10 +704,10 @@ def test_dh_qpos_respects_mimic_and_travel(
         )
 
 
+@pytest.mark.parametrize("scheme", ["relative", "package", "file"])
 def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
-    tmp_path, monkeypatch
-):
-    import os
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scheme: str
+) -> None:
     import xml.etree.ElementTree as ET
     from embodichain.data import get_data_path
     from embodichain.robot_registry import resolve_robot_cfg
@@ -531,8 +719,19 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
     derived = Path("derived/hand.urdf")
     derived.parent.mkdir()
     xml = ET.parse(source)
+    expected = []
     for mesh in xml.iter("mesh"):
-        mesh.set("filename", str(Path("../assets") / mesh.attrib["filename"]))
+        filename = mesh.attrib["filename"]
+        asset = (source.parent / filename).resolve(strict=True)
+        expected.append(asset)
+        mesh.set(
+            "filename",
+            {
+                "relative": f"../assets/{filename}",
+                "package": f"package://assets/{filename}",
+                "file": asset.as_uri(),
+            }[scheme],
+        )
     xml.write(derived)
     stage = tmp_path / "stage"
     stage.mkdir()
@@ -554,9 +753,13 @@ def test_stage_preserves_relative_meshes_native_limits_and_rounded_pika_opening(
     assert staged.find("joint[@name='stage_mount']/child").get("link") == hand.root_link
     meshes = staged.findall(".//mesh")
     # Native importers normalize parent components before opening a mesh.
-    assert meshes and all(
-        Path(os.path.normpath(stage / mesh.attrib["filename"])).is_file()
-        for mesh in meshes
+    assert (
+        meshes
+        and [
+            Path(os.path.normpath(stage / mesh.attrib["filename"])).resolve(strict=True)
+            for mesh in meshes
+        ]
+        == expected
     )
     assert hand.qpos_limits == dict(zip(joints, [[lower, 0.05], [-0.001, 0.05]]))
     assert hand.joint_commands["open"] == dict.fromkeys(joints, 0.05)

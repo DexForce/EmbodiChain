@@ -1033,6 +1033,8 @@ dependencies = [
 
 [package.optional-dependencies]
 all = [
+    { name = "coacd" },
+    { name = "coal" },
     { name = "colorama" },
     { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "einops" },
@@ -1046,11 +1048,13 @@ all = [
     { name = "matplotlib" },
     { name = "mcp" },
     { name = "onnxruntime-gpu" },
+    { name = "open3d" },
     { name = "opencv-python-headless", version = "4.12.0.88", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
     { name = "opencv-python-headless", version = "4.13.0.92", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "pyrender" },
     { name = "requests" },
     { name = "roma" },
+    { name = "rtree" },
     { name = "tensorboard" },
     { name = "torchcodec", version = "0.10.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
     { name = "torchcodec", version = "0.11.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
@@ -1061,6 +1065,13 @@ all = [
 dev = [
     { name = "black" },
     { name = "pytest" },
+]
+dex-grasp = [
+    { name = "coacd" },
+    { name = "coal" },
+    { name = "open3d" },
+    { name = "rtree" },
+    { name = "trimesh" },
 ]
 extensions = [
     { name = "embodichain-extensions" },
@@ -1114,11 +1125,13 @@ requires-dist = [
     { name = "av", specifier = ">=12" },
     { name = "black", marker = "extra == 'dev'", specifier = "==26.10.1" },
     { name = "casadi" },
+    { name = "coacd", marker = "extra == 'dex-grasp'", specifier = ">=1.0" },
+    { name = "coal", marker = "extra == 'dex-grasp'", specifier = ">=3.0" },
     { name = "colorama", marker = "extra == 'policy-deploy'", specifier = ">=0.4.6" },
     { name = "datasets", marker = "python_full_version >= '3.12' and extra == 'learning'", specifier = ">=5.0.1" },
     { name = "dexsim-engine", specifier = "==0.7.0", index = "http://pyp.open3dv.site:2345/simple/" },
     { name = "einops", marker = "extra == 'rigidformer'", specifier = ">=0.8.1" },
-    { name = "embodichain", extras = ["extensions", "gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
+    { name = "embodichain", extras = ["dex-grasp", "extensions", "gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
     { name = "embodichain-extensions", marker = "extra == 'extensions'", editable = "extensions" },
     { name = "embodichain-extensions", marker = "extra == 'policy-deploy'", editable = "extensions" },
     { name = "embodichain-extensions", marker = "extra == 'rigidformer'", editable = "extensions" },
@@ -1139,6 +1152,7 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'gensim'" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2,<3" },
     { name = "onnxruntime-gpu", marker = "extra == 'policy-deploy'", specifier = ">=1.20,<1.27" },
+    { name = "open3d", marker = "extra == 'dex-grasp'", specifier = ">=0.19" },
     { name = "opencv-python", marker = "python_full_version < '3.12'", specifier = "==4.12.0.88" },
     { name = "opencv-python", marker = "python_full_version >= '3.12'", specifier = "==4.13.0.92" },
     { name = "opencv-python-headless", marker = "python_full_version >= '3.12' and extra == 'learning'", specifier = "==4.13.0.92" },
@@ -1158,6 +1172,7 @@ requires-dist = [
     { name = "qpsolvers", extras = ["osqp"], specifier = "==4.8.1" },
     { name = "requests", marker = "extra == 'gensim'" },
     { name = "roma", marker = "extra == 'rigidformer'", specifier = "==1.5.4" },
+    { name = "rtree", marker = "extra == 'dex-grasp'", specifier = ">=1.4" },
     { name = "scipy" },
     { name = "setuptools", specifier = ">=78.1.1" },
     { name = "shapely", specifier = ">=2.0" },
@@ -1170,12 +1185,13 @@ requires-dist = [
     { name = "torchcodec", marker = "python_full_version < '3.12' and extra == 'learning'", specifier = ">=0.10,<0.11" },
     { name = "torchvision", marker = "python_full_version < '3.12'", specifier = ">=0.25,<0.26" },
     { name = "torchvision", marker = "python_full_version >= '3.12'", specifier = ">=0.26,<0.27" },
+    { name = "trimesh", marker = "extra == 'dex-grasp'", specifier = ">=4.9" },
     { name = "trimesh", marker = "extra == 'geometry'", specifier = ">=4.9" },
     { name = "trimesh", marker = "extra == 'rigidformer'", specifier = ">=4.9" },
     { name = "viser", specifier = "==1.0.21" },
     { name = "wandb", marker = "extra == 'learning'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["dev", "all", "learning", "extensions", "mcp", "geometry", "rigidformer", "policy-deploy", "gensim"]
+provides-extras = ["dev", "all", "learning", "extensions", "mcp", "geometry", "dex-grasp", "rigidformer", "policy-deploy", "gensim"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "embodichain", extras = ["dev"], editable = "." }]

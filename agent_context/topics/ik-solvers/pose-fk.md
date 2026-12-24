@@ -11,6 +11,11 @@ prismatic joints are supported; mimic, floating-root and multi-coordinate joints
 are rejected. Application adapters own controlled-joint mapping, non-controlled
 defaults and world/root transforms. Do not silently drop movable joints.
 
+For a branched hand, `embodichain.compute.kinematics.hand.HandFK` resolves
+mimic multipliers, offsets and joint limits before constructing a full-coordinate
+`KinematicModel` view. It exposes root-relative double-precision CPU matrices.
+Use the original URDF for simulation and map commands by active joint name.
+
 `FrameSelection` freezes output order and fixed link-to-frame xyz/xyzw offsets.
 `BatchedPoseFK(q)` maps `(..., J)` to root-relative `(..., F, 7)` xyz/xyzw poses.
 It does not project joint limits. Torch supports float32/64; the private

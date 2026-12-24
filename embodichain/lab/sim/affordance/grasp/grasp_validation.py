@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Independent parallel-jaw grasp trials on batched physics arenas."""
+"""Independent parallel-jaw and dexterous grasp trials on batched physics arenas."""
 
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ from embodichain.lab.sim.utility._gripper_setup import (
     _stage,
 )
 from .config import DEFAULT_PRELOAD_RATIO
+from ._dexterous import _DexterousHand, _JointTrial, _array
 
 if TYPE_CHECKING:
     from dexsim.spawn import ArticulationDesc, ObjectDesc
@@ -54,6 +55,7 @@ __all__ = ["GraspValidator"]
 
 _APPROACH_STEPS = 60
 _CLOSE_STEPS = 40
+_CONTACT_STEP = 32  # Reserve the last eight closing steps for preload.
 _LIFT_STEPS = 80
 _HOLD_STEPS = 300
 _LEG_STEPS = 30
@@ -92,8 +94,29 @@ def _smooth(x):
     return x**3 * (10 + x * (6 * x - 15))
 
 
+def _grasp_contact_masks(
+    data: dict[str, torch.Tensor], *, geometry_contacts: bool
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return touching rows and arenas with incomplete contact observations."""
+    impulse = data["impulse"]
+    measured = data["impulse_valid"]
+    evidence = measured & torch.isfinite(impulse)
+    touching = evidence & (impulse > 0)
+    if geometry_contacts:
+        # DexUni can publish geometric VBD rows alongside measured impulses.
+        distance = data["distance"]
+        geometry = ~measured & torch.isfinite(distance)
+        evidence |= geometry
+        touching |= geometry & (distance <= 0)
+    return data["is_valid"] & touching, (data["is_valid"] & ~evidence).any(1)
+
+
 class GraspValidator:
     """Own a prepared hand, support and dynamic target for independent trials.
+
+    For independent multi-finger hands use :meth:`for_dexterous_hand` followed
+    by :meth:`validate_joint_targets`. The standard constructor and
+    :meth:`validate` handle fixed or width-calibrated parallel jaws.
 
     See the repository's ``examples/toolkits/grasp_labeling/README.md`` for replay
     of a supplied TCP, offline labeling, evidence and planning-cache examples.
@@ -148,11 +171,140 @@ class GraspValidator:
     """
 
     _root_from_mount: torch.Tensor | None = None
+    _dex: _DexterousHand | None = None
+
+    @classmethod
+    def for_dexterous_hand(
+        cls,
+        object_cfg: RigidObjectCfg,
+        *,
+        hand_urdf: str | Path,
+        palm_link: str,
+        joint_names: Sequence[str],
+        palm_from_tcp: ArrayLike,
+        palm_from_contact_frame: ArrayLike,
+        contact_groups: Sequence[Sequence[str]],
+        num_envs: int = 1,
+        physics: str = "default",
+        physics_config: dict[str, object] | None = None,
+        newton_mimic_solref: tuple[float, float] | None = None,
+        headless: bool = True,
+        stiffness: float = 3.0,
+        damping: float = 0.06,
+        max_effort: float = 0.4,
+        close_wait_steps: int = 20,
+        friction: float = 0.8,
+    ) -> GraspValidator:
+        """Mount an independent hand on the validation translation stage.
+
+        Args:
+            object_cfg: Dynamic target with geometry and physical properties.
+            hand_urdf: Standalone local hand description with collision geometry.
+            palm_link: Palm frame fixed to the hand's mounting link.
+            joint_names: Independent URDF joint names. Mimic joints stay passive.
+            palm_from_tcp: TCP frame expressed in the palm, in metres.
+            palm_from_contact_frame: Palm-local contact frame. Its positive
+                Z axis gives the approach direction.
+            contact_groups: Two disjoint, nonempty sets of link names. At
+                disturbance and hold endpoints both groups must touch the target.
+                The palm is monitored separately and may belong to one group.
+            num_envs: Maximum candidates per trial batch.
+            physics: Simulation backend, default or newton.
+            physics_config: Optional substeps and solver overrides.
+            newton_mimic_solref: Optional Newton mimic time constant and damping
+                ratio matching the mounted hand. Omit to retain native defaults.
+            headless: Disable the native viewer.
+            stiffness: Position drive stiffness for independent joints.
+            damping: Independent joint drive damping.
+            max_effort: Drive force or torque limit.
+            close_wait_steps: Steps at the final target before lifting.
+            friction: Static and dynamic friction of hand links.
+
+        Returns:
+            A prepared validator for :meth:`validate_joint_targets`. Release
+            its simulation with :meth:`close` after use.
+        """
+        hand = _DexterousHand(
+            hand_urdf,
+            palm_link,
+            joint_names,
+            palm_from_tcp,
+            palm_from_contact_frame,
+            contact_groups,
+            stiffness,
+            damping,
+            max_effort,
+            friction,
+        )
+        if newton_mimic_solref is not None:
+            hand.robot.root_props = hand.robot.root_props.replace(
+                newton_mimic_solref=newton_mimic_solref
+            )
+        return cls(
+            object_cfg,
+            hand,
+            num_envs,
+            physics=physics,
+            physics_config=physics_config,
+            headless=headless,
+            close_wait_steps=close_wait_steps,
+        )
+
+    def validate_joint_targets(
+        self,
+        object_from_tcp: ArrayLike | torch.Tensor,
+        *,
+        pregrasp_qpos: ArrayLike | torch.Tensor,
+        contact_qpos: ArrayLike | torch.Tensor,
+        target_qpos: ArrayLike | torch.Tensor,
+        joint_names: Sequence[str],
+        record_trajectory: bool = False,
+    ) -> list[dict]:
+        """Validate independent hand commands and return measured stage states.
+
+        Args:
+            object_from_tcp: Object-relative TCP transforms (N, 4, 4), with
+                1 <= N <= number of arenas. A partial batch returns N results.
+            pregrasp_qpos: Active reset and approach positions (N, D).
+            contact_qpos: Geometric contact positions (N, D), reached by the
+                commanded trajectory after 32 of the 40 closing steps.
+            target_qpos: Preloaded targets (N, D) maintained through the hold.
+            joint_names: Active column order of all three tables. Positions
+                use radians and metres. Followers are expanded from the URDF.
+            record_trajectory: Retain poses and measured positions at every
+                completed physics step for replay, in arena coordinates.
+
+        Returns:
+            One result per candidate. ``measured`` contains ``close``, ``lift``,
+            ``disturbance`` and ``hold`` snapshots for complete trials. Each
+            pairs the object-relative palm and TCP with ``measured_qpos``
+            in input order and ``measured_qpos_full`` in ``full_joint_names``
+            order. ``approach_contact`` is diagnostic. Lift requires 2 cm
+            clearance, no support contact and at least one contacting group.
+            Disturbance and hold additionally require both groups at each
+            endpoint. Any hand link touching the support during the trial sets
+            ``hand_support_contact`` and ``hand_support_stage`` (first phase).
+            This disqualifies the grasp with ``failure_stage="hand_support"``,
+            even when the target stays airborne. Snapshots and optional
+            trajectory frames also report the instantaneous flag. Missing
+            observations take precedence and disqualify the trial.
+        """
+        if self._dex is None:
+            raise ValueError("Construct the validator with for_dexterous_hand().")
+        batch = _JointTrial(
+            self,
+            _array(object_from_tcp),
+            (pregrasp_qpos, contact_qpos, target_qpos),
+            joint_names,
+            record_trajectory,
+        )
+        results = self._validate_targets(batch.poses, None, joint_trial=batch)
+        return batch.finish(results)
 
     def __init__(
         self,
         object_cfg: RigidObjectCfg,
-        gripper: str | ParallelJawGripperCfg,
+        gripper: str | ParallelJawGripperCfg | _DexterousHand,
         num_envs: int = 1,
         *,
         variant: str | None = None,
@@ -214,22 +366,33 @@ class GraspValidator:
                 raise ValueError(
                     "Each validator batch requires a single target geometry"
                 )
-            cfg = _gripper_cfg(
-                gripper,
-                variant=variant,
-                gripper_urdf=gripper_urdf,
-                root_from_tcp=root_from_tcp,
-                stiffness=stiffness,
-                damping=damping,
-                max_effort=max_effort,
+            self._dex = gripper if isinstance(gripper, _DexterousHand) else None
+            cfg = (
+                self._dex.robot
+                if self._dex
+                else _gripper_cfg(
+                    gripper,
+                    variant=variant,
+                    gripper_urdf=gripper_urdf,
+                    root_from_tcp=root_from_tcp,
+                    stiffness=stiffness,
+                    damping=damping,
+                    max_effort=max_effort,
+                )
             )
             root_from_mount = _stage(
-                cfg, self.temp.name, physics, close_qpos, open_qpos=open_qpos
+                cfg,
+                self.temp.name,
+                physics,
+                close_qpos,
+                open_qpos=open_qpos,
+                palm_link=self._dex.root_link if self._dex else None,
             )
             if not np.array_equal(root_from_mount, np.eye(4)):
                 self._root_from_mount = self._tensor(root_from_mount)
             cfg.init_pos = [0.0, 0.0, 1.5]
             self.hand = self.sim.add_robot(cfg)
+            links = self._dex.links if self._dex else cfg.pad_links
             if prepare_hand_collision is not None:
                 scene = self.sim._spawn_scene
                 scene.resolve_sources()
@@ -238,7 +401,7 @@ class GraspValidator:
                     for desc in scene.builder.scene_desc.articulations
                     if desc.name == cfg.uid
                 )
-                prepare_hand_collision(hand_desc, cfg.pad_links)
+                prepare_hand_collision(hand_desc, links)
             self.support = self.sim.add_rigid_object(
                 RigidObjectCfg(
                     uid="support",
@@ -267,13 +430,26 @@ class GraspValidator:
                     rigid_uid_list=[self.support.uid, object_cfg.uid],
                     articulation_cfg_list=[
                         ArticulationContactFilterCfg(
-                            articulation_uid=cfg.uid, link_name_list=list(cfg.pad_links)
+                            articulation_uid=cfg.uid,
+                            # Check the entire hand against the support, even
+                            # links outside the configured target contact groups.
+                            link_name_list=[] if self._dex else list(links),
                         )
                     ],
+                    filter_need_both_actor=True,
                     max_contacts_per_env=256,
                 )
             )
             self.sim.prepare()
+            if self._dex:
+                # A zero joint reset can violate URDF mimic offsets during
+                # object settling, before the first trial has even started.
+                rest = self._tensor(
+                    [self._dex.rest.get(name, 0.0) for name in self.hand.joint_names]
+                )
+                self.hand.set_state(
+                    qpos=rest.expand(num_envs, -1).contiguous(), clear_dynamics=True
+                )
             self._read_geometry()
             if self._rotation is not None:
                 self._place_rotated_target(self._rotation)
@@ -331,17 +507,17 @@ class GraspValidator:
     def _bind_trial(self, physics, *, require_support=True):
         self.com = self.obj.body_data.com_pose[0, :3].clone()
         cfg = self.cfg
-        self.root_tcp = self._tensor(cfg.default_root_from_tcp)
-        self.root_contact = self._tensor(cfg.root_from_contact_frame)
-        self.pad_ids = self.sensor.get_actor_ids(cfg.uid, list(cfg.pad_links))
+        frames = self._dex or cfg
+        self.root_tcp = self._tensor(frames.default_root_from_tcp)
+        self.root_contact = self._tensor(frames.root_from_contact_frame)
+        links = self._dex.links if self._dex else cfg.pad_links
+        self.pad_ids = self.sensor.get_actor_ids(cfg.uid, list(links))
         self.target_id = self.sensor.get_actor_ids(self.obj.uid)
         self.support_id = self.sensor.get_actor_ids(self.support.uid)
-        self.opened = self._tensor(
-            [cfg.joint_commands["open"].get(j, 0.0) for j in self.hand.joint_names]
-        )
-        self.closed = self._tensor(
-            [cfg.joint_commands["grasp"].get(j, 0.0) for j in self.hand.joint_names]
-        )
+        opened = self._dex.rest if self._dex else cfg.joint_commands["open"]
+        closed = self._dex.rest if self._dex else cfg.joint_commands["grasp"]
+        self.opened = self._tensor([opened.get(j, 0.0) for j in self.hand.joint_names])
+        self.closed = self._tensor([closed.get(j, 0.0) for j in self.hand.joint_names])
         self.axes = [self.hand.joint_names.index(f"stage_{i}") for i in range(3)]
         self._geometry_contacts = physics == "newton"
         if not self._geometry_contacts and not self.sensor.contact_capabilities.impulse:
@@ -380,7 +556,7 @@ class GraspValidator:
         current, settled = self._measure_settling()
         if not settled.all().item():
             raise ValueError("Target did not settle within 5 simulated seconds")
-        return current[0].clone()
+        return current.clone() if self._dex else current[0].clone()
 
     def _clearance(self, pose):
         heights = []
@@ -402,7 +578,7 @@ class GraspValidator:
         return torch.stack(heights).amin(0)
 
     def _contacts(self):
-        fingers, support_rows, lost = self._contact_rows()
+        fingers, support_rows, lost, _ = self._contact_rows()
         return fingers, support_rows.any(1), lost
 
     def _contact_rows(self):
@@ -412,24 +588,21 @@ class GraspValidator:
         paired = torch.where(
             a == self.target_id, b, torch.where(b == self.target_id, a, -1)
         )
-        impulse = data["impulse"]
-        measured = data["impulse_valid"]
-        evidence = measured & torch.isfinite(impulse)
-        touching = evidence & (impulse > 0)
-        if self._geometry_contacts:
-            # DexUni can publish geometric VBD rows alongside measured impulses.
-            distance = data["distance"]
-            geometry = ~measured & torch.isfinite(distance)
-            evidence |= geometry
-            touching |= geometry & (distance <= 0)
-        valid = data["is_valid"] & touching
+        valid, missing = _grasp_contact_masks(
+            data, geometry_contacts=self._geometry_contacts
+        )
         fingers = (
             (paired[:, :, None] == self.pad_ids[:, None, :]) & valid[:, :, None]
         ).any(1)
         supported = (paired == self.support_id) & valid
-        lost = self.sensor.get_latest_contact_loss_mask()
-        lost = lost | (data["is_valid"] & ~evidence).any(1)
-        return fingers, supported, lost
+        hand_support = None
+        if self._dex is not None:
+            # The query requires both actors to belong to the hand, target or
+            # support. Every remaining support pair therefore involves the hand.
+            on_support = (a == self.support_id) | (b == self.support_id)
+            hand_support = (valid & on_support & ~supported).any(1)
+        lost = self.sensor.get_latest_contact_loss_mask() | missing
+        return fingers, supported, lost, hand_support
 
     def _park_hand(self) -> None:
         n = self.sim.num_envs
@@ -488,7 +661,7 @@ class GraspValidator:
         pose[:, 2, 3] = height_m - self._clearance(pose)
         self._reset_target(pose)
         current, settled = self._measure_settling()
-        fingers, support_rows, lost = self._contact_rows()
+        fingers, support_rows, lost, _ = self._contact_rows()
         valid = (settled & support_rows.any(1) & ~lost & ~fingers.any(1))[:count]
         if not return_support_centers:
             return current[:count][valid].detach().cpu()
@@ -566,6 +739,8 @@ class GraspValidator:
     @cached_property
     def calibration(self) -> GripperOpeningCalibration:
         """Bind the shared gripper calibration on the first width query."""
+        if self._dex is not None:
+            raise ValueError("Opening calibration is only defined for parallel jaws.")
         from embodichain.lab.sim.utility.gripper_geometry import (
             calibrate_gripper_opening,
         )
@@ -606,6 +781,8 @@ class GraspValidator:
             Retention is evaluated at the configured hold endpoint. The
             0.5, 1 and 3 second checkpoints are None when beyond that endpoint.
         """
+        if self._dex is not None:
+            raise ValueError("Use validate_joint_targets() for dexterous hands.")
         targets = None
         if open_length is not None:
             widths = self._tensor(open_length)
@@ -628,6 +805,7 @@ class GraspValidator:
         poses: np.ndarray,
         close_qpos: torch.Tensor | None,
         *,
+        joint_trial: _JointTrial | None = None,
         after_substep: Callable[[float], None] | None = None,
     ) -> list[dict]:
         """Execute already resolved native-joint rows, keeping stage motion separate."""
@@ -667,9 +845,13 @@ class GraspValidator:
             base = base @ self._root_from_mount
         self.hand.set_local_pose(base)
         opened = self.opened.expand(n, -1).contiguous()
-        self.hand.set_qpos(opened, target=False)
-        self.hand.set_qvel(torch.zeros_like(opened), target=False)
-        self.hand.set_qpos(opened)
+        if joint_trial is None:
+            self.hand.set_qpos(opened, target=False)
+            self.hand.set_qvel(torch.zeros_like(opened), target=False)
+            self.hand.set_qpos(opened)
+        else:
+            opened, closed = joint_trial.opened, joint_trial.target
+            self.hand.set_state(qpos=opened, clear_dynamics=True)
         self.obj.set_local_pose(placements)
         zero = torch.zeros_like(axis)
         self.obj.set_velocity(zero, zero)
@@ -689,6 +871,14 @@ class GraspValidator:
         leg_steps = self.disturbance_leg_steps
         disturbance_end = lift_end + (4 * leg_steps if self.enable_disturbance else 0)
         end = disturbance_end + self.hold_steps
+        phase_ends = {
+            "approach": _APPROACH_STEPS,
+            "close": lift_start,
+            "lift": lift_end,
+            "disturbance": disturbance_end,
+            "hold": end,
+        }
+        root_link = (self._dex or self.cfg).root_link
         deadline = time.monotonic() if self._show_trials else None
         previous = velocity = None
         for step in range(1, end + 1):
@@ -707,21 +897,65 @@ class GraspValidator:
                 progress = _smooth((tick + 1) / leg_steps)
                 # Each arena follows the same out-and-back in world X, then Y.
                 position[:, leg // 2] += 0.03 * (1 - progress if leg % 2 else progress)
-            q = torch.lerp(
-                opened, closed, _smooth((step - _APPROACH_STEPS) / _CLOSE_STEPS)
-            )
+            elapsed = step - _APPROACH_STEPS
+            if joint_trial is None:
+                q = torch.lerp(opened, closed, _smooth(elapsed / _CLOSE_STEPS))
+            elif elapsed <= _CONTACT_STEP:
+                q = torch.lerp(
+                    opened, joint_trial.contact, _smooth(elapsed / _CONTACT_STEP)
+                )
+            else:
+                q = torch.lerp(
+                    joint_trial.contact,
+                    closed,
+                    _smooth((elapsed - _CONTACT_STEP) / (_CLOSE_STEPS - _CONTACT_STEP)),
+                )
             q[:, self.axes] = (base[:, :3, :3].mT @ position.unsqueeze(-1)).squeeze(-1)
-            self.hand.set_qpos(q)
+            if joint_trial is None:
+                self.hand.set_qpos(q)
+            else:
+                self.hand.set_qpos(
+                    q[:, joint_trial.driven], joint_ids=joint_trial.driven
+                )
             self.sim.update(step=1, after_substep=after_substep)
-            if step == lift_start:
-                close_pads, _, close_lost = self._contacts()
-            if step < lift_end - 1:
-                continue
-            tcp = (
-                self.hand.get_link_pose(self.cfg.root_link, to_matrix=True)
-                @ self.root_tcp
-            )
+            if joint_trial is None:
+                if step == lift_start:
+                    close_pads, _, close_lost = self._contacts()
+                if step < lift_end - 1:
+                    continue
+            palm = self.hand.get_link_pose(root_link, to_matrix=True)
             pose = self.obj.get_local_pose(to_matrix=True)
+            clearance = self._clearance(pose)
+            if joint_trial is not None:
+                links, support_rows, lost, hand_support = self._contact_rows()
+                support = support_rows.any(1)
+                fingers = joint_trial.hand.groups(links)
+                measured = self.hand.get_qpos()
+                lost = (
+                    lost | ~torch.isfinite(measured).all(1) | ~torch.isfinite(clearance)
+                )
+                lost |= ~torch.isfinite(palm).all((1, 2)) | ~torch.isfinite(pose).all(
+                    (1, 2)
+                )
+                unavailable |= lost
+                phase = next(name for name, last in phase_ends.items() if step <= last)
+                joint_trial.capture(
+                    phase,
+                    step == phase_ends[phase] and phase != "approach",
+                    palm,
+                    pose,
+                    measured,
+                    clearance,
+                    links,
+                    fingers,
+                    support,
+                    hand_support,
+                )
+                if step == lift_start:
+                    close_pads, close_lost = fingers, lost
+                if step < lift_end - 1:
+                    continue
+            tcp = palm @ self.root_tcp
             rel = tcp[:, :3, :3].mT @ pose[:, :3, :3]
             center = (pose[:, :3, :3] @ self.com) + pose[:, :3, 3]
             p = (tcp[:, :3, :3].mT @ (center - tcp[:, :3, 3]).unsqueeze(-1)).squeeze(-1)
@@ -730,7 +964,8 @@ class GraspValidator:
             previous, velocity = tcp[:, :3, 3].clone(), v
             if step < lift_end:
                 continue
-            fingers, support, lost = self._contacts()
+            if joint_trial is None:
+                fingers, support, lost = self._contacts()
             if step == lift_end:
                 lift_lost = lost
             unavailable |= lost
@@ -742,7 +977,7 @@ class GraspValidator:
                     [
                         p,
                         rel.flatten(1),
-                        self._clearance(pose)[:, None],
+                        clearance[:, None],
                         fingers,
                         support[:, None],
                         acc,

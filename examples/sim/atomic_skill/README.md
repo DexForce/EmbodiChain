@@ -17,8 +17,9 @@ embodichain run-example sim/atomic_skill --skill place --variants 8 --expansion 
 
 The twelve scenes are `pickup`, `place`, `pour`, `press`, `slide`, `twist`,
 `handover`, `move_joint`, `axis_align`, `open_door`, `move_held_object`, and
-`push_object`. The default robot is `ur5` and the default planner is
-`trapezoidal`. `move_joint` defaults to `--physics newton` (DexUni). The other
+`push_object`. The default robot is `ur10` for `--gripper revo1` and `ur5`
+otherwise. The default planner is `trapezoidal`.
+`move_joint` and `--gripper revo1` default to `--physics newton` (DexUni). The other
 samples default to `--physics default`.
 For sampled grasps, `--tcp-symmetry z_roll_180` (default) lets the planner select
 either physically validated jaw orientation. `--tcp-symmetry none` selects only
@@ -33,6 +34,92 @@ same command reuses the labels. Add `--force_reannotate` to regenerate them.
 ```bash
 python -m examples.sim.atomic_skill.pickup --robot ur5 --headless --renderer no-render
 ```
+
+### Pick up a mesh with the Revo1 hand
+
+The right Revo1 hand mounts on a UR10 by default. Pass `--robot ur5`
+to use a UR5 with the same palm mount, hand commands and motion settings.
+Both arms and the standalone validator use Newton with DexUni on CUDA.
+Pass `--physics default` to run both stages on PhysX instead.
+The example samples a fresh batch of palm poses and joint targets, validates the
+batch and passes the first successful row in cost order to PickUp.
+Use `place` to add transport by 12 cm, release and withdrawal.
+
+```bash
+embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
+embodichain run-example sim/atomic_skill --skill place --gripper revo1 --object cube --seed 19
+embodichain run-example sim/atomic_skill --skill place --gripper revo1 --mesh target.obj --grasp-count 96
+```
+
+The built-in meshes are `cylinder` (upright, default), `box` and `cube`.
+Supply custom meshes in metres with Z up. Add `--headless --renderer no-render`
+to run without a viewer. A separate headless process runs the
+[Revo1 sampler and validator](../../../scripts/tutorials/grasp/dexterous_grasp_generator.py)
+before creating the arm world. By default it draws 96 pairs with preshapes
+(`--grasp-count`) and tries three rotations over ±30° about each pair
+(`--approach-samples`, `--approach-angle-deg`). Repeat `--approach-direction X Y Z`
+to supply world directions in place of the side/top split. The open hand
+must clear the object by 2 mm throughout the 8 cm approach
+(`--pregrasp-clearance` in metres). After geometry and deduplication,
+`--max-candidates` limits physical trials to 32 by default. Each run writes a fresh
+`grasps-*` subdirectory under the output directory.
+
+On UR10 with Newton, Revo1 `pickup` uses the same mounted finger damping,
+joint inertia and VBD contact settings for every built-in object, custom
+`--mesh` and validated `--grasps` archive. The hand-only validator, UR5,
+PhysX and `place` keep their existing settings. Check `result.json` for
+the measured lift and 1.2 s hold.
+
+Only complete lift, disturbance and hold successes without hand-table
+contact qualify. To reuse [validation results](../../../docs/source/tutorial/dexterous_grasp_generator.rst),
+pass `--grasps path/to/validated.npz` with its sibling `trials.json` and
+`candidates.npz` intact. An explicit `--candidate-id ID` must identify a
+passing row. Missing evidence, mismatched commands or an empty success set
+stop execution before the arm is created. A qualified grasp can still fail
+during planning or physical execution.
+
+Watch the [four-grasp comparison](../../../docs/source/_static/atomic_actions/revo1/coffee-cup.mp4)
+or record new pickups of `CoffeeCup/cup.obj` at its original size. Run the
+[video gallery](../../../scripts/tutorials/grasp/revo1_grasp_gallery.py)
+from the project root. It uses the same `--physics` selection for validation
+and playback. It records UR10 pickups at 2560 × 1440 by default
+and opens a standalone HTML player. Set `--record-size WIDTH HEIGHT` to
+change the capture resolution, or `--no-open` to skip the browser.
+Use `--objects` to compare the built-in primitives.
+
+```bash
+python scripts/tutorials/grasp/revo1_grasp_gallery.py --poses 4
+python scripts/tutorials/grasp/revo1_grasp_gallery.py --objects cylinder cube box --poses 3
+```
+
+Read [revo1.py](revo1.py) for the `engine.make_invocation("pick_up", ...)`
+call. [revo1_gripper.py](revo1_gripper.py) configures the mount, palm TCP
+and six active joints. Its `eef` profile takes `open`, `contact` and `grasp`
+from the same row as `PickUpOptions.fixed_object_to_eef`. Place uses that
+row's `measured_object_from_tcp` from the held grasp to plan release at
+the supported object height. The validation rig and the mounted hand use
+the same constraints on the passive URDF mimic joints. DexUni applies
+two-way coupling and keeps contact history during transport.
+
+The example compiles the complete motion before playback. Commands run
+at 100 Hz with 20 DexUni or four PhysX substeps per command. The object is a free
+rigid body. The example records contacts during playback and evaluates
+the physical outcome after the motion. A missed lift, drop or unstable
+placement no longer interrupts playback or causes a nonzero exit code.
+Planning, simulation and input errors still stop the example.
+Add `--save-video` with a renderer to record the motion at up to 50 fps.
+For a detailed 16:9 view, use `--save-video --record-size 2048 1152`.
+
+For trials that reach hand opening, `result.json` includes a `pre_release`
+summary of opposing contact during transport, any unsupported contact loss,
+and the object pose error and table gap immediately before opening.
+Check `result.json` for physical success and `trajectory.npz` for measured
+poses, joint targets and contacts. For Place, `checks.release_endpoint`
+reports whether the object is on the table and clear of the hand when
+opening ends. `checks.release` checks that condition throughout the later
+settling period. The default directories are
+`/tmp/atomic-skill/pickup` and `/tmp/atomic-skill/place`. Use `--output-dir`
+to keep separate runs.
 
 ### Replay a Revo1 grasp from joint positions
 
@@ -145,7 +232,7 @@ Pass the original proposal to `GraspValidator.validate` with `open_length`.
 The validator applies the correction once. Stored `grasp_pose` rows already
 include it. Set `poses_are_corrected=True` when replaying these rows.
 
-### Inspect the closing target
+### Inspect the parallel-jaw closing target
 
 PickUp, AxisAlign, OpenDoor, Slide, HandOver and CoordinatedPickment use
 the command physically tested for the selected grasp. Each hand closes to
@@ -346,9 +433,14 @@ Omitting `--headless` opens the native sample viewer. Replay starts automaticall
 `--keep-alive` retains the final scene until Ctrl+C. `--real-time` adds wall-clock
 pacing without changing the simulated clock. `--renderer no-render` is available
 when video is disabled. Headless alone does not disable rendering. Video framing
-includes all parallel environments. Recording cadence is reduced for long
-trajectories to keep the entire replay within the existing 2 GB frame buffer;
-the actual FPS is recorded in the replay JSON.
+includes all parallel environments.
+
+`--record-size WIDTH HEIGHT` sets the capture resolution in pixels, leaving the
+viewer size unchanged. The default is 640 × 480. Use positive even dimensions,
+preferably multiples of 16 to avoid resizing by the video encoder. Higher
+resolutions and longer recordings may reduce the frame rate to keep the
+complete replay within the 2 GiB RGB buffer. The replay JSON reports the
+actual frame rate in `video_fps`.
 
 Outputs default to `/tmp/atomic-skill/<skill>`; `--output-dir` selects another
 directory. Manifest schema 2 records the resolved configuration, actual factor
@@ -364,8 +456,10 @@ retain their command and callback indices and do not advance physics.
 
 Status `executed` means planning, expansion, and simulation playback completed.
 SO101 PickUp sets `measured_task_success` from the retained cube height.
-Other scenes leave this field null. Failures and interruptions persist their
-reason and release simulation/recording resources.
+For Revo1, read `measured_task_success` in the manifest or `success` in
+`result.json` to decide whether the physical task succeeded.
+Failures and interruptions persist their reason and release simulation/recording
+resources.
 
 ### Physical regression tests
 
@@ -410,10 +504,10 @@ floor gap to be between 0 and 12 mm.
 
 ## Fixture TCP calibration
 
-TCP poses are maintained in `tcp_presets.py`, independently for each mounted
-robot/gripper combination. The full 4x4 matrix maps the arm's configured end
-link to the selected tool point. Translation is in meters in the end link's
-local frame; the upper-left 3x3 block is rotation.
+Parallel-jaw TCP poses are maintained in `tcp_presets.py`, independently for
+each mounted robot/gripper combination. The full 4x4 matrix maps the arm's
+configured end link to the selected tool point. Translation is in meters in
+the end link's local frame. The upper-left 3x3 block is rotation.
 
 | Mounted fixture / tool point | Pose to edit | Existing local-Z offset |
 | --- | --- | --- |

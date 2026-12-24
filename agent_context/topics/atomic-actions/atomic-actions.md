@@ -24,10 +24,14 @@ Hosts acquire versioned measurements; verification is the boundary that commits
 or invalidates observed effects. Preserve required stop/hold boundaries on the
 executed control grid instead of relying only on native planner timing.
 
-`PickUp` accepts a rigid `GraspGoal` or an explicit `ContactGraspGoal`.
-The rigid path projects its existing held-object relation. Contact pickup
-requires a free task-state resource, shares the approach/close/lift command
-assembly and declares `EffectVerificationRequirement(kind="contact_grasp")`
+`PickUp` projects a held-object relation for a rigid `GraspGoal`. Positive
+`PickUpOptions.preload_steps` requires a fixed or explicit TCP paired with
+`open`, `contact` and `grasp` joint commands. Keep each pose unchanged and
+retain the final drive target for Place.
+
+`ContactGraspGoal` requires a free task-state resource, shares the
+approach/close/lift command assembly and declares
+`EffectVerificationRequirement(kind="contact_grasp")`
 without a rigid held-object update. Hosts supply physical evidence such as
 material-point lift and tool-frame retention before accepting that boundary.
 The routing host samples its material reference at the end of the `close`
@@ -122,6 +126,19 @@ Core code imports no examples. See the
 [example guide](../../../examples/sim/atomic_skill/README.md) for commands and
 calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
+
+For `--gripper revo1`, `examples/sim/atomic_skill/revo1_gripper.py` owns the
+mount, palm TCP and named hand commands. Before building the arm world,
+`revo1.py` validates fresh samples or checks a supplied archive. Both stages
+default to two-way Newton/DexUni with matching mimic constraints.
+`--physics default` selects PhysX for both. On UR10 with Newton, Revo1
+`pickup` uses the same mounted finger damping, joint armature and VBD
+sticking threshold for all primitives, meshes and validated archives.
+PickUp uses one verified row's
+`fixed_object_to_eef` and joint commands. Place uses its measured held TCP
+at the supported object height. The example compiles once and reports
+`result.json` and `measured_task_success` after playback. The `pre_release`
+report covers transport before the hand opens.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

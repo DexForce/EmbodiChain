@@ -86,6 +86,7 @@ from embodichain.toolkits.graspkit.pg_grasp import (
 from embodichain.utils import configclass, logger
 from embodichain.lab.sim.motion.solvers import FEPSolverCfg
 from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
+from .defaults import DEFAULT_RECORD_SIZE
 from .tcp_presets import (
     ToolPoint,
     UR10_ROBOTIQ_2F_140_TCP as ROBOTIQ_2F_140_TCP,
@@ -105,8 +106,7 @@ if TYPE_CHECKING:
         PlanningContext,
     )
 
-RECORD_WIDTH = 640
-RECORD_HEIGHT = 480
+RECORD_WIDTH, RECORD_HEIGHT = DEFAULT_RECORD_SIZE
 VIEWER_WIDTH = 1600
 VIEWER_HEIGHT = 900
 AUTO_PLAY_RECORD_FPS = 20
@@ -246,7 +246,11 @@ def create_tutorial_argument_parser(
         "--robot",
         choices=robot_choices,
         default=default_robot,
-        help="Robot construction to use (default: %(default)s).",
+        help=(
+            "Robot construction to use (default: %(default)s)."
+            if default_robot is not None
+            else "Override the example's robot selection."
+        ),
     )
     parser.add_argument(
         "--planner",
@@ -1423,11 +1427,13 @@ def save_tool_path_view(
 
 def _tutorial_physics_cfg(
     backend: Literal["default", "newton"],
+    *,
+    gripper: str | None = None,
 ) -> PhysicsBackendCfg:
     """Build the shared physics configuration for atomic-skill tutorials.
 
-    DexUni owns collision detection and retains MuJoCo articulation drives.
-    Free rigid bodies use VBD with the solver's native one-way coupling.
+    DexUni retains MuJoCo articulation drives. Revo1 uses the same two-way
+    contact response for hand validation and mounted execution.
     """
     physics_cfg = physics_cfg_for_backend(backend)
     if isinstance(physics_cfg, NewtonPhysicsCfg):
@@ -1452,6 +1458,17 @@ def _tutorial_physics_cfg(
                 "enable_multiccd": True,
             },
         }
+        if gripper == "revo1":
+            # Carry tangential contact history across steps during a held grasp.
+            physics_cfg.solver_cfg.update(
+                coupling="two_way",
+                vbd_options={
+                    "rigid_contact_history": True,
+                    "rigid_avbd_contact_alpha": 0.5,
+                    "friction_epsilon": 1e-4,
+                },
+                collision_options={"contact_matching": "latest"},
+            )
     return physics_cfg
 
 
@@ -1488,7 +1505,9 @@ def create_tutorial_simulation(
             "--auto_play records video and requires a renderer. "
             "Use --headless without --auto_play for playback with --renderer no-render."
         )
-    physics_cfg = _tutorial_physics_cfg(getattr(args, "physics", "default"))
+    physics_cfg = _tutorial_physics_cfg(
+        getattr(args, "physics", "default"), gripper=getattr(args, "gripper", None)
+    )
     if isinstance(physics_cfg, DefaultPhysicsCfg) and default_num_substeps is not None:
         physics_cfg.num_substeps = default_num_substeps
     elif getattr(args, "gripper", None) == "so101":
@@ -2389,6 +2408,7 @@ def replay_trajectory(
     on_trajectory_step: Callable[[int, int], None] | None = None,
     look_at: tuple[Sequence[float], Sequence[float], Sequence[float]] | None = None,
     record: bool = True,
+    record_fps: int = AUTO_PLAY_RECORD_FPS,
     compiled: CompiledTrajectory | None = None,
 ) -> None:
     """Replay a trajectory, optionally record it, and hold its final pose.
@@ -2409,6 +2429,7 @@ def replay_trajectory(
         on_trajectory_step: Optional callback run after each trajectory update.
         look_at: Optional recorder camera pose for auto-play videos.
         record: Whether to start auto-play recording for this replay.
+        record_fps: Requested video cadence, capped by the recorder memory budget.
         compiled: Already transformed Atomic compilation owned by the sample
             host. Standalone example calls may omit it.
     """
@@ -2474,8 +2495,9 @@ def replay_trajectory(
         last = positions.shape[1] - 1
         holds[last] = holds.get(last, 0.0) + hold_steps * hold_sim_steps * physics_dt
     duration = float(dt.max(dim=0).values.sum()) + sum(holds.values())
+    record_size = getattr(args, "record_size", DEFAULT_RECORD_SIZE)
     video_fps = (
-        _recording_fps(duration)
+        _recording_fps(duration, record_fps, record_size)
         if record and getattr(args, "auto_play", False)
         else AUTO_PLAY_RECORD_FPS
     )
@@ -2498,6 +2520,7 @@ def replay_trajectory(
                 args,
                 video_prefix=video_prefix,
                 fps=video_fps,
+                size=record_size,
                 look_at=DEFAULT_AUTO_PLAY_LOOK_AT if look_at is None else look_at,
             )
         executed = play_joint_trajectory(
@@ -2618,15 +2641,21 @@ def should_wait_for_tutorial_input(args: argparse.Namespace) -> bool:
     return not (getattr(args, "auto_play", False) or _uses_noninteractive_display(args))
 
 
-def _recording_fps(duration: float) -> int:
+def _recording_fps(
+    duration: float,
+    requested: int = AUTO_PLAY_RECORD_FPS,
+    size: tuple[int, int] = DEFAULT_RECORD_SIZE,
+) -> int:
     """Fit the complete known-duration replay in the existing RGB frame budget."""
+    if type(requested) is not int or requested < 1:
+        raise ValueError("record_fps must be a positive integer")
     if not math.isfinite(duration) or duration < 0:
         raise ValueError("recording duration must be finite and nonnegative")
+    width, height = size
     frame_capacity = (
-        AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024 // (RECORD_WIDTH * RECORD_HEIGHT * 3)
-        - 2
+        AUTO_PLAY_RECORD_MAX_MEMORY * 1024 * 1024 // (width * height * 3) - 2
     )
-    fps = min(AUTO_PLAY_RECORD_FPS, int(frame_capacity / max(duration, 1.0)))
+    fps = min(requested, int(frame_capacity / max(duration, 1.0)))
     if fps < 1:
         raise ValueError(
             "replay exceeds the recording memory budget even at one frame per second"
@@ -2645,6 +2674,7 @@ def start_auto_play_recording(
     ] = DEFAULT_AUTO_PLAY_LOOK_AT,
     *,
     fps: int = AUTO_PLAY_RECORD_FPS,
+    size: tuple[int, int] = DEFAULT_RECORD_SIZE,
 ) -> bool:
     """Start recording for ``--auto_play`` tutorial runs.
 
@@ -2654,6 +2684,7 @@ def start_auto_play_recording(
         video_prefix: Default output filename prefix.
         look_at: Eye, target and up vectors for the recording camera.
         fps: Positive output cadence chosen to fit the complete replay.
+        size: Recording camera width and height in pixels.
 
     Returns:
         Whether a recorder was started.
@@ -2683,8 +2714,7 @@ def start_auto_play_recording(
     original_width = sim.sim_config.width
     original_height = sim.sim_config.height
     try:
-        sim.sim_config.width = RECORD_WIDTH
-        sim.sim_config.height = RECORD_HEIGHT
+        sim.sim_config.width, sim.sim_config.height = size
         if not sim.start_window_record(
             save_path=getattr(args, "auto_play_video_path", None),
             fps=fps,

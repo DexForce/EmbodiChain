@@ -470,3 +470,61 @@ See :doc:`the Precision Assembly guide <../../features/toolkits/precision_assemb
 for the public entry-point tables, manifest workflow, native RGB demos,
 reproduction commands and the original paper citation. Export-level entries
 are indexed under :doc:`public API coverage <../public_api>`.
+
+
+GraspKit — Dexterous Grasp Sampling
+------------------------------------
+
+The :doc:`Revo1 tutorial </tutorial/dexterous_grasp_generator>` shows how
+to inspect geometric candidates and pass named joint targets to the validator.
+
+.. currentmodule:: embodichain.toolkits.graspkit.dex_grasp
+
+.. autosummary::
+   :nosignatures:
+
+   DexterousFingerCfg
+   DexterousPreshapeCfg
+   DexterousHandCfg
+   DexterousGraspPoseGeneratorCfg
+   DexterousGraspCandidates
+   DexterousGraspPoseGenerator
+
+.. autoclass:: DexterousFingerCfg
+   :members:
+
+.. autoclass:: DexterousPreshapeCfg
+   :members:
+
+.. autoclass:: DexterousHandCfg
+   :members:
+
+.. autoclass:: DexterousGraspPoseGeneratorCfg
+   :members:
+
+.. autoclass:: DexterousGraspCandidates
+   :members:
+
+.. autoclass:: DexterousGraspPoseGenerator
+   :members:
+
+Implementation modules
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.toolkits.graspkit.dex_grasp.config
+
+.. autosummary::
+   :nosignatures:
+
+   DexterousFingerCfg
+   DexterousPreshapeCfg
+   DexterousHandCfg
+   DexterousGraspPoseGeneratorCfg
+
+.. currentmodule:: embodichain.toolkits.graspkit.dex_grasp.pose_generator
+
+.. autosummary::
+   :nosignatures:
+
+   DexterousGraspPoseGenerator
+   DexterousGraspCandidates

@@ -185,6 +185,15 @@ class ContactGraspGoal:
             raise ValueError("grasp_xpos must be finite.")
 
 
+def _smooth_hand_segment(
+    start: torch.Tensor, target: torch.Tensor, steps: int
+) -> torch.Tensor:
+    """Match the validator's quintic ramp, omitting the already commanded start."""
+    t = torch.arange(1, steps + 1, dtype=torch.float64, device=start.device) / steps
+    weights = (t**3 * (10 + t * (6 * t - 15))).to(start.dtype)
+    return torch.lerp(start[:, None], target[:, None], weights[None, :, None])
+
+
 def _validate_single_se3(value: torch.Tensor, name: str) -> None:
     """Validate one finite, proper SE(3) transform."""
     validate_pose_goal(value, name, allow_waypoints=False)
@@ -219,6 +228,17 @@ class PickUpOptions(SkillOptions):
 
     hand_interp_steps: int = 5
     """Number of waypoints for the gripper-close interpolation segment."""
+
+    preload_steps: int = field(default=0, kw_only=True)
+    """Final closing steps reserved for preload at an explicit or fixed rigid grasp.
+
+    A positive value requires a ``contact`` joint command on the grasp endpoint.
+    The hand reaches it after ``hand_interp_steps - preload_steps`` steps, then
+    reaches ``grasp`` over the remaining steps. Both ramps use quintic progress.
+    The paired pose must remain unchanged. A fixed grasp cannot request
+    least-motion flipping, and an explicit grasp cannot request an upright
+    rotation. Zero preserves the ordinary direct closure.
+    """
 
     grasp_settle_steps: int = 0
     """Fully closed hold frames before lifting the end-effector."""
@@ -344,8 +364,14 @@ class PickUpOptions(SkillOptions):
             or self.initial_lift_height < 0.0
         ):
             raise ValueError("initial_lift_height must be finite and non-negative.")
+        if type(self.preload_steps) is not int or self.preload_steps < 0:
+            raise ValueError("preload_steps must be a non-negative integer.")
+        if self.preload_steps and type(self.hand_interp_steps) is not int:
+            raise ValueError("Preloading requires integer hand_interp_steps.")
         if self.hand_interp_steps < 1:
             raise ValueError("hand_interp_steps must be at least 1.")
+        if self.preload_steps >= self.hand_interp_steps:
+            raise ValueError("preload_steps must be smaller than hand_interp_steps.")
         if type(self.grasp_settle_steps) is not int or self.grasp_settle_steps < 0:
             raise ValueError("grasp_settle_steps must be a non-negative integer.")
         if not isinstance(self.grasp_variant, str) or self.grasp_variant not in {
@@ -515,6 +541,7 @@ class PickUp(
         hand_grasp_qpos: torch.Tensor,
         interpolation_dt: float,
         *,
+        hand_contact_qpos: torch.Tensor | None = None,
         contact_grasp: bool = False,
         env_ids: torch.Tensor | None = None,
         active_mask: torch.Tensor | None = None,
@@ -757,7 +784,21 @@ class PickUp(
             n_lift = lift_arm.shape[1]
             grasp_arm_qpos = approach_arm[:, -1, :]
 
-        if contact_grasp:
+        if hand_contact_qpos is not None:
+            hand_close_path = torch.cat(
+                (
+                    _smooth_hand_segment(
+                        hand_open_qpos,
+                        hand_contact_qpos,
+                        n_close - options.preload_steps,
+                    ),
+                    _smooth_hand_segment(
+                        hand_contact_qpos, hand_grasp_qpos, options.preload_steps
+                    ),
+                ),
+                dim=1,
+            )
+        elif contact_grasp:
             # Keep endpoint-weighted contact commands on their original grid.
             weights = (
                 torch.linspace(
@@ -829,13 +870,34 @@ class PickUp(
     ) -> SkillPlan:
         """Plan approach, close, and lift segments without committing attachment."""
         target = self.require_goal(request)
+        options = request.skill_options
+        if options.preload_steps:
+            if not isinstance(target, GraspGoal) or (
+                target.grasp_xpos is None and options.fixed_object_to_eef is None
+            ):
+                raise ValueError(
+                    "preload_steps requires an explicit or fixed rigid grasp."
+                )
+            # Each command row belongs to one TCP. Only check adjustments that
+            # apply to the selected pose source, respecting explicit goal precedence.
+            if target.grasp_xpos is None and options.prefer_least_joint_motion:
+                raise ValueError(
+                    "preload_steps cannot use prefer_least_joint_motion for a fixed grasp."
+                )
+            if target.grasp_xpos is not None and options.rotate_upright not in (
+                None,
+                0.0,
+            ):
+                raise ValueError(
+                    "preload_steps cannot use rotate_upright for an explicit grasp."
+                )
         if isinstance(target, ContactPickUpGoal):
-            self._validate_contact_options(request.skill_options)
+            self._validate_contact_options(options)
             return _plan_contact_phase(self, request, context)
         if isinstance(target, ContactGraspGoal):
             self._validate_contact_goal(request, context)
         options = replace(
-            request.skill_options,
+            options,
             downstream_object_target_poses=tuple(
                 resolve_pose_goal(
                     downstream_target,
@@ -843,7 +905,7 @@ class PickUp(
                     name=f"downstream_object_target_poses[{index}]",
                 )
                 for index, downstream_target in enumerate(
-                    request.skill_options.downstream_object_target_poses
+                    options.downstream_object_target_poses
                 )
             ),
         )
@@ -874,6 +936,18 @@ class PickUp(
             device=self.device,
             dtype=context.robot.qpos.dtype,
         )
+        hand_contact_qpos = None
+        if options.preload_steps:
+            if "contact" not in grasp.commands:
+                raise ValueError(
+                    "preload_steps requires a 'contact' command on the grasp endpoint."
+                )
+            hand_contact_qpos = grasp.joint_positions(
+                "contact",
+                num_envs=context.batch_size,
+                device=self.device,
+                dtype=context.robot.qpos.dtype,
+            )
         state = context
         start_arm_qpos = arm_qpos_from_state(state, list(manipulator.joint_ids))
 
@@ -896,6 +970,7 @@ class PickUp(
                 hand_open_qpos,
                 close,
                 context.require_control_dt(),
+                hand_contact_qpos=hand_contact_qpos,
                 contact_grasp=isinstance(target, ContactGraspGoal),
                 env_ids=context.env_ids,
             )
@@ -1095,7 +1170,11 @@ class PickUp(
             object_pose=object_pose,
             segment_lengths=segment_lengths,
             affordance_sample=affordance_sample,
-            grasp_qpos=sampled_close_qpos(affordance_sample),
+            grasp_qpos=(
+                hand_grasp_qpos
+                if options.preload_steps
+                else sampled_close_qpos(affordance_sample)
+            ),
             replannable=True,
             provenance=None,
         )
@@ -1148,6 +1227,8 @@ class PickUp(
     ) -> SkillPlan:
         """Assemble a Pick from an explicitly supplied external motion."""
         target = self.require_goal(request)
+        if request.skill_options.preload_steps:
+            raise ValueError("preload_steps cannot alter external nominal motion.")
         if isinstance(target, ContactPickUpGoal):
             raise ValueError("Observed contact paths cannot replay nominal motion.")
         if isinstance(target, ContactGraspGoal):

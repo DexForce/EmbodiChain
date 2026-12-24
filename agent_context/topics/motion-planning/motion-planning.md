@@ -22,6 +22,7 @@ collection belong to their hosts.
 | Installable evaluation suites and external planner adapters | `extensions/src/embodichain/extensions/benchmarks/motion_generation/api.py`, `planners/base.py` in that package |
 | Pure interpolation, resampling and retiming | `embodichain/compute/trajectory/` |
 | Contact-qualified paired grasp sampling and explicit URDF surfaces | `embodichain/toolkits/graspkit/pg_grasp/coordinated.py`, `urdf_surfaces.py` in that directory |
+| Articulated fingers and geometric closure | `embodichain/toolkits/graspkit/dex_grasp/`, `embodichain/compute/geometry/dexterous.py` |
 | Bounded interaction pose refinement before expansion | `embodichain/lab/sim/motion/refinement.py`, with numeric fitting in `compute/trajectory/refinement.py`; [Real2Sim boundary](../data-pipeline/real2sim.md) |
 | Standalone playback and B=1 expansion host lifecycle | `embodichain/lab/sim/motion/execution.py` |
 | Expansion Profile loading, source adapters, candidate coordination and coverage | `embodichain/lab/sim/motion/expansion/` |
@@ -163,6 +164,19 @@ The hand closes, lifts, optionally moves 3 cm out and back
 along world +X and then +Y, and by default holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting
 poses, including a different pose in each arena.
+
+For independent fingers, `DexterousGraspPoseGenerator` returns object-relative
+palm and TCP frames, world TCPs and matching active-joint contact postures.
+A world direction per object preserves the configured side/top sampler.
+Explicit `(B, K, 3)` or shared `(1, K, 3)` directions replace that split.
+Each pair and preshape draw can pivot around the pair axis. The geometry
+solver checks the open hand and straight approach against the target before
+closure. Ranking, deduplication and the candidate cap precede physics.
+`GraspValidator.for_dexterous_hand().validate_joint_targets()` consumes the
+object-relative TCP and each row's named pregrasp, contact and preloaded
+targets. It aggregates contact links into two opposing groups and keeps
+measured states separate from commands. See the Revo1 example under
+`scripts/tutorials/grasp/` for the separate candidate and success archives.
 
 For offline labels, `embodichain affordance label-grasps` samples settled placements
 and world-space approaches, then saves validated object-relative TCP poses under

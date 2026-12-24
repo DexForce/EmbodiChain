@@ -33,6 +33,10 @@ from examples.sim.atomic_skill.defaults import (
     SCENES,
     AtomicSkillRunCfg,
     _add_closing_args,
+    _add_gripper_args,
+    _default_physics,
+    _default_robot,
+    _validate_gripper,
     _sample_defaults,
     _scene_args,
 )
@@ -61,15 +65,9 @@ def _create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--robot",
         choices=ROBOTS,
-        default="ur5",
-        help="Sample robot preset (default: ur5).",
+        help="Sample robot preset (default: ur10 for Revo1, ur5 otherwise).",
     )
-    parser.add_argument(
-        "--gripper",
-        choices=("default", "so101"),
-        default="default",
-        help="Mount the SO101 follower jaw for the UR5 PickUp example.",
-    )
+    _add_gripper_args(parser)
     parser.add_argument(
         "--planner",
         choices=PLANNERS,
@@ -79,7 +77,7 @@ def _create_parser() -> argparse.ArgumentParser:
     # The common parser owns --physics; this sample launcher selects it directly.
     for action in parser._actions:
         if action.dest == "physics":
-            action.help = "Physics backend. MoveJoints defaults to newton, other samples to default."
+            action.help = "MoveJoints and Revo1 use newton (DexUni) unless overridden. Other samples use default (PhysX)."
         elif action.dest == "num_envs":
             action.help = (
                 "Compatibility check: must equal --variants; capacity is automatic."
@@ -116,6 +114,13 @@ def _create_parser() -> argparse.ArgumentParser:
         help="Record each replay as MP4.",
     )
     parser.add_argument(
+        "--record-size",
+        nargs=2,
+        type=int,
+        metavar=("WIDTH", "HEIGHT"),
+        help="Capture resolution in pixels for --save-video (default: 640 480).",
+    )
+    parser.add_argument(
         "--tcp-symmetry",
         choices=("z_roll_180", "none"),
         help="Plan with both validated jaw rolls (default) or only the original side.",
@@ -133,11 +138,10 @@ def _create_parser() -> argparse.ArgumentParser:
 
 
 def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
-    default_physics = "newton" if args.skill == "move_joint" else "default"
     cfg = _sample_defaults(
         args.skill,
-        physics=args.physics if args.physics is not None else default_physics,
-        robot=args.robot,
+        physics=args.physics or _default_physics(args.skill, args.gripper),
+        robot=args.robot or _default_robot(args.gripper),
         planner=args.planner,
     )
     cfg.gripper = args.gripper
@@ -159,6 +163,16 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         )
     for key in (
         "device",
+        "grasps",
+        "mesh",
+        "grasp_object",
+        "grasp_count",
+        "approach_direction",
+        "approach_samples",
+        "approach_angle_deg",
+        "max_candidates",
+        "pregrasp_clearance",
+        "candidate_id",
         "headless",
         "renderer",
         "arena_space",
@@ -191,6 +205,11 @@ def _resolve_sample(args: argparse.Namespace) -> AtomicSkillRunCfg:
         cfg.output_dir = str(args.output_dir.expanduser().resolve())
     if cfg.save_video and cfg.renderer == "no-render":
         raise ValueError("--save-video requires a renderer")
+    if args.record_size is not None:
+        if any(n <= 0 or n % 2 for n in args.record_size):
+            raise ValueError("--record-size requires positive even dimensions")
+        cfg.record_size = tuple(args.record_size)
+    _validate_gripper(cfg)
     cfg.validate()
     return cfg
 

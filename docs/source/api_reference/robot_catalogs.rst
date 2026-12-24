@@ -253,6 +253,20 @@ embodichain.extensions.robots.brainco.revo1.cfg
 .. automethod:: embodichain.extensions.robots.brainco.revo1.cfg.BrainCoRevo1Cfg.build_pk_serial_chain
 
 
+embodichain.extensions.robots.brainco.revo1.grasp
+-------------------------------------------------
+
+Side-grasp calibration and finger groups for the standalone right hand.
+
+.. currentmodule:: embodichain.extensions.robots.brainco.revo1.grasp
+
+.. autosummary::
+   :nosignatures:
+
+   revo1_right_hand_cfg
+
+.. autofunction:: revo1_right_hand_cfg
+
 embodichain.extensions.robots.dexforce.h1
 -----------------------------------------
 

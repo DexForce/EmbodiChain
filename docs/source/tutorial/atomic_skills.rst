@@ -174,6 +174,62 @@ The host subsequently passes ``compiled.trajectory`` to the shared
 steps. The source script shows the complete setup, lift-boundary callback,
 terminal hold and automatic cleanup when the simulation context exits.
 
+PickUp with a configured Revo1 hand
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The right Revo1 hand uses a UR10 by default. Select ``--robot ur5`` to run
+the same example with a UR5. The arm selection sets the robot model and IK
+solver. Both use the same palm mount and motion settings.
+The example draws 96 point pairs with hand preshapes and tries three
+rotations about each pair. Repeat ``--approach-direction X Y Z`` to set
+world approach directions. Use ``--grasp-count``, ``--approach-samples``
+and ``--approach-angle-deg`` to change the draws, roll count and half-width.
+The open hand needs 2 mm of object clearance during approach by default
+(``--pregrasp-clearance`` in metres). The best distinct candidates after
+geometric checks proceed to physics (``--max-candidates``, default 32).
+A headless Revo1 validator tests lift, disturbance and hold. The arm only
+receives a passing candidate. If none pass, the example ends before PickUp.
+Both commands use Newton with DexUni on CUDA for validation and playback.
+Use ``--physics default`` to select PhysX for both stages. Add
+``--headless --renderer no-render`` for a run without a viewer.
+
+For high-resolution recordings use ``--headless --renderer hybrid`` with
+``--save-video --record-size 2560 1440``. The default recording resolution
+is 640 × 480. Use positive even dimensions, preferably multiples of 16 to
+avoid resizing by the encoder. The recorder adjusts the frame rate to fit
+long replays in the frame buffer. See :ref:`revo1-coffee-cup` to compare
+several recorded palm poses.
+
+.. code-block:: bash
+
+   embodichain run-example sim/atomic_skill --skill pickup --gripper revo1
+   embodichain run-example sim/atomic_skill --skill place --gripper revo1 --object cube --seed 19
+
+Use ``--mesh PATH`` for a Z-up mesh in metres. The default target is an
+upright cylinder. Set ``--grasp-count`` to change the proposal budget.
+In ``examples/sim/atomic_skill/revo1_gripper.py``, the gripper configuration
+sets the arm's tool frame at the palm and binds three finger commands to
+``eef``. The ``PickUp`` invocation in ``revo1.py`` pairs these commands with
+the same grasp's object-relative tool pose.
+
+.. literalinclude:: ../../../examples/sim/atomic_skill/revo1.py
+   :language: python
+   :start-after: # -- PickUp --
+   :end-before: # -- Execution --
+   :dedent: 4
+
+``GraspGoal`` identifies the settled object. ``fixed_object_to_eef`` locates the
+palm relative to it. When ``scene.execute(engine, pick)`` runs, the fingers
+move from ``open`` to ``contact``, then to ``grasp`` for preload.
+For ``place``, the example uses the held palm pose measured by the grasp
+validator to plan release at support height. The arm and validation stage
+use matching constraints for the passive URDF mimic joints. The example
+compiles the full motion before playback and reports transport separately
+in ``result.json`` under ``pre_release``. A failed physical check no longer
+interrupts the demo. Read ``success`` in the report for the physical outcome.
+See :ref:`revo1-cylinder-pickup`
+to supply another grasp and inspect the results.
+
 Two arms: one HandOver invocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

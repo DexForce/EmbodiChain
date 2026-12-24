@@ -34,6 +34,10 @@ import warp as wp
             ["embodichain.lab", "embodichain.gen_sim", "dexsim", "trimesh"],
         ),
         (
+            "embodichain.compute.geometry.dexterous",
+            ["embodichain.lab", "dexsim", "trimesh", "coal", "coacd"],
+        ),
+        (
             tuple(
                 "embodichain.compute.geometry" + suffix
                 for suffix in (
