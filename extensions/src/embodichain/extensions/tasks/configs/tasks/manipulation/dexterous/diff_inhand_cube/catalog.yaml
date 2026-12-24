@@ -1,0 +1,13 @@
+task_key: diff_inhand_cube
+title: Differentiable Dexterous In-Hand Cube Rotation
+summary: Continuously spin a 5.6 cm cube about +Z using a 16-DOF palm-up four-finger dexterous hand on differentiable DexUni MuJoCo.
+tags:
+  - manipulation
+  - dexterous
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).

@@ -261,8 +261,10 @@ CUDA graph defaults):
 | `check_residual` | `False` | Check linear-solve residual during backward and flag failing worlds with `residual_check_failed` (`True` in `for_verification`). |
 | `max_contacts` | `None` | Per-world differentiable contact buffer capacity (`None` follows solver capacity). Overflow marks the world invalid (`max_contacts_exceeded`). |
 | `mesh_contact_mode` | `"manifold"` | Convex-hull mesh contact VJP mode: `"manifold"` (default; full closed-form vertex-face, clipped/skew edge-edge, and parallel-face VJP), `"face_following"` (lightweight supporting-face normal rotation VJP), or `"invalid"` (disable mesh VJP and mark contacting worlds invalid, zero-seed safe). |
+| `hfield_contact_mode` | `"manifold"` | *(Post-`0.7.0` DexSim)* Heightfield contact VJP mode: `"manifold"` (default), `"surface"`, or `"invalid"`. |
+| `deterministic` | `True` | *(Post-`0.7.0` DexSim)* Bitwise-deterministic multi-world and replay forward/backward pass (zero-atomic backward + canonical constraint ordering). Pass `False` for peak non-deterministic throughput. |
 | `unsupported_pair_policy` | `"warn"` | Build-time static check on potentially colliding geom pairs outside adjoint coverage or non-plane mesh pairs missing `enable_multiccd=True`: `"warn"` (`UserWarning`), `"raise"` (`ValueError`), or `"ignore"`. |
-| `trainable_params` | `()` | Sequence of whole physics parameter groups exposed as differentiable tensors. Supported keys: scalar per-entity `body_mass`, `dof_damping`, `actuator_kp`, `actuator_kv`, `geom_friction`; 2-element per-entity `pair_friction`, `pair_solref`, `geom_solref`. |
+| `trainable_params` | `()` | Sequence of whole physics parameter groups exposed as differentiable tensors. EmbodiChain `DifferentiationCfg.params` exposes 8 groups: scalar per-entity `body_mass`, `dof_damping`, `actuator_kp`, `actuator_kv`, `geom_friction`; 2-element per-entity `pair_friction`, `pair_solref`, `geom_solref`. Post-`0.7.0` DexSim `MuJoCoAdjointCfg.trainable_params` also accepts `"gravity"` (9 groups). |
 | `params_batched` | `False` | Allocate `trainable_params` per world `(num_envs, ...)` when `True` or shared across worlds when `False`. |
 | `use_forward_cuda_graph` | `True` | Capture the adjoint's own forward CUDA graph independently of `NewtonPhysicsCfg.use_cuda_graph` (`False` in `for_verification`). |
 | `use_tiled_linalg` / `use_split_vjp` | `True` / `True` | Enable tiled CUDA linear algebra and split VJP kernels in the backward pass. |
@@ -277,33 +279,48 @@ CUDA graph defaults):
 | :--- | :--- | :--- |
 | `NewtonPhysicsCfg.requires_grad` | Must be `True` | Enables functional stepping and disables Newton's outer `use_cuda_graph`; the adjoint keeps Warp model `.grad` buffers unallocated and owns its forward graph. |
 | `NewtonPhysicsCfg.dexuni_mujoco_joints_per_arena` | `None` | Optional explicit count of all joints per arena (including fixed and free joints) to force rigid ownership onto MuJoCo when automatic dispatch would split. |
-| `solver_cfg.request_body_acceleration` | `True` (set `False` when unused) | Setting `False` skips unnecessary post-constraint RNE body-acceleration work during differentiable rollouts. |
-| `mujoco_options["njmax"]` | Auto-aligned to a multiple of 16 | Dense constraint rows per world. EmbodiChain rounds `njmax` up to a multiple of 16 (default budget `4 * max(nconmax or 64, max_contacts or 0) + 128`, aligned to 16) so padded and unpadded MuJoCo Warp constraint arrays share one stride across worlds. Increase explicitly for contact-dense scenes. |
+| `solver_cfg.request_body_acceleration` | `True` (set `False` when unused) | Setting `False` skips unnecessary post-constraint RNE body-acceleration work during differentiable rollouts. Under `deterministic=True` on post-`0.7.0` DexSim, automatic `rne_postconstraint` is skipped (emitting a warning if enabled); call `PureMuJoCoFunctionalDynamics.compute_body_constraint_wrenches()` for zero-atomic, CUDA-Graph-safe `(cfrc_ext, cfrc_int)`. |
+| `mujoco_options["njmax"]` | Auto-aligned to a multiple of 16 | Constraint rows per world. EmbodiChain rounds `njmax` up to a multiple of 16 (default budget `4 * max(nconmax or 64, max_contacts or 0) + 128`, aligned to 16) so padded and unpadded MuJoCo Warp constraint arrays share one stride across worlds. Increase explicitly for contact-dense scenes. |
 | `mujoco_options["nconmax"]` | `None` (`max(64, 8 * shapes)`) | Contact point budget per world; increase for dense contact scenes so neither forward contacts nor `max_contacts` overflow. |
 | `mujoco_options["enable_multiccd"]` | `False` (set `True` for non-plane meshes) | Generates up to 4 contact points per convex pair. Required for multi-point manifolds on non-plane convex mesh pairs (`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`); omitting it triggers `mesh_contact_without_multiccd` under `unsupported_pair_policy`. |
 | `mujoco_options["use_mujoco_contacts"]` | Must remain `True` | Native MuJoCo collision detection is required; external Newton contacts (`False`) are rejected. |
-| `mujoco_options["update_data_interval"]` | Must remain `1` | Required by the adjoint validator. |
-| `mujoco_options["solver"]` / `integrator` / `cone` | `"newton"` / `"implicitfast"` / pyramidal | Required solver, integrator, and friction cone. |
+| `mujoco_options["update_data_interval"]` | `1` (`0.7.0`); relaxed post-`0.7.0` | Must be `1` on DexSim `0.7.0` or when `use_direct_mjwarp=False`; post-`0.7.0` accepts `update_data_interval != 1` under default `use_direct_mjwarp=True`. |
+| `mujoco_options["solver"]` / `integrator` / `cone` | `"newton"` / `"implicitfast"` / pyramidal (or elliptic post-`0.7.0`) | Required solver, integrator, and friction cone (`elliptic` supported on post-`0.7.0` DexSim). |
+| `mujoco_options["ccd_tolerance"]` | `1e-6` (GPU floor `>= 1e-7`) | GPU MuJoCo Warp runs GJK/EPA in FP32; post-`0.7.0` DexSim clamps GPU values below `1e-7` to `1e-7` with a one-shot warning while preserving CPU `mj_model.opt.ccd_tolerance`. |
 | `mujoco_options["iterations"]` / `ls_iterations` | Model / MuJoCo defaults (`100` / `50`) | Higher forward convergence improves implicit-differentiation stationarity accuracy on stiff contacts. |
 
 ### Supported scope and boundaries
 
 - **Scene and solver requirements.** CUDA only (`use_mujoco_cpu=False`),
-  rigid-only `pure_mujoco` dispatch, dense MuJoCo Warp constraints
-  (`nv <= 60`), native MuJoCo contacts (no speculative contacts),
-  `mjSOL_NEWTON` + `mjINT_IMPLICITFAST` + `mjCONE_PYRAMIDAL`, zero fluid
-  density/viscosity, and `noslip_iterations == 0`.
-- **Joints and actuators.** At most one joint per movable body: standalone
-  6-DOF `free` trees, `hinge`, and `slide` joints (with joint limits and
-  passive `dof_damping`). Actuators must be stateless fixed-gain joint
-  actuators (`mjTRN_JOINT`, `mjDYN_NONE`, `mjGAIN_FIXED`, `mjBIAS_NONE` or
-  `mjBIAS_AFFINE`, never targeting free joints); external body `wrench` inputs
-  are also differentiable.
-- **Contact coverage.** Supports `condim` in `{1, 3}` across 11 primitive
-  pairs (`plane`/`sphere` vs `sphere`/`capsule`/`cylinder`/`box`,
+  rigid-only `pure_mujoco` dispatch, native MuJoCo contacts (no speculative
+  contacts), `mjSOL_NEWTON` + `mjINT_IMPLICITFAST`, zero fluid
+  density/viscosity, and `noslip_iterations == 0`. DexSim `0.7.0` requires
+  dense constraints (`nv <= 60`), `mjCONE_PYRAMIDAL`, and
+  `update_data_interval=1`; post-`0.7.0` DexSim builds add sparse `efc.J`
+  (`nv > 60`), `mjCONE_ELLIPTIC`, default-on bitwise determinism
+  (`deterministic=True`), and `update_data_interval != 1` under
+  `use_direct_mjwarp=True`.
+- **Joints, constraints, and actuators.** At most one joint per movable body:
+  standalone 6-DOF `free` trees, `hinge`, and `slide` joints (with joint limits
+  and passive `dof_damping`). Actuators must be stateless fixed-gain actuators
+  (`mjDYN_NONE`, `mjGAIN_FIXED`, `mjBIAS_NONE` or `mjBIAS_AFFINE`, never
+  targeting free joints); external body `wrench` inputs are also
+  differentiable. Post-`0.7.0` DexSim builds additionally support per-world
+  static mocap fixed-base roots (`nmocap > 0`, zero mocap-pose
+  differentiation) and per-world static body/geom poses, `mjEQ_JOINT`
+  equalities (including mimic constraints), fixed tendons (`mjWRAP_JOINT` with
+  `mjTRN_TENDON` actuators), `dof_frictionloss`, and `body_gravcomp` /
+  `jnt_actgravcomp`.
+- **Contact coverage.** DexSim `0.7.0` supports `condim` in `{1, 3}` across 11
+  primitive pairs (`plane`/`sphere` vs `sphere`/`capsule`/`cylinder`/`box`,
   `capsule`-`capsule`, `capsule`-`box`, `box`-`box`) plus 6 convex mesh pairs
   (`plane`/`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`, enabled by
-  default via `mesh_contact_mode="manifold"`).
+  default via `mesh_contact_mode="manifold"`). Post-`0.7.0` DexSim builds
+  expand coverage to `condim` in `{1, 3, 4, 6}` across all 33 rigid collider
+  pairs (all 20 primitive pairs including `capsule-cylinder`,
+  `cylinder-cylinder`, `cylinder-box`, and `ellipsoid-*`; all 7 convex mesh
+  pairs including `mesh-mesh`; and all 6 `hfield-*` pairs via
+  `hfield_contact_mode="manifold"`).
 - **Validity diagnostics and zero-seed safety.** Forward stepping stays finite
   even when a world encounters an uncovered contact or capacity overflow.
   `FunctionalSolverState.history` exposes `"contacts"`, substep-aggregated
@@ -315,15 +332,17 @@ CUDA graph defaults):
   `normal_force`, and `tangent_force`. Invalid worlds are zero-seed safe:
   masking their loss to zero keeps shared policy and parameter gradients finite
   while unmasked invalid rows fail loudly with `NaN`.
-- **Current limitations.** Fixed-root articulations lowered to mocap
-  bodies (`nmocap > 0`), sparse constraint matrices (`nv > 60`), elliptic
-  friction cones, `condim` in `{4, 6}`, collider pairs (`capsule-cylinder`,
-  `cylinder-cylinder`, `cylinder-box`, `ellipsoid-*`, `hfield-*`), equalities
-  (`neq > 0`, including mimic/connect/weld), tendons (`ntendon > 0`), stateful
-  actuator activations (`na > 0`), `dof_frictionloss`, passive `jnt_stiffness`,
-  `body_gravcomp` / `jnt_actgravcomp`, polynomial stiffness/damping, flex or
-  plugins, external Newton collision pipelines, and any deformable/particle/fluid
-  content.
+- **Current limitations.** On DexSim `0.7.0`, fixed-base mocap roots
+  (`nmocap > 0`), sparse constraints (`nv > 60`), elliptic cones, `condim` in
+  `{4, 6}`, additional primitive/heightfield pairs, `mjEQ_JOINT`, fixed
+  tendons, `dof_frictionloss`, and `gravcomp` are rejected. Even on
+  post-`0.7.0` DexSim builds, non-`mjEQ_JOINT` equalities (`connect`, `weld`,
+  `tendon`, `distance`), spatial tendons (`mjWRAP_SITE`/`GEOM`/`PULLEY`),
+  stateful actuator activations (`na > 0`), passive `jnt_stiffness` springs,
+  polynomial stiffness/damping, contact adhesion and surface velocity
+  (`flg_adhesion`, `flg_surfacevel`), flex or plugins, external Newton
+  collision pipelines, and deformable/particle/fluid content remain
+  unsupported.
 
 ## Composed kernel limitations
 

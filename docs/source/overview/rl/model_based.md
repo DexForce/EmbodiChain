@@ -41,7 +41,7 @@ flowchart TD
 | Transition (`mode`) | How the next state is computed | Examples |
 | --- | --- | --- |
 | `kinematics` | The task computes updated coordinates and velocities (owned Newton FK tensors or analytic equations). | DifferentiableHover FK, PointMass, legacy Franka Warp callbacks |
-| `dynamics` | A differentiable physics solver integrates controls, collisions, and contact response. First supported provider: CUDA DexUni `pure_mujoco` analytic adjoint. | DifferentiableHover Dynamics, ForceSlide-v1, DiffQuadrupedTrack-v1 |
+| `dynamics` | A differentiable physics solver integrates controls, collisions, and contact response. First supported provider: CUDA DexUni `pure_mujoco` analytic adjoint. | DifferentiableHover Dynamics, ForceSlide-v1, DiffQuadrupedTrack-v1, DiffPegInsert-v1, DiffDexInHandCube-v1, DiffBimanualFlip-v1, DiffCartPole-v1, DiffOpenArmDrawer-v1 |
 | `ndm` | A learned neural dynamics model predicts the successor from state, control, context, and optional history. | G1 / DexForce H1 RWM (`MotionModelEnv`), standalone NeRD, Scene-hosted NeRD |
 
 ### Unified model-based & differentiable RL capability matrix
@@ -57,7 +57,7 @@ algorithm layer (`APG`, `APGActorCritic`), BPTT strategy abstraction
 | **Humanoid Online RWM** (Unitree G1, DexForce H1) | `learning_env` (`MotionModelEnv`, `ndm`, `fixed_horizon`) | Through frozen learned world model | Online replay + `wm_cuda_graph` world-model fitting | Motion tracking recipes (`model_based_full`) |
 | **Neural Rigid Dynamics (NeRD)** (CartPole, Ant) | `learning_env` or Gym `DifferentiableEnv` (`ndm`, `same_step`) | Through exported neural dynamics model | Checkpointed BPTT; matched analytical benchmark | `learning/nerd train-policy`, `scripts/benchmark/rl/nerd_policy.py` |
 | **Differentiable Kinematics** (Hover FK, PointMass, Franka) | Gym `DifferentiableEnv` (`kinematics`) or `learning_env` | Through Newton Warp FK or analytic equations | Fast prototyping & exact gradient verification | `differentiable_hover/agents/apg.fk.yaml`, PointMass recipes |
-| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `scripts/benchmark/rl/differentiable_rl.py` |
+| **Differentiable Rigid-Body Physics** (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DifferentiableHover-v0`) | Gym `DifferentiableEnv` (`dynamics`, `same_step`, CUDA DexUni `pure_mujoco` adjoint) | Through articulated joint drives, frictional contact forces, and physics parameters | `TruncatedBPTTStrategy(use_cuda_graph=True)` (~2.4x–2.5x speedup), AHAC contact cutting, `Grad-AdvDR` minimax physics DR, paired `PPO` baselines | `embodichain train-rl`, `scripts/benchmark/rl/differentiable_rl.py` |
 
 For reusable differentiable FK, IK, and trajectory retiming layers, see
 {doc}`/overview/learning/differentiable_kinematics`. For Newton solver and
@@ -419,11 +419,18 @@ functional tensors:
 
 Minimal managed task skeleton (see
 [differentiable_hover.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py),
-[force_slide.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py), and
-[diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py)
-for complete FK, differentiable-contact manipulation, and 18-DOF locomotion
-references with paired `shac` (`use_cuda_graph: true` by default), `ahac`,
-`ppo`, and `grad_advdr` configs runnable through `embodichain train-rl`):
+[force_slide.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py),
+[diff_quadruped.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py),
+[diff_peg_insert.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_peg_insert.py),
+[diff_inhand_cube.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/dexterous/diff_inhand_cube.py),
+[diff_bimanual_flip.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py),
+[diff_cartpole.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/classic_control/diff_cartpole.py),
+and
+[diff_openarm_drawer.py](https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py)
+for complete FK, classic-control, differentiable-contact manipulation,
+dexterous in-hand, bimanual, and 18-DOF locomotion references with paired `shac`
+(`use_cuda_graph: true` by default), `ahac`, `ppo`, and `grad_advdr` configs
+runnable through `embodichain train-rl`):
 
 ```python
 import gymnasium as gym
@@ -534,16 +541,24 @@ Mode-specific input contracts:
   Scene-hosted NeRD and the native CUDA DexUni `pure_mujoco` analytic adjoint
   (`composed` kernel; DexUniCHA requires gradients disabled). Run
   `python -m scripts.ci.check_mujoco_adjoint` to verify the adjoint locally
-  (skipped cases fail this check). The current adjoint covers dense rigid
-  scenes (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`),
+  (skipped cases fail this check). On DexSim `0.7.0`, the adjoint covers dense
+  rigid scenes (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`),
   `newton` + `implicitfast` + `pyramidal` cone, `condim` in `{1, 3}`, 11
   primitive collider pairs plus 6 convex mesh pairs (default
   `mesh_contact_mode="manifold"`; enable `enable_multiccd=True` for non-plane
-  mesh pairs), and 8 trainable physics parameter groups. It rejects fixed-root
-  articulations lowered to mocap bodies (`nmocap > 0`), equalities (including
-  mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
-  elliptic cones, `condim` in `{4, 6}`, and sparse `nv > 60` models; the
-  free-body `DifferentiableHover` example validates the free-body path only.
+  mesh pairs), and 8 EmbodiChain trainable physics parameter groups.
+  Post-`0.7.0` DexSim adjoint builds additionally support per-world static
+  mocap fixed-base roots (`nmocap > 0`) and per-world static body/geom poses
+  (required by `DiffPegInsert-v1`, `DiffDexInHandCube-v1`,
+  `DiffBimanualFlip-v1`, `DiffCartPole-v1`, and `DiffOpenArmDrawer-v1`; DexSim
+  `0.7.0` rejects `nmocap > 0`), sparse constraints (`nv > 60`), `elliptic`
+  friction cones, `condim` in `{1, 3, 4, 6}`, all 33 rigid collider pairs
+  (including `hfield-*`), `mjEQ_JOINT` equalities (including mimic
+  constraints), fixed tendons (`mjWRAP_JOINT`), `dof_frictionloss`,
+  `gravcomp`, default-on bitwise determinism, and DexSim `"gravity"` parameter
+  gradients. Non-`mjEQ_JOINT` equalities (`connect`/`weld`/`tendon`/`distance`),
+  spatial tendons, passive springs, stateful actuator activations (`na > 0`),
+  contact adhesion/surface velocity, and external contacts remain unsupported.
   See {ref}`dexuni-mujoco-adjoint` for complete parameter and coverage details.
 
 (rl-diff-mujoco-benchmark)=
@@ -611,8 +626,7 @@ return, `3.1%` success).
 
 | Example | Host & transition | What to run |
 | --- | --- | --- |
-| **ForceSlide-v1** | Gym `DifferentiableEnv` (`dynamics`, differentiable contact force + `Grad-AdvDR`). | `embodichain train-rl --config .../manipulation/force_slide/agents/{shac,ahac,grad_advdr,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks force_slide --eval-ood-corners`. |
-| **DiffQuadrupedTrack-v1** | Gym `DifferentiableEnv` (`dynamics`, 18-DOF articulated quadruped via `controlled_joints`). | `embodichain train-rl --config .../locomotion/velocity/diff_quadruped/agents/{shac,ahac,ppo}.yaml` or `scripts/benchmark/rl/differentiable_rl.py --tasks diff_quadruped`. |
+| **Differentiable MuJoCo Suite** | Gym `DifferentiableEnv` (`dynamics` DexUni analytic adjoint): `ForceSlide-v1`, `DiffQuadrupedTrack-v1`, `DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`, `DiffOpenArmDrawer-v1`. | Launch paired `agents/{shac,ahac,ppo,grad_advdr}.yaml` via `embodichain train-rl --config ...` or run `scripts/benchmark/rl/differentiable_rl.py` (with `--eval-ood-corners` on `force_slide`). |
 | **DifferentiableHover** | Gym `DifferentiableEnv` (`kinematics` FK velocity and `dynamics` DexUni force + Grad-AdvDR). | Launch `apg.fk.yaml` or `apg.yaml` in {ref}`Differentiable Gym launch <rl-training-launch>`. No extra robot assets required. |
 | **PointMass** | Lightweight `learning_env` (analytic equations). | Compare `apg.yaml`, `apg_actor_critic.yaml`, and `ppo.yaml` on the same dynamics in {ref}`PointMass recipes <rl-training-launch>`. |
 | **NeRD CartPole** | Lightweight `learning_env` or Scene `ndm` provider (`NeRDTransition`). | Set the recipe checkpoint to a matching export and run `learning/nerd train-policy` as shown in the {doc}`NeRD guide </resources/models/neural_dynamics/nerd>`. |

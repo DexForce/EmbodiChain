@@ -1,0 +1,356 @@
+<?xml version="1.0"?>
+<robot name="diff_bimanual_piper">
+  <link name="bimanual_base">
+    <inertial>
+      <origin xyz="0 0 0.03" rpy="0 0 0"/>
+      <mass value="4.0"/>
+      <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+    </inertial>
+  </link>
+
+  <!-- left 6-DOF Piper arm + symmetric 2-slide gripper -->
+  <link name="left_link1">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.45"/>
+      <inertia ixx="0.0025" ixy="0" ixz="0" iyy="0.0025" iyz="0" izz="0.0025"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.072 0.072 0.100"/></geometry>
+    </visual>
+  </link>
+  <joint name="left_j1" type="revolute">
+    <parent link="bimanual_base"/>
+    <child link="left_link1"/>
+    <origin xyz="0.0 0.2950 0.1800" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.6" upper="2.2" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.30"/>
+  </joint>
+
+  <link name="left_link2">
+    <inertial>
+      <origin xyz="0 0 0.1450" rpy="0 0 0"/>
+      <mass value="0.55"/>
+      <inertia ixx="0.0040" ixy="0" ixz="0" iyy="0.0040" iyz="0" izz="0.0020"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.1450" rpy="0 0 0"/>
+      <geometry><box size="0.058 0.058 0.2900"/></geometry>
+    </visual>
+  </link>
+  <joint name="left_j2" type="revolute">
+    <parent link="left_link1"/>
+    <child link="left_link2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="3.14" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.35"/>
+  </joint>
+
+  <link name="left_link3">
+    <inertial>
+      <origin xyz="0 0 0.0650" rpy="0 0 0"/>
+      <mass value="0.35"/>
+      <inertia ixx="0.0025" ixy="0" ixz="0" iyy="0.0025" iyz="0" izz="0.0018"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0650" rpy="0 0 0"/>
+      <geometry><box size="0.050 0.050 0.1300"/></geometry>
+    </visual>
+  </link>
+  <joint name="left_j3" type="revolute">
+    <parent link="left_link2"/>
+    <child link="left_link3"/>
+    <origin xyz="0 0 0.2900" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-2.95" upper="0.0" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.30"/>
+  </joint>
+
+  <link name="left_link4">
+    <inertial>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <mass value="0.28"/>
+      <inertia ixx="0.0020" ixy="0" ixz="0" iyy="0.0020" iyz="0" izz="0.0022"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <geometry><box size="0.044 0.044 0.1100"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <geometry><box size="0.044 0.044 0.1100"/></geometry>
+    </collision>
+  </link>
+  <joint name="left_j4" type="revolute">
+    <parent link="left_link3"/>
+    <child link="left_link4"/>
+    <origin xyz="0 0 0.1300" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.75" upper="1.75" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.22"/>
+  </joint>
+
+  <link name="left_link5">
+    <inertial>
+      <origin xyz="0 0 0.0275" rpy="0 0 0"/>
+      <mass value="0.20"/>
+      <inertia ixx="0.0018" ixy="0" ixz="0" iyy="0.0018" iyz="0" izz="0.0018"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0275" rpy="0 0 0"/>
+      <geometry><box size="0.040 0.040 0.0550"/></geometry>
+    </visual>
+  </link>
+  <joint name="left_j5" type="revolute">
+    <parent link="left_link4"/>
+    <child link="left_link5"/>
+    <origin xyz="0 0 0.1400" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.22" upper="1.22" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.20"/>
+  </joint>
+
+  <link name="left_link6">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="0.0018" ixy="0" ixz="0" iyy="0.0018" iyz="0" izz="0.0025"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.010" rpy="0 0 0"/>
+      <geometry><box size="0.048 0.080 0.024"/></geometry>
+    </visual>
+  </link>
+  <joint name="left_j6" type="revolute">
+    <parent link="left_link5"/>
+    <child link="left_link6"/>
+    <origin xyz="0 0 0.0550" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.09" upper="2.09" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+
+  <link name="left_finger_pos">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.08"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.0006"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </collision>
+  </link>
+  <joint name="left_fpos" type="prismatic">
+    <parent link="left_link6"/>
+    <child link="left_finger_pos"/>
+    <origin xyz="0.0140 0 0.0450" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.0" upper="0.04" effort="30.0" velocity="2.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+
+  <link name="left_finger_neg">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.08"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.0006"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </collision>
+  </link>
+  <joint name="left_fneg" type="prismatic">
+    <parent link="left_link6"/>
+    <child link="left_finger_neg"/>
+    <origin xyz="-0.0140 0 0.0450" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.04" upper="0.0" effort="30.0" velocity="2.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+
+  <!-- right 6-DOF Piper arm + symmetric 2-slide gripper -->
+  <link name="right_link1">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.45"/>
+      <inertia ixx="0.0025" ixy="0" ixz="0" iyy="0.0025" iyz="0" izz="0.0025"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.072 0.072 0.100"/></geometry>
+    </visual>
+  </link>
+  <joint name="right_j1" type="revolute">
+    <parent link="bimanual_base"/>
+    <child link="right_link1"/>
+    <origin xyz="0.0 -0.2950 0.1800" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.6" upper="2.2" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.30"/>
+  </joint>
+
+  <link name="right_link2">
+    <inertial>
+      <origin xyz="0 0 0.1450" rpy="0 0 0"/>
+      <mass value="0.55"/>
+      <inertia ixx="0.0040" ixy="0" ixz="0" iyy="0.0040" iyz="0" izz="0.0020"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.1450" rpy="0 0 0"/>
+      <geometry><box size="0.058 0.058 0.2900"/></geometry>
+    </visual>
+  </link>
+  <joint name="right_j2" type="revolute">
+    <parent link="right_link1"/>
+    <child link="right_link2"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0.0" upper="3.14" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.35"/>
+  </joint>
+
+  <link name="right_link3">
+    <inertial>
+      <origin xyz="0 0 0.0650" rpy="0 0 0"/>
+      <mass value="0.35"/>
+      <inertia ixx="0.0025" ixy="0" ixz="0" iyy="0.0025" iyz="0" izz="0.0018"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0650" rpy="0 0 0"/>
+      <geometry><box size="0.050 0.050 0.1300"/></geometry>
+    </visual>
+  </link>
+  <joint name="right_j3" type="revolute">
+    <parent link="right_link2"/>
+    <child link="right_link3"/>
+    <origin xyz="0 0 0.2900" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-2.95" upper="0.0" effort="80.0" velocity="8.0"/>
+    <dynamics damping="0.30"/>
+  </joint>
+
+  <link name="right_link4">
+    <inertial>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <mass value="0.28"/>
+      <inertia ixx="0.0020" ixy="0" ixz="0" iyy="0.0020" iyz="0" izz="0.0022"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <geometry><box size="0.044 0.044 0.1100"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.0700" rpy="0 0 0"/>
+      <geometry><box size="0.044 0.044 0.1100"/></geometry>
+    </collision>
+  </link>
+  <joint name="right_j4" type="revolute">
+    <parent link="right_link3"/>
+    <child link="right_link4"/>
+    <origin xyz="0 0 0.1300" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.75" upper="1.75" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.22"/>
+  </joint>
+
+  <link name="right_link5">
+    <inertial>
+      <origin xyz="0 0 0.0275" rpy="0 0 0"/>
+      <mass value="0.20"/>
+      <inertia ixx="0.0018" ixy="0" ixz="0" iyy="0.0018" iyz="0" izz="0.0018"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.0275" rpy="0 0 0"/>
+      <geometry><box size="0.040 0.040 0.0550"/></geometry>
+    </visual>
+  </link>
+  <joint name="right_j5" type="revolute">
+    <parent link="right_link4"/>
+    <child link="right_link5"/>
+    <origin xyz="0 0 0.1400" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="-1.22" upper="1.22" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.20"/>
+  </joint>
+
+  <link name="right_link6">
+    <inertial>
+      <origin xyz="0 0 0.015" rpy="0 0 0"/>
+      <mass value="0.15"/>
+      <inertia ixx="0.0018" ixy="0" ixz="0" iyy="0.0018" iyz="0" izz="0.0025"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.010" rpy="0 0 0"/>
+      <geometry><box size="0.048 0.080 0.024"/></geometry>
+    </visual>
+  </link>
+  <joint name="right_j6" type="revolute">
+    <parent link="right_link5"/>
+    <child link="right_link6"/>
+    <origin xyz="0 0 0.0550" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.09" upper="2.09" effort="60.0" velocity="8.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+
+  <link name="right_finger_pos">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.08"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.0006"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </collision>
+  </link>
+  <joint name="right_fpos" type="prismatic">
+    <parent link="right_link6"/>
+    <child link="right_finger_pos"/>
+    <origin xyz="0.0140 0 0.0450" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="0.0" upper="0.04" effort="30.0" velocity="2.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+
+  <link name="right_finger_neg">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.08"/>
+      <inertia ixx="0.0006" ixy="0" ixz="0" iyy="0.0006" iyz="0" izz="0.0006"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><box size="0.0240 0.0900 0.0500"/></geometry>
+    </collision>
+  </link>
+  <joint name="right_fneg" type="prismatic">
+    <parent link="right_link6"/>
+    <child link="right_finger_neg"/>
+    <origin xyz="-0.0140 0 0.0450" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.04" upper="0.0" effort="30.0" velocity="2.0"/>
+    <dynamics damping="0.18"/>
+  </joint>
+</robot>

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import os
 from pathlib import Path
 import subprocess
@@ -69,7 +70,57 @@ TASK_CONFIGS = (
         TASKS_ROOT / "locomotion" / "velocity" / "diff_quadruped",
         ("shac", "ahac", "ppo"),
     ),
+    (
+        "DiffPegInsert-v1",
+        TASKS_ROOT / "manipulation" / "diff_peg_insert",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffDexInHandCube-v1",
+        TASKS_ROOT / "manipulation" / "dexterous" / "diff_inhand_cube",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffBimanualFlip-v1",
+        TASKS_ROOT / "manipulation" / "diff_bimanual_flip",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffCartPole-v1",
+        TASKS_ROOT / "classic_control" / "diff_cartpole",
+        ("shac", "ahac", "ppo"),
+    ),
+    (
+        "DiffOpenArmDrawer-v1",
+        TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
+        ("shac", "ahac", "ppo"),
+    ),
 )
+
+
+_FIXED_BASE_TASKS = frozenset(
+    {
+        "DiffPegInsert-v1",
+        "DiffDexInHandCube-v1",
+        "DiffBimanualFlip-v1",
+        "DiffCartPole-v1",
+        "DiffOpenArmDrawer-v1",
+    }
+)
+_SKIP_SENTINEL = "standard diff mujoco gpu checks skipped: "
+
+
+def _dexsim_lacks_static_mocap_adjoint() -> bool:
+    """Return True when the installed DexSim pure_mujoco adjoint rejects nmocap > 0."""
+    try:
+        from dexsim.engine.newton_physics._pure_mujoco_forest_gpu import (
+            PureMuJoCoForestGPUAdjoint,
+        )
+
+        src = inspect.getsource(PureMuJoCoForestGPUAdjoint._validate_solver)
+    except (ImportError, OSError, TypeError):
+        return False
+    return "mocap_pos" not in src
 
 
 @pytest.mark.parametrize(("env_id", "task_dir", "expected_agents"), TASK_CONFIGS)
@@ -143,6 +194,11 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     tmp_path: Path,
 ) -> None:
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    if env_id in _FIXED_BASE_TASKS and _dexsim_lacks_static_mocap_adjoint():
+        pytest.skip(
+            f"{env_id} requires a DexSim pure_mujoco adjoint build with "
+            "per-world static mocap root support."
+        )
     result = subprocess.run(
         [
             sys.executable,
@@ -156,6 +212,10 @@ def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
         capture_output=True,
         text=True,
     )
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if line.startswith(_SKIP_SENTINEL):
+                pytest.skip(line[len(_SKIP_SENTINEL) :])
     assert (
         result.returncode == 0
         and "standard diff mujoco gpu checks passed" in result.stdout
@@ -178,7 +238,20 @@ def _exercise_standard_diff_mujoco_task_gpu(
     env_cfg = config_to_cfg(
         raw_env, manager_modules=get_manager_modules(), source_path=env_yaml
     )
-    env = build_env(env_id, base_env_cfg=env_cfg)
+    try:
+        env = build_env(env_id, base_env_cfg=env_cfg)
+    except (NotImplementedError, ValueError) as exc:
+        msg = str(exc).lower()
+        if "mocap" in msg or (
+            env_id in _FIXED_BASE_TASKS
+            and "unsupported features" in msg
+            and _dexsim_lacks_static_mocap_adjoint()
+        ):
+            pytest.skip(
+                f"{env_id} requires a DexSim pure_mujoco adjoint build with "
+                f"per-world static mocap root support: {exc}"
+            )
+        raise
     try:
         device = torch.device(env.device)
 
@@ -314,9 +387,13 @@ def _exercise_standard_diff_mujoco_task_gpu(
 
 
 if __name__ == "__main__":
-    _exercise_standard_diff_mujoco_task_gpu(
-        sys.argv[1],
-        Path(sys.argv[2]),
-        Path(sys.argv[3]),
-    )
-    print("standard diff mujoco gpu checks passed")
+    try:
+        _exercise_standard_diff_mujoco_task_gpu(
+            sys.argv[1],
+            Path(sys.argv[2]),
+            Path(sys.argv[3]),
+        )
+    except pytest.skip.Exception as exc:
+        print(f"{_SKIP_SENTINEL}{exc.msg or exc}")
+    else:
+        print("standard diff mujoco gpu checks passed")
