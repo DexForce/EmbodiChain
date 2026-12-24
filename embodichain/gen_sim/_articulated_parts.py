@@ -147,13 +147,13 @@ def _operated_joint(
     """Choose the joint of a generated articulated asset that a call operates.
 
     A single joint of the requested mechanism is taken as is. Several are
-    matched to the operated part's name and description by the task model.
+    matched to the operated part's name and description by the task model. A
+    press may operate a hinged part, such as a lever or a rocker, as well as a
+    sliding one, such as a key, so every joint is a candidate for it.
     """
     from .services.compat import structured_call
 
-    wanted = {"hinge": "revolute", "slide": "prismatic", "press": "prismatic"}[
-        mechanism
-    ]
+    wanted = {"hinge": "revolute", "slide": "prismatic", "press": None}[mechanism]
     candidates = [joint for joint in joints if joint["type"] == wanted] or joints
     if len(candidates) <= 1:
         return candidates[0] if candidates else None

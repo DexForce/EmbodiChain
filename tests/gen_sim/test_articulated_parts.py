@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -304,7 +305,13 @@ def test_operated_joint_takes_the_only_joint_of_its_mechanism() -> None:
     ]
 
     assert _operated_joint(joints, "hinge", "lid", "the lid", None)["child"] == "lid"
-    assert _operated_joint(joints, "press", "key", "a key", None)["child"] == "key"
+    # A press operates either kind: a lone lever is taken as is, while a key
+    # beside a hinged lid needs the task model to tell them apart.
+    assert _operated_joint(joints[1:], "press", "lid", "a lever", None)["child"] == (
+        "lid"
+    )
+    with pytest.raises(ValueError, match="GenSimServices"):
+        _operated_joint(joints, "press", "key", "a key", None)
     assert _operated_joint([], "slide", "drawer", "a drawer", None) is None
     with pytest.raises(ValueError, match="GenSimServices"):
         _operated_joint(joints + [joints[1] | {"name": "b"}], "hinge", "lid", "", None)
@@ -332,6 +339,33 @@ def test_operated_joint_asks_again_when_a_reply_names_no_candidate(
     monkeypatch.setattr(compat, "structured_call", lambda **_: {"link": "handle"})
     with pytest.raises(ValueError, match="no candidate link"):
         _articulated_parts._operated_joint(joints, "hinge", "lid", "the lid", services)
+
+
+def test_a_press_aimed_at_a_hinged_part_is_matched_among_both_joint_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A press aimed at a lid hinged beside a key presses the lid, not the key."""
+    from embodichain.gen_sim import _articulated_parts
+    from embodichain.gen_sim.services import compat
+
+    joints = [
+        {"name": "key_0", "type": "prismatic", "parent": "base", "child": "key"},
+        {"name": "lid_hinge", "type": "revolute", "parent": "base", "child": "lid"},
+    ]
+    offered: list[list[str]] = []
+
+    def reply(**call: object) -> dict[str, str]:
+        offered.append(
+            [joint["name"] for joint in json.loads(call["prompt"])["joints"]]
+        )
+        return {"link": "lid"}
+
+    monkeypatch.setattr(compat, "structured_call", reply)
+    joint = _articulated_parts._operated_joint(
+        joints, "press", "lid", "the lid", object()
+    )
+    assert joint["name"] == "lid_hinge"
+    assert offered == [["key_0", "lid_hinge"]]
 
 
 def test_press_along_a_stated_direction_ignores_pushes_across_it(

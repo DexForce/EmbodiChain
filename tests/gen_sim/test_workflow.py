@@ -2696,6 +2696,209 @@ def test_lowered_pointing_turns_the_part_and_the_placement_keeps_it(
     assert report["steps"][1]["status"] == "absorbed"
 
 
+@pytest.mark.parametrize(
+    ("part", "extents", "position", "kept_degrees"),
+    [
+        # The tip lies along the length axis: once the bar stands it points
+        # about 73 degrees off level, so the upright turn replaces the pointing.
+        ("tip", [0.15, 0.04, 0.04], [0.40, -0.12, 0.34], None),
+        # A face across the length axis tilts 7 degrees when the bar stands;
+        # a turn about the vertical brings it back toward the robot.
+        ("face", [0.04, 0.04, 0.15], [0.40, -0.05, 0.34], 7.1),
+    ],
+)
+def test_lowered_upright_turn_keeps_an_earlier_pointing_only_if_it_can(
+    run_cfg: _RunCfg,
+    monkeypatch: pytest.MonkeyPatch,
+    part: str,
+    extents: list[float],
+    position: list[float],
+    kept_degrees: float | None,
+) -> None:
+    """Turn a part of the lying bar toward the robot, then stand the bar up.
+
+    The pick points the part by axis alignment. The later upright turn stands
+    the bar on its length axis and keeps the pointing, still checked, when a
+    turn about the vertical brings the part back within the pointing
+    tolerance; otherwise it replaces the pointing, which is no longer checked.
+    """
+    from scipy.spatial.transform import Rotation
+
+    run_cfg = _RunCfg(
+        **{
+            **run_cfg.to_dict(),
+            "binding": {"resource_anchors": {"primary_manipulator": [0.0, 0.0]}},
+        }
+    )
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            part: ("object", "bar"),
+            "robot": ("robot", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "orientation",
+                            part,
+                            value="pointing_toward",
+                            references=["robot"],
+                        )
+                    ]
+                },
+            ),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="upright")]},
+            ),
+        ],
+        {"bar": "bar_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", extents, position, "dynamic"),
+        ),
+        initial=(
+            _effect(
+                "orientation", part, value="pointing_away_from", references=["robot"]
+            ),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    (route,) = lowerer["routes"]
+    # Uprightness is measured on local +Z, the bar's length axis.
+    standing = Rotation.from_quat(route["pose"]["quaternion_xyzw"]).as_matrix()
+    assert standing[2, 2] == pytest.approx(1.0, abs=1e-6)
+    (turn,) = [
+        item
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.move_held_object"
+    ]
+    checks = {validator["kind"]: validator for validator in turn["validators"]}
+    assert "object_upright" in checks
+    if kept_degrees is None:
+        assert "object_axis_aligned" not in checks
+        return
+    pointing = checks["object_axis_aligned"]
+    turned = standing @ np.asarray(pointing["axis"])
+    angle = np.degrees(
+        np.arccos(turned @ pointing["target_axis"] / np.linalg.norm(turned))
+    )
+    assert angle == pytest.approx(kept_degrees, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    ("part", "extents", "position", "goal", "kept"),
+    [
+        # The tip turned down stands the bar on it; laying the bar flat leaves
+        # the tip level, so the level turn replaces the pointing.
+        ("tip", [0.15, 0.04, 0.04], [0.40, -0.12, 0.34], "pointing_down", False),
+        # A face turned toward the robot stays so on the bar, which lies flat.
+        ("face", [0.04, 0.04, 0.15], [0.40, -0.05, 0.34], "pointing_toward", True),
+    ],
+)
+def test_lowered_level_turn_keeps_an_earlier_pointing_only_if_it_can(
+    run_cfg: _RunCfg,
+    monkeypatch: pytest.MonkeyPatch,
+    part: str,
+    extents: list[float],
+    position: list[float],
+    goal: str,
+    kept: bool,
+) -> None:
+    """Point a part of the lying bar, then lay the bar flat: the pointing is
+    checked after the level turn only if the part can still point there."""
+    from scipy.spatial.transform import Rotation
+
+    run_cfg = _RunCfg(
+        **{
+            **run_cfg.to_dict(),
+            "binding": {"resource_anchors": {"primary_manipulator": [0.0, 0.0]}},
+        }
+    )
+    program, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "bar": ("object", None),
+            part: ("object", "bar"),
+            "robot": ("robot", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["bar"], {"effects": []}),
+            (
+                "orient",
+                ["bar"],
+                {
+                    "effects": [
+                        _effect(
+                            "orientation",
+                            part,
+                            value=goal,
+                            references=["robot"] if goal == "pointing_toward" else [],
+                        )
+                    ]
+                },
+            ),
+            (
+                "orient",
+                ["bar"],
+                {"effects": [_effect("orientation", "bar", value="flat")]},
+            ),
+        ],
+        {"bar": "bar_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS[:1],
+            ("bar_native", extents, position, "dynamic"),
+        ),
+        initial=(
+            _effect(
+                "orientation", part, value="pointing_away_from", references=["robot"]
+            ),
+        ),
+    )
+
+    (turn,) = [
+        item
+        for item in program["program"]["items"]
+        if item["steps"]["call"].get("call_id") == "simulation.move_held_object"
+    ]
+    checks = {validator["kind"]: validator for validator in turn["validators"]}
+    assert ("object_axis_aligned" in checks) == kept
+    if kept:
+        (lowerer,) = [
+            item
+            for item in integration["runtime_services"]["registered_semantic_lowerers"]
+            if item["kind"] == "move_held_object"
+        ]
+        (route,) = lowerer["routes"]
+        level = Rotation.from_quat(route["pose"]["quaternion_xyzw"]).as_matrix()
+        pointing = checks["object_axis_aligned"]
+        turned = level @ np.asarray(pointing["axis"])
+        # Levelling the sampled length axis tilts the face by a hundredth of
+        # a degree at most.
+        assert (
+            np.degrees(
+                np.arccos(turned @ pointing["target_axis"] / np.linalg.norm(turned))
+            )
+            < 1.0
+        )
+
+
 def test_lowered_leaning_placement_stands_the_object_up_over_its_stand(
     run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2772,6 +2975,56 @@ def test_lowered_held_moves_continue_from_where_the_object_is_held(
     assert heights[1] == pytest.approx(heights[0] - 0.08)
     assert heights[2] == pytest.approx(heights[0])
     assert len({route["target_id"] for route in lowerer["routes"]}) == 3
+
+
+def test_lowered_lift_after_a_placement_starts_where_the_object_was_set_down(
+    run_cfg: _RunCfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Put the cube on the plate, pick it up again and lift it: it rises over the plate.
+
+    The lift measures from where the placement left the cube, centred on the
+    2 cm plate whose top is 34 cm high, not from where the scene first put it,
+    26 cm away on the table.
+    """
+    _, integration, _ = _bind_authoring_plan(
+        run_cfg,
+        monkeypatch,
+        {
+            "cube": ("object", None),
+            "plate": ("object", None),
+            "table": ("surface", None),
+        },
+        [
+            ("pick", ["cube"], {"effects": []}),
+            (
+                "place",
+                ["cube"],
+                {
+                    "effects": [
+                        _effect("relation", "cube", references=["plate"], value="on")
+                    ]
+                },
+            ),
+            ("pick", ["cube"], {"effects": []}),
+            ("move_held", ["cube"], {"effects": [], "direction": "up"}),
+        ],
+        {"cube": "cube_native", "plate": "plate_native", "table": "table"},
+        scene_objects=(
+            *_SCENE_OBJECTS,
+            ("plate_native", [0.12, 0.02, 0.12], [0.50, 0.12, 0.33], "static"),
+        ),
+    )
+
+    (lowerer,) = [
+        item
+        for item in integration["runtime_services"]["registered_semantic_lowerers"]
+        if item["kind"] == "move_held_object"
+    ]
+    (route,) = lowerer["routes"]
+    position = route["pose"]["position"]
+    assert position[:2] == pytest.approx([0.50, 0.12], abs=0.01)
+    # The cube's bottom rises 10 cm above the plate top; its origin is 2 cm up.
+    assert position[2] == pytest.approx(0.34 + 0.10 + 0.02, abs=2e-3)
 
 
 def test_lowering_report_lists_statements_the_plan_could_not_encode(

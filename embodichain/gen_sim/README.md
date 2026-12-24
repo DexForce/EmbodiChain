@@ -351,7 +351,8 @@ becomes `simulation.press`, and opening or
 closing a hinged or sliding part becomes `simulation.open_door` or
 `simulation.articulation_link_slide`: the binder reads the generated asset's USD
 joints, takes the one joint of the operated mechanism (or asks the task model to
-match the part to one of several), declares its link, and presses where the part
+match the part to one of several; a press may move a hinged lever or rocker as
+well as a sliding key, so every joint is a candidate for it), declares its link, and presses where the part
 gives way, along the motion the push drives, as far as it moves. A placement
 inside such a part, such as an opened drawer, lands on the part's link. The
 slides of one plan share one pull or push direction, so a plan that both opens
@@ -381,7 +382,12 @@ ends inside the container, in a box within the region its plan states, and lower
 container top whichever way it lies, so an object left on a rim or a handle fails, standing or tipped over. A
 relative placement sets the object down as it is held, turned by an earlier step or not, rather than in the
 orientation of the object it is placed beside, and measures its offset in that orientation; a held move
-keeps the latest turn, so an object laid flat after a pick stood it up is carried flat. Pointing a part needs its starting direction, from the instruction or,
+keeps the latest turn, so an object laid flat after a pick stood it up is carried flat. After a later
+upright or flat turn, a turn about the vertical brings back a part pointed earlier; if the part cannot come
+within the pointing tolerance, as a cup turned upside down and then stood up, the later turn replaces the
+pointing, which is then no longer checked. An object
+picked up again after a placement is lifted and carried from where the placement set it down, not from
+where the scene first put it. Pointing a part needs its starting direction, from the instruction or,
 when the instruction omits it, from `image_observations.json`, which `gensim task
 plan` writes by asking the image model where each such part points.
 

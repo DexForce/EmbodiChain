@@ -840,6 +840,27 @@ def _pointed_rotation(rotation: Any, axis: Any, target: Any) -> Any:
     return Rotation.from_rotvec(turn).as_matrix() @ rotation
 
 
+def _vertical_turn(orientation: Any, axis: Any, target: Any) -> tuple[float, float]:
+    """Return the turn about world Z that brings a local axis closest to ``target``.
+
+    A turn about the vertical keeps an upright object upright and a level axis
+    level. Returns the turn in radians and the angle, in degrees, it leaves
+    between the turned local ``axis`` of world rotation ``orientation`` and
+    ``target``.
+    """
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    current = np.asarray(orientation, dtype=float) @ np.asarray(axis, dtype=float)
+    goal = np.asarray(target, dtype=float)
+    turn = 0.0
+    if min(np.linalg.norm(current[:2]), np.linalg.norm(goal[:2])) > 1.0e-6:
+        turn = float(np.arctan2(goal[1], goal[0]) - np.arctan2(current[1], current[0]))
+    turned = Rotation.from_euler("z", turn).as_matrix() @ current
+    cosine = float(turned @ goal / (np.linalg.norm(turned) * np.linalg.norm(goal)))
+    return turn, float(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
+
+
 # A region placement lands this far inside every boundary of its region.
 _REGION_MARGIN_M = 0.03
 # A generated mesh splits one flat container floor into near-coplanar facets
@@ -2114,6 +2135,33 @@ def _bind_deployment(
             for value in (points[:, :2].min(axis=0) + points[:, :2].max(axis=0)) / 2
         ]
 
+    # Where a lowered placement set each object down, as its scene entry at
+    # that pose: a later hold of the object starts there, not where the scene
+    # first put it.
+    rest_entries: dict[str, dict[str, Any]] = {}
+
+    def set_down(
+        subject: str, reference: str, displacement: Any, rotation: Any
+    ) -> None:
+        """Record that a lowered placement leaves ``subject`` at rest.
+
+        ``displacement`` is the world offset of the object origin from the
+        reference origin and ``rotation`` its world orientation there.
+        """
+        from scipy.spatial.transform import Rotation
+
+        origin = entries[bindings["objects"][reference]]["init_pos"]
+        position = [float(origin[axis] + displacement[axis]) for axis in range(3)]
+        placed_xy[subject] = position[:2]
+        rest = dict(entries[bindings["objects"][subject]])
+        rest["init_pos"] = position
+        rest["init_rot"] = (
+            Rotation.from_matrix(np.asarray(rotation, dtype=float))
+            .as_euler(_EULER, degrees=True)
+            .tolist()
+        )
+        rest_entries[subject] = rest
+
     def current_xy(entity: str) -> list[float] | None:
         """Where an object is as the calls before this one leave it."""
         if entity in held_poses:
@@ -2399,10 +2447,13 @@ def _bind_deployment(
             )
             carry = {"object_target_pose": pose, "displacement": displacement}
             held_poses.pop(obj, None)
-            origin = entries[bindings["objects"][ref]]["init_pos"]
-            placed_xy[obj] = [
-                float(origin[axis] + displacement[axis]) for axis in (0, 1)
-            ]
+            set_down(
+                obj,
+                ref,
+                displacement,
+                scene_rotation(ref)
+                @ np.asarray(pose, dtype=float).reshape(4, 4)[:3, :3],
+            )
             call["arguments"]["target"] = ref
         if carry is not None:
             placement = carry
@@ -2815,10 +2866,13 @@ def _bind_deployment(
                 displacement = placement["displacement"]
             if lowered is not None:
                 held_poses.pop(subject, None)
-                origin = entries[bindings["objects"][reference]]["init_pos"]
-                placed_xy[subject] = [
-                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
-                ]
+                set_down(
+                    subject,
+                    reference,
+                    displacement,
+                    scene_rotation(reference)
+                    @ np.asarray(pose, dtype=float).reshape(4, 4)[:3, :3],
+                )
             affordance = f"gensim_destination_{node['id']}"
             rigid[reference]["affordances"].append(
                 {
@@ -2879,10 +2933,12 @@ def _bind_deployment(
             )
             if lowered is not None:
                 held_poses.pop(subject, None)
-                origin = entries[bindings["objects"][reference]]["init_pos"]
-                placed_xy[subject] = [
-                    float(origin[axis] + displacement[axis]) for axis in (0, 1)
-                ]
+                set_down(
+                    subject,
+                    reference,
+                    displacement,
+                    held_rotations.get(subject, scene_rotation(subject)),
+                )
             relative_routes.append(
                 {
                     "object_id": subject,
@@ -2969,6 +3025,11 @@ def _bind_deployment(
                     "Automatic held-object transport requires measured rigid "
                     "object/reference geometry"
                 )
+            # A hold that follows a lowered placement starts where the
+            # placement left the object, not where the scene first put it.
+            subject_entry = rest_entries.get(
+                subject, entries[bindings["objects"][subject]]
+            )
             # A lowered plan's object keeps the turn an earlier call made; an
             # orient step that points a part turns it from where it is held.
             rotation = held_rotations.get(subject)
@@ -2983,21 +3044,49 @@ def _bind_deployment(
                 if alignment is not None:
                     pointed[subject] = alignment
                     rotation = alignment["rotation"]
-            turned = lowered is not None and subject in pointed
-            aligned = subject in stood_up and not turned
-            upright = not turned and (
-                aligned or intent.get("orientation_goal") == "upright"
+            goal = intent.get("orientation_goal")
+            # A later upright or level turn of an object whose part an earlier
+            # call pointed is made first. A turn about the vertical, which keeps
+            # the object upright or level, then brings the part back toward its
+            # goal; if the part cannot come within the pointing tolerance, the
+            # later turn replaces the pointing. Only a carry without reference
+            # lays an object level.
+            repointed = (
+                lowered is not None
+                and alignment is None
+                and subject in pointed
+                and (goal == "upright" or (goal == "horizontal" and reference is None))
             )
+            turned = lowered is not None and subject in pointed and not repointed
+            aligned = subject in stood_up and not turned
+            upright = not turned and (aligned or goal == "upright")
+            # An axis-aligned object is carried as AxisAlign leaves it, with its
+            # default zero heading twist.
+            twist = 0.0 if aligned else None
+            if repointed and goal == "upright":
+                from scipy.spatial.transform import Rotation
+
+                # A pointed object is held as the pointing turned it. The
+                # upright turn is the shortest arc that stands local +Z up.
+                initial = np.asarray(rotation, dtype=float)
+                arc = Rotation.align_vectors([[0.0, 0.0, 1.0]], [initial[:, 2]])[0]
+                heading, angle = _vertical_turn(
+                    arc.as_matrix() @ initial,
+                    pointed[subject]["axis"],
+                    pointed[subject]["target"],
+                )
+                if angle <= _POINTING_MAX_ANGLE_DEG:
+                    twist = heading
+                else:
+                    pointed.pop(subject)
             holder = call["resources"].get("primary")
             pose, displacement = _held_contact_pose(
-                entries[bindings["objects"][subject]],
+                subject_entry,
                 None if reference is None else entries[bindings["objects"][reference]],
                 annotation.get("relation"),
                 export,
                 upright=upright,
-                # An axis-aligned object is carried as AxisAlign leaves it,
-                # with its default zero heading twist.
-                twist=0.0 if aligned else None,
+                twist=twist,
                 toward=anchors.get(holder),
                 lift_height_m=lift_height_m,
                 # A lowered plan's object is carried as an earlier call left
@@ -3025,7 +3114,7 @@ def _bind_deployment(
                     pose,
                     held_poses.get(subject),
                     intent,
-                    entries[bindings["objects"][subject]],
+                    subject_entry,
                     relation_axes,
                     export,
                     approach_xy=(
@@ -3035,10 +3124,23 @@ def _bind_deployment(
                     ),
                     over=over,
                 )
-                if intent.get("orientation_goal") == "horizontal":
+                if goal == "horizontal":
                     # Laid flat, it is no longer carried standing.
                     stood_up.discard(subject)
                     upright = False
+                    if repointed:
+                        from scipy.spatial.transform import Rotation
+
+                        level = _quaternion_rotation(pose["quaternion_xyzw"])
+                        heading, angle = _vertical_turn(
+                            level, pointed[subject]["axis"], pointed[subject]["target"]
+                        )
+                        if angle <= _POINTING_MAX_ANGLE_DEG:
+                            pose["quaternion_xyzw"] = _matrix_quaternion(
+                                Rotation.from_euler("z", heading).as_matrix() @ level
+                            )
+                        else:
+                            pointed.pop(subject)
                 if alignment is not None:
                     pose["quaternion_xyzw"] = _matrix_quaternion(alignment["rotation"])
                 held_poses[subject] = dict(pose)
@@ -3097,7 +3199,7 @@ def _bind_deployment(
                         "maximum_tilt_degrees": 15.0,
                     }
                 )
-            if turned:
+            if lowered is not None and subject in pointed:
                 validators.append(axis_check(subject))
 
         if call["kind"] == "place" and validators:
