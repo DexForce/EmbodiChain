@@ -688,6 +688,27 @@ def _exercise_standard_diff_mujoco_task_gpu(
         if env_id == "DiffArlNav-v1":
             env.reset(seed=11)
             assert env.single_action_space.shape == (4,)
+            # A single control step can take the entire sphere past a wall.
+            # Isolate the room from the randomly placed obstacles.
+            room = dict(env._task_state)
+            room["box_active"] = room["box_active"].clone()
+            room["box_active"][:, 6:] = False
+            centres = torch.tensor(
+                [
+                    [0.0, 0.0, 3.0],
+                    [0.0, 0.0, 0.25],
+                    [0.0, 0.0, -0.36],
+                    [0.0, 0.0, 6.5],
+                    [-6.5, 0.0, 3.0],
+                    [6.5, 0.0, 3.0],
+                    [0.0, -4.5, 3.0],
+                    [0.0, 4.5, 3.0],
+                ],
+                device=device,
+            )
+            gaps = env._clearance(centres, room)
+            torch.testing.assert_close(gaps[0], gaps.new_tensor(2.7))
+            assert bool((gaps[1:] < 0).all())
             probe = torch.tensor([-0.3, -0.1, 0.1, 0.3], device=device).expand(8, -1)
             # Equal motor states and actions must yield the same thrusts even
             # when the eight worlds have different velocities and attitudes.

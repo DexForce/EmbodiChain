@@ -108,6 +108,8 @@ class DiffArlNavEnv(DiffArlHoverEnv):
         room = new(self.ROOM)
         # Room coordinates start at the centre of the floor.
         centre = new((0.5, 0.5, 0.0)) * room
+        self._room_low = -centre
+        self._room_high = room - centre
         shapes = [_OBSTACLES[i % len(_OBSTACLES)] for i in range(self.SLOTS)]
         self._half = 0.5 * new([w[0] for w in _WALLS] + [s[0] for s in shapes])
         self._wall_position = new([w[1] for w in _WALLS]) * room - centre
@@ -215,7 +217,12 @@ class DiffArlNavEnv(DiffArlHoverEnv):
         outside = (q.clamp_min(0.0).square().sum(-1) + 1e-12).sqrt()
         distance = outside + q.max(-1).values.clamp_max(0.0)
         distance = torch.where(task["box_active"], distance, self.DEPTH_RANGE)
-        return distance.min(1).values - self.RADIUS
+        # A fast vehicle can cross a whole wall in one control step. Outside
+        # the room the distance to that finite box becomes positive again.
+        inside = torch.minimum(
+            position - self._room_low, self._room_high - position
+        ).amin(dim=1)
+        return torch.minimum(distance.min(1).values, inside) - self.RADIUS
 
     @torch.no_grad()
     def _depth(
