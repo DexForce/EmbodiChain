@@ -572,6 +572,8 @@ class RuntimeCommandFrameEncoder:
             only custom endpoint transports.
         joint_command_mode: Whether joint commands emit qpos alone or structured
             qpos and qvel targets.
+        retain_joint_targets: Cache addressed targets between frames. Disable when
+            the hold provider owns the authoritative drive targets.
     """
 
     def __init__(
@@ -582,7 +584,9 @@ class RuntimeCommandFrameEncoder:
         transports: Iterable[RuntimeTransportActionEncoder] = (),
         include_joint_position: bool = True,
         joint_command_mode: JointCommandMode = "position",
+        retain_joint_targets: bool = True,
     ) -> None:
+        self._retain_joint_targets = retain_joint_targets
         if not isinstance(qpos_provider, CurrentQposProvider):
             raise TypeError("qpos_provider must implement CurrentQposProvider.")
         if type(include_joint_position) is not bool:
@@ -810,7 +814,10 @@ class RuntimeCommandFrameEncoder:
         active_mask: torch.Tensor | None = None,
     ) -> None:
         """Retain owned targets by stable row ID after successful encoding."""
-        if JointPositionGymTransportEncoder.transport_id not in self._transports:
+        if (
+            not self._retain_joint_targets
+            or JointPositionGymTransportEncoder.transport_id not in self._transports
+        ):
             return
         qpos = action if isinstance(action, torch.Tensor) else action.get("qpos")
         if qpos is None or env_ids.numel() == 0:
@@ -889,6 +896,18 @@ class RuntimeCommandFrameEncoder:
         return self._base_action(env_ids)
 
 
+class _ControllerActionFactory(Protocol):
+    """Convert a fully assembled physical frame at the Gym command boundary."""
+
+    def check_rows(self, env_ids: torch.Tensor) -> None: ...
+
+    def check_hold(self, value: EnvAction) -> None: ...
+
+    def __call__(
+        self, value: EnvAction, metadata: Mapping[str, Any]
+    ) -> ControllerAction: ...
+
+
 class BufferedGymCommandSink:
     """Runner command sink that buffers actions for the Gym demo generator.
 
@@ -900,7 +919,10 @@ class BufferedGymCommandSink:
         self,
         encoder: RuntimeCommandFrameEncoder,
         clock: EnvironmentStepClock,
+        *,
+        controller_action_factory: _ControllerActionFactory | None = None,
     ) -> None:
+        self._controller_action_factory = controller_action_factory
         if not isinstance(encoder, RuntimeCommandFrameEncoder):
             raise TypeError("encoder must be a RuntimeCommandFrameEncoder.")
         if not isinstance(clock, EnvironmentStepClock):
@@ -937,6 +959,8 @@ class BufferedGymCommandSink:
         if not isinstance(command, RuntimeCommandFrame):
             raise TypeError("command must be a RuntimeCommandFrame.")
         self._clock.validate_frame(command)
+        if self._controller_action_factory is not None:
+            self._controller_action_factory.check_rows(command.env_ids)
         action = self._encoder.encode(command)
         metadata = {
             "bridge_action_kind": "runtime_command",
@@ -946,7 +970,7 @@ class BufferedGymCommandSink:
             "active_mask": command.active_mask.detach().cpu().tolist(),
             "hold_duration": command.hold_duration.detach().cpu().tolist(),
         }
-        self._pending.append(ControllerAction(value=action, metadata=metadata))
+        self._pending.append(self._controller_action(action, metadata))
         self._accepted_action_count += 1
         return CommandAcknowledgement.accepted_ack("Buffered for the Gym step loop.")
 
@@ -959,6 +983,8 @@ class BufferedGymCommandSink:
     ) -> CommandAcknowledgement:
         """Buffer one observed-position safe hold action."""
         _validate_timeout(timeout)
+        if self._controller_action_factory is not None:
+            self._controller_action_factory.check_rows(context.env_ids)
         action = self._encoder.encode_hold(tuple(targets), context)
         metadata = {
             "bridge_action_kind": "runtime_safe_hold",
@@ -966,7 +992,7 @@ class BufferedGymCommandSink:
                 [target.transport_id, target.target_id] for target in targets
             ],
         }
-        self._pending.append(ControllerAction(value=action, metadata=metadata))
+        self._pending.append(self._controller_action(action, metadata))
         self._accepted_action_count += 1
         return CommandAcknowledgement.accepted_ack("Safe hold buffered for Gym.")
 
@@ -1023,13 +1049,35 @@ class BufferedGymCommandSink:
 
     def wait_hold(self, env_ids: torch.Tensor) -> ControllerAction:
         """Return an owned hold action for one runtime waiting step."""
+        if self._controller_action_factory is not None:
+            self._controller_action_factory.check_rows(env_ids)
+        metadata = {"bridge_action_kind": "runtime_wait_hold"}
         if self._last_emitted is None:
-            value = self._encoder.encode_idle_hold(env_ids)
-        else:
-            value = self._last_emitted.value
+            return self._controller_action(
+                self._encoder.encode_idle_hold(env_ids), metadata
+            )
+        # The buffered action is already in controller coordinates. Obstacles
+        # may have moved since it was buffered.
+        if self._controller_action_factory is not None:
+            self._controller_action_factory.check_hold(self._last_emitted.value)
         return ControllerAction(
-            value=value,
-            metadata={"bridge_action_kind": "runtime_wait_hold"},
+            self._last_emitted.value,
+            metadata=metadata,
+            calibration_ids=self._last_emitted.calibration_ids,
+        )
+
+    def _controller_action(
+        self, value: EnvAction, metadata: Mapping[str, Any]
+    ) -> ControllerAction:
+        if self._controller_action_factory is not None:
+            return self._controller_action_factory(value, metadata)
+        return ControllerAction(value, metadata=metadata)
+
+    def _post_policy_action(
+        self, qpos: torch.Tensor, metadata: Mapping[str, Any] | None = None
+    ) -> ControllerAction:
+        return self._controller_action(
+            self.encode_post_policy_hold(qpos), metadata or {}
         )
 
     def encode_post_policy_hold(self, qpos: torch.Tensor) -> EnvAction:
@@ -1874,7 +1922,13 @@ class TaskProgramDemoBridge:
                 "runtime_call_index": getattr(result, "current_call_index", None),
             }
         )
-        return ControllerAction(value=value, metadata=metadata)
+        return ControllerAction(
+            value=value,
+            metadata=metadata,
+            calibration_ids=(
+                action.calibration_ids if isinstance(action, ControllerAction) else None
+            ),
+        )
 
     def _pending_evaluation_fields(self) -> tuple[str, ...] | None:
         lifecycle = self._last_segment_lifecycle
@@ -1933,10 +1987,8 @@ class TaskProgramDemoBridge:
                 rejected &= self._eligible_mask
             if bool(rejected.any()):
                 assert hold_qpos is not None
-                hold = ControllerAction(
-                    self._sink.encode_post_policy_hold(
-                        hold_qpos().index_select(0, indices)
-                    )
+                hold = self._sink._post_policy_action(
+                    hold_qpos().index_select(0, indices)
                 )
                 self._process_rejection = (rejected, hold, "process_constraint_failed")
                 lifecycle.metadata.setdefault("process_violations", []).append(
@@ -1964,7 +2016,9 @@ class TaskProgramDemoBridge:
             if self._pending_rejected_ids:
                 metadata["rejected_env_ids"] = self._pending_rejected_ids
                 self._pending_rejected_ids = ()
-            action = ControllerAction(value, metadata=metadata)
+            action = ControllerAction(
+                value, metadata=metadata, calibration_ids=action.calibration_ids
+            )
         lifecycle.pending_action = action.snapshot()
         lifecycle.yielded_action_count += 1
         yield action
@@ -1993,7 +2047,7 @@ class TaskProgramDemoBridge:
             if self._eligible_mask is not None:
                 rejected &= self._eligible_mask
             if bool(rejected.any()):
-                hold = ControllerAction(self._sink.encode_post_policy_hold(hold_qpos))
+                hold = self._sink._post_policy_action(hold_qpos)
                 self.request_row_rejection(
                     tuple(self.env_ids[rejected].tolist()), hold, reason=reason
                 )
@@ -2252,6 +2306,7 @@ class TaskProgramDemoBridge:
                     ControllerAction(
                         self._row_hold[1].value,
                         metadata={"bridge_action_kind": "runtime_row_rejection_hold"},
+                        calibration_ids=self._row_hold[1].calibration_ids,
                     ),
                     lifecycle,
                 )
@@ -2392,6 +2447,7 @@ class TaskProgramDemoBridge:
             safe_action = ControllerAction(
                 held.value,
                 metadata={**held.metadata, "abort_hold_source": "controller_owner"},
+                calibration_ids=held.calibration_ids,
             )
         if safe_action is None:
             raise TaskProgramBridgeError(
@@ -2532,8 +2588,8 @@ class TaskProgramDemoBridge:
                         action_kind="program_post_policy",
                     )
                     if isinstance(processed.value, torch.Tensor):
-                        processed = ControllerAction(
-                            value=self._sink.encode_post_policy_hold(processed.value),
+                        processed = self._sink._post_policy_action(
+                            processed.value,
                             metadata=processed.metadata,
                         )
                     yield from self._yield_and_advance(processed, lifecycle)

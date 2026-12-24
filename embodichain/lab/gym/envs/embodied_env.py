@@ -356,6 +356,8 @@ class EmbodiedEnvCfg(EnvCfg):
     )
 
     robot: RobotCfg | RobotPresetCfg = MISSING
+    additional_robots: list[RobotCfg | RobotPresetCfg] = []
+    """Additional physical roots for an explicitly calibrated joint environment."""
 
     control_parts: list[str] | None = None
     """List of robot parts to control. If None, all controllable joints will be used. 
@@ -1711,6 +1713,9 @@ class EmbodiedEnv(BaseEnv):
 
     def _setup_scene(self, **kwargs) -> None:
         """Filter configuration independently of the overridable demand hook."""
+        from .managers.randomization.calibrated import _profile_for_env
+
+        self._calibration_profile = _profile_for_env(self)
         self._apply_functor_filter()
         recipe = getattr(self.cfg, "usd_scene", None)
         ground = getattr(self.cfg, "enable_ground_plane", None)
@@ -3371,6 +3376,8 @@ class EmbodiedEnv(BaseEnv):
         replay = getattr(self, "_physical_replay", None)
         if replay is not None:
             metadata["replay_source"] = replay.snapshot.metadata()
+        if getattr(self, "calibration", None) is not None:
+            metadata["calibration"] = self.calibration.metadata(env_id)
         metadata["episode_context"] = self.episode_context.snapshot([env_id])[0]
         metadata.setdefault("segments", [])
         termination_manager = getattr(self, "termination_manager", None)
@@ -4126,6 +4133,13 @@ class EmbodiedEnv(BaseEnv):
     def _apply_controller_action(self, action: EnvAction) -> EnvAction:
         """Apply one validated controller command directly to active joints."""
 
+        if (
+            getattr(self, "calibration", None) is not None
+            and isinstance(action, TensorDict)
+            and set(action.keys()) != {"qpos"}
+        ):
+            raise ValueError("Calibrated control accepts absolute qpos only")
+
         def active_joint_command(command: torch.Tensor, key: str) -> torch.Tensor:
             """Normalize full-robot commands to the active-joint layout."""
             active_dim = len(self.active_joint_ids)
@@ -4278,6 +4292,23 @@ class EmbodiedEnv(BaseEnv):
             not is_controller_action or managed_expert
         )
         controller_metadata = action.metadata if is_controller_action else None
+        calibration_ids = action.calibration_ids if is_controller_action else None
+        if calibration_ids is not None:
+            session = getattr(self, "calibration", None)
+            if session is None or len(calibration_ids) != self.num_envs:
+                raise ValueError(
+                    "Controller calibration requires matching environment rows"
+                )
+            stale = [
+                i
+                for i, sample in enumerate(calibration_ids)
+                if session.sample_id(i) != sample
+            ]
+            if stale and (
+                not getattr(self, "_demo_no_auto_reset", False)
+                or self._demo_active_mask[stale].any()
+            ):
+                raise ValueError("Stale calibration sample in expert trajectory")
         policy_trajectory = self._traj_buffer is not None and (
             getattr(self, "_trajectory_action_kind", None) == "policy"
         )
@@ -4400,7 +4431,11 @@ class EmbodiedEnv(BaseEnv):
         if not is_controller_action or managed_expert:
             self._record_raw_action(raw_action)
         if is_controller_action:
-            return ControllerAction(value=action, metadata=controller_metadata)
+            return ControllerAction(
+                value=action,
+                metadata=controller_metadata,
+                calibration_ids=calibration_ids,
+            )
         return action
 
     def _validate_policy_rollout_action(self, action: EnvAction) -> None:
@@ -4537,6 +4572,23 @@ class EmbodiedEnv(BaseEnv):
         del kwargs
         if self.cfg.robot is None:
             logger.log_error("Robot configuration is not provided.")
+        if getattr(self, "_calibration_profile", None) is not None:
+            robots = self._calibration_robot_cfgs()
+            self._robot_sensor_cfgs = [sensor for r in robots for sensor in r.sensors]
+            sensors = _collect_sensor_cfgs(
+                None, [*self.cfg.sensor, *self._robot_sensor_cfgs]
+            )
+            if self.cfg.enable_sensor:
+                self.sim._plan_camera_groups(sensors)
+            uids = {r.uid for r in robots}
+            if len(uids) != len(robots) or uids != {
+                arm.uid for arm in self._calibration_profile.arms.values()
+            }:
+                raise ValueError(
+                    "Every calibrated robot must have a unique declared UID"
+                )
+            self.robots = {r.uid: self.sim.add_robot(r) for r in robots}
+            return None
         robot_cfg = copy.deepcopy(self.cfg.robot)
         if isinstance(robot_cfg, RobotPresetCfg):
             for item in fields(robot_cfg):
@@ -4566,6 +4618,18 @@ class EmbodiedEnv(BaseEnv):
             Robot: The robot instance added to the scene.
         """
         del kwargs
+        if getattr(self, "_calibration_profile", None) is not None:
+            from embodichain.lab.calibration.session import CalibrationSession
+            from .managers.randomization.calibrated import _EncoderRobot
+
+            self.calibration = CalibrationSession(self.sim, self._calibration_profile)
+            group = _EncoderRobot(self.calibration)
+            self.active_joint_ids = group.active_joint_ids
+            limits = group.body_data.qpos_limits[0].cpu().numpy()
+            self.single_action_space = gym.spaces.Box(
+                limits[:, 0], limits[:, 1], dtype=np.float32
+            )
+            return group
         robot = self.robot
         if robot is None:
             logger.log_error("Robot was not declared before simulation prepare.")
@@ -4611,6 +4675,16 @@ class EmbodiedEnv(BaseEnv):
         )
         return robot
 
+    def _calibration_robot_cfgs(self) -> list[RobotCfg]:
+        result = []
+        for cfg in [self.cfg.robot, *self.cfg.additional_robots]:
+            cfg = copy.deepcopy(cfg)
+            if isinstance(cfg, RobotPresetCfg):
+                cfg = cfg.resolve(self.sim_cfg.physics_cfg)
+            cfg.enable_sensor = self.cfg.enable_sensor
+            result.append(cfg)
+        return result
+
     def _sensor_configs(self) -> list[SensorCfg]:
         """Return independent and selected robot sensor declarations."""
         robot_cfg = getattr(self.cfg, "robot", None)
@@ -4618,6 +4692,11 @@ class EmbodiedEnv(BaseEnv):
             return _collect_sensor_cfgs(
                 None, [*getattr(self.cfg, "sensor", []), *self._robot_sensor_cfgs]
             )
+        if getattr(self, "_calibration_profile", None) is not None:
+            mounted = [
+                sensor for r in self._calibration_robot_cfgs() for sensor in r.sensors
+            ]
+            return _collect_sensor_cfgs(None, [*self.cfg.sensor, *mounted])
         if isinstance(robot_cfg, RobotPresetCfg):
             # Filtering and render-demand prediction run before World creation.
             robot_cfg = robot_cfg.resolve(self.sim_cfg.physics_cfg)

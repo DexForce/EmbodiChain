@@ -1,0 +1,39 @@
+embodiment_id: independent_ur
+simulation:
+  robots:
+  - class_type: URRobot
+    robot_type: ur5
+    uid: unit_a
+    init_pos: [0, 0.85, 0.5]
+    init_qpos: [0, -1.2, 1.5, -1.8, -1.57, 0]
+  - class_type: URRobot
+    robot_type: ur3
+    uid: unit_c
+    init_pos: [1.0, 0.0, 0.5]
+    init_qpos: [0, -1.2, 1.5, -1.8, -1.57, 0]
+  - class_type: URRobot
+    robot_type: ur5
+    uid: unit_b
+    init_pos: [0, -0.85, 0.5]
+    init_qpos: [0, -1.2, 1.5, -1.8, -1.57, 0]
+sensor: []
+skill_profile:
+  contract_id: independent_arms
+  profile_id: three_arms
+  command_presets: []
+  resources:
+  - resource_id: probe
+    endpoints:
+    - endpoint_id: motion
+      control_part: probe_arm
+      capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]
+  - resource_id: west
+    endpoints:
+    - endpoint_id: motion
+      control_part: west_arm
+      capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]
+  - resource_id: east
+    endpoints:
+    - endpoint_id: motion
+      control_part: east_arm
+      capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]

@@ -257,6 +257,40 @@ explicitly; source-specific lowerers and services remain with their owning
 integration layers. Semantic preflight checks planning recovery against the
 actual target SkillDescriptor before grounding or physical acquisition.
 
+## Independent calibrated arms
+
+The [three-arm deployment](../../../examples/sim/task_program/calibrated_arms/README.md)
+uses one resource endpoint per logical `arm_id` in the
+[calibration profile](../randomization/randomization.md#calibrated-joint-sampling).
+The simulation factory injects a packed physical planning view into the motion
+generator. FK and IK route to the native robot and part, preserving selected
+arena order. Do not use the encoder-space Gym robot as the planning robot.
+Idle columns come from physical drive targets. The command sink converts the
+assembled command once, including observed holds, and preserves sample IDs
+through decoration and abort. A local reset revision invalidates bridges that
+own that row even when replay restores the same sample ID.
+
+Expert position control supports TOPPRA and trapezoidal planners. There is
+no shared root pose or aggregate cuRobo model. A configured integration can
+opt into `runtime_services.parallel_safety: calibrated_empty_arena` for fully
+controlled fixed-base scalar URDFs without ground or other physical bodies.
+Pinocchio checks sampled self and inter-robot collisions in the selected
+arenas for each merged parallel tick. The validator does not cover serial
+transits or certify continuous clearance. Other parallel programs still need
+an explicitly registered safety factory.
+
+The [calibrated pick deployment](../../../examples/sim/task_program/calibrated_pick/README.md)
+binds each grasp endpoint to its arm's logical `eef.id`. The simulation
+factory validates the hand on its native robot and part. The alternative
+`parallel_safety` mapping with `kind: calibrated_workcell` enables command
+checks for serial actions, waiting holds and parallel ticks. The bridge
+rechecks previously encoded holds against current obstacle poses. The
+collision model expands direct mimic joints and reads homogeneous box,
+sphere and capsule descriptors from rigid objects. Only explicit
+`pad_contacts` pairs exempt declared pad links against named dynamic bodies.
+This sampled check rejects a colliding command. The program owns the lift
+waypoints and validation of the transported object.
+
 ## Explicit runtime observation scope
 
 `TaskProgramEnvironmentAdapter.assemble_runtime()` and `create_bridge()` accept

@@ -102,6 +102,8 @@ topics:
   - embodichain/lab/gym/envs/embodied_env.py
   - embodichain/lab/gym/envs/episode_context.py
   - embodichain/lab/gym/envs/expert_trajectory.py
+  - embodichain/lab/gym/envs/types.py
+  - embodichain/lab/gym/envs/wrapper/replay.py
   - embodichain/lab/gym/utils/trajectory_state.py
   - embodichain/lab/gym/envs/managers/observation_types.py
   - embodichain/lab/gym/envs/demo.py
@@ -583,16 +585,20 @@ topics:
 - id: randomization
   title: Domain Randomization
   aliases: [domain randomization, randomization, 域随机化, 随机化, 随机种子]
-  keywords: [ExpandSceneLayout, seed_revision, EventCfg, randomize_rigid_object_pose, randomize_visual_material, randomize_robot_qpos, set_seed,
+  keywords: [CalibrationProfile, CalibrationSession, ApplyCalibratedRandomization, RoboRAS, fit_calibration, verify_calibration, Godambe, SAEP, 多臂标定, 手眼标定,
+    ExpandSceneLayout, seed_revision, EventCfg, randomize_rigid_object_pose, randomize_visual_material, randomize_robot_qpos, set_seed,
     _scoped_random_seed, _derive_functor_seed, interval_step]
   paths: [topics/randomization/randomization.md]
   source_of_truth:
+  - embodichain/cli/calibration.py
+  - embodichain/compute/calibration/
+  - embodichain/lab/calibration/
   - embodichain/lab/gym/envs/managers/randomization/
   - embodichain/lab/gym/envs/managers/event_manager.py
   - embodichain/lab/gym/envs/managers/cfg.py
   - embodichain/lab/gym/envs/base_env.py
   - embodichain/lab/gym/envs/embodied_env.py
-  watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py]
+  watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py, tests/gym/envs/test_calibrated_arms.py, tests/lab/calibration/]
   user_docs:
   - docs/source/overview/gym/event_functors.md
   related_topics: [manager-functor, env-framework, robot-workspace]

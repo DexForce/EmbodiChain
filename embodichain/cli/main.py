@@ -38,6 +38,11 @@ class Command:
 
 COMMANDS = (
     Command(
+        name="calibration",
+        target="embodichain.cli.calibration:main",
+        help="Fit, import, select poses or check drift for multi-arm profiles.",
+    ),
+    Command(
         name="doctor",
         target="embodichain.cli.doctor:main",
         help="Check SDK and official extension versions and import paths.",

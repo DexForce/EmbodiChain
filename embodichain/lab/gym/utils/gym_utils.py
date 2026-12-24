@@ -1039,10 +1039,24 @@ def config_to_cfg(
         ),
     )
 
-    env_cfg.robot = _robot_cfg_from_dict(config["robot"])
-    env_cfg.robot.enable_sensor = env_cfg.enable_sensor
-    if env_cfg.robot.source is not None:
-        resolve_asset_paths(env_cfg.robot)
+    declaration = config["robot"]
+    if "robots" in declaration:
+        if (
+            set(declaration) != {"robots"}
+            or not isinstance(declaration["robots"], list)
+            or not declaration["robots"]
+        ):
+            raise ValueError(
+                "simulation.robots must be a nonempty list without inline robot fields"
+            )
+        robots = [_robot_cfg_from_dict(row) for row in declaration["robots"]]
+    else:
+        robots = [_robot_cfg_from_dict(declaration)]
+    for robot in robots:
+        robot.enable_sensor = env_cfg.enable_sensor
+        if getattr(robot, "source", None) is not None:
+            resolve_asset_paths(robot)
+    env_cfg.robot, *env_cfg.additional_robots = robots
 
     # Parse source-neutral expert trajectory settings owned by the environment.
     # Keep this under ``env`` so deployment configs do not duplicate runtime
@@ -1056,7 +1070,9 @@ def config_to_cfg(
 
     # parser sensor config
     env_cfg.sensor = [SensorCfg.from_dict(s) for s in config.get("sensor", [])]
-    _collect_sensor_cfgs(env_cfg.robot, env_cfg.sensor)
+    _collect_sensor_cfgs(
+        None, [*env_cfg.sensor, *(s for r in robots for s in getattr(r, "sensors", ()))]
+    )
 
     # parser light config
     if "light" in config:
@@ -2598,15 +2614,27 @@ def build_trajectory_buffer(
         return torch.zeros(*shape, dtype=torch.float32, device=device)
 
     states: dict = {}
-    states["robot"] = TensorDict(
-        {
-            "root_pose": _zeros(num_envs, max_steps, 7),
-            "qpos": _zeros(num_envs, max_steps, env.robot.dof),
-            "qvel": _zeros(num_envs, max_steps, env.robot.dof),
-        },
-        batch_size=[num_envs, max_steps],
-        device=device,
-    )
+
+    def robot_state(dof: int) -> TensorDict:
+        return TensorDict(
+            {
+                "root_pose": _zeros(num_envs, max_steps, 7),
+                "qpos": _zeros(num_envs, max_steps, dof),
+                "qvel": _zeros(num_envs, max_steps, dof),
+            },
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
+
+    session = getattr(env, "calibration", None)
+    if session is None:
+        states["robot"] = robot_state(env.robot.dof)
+    else:
+        states["robots"] = TensorDict(
+            {uid: robot_state(r.dof) for uid, r in session.robots.items()},
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
 
     art_items = {
         uid: art

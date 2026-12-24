@@ -308,6 +308,13 @@ third-party terms cannot hide overlap. During sticky vectorized demos, the
 manager replaces inactive qpos rows with measured holds and inactive qvel/qf
 rows with zero before applying terms.
 
+`JointPositionAction.process_joint_targets` inverts scale and offset to
+record raw absolute actions that reproduce the expert commands. In a
+[calibrated scene](../randomization/randomization.md#calibrated-joint-sampling),
+`ControllerAction.from_calibrated_trajectory` converts physical plans to
+encoder positions once. `ActionManager` assembles the active terms and holds
+in this space before dispatching one validated batch to all physical roots.
+
 `DefaultJointPositionAction` implements the generic
 `joint_position.default_offset@1` contract and exposes `raw_actions`,
 `previous_raw_actions`, and `position_bias` for locomotion state construction.
