@@ -1,0 +1,15 @@
+trainer:
+  num_envs: 128
+  gym_config: null
+workflow:
+  kind: test
+  learning_batch: 128
+  buffer_steps: 128
+  collections: 200
+  wm_batches: 0
+  learning_mode: fixed_world_model
+  preset: supermimic
+policy:
+  name: motion_tracking
+algorithm:
+  name: apg_actor_critic

@@ -52,6 +52,16 @@ from its supplied component snapshot. See
 
 ### Component ownership
 
+A deployment may supply the complete `env` block when its physical environment
+component leaves it out. Exactly one of the two owns this field. The component
+always owns the physical backend and solver configuration. It may supply
+`headless`, `renderer`, `device` and `scene_node_capacity` defaults that
+the deployment can override independently of physics. Use the resolved
+launch settings in online workers. A worker defaults to headless only when
+both files omit that setting. Use `ResolvedGymComponents.env_owner_dir` for
+relative resources declared inside `env`. A selected symlink retains its
+filename and directory.
+
 | File / component | Owns | Must not own |
 |---|---|---|
 | Reusable physical `env.yaml` | Exactly one `physics: default|newton` backend, its optional matching `physics_config`, scene entities, and ordinary environment values; `environment_id` identifies the environment | Runnable `id`, robot, sensor or Task Program fields |

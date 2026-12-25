@@ -27,6 +27,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
 | Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
 | DexForce H1 motion contacts and G1 retargeting | `extensions/src/embodichain/extensions/robots/dexforce/h1/` → `motion.py` and `retargeting/` → [reference conversion](../../../docs/source/resources/robot/dexforce/h1.md) |
+| G1, H1 and RP1 tracking collisions | `extensions/src/embodichain/extensions/robots/_motion.py` owns `TrackingProfile.collision_asset` and the optional foot pads. DexSim imports the URDF collision shapes. Tracking leaves explicit `link_attrs` intact. |
 | W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
 | Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
 | AgiBot G1 preset and pinned GenieSim USD | `extensions/src/embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
@@ -125,7 +126,9 @@ attachment. G1 SuperMimic uses a standalone inference checkpoint and the
 packaged G1 recipe through `MotionPolicyProvider` (`native_gym`). DexForce H1
 uses a run manifest through `RLBundleProvider`. Both use the native headless
 motion workflow with per-clip step caps, a separate prepared motion library
-and per-clip metrics.
+and per-clip metrics. For published reference policies, `motion_inference`
+in the policy catalog declares the observation mode and any required physics
+digest. Explicit checkpoint overrides use their own saved deployment.
 
 For finite scenarios, `ScenePlaygroundSession` in
 `embodichain/lab/policy/playground.py` bounds one rollout and writes the

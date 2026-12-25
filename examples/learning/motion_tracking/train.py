@@ -14,14 +14,11 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Train a G1 motion policy through measured dynamics and shared APG Actor-Critic."""
+"""Train a reference motion policy through measured dynamics and shared APG Actor-Critic."""
 
 from __future__ import annotations
 
-from embodichain.extensions.tasks.locomotion.tracking._training.g1 import (
-    MotionTraining,
-    main,
-)
+from embodichain.extensions.tasks.locomotion.tracking._training.cli import main
 
 __all__: list[str] = []
 

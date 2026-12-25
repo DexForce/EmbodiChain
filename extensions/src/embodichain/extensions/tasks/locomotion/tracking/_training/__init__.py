@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Task-owned G1/H1 adapters for the common motion training loop."""
+"""Training, recovery and physical evaluation for reference motion tracking."""
 
 from __future__ import annotations
 

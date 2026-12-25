@@ -142,8 +142,9 @@ embodichain playground run g1-supermimic --headless --offline --output outputs/g
 ```
 
 Playground verifies the [published inference weights](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc38ab46030238eeb8762d38b3f3aac618ae18/neural_dynamics/motion_tracking/g1/v1)
-and notices in the policy cache. The evaluator restores the saved scene
-and assigns one environment to each of the 40 clips. Omit `--num-envs`,
+and notices in the policy cache. The registered deployment selects the
+measured-position input used by this actor. The evaluator assigns one
+environment to each of the 40 clips. Omit `--num-envs`,
 `--episodes` and velocity commands. The evaluator supports headless runs only.
 
 For a complete run, check `full_horizon`, `failures`, `metrics.complete` and
@@ -170,8 +171,11 @@ evaluation. Inspect the per-clip results in `episodes` and the complete
 evaluation at `report_path`. Clip completion alone does not establish
 tracking quality. This experimental checkpoint can finish all clips with
 head contacts. Check `metrics.qualified` in the evaluation file.
-The reference workflow uses the saved scene and clip
-selection and accepts neither velocity commands nor `--episodes`.
+The registered H1 deployment specifies the physics backend and torso XYZ
+input required by this actor. The workflow accepts neither velocity commands
+nor `--episodes`. Local training checkpoints carry their own deployment and
+observation settings. Use the [motion tracking workflow](../guides/cli.md#motion-tracking-workflows)
+to evaluate them.
 
 ### Carrying (RoboParty RP1) and MicroDuck scenes
 

@@ -275,8 +275,6 @@ embodichain.extensions.robots.dexforce.h1
 
 .. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library
 
-.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.signed_turn_windows
-
 
 embodichain.extensions.robots.dexforce.w1
 -----------------------------------------
@@ -910,6 +908,8 @@ The RoboParty presets use source joint names and position drives. See
 
    Floating-base RP1. The ``model`` field selects ``28dof``, ``24dof``,
    ``hand``, or ``hand_fixed``.
+
+.. autofunction:: embodichain.extensions.robots.roboparty.rp1.retargeting.retarget_g1_library
 
 .. py:class:: embodichain.extensions.robots.roboparty.rp_hand.cfg.RoboPartyRPHandCfg
 

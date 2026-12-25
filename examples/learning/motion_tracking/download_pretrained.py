@@ -29,8 +29,6 @@ from huggingface_hub import HfApi, snapshot_download
 __all__: list[str] = []
 
 _REPOSITORY = "DexForceAI/embodichain_model"
-# The first H1 release predates the native policies layout.
-_LEGACY_H1_REVISION = "283aab0997edfd0c6ccddaa137c4b623e7203160"
 _H1_POLICY = "policies/dexforce-h1-motion-rwm-dexuni"
 _FILES = (
     "manifest.json",
@@ -67,23 +65,14 @@ def main() -> None:
         )
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
         raise ValueError("The requested model revision did not resolve to a commit.")
-    if args.robot == "h1" and revision != _LEGACY_H1_REVISION:
-        # Keep the original native release usable by its pinned revision.
-        folder = (
-            "policies/dexforce-h1-motion-rwm-newton"
-            if revision == "fa045f13d14835bc702b1866b139d0ba6f69d81e"
-            else _H1_POLICY
-        )
+    if args.robot == "h1":
+        folder = _H1_POLICY
         checkpoint = "checkpoint.pt"
         files = (*_FILES, checkpoint, "policy.onnx", "run-manifest.json")
     else:
-        folder = f"neural_dynamics/motion_tracking/{args.robot}/v1"
+        folder = "neural_dynamics/motion_tracking/g1/v1"
         checkpoint = "weights.pt"
-        files = (
-            *_FILES,
-            checkpoint,
-            "policy.onnx" if args.robot == "h1" else "robot-LICENSE.txt",
-        )
+        files = (*_FILES, checkpoint, "robot-LICENSE.txt")
     destination = args.output.expanduser().resolve() / revision
     snapshot_download(
         repo_id=_REPOSITORY,
@@ -100,6 +89,7 @@ def main() -> None:
     manifest = json.loads((bundle / "manifest.json").read_text())
     if manifest.get("format") != "embodichain-motion-inference-v1":
         raise ValueError("Unsupported motion-tracking inference bundle format.")
+    # These identifiers are fields in the published Hub manifests.
     task = "DexForceH1MotionRL-v1" if args.robot == "h1" else "UnitreeG1MotionRL-v1"
     if manifest.get("task") != task or manifest.get("checkpoint") != checkpoint:
         raise ValueError(f"Expected the {task} inference checkpoint.")

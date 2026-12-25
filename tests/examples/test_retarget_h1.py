@@ -25,10 +25,9 @@ import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
-from embodichain.data_pipeline.datasets import MotionLibrary
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, signed_turn_windows
 from embodichain.extensions.robots.dexforce.h1.retargeting import (
     retarget_g1_library,
-    signed_turn_windows,
 )
 from embodichain.extensions.robots.dexforce.h1.retargeting._archive import (
     differentiate,
@@ -40,7 +39,7 @@ from embodichain.extensions.robots.dexforce.h1.retargeting._kinematics import (
     LEG,
     solve_limb,
 )
-from embodichain.extensions.robots.dexforce.h1.retargeting._trajectory import limit_rate
+from embodichain.extensions.robots._motion import limit_rate
 
 
 def test_leg_ik_respects_active_bounds() -> None:

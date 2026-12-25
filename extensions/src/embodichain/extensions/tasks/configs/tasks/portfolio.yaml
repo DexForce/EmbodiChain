@@ -8,10 +8,7 @@ go1_flat: {purpose: training}
 h1_2_flat: {purpose: training}
 microduck_flat: {purpose: training}
 g1_rough: {purpose: training}
-h1_motion: {purpose: training}
-g1_motion:
-  purpose: training
-  overrides: {MotionTrackingModelRL: research}
+motion_tracking: {purpose: training}
 humanoid: {purpose: training}
 leap_cube_reorient: {purpose: training, featured: [default]}
 leap_cube_rotate_z: {purpose: training}
