@@ -100,14 +100,18 @@ def _parse_dev_verify_seeds(
 
 
 def _parse_seeds(
-    raw: str | None, dev_seed: int, *, exclude: tuple[int, ...] = ()
+    raw: str | None,
+    dev_seed: int,
+    *,
+    exclude: tuple[int, ...] = (),
+    allow_empty: bool = False,
 ) -> tuple[int, ...]:
     forbidden = {dev_seed, *exclude}
     if raw is None:
         sampled = SystemRandom().sample(range(2**31), len(forbidden) + 2)
         return tuple(seed for seed in sampled if seed not in forbidden)[:2]
     seeds = tuple(int(item) for item in raw.split(",") if item.strip())
-    if not seeds:
+    if not seeds and not allow_empty:
         raise ValueError("Specify at least one confirmation seed or use --skip-eval")
     if len(set(seeds)) != len(seeds) or forbidden.intersection(seeds):
         raise ValueError(
@@ -136,7 +140,10 @@ def _cmd_run(args: argparse.Namespace) -> int:
         args.dev_verify_seeds, args.seed, segment_count=segment_count
     )
     confirm_seeds = _parse_seeds(
-        args.confirm_seeds, args.seed, exclude=dev_verify_seeds
+        args.confirm_seeds,
+        args.seed,
+        exclude=dev_verify_seeds,
+        allow_empty=args.skip_eval,
     )
     output_dir = Path(args.output).resolve()
     job = stage_workspace(
@@ -695,7 +702,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Retain ephemeral sim_cache/eval_cache directories after the run finishes (default: auto-prune to prevent disk bloat).",
     )
-    run_p.add_argument("--skip-eval", action="store_true")
+    run_p.add_argument(
+        "--skip-eval",
+        action="store_true",
+        help="Skip independent verification and allow an empty --confirm-seeds list.",
+    )
     run_p.set_defaults(handler=_cmd_run)
 
     diag_p = sub.add_parser(
