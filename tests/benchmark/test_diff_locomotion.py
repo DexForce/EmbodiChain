@@ -28,8 +28,10 @@ from __future__ import annotations
 import ast
 import dataclasses
 import importlib.util
+import json
 import math
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +58,9 @@ _robots = _load_isolated_module(
     "_diff_loco_robots_isolated", _PKG_ROOT / "envs" / "robots.py"
 )
 _config = _load_isolated_module("_diff_loco_config_isolated", _PKG_ROOT / "config.py")
+_plot_report = _load_isolated_module(
+    "_diff_loco_plot_report_isolated", _PKG_ROOT / "evaluation" / "plot_report.py"
+)
 
 annealed_target_step_rms = _rewards.annealed_target_step_rms
 compute_diff_smooth_v2_terms = _rewards.compute_diff_smooth_v2_terms
@@ -472,6 +477,51 @@ def test_package_imports_and_headers_valid() -> None:
                     )
 
 
+def test_benchmark_summary_json_and_plot_regeneration() -> None:
+    """Verify benchmark_summary.json schema and pure-CPU figure regeneration."""
+    summary_path = _PKG_ROOT / "results" / "benchmark_summary.json"
+    assert summary_path.exists(), f"Missing summary JSON: {summary_path}"
+    data = json.loads(summary_path.read_text(encoding="utf-8"))
+    assert data["protocol"]["num_envs"] == 4096
+    assert data["protocol"]["total_steps"] == 41_287_680
+    assert len(data["tasks"]["batch1_implicit_pd"]) == 7
+    assert len(data["tasks"]["batch2_explicit_actuators"]) == 5
+    assert len(data["robustness_v1_1"]) == 12
+    assert len(data["isaac_fidelity_v1_1"]) == 8
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        generated = _plot_report.generate_all_figures(summary_path, Path(tmp_dir))
+        assert len(generated) == 6
+        for png in generated:
+            assert png.exists() and png.stat().st_size > 10_000
+
+
+def test_eval_policy_cli_flags_present() -> None:
+    """Verify evaluation/eval_policy.py defines all expected standalone CLI flags."""
+    tree = ast.parse(
+        (_PKG_ROOT / "evaluation" / "eval_policy.py").read_text(encoding="utf-8")
+    )
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "add_argument"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            flags.add(node.args[0].value)
+    assert {
+        "--checkpoints",
+        "--num-scenes",
+        "--batch-size",
+        "--eval-seed",
+        "--reward-mode",
+        "--out",
+    }.issubset(flags)
+
+
 if __name__ == "__main__":
     test_charbonnier_potential_no_far_field_decay_and_near_zero_smooth()
     test_finite_diff_gradcheck()
@@ -482,4 +532,6 @@ if __name__ == "__main__":
     test_algorithm_and_suite_configs_resolve_faithfully()
     test_task_yamls_match_robots_registry_exactly()
     test_package_imports_and_headers_valid()
-    print("ALL 9 differentiable locomotion benchmark unit & parity tests PASSED!")
+    test_benchmark_summary_json_and_plot_regeneration()
+    test_eval_policy_cli_flags_present()
+    print("ALL 11 differentiable locomotion benchmark unit & parity tests PASSED!")
