@@ -46,7 +46,9 @@ scripts/benchmark/rl/diff_locomotion/
 │   ├── supermimic.py                      # Self-contained SE(2) world-model SuperMimic trainer
 │   └── isaaclab.py                        # Standalone 2-phase official Isaac Lab v3.0.0-GA runner
 └── evaluation/
+    ├── eval_policy.py                     # One-command 256-scene physical evaluator for portable .pt checkpoints
     ├── metrics.py                         # Unified 256-scene physical evaluator & AUC/summary aggregation
+    ├── plot_report.py                     # Pure-CPU figure generator reading results/benchmark_summary.json
     ├── gradient_audit.py                  # Central-difference FD-VJP gradient cosine & norm-ratio audit
     ├── throughput_vram.py                 # Batch x horizon pure-physics throughput & peak VRAM sweep
     ├── robustness.py                      # Zero-shot +/-20% mass & friction perturbation evaluator
@@ -54,6 +56,9 @@ scripts/benchmark/rl/diff_locomotion/
     ├── preflight.py                       # Pre-flight gate: deterministic A/B, throughput, LSTM detach test
     ├── record_videos.py                   # Studio FastRT rollout video recorder (rollout + render phases)
     └── markers.py                         # Velocity command and actual-velocity arrow overlay markers
+├── results/
+│   └── benchmark_summary.json             # Compact aggregated metrics & 22-point curves backing REPORT.md
+└── figures/                               # 6 static PNG charts rendered by evaluation/plot_report.py
 ```
 
 Pure-CPU unit and config-parity tests live in `tests/benchmark/test_diff_locomotion.py`.
@@ -70,10 +75,11 @@ Asset paths resolve dynamically without machine-specific paths:
 
 ## Quickstart
 
-### 1. Pure-CPU Unit & Config-Parity Tests (No GPU / DexSim Required)
+### 1. Pure-CPU Unit Tests & Offline Report Figure Regeneration (No GPU / DexSim Required)
 
 ```bash
 pytest tests/benchmark/test_diff_locomotion.py -v
+python scripts/benchmark/rl/diff_locomotion/evaluation/plot_report.py
 ```
 
 ### 2. Pre-Flight Gate, Gradient Audit & Throughput Sweep (DexSim GPU Environment)
@@ -139,9 +145,15 @@ python scripts/benchmark/rl/diff_locomotion/runners/isaaclab.py \
   --out-dir outputs/diff_locomotion/isaac_lab
 ```
 
-### 5. Post-Training Robustness & Cross-Engine Fidelity Evaluation
+### 5. Post-Training Policy Eval, Robustness & Cross-Engine Fidelity Evaluation
 
 ```bash
+# Single/multi-checkpoint 256-scene physical policy evaluation (DexSim environment)
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.eval_policy \
+  --checkpoints outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
+  --num-scenes 256 --batch-size 256 --eval-seed 9999 \
+  --out outputs/diff_locomotion/eval/h1_flat_cg_nablapo_s11.json
+
 # Zero-shot +/-20% mass & friction perturbation (DexSim environment)
 python -m scripts.benchmark.rl.diff_locomotion.evaluation.robustness \
   --checkpoints outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
