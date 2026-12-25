@@ -52,6 +52,11 @@ use a fresh cache and a suite without previously staged assets. The manifest
 and frozen ZIP reuse the previous filenames. The tool rejects stale files
 instead of overwriting them.
 
+To use a network mirror, pass `--source-url https://mirror.example/dataset`.
+The mirror must serve every selected dataset-relative path, including robot
+and simulator packages pinned to separate revisions. All digest checks still
+apply. For a local mirror without network access, use `--offline` as described below.
+
 ```bash
 suite=examples/gensim/task20
 mirror="${TASK20_DATASET:-$HOME/.cache/task20-c7e300a4}"

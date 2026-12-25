@@ -60,14 +60,26 @@ def _check(path: Path, expected: str) -> None:
         raise ValueError(f"Asset SHA-256 mismatch or unsafe file: {path}")
 
 
+def _publish(part: Path, target: Path, expected: str) -> None:
+    """Publish verified bytes atomically, preserving any concurrent writer's file."""
+    _check(part, expected)
+    try:
+        os.link(part, target)
+    except FileExistsError:
+        _check(target, expected)
+
+
 def _write(path: Path, data: bytes, expected: str) -> None:
     if sha256(data).hexdigest() != expected:
         raise ValueError(f"Member SHA-256 mismatch: {path}")
-    if not os.path.lexists(path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("xb") as stream:
-            stream.write(data)
-    _check(path, expected)
+    if os.path.lexists(path):
+        _check(path, expected)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as staging:
+        part = Path(staging) / path.name
+        part.write_bytes(data)
+        _publish(part, path, expected)
 
 
 def _alias(path: Path, target: Path) -> None:
@@ -96,7 +108,7 @@ class _Store:
             if self.offline:
                 raise FileNotFoundError(f"Not in the offline mirror: {target}")
             revision = spec.get("revision", self.revision)
-            if self.mirror and "revision" not in spec:
+            if self.mirror:
                 base = self.mirror.rstrip("/")
                 parsed = urlsplit(base)
                 if parsed.scheme != "https" and not (
@@ -126,12 +138,9 @@ class _Store:
                         dst.write(block)
                 if remaining:
                     raise ValueError(f"Truncated download: {name}")
-                _check(part, spec["sha256"])
-                try:
-                    os.link(part, target)
-                except FileExistsError:
-                    pass
-        _check(target, spec["sha256"])
+                _publish(part, target, spec["sha256"])
+        else:
+            _check(target, spec["sha256"])
         return target
 
 
@@ -213,7 +222,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--offline", action="store_true")
     mode.add_argument(
-        "--source-url", help="Dataset mirror root (HTTPS or loopback HTTP)"
+        "--source-url",
+        help="Mirror root for all dataset files, including pinned dependencies (HTTPS or loopback HTTP)",
     )
     mode.add_argument("--revision", help="Full Hugging Face dataset commit")
     action = parser.add_mutually_exclusive_group()
