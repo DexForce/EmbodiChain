@@ -49,6 +49,7 @@ from ._evaluator import (
     evaluate_independent,
     prune_scratch_caches,
     run_reset_sanity_probe,
+    seed_dexsim_mesh_cache,
     seed_validated_grasp_cache,
 )
 from ._isolate import DEFAULT_ADMIT_GIB, DEFAULT_STOP_GIB, check, child, sandbox
@@ -167,6 +168,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
     )
     seed_validated_grasp_cache(grasp_seed, sim_cache_dir)
     seed_validated_grasp_cache(grasp_seed, eval_cache_dir)
+    seed_dexsim_mesh_cache(sim_cache_dir)
+    seed_dexsim_mesh_cache(eval_cache_dir)
 
     def _cleanup_caches() -> dict | None:
         if args.keep_caches:
@@ -448,6 +451,7 @@ def _cmd_diagnose(args: argparse.Namespace) -> int:
                 else None
             )
             seed_validated_grasp_cache(grasp_seed, cache_dir)
+            seed_dexsim_mesh_cache(cache_dir)
             out_json = (
                 Path(args.output).resolve() if args.output else (tmp / "diagnosis.json")
             )

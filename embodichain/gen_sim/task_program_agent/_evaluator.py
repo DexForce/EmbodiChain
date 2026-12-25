@@ -63,6 +63,7 @@ DEFAULT_PER_WORKER_RAM_GIB = 2.5
 DEFAULT_PER_WORKER_GPU_MIB = 1024
 DEFAULT_LAUNCH_STAGGER_S = 1.5
 _LABEL_DIR = Path("embodichain/grasp_annotator_cache/validated")
+_COACD_DIR = Path("dexsim/convex_decomposition")
 _HARDLINK_MIN_BYTES = 256 * 1024
 _COPY_ONLY_NAMES = frozenset({"index", ".lock"})
 
@@ -395,6 +396,35 @@ def prune_scratch_caches(*cache_dirs: Path) -> dict[str, Any]:
         "freed_mib": round(freed_bytes / (1024**2), 2),
         "errors": errors,
     }
+
+
+def seed_dexsim_mesh_cache(
+    cache_dir: Path, *, host_cache_root: Path | None = None
+) -> int:
+    """Hydrate precomputed CoACD convex-decomposition meshes into a sandbox cache via hardlinks."""
+    src_root = (
+        host_cache_root.expanduser().resolve()
+        if host_cache_root is not None
+        else (Path.home() / ".cache" / _COACD_DIR)
+    )
+    if not src_root.is_dir():
+        return 0
+    dst = cache_dir.resolve() / _COACD_DIR
+    dst.mkdir(parents=True, exist_ok=True)
+    seeded = 0
+    for item in sorted(src_root.glob("*.obj")):
+        target = dst / item.name
+        if target.exists():
+            continue
+        try:
+            os.link(item, target)
+        except OSError:
+            try:
+                shutil.copy2(item, target)
+            except OSError:
+                continue
+        seeded += 1
+    return seeded
 
 
 def seed_validated_grasp_cache(seed_dir: Path | None, cache_dir: Path) -> int:
