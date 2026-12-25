@@ -238,6 +238,9 @@ def _differentiable_config(
             trainer_cfg.get("action_adjoint_clip_quantile", 0.0)
         ),
         normalize_observations=bool(trainer_cfg.get("normalize_observations", False)),
+        random_initial_episode_progress=bool(
+            trainer_cfg.get("random_initial_episode_progress", False)
+        ),
         rollout_seed=seed,
         checkpoint_dir=str(checkpoint_dir),
         experiment_name=exp_name,

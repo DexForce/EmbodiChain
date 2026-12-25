@@ -1,0 +1,12 @@
+task_key: diff_fourbar_pole
+title: Differentiable Four-Bar Pole Swing-Up
+summary: Swing up and hold a passive inverted pole mounted on a closed-loop parallelogram four-bar linkage on differentiable DexUni MuJoCo, following the Isaac Lab FourbarPoleSwingup task.
+tags:
+  - classic_control
+  - reinforcement_learning
+  - differentiable_physics
+default_deployment: dynamics
+deployments:
+  dynamics:
+    config: env.yaml
+    note: Requires CUDA and a DexSim build with DexUni pure_mujoco analytic mjEQ_CONNECT equality adjoint and dexsim.spawn connect equality support (MR !1815).

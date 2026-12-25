@@ -853,7 +853,7 @@ def _compile_usd_import(
                 rigid_renames.get(name, name) for name in source.newton.body_order
             ]
         for equality in source.newton.equalities:
-            if equality.equality_type == 1:
+            if equality.equality_type in (0, 1):
                 equality.object1 = rigid_renames.get(equality.object1, equality.object1)
                 equality.object2 = rigid_renames.get(equality.object2, equality.object2)
     source.rigid_collision_filter_pairs = [

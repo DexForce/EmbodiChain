@@ -590,20 +590,26 @@ NoRender, so a task can offer both.
   Scene-hosted NeRD and the native CUDA DexUni `pure_mujoco` analytic adjoint
   (`composed` kernel; DexUniCHA requires gradients disabled). Run
   `python -m scripts.ci.check_mujoco_adjoint` to verify the adjoint locally
-  (skipped cases fail this check). The current adjoint covers dense rigid
-  scenes (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`),
-  `newton` + `implicitfast` + `pyramidal` cone, `condim` in `{1, 3}`, 11
-  primitive collider pairs plus 6 convex mesh pairs (default
+  (skipped cases fail this check). DexSim `0.7.0` covers dense rigid scenes
+  (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`), `newton` +
+  `implicitfast` + `pyramidal` cone, `condim` in `{1, 3}`, 11 primitive
+  collider pairs plus 6 convex mesh pairs (default
   `mesh_contact_mode="manifold"`; enable `enable_multiccd=True` for non-plane
-  mesh pairs), and 8 trainable physics parameter groups. Per-world static mocap
-  fixed-base roots (`nmocap > 0`) and per-world static body/geom poses are
-  supported in updated DexSim builds (required by `DiffPegInsert-v1`,
+  mesh pairs), and 8 trainable physics parameter groups. Updated DexSim adjoint
+  builds (MR `!1815`) additionally support per-world static mocap fixed-base
+  roots (`nmocap > 0`, required by `DiffPegInsert-v1`,
   `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`, `DiffCartPole-v1`,
-  `DiffOpenArmDrawer-v1`, and `DiffCartDoublePendulum-v1`; DexSim `0.7.0`
-  rejects `nmocap > 0`). Equalities
-  (including mimic constraints), tendons,
-  `dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, `condim` in
-  `{4, 6}`, and sparse `nv > 60` models remain unsupported.
+  `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`, and
+  `DiffFourbarPole-v1`), per-world static body/geom poses, all 33/33 valid
+  MuJoCo rigid collider pairs, analytic `mjEQ_CONNECT` / `mjEQ_WELD` /
+  `mjEQ_JOINT` equalities (required by `DiffFourbarPole-v1`), fixed tendons
+  (`mjWRAP_JOINT`), `dof_frictionloss`, gravity compensation (`body_gravcomp`
+  / `jnt_actgravcomp`), elliptic friction cones (`mjCONE_ELLIPTIC`) with
+  `condim` in `{1, 3, 4, 6}`, CSR sparse constraint Jacobians (including
+  `nv > 60`), per-world `opt.gravity` + differentiable `params["gravity"]`, and
+  default-on bitwise GPU multi-contact determinism. Passive joint springs,
+  spatial tendons, stateful actuator activations (`na > 0`), external Newton
+  collision pipelines, and particle-rigid coupling remain unsupported.
   See {ref}`dexuni-mujoco-adjoint` for complete parameter and coverage details.
 
 (rl-diff-mujoco-benchmark)=
@@ -669,7 +675,7 @@ return, `3.1%` success).
 (rl-apg-pointmass)=
 ## Isaac Lab task ports
 
-Eighteen Isaac Lab v3 reinforcement-learning tasks are available as standard
+Nineteen Isaac Lab v3 reinforcement-learning tasks are available as standard
 `DifferentiableEnv` tasks. Each one is a single task that serves every method:
 its `agents/` directory holds `ppo.yaml`, `apg.yaml`, `shac.yaml` (CUDA-graph
 SHAC) and `shac_eager.yaml` where the method applies, all launched with
@@ -695,6 +701,7 @@ SHAC) and `shac_eager.yaml` where the method applies, all launched with
 | 16 | Kuka-Allegro lift | `DiffKukaAllegroLift-v1` | `manipulation/dexterous/diff_kuka_allegro_lift` |
 | 17 | Kuka-Allegro reorientation | `DiffKukaAllegroReorient-v1` | `manipulation/dexterous/diff_kuka_allegro_reorient` |
 | 18 | Kuka-Allegro from camera | `DiffKukaAllegroLiftCamera-v1`, `DiffKukaAllegroReorientCamera-v1` | `manipulation/dexterous/diff_kuka_allegro_lift_camera`, `manipulation/dexterous/diff_kuka_allegro_reorient_camera` |
+| 19 | Four-bar pole swing-up | `DiffFourbarPole-v1` | `classic_control/diff_fourbar_pole` |
 
 Notes on what the standard form changes relative to the Isaac Lab settings:
 
@@ -756,8 +763,9 @@ Notes on what the standard form changes relative to the Isaac Lab settings:
   `agents/ppo.isaaclab_reward.yaml`) trains PPO on the Isaac Lab reward
   itself. It sets `env.extensions.isaaclab_reward`, which changes the reward
   only: observation, action, reset, termination and success stay those of the
-  default deployment. `DiffArlHover-v1` and `DiffShadowHandover-v1` have no
-  such deployment because their default reward is the Isaac Lab reward.
+  default deployment. `DiffArlHover-v1`, `DiffShadowHandover-v1`, and
+  `DiffFourbarPole-v1` have no such deployment because their default reward is
+  the Isaac Lab reward.
 - The PPO agents of `DiffShadowReorient-v1` (`agents/ppo.yaml` and
   `agents/ppo.isaaclab_reward.yaml`) take the PPO settings of the Isaac Lab
   recipe of that task: a 512-512-256-128 network, an initial action std of

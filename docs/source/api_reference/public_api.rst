@@ -8155,6 +8155,22 @@ adjoints.
 .. autoclass:: DiffCartDoublePendulumEnv
    :members:
 
+Differentiable four-bar pole swing-up task
+------------------------------------------
+
+.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_fourbar_pole
+
+A closed-loop parallelogram four-bar pole swing-up and balancing task ported
+from the Isaac Lab v3 ``FourbarPoleSwingup`` formulation onto managed DexUni
+MuJoCo analytic adjoints with a native ``mjEQ_CONNECT`` loop-closure equality.
+
+.. autosummary::
+
+   DiffFourbarPoleEnv
+
+.. autoclass:: DiffFourbarPoleEnv
+   :members:
+
 Differentiable multirotor hover task
 ------------------------------------
 

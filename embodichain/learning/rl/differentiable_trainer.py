@@ -36,7 +36,11 @@ from embodichain.learning.rl._trainer_reporting import (
     _write_scalars,
 )
 from embodichain.learning.rl.algo import APG
-from embodichain.learning.rl.bptt import BPTTStrategy, build_bptt_strategy
+from embodichain.learning.rl.bptt import (
+    BPTTStrategy,
+    build_bptt_strategy,
+    normalize_rollout_mode,
+)
 from embodichain.learning.rl.collector import (
     DifferentiableCollector,
     DifferentiableRollout,
@@ -81,6 +85,7 @@ class DifferentiableTrainerCfg:
     action_adjoint_max_norm: float = 0.0
     action_adjoint_clip_quantile: float = 0.0
     normalize_observations: bool = False
+    random_initial_episode_progress: bool = False
     rollout_seed: int | None = None
     checkpoint_dir: str = "outputs/checkpoints"
     experiment_name: str = "apg"
@@ -225,6 +230,14 @@ class DifferentiableTrainer:
             raise ValueError("eval_frequency_steps cannot be negative.")
         if cfg.best_eval_mode not in {"min", "max"}:
             raise ValueError("best_eval_mode must be 'min' or 'max'.")
+        if cfg.random_initial_episode_progress and (
+            normalize_rollout_mode(cfg.rollout_mode) != "segmented"
+            or self._fixed_horizon
+        ):
+            raise ValueError(
+                "random_initial_episode_progress requires segmented rollout mode "
+                "on an episodic environment."
+            )
         if algorithm.policy is not policy:
             raise ValueError("Trainer and APG must reference the same policy instance.")
         if torch.device(env.device) != algorithm.device:
@@ -406,6 +419,13 @@ class DifferentiableTrainer:
         """
         self.algorithm._check_schedule_horizon(1)
         self.policy.train()
+        if (
+            self.cfg.random_initial_episode_progress
+            and self.collector._observation is None
+        ):
+            seed = self.cfg.rollout_seed if self._rollout_index == 0 else None
+            self.collector.reset(seed=seed)
+            self._randomize_episode_progress()
         if self.adversarial_dr is not None:
             self.adversarial_dr.before_update(self.num_updates)
         try:
@@ -449,6 +469,30 @@ class DifferentiableTrainer:
         self.train_history.append(entry)
         self._log(entry)
         return metrics
+
+    def _randomize_episode_progress(self) -> None:
+        """Start every training environment at a random point of its time limit."""
+        from embodichain.learning.rl.utils.trainer import _resolve_env_attr
+
+        elapsed = _resolve_env_attr(self.env, "elapsed_steps")
+        limit = _resolve_env_attr(self.env, "max_episode_steps")
+        if not torch.is_tensor(elapsed) or limit is None or int(limit) <= 0:
+            raise RuntimeError(
+                "random_initial_episode_progress needs an environment with a "
+                "per-environment elapsed_steps tensor and a positive "
+                "max_episode_steps."
+            )
+        elapsed.copy_(
+            torch.randint(
+                0,
+                int(limit),
+                elapsed.shape,
+                device=elapsed.device,
+                dtype=elapsed.dtype,
+            )
+        )
+        self._episode_return.zero_()
+        self._episode_length.zero_()
 
     def _update_observation_normalizer(
         self,
