@@ -93,6 +93,11 @@ class SegmentCheckpointCache:
         self.last_failure_by_seed: dict[int, int] = {}
 
     def put(self, ckpt: SegmentCheckpoint) -> None:
+        """Store a checkpoint, evicting the least recently used entry if full.
+
+        Args:
+            ckpt: State captured after a successful segment for a specific seed.
+        """
         key = (int(ckpt.seed), int(ckpt.segment_index))
         if key in self._entries:
             self._entries.move_to_end(key)
@@ -101,6 +106,15 @@ class SegmentCheckpointCache:
             self._entries.popitem(last=False)
 
     def get(self, seed: int, after_segment_index: int) -> SegmentCheckpoint | None:
+        """Look up a checkpoint and mark a hit as recently used.
+
+        Args:
+            seed: Episode seed used to capture the state.
+            after_segment_index: Index of the completed segment, not the resume target.
+
+        Returns:
+            The matching checkpoint, or None if it is not cached.
+        """
         key = (int(seed), int(after_segment_index))
         ckpt = self._entries.get(key)
         if ckpt is not None:
@@ -108,6 +122,12 @@ class SegmentCheckpointCache:
         return ckpt
 
     def record_failure(self, seed: int, failed_segment_index: int | None) -> None:
+        """Update the automatic resume target for a seed.
+
+        Args:
+            seed: Episode seed for the attempted run.
+            failed_segment_index: Failed segment index, or None to clear the target.
+        """
         if failed_segment_index is None:
             self.last_failure_by_seed.pop(int(seed), None)
         else:
@@ -131,6 +151,7 @@ class SegmentCheckpointCache:
         return target_i, self.get(seed_i, target_i - 1)
 
     def clear(self) -> None:
+        """Discard all checkpoints and per-seed automatic resume targets."""
         self._entries.clear()
         self.last_failure_by_seed.clear()
 
@@ -761,6 +782,11 @@ class ResidentSimWorker:
 
     @property
     def is_alive(self) -> bool:
+        """Check the worker process without waiting for it to exit.
+
+        Returns:
+            True if the worker has started and has not exited.
+        """
         return self._proc is not None and self._proc.poll() is None
 
     def _build_worker_cmd(self) -> list[str]:

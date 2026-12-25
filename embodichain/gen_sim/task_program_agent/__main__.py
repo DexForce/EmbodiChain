@@ -589,6 +589,11 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the Task Program agent command-line interface.
+
+    Returns:
+        A parser with a dispatch handler for each subcommand.
+    """
     parser = argparse.ArgumentParser(
         prog="python -m embodichain.gen_sim.task_program_agent",
         description="Native Codex harness for isolated Task Program debugging and verification.",
@@ -764,6 +769,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Dispatch the selected agent subcommand.
+
+    Args:
+        argv: Arguments without the executable name, or None to use sys.argv.
+
+    Returns:
+        The selected handler's exit status.
+    """
     parser = build_parser()
     args = parser.parse_args(argv)
     return int(args.handler(args))
