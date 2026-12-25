@@ -56,7 +56,11 @@ For local yielding use one value per simulation tetrahedron in input order.
 Hardening must be nonnegative. A negative threshold leaves the corresponding
 tetrahedron elastic. Material-point volumes use their own MJMPM constitutive law.
 
-Run `python -m examples.sim.plasticity.clay_stamp` for an elastic comparison.
+Run `python -m examples.sim.plasticity.clay_stamp` to compare two blocks
+after identical cylindrical dies lift away. The example measures the mean
+indentation of the original top nodes within 21 mm of each block's center.
+Add `--video output/clay.mp4` to record the native camera view or
+`--headless` for measurements only.
 `clay.reset(env_ids=[0])` restores that replica's initial geometry and
 plastic history. Other solids keep their shape and hardening state. The
 operation preserves the global step and time.

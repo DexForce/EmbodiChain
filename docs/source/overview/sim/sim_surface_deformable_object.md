@@ -72,9 +72,17 @@ shape and clears its bending and in-plane history only in environment 0.
 For multiple replicas, pass a sequence or one-dimensional tensor of unique
 environment IDs. Plastic sheets and tetrahedral solids reuse their particle
 batch and preserve unselected material history.
-Writing nodal positions alone preserves plasticity. Use
-`python -m examples.sim.plasticity.paper_crease` to compare two sheets
-under one sliding press and inspect the residual fold after release.
+Writing nodal positions alone preserves plasticity. To compare bending
+under matching rollers, run the following example from the checkout.
+
+```bash
+python -m examples.sim.plasticity.sheet_bending --video output/sheet.mp4
+```
+
+The blue sheet springs back while the orange sheet retains a fold. The
+example measures the angle between the fixed half and the moving edge,
+then resets only the orange sheet in arena 0. Omit `--video output/sheet.mp4`
+to watch in the native window, or use `--headless` for measurements only.
 
 ## Cloth panels and seams with DexUniCHA
 

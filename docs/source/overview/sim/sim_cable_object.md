@@ -104,7 +104,10 @@ enables Dahl history. Omitting the block inherits the solver settings.
 The same fields may be provided in a sparse USD cable override.
 
 Run `python -m examples.sim.plasticity.wire_bending` to compare two clamped
-cables after the same torque pulse. Add `--no-graph` to step directly.
+cables after the same torque pulse. The reported displacement is the lateral
+motion of the last segment's center. Add `--video output/wire.mp4` to record
+the native camera view, `--headless` for measurements only, or `--no-graph`
+to step directly.
 
 ## State writes and reset
 
