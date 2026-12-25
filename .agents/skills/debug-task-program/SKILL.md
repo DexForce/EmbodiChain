@@ -11,12 +11,8 @@ Read `references/source-and-diagnostics.md` when you need the exact `/src` codeb
 
 ## 1. Establish the contract
 
-1. Read `/job/TASK_BRIEF.md` for the actual contract, resolved `--renderer`, primary development seed, and any declared development verification seeds. Inspect the selector and its referenced program, integration, policy, environment, embodiment and evaluation.
-2. Run the static inspector first to see normalized declarations, component ownership, and `{component, overrides}` precedence:
-   ```bash
-   sim_python(args=["/src/.agents/skills/add-task-program/scripts/inspect_deployment.py", "--json", "--explain", "/job/task.yaml"])
-   ```
-   A static pass never establishes physical success.
+1. Read `/job/TASK_BRIEF.md` for the actual contract, resolved `--renderer`, primary development seed, declared development verification seeds, and (when present) the precomputed baseline preflight diagnosis digest. Inspect `/job/frozen/preflight_contract.json` and the staged editable files (`/job/editable/integration.yaml`, `/job/editable/execution_policy.yaml`).
+2. **Do NOT waste a `sim_python` call running `inspect_deployment.py`** when `/job/frozen/preflight_contract.json` is already present in the workspace—it already summarizes normalized segments, calls, validators, scene entity bindings, and motion caps. Only run `inspect_deployment.py` when debugging outside this harness without a preflight summary. A static pass never establishes physical success.
 3. Respect the immutable vs. editable contract:
    - **Immutable (never alter or weaken)**: `program.yaml` (task flow, calls, targets, validators, post-policies, contracts), `env.yaml` (scene, objects, physics, initial poses, friction/mass, episode length, seed), `embodiment.yaml` (robot, limits, drives), `evaluation.yaml`, `integration` identities/contracts/`scene_binding` entity definitions/`effect_monitors`, and `execution_policy.effect_assurance` (never downgrade `verified` to `projected`).
    - **Editable**: motion, grounding, grasp, transport, and planning parameters in `editable/integration.yaml` and `editable/execution_policy.yaml`. Never raise or clear declared velocity or acceleration limits, even when another planning mode requires it. A schema-valid edit can still violate the experiment contract.
@@ -25,11 +21,11 @@ Read `references/source-and-diagnostics.md` when you need the exact `/src` codeb
 
 ## 2. Triage the first divergence
 
-Before writing any custom Python probe, run the built-in read-only physical diagnosis once:
+Check `/job/frozen/preflight_diagnosis.json` (and the digest in `/job/TASK_BRIEF.md`) FIRST when present—do not repeat an unchanged baseline `--diagnose` call. When diagnosing edited YAML or another dev seed, run the built-in read-only physical diagnosis before writing any custom Python probe:
 ```
 sim_python(args=["--diagnose"])
 ```
-(or `sim_python(args=["--diagnose", "--seed", "<seed>"])` for one failing dev seed, or `sim_python(args=["--diagnose", "--all-dev-seeds"])` / `["--diagnose", "--seeds", "<s1,s2,...>"]` to rank cross-seed fragile segments in one warm call). In a single pass it returns the exact `first_failure.layer`, grasp cache revision/key & approach-cone coverage, per-segment planner/IK failures & max joint jumps, inter-segment object displacements & unintended disturbances, and `evaluation.yaml` rule margins. Always locate the **earliest** failing layer rather than only reacting to the final error:
+(or `sim_python(args=["--diagnose", "--seed", "<seed>"])` for one failing dev seed, or `sim_python(args=["--diagnose", "--all-dev-seeds"])` / `["--diagnose", "--seeds", "<s1,s2,...>"]` to rank cross-seed fragile segments in one warm call). In a single pass it returns the exact `first_failure.layer`, grasp cache revision/key & approach-cone coverage, `scene_geometry` (rigid local AABB bounds/extents, articulation limits, robot EEF limits & reset TCP), `first_failed_segment_trace` (step-sampled TCP/object/articulation/gripper trace for the first failing segment), per-segment planner/IK failures & max joint jumps, inter-segment object displacements & unintended disturbances, and `evaluation.yaml` rule margins. Avoid writing cold `gym.make()` step-tracking probes when `--diagnose` already provides the geometry and failing-segment trace. Always locate the **earliest** failing layer rather than only reacting to the final error:
 
 1. **Static / schema / contract decode**: unknown closed fields, invalid quaternion keys (`quaternion_xyzw` required), missing UIDs or presets.
 2. **Grounding / affordance coverage**: zero grasp candidates inside the active approach cone, missing grasp label cache, unresolved link/handle frame.
@@ -43,7 +39,7 @@ sim_python(args=["--diagnose"])
 - When several causes are plausible, name two and choose the cheapest measurement that separates them. Before expensive work, decide what result would rule out the approach. A larger candidate pool does not imply a feasible path.
 - **Batch a few contrasting candidates in one bounded probe** in `/job/scratch/`. Use the same reset for physical comparisons. For planning-only comparisons, use the actual state at the failing boundary and isolate mutable planner state. Compare against the unchanged control; report candidate count, first failed phase, measured margins, and any previously passing stage lost. Do not count a probe as qualification.
 - Check local geometry, frames and path structure (including whether optional waypoints help) before global sampling or timing. Separate endpoint IK, continuous path feasibility, retiming, and actual contact outcomes. For a late failure, protect the passing prefix and recheck relevant objects at each stage boundary.
-- If two attempts fail at the same boundary without improved measurements, change hypotheses rather than continuing a parameter sweep. Keep brief notes on rejected hypotheses and the best compliant candidate. Prefer margin over a threshold-only pass.
+- If two attempts fail at the same boundary without improved measurements, change hypotheses rather than continuing a parameter sweep. Respect `Host budget` stage checkpoints (`fast_fix` ≤6 calls -> `deep_diagnosis` ≤12 -> `hard_escalation` >12): when crossing a stage boundary, pause micro-sweeping, summarize confirmed physical facts + rejected hypotheses, and test a structurally distinct fix or conclude with the best compliant candidate. Prefer margin over a threshold-only pass.
 
 ## 4. Native workspace and `sim_python`
 

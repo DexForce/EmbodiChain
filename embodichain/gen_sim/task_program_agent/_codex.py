@@ -74,13 +74,35 @@ _TOOL = {
     },
 }
 
-# Advisory API-equivalent rates (micro-USD per token: input, output, cache_write)
+# Advisory API-equivalent rates (micro-USD per token: input, output, cache_write, cache_read)
 # used solely for post-hoc telemetry; never treated as ChatGPT billing.
-_TELEMETRY_RATES: dict[str, tuple[float, float, float]] = {
-    "gpt-6.1-terra": (1.0, 5.0, 2.0),
-    "gpt-6.1-sol": (2.5, 10.0, 5.0),
-    "gpt-6.2-sol": (2.5, 10.0, 5.0),
-    "gpt-6.3-astra": (5.0, 25.0, 10.0),
+# Cached input reads are modeled at 10% of the uncached input rate as an advisory estimate.
+_TELEMETRY_RATES: dict[str, tuple[float, float, float, float]] = {
+    "gpt-6.1-terra": (1.0, 5.0, 2.0, 0.1),
+    "gpt-6.1-sol": (2.5, 10.0, 5.0, 0.25),
+    "gpt-6.2-sol": (2.5, 10.0, 5.0, 0.25),
+    "gpt-6.3-astra": (5.0, 25.0, 10.0, 0.5),
+}
+
+STAGE_FAST_FIX = "fast_fix"
+STAGE_DEEP_DIAGNOSIS = "deep_diagnosis"
+STAGE_HARD_ESCALATION = "hard_escalation"
+STAGE_FAST_FIX_CALLS = 6
+STAGE_FAST_FIX_TOKENS = 500_000
+STAGE_DEEP_DIAG_CALLS = 12
+STAGE_DEEP_DIAG_TOKENS = 1_500_000
+
+_STAGE_CHECKPOINTS: dict[str, str] = {
+    STAGE_DEEP_DIAGNOSIS: (
+        "Host stage checkpoint (entering deep_diagnosis): pause blind parameter sweeping. "
+        "Review measured physical errors, confirm the owning primitive's exact frame/monitor "
+        "code under /src, drop rejected hypotheses, and test a structurally distinct fix."
+    ),
+    STAGE_HARD_ESCALATION: (
+        "Host stage checkpoint (entering hard_escalation): high call/context budget reached. "
+        "Do not repeat failing tweaks; either test one decisive root-cause hypothesis backed "
+        "by geometry/trace evidence or verify and conclude with your best compliant candidate."
+    ),
 }
 
 
@@ -138,19 +160,87 @@ def normalize_service_tier(service_tier: str | None) -> str | None:
     return normalized
 
 
-def estimate_micro_usd(usage: dict, *, model: str) -> int | None:
-    """Return advisory API-equivalent micro-USD telemetry, or None if unknown."""
+def classify_debug_stage(sim_calls: int, total_tokens: int | None) -> str:
+    """Classify current session spend into staged debugging budget phases."""
+    toks = int(total_tokens or 0)
+    if sim_calls <= STAGE_FAST_FIX_CALLS and toks <= STAGE_FAST_FIX_TOKENS:
+        return STAGE_FAST_FIX
+    if sim_calls <= STAGE_DEEP_DIAG_CALLS and toks <= STAGE_DEEP_DIAG_TOKENS:
+        return STAGE_DEEP_DIAGNOSIS
+    return STAGE_HARD_ESCALATION
+
+
+def estimate_micro_usd(
+    usage: dict,
+    *,
+    model: str,
+    discount_cached_input: bool = True,
+) -> int | None:
+    """Return advisory API-equivalent micro-USD telemetry, or None if unknown.
+
+    When ``discount_cached_input`` is True (default), ``cachedInputTokens`` is
+    split out of ``inputTokens`` and priced at the model's ``cache_read`` rate
+    rather than the full uncached input rate.
+    """
     rates = _TELEMETRY_RATES.get(model)
     if rates is None:
         return None
     values = [
         usage.get(name, 0)
-        for name in ("inputTokens", "outputTokens", "cacheWriteInputTokens")
+        for name in (
+            "inputTokens",
+            "outputTokens",
+            "cacheWriteInputTokens",
+            "cachedInputTokens",
+        )
     ]
     if any(type(x) is not int or x < 0 for x in values) or not values[0]:
         return None
-    r_in, r_out, r_cw = rates
-    return int(round(r_in * values[0] + r_out * values[1] + r_cw * values[2]))
+    total_in, out_tok, cw_tok, cached_raw = values
+    r_in, r_out, r_cw, r_cr = rates
+    cached_in = min(cached_raw, total_in) if discount_cached_input else 0
+    uncached_in = total_in - cached_in
+    return int(
+        round(r_in * uncached_in + r_cr * cached_in + r_out * out_tok + r_cw * cw_tok)
+    )
+
+
+def summarize_token_usage(usage: dict, *, model: str) -> dict[str, object]:
+    """Return a transparent breakdown of cached, uncached, and output token usage."""
+    total_in = usage.get("inputTokens", 0)
+    cached_raw = usage.get("cachedInputTokens", 0)
+    out_tok = usage.get("outputTokens", 0)
+    reasoning_tok = usage.get("reasoningOutputTokens", 0)
+    total_tok = usage.get("totalTokens")
+    if type(total_in) is not int or total_in < 0:
+        total_in = 0
+    if type(cached_raw) is not int or cached_raw < 0:
+        cached_raw = 0
+    if type(out_tok) is not int or out_tok < 0:
+        out_tok = 0
+    if type(reasoning_tok) is not int or reasoning_tok < 0:
+        reasoning_tok = 0
+    cached_in = min(cached_raw, total_in)
+    uncached_in = total_in - cached_in
+    if type(total_tok) is not int or total_tok < 0:
+        total_tok = total_in + out_tok
+    hit_rate = round(cached_in / total_in, 4) if total_in > 0 else 0.0
+    discounted = estimate_micro_usd(usage, model=model, discount_cached_input=True)
+    undiscounted = estimate_micro_usd(usage, model=model, discount_cached_input=False)
+    return {
+        "total_tokens": total_tok,
+        "input_tokens": total_in,
+        "cached_input_tokens": cached_in,
+        "uncached_input_tokens": uncached_in,
+        "output_tokens": out_tok,
+        "reasoning_output_tokens": reasoning_tok,
+        "cache_hit_rate": hit_rate,
+        "api_equivalent_micro_usd": discounted,
+        "api_equivalent_undiscounted_micro_usd": undiscounted,
+        "cost_basis": (
+            "advisory_cached_read_10pct" if model in _TELEMETRY_RATES else None
+        ),
+    }
 
 
 def _client(
@@ -253,6 +343,7 @@ def run_native(
     effort: str = DEFAULT_EFFORT,
     service_tier: str | None = DEFAULT_SERVICE_TIER,
     stop_usd: float | None = None,
+    stop_tokens: int | None = None,
     max_sim_calls: int | None = None,
     deadline: float | None = None,
     masked_paths: Sequence[str] = (),
@@ -329,6 +420,9 @@ def run_native(
             )
             events.flush()
 
+        last_stage = STAGE_FAST_FIX
+        stats["debug_stage"] = last_stage
+        stats["stage_transitions"] = []
         send(
             {
                 "id": 1,
@@ -392,7 +486,29 @@ def run_native(
                     stats["rejected_calls"] = stats.get("rejected_calls", 0) + 1
                     result = f"Rejected before simulation (no call charged): {err}"
                     tool_ok = False
+                usage_now = stats.get("usage") or {}
+                tok_summary = stats.get("token_summary") or {}
+                total_tok_now = tok_summary.get(
+                    "total_tokens", usage_now.get("totalTokens")
+                )
+                stage = classify_debug_stage(sim_calls, total_tok_now)
+                stats["debug_stage"] = stage
+                checkpoint_note = ""
+                if stage != last_stage:
+                    stats.setdefault("stage_transitions", []).append(
+                        {
+                            "from": last_stage,
+                            "to": stage,
+                            "sim_calls": sim_calls,
+                            "total_tokens": total_tok_now,
+                        }
+                    )
+                    last_stage = stage
+                    checkpoint_note = _STAGE_CHECKPOINTS.get(stage, "")
+
                 budget = {
+                    "stage": stage,
+                    "sim_calls": sim_calls,
                     "remaining_calls": (
                         None if max_sim_calls is None else max_sim_calls - sim_calls
                     ),
@@ -401,7 +517,8 @@ def run_native(
                         if deadline is None
                         else max(0, int(deadline - time.monotonic()))
                     ),
-                    "total_tokens": stats.get("usage", {}).get("totalTokens"),
+                    "total_tokens": total_tok_now,
+                    "uncached_input_tokens": tok_summary.get("uncached_input_tokens"),
                     "sim_seconds": stats.get("sim_wall_s", 0),
                     "api_equivalent_micro_usd": stats.get("api_equivalent_micro_usd"),
                     "best_stock_run": stats.get("best_stock_run"),
@@ -420,6 +537,8 @@ def run_native(
                     budget=budget,
                 )
                 result += "\nHost budget: " + json.dumps(budget)
+                if checkpoint_note:
+                    result += "\n" + checkpoint_note
                 send(
                     {
                         "id": packet["id"],
@@ -483,13 +602,36 @@ def run_native(
                 send({"id": 3, "method": "turn/start", "params": turn_params})
             elif method == "thread/tokenUsage/updated":
                 usage = params["tokenUsage"]["total"]
-                cost = estimate_micro_usd(usage, model=model)
-                record("usage", total=usage, api_equivalent_micro_usd=cost)
+                token_summary = summarize_token_usage(usage, model=model)
+                cost = token_summary["api_equivalent_micro_usd"]
+                record(
+                    "usage",
+                    total=usage,
+                    api_equivalent_micro_usd=cost,
+                    api_equivalent_undiscounted_micro_usd=token_summary[
+                        "api_equivalent_undiscounted_micro_usd"
+                    ],
+                    uncached_input_tokens=token_summary["uncached_input_tokens"],
+                    cache_hit_rate=token_summary["cache_hit_rate"],
+                )
                 stats["usage"] = usage
+                stats["token_summary"] = token_summary
                 stats["api_equivalent_micro_usd"] = cost
+                stats["api_equivalent_undiscounted_micro_usd"] = token_summary[
+                    "api_equivalent_undiscounted_micro_usd"
+                ]
                 if stop_usd is not None and cost is not None and cost >= stop_usd * 1e6:
                     raise RuntimeError(
                         f"Per-job advisory spend threshold reached ({cost / 1e6:.4f} >= {stop_usd:.4f} USD)"
+                    )
+                total_tok = token_summary["total_tokens"]
+                if (
+                    stop_tokens is not None
+                    and isinstance(total_tok, int)
+                    and total_tok >= stop_tokens
+                ):
+                    raise RuntimeError(
+                        f"Per-job cumulative token ceiling reached ({total_tok} >= {stop_tokens} tokens)"
                     )
             elif method == "item/completed":
                 item = params["item"]

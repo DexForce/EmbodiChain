@@ -399,18 +399,26 @@ def _worker_main(argv: list[str] | None = None) -> int:
 
             call_started = time.monotonic()
             log_path = Path(req["log_path"])
-            candidate_dir = Path(req["candidate_dir"])
+            raw_cand_dir = req.get("candidate_dir")
+            candidate_dir = Path(raw_cand_dir) if raw_cand_dir else None
             seed = int(req.get("seed", args.seed))
-            candidate_id = str(req.get("candidate_id") or candidate_dir.parent.name)
+            candidate_id = str(
+                req.get("candidate_id")
+                or (candidate_dir.parent.name if candidate_dir is not None else op)
+            )
 
             try:
                 with _CallLogRedirector(log_path):
-                    rebind_s = _rebind_env_task_program(
-                        env,
-                        base_task_program=base_task_program,
-                        comp_resolution=comp_resolution,
-                        base_dir=selector_path.parent,
-                        candidate_dir=candidate_dir,
+                    rebind_s = (
+                        _rebind_env_task_program(
+                            env,
+                            base_task_program=base_task_program,
+                            comp_resolution=comp_resolution,
+                            base_dir=selector_path.parent,
+                            candidate_dir=candidate_dir,
+                        )
+                        if candidate_dir is not None
+                        else 0.0
                     )
                     captured_indices: list[int] = []
 
@@ -449,10 +457,111 @@ def _worker_main(argv: list[str] | None = None) -> int:
                         )
                         captured_indices.append(int(program_segment_index))
 
-                    if op == "stock_run":
+                    if op == "sanity_probe":
+                        import math
+
+                        out_json = Path(req["out_json_path"])
+                        settle_steps = int(req.get("settle_steps", 25))
+                        max_z_drop = float(req.get("max_z_drop_m", 0.25))
+                        floor_z = float(req.get("floor_z_m", -0.10))
+                        _seed_all_rngs(seed)
+                        target.cfg.seed = seed
+                        env.reset(seed=seed, options={"save_data": False})
+                        uids = list(sim.get_rigid_object_uid_list())
+                        dyn_objs = []
+                        for uid in uids:
+                            obj = sim.get_rigid_object(uid)
+                            if getattr(obj, "is_non_dynamic", False):
+                                continue
+                            init_pos = getattr(
+                                getattr(obj, "cfg", None), "init_pos", None
+                            )
+                            z_init = (
+                                float(init_pos[2])
+                                if init_pos is not None and len(init_pos) >= 3
+                                else None
+                            )
+                            p_reset = (
+                                obj.get_local_pose()[0, :3].detach().cpu().tolist()
+                            )
+                            dyn_objs.append((uid, obj, z_init, p_reset))
+                        substeps = max(
+                            1, int(getattr(target.cfg, "sim_steps_per_control", 4))
+                        )
+                        for _ in range(settle_steps):
+                            sim.update(step=substeps)
+                        objects: list[dict[str, Any]] = []
+                        anomalies: list[str] = []
+                        for uid, obj, z_init, p_reset in dyn_objs:
+                            p_set = obj.get_local_pose()[0, :3].detach().cpu().tolist()
+                            finite = all(math.isfinite(float(v)) for v in p_set)
+                            z_reset = float(p_reset[2])
+                            z_settled = float(p_set[2])
+                            dz_init = (
+                                (z_settled - z_init) if z_init is not None else None
+                            )
+                            dz_reset = z_settled - z_reset
+                            objects.append(
+                                {
+                                    "uid": uid,
+                                    "z_init": (
+                                        round(z_init, 4) if z_init is not None else None
+                                    ),
+                                    "z_reset": round(z_reset, 4),
+                                    "z_settled": round(z_settled, 4),
+                                    "dz_from_init": (
+                                        round(dz_init, 4)
+                                        if dz_init is not None
+                                        else None
+                                    ),
+                                    "dz_from_reset": round(dz_reset, 4),
+                                    "finite": finite,
+                                }
+                            )
+                            if not finite:
+                                anomalies.append(
+                                    f"{uid}: non-finite settled pose {p_set}"
+                                )
+                            else:
+                                if dz_init is not None and dz_init < -max_z_drop:
+                                    anomalies.append(
+                                        f"{uid}: dropped {abs(dz_init):.3f}m below init_pos.z "
+                                        f"({z_init:.3f}m -> {z_settled:.3f}m, limit {max_z_drop:.3f}m)"
+                                    )
+                                if z_settled < floor_z:
+                                    anomalies.append(
+                                        f"{uid}: fell below floor threshold "
+                                        f"({z_settled:.3f}m < {floor_z:.3f}m)"
+                                    )
+                        env.reset(options={"save_data": False})
+                        passed_sanity = len(anomalies) == 0
+                        payload_out = {
+                            "passed": passed_sanity,
+                            "objects": objects,
+                            "anomalies": anomalies,
+                            "error": None,
+                        }
+                        out_json.parent.mkdir(parents=True, exist_ok=True)
+                        out_json.write_text(
+                            json.dumps(payload_out, indent=2, ensure_ascii=False)
+                            + "\n",
+                            encoding="utf-8",
+                        )
+                        resp = {
+                            "id": req_id,
+                            "ok": True,
+                            "op": "sanity_probe",
+                            "returncode": 0 if passed_sanity else 1,
+                            "passed": passed_sanity,
+                            "anomalies": anomalies,
+                            "wall_s": round(time.monotonic() - call_started, 3),
+                        }
+
+                    elif op == "stock_run":
                         traj_dir = str(req["trajectory_dir"])
                         os.makedirs(traj_dir, exist_ok=True)
                         _seed_all_rngs(seed)
+                        target.cfg.seed = seed
                         env.reset(seed=seed, options={"save_data": False})
                         reset_rigid = _snapshot_rigid_poses(sim)
                         first_failed_idx: list[int] = []
@@ -514,6 +623,7 @@ def _worker_main(argv: list[str] | None = None) -> int:
                     elif op == "diagnose":
                         out_json = Path(req["out_json_path"])
                         _seed_all_rngs(seed)
+                        target.cfg.seed = seed
                         report = diagnose_live_env(
                             env,
                             seed=seed,

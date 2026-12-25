@@ -382,6 +382,191 @@ def resolve_sim_renderer(
     return "no-render", "headless_no_glb_collision", details
 
 
+def _extract_program_segments(node: Any) -> list[dict[str, Any]]:
+    """Extract ordered compact segment summaries from a Task Program YAML tree."""
+    out: list[dict[str, Any]] = []
+
+    def _walk(item: Any) -> None:
+        if isinstance(item, Mapping):
+            is_canon = str(item.get("kind") or "").strip() == "segment"
+            shorthand = item.get("segment")
+            if is_canon or isinstance(shorthand, str):
+                name = str(
+                    item.get("name")
+                    or (shorthand if isinstance(shorthand, str) else "")
+                )
+                calls: list[str] = []
+                for body_key in ("calls", "steps", "body", "items"):
+                    raw_calls = item.get(body_key)
+                    if isinstance(raw_calls, list):
+                        for c in raw_calls:
+                            if isinstance(c, Mapping):
+                                cname = (
+                                    c.get("call")
+                                    or c.get("semantic_id")
+                                    or c.get("kind")
+                                    or c.get("action")
+                                )
+                                if isinstance(cname, str):
+                                    calls.append(cname)
+                validators = [
+                    str(v.get("kind") or v.get("type") or "")
+                    for v in (item.get("validators") or ())
+                    if isinstance(v, Mapping)
+                ]
+                post_policies = [
+                    str(p.get("kind") or p.get("type") or "")
+                    for p in (item.get("post_policies") or ())
+                    if isinstance(p, Mapping)
+                ]
+                out.append(
+                    {
+                        "index": len(out),
+                        "name": name or f"segment_{len(out)}",
+                        "calls": calls,
+                        "validators": [v for v in validators if v],
+                        "post_policies": [p for p in post_policies if p],
+                    }
+                )
+                return
+            for value in item.values():
+                _walk(value)
+        elif isinstance(item, list):
+            for child in item:
+                _walk(child)
+
+    _walk(node)
+    return out
+
+
+def _build_static_preflight(
+    *,
+    task_id: str,
+    physics: str,
+    renderer: str,
+    renderer_reason: str,
+    has_evaluation: bool,
+    program_doc: Mapping[str, Any],
+    editable_docs: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Build a compact zero-sim static contract summary without leaking host paths."""
+    integration = editable_docs.get("integration.yaml") or {}
+    policy = editable_docs.get("execution_policy.yaml") or {}
+    scene_binding = integration.get("scene_binding") or {}
+    entities: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(scene_binding, Mapping):
+        for group in (
+            "rigid_objects",
+            "rigidized_articulations",
+            "articulations",
+            "links",
+            "cables",
+        ):
+            raw_list = scene_binding.get(group)
+            if not isinstance(raw_list, list) or not raw_list:
+                continue
+            rows: list[dict[str, Any]] = []
+            for ent in raw_list:
+                if not isinstance(ent, Mapping):
+                    continue
+                row: dict[str, Any] = {
+                    "entity_id": ent.get("entity_id"),
+                    "simulation_uid": ent.get("simulation_uid"),
+                }
+                if ent.get("aliases"):
+                    row["aliases"] = list(ent["aliases"])
+                if ent.get("native_link_name"):
+                    row["native_link_name"] = ent.get("native_link_name")
+                if ent.get("articulation_id"):
+                    row["articulation_id"] = ent.get("articulation_id")
+                affs = [
+                    {
+                        "entity_id": a.get("entity_id"),
+                        "kind": a.get("kind"),
+                        "native_name": a.get("native_name"),
+                    }
+                    for a in (ent.get("affordances") or ())
+                    if isinstance(a, Mapping)
+                ]
+                if affs:
+                    row["affordances"] = affs
+                rows.append(row)
+            if rows:
+                entities[group] = rows
+
+    motion = policy.get("motion") if isinstance(policy.get("motion"), Mapping) else {}
+    limits = {k: motion[k] for k in _LIMITS if motion.get(k) is not None}
+    profile = (
+        integration.get("profile")
+        if isinstance(integration.get("profile"), Mapping)
+        else {}
+    )
+    runtime_services = (
+        integration.get("runtime_services")
+        if isinstance(integration.get("runtime_services"), Mapping)
+        else {}
+    )
+    segments = _extract_program_segments(program_doc)
+    return {
+        "schema": "task-program-static-preflight/v1",
+        "task_id": task_id,
+        "physics": physics,
+        "renderer": renderer,
+        "renderer_reason": renderer_reason,
+        "has_evaluation": has_evaluation,
+        "program_segment_count": len(segments),
+        "segments": segments,
+        "scene_entities": entities,
+        "motion_caps": limits,
+        "policy_keys": sorted(str(k) for k in policy.keys()),
+        "integration_profile_keys": sorted(str(k) for k in profile.keys()),
+        "runtime_service_keys": sorted(str(k) for k in runtime_services.keys()),
+        "effect_assurance": policy.get("effect_assurance"),
+    }
+
+
+def attach_preflight_diagnosis(
+    job: StagedJob,
+    diag_report: Mapping[str, Any],
+    summary_text: str,
+    *,
+    max_brief_chars: int = 4500,
+) -> Path:
+    """Persist baseline dev-seed preflight diagnosis inside ``/job/frozen`` and lock its hash."""
+    diag_path = job.work_dir / "frozen" / "preflight_diagnosis.json"
+    diag_path.write_text(
+        json.dumps(dict(diag_report), indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    brief_path = job.work_dir / "TASK_BRIEF.md"
+    snippet = summary_text.strip()
+    if len(snippet) > max_brief_chars:
+        snippet = (
+            snippet[:max_brief_chars].rstrip()
+            + "\n... (truncated; read full JSON at /job/frozen/preflight_diagnosis.json)"
+        )
+    section = (
+        f"\n## Baseline Preflight Diagnosis (dev_seed={job.dev_seed})\n\n"
+        "The host already ran one warm read-only physical diagnosis on the baseline "
+        "configuration before this session started (and cached passing prefix checkpoints "
+        "in the warm simulator). Read this digest and `/job/frozen/preflight_diagnosis.json` "
+        "directly instead of repeating an unchanged baseline `--diagnose` call.\n\n"
+        f"```json\n{snippet}\n```\n"
+    )
+    brief_path.write_text(
+        brief_path.read_text(encoding="utf-8") + section, encoding="utf-8"
+    )
+    manifest = json.loads(job.manifest_path.read_text(encoding="utf-8"))
+    frozen_hashes = dict(manifest.get("frozen_hashes") or {})
+    frozen_hashes["TASK_BRIEF.md"] = sha256_file(brief_path)
+    frozen_hashes["frozen/preflight_diagnosis.json"] = sha256_file(diag_path)
+    manifest["frozen_hashes"] = frozen_hashes
+    job.manifest_path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return diag_path
+
+
 def _brief_text(
     *,
     task_id: str,
@@ -439,6 +624,8 @@ def _brief_text(
         f"- `/job/editable/integration.yaml` — editable motion, grasp, transport, and runtime-service parameters\n"
         f"- `/job/editable/execution_policy.yaml` — editable motion/planning/recovery tuning (preserve `effect_assurance`)\n"
         f"- `/job/frozen/` and `/job/task.yaml` — immutable scene, robot, program, and acceptance contract\n"
+        f"- `/job/frozen/preflight_contract.json` — precomputed static contract summary (segments, entity bindings, motion caps); do NOT waste a `sim_python` call running `inspect_deployment.py`\n"
+        f"- `/job/frozen/preflight_diagnosis.json` — when present, precomputed baseline `dev_seed` diagnosis, scene geometry bounds/limits, and failing-segment trace\n"
         f"- `/job/scratch/` — writable directory for diagnostic scripts and notes\n"
         f"- `/src/` — read-only EmbodiChain repository source (extensions live under `/src/extensions/src/embodichain/extensions/`)\n"
         f"- `/runs/` — read-only logs and trajectory outputs produced by `sim_python`\n"
@@ -599,6 +786,19 @@ def stage_workspace(
         raw_selector, env_cfg, override=renderer, disable_sensor=disable_sensor
     )
     task_id = str(raw_selector.get("id") or selector_path.stem)
+    static_preflight = _build_static_preflight(
+        task_id=task_id,
+        physics=physics,
+        renderer=resolved_renderer,
+        renderer_reason=renderer_reason,
+        has_evaluation=has_evaluation,
+        program_doc=program_doc,
+        editable_docs=editable_docs,
+    )
+    (frozen_dir / "preflight_contract.json").write_text(
+        json.dumps(static_preflight, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
     (work_dir / "TASK_BRIEF.md").write_text(
         _brief_text(
             task_id=task_id,

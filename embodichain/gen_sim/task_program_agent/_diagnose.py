@@ -366,11 +366,207 @@ def _rigid_uids(adapter: Any) -> dict[str, str]:
     registration = getattr(adapter, "_registration", None)
     if registration is None:
         return {}
+    scene_binding = getattr(registration, "scene_binding", None)
+    if scene_binding is None:
+        return {}
+    bindings = (
+        *(getattr(scene_binding, "rigid_objects", ()) or ()),
+        *(getattr(scene_binding, "rigidized_articulations", ()) or ()),
+    )
     return {
         name: binding.simulation_uid
-        for binding in registration.scene_binding.rigid_objects
+        for binding in bindings
         for name in (binding.entity_id, *getattr(binding, "aliases", ()))
     }
+
+
+def _snapshot_scene_geometry(sim: Any, robot: Any) -> dict[str, Any]:
+    """Collect compact read-only object bounds, articulation limits, and EEF state at reset."""
+    rigid_info: dict[str, Any] = {}
+    rigid_getter = getattr(sim, "get_rigid_object_uid_list", None)
+    if callable(rigid_getter):
+        for uid in rigid_getter():
+            obj = sim.get_rigid_object(uid)
+            if obj is None or getattr(obj, "is_non_dynamic", False):
+                continue
+            entry: dict[str, Any] = {}
+            try:
+                verts_fn = getattr(obj, "get_vertices", None)
+                if callable(verts_fn):
+                    verts = verts_fn(env_ids=[0], scale=True)
+                    if hasattr(verts, "ndim") and verts.numel() > 0:
+                        v = verts[0] if verts.ndim == 3 else verts
+                        v_cpu = v.detach().cpu().float()
+                        lo = v_cpu.amin(dim=0).tolist()
+                        hi = v_cpu.amax(dim=0).tolist()
+                        ext = [hi[i] - lo[i] for i in range(3)]
+                        entry["local_aabb_min"] = [round(float(x), 4) for x in lo]
+                        entry["local_aabb_max"] = [round(float(x), 4) for x in hi]
+                        entry["extents_m"] = [round(float(x), 4) for x in ext]
+            except Exception:
+                pass
+            if "extents_m" not in entry:
+                shape = getattr(getattr(obj, "cfg", None), "shape", None)
+                size = getattr(shape, "size", None)
+                if size is not None and len(size) == 3:
+                    entry["extents_m"] = [round(float(x), 4) for x in size]
+            if entry:
+                rigid_info[str(uid)] = entry
+
+    art_info: dict[str, Any] = {}
+    art_getter = getattr(sim, "get_articulation_uid_list", None)
+    if callable(art_getter):
+        for uid in art_getter():
+            art = sim.get_articulation(uid)
+            if art is None:
+                continue
+            entry = {}
+            try:
+                jnames = list(
+                    getattr(art, "active_joint_names", None)
+                    or getattr(art, "joint_names", ())
+                    or ()
+                )
+                if jnames:
+                    entry["joint_names"] = [str(n) for n in jnames]
+                qpos = art.get_qpos()[0].detach().cpu().tolist()
+                entry["qpos"] = [round(float(v), 4) for v in qpos]
+                lim_fn = getattr(art, "get_qpos_limits", None)
+                if callable(lim_fn):
+                    lim = lim_fn()[0].detach().cpu().tolist()
+                    entry["qpos_limits"] = [
+                        [round(float(lo), 4), round(float(hi), 4)] for lo, hi in lim
+                    ]
+            except Exception:
+                pass
+            if entry:
+                art_info[str(uid)] = entry
+
+    eef_info: dict[str, Any] = {}
+    control_parts = getattr(robot, "control_parts", None) or {}
+    if isinstance(control_parts, Mapping):
+        for part in sorted(control_parts):
+            part_l = str(part).lower()
+            is_eef = "eef" in part_l or "gripper" in part_l or "hand" in part_l
+            is_arm = "arm" in part_l and "dual" not in part_l
+            if not (is_eef or is_arm):
+                continue
+            p_entry: dict[str, Any] = {}
+            try:
+                if is_eef:
+                    q = robot.get_qpos(name=part)[0].detach().cpu().tolist()
+                    p_entry["qpos"] = [round(float(v), 4) for v in q]
+                    lim_fn = getattr(robot, "get_qpos_limits", None)
+                    if callable(lim_fn):
+                        ids_fn = getattr(robot, "get_joint_ids", None)
+                        jids = ids_fn(name=part) if callable(ids_fn) else None
+                        lim = (
+                            lim_fn(joint_ids=jids)[0].detach().cpu().tolist()
+                            if jids is not None
+                            else None
+                        )
+                        if lim is not None:
+                            p_entry["qpos_limits"] = [
+                                [round(float(lo), 4), round(float(hi), 4)]
+                                for lo, hi in lim
+                            ]
+                if is_arm and callable(getattr(robot, "compute_fk", None)):
+                    q_arm = robot.get_qpos(name=part)
+                    fk = (
+                        robot.compute_fk(qpos=q_arm, name=part, to_matrix=True)[0]
+                        .detach()
+                        .cpu()
+                        .float()
+                    )
+                    p_entry["tcp_pos_m"] = [
+                        round(float(v), 4) for v in fk[:3, 3].tolist()
+                    ]
+                    p_entry["tcp_z_axis"] = [
+                        round(float(v), 4) for v in fk[:3, 2].tolist()
+                    ]
+            except Exception:
+                pass
+            if p_entry:
+                eef_info[str(part)] = p_entry
+
+    return {
+        "rigid_objects": rigid_info,
+        "articulations": art_info,
+        "robot_parts": eef_info,
+    }
+
+
+def _sample_trace_point(
+    sim: Any,
+    robot: Any,
+    *,
+    step: int,
+    arm_parts: Sequence[str],
+    eef_parts: Sequence[str],
+) -> dict[str, Any]:
+    """Capture one lightweight step snapshot for failing-segment trajectory debugging."""
+    sample: dict[str, Any] = {"step": int(step)}
+    tcp_map: dict[str, dict[str, list[float]]] = {}
+    for part in arm_parts:
+        try:
+            q_arm = robot.get_qpos(name=part)
+            fk = (
+                robot.compute_fk(qpos=q_arm, name=part, to_matrix=True)[0]
+                .detach()
+                .cpu()
+                .float()
+            )
+            tcp_map[part] = {
+                "pos": [round(float(v), 4) for v in fk[:3, 3].tolist()],
+                "z": [round(float(v), 3) for v in fk[:3, 2].tolist()],
+            }
+        except Exception:
+            pass
+    if tcp_map:
+        sample["tcp"] = tcp_map
+
+    eef_map: dict[str, list[float]] = {}
+    for part in eef_parts:
+        try:
+            q = robot.get_qpos(name=part)[0].detach().cpu().tolist()
+            eef_map[part] = [round(float(v), 4) for v in q]
+        except Exception:
+            pass
+    if eef_map:
+        sample["eef_qpos"] = eef_map
+
+    rigid_pos: dict[str, list[float]] = {}
+    rigid_getter = getattr(sim, "get_rigid_object_uid_list", None)
+    if callable(rigid_getter):
+        for uid in rigid_getter():
+            obj = sim.get_rigid_object(uid)
+            if obj is None or getattr(obj, "is_non_dynamic", False):
+                continue
+            try:
+                p = obj.get_local_pose()[0, :3].detach().cpu().tolist()
+                rigid_pos[str(uid)] = [round(float(v), 4) for v in p]
+            except Exception:
+                pass
+    if rigid_pos:
+        sample["rigid_pos"] = rigid_pos
+
+    art_q = _snapshot_articulation_qpos(sim)
+    if art_q:
+        sample["art_qpos"] = art_q
+    return sample
+
+
+def _subsample_trace(
+    samples: Sequence[dict[str, Any]], max_points: int = 8
+) -> list[dict[str, Any]]:
+    """Return up to ``max_points`` evenly spaced trace points keeping first and last."""
+    n = len(samples)
+    if n <= max_points:
+        return list(samples)
+    if max_points <= 1:
+        return [samples[-1]]
+    indices = sorted({round(i * (n - 1) / (max_points - 1)) for i in range(max_points)})
+    return [samples[i] for i in indices]
 
 
 def inspect_grasp_coverage(
@@ -478,6 +674,10 @@ def inspect_grasp_coverage(
                         if not link_local:
                             uid = rigid_uids.get(src.target, src.target)
                             obj = sim.get_rigid_object(uid)
+                            if obj is None and callable(
+                                getattr(sim, "get_articulation", None)
+                            ):
+                                obj = sim.get_articulation(uid)
                             if obj is None:
                                 raise ValueError(
                                     f"Cannot resolve world-frame approach for {src.target!r} (uid={uid!r})"
@@ -489,8 +689,7 @@ def inspect_grasp_coverage(
                                 .float()
                             )
                             obj_rot = obj_pose[:3, :3]
-                        best_in_cone = 0
-                        best_min_angle = 180.0
+                        per_grasp_min_angles: torch.Tensor | None = None
                         for d_vec in approach_dirs:
                             if obj_rot is not None:
                                 local_d = (d_vec.unsqueeze(0) @ obj_rot).squeeze(0)
@@ -499,14 +698,21 @@ def inspect_grasp_coverage(
                             local_d = torch.nn.functional.normalize(local_d, dim=-1)
                             cos_vals = torch.clamp(tcp_z @ local_d, -1.0, 1.0)
                             angles_deg = torch.rad2deg(torch.acos(cos_vals))
-                            in_cone = int((angles_deg <= tol_deg + 1e-6).sum().item())
-                            min_ang = float(angles_deg.min().item())
-                            if in_cone > best_in_cone:
-                                best_in_cone = in_cone
-                            if min_ang < best_min_angle:
-                                best_min_angle = min_ang
-                        entry["in_cone_grasps"] = best_in_cone
-                        entry["min_angle_deg"] = round(best_min_angle, 2)
+                            per_grasp_min_angles = (
+                                angles_deg
+                                if per_grasp_min_angles is None
+                                else torch.minimum(per_grasp_min_angles, angles_deg)
+                            )
+                        if per_grasp_min_angles is not None:
+                            entry["in_cone_grasps"] = int(
+                                (per_grasp_min_angles <= tol_deg + 1e-6).sum().item()
+                            )
+                            entry["min_angle_deg"] = round(
+                                float(per_grasp_min_angles.min().item()), 2
+                            )
+                        else:
+                            entry["in_cone_grasps"] = 0
+                            entry["min_angle_deg"] = 180.0
                     else:
                         entry["in_cone_grasps"] = None
                         entry["min_angle_deg"] = None
@@ -700,6 +906,7 @@ def diagnose_live_env(
         else dict(current_rigid)
     )
     reset_art = _snapshot_articulation_qpos(sim)
+    scene_geometry = _snapshot_scene_geometry(sim, robot)
 
     adapter = getattr(target_env, "_task_program_adapter", None)
     rigid_uids = _rigid_uids(adapter)
@@ -717,6 +924,15 @@ def diagnose_live_env(
     )
 
     joint_names = list(getattr(robot, "joint_names", ()))
+    control_parts = sorted(getattr(robot, "control_parts", {}).keys())
+    arm_parts = [
+        p for p in control_parts if "arm" in p.lower() and "dual" not in p.lower()
+    ]
+    eef_parts = [
+        p
+        for p in control_parts
+        if any(tok in p.lower() for tok in ("eef", "gripper", "hand"))
+    ]
     qpos_limits = getattr(getattr(robot, "body_data", None), "qpos_limits", None)
     if isinstance(qpos_limits, torch.Tensor):
         limits_cpu = qpos_limits[0].detach().cpu().float()
@@ -736,10 +952,13 @@ def diagnose_live_env(
     seg_min_limit_joint = None
     seg_nonfinite = 0
     step_counter = 0
+    seg_step_counter = 0
+    seg_trace_buf: list[dict[str, Any]] = []
 
     def _reset_seg_joint_stats() -> None:
         nonlocal seg_max_jump, seg_max_jump_joint, seg_max_jump_step
         nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite, prev_qpos
+        nonlocal seg_step_counter
         prev_qpos = robot.get_qpos()[0].detach().cpu().float()
         seg_max_jump = 0.0
         seg_max_jump_joint = None
@@ -747,11 +966,25 @@ def diagnose_live_env(
         seg_min_limit_margin = float("inf")
         seg_min_limit_joint = None
         seg_nonfinite = 0
+        seg_step_counter = 0
+        seg_trace_buf.clear()
 
     def step_observer(_active: tuple[bool, ...], _action: Any, _obs: Any) -> None:
         nonlocal prev_qpos, seg_max_jump, seg_max_jump_joint, seg_max_jump_step
-        nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite, step_counter
+        nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite
+        nonlocal step_counter, seg_step_counter
         step_counter += 1
+        seg_step_counter += 1
+        if seg_step_counter == 1 or seg_step_counter % 4 == 0:
+            seg_trace_buf.append(
+                _sample_trace_point(
+                    sim,
+                    robot,
+                    step=step_counter,
+                    arm_parts=arm_parts,
+                    eef_parts=eef_parts,
+                )
+            )
         q = robot.get_qpos()[0].detach().cpu().float()
         if not bool(torch.isfinite(q).all()):
             seg_nonfinite += 1
@@ -807,6 +1040,20 @@ def diagnose_live_env(
             disturbance_pos_m=disturbance_pos_m,
             disturbance_rot_deg=disturbance_rot_deg,
         )
+        if not bool(seg_res.success):
+            final_pt = _sample_trace_point(
+                sim,
+                robot,
+                step=step_counter,
+                arm_parts=arm_parts,
+                eef_parts=eef_parts,
+            )
+            if not seg_trace_buf or seg_trace_buf[-1]["step"] != final_pt["step"]:
+                seg_trace_buf.append(final_pt)
+            if seg_trace_buf:
+                diag_row["trace_samples"] = _subsample_trace(
+                    seg_trace_buf, max_points=8
+                )
         prog_seg_idx = (seg_res.metadata or {}).get("program_segment_index")
         if isinstance(prog_seg_idx, int):
             diag_row["segment_id"] = prog_seg_idx
@@ -928,6 +1175,7 @@ def diagnose_live_env(
             uid: [round(v, 4) for v in pose] for uid, pose in reset_rigid.items()
         },
         "reset_articulation_qpos": reset_art,
+        "scene_geometry": scene_geometry,
         "final_acceptance": final_acceptance,
         "segments": segment_diags,
     }
@@ -1370,7 +1618,17 @@ def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
 def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
     """Format a compact high-signal text+JSON digest for CLI or Codex consumption."""
     ff = report.get("first_failure") or {}
-    compact = {
+    segments = list(report.get("segments") or [])
+    first_failed_trace = None
+    for s in segments:
+        if not s.get("success") and s.get("trace_samples"):
+            first_failed_trace = {
+                "segment_id": s.get("segment_id"),
+                "segment_name": s.get("name"),
+                "samples": list(s["trace_samples"])[:6],
+            }
+            break
+    compact: dict[str, Any] = {
         "schema": report.get("schema"),
         "seed": report.get("seed"),
         "renderer": report.get("renderer"),
@@ -1401,9 +1659,14 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
                 "runtime_failures": s.get("runtime_failures", []),
                 "plan_failures": s.get("plan_failures", []),
             }
-            for s in (report.get("segments") or [])
+            for s in segments
         ],
     }
+    scene_geom = report.get("scene_geometry")
+    if isinstance(scene_geom, Mapping) and any(scene_geom.values()):
+        compact["scene_geometry"] = scene_geom
+    if first_failed_trace is not None:
+        compact["first_failed_segment_trace"] = first_failed_trace
     return json.dumps(compact, ensure_ascii=False, indent=2)
 
 

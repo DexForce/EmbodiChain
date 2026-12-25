@@ -66,6 +66,58 @@ _LABEL_DIR = Path("embodichain/grasp_annotator_cache/validated")
 _COACD_DIR = Path("dexsim/convex_decomposition")
 _HARDLINK_MIN_BYTES = 256 * 1024
 _COPY_ONLY_NAMES = frozenset({"index", ".lock"})
+_CONCISE_LOG_TAIL_BYTES = 1600
+_NOISY_LOG_SUBSTRINGS = (
+    "Generated conventional CPU tangent frames",
+    "has degenerate or zero-area triangles",
+)
+
+
+def _format_concise_log_tail(
+    log_path: Path,
+    *,
+    max_chars: int = _CONCISE_LOG_TAIL_BYTES,
+    strip_demo_trace: bool = False,
+) -> str:
+    """Return a high-signal tail of a sim log without redundant JSON dumps or warning spam.
+
+    The full unmodified log always remains on disk at ``/runs/<call>/sim.log``.
+    """
+    if not log_path.is_file():
+        return ""
+    # Read a generous window so stripping a ~30KB Failed demo trace line still reveals prior context.
+    read_window = 96 * 1024 if strip_demo_trace else 16 * 1024
+    raw = log_path.read_bytes()
+    chunk = raw[-read_window:].decode("utf-8", errors="replace")
+    kept: list[str] = []
+    suppressed_noise = 0
+    suppressed_traces = 0
+    for line in chunk.splitlines():
+        if "\r" in line:
+            line = line.rsplit("\r", 1)[-1]
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if strip_demo_trace and "Failed demo trace:" in line:
+            suppressed_traces += 1
+            continue
+        if any(tok in line for tok in _NOISY_LOG_SUBSTRINGS):
+            suppressed_noise += 1
+            continue
+        kept.append(line)
+    notes: list[str] = []
+    if suppressed_noise:
+        notes.append(f"[{suppressed_noise} repetitive mesh/DexSim warnings omitted]")
+    if suppressed_traces:
+        notes.append(
+            "[Failed demo trace JSON omitted from tail; already parsed in trajectory_summary]"
+        )
+    if notes:
+        kept.append(" ".join(notes))
+    joined = "\n".join(kept)
+    if len(joined) > max_chars:
+        joined = "...\n" + joined[-(max_chars - 4) :]
+    return joined
 
 
 def _resolve_worker_count(max_workers: int, num_tasks: int) -> int:
@@ -1084,6 +1136,131 @@ class SimBridge:
             self._resident.close()
             self._resident = None
 
+    def run_preflight_sanity(
+        self,
+        *,
+        settle_steps: int = 25,
+        max_z_drop_m: float = 0.25,
+        floor_z_m: float = -0.10,
+    ) -> dict[str, Any]:
+        """Run reset physics sanity check on the warm resident worker (eliminates extra cold boot)."""
+        if not self.use_resident_worker:
+            return run_reset_sanity_probe(
+                self.job,
+                repo_root=self.repo_root,
+                data_root=self.data_root,
+                cache_dir=self.cache_dir,
+                python_prefix=self.python_prefix,
+                device=self.device,
+                renderer=self.renderer,
+                settle_steps=settle_steps,
+                max_z_drop_m=max_z_drop_m,
+                floor_z_m=floor_z_m,
+                timeout_s=self.per_call_timeout_s,
+                lock_paths=self.lock_paths,
+                admit_gib=self.admit_gib,
+                stop_gib=self.stop_gib,
+                min_gpu_free_mib=self.min_gpu_free_mib,
+            )
+
+        runs_preflight = self.job.output_dir / "runs" / "_preflight"
+        runs_preflight.mkdir(parents=True, exist_ok=True)
+        out_json = runs_preflight / "sanity_result.json"
+        log_path = runs_preflight / "sanity.log"
+        started = time.monotonic()
+        try:
+            worker = self._get_resident()
+            reply = worker.request(
+                {
+                    "op": "sanity_probe",
+                    "seed": self.dev_seed,
+                    "settle_steps": settle_steps,
+                    "max_z_drop_m": max_z_drop_m,
+                    "floor_z_m": floor_z_m,
+                    "out_json_path": "/runs/_preflight/sanity_result.json",
+                    "log_path": "/runs/_preflight/sanity.log",
+                },
+                timeout_s=self.per_call_timeout_s,
+            )
+            wall = time.monotonic() - started
+            rc = int(reply.get("returncode", 1)) if reply.get("ok") else 1
+            if out_json.is_file():
+                payload = json.loads(out_json.read_text(encoding="utf-8"))
+            else:
+                payload = {
+                    "passed": False,
+                    "objects": [],
+                    "anomalies": [
+                        f"resident_sanity_error: {reply.get('error') or 'no output'}"
+                    ],
+                    "error": reply.get("error"),
+                }
+        except (MemoryError, TimeoutError):
+            raise
+        except Exception as err:
+            self.close()
+            wall = time.monotonic() - started
+            payload = {
+                "passed": False,
+                "objects": [],
+                "anomalies": [f"resident_boot_exception: {type(err).__name__}: {err}"],
+                "error": f"{type(err).__name__}: {err}",
+            }
+            rc = 1
+
+        report = {
+            "passed": bool(rc == 0 and payload.get("passed")),
+            "returncode": rc,
+            "wall_s": round(wall, 3),
+            "mode": "resident",
+            "seed": self.dev_seed,
+            "device": self.device,
+            "renderer": self.renderer,
+            "renderer_reason": self.job.renderer_reason,
+            "max_z_drop_m": max_z_drop_m,
+            "objects": payload.get("objects", []),
+            "anomalies": payload.get("anomalies", []),
+            "error": payload.get("error"),
+            "log": str(log_path),
+        }
+        (self.job.host_meta_dir / "sanity_probe.json").write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        return report
+
+    def run_preflight_diagnose(self) -> tuple[dict[str, Any], str] | None:
+        """Run one baseline ``dev_seed`` diagnosis on the already-warm resident worker."""
+        if not self.use_resident_worker:
+            return None
+        runs_preflight = self.job.output_dir / "runs" / "_preflight"
+        runs_preflight.mkdir(parents=True, exist_ok=True)
+        diag_path = runs_preflight / "baseline_diagnosis.json"
+        log_path = runs_preflight / "baseline_diagnosis.log"
+        started = time.monotonic()
+        try:
+            worker = self._get_resident()
+            reply = worker.request(
+                {
+                    "op": "diagnose",
+                    "seed": self.dev_seed,
+                    "candidate_id": "preflight_baseline",
+                    "out_json_path": "/runs/_preflight/baseline_diagnosis.json",
+                    "log_path": "/runs/_preflight/baseline_diagnosis.log",
+                    "renderer_reason": self.job.renderer_reason,
+                },
+                timeout_s=self.per_call_timeout_s,
+            )
+            if not reply.get("ok") or not diag_path.is_file():
+                return None
+            report = json.loads(diag_path.read_text(encoding="utf-8"))
+            self.stats["preflight_diag_wall_s"] = round(time.monotonic() - started, 3)
+            return report, format_diagnosis_summary(report)
+        except (MemoryError, TimeoutError):
+            raise
+        except Exception as err:
+            self._handle_resident_fallback(err, log_path)
+            return None
+
     def __enter__(self) -> SimBridge:
         return self
 
@@ -1594,10 +1771,8 @@ class SimBridge:
             if err_type == "ValueError":
                 raise ValueError(str(err_msg))
             log_path = run_dir / "sim.log"
-            raw_tail = (
-                log_path.read_bytes()[-2400:].decode(errors="replace")
-                if log_path.is_file()
-                else ""
+            raw_tail = _format_concise_log_tail(
+                log_path, max_chars=1600, strip_demo_trace=True
             )
             return "\n".join(
                 [
@@ -1788,8 +1963,13 @@ class SimBridge:
             except Exception as err:
                 sections.append(f"trajectory_parse_error: {type(err).__name__}: {err}")
 
-        raw_tail = log_path.read_bytes()[-3200:].decode(errors="replace")
-        sections.append("--- log tail ---\n" + raw_tail)
+        raw_tail = _format_concise_log_tail(
+            log_path,
+            max_chars=_CONCISE_LOG_TAIL_BYTES,
+            strip_demo_trace=is_stock_run,
+        )
+        if raw_tail:
+            sections.append("--- log tail ---\n" + raw_tail)
         return "\n".join(sections)
 
     def _run_dev_gate(
@@ -2034,11 +2214,177 @@ class SimBridge:
         ]
         tail_source = first_fail_log or last_log
         if tail_source is not None and tail_source.is_file():
-            raw_tail = tail_source.read_bytes()[-3200:].decode(errors="replace")
-            sections.append(
-                f"--- log tail ({tail_source.parent.name}) ---\n" + raw_tail
+            raw_tail = _format_concise_log_tail(
+                tail_source,
+                max_chars=_CONCISE_LOG_TAIL_BYTES,
+                strip_demo_trace=True,
             )
+            if raw_tail:
+                sections.append(
+                    f"--- log tail ({tail_source.parent.name}) ---\n" + raw_tail
+                )
         return "\n".join(sections)
+
+
+_SINGLE_BOOT_EVAL_SCRIPT = """
+import argparse, gc, json, os, random, sys, time
+from pathlib import Path
+import gymnasium as gym
+import numpy as np
+import torch
+from embodichain.lab.gym.envs.demo import execute_demo_episode
+from embodichain.lab.gym.utils.gym_utils import (
+    add_env_launcher_args_to_parser,
+    build_env_cfg_from_args,
+)
+from embodichain.lab.gym.utils.registration import (
+    discover_task_packages,
+    execute_init_hooks,
+)
+
+selector, seeds_csv, device, renderer, disable_sensor_s, out_root_s = sys.argv[1:7]
+seeds = [int(s) for s in seeds_csv.split(",") if s.strip()]
+disable_sensor = disable_sensor_s == "1"
+out_root = Path(out_root_s)
+
+
+class _FdRedirect:
+    def __init__(self, path: Path):
+        self.path = path
+        self._s1 = self._s2 = self._fd = None
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        self._s1 = os.dup(1)
+        self._s2 = os.dup(2)
+        self._fd = os.open(str(self.path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+        os.dup2(self._fd, 1)
+        os.dup2(self._fd, 2)
+        return self
+
+    def __exit__(self, *_exc):
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        finally:
+            if self._s1 is not None:
+                os.dup2(self._s1, 1)
+                os.close(self._s1)
+            if self._s2 is not None:
+                os.dup2(self._s2, 2)
+                os.close(self._s2)
+            if self._fd is not None:
+                os.close(self._fd)
+
+
+results = []
+env = None
+boot_started = time.monotonic()
+try:
+    discover_task_packages()
+    execute_init_hooks()
+    parser = argparse.ArgumentParser()
+    add_env_launcher_args_to_parser(parser, require_gym_config=True)
+    init_traj_dir = "/tmp/eval_single_boot_init_traj"
+    os.makedirs(init_traj_dir, exist_ok=True)
+    argv = [
+        "--gym-config", selector,
+        "--seed", str(seeds[0]),
+        "--device", device,
+        "--headless",
+        "--renderer", renderer,
+        "--filter-dataset-saving",
+        "--record-trajectory",
+        "--trajectory-save-dir", init_traj_dir,
+    ]
+    if disable_sensor:
+        argv.append("--disable-sensor")
+    args = parser.parse_args(argv)
+    cfg, merged, kwargs = build_env_cfg_from_args(args)
+    env = gym.make(merged["id"], cfg=cfg, **kwargs)
+    target = env.unwrapped
+    boot_wall_s = round(time.monotonic() - boot_started, 3)
+
+    for seed in seeds:
+        s_dir = out_root / f"seed-{seed}"
+        s_dir.mkdir(parents=True, exist_ok=True)
+        s_log = s_dir / "stock.log"
+        t0 = time.monotonic()
+        rc = 1
+        err_text = None
+        try:
+            with _FdRedirect(s_log):
+                random.seed(seed)
+                np.random.seed(seed)
+                torch.manual_seed(seed)
+                if torch.cuda.is_available():
+                    torch.cuda.manual_seed_all(seed)
+                target._active_task_program_bridge = None
+                target.cfg.seed = seed
+                env.reset(seed=seed, options={"save_data": False})
+                ep_res = execute_demo_episode(env)
+                ok = bool(ep_res.completed and ep_res.all_success)
+                if ok:
+                    target.cfg.trajectory_save_dir = str(s_dir)
+                    env.reset(options={"save_data": True})
+                    rc = 0
+                else:
+                    env.reset(options={"save_data": False})
+                    print(
+                        "Failed demo trace: "
+                        + json.dumps(
+                            ep_res.to_metadata(),
+                            allow_nan=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                        flush=True,
+                    )
+                    rc = 1
+        except Exception as err:
+            err_text = f"{type(err).__name__}: {err}"
+            try:
+                with s_log.open("a", encoding="utf-8") as fp:
+                    fp.write(f"\\nSingle-boot eval exception: {err_text}\\n")
+            except Exception:
+                pass
+            try:
+                env.reset(options={"save_data": False})
+            except Exception:
+                pass
+            rc = 1
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        results.append({
+            "seed": seed,
+            "returncode": rc,
+            "wall_s": round(time.monotonic() - t0, 3),
+            "error": err_text,
+        })
+except Exception as boot_err:
+    boot_wall_s = round(time.monotonic() - boot_started, 3)
+    for seed in seeds[len(results):]:
+        results.append({
+            "seed": seed,
+            "returncode": 1,
+            "wall_s": 0.0,
+            "error": f"boot_error: {type(boot_err).__name__}: {boot_err}",
+        })
+finally:
+    if env is not None:
+        try:
+            env.close()
+        except Exception:
+            pass
+    (out_root / "single_boot_results.json").write_text(
+        json.dumps({"boot_wall_s": boot_wall_s, "results": results}, indent=2, ensure_ascii=False) + "\\n",
+        encoding="utf-8",
+    )
+sys.exit(0 if results and all(r["returncode"] == 0 for r in results) else 1)
+"""
 
 
 def evaluate_independent(
@@ -2060,6 +2406,7 @@ def evaluate_independent(
     max_workers: int = 1,
     per_worker_ram_gib: float = DEFAULT_PER_WORKER_RAM_GIB,
     launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
+    single_boot: bool = False,
 ) -> dict[str, Any]:
     """Verify the reconstructed clean ``eval_bundle`` across fresh independent CLI runs."""
     output_dir = output_dir.resolve()
@@ -2090,14 +2437,17 @@ def evaluate_independent(
         s_dir.mkdir(parents=True, exist_ok=True)
         seed_dirs[seed] = (s_dir, s_dir / "stock.log")
 
-    def _build_eval_cmd(
-        seed: int, worker_cache: Path, omp_threads: int
-    ) -> tuple[list[str], Path]:
-        s_dir, s_log = seed_dirs[seed]
-        # Independent evaluation mounts ONLY eval_bundle as read-only and never adds /job to PYTHONPATH.
+    eval_boot_wall_s: float | None = None
+    if single_boot and len(seed_list) > 0:
+        results_file = eval_root / "single_boot_results.json"
+        if results_file.exists():
+            results_file.unlink()
+        boot_log = eval_root / "single_boot.log"
+        # Independent single-boot sandbox mounts ONLY read-only eval_bundle and isolated eval_cache;
+        # never mounts /job workspace and never adds /job to PYTHONPATH.
         cmd = (
             sandbox(
-                s_dir,
+                eval_root,
                 gpu=True,
                 python=python_env,
                 pythonpath=EVAL_GPU_PYTHONPATH,
@@ -2105,40 +2455,112 @@ def evaluate_independent(
                     (repo_root, "/src"),
                     (eval_bundle, "/bundle"),
                 ),
-                rw_binds=_sim_rw_binds(worker_cache, data_root),
-                omp_threads=omp_threads,
+                rw_binds=_sim_rw_binds(
+                    cache_dir,
+                    data_root,
+                    extra=((eval_root, "/eval_out"),),
+                ),
+                omp_threads=_omp_threads_for_workers(1),
             )
-            + _sim_data_overlay_args(data_root, worker_cache)
+            + _sim_data_overlay_args(data_root, cache_dir)
             + [
                 "--",
-                *_stock_cli_args(
-                    "/bundle/task.yaml",
-                    seed=seed,
-                    device=effective_device,
-                    trajectory_dir="/job",
-                    renderer=effective_renderer,
-                    disable_sensor=disable_sensor,
-                ),
+                "/opt/py/bin/python",
+                "-B",
+                "-c",
+                _SINGLE_BOOT_EVAL_SCRIPT,
+                "/bundle/task.yaml",
+                ",".join(str(s) for s in seed_list),
+                effective_device,
+                effective_renderer,
+                "1" if disable_sensor else "0",
+                "/eval_out",
             ]
         )
-        return cmd, s_log
+        total_timeout = per_seed_timeout_s * max(1, len(seed_list))
+        with serial_lock(lock_paths):
+            free_vram = gpu_free_mib()
+            if free_vram is not None and free_vram < min_gpu_free_mib:
+                raise MemoryError(
+                    f"GPU free VRAM {free_vram} MiB < {min_gpu_free_mib} MiB admission floor"
+                )
+            started = time.monotonic()
+            with child(cmd, boot_log, admit_gib=admit_gib) as proc:
+                while proc.poll() is None:
+                    check(started, total_timeout, stats, stop_gib=stop_gib)
+                    time.sleep(0.1)
+                proc_rc = proc.returncode
+            eval_wall_s = time.monotonic() - started
+        peak_active = 1
+        effective_workers = 1
+        by_seed: dict[int, tuple[int, float]] = {}
+        if results_file.is_file():
+            sb_payload = json.loads(results_file.read_text(encoding="utf-8"))
+            eval_boot_wall_s = sb_payload.get("boot_wall_s")
+            for row in sb_payload.get("results") or ():
+                by_seed[int(row["seed"])] = (
+                    int(row.get("returncode", 1)),
+                    float(row.get("wall_s", 0.0)),
+                )
+        outcomes = [
+            by_seed.get(seed, (proc_rc if proc_rc != 0 else 1, 0.0))
+            for seed in seed_list
+        ]
+        eval_mode_label = "single-boot"
+    else:
 
-    gpu_heavy = effective_renderer != "no-render" or effective_device.startswith("cuda")
-    outcomes, eval_wall_s, peak_active = _run_seeds_bounded(
-        seed_list,
-        build_cmd=_build_eval_cmd,
-        cache_dir=cache_dir,
-        max_workers=effective_workers,
-        timeout_s=per_seed_timeout_s,
-        lock_paths=lock_paths,
-        admit_gib=admit_gib,
-        stop_gib=stop_gib,
-        min_gpu_free_mib=min_gpu_free_mib,
-        per_worker_ram_gib=per_worker_ram_gib,
-        gpu_heavy=gpu_heavy,
-        launch_stagger_s=launch_stagger_s,
-        stats=stats,
-    )
+        def _build_eval_cmd(
+            seed: int, worker_cache: Path, omp_threads: int
+        ) -> tuple[list[str], Path]:
+            s_dir, s_log = seed_dirs[seed]
+            # Independent evaluation mounts ONLY eval_bundle as read-only and never adds /job to PYTHONPATH.
+            cmd = (
+                sandbox(
+                    s_dir,
+                    gpu=True,
+                    python=python_env,
+                    pythonpath=EVAL_GPU_PYTHONPATH,
+                    ro_binds=(
+                        (repo_root, "/src"),
+                        (eval_bundle, "/bundle"),
+                    ),
+                    rw_binds=_sim_rw_binds(worker_cache, data_root),
+                    omp_threads=omp_threads,
+                )
+                + _sim_data_overlay_args(data_root, worker_cache)
+                + [
+                    "--",
+                    *_stock_cli_args(
+                        "/bundle/task.yaml",
+                        seed=seed,
+                        device=effective_device,
+                        trajectory_dir="/job",
+                        renderer=effective_renderer,
+                        disable_sensor=disable_sensor,
+                    ),
+                ]
+            )
+            return cmd, s_log
+
+        gpu_heavy = effective_renderer != "no-render" or effective_device.startswith(
+            "cuda"
+        )
+        outcomes, eval_wall_s, peak_active = _run_seeds_bounded(
+            seed_list,
+            build_cmd=_build_eval_cmd,
+            cache_dir=cache_dir,
+            max_workers=effective_workers,
+            timeout_s=per_seed_timeout_s,
+            lock_paths=lock_paths,
+            admit_gib=admit_gib,
+            stop_gib=stop_gib,
+            min_gpu_free_mib=min_gpu_free_mib,
+            per_worker_ram_gib=per_worker_ram_gib,
+            gpu_heavy=gpu_heavy,
+            launch_stagger_s=launch_stagger_s,
+            stats=stats,
+        )
+        eval_mode_label = "per-seed"
 
     per_seed: list[dict[str, Any]] = []
     for seed, (rc, wall) in zip(seed_list, outcomes):
@@ -2174,6 +2596,8 @@ def evaluate_independent(
             ),
             "distinct_trajectories": len({t["trajectory_sha256"] for t in recorded}),
         },
+        "eval_mode": eval_mode_label,
+        "boot_wall_s": eval_boot_wall_s,
         "seeds": seed_list,
         "passed_count": passed_count,
         "total_count": len(per_seed),

@@ -167,7 +167,13 @@ development seed as well as the confirmation seeds. Supply at least one
 held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
 Only ``--skip-eval`` permits an explicitly empty ``--confirm-seeds`` list.
 A successful run in this mode is ``completed_unverified``, never ``verified``.
-Diagnosis and checkpoint resumes do not qualify a submission.
+Diagnosis and checkpoint resumes do not qualify a submission. By default,
+``--eval-mode auto`` runs multi-seed independent verification inside one
+isolated read-only ``/bundle`` sandbox (``single-boot``) to avoid repeated
+simulator cold starts while preserving strict isolation from ``/job`` and
+dev caches; pass ``--eval-mode per-seed`` for one cold sandbox per seed.
+Use ``--stop-tokens`` to bound cumulative token spend and
+``--skip-preflight-diagnose`` to omit baseline preflight diagnosis.
 
 To check the client and sandbox without a robot, use ``smoke --output``
 with a fresh directory. Success requires the Python probe to exit cleanly,

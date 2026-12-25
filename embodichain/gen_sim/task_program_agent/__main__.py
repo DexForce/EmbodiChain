@@ -55,6 +55,7 @@ from ._evaluator import (
 from ._isolate import DEFAULT_ADMIT_GIB, DEFAULT_STOP_GIB, check, child, sandbox
 from ._workspace import (
     VALID_RENDERERS,
+    attach_preflight_diagnosis,
     audit_submission,
     count_deployment_segments,
     review_candidate,
@@ -188,69 +189,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         )
         return prune_scratch_caches(*targets)
 
-    sanity_probe: dict | None = None
-    if not args.skip_sanity_probe:
-        sanity_probe = run_reset_sanity_probe(
-            job,
-            repo_root=REPO_ROOT,
-            data_root=data_root,
-            cache_dir=sim_cache_dir,
-            device=args.device,
-            renderer=job.renderer,
-            max_z_drop_m=args.sanity_max_z_drop,
-            timeout_s=args.sim_timeout,
-            lock_paths=(Path(args.lock_path),),
-            admit_gib=args.admit_gib,
-            stop_gib=args.stop_gib,
-            min_gpu_free_mib=args.min_gpu_mib,
-        )
-        if not sanity_probe["passed"]:
-            cache_cleanup = _cleanup_caches()
-            report = {
-                "schema": "task-program-agent-report/v3",
-                "status": "blocked_scene_sanity",
-                "deployment": str(job.selector_source),
-                "renderer": job.renderer,
-                "renderer_reason": job.renderer_reason,
-                "program_segment_count": job.program_segment_count,
-                "dev_seed": args.seed,
-                "dev_verify_seeds": list(dev_verify_seeds),
-                "blind_mask": args.blind_mask,
-                "fault_id": fault_spec.get("id") if fault_spec else None,
-                "sanity_probe": sanity_probe,
-                "agent_wall_s": 0.0,
-                "agent_error": None,
-                "agent_stats": {},
-                "submitted_stock_passed": False,
-                "submitted_dev_gate_passed": False,
-                "integrity": None,
-                "independent_eval": None,
-                "cache_cleanup": cache_cleanup,
-            }
-            report_path = output_dir / "report.json"
-            report_path.write_text(
-                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                encoding="utf-8",
-            )
-            print(
-                json.dumps(
-                    {
-                        "status": "blocked_scene_sanity",
-                        "anomalies": sanity_probe["anomalies"],
-                        "report": str(report_path),
-                    },
-                    ensure_ascii=False,
-                )
-            )
-            return 1
-
-    binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
-    auth = Path(args.auth_json).expanduser().resolve(strict=True)
-    service_tier = "priority" if args.fast else args.service_tier
     stats: dict = {}
-    started = time.monotonic()
-    deadline = started + args.wall_seconds
-
     bridge = SimBridge(
         job,
         repo_root=REPO_ROOT,
@@ -269,67 +208,198 @@ def _cmd_run(args: argparse.Namespace) -> int:
         eval_workers=args.eval_workers,
         use_resident_worker=not args.no_resident_worker,
         stats=stats,
-        deadline=deadline,
     )
 
-    if dev_verify_seeds:
-        gate_clause = (
-            "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
-            "triage (first failure layer, grasp cache/cone coverage, joint jumps, object "
-            "displacements, final acceptance), or use sim_python(args=['--diagnose', "
-            "'--all-dev-seeds']) to rank cross-seed fragile segments in one warm call. "
-            "When debugging a late segment k >= 1, you "
-            "may use sim_python(args=['--resume-from-segment', 'auto']) for fast inner-loop "
-            "diagnosis from the cached passing prefix checkpoint. Iterate on the primary dev "
-            "seed via sim_python(args=[]), then BEFORE concluding run "
-            "sim_python(args=['--verify-dev-seeds']) and verify ALL "
-            f"development seeds {list((args.seed, *dev_verify_seeds))} pass cleanly from "
-            "segment 0 on your final YAML (use sim_python(args=['--stock-seed', '<seed>']) "
-            "or ['--diagnose', '--seed', '<seed>'] to debug any single failing dev seed)."
-        )
-    else:
-        gate_clause = (
-            "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
-            "triage, and verify your final YAML with sim_python(args=[]) so it passes the "
-            "full unmodified Task Program run from segment 0 cleanly with margin for unseen seeds."
-        )
-
-    prompt = (
-        f"Use ${SKILL}. Read /job/TASK_BRIEF.md and debug /job/task.yaml. "
-        f"{gate_clause} Edit only /job/editable/integration.yaml and/or "
-        f"/job/editable/execution_policy.yaml. Keep all frozen contracts, validators, and "
-        f"acceptance rules intact. Budget: {args.max_sim_calls} sim_python calls, "
-        f"{args.wall_seconds:g} seconds total. Reserve time and calls for final verification."
-    )
-
+    preflight_started = time.monotonic()
+    sanity_probe: dict | None = None
+    preflight_diag_summary: dict | None = None
     agent_error: str | None = None
+    agent_wall_s = 0.0
     try:
-        run_native(
-            job.work_dir,
-            REPO_ROOT,
-            output_dir,
-            binary,
-            auth,
-            prompt,
-            bridge,
-            lambda: check(started, args.wall_seconds, stats, stop_gib=args.stop_gib),
-            stats,
-            model=args.model,
-            effort=args.effort,
-            service_tier=service_tier,
-            stop_usd=args.stop_usd,
-            max_sim_calls=args.max_sim_calls,
-            deadline=deadline,
-            masked_paths=job.masked_paths,
+        if not args.skip_sanity_probe:
+            if args.no_resident_worker:
+                sanity_probe = run_reset_sanity_probe(
+                    job,
+                    repo_root=REPO_ROOT,
+                    data_root=data_root,
+                    cache_dir=sim_cache_dir,
+                    device=args.device,
+                    renderer=job.renderer,
+                    max_z_drop_m=args.sanity_max_z_drop,
+                    timeout_s=args.sim_timeout,
+                    lock_paths=(Path(args.lock_path),),
+                    admit_gib=args.admit_gib,
+                    stop_gib=args.stop_gib,
+                    min_gpu_free_mib=args.min_gpu_mib,
+                )
+            else:
+                sanity_probe = bridge.run_preflight_sanity(
+                    max_z_drop_m=args.sanity_max_z_drop,
+                )
+            if not sanity_probe["passed"]:
+                bridge.close()
+                cache_cleanup = _cleanup_caches()
+                report = {
+                    "schema": "task-program-agent-report/v3",
+                    "status": "blocked_scene_sanity",
+                    "deployment": str(job.selector_source),
+                    "renderer": job.renderer,
+                    "renderer_reason": job.renderer_reason,
+                    "program_segment_count": job.program_segment_count,
+                    "dev_seed": args.seed,
+                    "dev_verify_seeds": list(dev_verify_seeds),
+                    "blind_mask": args.blind_mask,
+                    "fault_id": fault_spec.get("id") if fault_spec else None,
+                    "sanity_probe": sanity_probe,
+                    "preflight_wall_s": round(time.monotonic() - preflight_started, 3),
+                    "agent_wall_s": 0.0,
+                    "agent_error": None,
+                    "agent_stats": stats,
+                    "submitted_stock_passed": False,
+                    "submitted_dev_gate_passed": False,
+                    "integrity": None,
+                    "independent_eval": None,
+                    "cache_cleanup": cache_cleanup,
+                }
+                report_path = output_dir / "report.json"
+                report_path.write_text(
+                    json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                print(
+                    json.dumps(
+                        {
+                            "status": "blocked_scene_sanity",
+                            "anomalies": sanity_probe["anomalies"],
+                            "report": str(report_path),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+                return 1
+
+        if not args.no_resident_worker and not args.skip_preflight_diagnose:
+            preflight_diag = bridge.run_preflight_diagnose()
+            if preflight_diag is not None:
+                diag_report, diag_text = preflight_diag
+                attach_preflight_diagnosis(job, diag_report, diag_text)
+                preflight_diag_summary = {
+                    "seed": diag_report.get("seed"),
+                    "success": bool(diag_report.get("success")),
+                    "segments_passed": diag_report.get("segments_passed"),
+                    "segments_total": diag_report.get("segments_total"),
+                    "first_failure": diag_report.get("first_failure"),
+                    "wall_s": stats.get("preflight_diag_wall_s"),
+                }
+
+        preflight_wall_s = round(time.monotonic() - preflight_started, 3)
+        binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
+        auth = Path(args.auth_json).expanduser().resolve(strict=True)
+        service_tier = "priority" if args.fast else args.service_tier
+        started = time.monotonic()
+        deadline = started + args.wall_seconds
+        bridge.deadline = deadline
+        if bridge._resident is not None:
+            bridge._resident.deadline = deadline
+
+        if preflight_diag_summary is not None:
+            if preflight_diag_summary["success"]:
+                triage_clause = (
+                    "Host preflight static contract (/job/frozen/preflight_contract.json) and "
+                    f"baseline diagnosis on dev_seed={args.seed} ALREADY PASSED "
+                    "(see /job/TASK_BRIEF.md and /job/frozen/preflight_diagnosis.json). "
+                    "Do NOT run inspect_deployment.py or repeat an unchanged baseline --diagnose; "
+                )
+                if dev_verify_seeds:
+                    triage_clause += (
+                        "immediately run sim_python(args=['--verify-dev-seeds']) to verify all "
+                        f"development seeds {list((args.seed, *dev_verify_seeds))} before making any edits."
+                    )
+                else:
+                    triage_clause += "run sim_python(args=[]) to record the qualifying stock trajectory before concluding."
+            else:
+                triage_clause = (
+                    "Host preflight ALREADY ran static inspection (/job/frozen/preflight_contract.json) "
+                    f"and baseline physical diagnosis on dev_seed={args.seed} (in /job/TASK_BRIEF.md and "
+                    "/job/frozen/preflight_diagnosis.json, including scene geometry bounds/limits and "
+                    "failing-segment trace, with passing prefix checkpoints cached in the warm simulator). "
+                    "Do NOT waste a call on inspect_deployment.py or an unchanged baseline --diagnose. "
+                )
+                if dev_verify_seeds:
+                    triage_clause += (
+                        "Edit YAML directly from the preflight diagnosis (or use --resume-from-segment auto "
+                        "for late segments, or --diagnose --all-dev-seeds for cross-seed triage), iterate via "
+                        "sim_python(args=[]), then BEFORE concluding run sim_python(args=['--verify-dev-seeds']) "
+                        f"and confirm ALL development seeds {list((args.seed, *dev_verify_seeds))} pass from segment 0."
+                    )
+                else:
+                    triage_clause += (
+                        "Edit YAML directly from the preflight diagnosis and verify your final YAML with "
+                        "sim_python(args=[]) from segment 0 cleanly with margin for unseen seeds."
+                    )
+            gate_clause = triage_clause
+        elif dev_verify_seeds:
+            gate_clause = (
+                "Read /job/frozen/preflight_contract.json instead of running inspect_deployment.py. "
+                "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
+                "triage (first failure layer, grasp cache/cone coverage, scene geometry, failing-segment "
+                "trace, joint jumps, object displacements, final acceptance), or use sim_python(args=['--diagnose', "
+                "'--all-dev-seeds']) to rank cross-seed fragile segments in one warm call. "
+                "When debugging a late segment k >= 1, you "
+                "may use sim_python(args=['--resume-from-segment', 'auto']) for fast inner-loop "
+                "diagnosis from the cached passing prefix checkpoint. Iterate on the primary dev "
+                "seed via sim_python(args=[]), then BEFORE concluding run "
+                "sim_python(args=['--verify-dev-seeds']) and verify ALL "
+                f"development seeds {list((args.seed, *dev_verify_seeds))} pass cleanly from "
+                "segment 0 on your final YAML (use sim_python(args=['--stock-seed', '<seed>']) "
+                "or ['--diagnose', '--seed', '<seed>'] to debug any single failing dev seed)."
+            )
+        else:
+            gate_clause = (
+                "Read /job/frozen/preflight_contract.json instead of running inspect_deployment.py. "
+                "Start with sim_python(args=['--diagnose']) for one-pass structured physical "
+                "triage, and verify your final YAML with sim_python(args=[]) so it passes the "
+                "full unmodified Task Program run from segment 0 cleanly with margin for unseen seeds."
+            )
+
+        prompt = (
+            f"Use ${SKILL}. Read /job/TASK_BRIEF.md and debug /job/task.yaml. "
+            f"{gate_clause} Edit only /job/editable/integration.yaml and/or "
+            f"/job/editable/execution_policy.yaml. Keep all frozen contracts, validators, and "
+            f"acceptance rules intact. Budget: {args.max_sim_calls} sim_python calls, "
+            f"{args.wall_seconds:g} seconds total. Reserve time and calls for final verification."
         )
-    except Exception as err:
-        agent_error = f"{type(err).__name__}: {err}"
+
+        try:
+            run_native(
+                job.work_dir,
+                REPO_ROOT,
+                output_dir,
+                binary,
+                auth,
+                prompt,
+                bridge,
+                lambda: check(
+                    started, args.wall_seconds, stats, stop_gib=args.stop_gib
+                ),
+                stats,
+                model=args.model,
+                effort=args.effort,
+                service_tier=service_tier,
+                stop_usd=args.stop_usd,
+                stop_tokens=args.stop_tokens,
+                max_sim_calls=args.max_sim_calls,
+                deadline=deadline,
+                masked_paths=job.masked_paths,
+            )
+        except Exception as err:
+            agent_error = f"{type(err).__name__}: {err}"
+        agent_wall_s = round(time.monotonic() - started, 3)
     finally:
         # Always tear down the resident worker before independent evaluation so
         # RAM/VRAM are fully freed and evaluation runs in cold read-only sandboxes.
         bridge.close()
 
-    agent_wall_s = round(time.monotonic() - started, 3)
     integrity = audit_submission(output_dir)
 
     independent = None
@@ -349,6 +419,11 @@ def _cmd_run(args: argparse.Namespace) -> int:
         status = "rejected_integrity"
     elif agent_error is None and not args.skip_eval:
         eval_seeds = (args.seed, *confirm_seeds)
+        use_single_boot_eval = args.eval_mode == "single-boot" or (
+            args.eval_mode == "auto"
+            and not args.no_resident_worker
+            and len(eval_seeds) > 1
+        )
         independent = evaluate_independent(
             output_dir,
             repo_root=REPO_ROOT,
@@ -364,6 +439,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
             stop_gib=args.stop_gib,
             min_gpu_free_mib=args.min_gpu_mib,
             max_workers=args.eval_workers,
+            single_boot=use_single_boot_eval,
         )
         status = (
             "verified" if required_dev_pass and independent["all_passed"] else "failed"
@@ -382,6 +458,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "dev_seed": args.seed,
         "dev_verify_seeds": list(dev_verify_seeds),
         "eval_workers": args.eval_workers,
+        "eval_mode": args.eval_mode,
         "resident_worker": not args.no_resident_worker,
         "blind_mask": args.blind_mask,
         "fault_id": fault_spec.get("id") if fault_spec else None,
@@ -389,6 +466,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         "effort": args.effort,
         "service_tier": stats.get("active_service_tier") or service_tier,
         "sanity_probe": sanity_probe,
+        "preflight_wall_s": preflight_wall_s,
+        "preflight_diagnosis": preflight_diag_summary,
         "agent_wall_s": agent_wall_s,
         "agent_error": agent_error,
         "agent_stats": stats,
@@ -614,6 +693,12 @@ def build_parser() -> argparse.ArgumentParser:
             default=None,
             help="Optional advisory spend cutoff in USD (default: unlimited for local Codex).",
         )
+        p.add_argument(
+            "--stop-tokens",
+            type=int,
+            default=None,
+            help="Optional cumulative token ceiling for runaway-cost protection (default: unlimited).",
+        )
         p.add_argument("--codex-bin", default=None)
         p.add_argument("--auth-json", default=str(DEFAULT_AUTH_PATH))
         p.add_argument("--skill-dir", default=str(DEFAULT_SKILL_DIR))
@@ -657,6 +742,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip the pre-agent reset physics sanity probe.",
     )
     run_p.add_argument(
+        "--skip-preflight-diagnose",
+        action="store_true",
+        help="Skip the warm preflight baseline dev_seed diagnosis (by default run on the resident worker before Codex starts).",
+    )
+    run_p.add_argument(
         "--sanity-max-z-drop",
         type=float,
         default=0.25,
@@ -689,7 +779,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_EVAL_WORKERS,
         help=(
             f"Max concurrent RAM/VRAM-gated seed workers for --verify-dev-seeds and "
-            f"independent_eval (1..{MAX_EVAL_WORKERS}, default: {DEFAULT_EVAL_WORKERS})."
+            f"per-seed independent_eval (1..{MAX_EVAL_WORKERS}, default: {DEFAULT_EVAL_WORKERS})."
+        ),
+    )
+    run_p.add_argument(
+        "--eval-mode",
+        default="auto",
+        choices=("auto", "single-boot", "per-seed"),
+        help=(
+            "Independent evaluation execution mode: 'single-boot' runs all eval seeds inside "
+            "one isolated read-only /bundle + eval_cache sandbox (1 cold boot, low RAM); "
+            "'per-seed' spawns a separate cold sandbox per seed; 'auto' (default) uses "
+            "'single-boot' for multi-seed runs unless --no-resident-worker is set."
         ),
     )
     run_p.add_argument(

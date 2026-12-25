@@ -1372,3 +1372,277 @@ def test_native_turn_charges_only_admitted_calls_and_uses_cumulative_tokens(
         for line in (tmp_path / "events.jsonl").read_text().splitlines()
     ]
     assert [e["budget"]["remaining_calls"] for e in events if "budget" in e] == [1, 0]
+
+
+def test_cone_multi_direction_union_and_rigidized_articulation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.gym.envs.task_program import _grasp_preparation
+
+    # Two cached TCPs: one along +Z, one along +X. Two approach directions (+Z and +X)
+    # should yield union=2 (not max=1), resolved via rigidized_articulations -> get_articulation.
+    g0 = torch.eye(4)
+    g1 = torch.tensor(
+        [
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    )
+    art_obj = SimpleNamespace(get_local_pose=lambda **_: torch.eye(4)[None])
+    sim = SimpleNamespace(
+        get_rigid_object=lambda uid: None,
+        get_articulation={"art_bottle": art_obj}.get,
+    )
+    binding = SimpleNamespace(entity_id="bottle", simulation_uid="art_bottle")
+    adapter = SimpleNamespace(
+        _registration=SimpleNamespace(
+            scene_binding=SimpleNamespace(
+                rigid_objects=[], rigidized_articulations=[binding]
+            )
+        ),
+        assemble_runtime=lambda integration: object(),
+    )
+    cache = Mock()
+    cache.with_commands.return_value = cache
+    cache._label_job.return_value = ("k2", None, None, None)
+    cache._lookup.return_value = (
+        {"grasp_pose": torch.stack([g0, g1])},
+        None,
+        None,
+    )
+    src = SimpleNamespace(
+        target="bottle",
+        hand="right_eef",
+        cache=cache,
+        commands=torch.zeros(1, 2, 1),
+        affordance=SimpleNamespace(
+            mesh_vertices=None, mesh_triangles=None, validation_attrs={}
+        ),
+        pose_adjustment=None,
+        approach=SimpleNamespace(
+            link_local=False,
+            tcp_tolerance_deg=10.0,
+            directions=torch.tensor([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]),
+        ),
+    )
+    monkeypatch.setattr(
+        _grasp_preparation, "_program_grasp_inputs", lambda *a, **kw: [src]
+    )
+    env = SimpleNamespace(unwrapped=SimpleNamespace(sim=sim))
+    (row,) = diagnosis.inspect_grasp_coverage(
+        env, SimpleNamespace(integration=None), adapter
+    )
+    assert row["cache_status"] == "present"
+    assert row["in_cone_grasps"] == 2
+    assert row["min_angle_deg"] == 0.0
+
+
+def test_format_diagnosis_summary_includes_geometry_and_first_failed_trace() -> None:
+    report = {
+        "schema": diagnosis.SCHEMA_VERSION,
+        "seed": 0,
+        "renderer": "no-render",
+        "completed": False,
+        "success": False,
+        "terminal_reason": "segment_validation_failed",
+        "segments_passed": 1,
+        "segments_total": 2,
+        "total_steps": 40,
+        "wall_s": 3.5,
+        "first_failure": {"layer": diagnosis.LAYER_DYNAMIC_EXEC, "segment_index": 1},
+        "grasp_coverage": [],
+        "scene_geometry": {
+            "rigid_objects": {"obj_cup": {"extents_m": [0.08, 0.08, 0.11]}},
+            "articulations": {},
+            "robot_parts": {"right_eef": {"qpos_limits": [[0.0, 0.04]]}},
+        },
+        "segments": [
+            {"segment_id": 0, "name": "ok_seg", "success": True, "steps": 10},
+            {
+                "segment_id": 1,
+                "name": "bad_seg",
+                "success": False,
+                "steps": 30,
+                "trace_samples": [{"step": i} for i in range(8)],
+            },
+        ],
+    }
+    parsed = json.loads(diagnosis.format_diagnosis_summary(report))
+    assert parsed["scene_geometry"]["rigid_objects"]["obj_cup"]["extents_m"] == [
+        0.08,
+        0.08,
+        0.11,
+    ]
+    assert parsed["first_failed_segment_trace"]["segment_name"] == "bad_seg"
+    assert len(parsed["first_failed_segment_trace"]["samples"]) == 6
+
+
+def test_preflight_contract_and_diagnosis_attachment_preserve_audit(
+    job: workspace.StagedJob,
+) -> None:
+    contract_path = job.work_dir / "frozen" / "preflight_contract.json"
+    assert contract_path.is_file()
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    assert contract["schema"] == "task-program-static-preflight/v1"
+    assert contract["program_segment_count"] == job.program_segment_count
+    assert "preflight_contract.json" in (job.work_dir / "TASK_BRIEF.md").read_text()
+
+    diag_path = workspace.attach_preflight_diagnosis(
+        job,
+        {
+            "seed": 0,
+            "success": False,
+            "first_failure": {"layer": "planning_or_ik_retiming"},
+        },
+        '{"first_failure": {"layer": "planning_or_ik_retiming"}}',
+    )
+    assert diag_path.is_file()
+    assert (
+        "Baseline Preflight Diagnosis" in (job.work_dir / "TASK_BRIEF.md").read_text()
+    )
+    audit_ok = workspace.audit_submission(job.output_dir)
+    assert audit_ok["passed"]
+    # Preflight metadata must not pollute the clean independent eval bundle.
+    assert not (
+        job.output_dir / "eval_bundle" / "frozen" / "preflight_contract.json"
+    ).exists()
+    assert not (
+        job.output_dir / "eval_bundle" / "frozen" / "preflight_diagnosis.json"
+    ).exists()
+
+    # Mutating the locked preflight artifact must be caught as frozen tampering.
+    diag_path.write_text('{"tampered": true}\n', encoding="utf-8")
+    audit_bad = workspace.audit_submission(job.output_dir)
+    assert not audit_bad["passed"]
+    assert any("preflight_diagnosis.json" in v for v in audit_bad["violations"])
+
+
+def test_concise_log_tail_strips_demo_trace_and_dexsim_noise(tmp_path: Path) -> None:
+    log = tmp_path / "sim.log"
+    lines = [
+        "[DexSim WARNING] Generated conventional CPU tangent frames for mesh A",
+        "[DexSim WARNING] Generated conventional CPU tangent frames for mesh B",
+        "Ranked 1180 validated grasps from key.pt",
+        "IK warning: target z=0.92 out of reach",
+        "Failed demo trace: " + ("x" * 30000),
+    ]
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tail = evaluator._format_concise_log_tail(log, max_chars=800, strip_demo_trace=True)
+    assert "IK warning: target z=0.92 out of reach" in tail
+    assert "xxxxx" not in tail
+    assert "2 repetitive mesh/DexSim warnings omitted" in tail
+    assert "Failed demo trace JSON omitted" in tail
+
+
+def test_single_boot_independent_eval_preserves_isolation_and_seed_order(
+    job: workspace.StagedJob,
+    resources: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert workspace.audit_submission(job.output_dir)["passed"]
+    launched: list[list[str]] = []
+
+    @contextmanager
+    def fake_child(cmd: list[str], log: Path, **kwargs):
+        log.touch()
+        launched.append(cmd)
+        paths = cmd[cmd.index("PYTHONPATH") + 1].split(":")
+        assert "/job" not in paths
+        assert {"/src", "/src/extensions/src"}.issubset(paths)
+        assert cmd[cmd.index("/bundle") - 2] == "--ro-bind"
+        assert cmd[cmd.index("/eval_out") - 2] == "--bind"
+        seeds = [int(s) for s in cmd[cmd.index("/bundle/task.yaml") + 1].split(",")]
+        eval_root = Path(cmd[cmd.index("/eval_out") - 1])
+        rows = []
+        for s in seeds:
+            s_dir = eval_root / f"seed-{s}"
+            s_dir.mkdir(parents=True, exist_ok=True)
+            (s_dir / "stock.log").write_text("ok\n", encoding="utf-8")
+            fail = s == HIDDEN[0]
+            if not fail:
+                _record(s_dir, s, start=float(s))
+            rows.append({"seed": s, "returncode": int(fail), "wall_s": 1.25})
+        (eval_root / "single_boot_results.json").write_text(
+            json.dumps({"boot_wall_s": 4.2, "results": rows}), encoding="utf-8"
+        )
+        rc = 0 if all(r["returncode"] == 0 for r in rows) else 1
+        yield SimpleNamespace(returncode=rc, poll=lambda: rc)
+
+    monkeypatch.setattr(evaluator, "child", fake_child)
+    result = evaluator.evaluate_independent(
+        job.output_dir,
+        **resources,
+        seeds=(0, *HIDDEN),
+        single_boot=True,
+    )
+    assert len(launched) == 1
+    assert result["eval_mode"] == "single-boot"
+    assert result["boot_wall_s"] == 4.2
+    assert not result["all_passed"] and result["passed_count"] == 2
+    assert [(r["seed"], r["passed"]) for r in result["results"]] == [
+        (0, True),
+        (HIDDEN[0], False),
+        (HIDDEN[1], True),
+    ]
+    assert result["diversity"]["distinct_trajectories"] == 2
+
+
+def test_cached_token_discount_and_staged_budget_checkpoints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = {
+        "totalTokens": 1_005_000,
+        "inputTokens": 1_000_000,
+        "cachedInputTokens": 950_000,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 5_000,
+        "reasoningOutputTokens": 500,
+    }
+    # 50k uncached * 5 + 950k cached * 0.5 + 5k output * 25 = 250k + 475k + 125k = 850k micro-USD ($0.85)
+    assert codex.estimate_micro_usd(usage, model="gpt-6.3-astra") == 850_000
+    # Undiscounted legacy reference = 1M * 5 + 5k * 25 = 5.125M micro-USD ($5.125)
+    assert (
+        codex.estimate_micro_usd(
+            usage, model="gpt-6.3-astra", discount_cached_input=False
+        )
+        == 5_125_000
+    )
+    summary = codex.summarize_token_usage(usage, model="gpt-6.3-astra")
+    assert summary["uncached_input_tokens"] == 50_000
+    assert summary["cached_input_tokens"] == 950_000
+    assert summary["cache_hit_rate"] == 0.95
+    assert summary["api_equivalent_micro_usd"] == 850_000
+    assert summary["api_equivalent_undiscounted_micro_usd"] == 5_125_000
+
+    assert codex.classify_debug_stage(6, 499_999) == codex.STAGE_FAST_FIX
+    assert codex.classify_debug_stage(7, 100_000) == codex.STAGE_DEEP_DIAGNOSIS
+    assert codex.classify_debug_stage(2, 600_000) == codex.STAGE_DEEP_DIAGNOSIS
+    assert codex.classify_debug_stage(13, 200_000) == codex.STAGE_HARD_ESCALATION
+    assert codex.classify_debug_stage(3, 1_600_000) == codex.STAGE_HARD_ESCALATION
+
+    # Verify stop_tokens cutoff works in run_native.
+    monkeypatch.setattr(
+        codex, "_client", lambda *a, **kw: [sys.executable, "-I", "-S", "-c", _SERVER]
+    )
+    stats: dict = {}
+    start = time.monotonic()
+    with pytest.raises(RuntimeError, match="token ceiling"):
+        codex.run_native(
+            tmp_path,
+            ROOT,
+            tmp_path,
+            Path(sys.executable),
+            tmp_path / "dummy.json",
+            "test",
+            Mock(side_effect=[ValueError("bad"), "ok"]),
+            lambda: isolate.check(start, 10, stats),
+            stats,
+            model="gpt-6.3-astra",
+            effort="medium",
+            service_tier="fast",
+            stop_tokens=150,
+            max_sim_calls=1,
+        )
+    assert stats["token_summary"]["total_tokens"] == 200
