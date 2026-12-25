@@ -41,6 +41,7 @@ defaults:
   workflow:
     kind: convergence
     seed: 0
+    paired_ablation: false
     horizon: 32
     buffer_steps: 1000
     prefill_steps: 64

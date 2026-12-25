@@ -28,6 +28,9 @@ import time
 import torch
 
 from embodichain.data import get_data_path
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+    load_evaluation_state,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
     identity,
     verify_deployment,
@@ -62,13 +65,9 @@ def main() -> None:
         )
     if min(args.num_envs, args.batch_size) < 1:
         parser.error("Environment and batch sizes must be positive.")
-    saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
-        check_schema,
-        checkpoint_weights,
-    )
-
-    check_schema(saved)
+    saved = load_evaluation_state(args.checkpoint)
+    if saved["purpose"] != "training":
+        parser.error("World-model evaluation requires a full training checkpoint")
     recipe = deepcopy(saved["config"])
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
@@ -92,7 +91,7 @@ def main() -> None:
         model, policy, env = workflow.model, workflow.policy, workflow.env
         verify_deployment(saved, identity(env))
         model.load_state_dict(saved["model"]["model"])
-        policy.load_state_dict(checkpoint_weights(saved))
+        policy.load_state_dict(saved["policy"])
         model.eval()
         policy.eval()
         metadata = write_run_metadata(

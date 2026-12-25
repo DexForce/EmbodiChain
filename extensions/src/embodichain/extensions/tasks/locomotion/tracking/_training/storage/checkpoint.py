@@ -25,6 +25,7 @@ from typing import Any
 import torch
 
 from ..config import recipe_identity
+from ..learning.ema import evaluation_weights
 from ..loop import save_weights
 
 from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
@@ -44,44 +45,34 @@ def check_schema(state: dict) -> None:
         )
 
 
-def evaluation_weights(
-    policy: dict, cfg: dict, ema: dict | None, successful: int
-) -> dict:
-    """Validate EMA state and select exactly the same actor for exports and full runs."""
-    if successful < 0 or cfg["enabled"] != (ema is not None):
-        raise ValueError("Averaged actor state differs from the training recipe")
-    if ema is None:
-        return policy
-    expected = {
-        "module." + k.removeprefix("actor."): k
-        for k in policy
-        if k.startswith("actor.")
-    }
-    if (
-        not expected
-        or ema.keys() != expected.keys() | {"n_averaged"}
-        or ema["n_averaged"].item() != successful
-    ):
-        raise ValueError(
-            "Averaged actor parameters, buffers or successful update count differ"
-        )
-    weights = policy.copy()
-    for key, live in expected.items():
-        if ema[key].shape != policy[live].shape or ema[key].dtype != policy[live].dtype:
-            raise ValueError(f"Averaged actor tensor mismatch for {live}")
-        if successful and cfg["evaluation"] == "ema":
-            weights[live] = ema[key]
-    return weights
-
-
-def checkpoint_weights(state: dict) -> dict:
+def _checkpoint_weights(state: dict) -> dict:
     """A skipped optimizer step never contributes to the averaged actor."""
     return evaluation_weights(
         state["policy"],
         state["config"]["workflow"]["method"]["ema"],
         state.get("ema"),
-        state["num_updates"] - state["trainer"]["num_skipped_updates"],
+        state["num_updates"],
+        state["trainer"]["num_skipped_updates"],
     )
+
+
+def load_evaluation_state(checkpoint: Path) -> dict:
+    """Use the exported actor for either a policy snapshot or a resumable run."""
+    # Map the full state lazily. Physical policy evaluation never needs optimizer tensors.
+    state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
+    check_schema(state)
+    if (
+        state.get("purpose") not in ("evaluation", "training")
+        or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
+        or not state.get("run_id")
+        or type(state.get("schedule", {}).get("iterations")) is not int
+    ):
+        raise ValueError(
+            "Expected a self-contained motion checkpoint with config, identity and policy"
+        )
+    if state["purpose"] == "training":
+        state["policy"] = _checkpoint_weights(state)
+    return state
 
 
 def capture_training(session: Any, config: dict) -> dict:
@@ -119,14 +110,18 @@ def validate_training(session: Any, state: dict) -> None:
     t = session.trainer
     saved = state["trainer"]
     count = saved["num_updates"]
-    if not state.get("run_id") or count != state["num_updates"]:
+    if (
+        not state.get("run_id")
+        or not state.get("method")
+        or count != state["num_updates"]
+    ):
         raise ValueError("Incompatible tracking checkpoint or update count")
     if state["schedule"]["policy_updates"] != count:
         raise ValueError("Checkpoint policy and world-model counters differ")
     t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
     if recipe_identity(state["config"]) != session.identity["training"]:
         raise ValueError("Saved learning configuration and training identity differ")
-    checkpoint_weights(state)
+    _checkpoint_weights(state)
     for optimizer, saved_opt in (
         (t.algorithm.optimizer, state["algorithm"]["optimizer"]),
         (t.algorithm.critic_optimizer, state["algorithm"]["critic_optimizer"]),
@@ -139,6 +134,20 @@ def validate_training(session: Any, state: dict) -> None:
             for a, b in zip(groups, current)
         ):
             raise ValueError("Incompatible optimizer parameter layout")
+        for saved_group, group in zip(groups, current, strict=True):
+            # The schedule owns the current rate. All other optimizer choices are static.
+            for key in (group.keys() | saved_group.keys()) - {
+                "params",
+                "param_names",
+                "lr",
+                "initial_lr",
+            }:
+                if (
+                    key not in group
+                    or key not in saved_group
+                    or group[key] != saved_group[key]
+                ):
+                    raise ValueError(f"Incompatible optimizer parameter {key}")
     t.algorithm.validate_state_dict(state["algorithm"])
 
 
@@ -149,6 +158,7 @@ def restore_training(session: Any, state: dict) -> None:
     t.algorithm.load_state_dict(state["algorithm"])
     session.training_s = state["training_s"]
     session.run_id = state["run_id"]
+    session.method = state["method"]
     session.best = state["best"]
     saved = state["trainer"]
     t.global_step = saved["global_step"]
@@ -198,6 +208,9 @@ class TrackingCheckpoints:
             sampler=self.env.start_sampler.state_dict(),
             simulation=dict(
                 replay_rng=self.replay.generator.get_state(),
+                paired_rng={
+                    name: g.get_state() for name, g in self.paired_generators.items()
+                },
                 imagination_rng=self.imagined._generator.get_state(),
                 environment_rng={
                     name: gen.get_state()
@@ -224,6 +237,9 @@ class TrackingCheckpoints:
         self.schedule.validate_state_dict(state["schedule"])
         sampler.validate_state_dict(state["sampler"])
         validate_training(self, state)
+        streams = state["simulation"]
+        if streams["paired_rng"].keys() != self.paired_generators.keys():
+            raise ValueError("Incompatible paired ablation random streams")
         for module, key in ((self.policy, "policy"), (self.learner, "model")):
             deepcopy(module).load_state_dict(state[key])
         if self.learning.ema is not None:
@@ -233,7 +249,8 @@ class TrackingCheckpoints:
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
         self.invalid_transitions = state["invalid_transitions"]
-        streams = state["simulation"]
+        for name, generator in self.paired_generators.items():
+            generator.set_state(streams["paired_rng"][name].cpu())
         self.replay.generator.set_state(streams["replay_rng"].cpu())
         self.imagined._generator.set_state(streams["imagination_rng"].cpu())
         for name, rng in streams["environment_rng"].items():

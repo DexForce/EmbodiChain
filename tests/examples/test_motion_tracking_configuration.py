@@ -32,6 +32,7 @@ from embodichain.extensions.tasks.locomotion.tracking._training.config import (
 
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
     SCHEMA,
+    load_evaluation_state,
 )
 
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
@@ -291,9 +292,6 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
 def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
     """Scoring latest.pt and a numbered snapshot must select the same actor."""
     import torch
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
-        _load_evaluation_state,
-    )
 
     path = tmp_path / "latest.pt"
     actor = torch.nn.Linear(1, 1)
@@ -320,20 +318,20 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         ema=ema.state_dict(),
     )
     torch.save(state, path)
-    policy = _load_evaluation_state(path)["policy"]
+    policy = load_evaluation_state(path)["policy"]
     torch.testing.assert_close(policy["actor.weight"], actor.weight)
     assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
     assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
     torch.save({k: v for k, v in state.items() if k != "ema"}, path)
     with pytest.raises(ValueError, match="Averaged actor"):
-        _load_evaluation_state(path)
+        load_evaluation_state(path)
     for missing in ("module.bias", "module.count"):
         torch.save(
             dict(state, ema={k: v for k, v in state["ema"].items() if k != missing}),
             path,
         )
         with pytest.raises(ValueError, match="Averaged actor"):
-            _load_evaluation_state(path)
+            load_evaluation_state(path)
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
         evaluate,
     )
@@ -347,7 +345,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
-        _load_evaluation_state(path)
+        load_evaluation_state(path)
 
 
 def _load_recipe(recipe: str) -> dict:

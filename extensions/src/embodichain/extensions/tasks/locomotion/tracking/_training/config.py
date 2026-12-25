@@ -44,15 +44,24 @@ def preset_names() -> tuple[str, ...]:
 
 # Optional launch fields have no value until supplied by a recipe or the CLI.
 _OPTIONAL = {
-    "clips",
-    "motion_path",
-    "quaternion_order",
-    "action_adjoint_max_norm",
-    "learning_mode",
-    "wm_checkpoint",
-    "first_eval",
-    "eval_cap",
+    "clips": [],
+    "motion_path": "",
+    "quaternion_order": "",
+    "action_adjoint_max_norm": 0.0,
+    "learning_mode": "online",
+    "wm_checkpoint": "",
+    "first_eval": 0,
+    "eval_cap": 0,
 }
+
+
+def _merge_defaults(target: dict, defaults: dict) -> None:
+    """Fill missing leaves without replacing explicit deployment values."""
+    for key, value in defaults.items():
+        if key not in target:
+            target[key] = deepcopy(value)
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            _merge_defaults(target[key], value)
 
 
 def _select_variant(base: dict, values: dict, path: str) -> None:
@@ -80,25 +89,40 @@ def _select_variant(base: dict, values: dict, path: str) -> None:
         base["evaluation"] = "ema" if values["enabled"] else "live"
 
 
-def _override(base: dict, values: dict, path: str = "") -> None:
+def _override(
+    base: dict, values: dict, path: str = "", *, schema: dict | None = None
+) -> None:
     """Merge a partial block against the typed defaults, reporting the full YAML path."""
     if not isinstance(values, dict):
         raise ValueError(f"Expected a mapping for {path}")
     _select_variant(base, values, path)
+    if path == "workflow.task_options":
+        # Keep these defaults sparse. Deployment files independently own their leaves.
+        schema = asdict(TrackingOptions())
+        for name in (
+            "motion_path",
+            "quaternion_order",
+            "clips",
+            "compile_mode",
+            "gamma",
+        ):
+            del schema[name]
+    fields = base if schema is None else schema
     for key, value in values.items():
         field = f"{path}.{key}" if path else str(key)
-        if key not in base:
-            if path == "workflow" and key in _OPTIONAL:
-                base[key] = value
-                continue
-            if path == "workflow.task_options":
-                if key in TrackingOptions.__dataclass_fields__:
-                    base[key] = asdict(TrackingOptions())[key]
-            if key not in base:
-                raise ValueError(f"Unknown motion recipe field {field}")
-        default = base[key]
+        if key in fields:
+            default = fields[key]
+        elif path == "workflow" and key in _OPTIONAL:
+            default = _OPTIONAL[key]
+        else:
+            raise ValueError(f"Unknown motion recipe field {field}")
         if isinstance(default, dict):
-            _override(default, value, field)
+            _override(
+                base.setdefault(key, {}),
+                value,
+                field,
+                schema=default if schema is not None else None,
+            )
             continue
         if field in (
             "workflow.execution.compile_mode",
@@ -158,6 +182,9 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             raise ValueError("workflow.preset must name a known motion tracking preset")
         _override(defaults, presets["methods"][preset])
     _override(defaults, data)
+    flow = defaults["workflow"]
+    flow["method"] = asdict(MethodCfg.resolve(flow["method"]))
+    flow["execution"] = asdict(ExecutionCfg(**flow["execution"]))
     defaults["workflow"]["preset"] = preset
     defaults["trainer"]["gym_config"] = path
     return defaults
@@ -173,10 +200,7 @@ def deployment(recipe: dict) -> dict:
     options = deployment_options(gym)
     resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
     flow = recipe["workflow"]
-    for key, value in flow.get("task_options", {}).items():
-        if key == "profile":
-            raise ValueError("Select profile in the physical deployment")
-        options.setdefault(key, value)
+    _merge_defaults(options, flow["task_options"])
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]
@@ -220,19 +244,6 @@ def _validate_components(config: dict) -> None:
         muon=muon["actor_encoder"] or muon["actor_decoder"],
     )
     _validate_optimizer(algorithm["critic_optimizer"], "algorithm.cfg.critic_optimizer")
-    if wm["kind"] not in ("structured", "kinematic"):
-        raise ValueError(
-            "workflow.method.world_model.kind must be structured or kinematic"
-        )
-    norms = ("layer", "rms") if wm["kind"] == "structured" else (None,)
-    if wm["hidden_norm"] not in norms:
-        raise ValueError(
-            f"workflow.method.world_model.hidden_norm must be one of {norms} for {wm['kind']}"
-        )
-    if wm["normalization_epsilon"] <= 0 or wm["norm_update_every"] < 1:
-        raise ValueError(
-            "workflow.method.world_model normalization_epsilon and norm_update_every must be positive"
-        )
     for component, path, widths in (
         ("world_model", "workflow.method.world_model.hidden_dims", wm["hidden_dims"]),
         ("actor_encoder", "policy.cfg.encoder_hidden", policy["encoder_hidden"]),
@@ -259,56 +270,6 @@ def _validate_components(config: dict) -> None:
     ):
         raise ValueError(
             "workflow.method.symmetry.tie_actor requires even latent_dim and actor widths"
-        )
-    sampling = method["sampling"]
-    if sampling["kind"] == "tilted_reference" and (
-        not 0 < sampling["priority_fraction"] <= 1
-        or sampling["lookahead"] < 0
-        or not -1 <= sampling["tilt_threshold"] <= 1
-    ):
-        raise ValueError(
-            "workflow.method.sampling requires priority_fraction in (0, 1], lookahead >= 0 and tilt_threshold in [-1, 1]"
-        )
-    if not 0 <= method["augmentation"]["mirror_fraction"] <= 1:
-        raise ValueError(
-            "workflow.method.augmentation.mirror_fraction must be in [0, 1]"
-        )
-    ema = method["ema"]
-    if not 0 <= ema["decay"] < 1:
-        raise ValueError("workflow.method.ema.decay must be in [0, 1)")
-    if ema["evaluation"] not in ("live", "ema") or (
-        ema["evaluation"] == "ema" and not ema["enabled"]
-    ):
-        raise ValueError(
-            "workflow.method.ema.evaluation must be live or ema (requires enabled)"
-        )
-    lr = method["lr_schedule"]
-    actor = lr["actor_multiplier"]
-    if lr["counter"] not in ("collections", "policy_updates"):
-        raise ValueError(
-            "workflow.method.lr_schedule.counter must be collections or policy_updates"
-        )
-    if lr["decay_steps"] < 1 or not 0 < lr["final_fraction"] <= 1:
-        raise ValueError(
-            "workflow.method.lr_schedule requires positive decay_steps and final_fraction in (0, 1]"
-        )
-    if (
-        actor["start"] < 0
-        or actor["length"] <= 0
-        or not 0 < actor["final_fraction"] <= 1
-    ):
-        raise ValueError(
-            "workflow.method.lr_schedule.actor_multiplier requires start >= 0, length > 0 and final_fraction in (0, 1]"
-        )
-    if flow["execution"]["compile_mode"] not in (
-        None,
-        "default",
-        "reduce-overhead",
-        "max-autotune",
-        "max-autotune-no-cudagraphs",
-    ):
-        raise ValueError(
-            "workflow.execution.compile_mode must be a torch.compile mode or null"
         )
 
 
@@ -375,6 +336,7 @@ def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
         "evaluate_final",
         "log_every",
         "execution",
+        "task_options",  # Resolved into the deployment and task identity.
         "preset",
         "episode_context_in_info",
         "wm_checkpoint",

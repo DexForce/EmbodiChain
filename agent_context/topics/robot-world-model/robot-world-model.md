@@ -160,7 +160,8 @@ into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
 `components.py` owns the typed `workflow.method` and `workflow.execution`
-defaults. `config.py` merges preset and recipe overrides. Treat the preset
+defaults and component checks. `config.py` merges preset and recipe overrides.
+Nested task defaults fill only missing deployment leaves. Treat the preset
 as provenance. Resume checks the effective learning settings, LR counter
 and ordered optimizer groups. Execution switches are invocation-local.
 The structured
@@ -170,9 +171,12 @@ Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
 `optimizers.py` owns Muon and Adam, and `sampling.py` captures replay sampling.
 Both sampling paths use the same transition validity and gather operations.
 `replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
-`storage/checkpoint.py` selects the evaluation actor and normalization
-buffers for snapshots and full checkpoints. EMA follows successful actor
-updates and weight projection. Collection uses live weights.
+`execution.py` owns capture boundaries and fallback reporting.
+`ema.py` selects the evaluation actor and buffers. Both evaluators use
+`storage/checkpoint.py:load_evaluation_state`. EMA follows successful
+projected actor updates. Collection uses live weights. For paired ablations,
+`session.py` isolates policy initialization, replay starts and exploration.
+Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.

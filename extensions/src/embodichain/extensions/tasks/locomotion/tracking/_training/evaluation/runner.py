@@ -27,29 +27,9 @@ from typing import Any
 import torch
 
 from ..._deployment import deployment_options
-from ..storage.checkpoint import check_schema, checkpoint_weights
+from ..storage.checkpoint import load_evaluation_state
 
 __all__: list[str] = []
-
-
-def _load_evaluation_state(checkpoint: Path) -> dict:
-    """Use the exported actor for either a policy snapshot or a resumable run."""
-    # A full checkpoint can contain several GiB of replay data. Inference
-    # needs only the policy and its physical deployment.
-    state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    check_schema(state)
-    if (
-        state.get("purpose") not in ("evaluation", "training")
-        or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
-        or not state.get("run_id")
-        or type(state.get("schedule", {}).get("iterations")) is not int
-    ):
-        raise ValueError(
-            "Expected a self-contained motion checkpoint with config, identity and policy"
-        )
-    if state["purpose"] == "training":
-        state["policy"] = checkpoint_weights(state)
-    return state
 
 
 def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
@@ -96,7 +76,7 @@ def evaluate(
     state = (
         _registered_actor(checkpoint, reference_policy)
         if reference_policy is not None
-        else _load_evaluation_state(checkpoint)
+        else load_evaluation_state(checkpoint)
     )
     gym = state["gym_config"]
     options = deployment_options(gym)

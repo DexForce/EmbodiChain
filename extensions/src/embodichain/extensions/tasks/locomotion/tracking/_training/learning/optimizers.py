@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from .online import _run_graph
+from .execution import run_graph
 
 __all__: list[str] = []
 
@@ -146,9 +146,7 @@ class _Update:
 
         group, adam = self.owner.param_groups
         self.lr.fill_(adam["lr"])
-        updates = _run_graph(
-            self.graph, self.device, tuple(p.grad for p in self.params)
-        )
+        updates = run_graph(self.graph, self.device, tuple(p.grad for p in self.params))
         for p, u in zip(group["params"], updates, strict=True):
             p.add_(u, alpha=-_adjust_lr(group["lr"], group["adjust_lr_fn"], p.shape))
 

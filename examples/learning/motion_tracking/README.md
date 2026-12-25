@@ -261,10 +261,42 @@ done
 | `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
 | `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
 
-For a controlled comparison, run the matching `agents/<preset>.yaml` with
-the same deployment, seed and budgets. Compare `configs/train.json` in
-the two output directories before comparing metrics. Remove the three
-short-run flags for the full schedule. See the
+### Pair the random draws
+
+Set `workflow.paired_ablation: true` **in both runs** when changing model
+widths, model kind or window sampling. The default is false so the three
+official recipes preserve their published initialization and draw order.
+With pairing enabled, world-model initialization has its own CPU random stream.
+Policy rollout starts and exploration noise use separate device generators.
+The same seed then gives identical initial policy parameters for the same
+policy architecture and identical start draws on the same measured replay.
+Learned trajectories and valid replay rows can diverge after updates.
+
+For example, compare priority and uniform windows while keeping the
+XMimic v2 actor, augmentation and update schedule fixed.
+
+```bash
+for kind in tilted_reference uniform; do
+  cat > "paired-$kind.yaml" <<EOF
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  seed: 0
+  paired_ablation: true
+  method:
+    sampling:
+      kind: $kind
+EOF
+  embodichain train-rl --config "paired-$kind.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/paired-$kind" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+Check that the two `configs/train.json` files differ only in
+`workflow.method.sampling`. Remove the three short-run flags for the full
+schedule. See the
 [resolved learning fields](../../../docs/source/overview/rl/model_based.md#motion-recipe-components).
 
 ## Try the pretrained DexForce H1 policy
@@ -378,7 +410,8 @@ kinematic dynamics. The compact methods use structured dynamics, signed
 reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
 `replay_cuda_graph`, `optimizer_cuda_graph` and `fit_cuda_graph` control
 replay, eligible updates and fitting independently. Inspect `result.json`
-for observed capture and fallback reasons.
+for observed capture and fallback reasons. A stage marked `not_run` has
+not executed in the current process, even if its graph was enabled.
 
 ### Compact tracking
 
@@ -608,6 +641,14 @@ embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/
 The trainer restores the networks, optimizers, schedule, normalization,
 sampler and random streams, then refills measured replay. An interrupted
 run can therefore diverge from an uninterrupted trajectory.
+Keep the learning settings and pairing mode fixed. The preset labels the
+original run, so a fully expanded equivalent recipe can omit it on resume.
+Execution settings under `workflow.execution` may change. Configure physical
+collection overrides in the deployment. Nested `workflow.task_options`
+supply missing defaults and preserve each explicit deployment field.
+Both policy and frozen world-model evaluation use the selected actor
+and its normalization buffers. An unhealthy update stops the CLI before
+the next checkpoint. Resume from the last healthy boundary.
 
 ## Download and evaluate the pretrained model
 

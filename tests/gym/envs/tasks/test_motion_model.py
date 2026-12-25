@@ -107,6 +107,99 @@ def make_env(noise=False, compile_mode=None):
     return env, wm
 
 
+def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
+    """Changing model construction or window draws must not shift a paired policy."""
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+        compose,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
+
+    source, _ = make_env()
+    task = source.task
+    env = SimpleNamespace(
+        urdf=URDF,
+        names=("joint",),
+        rest=torch.zeros(1),
+        step_dt=0.02,
+        solver_steps=4,
+        context_dim=5,
+        num_envs=2,
+        device=torch.device("cpu"),
+        motion=source.motion,
+        task=task,
+        motion_cfg=SimpleNamespace(observation_noise=False),
+        profile=SimpleNamespace(model_weights=()),
+        policy_dimensions=dict(
+            history_dim=task.observation_dim * task.cfg.history_steps,
+            goal_dim=task.goal_dim,
+            critic_dim=source.single_observation_space["critic"].shape[0],
+            action_dim=1,
+        ),
+    )
+
+    def draw(kind="kinematic", sampling="uniform"):
+        run = object.__new__(MotionTraining)
+        run.env = env
+        run.record_policy_actions = False
+        run.config = compose(
+            dict(
+                trainer=dict(gym_config="fixture.yaml"),
+                policy=dict(
+                    cfg=dict(
+                        encoder_hidden=[8],
+                        decoder_hidden=[8],
+                        critic_hidden=[8],
+                        latent_dim=4,
+                    )
+                ),
+                workflow=dict(
+                    preset="supermimic",
+                    paired_ablation=True,
+                    learning_batch=16,
+                    wm_batch=8,
+                    wm_horizon=2,
+                    buffer_steps=8,
+                    execution=dict(compile_mode=None),
+                    method=dict(
+                        world_model=dict(kind=kind, hidden_dims=[16, 16]),
+                        sampling=dict(kind=sampling),
+                    ),
+                ),
+            ),
+            tmp_path,
+        )
+        run.workflow = run.config["workflow"]
+        torch.manual_seed(run.workflow["seed"])
+        run._setup_learning()
+        for frame in range(7):
+            ids = torch.full((2,), frame)
+            state = pack_robot_state(source.motion.frame(ids))
+            run.replay.append(
+                state,
+                torch.zeros(2, 1),
+                state,
+                context=torch.zeros(2, 5),
+                extras=dict(
+                    usable=torch.ones(2, dtype=torch.bool),
+                    frame=ids,
+                    previous_action=torch.zeros(2, 1),
+                ),
+            )
+        run.learning.windows()
+        starts = run.imagined.start_provider()
+        return run.policy.state_dict(), starts.frame, torch.randperm(32)
+
+    with torch.random.fork_rng(devices=[]):
+        baseline = draw()
+        torch.testing.assert_close(draw(kind="structured"), baseline, rtol=0, atol=0)
+        torch.testing.assert_close(
+            draw(sampling="tilted_reference"), baseline, rtol=0, atol=0
+        )
+
+
 def test_actor_tracks_reference_displacement_without_robot_position() -> None:
     env, _ = make_env()
     task = env.task
@@ -629,7 +722,7 @@ def test_replay_motion_starts_preserves_order_history_and_draw_budget(
     requests = []
     supplied = []
 
-    def sample_starts(count, length, *, fields=None):
+    def sample_starts(count, length, *, fields=None, generator=None):
         requests.append((count, length))
         history = {
             name: value.clone()

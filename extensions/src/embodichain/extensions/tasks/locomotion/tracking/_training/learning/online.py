@@ -44,7 +44,8 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.utils.optimizer import build_optimizer
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from ..storage.checkpoint import evaluation_weights
+from .ema import evaluation_weights, update_ema
+from .execution import run_graph, stage_path
 
 __all__: list[str] = []
 
@@ -67,23 +68,12 @@ def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
     return build_algo(block["name"], cfg, policy, device)
 
 
-def _run_graph(graph: CUDAGraphCallable, device: torch.device, *inputs: Any) -> Any:
-    # Inductor can clear cuBLAS workspaces between recordings. Use fresh
-    # workspaces owned by the captured pool, never the warmup allocation.
-    if not graph.is_captured and graph.call_count == graph.warmup_steps:
-        torch.cuda.synchronize(device)
-        torch._C._cuda_clearCublasWorkspaces()
-        try:
-            return graph(*inputs)
-        finally:
-            torch._C._cuda_clearCublasWorkspaces()
-    return graph(*inputs)
-
-
 class _GraphWorldLearner(SupervisedLearner):
     """Replay only complete RWM windows. Adam and all update checks stay eager."""
 
     _graph: CUDAGraphCallable | None = None
+
+    graph_status: str = "not_run"
 
     def __getstate__(self) -> dict[str, Any]:
         # Managed scenes validate checkpoints on a deep copy. Streams and graphs belong
@@ -94,6 +84,7 @@ class _GraphWorldLearner(SupervisedLearner):
         """Rebuild static buffers lazily after restoring the model and optimizer."""
         super().load_state_dict(state)
         self._graph = None
+        self.graph_status = "not_run"
 
     def _make_graph(self, device: torch.device) -> CUDAGraphCallable:
         model, objective = self.model, self.objective
@@ -134,16 +125,20 @@ class _GraphWorldLearner(SupervisedLearner):
     def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
         state = batch.inputs["initial_state"]
         if not bool(batch.masks["valid"].all()):
+            self.graph_status = "eager (incomplete window)"
             return super()._loss_and_backward(batch)
         if self._graph is None:
             self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = _run_graph(
+        loss, first, last, position, grads = run_graph(
             self._graph,
             state.device,
             state,
             batch.inputs["actions"],
             batch.inputs["contexts"],
             batch.targets,
+        )
+        self.graph_status = (
+            "cuda_graph" if self._graph.is_captured else "eager (warming up)"
         )
         for parameter, grad in zip(self.model.parameters(), grads, strict=True):
             parameter.grad = grad
@@ -186,6 +181,7 @@ class OnlineWorld(ABC):
             0.0,
         )
         self.first_call_seconds: dict[str, float] = {}
+        self._actor_stepped = False
         learner = _GraphWorldLearner if use_graph else SupervisedLearner
         self.learner = learner(
             self.model,
@@ -222,43 +218,42 @@ class OnlineWorld(ABC):
         """Report observed capture status, including short runs that only warmed up."""
         execution = self.workflow["execution"]
 
-        def path(stage: str, observed: str, fallback: str = "eager") -> str:
-            if not execution[stage + "_cuda_graph"]:
-                return f"{fallback} (graph disabled)"
-            if self.env.device.type != "cuda":
-                return f"{fallback} (requires CUDA)"
-            return observed
+        device = self.env.device
+        fitted = "wm" in self.first_call_seconds
 
-        graph = getattr(self.learner, "_graph", None)
-        windows = self.learning._windows
-        fitted = graph is not None and graph.is_captured
-        sampled = (
-            windows is not None
-            and windows.filter.is_captured
-            and windows.fetch.is_captured
-        )
-        pending = "eager (no capture yet)"
+        def optimizer_path(optimizer: torch.optim.Optimizer, ran: bool) -> str:
+            if not ran:
+                return "not_run"
+            return stage_path(
+                execution["optimizer_cuda_graph"],
+                device,
+                getattr(optimizer, "graph_status", "eager (no Muon group)"),
+            )
+
         return dict(
             compile_mode=self.compile_mode,
             collection_compile_mode=self.env.motion_cfg.compile_mode,
-            fit=path(
-                "fit",
-                "cuda_graph" if fitted else pending,
-                "torch.compile" if self.compile_mode else "eager",
+            fit=(
+                stage_path(
+                    execution["fit_cuda_graph"],
+                    device,
+                    getattr(self.learner, "graph_status", "eager"),
+                    fallback="torch.compile" if self.compile_mode else "eager",
+                )
+                if fitted
+                else "not_run"
             ),
-            replay=path("replay", "cuda_graph" if sampled else pending),
-            actor_optimizer=path(
-                "optimizer",
-                getattr(
-                    self.algorithm.optimizer, "graph_status", "eager (no Muon group)"
-                ),
+            replay=(
+                stage_path(
+                    execution["replay_cuda_graph"], device, self.learning.replay_status
+                )
+                if fitted
+                else "not_run"
             ),
-            world_model_optimizer=path(
-                "optimizer",
-                getattr(
-                    self.learner.optimizer, "graph_status", "eager (no Muon group)"
-                ),
+            actor_optimizer=optimizer_path(
+                self.algorithm.optimizer, self._actor_stepped
             ),
+            world_model_optimizer=optimizer_path(self.learner.optimizer, fitted),
         )
 
     def evaluation_weights(self) -> dict[str, Any]:
@@ -268,7 +263,8 @@ class OnlineWorld(ABC):
             self.policy.state_dict(),
             self.workflow["method"]["ema"],
             ema.state_dict() if ema is not None else None,
-            self.trainer.num_updates - self.trainer.num_skipped_updates,
+            self.trainer.num_updates,
+            self.trainer.num_skipped_updates,
         )
 
     def bind_imagination(self, cfg: DifferentiableTrainerCfg, imagined: Any) -> None:
@@ -299,8 +295,7 @@ class OnlineWorld(ABC):
         cfg = self.workflow
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
-        batch = cfg["wm_batch"]
-        windows = self.learning.windows(batch, cfg["wm_horizon"])
+        windows = self.learning.windows()
         warmup = self.schedule.cfg.warmup_updates
         if self.schedule.warmup_updates < warmup:
             refresh = self.learner.num_updates % self.norm_update_every == 0
@@ -327,8 +322,10 @@ class OnlineWorld(ABC):
             torch.compiler.cudagraph_mark_step_begin()
         with frozen_world_model(self.model):
             metrics = self.trainer.update_once()
-        if self.learning.ema is not None and not metrics.get("skipped_update", 0):
-            self.learning.ema.update_parameters(self.policy.actor)
+        skipped = bool(metrics.get("skipped_update", 0))
+        if not skipped:
+            self._actor_stepped = True
+        update_ema(self.learning.ema, self.policy.actor, skipped=skipped)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("apg", elapsed)
         self.phase_times["apg"] += elapsed

@@ -124,6 +124,14 @@ See the {ref}`runnable ablations <tracking-ablations>`. For example,
 `workflow.method.sampling: {kind: uniform}` removes XMimic v2's priority
 sampling while preserving augmentation, actor symmetry and learning rates.
 
+For paired experiments, set `workflow.paired_ablation: true` and the same
+`workflow.seed` on both sides. The policy initializes independently of
+world-model construction. Policy starts and exploration noise use separate
+random generators. These draws match for identical inputs and replay data.
+Differences in learned actions can change subsequent trajectories.
+The default is false to preserve the official presets' random draw order.
+Keep the pairing setting fixed when resuming a run.
+
 (rl-motion-preview)=
 ### Reference preview and body velocity rewards
 
@@ -140,7 +148,10 @@ align_body_velocity_heading: true
 
 Use strictly increasing nonnegative integer offsets. Each clip holds its
 last frame when an offset extends past the end. The number of offsets determines the preview width. Control still targets the next frame.
-Deployment settings take precedence over method defaults from `presets.yaml`.
+Explicit deployment fields take precedence over `workflow.task_options`
+at each level, including nested task and sampler settings. Set training
+compilation under `workflow.execution.compile_mode`. A deployment can set
+its own `env.extensions.motion_tracking.compile_mode` for collection.
 The trainer saves the resolved configuration and observation settings.
 
 Heading alignment rotates reference body linear and angular velocities by
@@ -222,7 +233,9 @@ Replay graphs cover selection, gather and any reflection. Optimizer graphs
 require hidden Muon with fused Adam and complete gradients. The actor
 projection hooks and EMA update stay outside the captured optimizer work.
 The `execution` report in `result.json` and checkpoints shows the actual
-path per stage, including unavailable or warming-up graphs.
+path per stage, including unavailable or warming-up graphs. A stage that
+has not run in this process reports `not_run`, including model fitting
+and window sampling during fixed-model training.
 
 The first two world-model updates warm up the model. The third captures
 and replays the forward loss and parameter gradients for complete windows
@@ -244,10 +257,14 @@ incomplete final metrics record before appending new events.
 
 Training and evaluation use schema 8 checkpoints with a resolved deployment,
 learning components and ordered parameter groups. Changing the optimizer
-layout or LR counter requires a fresh run. Use the producing revision for
+layout, static optimizer hyperparameters or LR counter requires a fresh run. Use the producing revision for
 schema 7 policies and training checkpoints. Their implicit component
-settings cannot validate an ablation resume. A curve must use one run ID, method, training seed and recipe digest.
-Resume keeps the run ID and evaluation cap. The evaluator rejects incomplete EMA state.
+settings cannot validate an ablation resume. A curve must use one run ID,
+training seed and recipe digest. The original preset is retained as provenance
+when resuming from an equivalent expanded recipe. Both evaluation commands
+load the same selected policy and reject incomplete EMA state. A rejected
+actor update never advances EMA. The CLI stops on unhealthy updates and
+retains the most recent healthy training checkpoint.
 All deployments check the ordered joint targets, scales, drives
 and link calibration before restoring training or replaying local policies.
 Changing the robot profile under the same name can invalidate a checkpoint. Use `latest.pt` to resume, including the live actor, optimizers

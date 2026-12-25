@@ -148,10 +148,8 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     """A custom deployment and nested learner overrides must retain their settings."""
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         compose,
-    )
-
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         deployment,
+        recipe_identity,
     )
 
     gym = deployment(
@@ -164,22 +162,31 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
         )
     )
     gym["env"]["extensions"]["motion_tracking"].update(
-        clips=["stand"], reference_displacement=False, xy_feedback=True
+        clips=["stand"],
+        reference_displacement=False,
+        xy_feedback=True,
+        task={"tilt_threshold": 0.9},
     )
     (tmp_path / "custom.json").write_text(json.dumps(gym))
     selector = dict(
         trainer=dict(gym_config="custom.json", num_envs=16),
-        workflow=dict(preset="blinkmimic", learning_batch=8, seed=7),
+        workflow=dict(
+            preset="blinkmimic",
+            learning_batch=8,
+            seed=7,
+            task_options={"task": {"history_steps": 4, "tilt_threshold": 0.7}},
+        ),
         policy=dict(cfg=dict(latent_dim=16)),
         algorithm=dict(cfg=dict(optimizer=dict(learning_rate=0.0005))),
     )
     config = compose(selector, tmp_path)
     flow = config["workflow"]
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-        deployment,
-    )
-
     options = deployment(config)["env"]["extensions"]["motion_tracking"]
+    assert options["task"] == {"tilt_threshold": 0.9, "history_steps": 4}
+    restored = compose(json.loads(json.dumps(config)), tmp_path)
+    assert restored == config
+    assert recipe_identity(restored) == recipe_identity(config)
+    assert deployment(restored) == deployment(config)
     assert options["clips"] == ["stand"] and flow["seed"] == 7
     assert Path(config["trainer"]["gym_config"]) == tmp_path / "custom.json"
     assert options["xy_feedback"] and not options["reference_displacement"]
@@ -196,6 +203,10 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
         collections=1,
     )
     assert workflow._prepare(config, **args)[0] == 1
+    selector["workflow"]["task_options"]["compile_mode"] = "default"
+    with pytest.raises(ValueError, match="workflow.task_options.compile_mode"):
+        compose(selector, tmp_path)
+    del selector["workflow"]["task_options"]["compile_mode"]
     selector["workflow"]["num_envs"] = 4
     with pytest.raises(ValueError, match="num_envs"):
         compose(selector, tmp_path)
@@ -329,7 +340,15 @@ def test_train_rl_ablation_changes_one_component(
     assert actual["config"] == baseline
 
 
-def test_independent_sampling_and_resume_identity(tmp_path):
+@pytest.mark.parametrize(
+    "key,override",
+    [
+        ("sampling", {"kind": "uniform"}),
+        ("ema", {"enabled": False}),
+        ("symmetry", {"tie_actor": False}),
+    ],
+)
+def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     from copy import deepcopy
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         compose,
@@ -342,18 +361,22 @@ def test_independent_sampling_and_resume_identity(tmp_path):
         trainer=dict(gym_config=_deployment("g1")),
         workflow=dict(
             preset="xmimic_v2",
-            method={"sampling": {"kind": "uniform"}, "ema": {"enabled": False}},
+            method={key: override},
         ),
     )
     resolved = compose(recipe, tmp_path)
     validate_recipe(resolved, deployment(resolved))
-    method = resolved["workflow"]["method"]
-    assert method["sampling"] == {"kind": "uniform"}
-    assert method["ema"]["evaluation"] == "live"
-    assert (
-        method["symmetry"]["tie_actor"]
-        and method["augmentation"]["mirror_fraction"] == 0.5
+    baseline = compose(
+        dict(trainer=recipe["trainer"], workflow={"preset": "xmimic_v2"}), tmp_path
     )
+    expected = baseline["workflow"]["method"]
+    if key == "sampling":
+        expected["sampling"] = {"kind": "uniform"}
+    elif key == "ema":
+        expected["ema"].update(enabled=False, evaluation="live")
+    else:
+        expected["symmetry"]["tie_actor"] = False
+    assert resolved == baseline
     resumed = deepcopy(resolved)
     resumed["workflow"]["execution"].update(compile_mode=None, replay_cuda_graph=False)
     assert recipe_identity(resumed) == recipe_identity(resolved)

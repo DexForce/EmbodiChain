@@ -164,10 +164,23 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
         self._bind_dimensions(block)
-        self._build_world()
         e = self.env
         flow = self.workflow
         batch = flow["learning_batch"]
+        # Linear layers initialize on CPU. Isolate world-model draws from
+        # policy initialization and subsequent CPU draws (e.g. critic shuffles).
+        with torch.random.fork_rng(devices=[], enabled=flow["paired_ablation"]):
+            if flow["paired_ablation"]:
+                torch.random.default_generator.manual_seed(flow["seed"] + 2)
+            self._build_world()
+        self.paired_generators = {}
+        if flow["paired_ablation"]:
+            self.paired_generators = {
+                name: torch.Generator(device=e.device).manual_seed(
+                    flow["seed"] + offset
+                )
+                for offset, name in enumerate(("starts", "exploration"), start=3)
+            }
         self.imagined = build_learning_env(
             "MotionTrackingModelRL",
             num_envs=batch,
@@ -179,7 +192,11 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             motion=e.motion,
             task=e.task,
             start_provider=lambda: replay_motion_starts(
-                self.replay, batch, e.task, e.motion
+                self.replay,
+                batch,
+                e.task,
+                e.motion,
+                generator=self.paired_generators.get("starts"),
             ),
         )
         self._build_policy(block, self.imagined)
@@ -249,7 +266,15 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             action = self.env._reference_action(before["frame"])
         else:
             action = self.policy.actor(obs)
-        noise = torch.randn_like(action) * self.workflow["action_noise"]
+        noise = (
+            torch.randn(
+                action.shape,
+                device=action.device,
+                dtype=action.dtype,
+                generator=self.paired_generators.get("exploration"),
+            )
+            * self.workflow["action_noise"]
+        )
         noise[: round(self.env.num_envs * self.deterministic_fraction)] = 0
         step = self.env._measured_step(before, action + noise)
         if self.record_policy_actions:

@@ -58,6 +58,13 @@ class WindowGraph:
             clone_outputs=False,
         )
 
+    @property
+    def graph_status(self) -> str:
+        """Require capture of both selection and data gathering."""
+        if self.filter.is_captured and self.fetch.is_captured:
+            return "cuda_graph"
+        return "eager (warming up)"
+
     def _fetch(
         self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
     ) -> dict[str, torch.Tensor]:

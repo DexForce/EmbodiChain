@@ -17,6 +17,10 @@ from embodichain.extensions.models.dynamics.rwm import (
 )
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
 from embodichain.learning.sl import SupervisedLearner
+from .ema import build_ema
+from .optimizers import HiddenMuon, bind_parameters, install
+from .sampling import WindowGraph, tilted_frames
+from .symmetry import Mirror, TiedActor
 
 __all__: list[str] = []
 
@@ -64,8 +68,10 @@ class TrackingMethod:
     """Own the optimizer, symmetry and sampling choices outside the training loop."""
 
     def __init__(self, config: dict) -> None:
-        self.workflow = config
         self.cfg = config["method"]
+        self.execution = config["execution"]
+        self.batch = config["wm_batch"]
+        self.horizon = config["wm_horizon"]
 
     def bind(
         self,
@@ -75,34 +81,19 @@ class TrackingMethod:
         learner: SupervisedLearner,
         replay: TransitionReplay,
     ) -> None:
-        """Bind optimizers and sampling once both seeded networks exist."""
-        config = self.workflow
-        self.replay = replay
-        device = env.device
-        cfg = self.cfg
-        batch = config["wm_batch"]
-        sampling = cfg["sampling"]
-        self.hard = round(batch * sampling.get("priority_fraction", 0.0))
-        self.flip = round(batch * cfg["augmentation"]["mirror_fraction"])
-        self.priority = None
-        if self.hard:
-            from .sampling import tilted_frames
+        """Install projection on the final optimizer before averaging its actor."""
+        self._bind_optimizers(actor, algorithm, learner)
+        self._bind_symmetry(env, actor, algorithm.optimizer)
+        self.ema = build_ema(actor, self.cfg["ema"])
+        self._bind_sampling(env, replay)
+        if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
+            install(learner.optimizer)
+            install(algorithm.optimizer)
 
-            self.priority = tilted_frames(
-                env.motion, sampling["lookahead"], sampling["tilt_threshold"]
-            )
-
-        self.reflection = self.mirror = self.tied = None
-        tie = cfg["symmetry"]["tie_actor"]
-        if cfg["augmentation"]["mirror_fraction"] or tie:
-            from .symmetry import Mirror
-
-            self.reflection = env.profile.reflection()
-            self.mirror = Mirror(self.reflection, device)
-
-        from .optimizers import HiddenMuon, bind_parameters, install
-
-        muon = cfg["muon"]
+    def _bind_optimizers(
+        self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
+    ) -> None:
+        muon = self.cfg["muon"]
         if muon["world_model"]:
             learner.optimizer = HiddenMuon([learner.model.net], learner.optimizer)
         networks = [
@@ -116,49 +107,55 @@ class TrackingMethod:
         bind_parameters(actor, algorithm.optimizer)
         bind_parameters(algorithm.policy.critic, algorithm.critic_optimizer)
 
+    def _bind_symmetry(
+        self, env: Any, actor: torch.nn.Module, optimizer: torch.optim.Optimizer
+    ) -> None:
+        self.reflection = self.mirror = self.tied = None
+        tie = self.cfg["symmetry"]["tie_actor"]
+        if self.cfg["augmentation"]["mirror_fraction"] or tie:
+            self.reflection = env.profile.reflection()
+            self.mirror = Mirror(self.reflection, env.device)
         if tie:
-            from .symmetry import TiedActor
-
             self.tied = TiedActor(actor, self.mirror, env.task)
-            algorithm.optimizer.register_step_pre_hook(
+            optimizer.register_step_pre_hook(
                 lambda *_: self.tied.project(gradients=True)
             )
-            algorithm.optimizer.register_step_post_hook(lambda *_: self.tied.project())
+            optimizer.register_step_post_hook(lambda *_: self.tied.project())
 
-        self.ema = None
-        ema = cfg["ema"]
-        if ema["enabled"]:
-            self.ema = torch.optim.swa_utils.AveragedModel(
-                actor,
-                use_buffers=ema["use_buffers"],
-                multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(ema["decay"]),
+    def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
+        self.replay = replay
+        sampling = self.cfg["sampling"]
+        self.hard = round(self.batch * sampling.get("priority_fraction", 0.0))
+        self.flip = round(self.batch * self.cfg["augmentation"]["mirror_fraction"])
+        self.priority = None
+        if self.hard:
+            self.priority = tilted_frames(
+                env.motion, sampling["lookahead"], sampling["tilt_threshold"]
             )
-
         self._windows = None
-        execution = config["execution"]
-        if device.type == "cuda" and execution["replay_cuda_graph"]:
-            from .sampling import WindowGraph
-
+        if env.device.type == "cuda" and self.execution["replay_cuda_graph"]:
             self._windows = WindowGraph(
                 replay,
-                batch,
-                config["wm_horizon"],
+                self.batch,
+                self.horizon,
                 mirror=self.mirror,
                 priority=self.priority,
                 hard=self.hard,
                 flip=self.flip,
             )
-        if device.type == "cuda" and execution["optimizer_cuda_graph"]:
-            install(learner.optimizer)
-            install(algorithm.optimizer)
 
-    def windows(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        """Select intact rows before updating measured-data statistics."""
+    @property
+    def replay_status(self) -> str:
+        """Report graph coverage for the complete-window sampler."""
+        return self._windows.graph_status if self._windows is not None else "eager"
+
+    def windows(self) -> dict[str, torch.Tensor]:
+        """Select intact rows before augmentation and measured-data statistics."""
         if self._windows is not None:
-            return self._windows(batch, horizon)
+            return self._windows(self.batch, self.horizon)
         windows = self.replay.sample_complete_windows(
-            batch,
-            horizon,
+            self.batch,
+            self.horizon,
             preferred_frames=self.priority,
             preferred_count=self.hard,
         )

@@ -71,7 +71,11 @@ actor tying in XMimic v2 and restrict BlinkMimic's Muon to the actor.
    done
 
 Compare ``configs/train.json`` with a run of the original agent under the
-same launch settings. It records the resolved ``workflow.method`` and
+same launch settings. To isolate a change in model type or window sampling,
+set ``workflow.paired_ablation: true`` in both recipes and use the same seed.
+This keeps the initial policy independent of model construction and gives
+the policy its own start and exploration draws. The saved configuration
+records the resolved ``workflow.method`` and
 ``workflow.execution`` before the first online update. See
 :ref:`the component settings <motion-recipe-components>` for the individual
 options and checkpoint requirements.
