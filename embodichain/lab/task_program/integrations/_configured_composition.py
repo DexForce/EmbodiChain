@@ -123,7 +123,6 @@ _CALL_TO_SKILL_KIND: dict[str, str] = {
     "simulation.joint_trajectory_phase": "move_joints",
     "simulation.cable_pickup": "pick_up",
     "simulation.cable_place": "place",
-    "simulation.material_slice": "move_end_effector",
 }
 _LOWERER_KIND_TO_CALL_AND_SKILL: dict[str, tuple[str, str]] = {
     "articulation_link_slide": ("simulation.articulation_link_slide", "slide"),
@@ -143,7 +142,7 @@ _LOWERER_KIND_TO_CALL_AND_SKILL: dict[str, tuple[str, str]] = {
     "place_relative": ("simulation.place_relative", "place"),
     "kinematic_joint_replay": ("simulation.kinematic_joint_replay", "move_joints"),
     "joint_trajectory_phase": ("simulation.joint_trajectory_phase", "move_joints"),
-    "material_slice": ("simulation.material_slice", "move_end_effector"),
+    "material_slice": ("simulation.move_end_effector", "move_end_effector"),
 }
 _SINGLE_SLOT_SKILL_KINDS = frozenset(
     {
@@ -1303,24 +1302,6 @@ def _compose_integration_payload(
         key: deepcopy(value) for key, value in scene.items() if key != "contract_id"
     }
     scene_payload.setdefault("registry_id", effective_scene_contract)
-    for rigid_obj in scene_payload.get("rigid_objects", ()):
-        if isinstance(rigid_obj, dict) and rigid_obj.get("graspable") is True:
-            entity_id = rigid_obj.get("entity_id")
-            if isinstance(entity_id, str):
-                implicit_id = f"{entity_id}_grasp"
-                explicit_affs = rigid_obj.get("affordances")
-                if isinstance(explicit_affs, list) and any(
-                    isinstance(a, Mapping) and a.get("entity_id") == implicit_id
-                    for a in explicit_affs
-                ):
-                    raise ValueError(
-                        f"task integration.scene_binding.rigid_objects.{entity_id}.graspable "
-                        f"conflicts with explicit affordance {implicit_id!r}."
-                    )
-                affs = list(explicit_affs) if isinstance(explicit_affs, list) else []
-                affs.insert(0, {"entity_id": implicit_id, "kind": "antipodal_grasp"})
-                rigid_obj.pop("graspable", None)
-                rigid_obj["affordances"] = affs
     robot_profile = {
         "profile_id": deepcopy(skill_profile["profile_id"]),
         "resources": deepcopy(skill_profile["resources"]),

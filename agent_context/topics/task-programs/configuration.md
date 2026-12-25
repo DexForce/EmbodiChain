@@ -158,8 +158,7 @@ continue resolving from `task.<embodiment>.yaml`. Arm-agnostic policies
 `requires`, `scene_binding.contract_id`/`registry_id`, `simulation_uid` (across
 rigid objects, articulations, rigidized articulations, and cables), and
 `profile` subsections (`defaults`, `skill_options`, `effect_monitors`) receive
-deterministic smart defaults when omitted; `scene_binding.rigid_objects[].graspable: true`
-expands to `{entity_id: <entity_id>_grasp, kind: antipodal_grasp}`; stateless
+deterministic smart defaults when omitted; stateless
 `park` lowerers auto-register when the program invokes `park:`; partial
 `skill_options` incrementally fills missing program-referenced calls; and
 `skill_options` / `effect_monitors` accept `REGISTERED_CALL_SHORTHANDS` keys and

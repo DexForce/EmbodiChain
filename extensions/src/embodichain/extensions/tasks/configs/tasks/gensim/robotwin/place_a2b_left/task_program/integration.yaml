@@ -23,7 +23,9 @@ scene_binding:
     simulation_uid: obj_113_coffee_box
     dynamics: dynamic
     semantic_type: box
-    graspable: true
+    affordances:
+    - entity_id: coffee_box_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     pick:

@@ -22,17 +22,23 @@ scene_binding:
     simulation_uid: obj_114_bottle
     dynamics: dynamic
     semantic_type: bottle
-    graspable: true
+    affordances:
+    - entity_id: yellow_bottle_1_grasp
+      kind: antipodal_grasp
   - entity_id: water_bottle_1
     simulation_uid: obj_114_bottle_2
     dynamics: dynamic
     semantic_type: bottle
-    graspable: true
+    affordances:
+    - entity_id: water_bottle_1_grasp
+      kind: antipodal_grasp
   - entity_id: cola_bottle_1
     simulation_uid: obj_114_bottle_3
     dynamics: dynamic
     semantic_type: bottle
-    graspable: true
+    affordances:
+    - entity_id: cola_bottle_1_grasp
+      kind: antipodal_grasp
 profile:
   defaults: {}
   effect_monitors:

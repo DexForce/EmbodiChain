@@ -8,19 +8,27 @@ scene_binding:
   - entity_id: drink_can
     dynamics: dynamic
     semantic_type: drink_can
-    graspable: true
+    affordances:
+    - entity_id: drink_can_grasp
+      kind: antipodal_grasp
   - entity_id: water_bottle
     dynamics: dynamic
     semantic_type: water_bottle
-    graspable: true
+    affordances:
+    - entity_id: water_bottle_grasp
+      kind: antipodal_grasp
   - entity_id: coffee_cup
     dynamics: dynamic
     semantic_type: coffee_cup
-    graspable: true
+    affordances:
+    - entity_id: coffee_cup_grasp
+      kind: antipodal_grasp
   - entity_id: paper_cup
     dynamics: dynamic
     semantic_type: paper_cup
-    graspable: true
+    affordances:
+    - entity_id: paper_cup_grasp
+      kind: antipodal_grasp
   articulations:
   - entity_id: drawer
     dynamics: dynamic

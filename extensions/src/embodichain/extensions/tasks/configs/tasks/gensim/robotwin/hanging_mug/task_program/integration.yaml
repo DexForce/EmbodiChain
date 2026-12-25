@@ -28,7 +28,9 @@ scene_binding:
     simulation_uid: obj_039_mug
     dynamics: dynamic
     semantic_type: mug
-    graspable: true
+    affordances:
+    - entity_id: mug_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

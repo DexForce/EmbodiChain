@@ -19,30 +19,34 @@ scene_binding:
     dynamics: dynamic
     semantic_type: bowl
     affordances:
+    - entity_id: bowl_closer_right_grasp
+      kind: antipodal_grasp
     - entity_id: inside__bowl_closer_right
       kind: container
       native_name: bowl_closer_right_inside
       is_default: true
       object_target_frame: world_axes
       object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.045, 0.0, 0.0, 0.0, 1.0]
-    graspable: true
   - entity_id: bowl_left
     simulation_uid: obj_002_bowl_2
     dynamics: dynamic
     semantic_type: bowl
     affordances:
+    - entity_id: bowl_left_grasp
+      kind: antipodal_grasp
     - entity_id: inside__bowl_left
       kind: container
       native_name: bowl_left_inside
       is_default: true
       object_target_frame: world_axes
       object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.045, 0.0, 0.0, 0.0, 1.0]
-    graspable: true
   - entity_id: bowl_farther_right
     simulation_uid: obj_002_bowl_3
     dynamics: dynamic
     semantic_type: bowl
-    graspable: true
+    affordances:
+    - entity_id: bowl_farther_right_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

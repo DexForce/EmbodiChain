@@ -19,7 +19,9 @@ scene_binding:
   - entity_id: block_2
     dynamics: dynamic
     semantic_type: block
-    graspable: true
+    affordances:
+    - entity_id: block_2_grasp
+      kind: antipodal_grasp
 profile:
   defaults:
     pick_up:

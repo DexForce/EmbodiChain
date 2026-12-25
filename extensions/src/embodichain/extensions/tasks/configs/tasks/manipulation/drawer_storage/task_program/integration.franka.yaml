@@ -32,7 +32,9 @@ scene_binding:
   rigid_objects:
   - entity_id: cube
     dynamics: dynamic
-    graspable: true
+    affordances:
+    - entity_id: cube_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     slide:

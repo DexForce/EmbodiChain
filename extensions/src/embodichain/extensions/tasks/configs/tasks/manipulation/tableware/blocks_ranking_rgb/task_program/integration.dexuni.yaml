@@ -8,7 +8,9 @@ scene_binding:
   - entity_id: block_1
     dynamics: dynamic
     semantic_type: block
-    graspable: true
+    affordances:
+    - entity_id: block_1_grasp
+      kind: antipodal_grasp
   - entity_id: block_2
     dynamics: dynamic
     semantic_type: block
@@ -30,7 +32,9 @@ scene_binding:
   - entity_id: block_3
     dynamics: dynamic
     semantic_type: block
-    graspable: true
+    affordances:
+    - entity_id: block_3_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     pick:

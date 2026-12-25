@@ -22,7 +22,9 @@ scene_binding:
     simulation_uid: obj_041_shoe
     dynamics: dynamic
     semantic_type: shoe
-    graspable: true
+    affordances:
+    - entity_id: sneaker_001_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     pick:

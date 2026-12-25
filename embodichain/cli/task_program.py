@@ -1043,7 +1043,9 @@ def _extract_scene_entities_from_env(
             dynamics = "dynamic" if body_type == "dynamic" else "static"
             binding: dict[str, object] = {"entity_id": uid, "dynamics": dynamics}
             if dynamics == "dynamic":
-                binding["graspable"] = True
+                binding["affordances"] = [
+                    {"entity_id": f"{uid}_grasp", "kind": "antipodal_grasp"}
+                ]
                 if first_dynamic is None:
                     first_dynamic = uid
             rigid_objects.append(binding)
@@ -1193,7 +1195,9 @@ def _run_init(args: argparse.Namespace) -> int:
     if primary_obj is None:
         if rigid_objects:
             primary_obj = str(rigid_objects[0]["entity_id"])
-            rigid_objects[0]["graspable"] = True
+            rigid_objects[0]["affordances"] = [
+                {"entity_id": f"{primary_obj}_grasp", "kind": "antipodal_grasp"}
+            ]
         else:
             raise ValueError(
                 "Selected environment declares no rigid_object or background entities "

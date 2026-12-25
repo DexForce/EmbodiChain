@@ -12,7 +12,9 @@ scene_binding:
     simulation_uid: obj_060_kitchenpot
     dynamics: dynamic
     semantic_type: pot
-    graspable: true
+    affordances:
+    - entity_id: grey_pot_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     coordinated_transport: {}

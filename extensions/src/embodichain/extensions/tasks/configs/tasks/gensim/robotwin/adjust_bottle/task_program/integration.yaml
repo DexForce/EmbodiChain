@@ -12,7 +12,9 @@ scene_binding:
     simulation_uid: obj_001_bottle
     dynamics: dynamic
     semantic_type: bottle
-    graspable: true
+    affordances:
+    - entity_id: cola_bottle_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

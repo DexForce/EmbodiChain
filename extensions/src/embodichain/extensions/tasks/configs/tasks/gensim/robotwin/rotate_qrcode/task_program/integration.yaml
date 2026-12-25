@@ -18,7 +18,9 @@ scene_binding:
     simulation_uid: obj_070_paymentsign
     dynamics: dynamic
     semantic_type: qr_code_board
-    graspable: true
+    affordances:
+    - entity_id: grey_qr_board_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

@@ -76,11 +76,11 @@ scene_binding:
   rigid_objects:
     - entity_id: cube
       dynamics: dynamic
-      graspable: true
+      affordances:
+        - entity_id: cube_grasp
+          kind: antipodal_grasp
 ```
 
-`graspable: true` expands cleanly to `{entity_id: <entity_id>_grasp, kind: antipodal_grasp}`
-and can coexist with explicit `support_surface` or `container` affordances.
 Calibration transforms (`fixed_object_to_eef`, `object_target_pose`, `relative_pose`)
 also accept `{position, yaw_deg}` and `{position, euler_xyz_deg}` in addition to
 `quaternion_xyzw`, `rotation_matrix`, and 16-element flat matrices. Stateless

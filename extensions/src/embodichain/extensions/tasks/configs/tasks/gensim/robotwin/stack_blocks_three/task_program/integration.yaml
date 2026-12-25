@@ -21,30 +21,34 @@ scene_binding:
     dynamics: dynamic
     semantic_type: cube
     affordances:
+    - entity_id: red_cube_grasp
+      kind: antipodal_grasp
     - entity_id: on_red_cube
       kind: support_surface
       native_name: on_red_cube
       is_default: true
       object_target_frame: world_axes
       object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.052, 0.0, 0.0, 0.0, 1.0]
-    graspable: true
   - entity_id: green_cube
     simulation_uid: obj_box_2
     dynamics: dynamic
     semantic_type: cube
     affordances:
+    - entity_id: green_cube_grasp
+      kind: antipodal_grasp
     - entity_id: on_green_cube
       kind: support_surface
       native_name: on_green_cube
       is_default: true
       object_target_frame: world_axes
       object_target_pose: [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.052, 0.0, 0.0, 0.0, 1.0]
-    graspable: true
   - entity_id: blue_cube
     simulation_uid: obj_box_3
     dynamics: dynamic
     semantic_type: cube
-    graspable: true
+    affordances:
+    - entity_id: blue_cube_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

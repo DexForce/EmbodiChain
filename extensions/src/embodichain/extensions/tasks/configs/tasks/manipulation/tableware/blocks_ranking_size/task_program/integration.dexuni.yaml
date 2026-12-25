@@ -7,12 +7,16 @@ scene_binding:
   rigid_objects:
   - entity_id: block_1
     dynamics: dynamic
-    graspable: true
+    affordances:
+    - entity_id: block_1_grasp
+      kind: antipodal_grasp
   - entity_id: block_2
     dynamics: dynamic
   - entity_id: block_3
     dynamics: dynamic
-    graspable: true
+    affordances:
+    - entity_id: block_3_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     pick:

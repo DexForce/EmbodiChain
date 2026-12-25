@@ -798,10 +798,6 @@ def _integration_schema() -> dict[str, Any]:
                                 "collision_role": collision_role_enum,
                                 "semantic_type": _IDENTIFIER,
                                 "default_grasp_affordance": _IDENTIFIER,
-                                "graspable": {
-                                    "type": "boolean",
-                                    "description": "Shorthand for adding {entity_id: '<entity_id>_grasp', kind: antipodal_grasp}.",
-                                },
                                 "affordances": {
                                     "type": "array",
                                     "items": affordance_schema,

@@ -16,7 +16,9 @@ scene_binding:
     simulation_uid: obj_020_hammer
     dynamics: dynamic
     semantic_type: hammer
-    graspable: true
+    affordances:
+    - entity_id: hammer_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

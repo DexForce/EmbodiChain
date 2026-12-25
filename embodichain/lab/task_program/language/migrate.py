@@ -46,7 +46,6 @@ _STANDARD_CALL_TO_SKILL_KIND: dict[str, str] = {
     "simulation.joint_trajectory_phase": "move_joints",
     "simulation.cable_pickup": "pick_up",
     "simulation.cable_place": "place",
-    "simulation.material_slice": "move_end_effector",
 }
 
 _COMPACT_DICT_KEYSETS: tuple[frozenset[str], ...] = (
@@ -367,28 +366,6 @@ def _clean_scene_binding(
                         c = deepcopy(item)
                         if c.get("simulation_uid") == c.get("entity_id"):
                             c.pop("simulation_uid", None)
-                        if sec == "rigid_objects" and isinstance(
-                            c.get("affordances"), list
-                        ):
-                            entity_id = c.get("entity_id")
-                            remaining_affs = []
-                            has_trivial_grasp = False
-                            for aff in c["affordances"]:
-                                if (
-                                    isinstance(aff, dict)
-                                    and aff.get("kind") == "antipodal_grasp"
-                                    and aff.get("entity_id") == f"{entity_id}_grasp"
-                                    and set(aff) <= {"entity_id", "kind"}
-                                ):
-                                    has_trivial_grasp = True
-                                else:
-                                    remaining_affs.append(aff)
-                            if has_trivial_grasp:
-                                c["graspable"] = True
-                                if remaining_affs:
-                                    c["affordances"] = remaining_affs
-                                else:
-                                    c.pop("affordances", None)
                         cleaned.append(c)
                     else:
                         cleaned.append(item)

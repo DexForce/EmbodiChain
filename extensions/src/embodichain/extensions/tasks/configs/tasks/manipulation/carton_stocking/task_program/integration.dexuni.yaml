@@ -8,7 +8,9 @@ scene_binding:
   - entity_id: carton
     dynamics: dynamic
     semantic_type: carton
-    graspable: true
+    affordances:
+    - entity_id: carton_grasp
+      kind: antipodal_grasp
   - entity_id: worktop
     dynamics: static
     semantic_type: worktop

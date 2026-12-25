@@ -11,7 +11,9 @@ scene_binding:
   - entity_id: bottle
     dynamics: dynamic
     semantic_type: bottle
-    graspable: true
+    affordances:
+    - entity_id: bottle_grasp
+      kind: antipodal_grasp
 profile:
   defaults:
     pick_up:

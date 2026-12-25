@@ -76,13 +76,12 @@ scene_binding:
   rigid_objects:
     - entity_id: cube
       dynamics: dynamic
-      graspable: true
+      affordances:
+        - entity_id: cube_grasp
+          kind: antipodal_grasp
 ```
 
-For standard single-grasp rigid objects, `graspable: true` expands cleanly to
-`affordances: [{entity_id: <entity_id>_grasp, kind: antipodal_grasp}]` and can
-coexist with additional `support_surface` or `container` entries under
-`affordances`. The three identities have distinct roles. The parent `entity_id` (`cube`) is
+The three identities have distinct roles. The parent `entity_id` (`cube`) is
 the canonical semantic object used by calls such as `Pick(object="cube")`.
 `simulation_uid` selects the physical object declared in the selected
 environment component and may be omitted whenever it equals `entity_id` (this

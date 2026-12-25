@@ -19,7 +19,9 @@ scene_binding:
     simulation_uid: obj_081_playingcards
     dynamics: dynamic
     semantic_type: playing_cards
-    graspable: true
+    affordances:
+    - entity_id: playing_card_box_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

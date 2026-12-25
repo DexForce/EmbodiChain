@@ -12,12 +12,16 @@ scene_binding:
     simulation_uid: obj_112_tea_box
     dynamics: dynamic
     semantic_type: box
-    graspable: true
+    affordances:
+    - entity_id: yellow_box_grasp
+      kind: antipodal_grasp
   - entity_id: barcode_scanner
     simulation_uid: obj_024_scanner
     dynamics: dynamic
     semantic_type: scanner
-    graspable: true
+    affordances:
+    - entity_id: barcode_scanner_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

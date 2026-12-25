@@ -12,7 +12,9 @@ scene_binding:
     simulation_uid: obj_057_toycar
     dynamics: dynamic
     semantic_type: toy_car
-    graspable: true
+    affordances:
+    - entity_id: pink_toy_car_grasp
+      kind: antipodal_grasp
   articulations:
   - entity_id: cabinet
     simulation_uid: obj_036_cabinet

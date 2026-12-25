@@ -22,7 +22,9 @@ scene_binding:
     simulation_uid: obj_047_mouse
     dynamics: dynamic
     semantic_type: computer_mouse
-    graspable: true
+    affordances:
+    - entity_id: mouse_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

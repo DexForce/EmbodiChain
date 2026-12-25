@@ -23,7 +23,9 @@ scene_binding:
     simulation_uid: obj_105_sauce_can
     dynamics: dynamic
     semantic_type: can
-    graspable: true
+    affordances:
+    - entity_id: sauce_can_grasp
+      kind: antipodal_grasp
 profile:
   skill_options:
     pick:

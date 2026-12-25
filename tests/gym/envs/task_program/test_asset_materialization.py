@@ -331,15 +331,9 @@ def test_materialization_rejects_unadapted_calibration(deployment, tmp_path, inv
             "skill_options", {}
         ).setdefault("pick", {})["fixed_object_to_eef"] = [1.0] * 16
     elif invalid == "local_axis":
-        rigid = integration["scene_binding"]["rigid_objects"][0]
-        rigid.pop("graspable", None)
-        rigid["affordances"] = [
-            {
-                "entity_id": f"{rigid['entity_id']}_grasp",
-                "kind": "antipodal_grasp",
-                "internal_axis": [0, 0, 1],
-            }
-        ]
+        integration["scene_binding"]["rigid_objects"][0]["affordances"][0][
+            "internal_axis"
+        ] = [0, 0, 1]
     elif invalid == "ambiguous_support":
         integration["scene_binding"]["rigid_objects"][1]["affordances"].append(
             {

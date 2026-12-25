@@ -22,7 +22,9 @@ scene_binding:
     simulation_uid: obj_048_stapler
     dynamics: dynamic
     semantic_type: stapler
-    graspable: true
+    affordances:
+    - entity_id: blue_stapler_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

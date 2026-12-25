@@ -97,7 +97,9 @@ task_program:
         - entity_id: cube
           dynamics: dynamic
           semantic_type: cube
-          graspable: true
+          affordances:
+          - entity_id: cube_grasp
+            kind: antipodal_grasp
       profile:
         skill_options:
           pick:

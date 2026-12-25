@@ -26,12 +26,16 @@ scene_binding:
     simulation_uid: obj_075_bread_2
     dynamics: dynamic
     semantic_type: bread
-    graspable: true
+    affordances:
+    - entity_id: square_bread_grasp
+      kind: antipodal_grasp
   - entity_id: round_bun
     simulation_uid: obj_075_bread
     dynamics: dynamic
     semantic_type: bread
-    graspable: true
+    affordances:
+    - entity_id: round_bun_grasp
+      kind: antipodal_grasp
 profile:
   effect_monitors:
     pick:

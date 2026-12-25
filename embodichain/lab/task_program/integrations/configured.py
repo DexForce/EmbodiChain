@@ -449,13 +449,10 @@ def _decode_rigid_object(value: object, *, path: str) -> SimulationRigidObjectBi
                 "collision_role",
                 "semantic_type",
                 "default_grasp_affordance",
-                "graspable",
                 "affordances",
             }
         ),
     )
-    if "graspable" in config:
-        _boolean(config["graspable"], path=f"{path}.graspable")
     return SimulationRigidObjectBinding(
         **_decode_scene_entity_common(config, path=path),
         default_grasp_affordance=_optional_identifier(
@@ -891,7 +888,7 @@ def _decode_entity_affordances(
     """Decode all affordances nested under one validated scene entity."""
     if not isinstance(value, Mapping):
         raise TypeError(f"{path} must be a mapping.")
-    explicit = [
+    return tuple(
         _decode_entity_affordance(
             affordance_value,
             parent_id=parent_id,
@@ -904,23 +901,7 @@ def _decode_entity_affordances(
                 path=f"{path}.affordances",
             )
         )
-    ]
-    if parent_category == "rigid_objects" and value.get("graspable") is True:
-        implicit_id = f"{parent_id}_grasp"
-        if any(aff.entity_id == implicit_id for aff in explicit):
-            raise ValueError(
-                f"{path}.graspable conflicts with explicit affordance {implicit_id!r}."
-            )
-        explicit.insert(
-            0,
-            _decode_entity_affordance(
-                {"entity_id": implicit_id, "kind": "antipodal_grasp"},
-                parent_id=parent_id,
-                parent_category=parent_category,
-                path=f"{path}.graspable",
-            ),
-        )
-    return tuple(explicit)
+    )
 
 
 def _decode_scene(value: object) -> SimulationSceneBinding:

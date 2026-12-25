@@ -113,7 +113,6 @@ derived value and its owner:
 | `scene_binding.contract_id` | `<program_id>_scene_contract` (or `requires.scene_contract` if set) |
 | `scene_binding.registry_id` | `<program_id>_scene` |
 | `scene_binding.*[].simulation_uid` | Same as `entity_id` (applies to `rigid_objects`, `articulations`, `rigidized_articulations`, and `cables`) |
-| `scene_binding.rigid_objects[].graspable` | Setting `graspable: true` expands to `{entity_id: <entity_id>_grasp, kind: antipodal_grasp}` |
 | `runtime_services.registered_semantic_lowerers` (`park`) | Auto-registered when the program calls `park:` and the embodiment exposes a `motion` endpoint |
 | `profile.defaults` | Auto-inferred from `embodiment.skill_profile.resources` when a unique compatible resource exists per slot |
 | `profile.skill_options` | Auto-inferred when omitted; when partially provided, missing calls used by the program are incrementally filled with default options |
@@ -134,7 +133,9 @@ scene_binding:
   rigid_objects:
     - entity_id: cube
       dynamics: dynamic
-      graspable: true
+      affordances:
+        - entity_id: cube_grasp
+          kind: antipodal_grasp
 ```
 
 Reusing one program across robots requires compatible scene identities,

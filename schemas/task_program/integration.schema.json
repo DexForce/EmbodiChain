@@ -113,10 +113,6 @@
                 "minLength": 1,
                 "pattern": "^\\S(.*\\S)?$"
               },
-              "graspable": {
-                "type": "boolean",
-                "description": "Shorthand for adding {entity_id: '<entity_id>_grasp', kind: antipodal_grasp}."
-              },
               "affordances": {
                 "type": "array",
                 "items": {

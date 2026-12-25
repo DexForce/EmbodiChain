@@ -596,13 +596,6 @@ def materialize_asset_deployment(
                 obj["shape"]["collision"] = deepcopy(collision)
             obj["asset_physics_mode"] = "overlay"
             entity["semantic_type"] = descriptor.category
-            if entity.pop("graspable", False):
-                affordances = entity.setdefault("affordances", [])
-                implicit_id = f"{entity['entity_id']}_grasp"
-                if not any(a.get("entity_id") == implicit_id for a in affordances):
-                    affordances.insert(
-                        0, {"entity_id": implicit_id, "kind": "antipodal_grasp"}
-                    )
             for affordance in entity.get("affordances", []):
                 kind = affordance["kind"]
                 if kind not in descriptor.capabilities:

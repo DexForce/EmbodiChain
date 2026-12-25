@@ -258,7 +258,11 @@ def test_migrate_cli_dry_run_check_and_write_roundtrip(tmp_path: Path) -> None:
     after = _inspect_deployment(deploy, explain=True)
     assert after["program_fingerprint"] == before["program_fingerprint"]
     migrated_integ = safe_load_yaml((tp_dir / "integration.yaml").read_text())
-    assert migrated_integ["scene_binding"]["rigid_objects"][0].get("graspable") is True
+    rigid = migrated_integ["scene_binding"]["rigid_objects"][0]
+    assert "simulation_uid" not in rigid
+    assert rigid["affordances"] == [
+        {"entity_id": "cube_grasp", "kind": "antipodal_grasp"}
+    ]
     assert "profile" not in migrated_integ
     main(["migrate", str(tmp_path), "--check"])
 
