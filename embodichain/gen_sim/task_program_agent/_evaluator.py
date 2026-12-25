@@ -2227,7 +2227,7 @@ class SimBridge:
 
 
 _SINGLE_BOOT_EVAL_SCRIPT = """
-import argparse, gc, json, os, random, sys, time
+import argparse, gc, json, os, random, signal, sys, time
 from pathlib import Path
 import gymnasium as gym
 import numpy as np
@@ -2242,10 +2242,19 @@ from embodichain.lab.gym.utils.registration import (
     execute_init_hooks,
 )
 
-selector, seeds_csv, device, renderer, disable_sensor_s, out_root_s = sys.argv[1:7]
+selector, seeds_csv, device, renderer, disable_sensor_s, out_root_s, per_seed_timeout_s_str = sys.argv[1:8]
 seeds = [int(s) for s in seeds_csv.split(",") if s.strip()]
 disable_sensor = disable_sensor_s == "1"
 out_root = Path(out_root_s)
+per_seed_timeout_s = max(1.0, float(per_seed_timeout_s_str))
+
+
+class _SeedTimeoutError(TimeoutError):
+    pass
+
+
+def _on_seed_alarm(_signum, _frame):
+    raise _SeedTimeoutError(f"Seed execution exceeded per_seed_timeout_s={per_seed_timeout_s:g}s")
 
 
 class _FdRedirect:
@@ -2303,67 +2312,106 @@ try:
         argv.append("--disable-sensor")
     args = parser.parse_args(argv)
     cfg, merged, kwargs = build_env_cfg_from_args(args)
+    adapter_factory = getattr(cfg, "task_program_adapter_factory", None)
     env = gym.make(merged["id"], cfg=cfg, **kwargs)
     target = env.unwrapped
     boot_wall_s = round(time.monotonic() - boot_started, 3)
 
-    for seed in seeds:
-        s_dir = out_root / f"seed-{seed}"
-        s_dir.mkdir(parents=True, exist_ok=True)
-        s_log = s_dir / "stock.log"
-        t0 = time.monotonic()
-        rc = 1
-        err_text = None
-        try:
-            with _FdRedirect(s_log):
-                random.seed(seed)
-                np.random.seed(seed)
-                torch.manual_seed(seed)
-                if torch.cuda.is_available():
-                    torch.cuda.manual_seed_all(seed)
-                target._active_task_program_bridge = None
-                target.cfg.seed = seed
-                env.reset(seed=seed, options={"save_data": False})
-                ep_res = execute_demo_episode(env)
-                ok = bool(ep_res.completed and ep_res.all_success)
-                if ok:
-                    target.cfg.trajectory_save_dir = str(s_dir)
-                    env.reset(options={"save_data": True})
-                    rc = 0
-                else:
-                    env.reset(options={"save_data": False})
-                    print(
-                        "Failed demo trace: "
-                        + json.dumps(
-                            ep_res.to_metadata(),
-                            allow_nan=False,
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        ),
-                        flush=True,
-                    )
-                    rc = 1
-        except Exception as err:
-            err_text = f"{type(err).__name__}: {err}"
-            try:
-                with s_log.open("a", encoding="utf-8") as fp:
-                    fp.write(f"\\nSingle-boot eval exception: {err_text}\\n")
-            except Exception:
-                pass
-            try:
-                env.reset(options={"save_data": False})
-            except Exception:
-                pass
+    prev_alarm = signal.signal(signal.SIGALRM, _on_seed_alarm)
+    try:
+        for seed in seeds:
+            s_dir = out_root / f"seed-{seed}"
+            s_dir.mkdir(parents=True, exist_ok=True)
+            s_log = s_dir / "stock.log"
+            t0 = time.monotonic()
             rc = 1
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-        results.append({
-            "seed": seed,
-            "returncode": rc,
-            "wall_s": round(time.monotonic() - t0, 3),
-            "error": err_text,
-        })
+            err_text = None
+            try:
+                signal.setitimer(signal.ITIMER_REAL, per_seed_timeout_s)
+                with _FdRedirect(s_log):
+                    # Recreate task-program adapter so contact observers, monitor state,
+                    # and planner caches never leak across seeds.
+                    if adapter_factory is not None:
+                        old_adapter = getattr(target, "_task_program_adapter", None)
+                        if old_adapter is not None:
+                            close_fn = getattr(old_adapter, "close", None)
+                            if callable(close_fn):
+                                close_fn()
+                            target._task_program_adapter = None
+                        target._active_task_program_bridge = None
+                        target._task_program_adapter = adapter_factory.create_adapter(target)
+                    else:
+                        target._active_task_program_bridge = None
+
+                    # Match stock `embodichain run-task --seed S` two-reset RNG progression:
+                    # 1) gym.make(seed=S) initializes event_manager seed + runs reset invocation 0;
+                    # 2) run_task.main() calls env.reset() (seed=None) advancing to invocation 1.
+                    random.seed(seed)
+                    np.random.seed(seed)
+                    torch.manual_seed(seed)
+                    if torch.cuda.is_available():
+                        torch.cuda.manual_seed_all(seed)
+                    target.cfg.seed = seed
+                    env.reset(seed=seed, options={"save_data": False})
+                    env.reset(options={"save_data": False})
+
+                    ep_res = execute_demo_episode(env)
+                    ok = bool(ep_res.completed and ep_res.all_success)
+                    if ok:
+                        target.cfg.trajectory_save_dir = str(s_dir)
+                        env.reset(options={"save_data": True})
+                        rc = 0
+                    else:
+                        env.reset(options={"save_data": False})
+                        print(
+                            "Failed demo trace: "
+                            + json.dumps(
+                                ep_res.to_metadata(),
+                                allow_nan=False,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            ),
+                            flush=True,
+                        )
+                        rc = 1
+            except _SeedTimeoutError as err:
+                err_text = f"TimeoutError: {err}"
+                try:
+                    with s_log.open("a", encoding="utf-8") as fp:
+                        fp.write(f"\\nSingle-boot per-seed timeout: {err_text}\\n")
+                except Exception:
+                    pass
+                try:
+                    env.reset(options={"save_data": False})
+                except Exception:
+                    pass
+                rc = 124
+            except Exception as err:
+                err_text = f"{type(err).__name__}: {err}"
+                try:
+                    with s_log.open("a", encoding="utf-8") as fp:
+                        fp.write(f"\\nSingle-boot eval exception: {err_text}\\n")
+                except Exception:
+                    pass
+                try:
+                    env.reset(options={"save_data": False})
+                except Exception:
+                    pass
+                rc = 1
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0.0)
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            results.append({
+                "seed": seed,
+                "returncode": rc,
+                "wall_s": round(time.monotonic() - t0, 3),
+                "error": err_text,
+            })
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, prev_alarm)
 except Exception as boot_err:
     boot_wall_s = round(time.monotonic() - boot_started, 3)
     for seed in seeds[len(results):]:
@@ -2475,9 +2523,13 @@ def evaluate_independent(
                 effective_renderer,
                 "1" if disable_sensor else "0",
                 "/eval_out",
+                str(per_seed_timeout_s),
             ]
         )
-        total_timeout = per_seed_timeout_s * max(1, len(seed_list))
+        # Allow one startup window plus one per-seed timeout window per seed.
+        total_timeout = per_seed_timeout_s * max(1, len(seed_list)) + min(
+            180.0, per_seed_timeout_s
+        )
         with serial_lock(lock_paths):
             free_vram = gpu_free_mib()
             if free_vram is not None and free_vram < min_gpu_free_mib:

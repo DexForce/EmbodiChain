@@ -168,10 +168,9 @@ held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
 Only ``--skip-eval`` permits an explicitly empty ``--confirm-seeds`` list.
 A successful run in this mode is ``completed_unverified``, never ``verified``.
 Diagnosis and checkpoint resumes do not qualify a submission. By default,
-``--eval-mode auto`` runs multi-seed independent verification inside one
-isolated read-only ``/bundle`` sandbox (``single-boot``) to avoid repeated
-simulator cold starts while preserving strict isolation from ``/job`` and
-dev caches; pass ``--eval-mode per-seed`` for one cold sandbox per seed.
+``--eval-mode per-seed`` runs each independent verification seed in its own
+cold read-only ``/bundle`` sandbox as the official certification benchmark;
+pass ``--eval-mode single-boot`` for experimental single-boot acceleration.
 Use ``--stop-tokens`` to bound cumulative token spend and
 ``--skip-preflight-diagnose`` to omit baseline preflight diagnosis.
 

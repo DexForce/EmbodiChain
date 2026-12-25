@@ -419,11 +419,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
         status = "rejected_integrity"
     elif agent_error is None and not args.skip_eval:
         eval_seeds = (args.seed, *confirm_seeds)
-        use_single_boot_eval = args.eval_mode == "single-boot" or (
-            args.eval_mode == "auto"
-            and not args.no_resident_worker
-            and len(eval_seeds) > 1
-        )
+        use_single_boot_eval = args.eval_mode == "single-boot"
         independent = evaluate_independent(
             output_dir,
             repo_root=REPO_ROOT,
@@ -789,13 +785,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument(
         "--eval-mode",
-        default="auto",
-        choices=("auto", "single-boot", "per-seed"),
+        default="per-seed",
+        choices=("per-seed", "single-boot"),
         help=(
-            "Independent evaluation execution mode: 'single-boot' runs all eval seeds inside "
-            "one isolated read-only /bundle + eval_cache sandbox (1 cold boot, low RAM); "
-            "'per-seed' spawns a separate cold sandbox per seed; 'auto' (default) uses "
-            "'single-boot' for multi-seed runs unless --no-resident-worker is set."
+            "Independent evaluation execution mode: 'per-seed' (default, official "
+            "certification path) spawns one isolated cold sandbox per seed; "
+            "'single-boot' (experimental) reuses one isolated read-only /bundle + "
+            "eval_cache sandbox across all eval seeds."
         ),
     )
     run_p.add_argument(

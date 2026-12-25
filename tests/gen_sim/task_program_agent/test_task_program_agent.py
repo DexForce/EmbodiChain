@@ -1278,6 +1278,7 @@ def test_cli_defaults_and_diagnostic_options() -> None:
     assert run.stop_usd is None and run.service_tier == "priority"
     assert not run.skip_sanity_probe and not run.no_resident_worker
     assert run.eval_workers == 2 and run.renderer == "auto"
+    assert run.eval_mode == "per-seed"
     assert cli._parse_dev_verify_seeds(run.dev_verify_seeds, run.seed) == (101, 202)
     diag = parser.parse_args(
         ["diagnose", "--deployment", "task.yaml", "--sandboxed", "--seeds", "0,101"]
@@ -1553,6 +1554,7 @@ def test_single_boot_independent_eval_preserves_isolation_and_seed_order(
         assert {"/src", "/src/extensions/src"}.issubset(paths)
         assert cmd[cmd.index("/bundle") - 2] == "--ro-bind"
         assert cmd[cmd.index("/eval_out") - 2] == "--bind"
+        assert float(cmd[-1]) == 120.0
         seeds = [int(s) for s in cmd[cmd.index("/bundle/task.yaml") + 1].split(",")]
         eval_root = Path(cmd[cmd.index("/eval_out") - 1])
         rows = []
@@ -1575,6 +1577,7 @@ def test_single_boot_independent_eval_preserves_isolation_and_seed_order(
         job.output_dir,
         **resources,
         seeds=(0, *HIDDEN),
+        per_seed_timeout_s=120.0,
         single_boot=True,
     )
     assert len(launched) == 1
