@@ -136,7 +136,9 @@ soft.set_nodal_state(state, env_ids=[0])
 For a tetrahedral volume, use `get_surface_vertices()` and
 `get_surface_triangles()` for the rendered surface.
 `get_collision_surface_triangles()` indexes the simulated body nodes on its
-physical boundary. For a material-point volume, read `data.nodal_pos_w` for
+physical boundary. Use `soft.reset(env_ids=[3, 0])` to clear the selected
+tetrahedral replicas' plastic history without resetting other bodies.
+For a material-point volume, read `data.nodal_pos_w` for
 geometry and reset through `SimulationManager.reset_objects_state()` to
 restore the solver history.
 

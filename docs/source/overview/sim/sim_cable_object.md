@@ -124,6 +124,9 @@ its loads and Dahl history while leaving other cables intact. Each welded
 endpoint must still match its original fixed frame. If the parent moved,
 restore the attachment first or reset the entire environment. A conflicting
 attachment rejects the selection before the first state change.
+Pass unique row indices as a one-dimensional integer tensor or sequence.
+For example, `cable.reset(env_ids=[3, 0])` reuses the bound cable batch.
+An empty selection leaves all replicas untouched.
 
 For an episode reset including attached robots, other physical
 assets, targets, and supported controls, call

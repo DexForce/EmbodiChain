@@ -7,7 +7,7 @@ topics:
 - id: simulation-system
   title: Simulation System
   aliases: [simulation system, simulation manager, Newton physics backend, motion module, sim motion, camera attachment, 运动能力模块, 仿真系统, 仿真管理器]
-  keywords: [CablePlasticityCfg, ClothPlasticityCfg, SoftBodyPlasticityCfg, set_newton_contact_properties, nvmax_buckets, offline_lobe_sampling, GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg, 3DGS, Gaussian visual, SimulationManager, SimulationManagerCfg, RenderCfg, DenoisingCfg, DenoisingMode, DLSSCfg,
+  keywords: [CablePlasticityCfg, ClothPlasticityCfg, SoftBodyPlasticityCfg, get_newton_contact_properties, set_newton_contact_properties, nvmax_buckets, offline_lobe_sampling, GaussianSplatCfg, VisualElementCfg, GaussianRenderCfg, 3DGS, Gaussian visual, SimulationManager, SimulationManagerCfg, RenderCfg, DenoisingCfg, DenoisingMode, DLSSCfg,
     NRDCfg, DLSS, NRD, frame_time_delta_ms, explicit physics stepping, simulation_time, arena, DexSim, UsdImportCfg, UsdImportResult, root_prim_path, LightCfg, LightBatch, 灯光批次, PhysicsBackendCfg,
     TetrahedralModelCfg, TriangleSurfaceModelCfg, MaterialPointModelCfg, MJMPM,
     DeformableAttachmentCfg, DeformableCollisionFilterDesc, attachment_rest_lengths, ParticleSeamReleaseCfg, ParticleCurveDriveCfg, deformable attachment, composite USD, 组合 USD, 粒子缝线, 材料曲线驱动,

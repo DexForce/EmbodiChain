@@ -579,7 +579,7 @@ class DeformableObject(BatchEntity):
         model = getattr(self.cfg, "model", None) or self.cfg
         return getattr(getattr(model, "attrs", None), "plasticity", None) is not None
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> None:
         """Restore selected replicas, including their material history."""
         from ...common import _validated_env_ids
 
@@ -588,7 +588,7 @@ class DeformableObject(BatchEntity):
         if not ids:
             return
         if self.has_plasticity:
-            self._spawn_result.reset_objects([self._entities[i] for i in ids])
+            self.data.batch.reset(rows=None if env_ids is None else ids)
         else:
             self._restore_pose(ids)
         self.restore_visual_material(env_ids=ids)

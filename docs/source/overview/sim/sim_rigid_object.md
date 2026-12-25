@@ -182,13 +182,39 @@ sim.set_newton_contact_properties(
 )
 ```
 
-Only explicitly supplied fields change. The same values apply to all selected
-replicas and all their target collision shapes. Existing contacts respond on
+Only explicitly supplied fields change. The edit applies to every collision
+shape of each selected body or link. Existing contacts respond on
 the next physics step. The method returns the number of updated replicas.
 The solver must support the requested material fields. A missing collider,
 a field controlled by a registered schedule, or an unsupported field fails
 before writes. Set `condim`, `priority`, `solref` and collision masks before
 building the scene. Explicit pair settings can override a shape value.
+
+For N selected environments and L links, supply a scalar, one value per
+environment `(N,)` or `(N, 1)`, a common set of link values `(1, L)`, or
+an `(N, L)` tensor. Append a final axis of length five for `solimp`.
+The row order follows `env_ids`. A rigid body has one column. A single
+shared body requires all environments and has just one physical row.
+
+```python
+import torch
+
+rows = torch.tensor([3, 0], device=sim.device)
+sim.set_newton_contact_properties(
+    "block", env_ids=rows, dynamic_friction=[0.25, 0.75]
+)
+out = torch.empty((2, 1), device=sim.device)
+sim.get_newton_contact_properties(
+    "block", env_ids=rows, out={"dynamic_friction": out}
+)
+```
+
+`get_newton_contact_properties` reads live values from the first collision
+shape of each body or link. Request fields by their setter names. With no
+`fields` or `out` argument it returns a dictionary containing `dynamic_friction`.
+Reuse contiguous output tensors to avoid allocating results in a loop.
+GPU writes synchronize the selected values for validation and retention
+across scene rebuilds. Pass the same row and link order to reuse the index map.
 
 ### Collision & Filtering
 

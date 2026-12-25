@@ -353,6 +353,45 @@ def _check_plasticity(graph: bool, joint_file: Path) -> None:
             sheet.set_nodal_state(loaded)
         sim.update(step=20)
         first, second = sheets
+        links = ["slider", "base"]
+        rows = torch.tensor([1, 0], device=sim.device)
+        friction = torch.tensor([[0.21, 0.32], [0.43, 0.54]], device=sim.device)
+        assert (
+            sim.set_newton_contact_properties(
+                "carriage",
+                link_names=links,
+                env_ids=rows,
+                dynamic_friction=friction,
+                kd=[10.0, 20.0],
+            )
+            == 2
+        )
+        actual_fields = sim.get_newton_contact_properties(
+            "carriage", link_names=links[::-1], fields=["dynamic_friction", "kd"]
+        )
+        torch.testing.assert_close(
+            actual_fields["dynamic_friction"], friction.flip((0, 1))
+        )
+        torch.testing.assert_close(
+            actual_fields["kd"],
+            torch.tensor([[20.0, 20.0], [10.0, 10.0]], device=sim.device),
+        )
+        invalid = friction.clone()
+        invalid[-1, -1] = float("nan")
+        with pytest.raises(ValueError, match="mu"):
+            sim.set_newton_contact_properties(
+                "carriage",
+                link_names=links,
+                env_ids=rows,
+                dynamic_friction=invalid,
+                kd=30.0,
+            )
+        with torch.cuda.stream(torch.cuda.Stream(device=sim.device)):
+            unchanged = sim.get_newton_contact_properties(
+                "carriage", link_names=links[::-1], fields=["dynamic_friction", "kd"]
+            )
+            for name, reference in actual_fields.items():
+                torch.testing.assert_close(unchanged[name], reference)
         assert (
             sim.set_newton_contact_properties(
                 "carriage", link_name="slider", env_ids=[0], dynamic_friction=0.72
@@ -424,7 +463,8 @@ def _deformable_reports(
     work_dir = tmp_path_factory.mktemp("deformable-attachments")
     joint_file = work_dir / "carriage.urdf"
     joint_file.write_text(
-        """<robot name="carriage"><link name="base"/>
+        """<robot name="carriage"><link name="base">
+<collision><origin xyz="0 0 -2"/><geometry><sphere radius=".001"/></geometry></collision></link>
 <link name="slider"><inertial><mass value="0.4"/><inertia ixx=".002" iyy=".002" izz=".002" ixy="0" ixz="0" iyz="0"/></inertial>
 <collision><origin xyz="0 0 -1"/><geometry><sphere radius=".001"/></geometry></collision></link>
 <joint name="slide" type="prismatic"><parent link="base"/><child link="slider"/>

@@ -57,6 +57,19 @@ from typing import (
 )
 from dataclasses import dataclass, asdict, field, MISSING, replace
 
+_ContactValue = (
+    float | Sequence[float] | Sequence[Sequence[float]] | np.ndarray | torch.Tensor
+)
+_CONTACT_FIELDS = {
+    "dynamic_friction": "mu",
+    "torsional_friction": "mu_torsional",
+    "rolling_friction": "mu_rolling",
+    **{
+        name: name
+        for name in ("ke", "kd", "kf", "ka", "kh", "restitution", "solimp", "solmix")
+    },
+}
+
 # Global cache directories
 SIM_CACHE_DIR = Path.home() / ".cache" / "embodichain_cache"
 MATERIAL_CACHE_DIR = SIM_CACHE_DIR / "mat_cache"
@@ -1768,62 +1781,157 @@ class SimulationManager:
         for control in controls:
             scene.builder.add_runtime_control(control)
 
+    def _newton_contact_batch(
+        self,
+        uid: str,
+        link_name: str | None,
+        link_names: Sequence[str] | None,
+        env_ids: Sequence[int] | torch.Tensor | None,
+    ) -> tuple[Any, tuple[str, ...] | None, list[int] | None]:
+        """Reuse the topology-bound object views, including static colliders."""
+        from ._startup_summary import scene_is_ready
+
+        if not self.is_newton_backend or not scene_is_ready(self):
+            raise RuntimeError(
+                "Prepare the Newton scene before accessing contact properties."
+            )
+        if link_names is not None and (
+            link_name is not None or isinstance(link_names, str)
+        ):
+            raise ValueError("Use link_name or a sequence of link_names.")
+        links = (
+            tuple(link_names)
+            if link_names is not None
+            else ((link_name,) if link_name is not None else None)
+        )
+        if uid in self._rigid_objects:
+            if links is not None:
+                raise ValueError("Rigid objects do not accept link names.")
+            body = self._rigid_objects[uid]
+            view = (
+                body._static_friction_view()
+                if body._data is None
+                else body._data.body_view
+            )
+        elif uid in self._robots or uid in self._articulations:
+            if not links:
+                raise ValueError("Specify link_name or link_names for an articulation.")
+            arm = self._robots[uid] if uid in self._robots else self._articulations[uid]
+            view = arm._data.articulation_view
+        else:
+            raise KeyError(f"No rigid object, robot or articulation named {uid!r}.")
+        batch = view.batch
+        rows = (
+            None if env_ids is None else self._normalize_env_ids(env_ids, self.num_envs)
+        )
+        if len(batch) != self.num_envs and rows != []:
+            if len(batch) != 1 or (rows is not None and len(rows) != self.num_envs):
+                raise ValueError("A shared contact target needs all environments.")
+            rows = None
+        return batch, links, rows
+
+    def get_newton_contact_properties(
+        self,
+        uid: str,
+        *,
+        fields: Sequence[str] | None = None,
+        link_name: str | None = None,
+        link_names: Sequence[str] | None = None,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+        out: Mapping[str, torch.Tensor] | None = None,
+    ) -> dict[str, torch.Tensor]:
+        """Read current primary-shape properties in requested environment and link order.
+
+        Use the field names of :meth:`set_newton_contact_properties`. By default
+        read dynamic friction, or all keys in ``out`` if provided. For N selected
+        replicas and L links each tensor has shape (N, L). Rigid bodies use
+        L = 1 and shared bodies have one row. ``solimp`` has shape (N, L, 5).
+        Pass contiguous output tensors to reuse storage across calls.
+        """
+        batch, links, rows = self._newton_contact_batch(
+            uid, link_name, link_names, env_ids
+        )
+        if fields is None:
+            fields = tuple(out) if out is not None else ("dynamic_friction",)
+        if isinstance(fields, str) or not fields or len(set(fields)) != len(fields):
+            raise ValueError(
+                "fields must be a non-empty sequence of distinct contact field names."
+            )
+        if set(fields) - _CONTACT_FIELDS.keys():
+            raise ValueError(
+                f"Unknown contact fields: {sorted(set(fields) - _CONTACT_FIELDS.keys())}"
+            )
+        shape = (len(batch) if rows is None else len(rows), len(links) if links else 1)
+        if out is not None and set(out) != set(fields):
+            raise ValueError("out must contain exactly the requested fields.")
+        result = {}
+        for field_name in fields:
+            expected = shape + ((5,) if field_name == "solimp" else ())
+            if out is None:
+                value = torch.empty(expected, device=self.device, dtype=torch.float32)
+            else:
+                value = out[field_name]
+                if not isinstance(value, torch.Tensor) or value.shape != expected:
+                    raise ValueError(
+                        f"{field_name} output must be a tensor of shape {expected}."
+                    )
+            result[field_name] = value
+        outputs = {_CONTACT_FIELDS[k]: v for k, v in result.items()}
+        if links is None:
+            batch.fetch_contact_properties(rows=rows, **outputs)
+        else:
+            batch.fetch_link_contact_properties(link_names=links, rows=rows, **outputs)
+        return result
+
     def set_newton_contact_properties(
         self,
         uid: str,
         *,
         link_name: str | None = None,
+        link_names: Sequence[str] | None = None,
         env_ids: Sequence[int] | torch.Tensor | None = None,
-        dynamic_friction: float | None = None,
-        torsional_friction: float | None = None,
-        rolling_friction: float | None = None,
-        ke: float | None = None,
-        kd: float | None = None,
-        kf: float | None = None,
-        ka: float | None = None,
-        kh: float | None = None,
-        restitution: float | None = None,
-        solimp: Sequence[float] | None = None,
-        solmix: float | None = None,
+        dynamic_friction: _ContactValue | None = None,
+        torsional_friction: _ContactValue | None = None,
+        rolling_friction: _ContactValue | None = None,
+        ke: _ContactValue | None = None,
+        kd: _ContactValue | None = None,
+        kf: _ContactValue | None = None,
+        ka: _ContactValue | None = None,
+        kh: _ContactValue | None = None,
+        restitution: _ContactValue | None = None,
+        solimp: (
+            Sequence[float]
+            | Sequence[Sequence[float]]
+            | Sequence[Sequence[Sequence[float]]]
+            | np.ndarray
+            | torch.Tensor
+            | None
+        ) = None,
+        solmix: _ContactValue | None = None,
     ) -> int:
-        """Apply one sparse Newton material update to selected replicas.
+        """Edit all collision shapes of selected Newton bodies or links.
 
-        Call between updates after :meth:`prepare`. Use the exact link name
-        for a robot or articulation. Coefficients use the same units as
-        NewtonRigidBodyMaterialCfg. Unspecified fields stay unchanged.
-        Rebuild-only fields such as condim belong in the initial config.
-        The selected solver must support each field. An explicit contact
-        pair can override the edited shape properties.
+        Call between updates after :meth:`prepare`. Select one link with
+        ``link_name`` or multiple links with ``link_names``. For N replicas and
+        L links, pass a scalar, (N,), (N, 1), (1, L) or (N, L) values in
+        selection order. Append a final axis of five for ``solimp``. Units
+        match NewtonRigidBodyMaterialCfg. Unspecified fields stay unchanged.
+        Solver support and scheduled writers are checked before the edit.
+        Set rebuild-only fields such as condim when creating the scene.
+        An explicit contact pair can override the edited shape properties.
 
         Returns:
             Number of object replicas edited. A failed preflight writes none.
         """
-        from ._startup_summary import scene_is_ready
-
-        if not self.is_newton_backend or not scene_is_ready(self):
-            raise RuntimeError(
-                "Prepare the Newton scene before editing contact properties."
-            )
-        if (
-            uid not in self._rigid_objects
-            and uid not in self._robots
-            and uid not in self._articulations
-        ):
-            raise KeyError(f"No rigid object, robot or articulation named {uid!r}.")
-        ids = self._normalize_env_ids(env_ids, self.num_envs)
-        if not ids:
+        batch, links, rows = self._newton_contact_batch(
+            uid, link_name, link_names, env_ids
+        )
+        if rows == []:
             return 0
-        handles = self._spawn_scene.handles(uid)
-        if len(handles) == self.num_envs:
-            targets = [handles[i] for i in ids]
-        elif len(handles) == 1 and len(ids) == self.num_envs:
-            targets = list(handles)
-        else:
-            raise ValueError("A shared contact target needs all environments.")
         values = dict(
-            mu=dynamic_friction,
-            mu_torsional=torsional_friction,
-            mu_rolling=rolling_friction,
+            dynamic_friction=dynamic_friction,
+            torsional_friction=torsional_friction,
+            rolling_friction=rolling_friction,
             ke=ke,
             kd=kd,
             kf=kf,
@@ -1833,11 +1941,10 @@ class SimulationManager:
             solimp=solimp,
             solmix=solmix,
         )
-        return self.spawn_result.apply_newton_contact_properties(
-            targets,
-            link_name=link_name,
-            **{key: value for key, value in values.items() if value is not None},
-        )
+        edits = {_CONTACT_FIELDS[k]: v for k, v in values.items() if v is not None}
+        if links is None:
+            return batch.apply_contact_properties(rows=rows, **edits)
+        return batch.apply_link_contact_properties(link_names=links, rows=rows, **edits)
 
     def register_contact_material_schedule(
         self,

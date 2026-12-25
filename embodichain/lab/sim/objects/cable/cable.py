@@ -298,7 +298,7 @@ class CableObject(BatchEntity):
         """
         raise NotImplementedError("A cable has no single rigid root pose.")
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> None:
         """Restore selected cable creation states and clear their pending loads.
 
         Only the selected cables lose their Dahl history. Fixed attachments
@@ -309,9 +309,8 @@ class CableObject(BatchEntity):
             env_ids: Selected environments; None selects all.
         """
         self._require_bound()
-        ids = self._resolve_env_ids(env_ids)
-        if ids:
-            self._spawn_result.reset_objects([self._entities[i] for i in ids])
+        assert self._data is not None
+        self._data.batch.reset(rows=env_ids)
 
     def destroy(self) -> None:
         """Reject individual removal; the manager releases the owning Scene."""

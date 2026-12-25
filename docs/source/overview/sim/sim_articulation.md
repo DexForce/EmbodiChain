@@ -29,6 +29,24 @@ participate in the joint chain. Add collision geometry to the source when
 contact is required. For an existing collision link, see the
 [Newton contact material API](sim_rigid_object.md#edit-newton-contact-material).
 
+For a robot with two colliding finger links, columns follow the supplied
+link names. In this example the first row belongs to environment 3.
+
+```python
+links = ["left_finger", "right_finger"]
+sim.set_newton_contact_properties(
+    "arm", link_names=links, env_ids=[3, 0],
+    dynamic_friction=[[0.3, 0.4], [0.7, 0.8]], kd=[10.0, 20.0],
+)
+material = sim.get_newton_contact_properties(
+    "arm", link_names=links, env_ids=[3, 0], fields=["dynamic_friction", "kd"]
+)
+```
+
+Each output has shape `(2, 2)`. Use `link_name` for a single link or
+`link_names` for distinct link names. A missing collider, invalid value
+or scheduled writer conflict rejects the entire update before writing.
+
 ## Setup & Initialization
 
 Run this headless example from the repository root. The bundled hinge URDF

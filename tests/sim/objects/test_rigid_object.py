@@ -129,11 +129,35 @@ def test_live_contact_edit_respects_scheduled_fields_and_replicas() -> None:
         sim.update(step=1)
         torch.testing.assert_close(surface.get_friction(), expected)
         assert not sim.spawn_result.needs_rebuild
+        rows = torch.tensor([1, 0], device=sim.device)
+        values = torch.tensor([0.19, 0.63], device=sim.device)
+        assert (
+            sim.set_newton_contact_properties(
+                "surface", env_ids=rows, dynamic_friction=values
+            )
+            == 2
+        )
+        expected = values.flip(0)
+        output = torch.empty((2, 1), device=sim.device)
+        result = sim.get_newton_contact_properties(
+            "surface", env_ids=rows, out={"dynamic_friction": output}
+        )
+        assert result["dynamic_friction"] is output
+        torch.testing.assert_close(output[:, 0], values)
+        with pytest.raises(ValueError, match="scheduled writer"):
+            sim.set_newton_contact_properties(
+                "surface", env_ids=rows, dynamic_friction=0.5, ke=[100.0, 200.0]
+            )
+        torch.testing.assert_close(surface.get_friction(), expected)
         sim.add_rigid_object(
             RigidObjectCfg(uid="extra", shape=CubeCfg(), init_pos=(0, 0, 2))
         )
         sim.prepare()
         torch.testing.assert_close(surface.get_friction(), expected)
+        torch.testing.assert_close(
+            sim.get_newton_contact_properties("surface")["dynamic_friction"][:, 0],
+            expected,
+        )
     finally:
         sim.close()
 

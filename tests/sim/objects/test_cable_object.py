@@ -93,6 +93,11 @@ class _CableBatch:
         self.pose[self.selection] = pose
         self.velocity[self.selection] = velocity
 
+    def reset(self, *, rows=None):
+        ids = slice(None) if rows is None else rows
+        self.pose[ids] = self.default_pose[ids]
+        self.velocity[ids] = self.default_velocity[ids]
+
 
 def _handles() -> list[Mock]:
     handles = [Mock(spec=SpawnedCable), Mock(spec=SpawnedCable)]
@@ -518,7 +523,9 @@ def test_writes_convert_once_and_preserve_unselected_environment() -> None:
     torch.testing.assert_close(cable.data.segment_state_w[0], before[0])
     assert batch.writes == 1
     cable.reset(env_ids=[1])
-    cable._spawn_result.reset_objects.assert_called_once_with([cable._entities[1]])
+    torch.testing.assert_close(batch.pose[1], batch.default_pose[1])
+    torch.testing.assert_close(batch.velocity[1], batch.default_velocity[1])
+    torch.testing.assert_close(cable.data.segment_state_w[0], before[0])
     # A segment teleport would clear history for other cables as well.
     assert batch.writes == 1
 

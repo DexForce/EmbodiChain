@@ -69,6 +69,9 @@ edges, including boundary edges. Only interior hinges bend.
 
 Between physics updates, `paper.reset(env_ids=[0])` restores the original
 shape and clears its bending and in-plane history only in environment 0.
+For multiple replicas, pass a sequence or one-dimensional tensor of unique
+environment IDs. Plastic sheets and tetrahedral solids reuse their particle
+batch and preserve unselected material history.
 Writing nodal positions alone preserves plasticity. Use
 `python -m examples.sim.plasticity.paper_crease` to compare two sheets
 under one sliding press and inspect the residual fold after release.

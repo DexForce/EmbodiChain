@@ -51,10 +51,14 @@ Pending Newton topology/descriptor changes requiring a new immutable model
 become usable only after preparation. Keep model rebuilding in Spawn; object
 facades must not create a second runtime ownership path.
 
-`SimulationManager.set_newton_contact_properties` edits a prepared Newton
-rigid body or exact link. Resolve handles from the current Spawn revision.
-DexSim checks all selected shapes and schedule conflicts before applying
-the sparse update. Rebuild-only options stay in creation-time configuration.
+`SimulationManager.get_newton_contact_properties` and
+`set_newton_contact_properties` reuse the bound rigid or articulation batch.
+Rows follow `env_ids`, columns follow `link_names`. Reads gather the first
+shape and writes update every shape. DexSim checks the entire selection,
+including scheduled writers, before committing. Rebuild-only options stay in
+creation-time configuration. Cable and plastic deformable resets delegate
+to `batch.reset(rows=...)`. A mixed selection uses one `Scene.reset_objects`
+call for cross-object preflight.
 
 ## Reset and native lifetime
 
