@@ -1,5 +1,6 @@
 # Differentiable manipulation experiments
 
+- [Reproduce the 22 seed-11 comparisons](REPRODUCE.md)
 - [Setup, assets and experiment commands](MANIPULATION.md)
 - [Franka cable lift with native rods and two-way proxy coupling](NATIVE_CABLE.md)
 

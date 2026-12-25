@@ -199,3 +199,35 @@ def test_study_does_not_feed_hard_seat_events_back_into_actions(arm, control) ->
     torch.testing.assert_close(df, torch.full((3,), 0.1))
     env.held.zero_()
     assert torch.equal(v, env._features(*args))
+
+
+def test_position_carry_recovers_sub_ulp_translation_without_changing_vjp(arm) -> None:
+    """Individual increments round away, but the physical displacement accumulates."""
+    env = arm(study_control="c0")
+    env.task = "forge_nut"
+    env.mj_model = SimpleNamespace(
+        nv=16,
+        jnt_qposadr=range(11),
+        jnt_dofadr=range(11),
+        jnt_type=[3] * 10 + [0],
+        opt=SimpleNamespace(integrator=3),
+    )
+    env.enable_position_carry()
+    x = env._phys_state.clone()
+    x[:, 0] = 1.0
+    x[:, 10] = -1.0
+    x[:, 13] = 1.0
+    x[:, 17] = 2**-26 / env.dt
+    x[:, 27] = -x[:, 17]
+    raw = x.clone().requires_grad_()
+    for _ in range(8):
+        raw = x.detach().clone().requires_grad_()
+        x = env._after_integration(x, raw)
+    assert torch.equal(x[:, 0], torch.full((3,), 1.0 + 2**-23))
+    assert torch.equal(x[:, 10], -x[:, 0])
+    assert torch.equal(x[:, 13:], raw[:, 13:])
+    torch.testing.assert_close(
+        torch.autograd.grad(x.sum(), raw)[0], torch.ones_like(raw)
+    )
+    with pytest.raises(RuntimeError, match="already initialized"):
+        env.enable_position_carry()

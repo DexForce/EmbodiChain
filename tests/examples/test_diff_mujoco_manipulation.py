@@ -1594,6 +1594,25 @@ def test_guarded_pin_exploration_and_batch_boundaries() -> None:
 
 
 @pytest.mark.no_sim
+def test_published_nut_score_excludes_nominal_and_keeps_timeout_separate() -> None:
+    """Nominal successes and late corrections cannot inflate the three stress blocks."""
+    from examples.learning.diff_mujoco_rl.reproduce import _score
+
+    reference = np.zeros((600, 1024), bool)
+    reference[:, :256] = True
+    reference[448, [256, 512, 768]] = True
+    reference[449, [256, 512, 769]] = True
+    held = np.ones_like(reference)
+    held[599, 512] = False
+    safe = np.ones_like(reference)
+    rows = dict(reference=reference, held=held, safe=safe)
+    assert _score("forge_nut", rows) == dict(hits=3, total=768, joint=1)
+    assert _score("nut", rows) == dict(hits=767, total=768)
+    safe[0, 256] = False
+    assert _score("forge_nut", rows) == dict(hits=3, total=768, joint=0)
+
+
+@pytest.mark.no_sim
 def test_timed_endpoints_and_ppo_recovery() -> None:
     """A last-frame correction must not become a native timeout success."""
     from examples.learning.diff_mujoco_rl.run_gradient_study import (

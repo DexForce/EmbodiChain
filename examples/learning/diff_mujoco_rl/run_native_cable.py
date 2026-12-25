@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Train native cable lifting on equal budgets and compare paired holdouts.
+"""Train native cable or rigid cube lifting on equal budgets and compare paired holdouts.
 
 Run this module with --method apg, no_coupling or ppo, then --compare
 with the same output root. Only the final checkpoint sees the holdout.
@@ -35,10 +35,14 @@ import torch
 
 if TYPE_CHECKING:
     from .tasks.native_cable_env import NativeCableEnv
+    from .tasks.native_cube import NativeCubeEnv
 
 __all__ = ["main"]
 
 _METHODS = ("apg", "no_coupling", "ppo")
+_CUBE = "native_cube"
+_CUBE_METHODS = ("apg", "no_transfer", "ppo")
+_CUBE_START = ("state", "goal")
 _VALIDATION = 1500100
 _HOLDOUT = 1500128
 _CAPTURE_HOLDOUT = 1600128
@@ -54,16 +58,16 @@ def _save(path: Path, data: dict[str, Any]) -> None:
     pending.replace(path)
 
 
-def _initial(env: NativeCableEnv) -> dict[str, np.ndarray]:
+def _initial(env: NativeCableEnv | NativeCubeEnv) -> dict[str, np.ndarray]:
     return {
         f"initial_{name}": getattr(env, name).detach().cpu().numpy().copy()
-        for name in _INITIAL
+        for name in (_CUBE_START if env.robot == _CUBE else _INITIAL)
     }
 
 
 def _digest(data: dict[str, np.ndarray]) -> str:
     digest = hashlib.sha256()
-    for key in _INITIAL:
+    for key in (_CUBE_START if "initial_state" in data else _INITIAL):
         digest.update(data[f"initial_{key}"].tobytes())
     return digest.hexdigest()
 
@@ -81,19 +85,37 @@ def _score(trace: dict[str, np.ndarray]) -> dict[str, Any]:
     if not trace["finite"][valid].all() or any(
         not np.isfinite(x[valid]).all() for x in trace.values()
     ):
-        raise RuntimeError("Non-finite cable trajectory")
+        raise RuntimeError("Non-finite trajectory")
     for field in trace.values():
         field[~valid] = 0
     hits = trace["hit"].astype(bool).any(axis=0)
     first = np.where(valid, trace["distance"], np.inf).min(axis=0)
-    if not np.array_equal(hits, first < 0.05) or not np.array_equal(
+    cube = "state" in trace
+    qualified = (trace["distance"] < 0.05) & valid
+    if cube:
+        qualified &= trace["state"][..., 11] > 0.04
+    if not np.array_equal(hits, qualified.any(axis=0)) or not np.array_equal(
         hits, trace["success"].any(axis=0)
     ):
         raise RuntimeError("Task and evaluation hit criteria disagree")
-    forces = trace["finger_forces"] > _CONTACT_N
-    bilateral = forces.all(axis=-1).any(axis=2)
-    lifted = trace["mean_z"] > _HEIGHT_M
-    trace.update(valid=valid, bilateral=bilateral, lifted=lifted, ever_hit=hits)
+    trace.update(valid=valid, ever_hit=hits)
+    extra = {}
+    if cube:
+        # The cube starts above 4 cm, so count recovery after settling separately.
+        lifted = (trace["mean_z"] > 0.04) & valid
+        settled = np.logical_or.accumulate((trace["mean_z"] <= 0.04) & valid, axis=0)
+        extra["relifted"] = int((settled & lifted).any(0).sum())
+    else:
+        forces = trace["finger_forces"] > _CONTACT_N
+        bilateral = forces.all(axis=-1).any(axis=2)
+        lifted = trace["mean_z"] > _HEIGHT_M
+        trace["bilateral"] = bilateral
+        extra = dict(
+            contact=int(forces.any(axis=(0, 2, 3)).sum()),
+            bilateral=int(bilateral.any(0).sum()),
+            bilateral_lifted=int((bilateral & lifted).any(0).sum()),
+        )
+    trace["lifted"] = lifted
     return dict(
         episodes=len(hits),
         hits=int(hits.sum()),
@@ -107,16 +129,14 @@ def _score(trace: dict[str, np.ndarray]) -> dict[str, Any]:
         peak_mean_z_m=float(
             np.where(valid, trace["mean_z"], -np.inf).max(axis=0).mean()
         ),
-        contact=int(forces.any(axis=(0, 2, 3)).sum()),
-        bilateral=int(bilateral.any(axis=0).sum()),
         lifted=int(lifted.any(axis=0).sum()),
-        bilateral_lifted=int((bilateral & lifted).any(axis=0).sum()),
+        **extra,
     )
 
 
 @torch.no_grad()
 def _evaluate(
-    env: NativeCableEnv,
+    env: NativeCableEnv | NativeCubeEnv,
     policy: torch.nn.Module,
     normalizer: Any,
     seed: int,
@@ -127,24 +147,41 @@ def _evaluate(
 
     obs, _ = env.reset(seed=seed)
     initial = _initial(env)
-    if not np.allclose(initial["initial_gravity"], [0, 0, -9.81]):
+    cube = env.robot == _CUBE
+    if not cube and not np.allclose(initial["initial_gravity"], [0, 0, -9.81]):
         raise ValueError("Evaluation requires full gravity")
-    state = initial["initial_arm_state"]
+    state = initial["initial_state" if cube else "initial_arm_state"]
     if len(np.unique(state, axis=0)) != env.num_envs:
         raise RuntimeError("Duplicate evaluation resets")
     keys = (
-        "arm_state",
-        "poses",
-        "twists",
-        "wrench",
-        "proxy_pose",
-        "finger_forces",
-        "nearest",
-        "distance",
-        "mean_z",
-        "hit",
-        "success",
-        "finite",
+        (
+            "state",
+            "goal",
+            "control",
+            "ee",
+            "raw",
+            "nearest",
+            "distance",
+            "mean_z",
+            "hit",
+            "success",
+            "finite",
+        )
+        if cube
+        else (
+            "arm_state",
+            "poses",
+            "twists",
+            "wrench",
+            "proxy_pose",
+            "finger_forces",
+            "nearest",
+            "distance",
+            "mean_z",
+            "hit",
+            "success",
+            "finite",
+        )
     )
     history = {k: [] for k in (*keys, "actions", "reward", "terminated", "truncated")}
     was_training = policy.training
@@ -171,7 +208,7 @@ def _evaluate(
         horizon == env.max_episode_steps
         and not (trace["terminated"] | trace["truncated"]).any(axis=0).all()
     ):
-        raise RuntimeError("Missing terminal cable transitions")
+        raise RuntimeError("Missing terminal transitions")
     result.update(sha=_digest(initial), stream=seed)
     with output.with_suffix(".tmp").open("wb") as stream:
         np.savez_compressed(stream, **initial, **trace)
@@ -184,8 +221,11 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
     from .tasks.native_cable_env import NativeCableEnv
 
     started = time.perf_counter()
+    cube = args.cube_model is not None
+    task = _CUBE if cube else _TASK
+    bounded = args.capture_training or args.bounded_adjoint
     cfg = runner.BenchConfig(
-        task_name=_TASK,
+        task_name=task,
         algo="ppo" if args.method == "ppo" else "apg",
         num_envs=args.num_envs,
         eval_envs=args.eval_envs,
@@ -197,17 +237,18 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         ppo_minibatches=min(4, args.num_envs * args.horizon),
         seed=args.seed,
         hidden=(128, 64),
-        actor_lr=0.0007 if args.capture_training else 0.002,
-        apg_beta1=0.8 if args.capture_training else 0.9,
-        action_adjoint_max_norm=0.25 if args.capture_training else 10.0,
+        actor_lr=0.0007 if bounded else 0.002,
+        apg_beta1=0.8 if bounded else 0.9,
+        action_adjoint_max_norm=0.25 if bounded else 10.0,
         cosine_lr=True,
+        actor_tanh=not args.linear_actor,
         freeze_update_norm=True,
         ppo_initial_std=0.32,
         ppo_ent_coef=0.0,
         out_dir=str(folder),
     )
     meta = dict(
-        task=_TASK,
+        task=task,
         method=args.method,
         algo=cfg.algo,
         seed=args.seed,
@@ -220,12 +261,19 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         intervals=args.intervals,
         holdout=_CAPTURE_HOLDOUT if args.capture_training else _HOLDOUT,
         capture_training=args.capture_training,
-        adjoint_cap=32.0 if args.capture_training else None,
+        adjoint_cap=32.0 if bounded and not cube else None,
+        actor_tanh=cfg.actor_tanh,
+        cube_drive=args.cube_drive if cube else None,
+        model_sha=(
+            hashlib.sha256(args.cube_model.read_bytes()).hexdigest() if cube else None
+        ),
         validation=_VALIDATION,
         evaluation_gravity_z=-9.81,
-        contact_threshold_n=_CONTACT_N,
-        lift_height_m=_HEIGHT_M,
-        smoke=args.eval_steps < 150 or args.steps < 4_194_304 or args.eval_envs < 256,
+        contact_threshold_n=None if cube else _CONTACT_N,
+        lift_height_m=0.04 if cube else _HEIGHT_M,
+        smoke=args.eval_steps < (250 if cube else 150)
+        or args.steps < 4_194_304
+        or args.eval_envs < 256,
         lr=cfg.actor_lr if cfg.algo == "apg" else cfg.ppo_lr,
         action_adjoint_max_norm=(
             cfg.action_adjoint_max_norm if cfg.algo == "apg" else None
@@ -236,15 +284,34 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
         engine=os.getenv("STUDY_ENGINE"),
     )
     _save(folder / "config.json", meta)
-    train = NativeCableEnv(
-        args.num_envs,
-        seed=args.seed,
-        training=True,
-        capture_training=args.capture_training,
-        adjoint_cap=meta["adjoint_cap"],
-        ablation="no_coupling" if args.method == "no_coupling" else "full",
-    )
-    evaluation = NativeCableEnv(args.eval_envs, seed=_VALIDATION, training=False)
+    if cube:
+        from .tasks.native_cube import NativeCubeEnv
+
+        train = NativeCubeEnv(
+            args.num_envs,
+            seed=args.seed,
+            training=True,
+            model_path=args.cube_model,
+            drive_profile=args.cube_drive,
+            ablation="no_transfer" if args.method == "no_transfer" else "full",
+        )
+        evaluation = NativeCubeEnv(
+            args.eval_envs,
+            seed=_VALIDATION,
+            training=False,
+            model_path=args.cube_model,
+            drive_profile=args.cube_drive,
+        )
+    else:
+        train = NativeCableEnv(
+            args.num_envs,
+            seed=args.seed,
+            training=True,
+            capture_training=args.capture_training,
+            adjoint_cap=meta["adjoint_cap"],
+            ablation="no_coupling" if args.method == "no_coupling" else "full",
+        )
+        evaluation = NativeCableEnv(args.eval_envs, seed=_VALIDATION, training=False)
     duration = 0.0
     clock = 0.0
     rows = []
@@ -252,7 +319,7 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
     gradient = {}
 
     def assess(
-        env: NativeCableEnv,
+        env: NativeCableEnv | NativeCubeEnv,
         policy: torch.nn.Module,
         *,
         obs_normalizer: Any = None,
@@ -335,26 +402,38 @@ def _train(args: argparse.Namespace, folder: Path) -> None:
             raise RuntimeError("Interaction count and optimizer updates diverged")
         # These are live post-reset snapshots, separate from episode metrics.
         with torch.no_grad():
-            snapshot = torch.stack(
-                (
-                    train.gravity[:, 2].mean(),
-                    train.poses[..., 2].mean(),
-                    (train.poses[:, 6, :3] - train.goal[:, :3]).norm(dim=1).mean(),
-                )
-            ).tolist()
+            if cube:
+                xyz = train.state[:, 9:12]
+                snapshot = torch.stack(
+                    (
+                        train.penalty_weight,
+                        xyz[:, 2].mean(),
+                        (xyz - train.goal[:, :3]).norm(dim=1).mean(),
+                    )
+                ).tolist()
+            else:
+                snapshot = torch.stack(
+                    (
+                        train.gravity[:, 2].mean(),
+                        train.poses[..., 2].mean(),
+                        (train.poses[:, 6, :3] - train.goal[:, :3]).norm(dim=1).mean(),
+                    )
+                ).tolist()
         torch.cuda.synchronize()
         elapsed = duration + time.perf_counter() - clock
         record = dict(
             update=update,
             steps=train.interactions,
             train_seconds=elapsed,
-            snapshot_gravity_z=snapshot[0],
+            snapshot_gravity_z=-9.81 if cube else snapshot[0],
             snapshot_mean_z_m=snapshot[1],
             snapshot_distance_m=snapshot[2],
             peak_mib=torch.cuda.max_memory_allocated() / 2**20,
             **gradient,
         )
-        if args.capture_training:
+        if cube:
+            record.update(rate_next=snapshot[0])
+        elif bounded:
             count, scaled, invalid = train.adjoint_counts.tolist()
             train.adjoint_counts.zero_()
             record.update(
@@ -400,15 +479,16 @@ def _paired(a: np.ndarray, b: np.ndarray) -> dict[str, int | float]:
     )
 
 
-def _compare(out: Path, seed: int) -> None:
+def _compare(out: Path, seed: int, cube: bool = False) -> None:
+    task = _CUBE if cube else _TASK
     controls = {}
     scores = {}
     reference = {}
     controls_sha = None
-    for method in _METHODS:
-        folder = out / f"{_TASK}_{method}_{seed}"
+    for method in (_CUBE_METHODS if cube else _METHODS):
+        folder = out / f"{task}_{method}_{seed}"
         data = json.loads((folder / "complete.json").read_text())
-        if data["task"] != _TASK or data["method"] != method or data["seed"] != seed:
+        if data["task"] != task or data["method"] != method or data["seed"] != seed:
             raise ValueError(f"Run identity mismatch for {folder}")
         paired = {
             key: data[key]
@@ -432,6 +512,9 @@ def _compare(out: Path, seed: int) -> None:
             )
         }
         paired["capture_training"] = data.get("capture_training", False)
+        paired["actor_tanh"] = data.get("actor_tanh", True)
+        paired["model_sha"] = data.get("model_sha")
+        paired["cube_drive"] = data.get("cube_drive", "authored" if cube else None)
         paired["adjoint_cap"] = data.get("adjoint_cap")
         if data["holdout"] != (
             _CAPTURE_HOLDOUT if paired["capture_training"] else _HOLDOUT
@@ -451,16 +534,23 @@ def _compare(out: Path, seed: int) -> None:
             ):
                 raise ValueError(f"Invalid holdout for {method}")
             valid = saved["valid"]
-            if not np.array_equal(
-                hits, ((saved["distance"] < 0.05) & valid).any(axis=0)
-            ):
+            qualified = (saved["distance"] < 0.05) & valid
+            if cube:
+                qualified &= saved["state"][..., 11] > 0.04
+            if not np.array_equal(hits, qualified.any(axis=0)):
                 raise ValueError(f"Hit replay differs for {method}")
-            metrics = {
-                "success": hits,
-                "bilateral": saved["bilateral"].any(axis=0),
-                "lifted": saved["lifted"].any(axis=0),
-                "bilateral_lifted": (saved["bilateral"] & saved["lifted"]).any(axis=0),
-            }
+            metrics = {"success": hits}
+            if cube:
+                after = np.logical_or.accumulate(
+                    (saved["mean_z"] <= 0.04) & valid, axis=0
+                )
+                metrics["relifted"] = (saved["lifted"] & after).any(0)
+            else:
+                metrics.update(
+                    bilateral=saved["bilateral"].any(0),
+                    lifted=saved["lifted"].any(0),
+                    bilateral_lifted=(saved["bilateral"] & saved["lifted"]).any(0),
+                )
             if method == "apg":
                 controls_sha = sha
                 reference = metrics
@@ -472,7 +562,7 @@ def _compare(out: Path, seed: int) -> None:
                     k: _paired(reference[k], v) for k, v in metrics.items()
                 }
     path = out / f"paired_{seed}.json"
-    _save(path, dict(**controls, task=_TASK, seed=seed, results=scores))
+    _save(path, dict(**controls, task=task, seed=seed, results=scores))
     print("PAIRED", path, flush=True)
 
 
@@ -480,10 +570,36 @@ def main() -> None:
     """Run a single algorithm or assemble a CPU-only paired comparison."""
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--method", choices=_METHODS)
+    mode.add_argument("--method", choices=(*_METHODS, "no_transfer"))
     mode.add_argument("--compare", action="store_true")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
+        "--cube-model", type=Path, help="Run the rigid task with a converted USD model."
+    )
+    parser.add_argument(
+        "--cube-drive",
+        choices=(
+            "authored",
+            "legacy_resolve",
+            "v3_resolve",
+            "v3_split",
+            "legacy_split",
+        ),
+        default="authored",
+        help="Choose the same drive integration for training and evaluation. Legacy is a separate diagnostic.",
+    )
+    parser.add_argument(
+        "--linear-actor",
+        action="store_true",
+        help="Do not bound the policy mean with tanh.",
+    )
+    stability = parser.add_mutually_exclusive_group()
+    stability.add_argument(
+        "--bounded-adjoint",
+        action="store_true",
+        help="Use bounded APG adjoints without changing the original reward or curriculum.",
+    )
+    stability.add_argument(
         "--capture-training",
         action="store_true",
         help="Use capture shaping, a smooth rate schedule and bounded cable adjoints in training",
@@ -503,12 +619,18 @@ def main() -> None:
     parser.add_argument(
         "--eval-steps",
         type=int,
-        default=150,
+        default=None,
         help="Shorter horizons are for smoke tests only",
     )
     args = parser.parse_args()
+    cube = args.cube_model is not None
+    if not cube and args.cube_drive != "authored":
+        parser.error("--cube-drive requires --cube-model")
+    horizon_limit = 250 if cube else 150
+    if args.eval_steps is None:
+        args.eval_steps = horizon_limit
     if args.compare:
-        _compare(args.out, args.seed)
+        _compare(args.out, args.seed, cube)
         return
     if (
         min(
@@ -520,10 +642,10 @@ def main() -> None:
             args.eval_steps,
         )
         < 1
-        or args.eval_steps > 150
+        or args.eval_steps > horizon_limit
     ):
         parser.error(
-            "Budgets must be positive and evaluation must be at most 150 steps"
+            f"Budgets must be positive and evaluation must be at most {horizon_limit} steps"
         )
     if args.segment_length < 1 or args.horizon % args.segment_length:
         parser.error("The gradient window must divide the rollout length")
@@ -531,7 +653,13 @@ def main() -> None:
         parser.error("Each validation interval must contain whole updates")
     if args.seed in (_VALIDATION, _HOLDOUT, _CAPTURE_HOLDOUT):
         parser.error("Training and evaluation streams must be distinct")
-    folder = args.out / f"{_TASK}_{args.method}_{args.seed}"
+    if args.method not in (_CUBE_METHODS if cube else _METHODS) or (
+        cube and args.capture_training
+    ):
+        parser.error("Method or shaping is incompatible with this task")
+    if cube and not args.linear_actor:
+        parser.error("Absolute joint targets require --linear-actor")
+    folder = args.out / f"{_CUBE if cube else _TASK}_{args.method}_{args.seed}"
     folder.mkdir(parents=True, exist_ok=False)
     _train(args, folder)
 

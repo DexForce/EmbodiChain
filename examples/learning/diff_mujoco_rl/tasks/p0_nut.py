@@ -409,6 +409,49 @@ class P0Nut(PerturbedAssembly):
                 if self.study_control == "c0":
                     self._lateral_origin = torch.zeros_like(self._deadline)
 
+    def enable_position_carry(self) -> None:
+        """Retain low bits for this study's semi-implicit scalar coordinates.
+
+        This is an opt-in forward integration change. The quaternion uses
+        the native solver. Never use on projected or trapezoidal positions.
+        """
+        model = self.mj_model
+        if (
+            self.task != "forge_nut"
+            or self.study_control not in ("c0", "c1")
+            or not self.timed
+            or not self.persistence
+            or self.j != 10
+            or self.nq != 17
+            or model.nv != 16
+            or self.control_substeps != 67
+            or tuple(model.jnt_qposadr) != tuple(range(11))
+            or tuple(model.jnt_dofadr) != tuple(range(11))
+            or not all(int(j) in (2, 3) for j in model.jnt_type[:10])
+            or int(model.jnt_type[10]) != 0
+            or int(model.opt.integrator) not in (0, 2, 3)
+            or self._phys_state.dtype != torch.float32
+        ):
+            raise ValueError("Unsupported scalar integration layout")
+        if getattr(self, "_carry_enabled", False):
+            raise RuntimeError("Position carry already initialized")
+        self._carry_enabled = True
+        self._after_integration = self._integrate_nut_translation
+        self._position_carry = self._phys_state.new_zeros((self.num_envs, 13))
+
+    def _integrate_nut_translation(
+        self, previous: torch.Tensor, result: torch.Tensor
+    ) -> torch.Tensor:
+        # Quantization has no useful tangent. Keep the native continuous
+        # VJP; carry only the numerical remainder through the forward path.
+        with torch.no_grad():
+            current = result[:, :13]
+            remainder = result[:, 17:30] * self.dt - (current - previous[:, :13])
+            remainder = remainder + self._position_carry
+            correction = (current + remainder) - current
+            self._position_carry = remainder - correction
+        return torch.cat((result[:, :13] + correction, result[:, 13:]), 1)
+
     def _control_timing(self) -> tuple[float, int]:
         if self.timed:
             # Keep contact integration below 1 ms; exactly 1/15 s per action.
@@ -502,6 +545,12 @@ class P0Nut(PerturbedAssembly):
 
     def _reset_task_buffers(self, reset_mask):
         super()._reset_task_buffers(reset_mask)
+        if getattr(self, "_carry_enabled", False):
+            self._position_carry = (
+                torch.zeros_like(self._position_carry)
+                if reset_mask is None
+                else torch.where(reset_mask[:, None], 0.0, self._position_carry)
+            )
         if self.nut_brake == "damped":
             self._filtered_xy = (
                 torch.zeros_like(self._filtered_xy)
@@ -543,6 +592,8 @@ class P0Nut(PerturbedAssembly):
 
     def _extra_checkpoint_tensors(self):
         extra = super()._extra_checkpoint_tensors()
+        if getattr(self, "_carry_enabled", False):
+            extra = (*extra, self._position_carry)
         if self.study_control == "c0":
             extra = (*extra, self._lateral_origin)
         if self.nut_brake == "damped":
@@ -560,6 +611,11 @@ class P0Nut(PerturbedAssembly):
             extra, self._filtered_xy = extra[:-1], extra[-1]
         if self.study_control == "c0":
             extra, self._lateral_origin = extra[:-1], extra[-1]
+        if getattr(self, "_carry_enabled", False):
+            extra, carry = extra[:-1], extra[-1]
+            if carry.shape != self._position_carry.shape:
+                raise ValueError("Mismatched position carry checkpoint")
+            self._position_carry = carry.detach()
         super()._restore_extra_checkpoint_tensors(extra)
 
     def detach_state(self) -> torch.Tensor:

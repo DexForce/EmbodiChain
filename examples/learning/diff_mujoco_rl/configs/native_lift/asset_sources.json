@@ -1,0 +1,29 @@
+{
+  "upstream": "https://raw.githubusercontent.com/isaac-sim/IsaacLab/e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4/",
+  "usd_url": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.2/Isaac/",
+  "usd": {
+    "IsaacLab/Environments/Grid/default_ground_plane_checker_v1/default_ground_plane.usda": "8d86d2473acd68f6e4f3763c52347eee283b521303c56d29b8bd733c72811636",
+    "IsaacLab/Robots/FrankaEmika/franka_panda.usda": "eaf27723ba1934d792c6876679eb75491bdff944ad108d4e59734fa07dc65809",
+    "IsaacLab/Robots/FrankaEmika/payloads/Physics/mujoco.usda": "82f363dd872bd8ca88847a76b1daf267fdace4095f6d505f3eb16acf49596f8d",
+    "IsaacLab/Robots/FrankaEmika/payloads/Physics/physics.usda": "0dc38454f02ea14d9ddd2437995fdc7c4a65634443cacdcc2a04e3de25655e00",
+    "IsaacLab/Robots/FrankaEmika/payloads/Physics/physx.usda": "cf5d9c127149518114dcdb84fac18ff89bb4700bb9aabe9e803114e85372f070",
+    "IsaacLab/Robots/FrankaEmika/payloads/base.usda": "17091b4d8e3136901541d497c0c8fe671a3192f5f4763e709193d477fc9618d0",
+    "IsaacLab/Robots/FrankaEmika/payloads/base_flat_primitives.usda": "12d94dbad7b60dfa794d9717f9f82f311911f2b4ba0334ee89bb49168d4ca4e7",
+    "IsaacLab/Robots/FrankaEmika/payloads/geometries.usd": "c64f015a69302f5b277040fc54fc7addedab49c47e67d1b79f374414dd4e991b",
+    "IsaacLab/Robots/FrankaEmika/payloads/instances.usda": "d151d980980479a03818fe6be4ba983a99b9a5482caa6de233d11fd5bd247726",
+    "IsaacLab/Robots/FrankaEmika/payloads/materials.usda": "3b87896947047adc23abafac72ccb113b26a32293645db8e755c51f2abe58b9b",
+    "IsaacLab/Robots/FrankaEmika/payloads/robot.usda": "060bd8bc6f47b6d57ef918d05629af36763998a275c5102bd4aa4540e0fcf15b",
+    "Props/Blocks/DexCube/Props/instanceable_meshes.usd": "76413b673a2206ccd7b4796eb2ef6269cf977764068a2d4fd8131a91dcd3a723",
+    "Props/Blocks/DexCube/dex_cube_instanceable.usd": "7a5c015690652f4ca1d62ed757d494c51f052067bd037372c8fd581bc92d437b",
+    "Props/Mounts/SeattleLabTable/table.usd": "8e6e2284e0eba868341b5afacf663d4f84005febef4f9c178d916e609d44c114",
+    "Props/Mounts/SeattleLabTable/table_instanceable.usd": "479ed8fd374d8eafdedf3ca3b9d0d5981ffc6d5c5016929347f748be93d5df17"
+  },
+  "source": {
+    "source/isaaclab_tasks/isaaclab_tasks/contrib/lift/config/franka/joint_pos_env_cfg.py": "e18d690414f657a5700ae2968a68a8d1bf1946c27ddbcc802d4f4b167d91a22c",
+    "source/isaaclab_tasks/isaaclab_tasks/contrib/lift/lift_env_cfg.py": "aec172c267bbba45bb31858f0b97bc7fb365bda879f613848f19c265b14fe053",
+    "source/isaaclab_tasks/isaaclab_tasks/contrib/lift/mdp/rewards.py": "32474b3b52fe42084fbf98f84a10eb601f76298bed2e2208da0ca3fdadd7a751",
+    "source/isaaclab_assets/isaaclab_assets/robots/franka.py": "6bf625cc08f530f364d1335c797b081ee9a29352bb2672fb356c01b92677bbd6",
+    "source/isaaclab_physx/isaaclab_physx/physics/physx_manager_cfg.py": "617dc7e53ad4e514dd7bcab8a46e3d30341efd86329eb9cb08f0c568f31692dc",
+    "uv.lock": "2d39902630e1424ce00093d0576a2689b3606572f8b9a531330a8d8abeb1eb60"
+  }
+}

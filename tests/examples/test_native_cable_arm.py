@@ -38,6 +38,11 @@ def test_cable_arm_uses_authored_pads_and_a_passive_follower() -> None:
     m = arm.mj_model
     assert m.ngeom == 13
     assert m.nu == 8
+    assert m.actuator_ctrllimited.all()
+    np.testing.assert_allclose(m.actuator_ctrlrange, m.jnt_range[:8])
+    np.testing.assert_allclose(m.jnt_solref[3], [0.00048047258, 1.02011871])
+    np.testing.assert_allclose(m.jnt_solref[7], [0.00459901895, 0.32972538])
+    assert (m.opt.iterations, m.opt.ls_iterations, m.opt.tolerance) == (100, 50, 1e-6)
     np.testing.assert_array_equal(m.actuator_trnid[:, 0], np.arange(8))
     np.testing.assert_allclose(
         m.actuator_gainprm[:, 0], [600] * 4 + [250, 150, 50, 1000]
@@ -46,7 +51,8 @@ def test_cable_arm_uses_authored_pads_and_a_passive_follower() -> None:
         m.actuator_biasprm[:, 2], [-50] * 4 + [-30, -25, -15, -100]
     )
     np.testing.assert_allclose(m.jnt_actfrcrange[:, 1], [87] * 4 + [12] * 3 + [500, 1])
-    np.testing.assert_allclose(m.opt.gravity, 0)
+    np.testing.assert_allclose(m.opt.gravity, [0, 0, -9.81])
+    np.testing.assert_array_equal(m.body_gravcomp, 0.0)
     assert m.neq == 1 and m.eq_type[0] == mujoco.mjtEq.mjEQ_JOINT
     np.testing.assert_allclose(m.eq_solref[0], [0.005, 1.0])
     np.testing.assert_allclose(m.geom("hand_capsule").size[:2], [0.04, 0.06])
@@ -111,17 +117,29 @@ def test_cable_arm_rigid_step_and_reaction_vjp_match_mujoco() -> None:
     state[:, 9:] = rng.normal(0.0, 0.01, (4, 9))
     target = state[:, :8] + rng.normal(0.0, 0.02, (4, 8))
     target[:, 7] = 0.015
+    # Exercise the imported Newton drive before the total torque saturates.
+    # At the first substep this commands 12 - .15 * 30 = 7.5 N m.
+    state[0, 13] = 0.15
+    target[0, 4] = state[0, 4] + 0.06
     wrench = rng.normal(0.0, 0.3, (4, 3, 6))
+    gravity = np.zeros((4, 3))
+    gravity[:, 2] = [-0.0001, -2.5, -4.905, -9.81]
     probe = rng.normal(size=state.shape)
 
     def reference(x: np.ndarray, u: np.ndarray, f: np.ndarray) -> np.ndarray:
         result = np.empty_like(x)
         for i in range(len(x)):
+            m.opt.gravity[:] = gravity[i]
             d = mujoco.MjData(m)
             d.qpos[:], d.qvel[:] = np.split(x[i], 2)
-            d.ctrl[:] = u[i]
             d.xfrc_applied[-3:] = f[i]
-            mujoco.mj_step(m, d, nstep=4)
+            ref = np.clip(u[i], *m.actuator_ctrlrange.T)
+            kp = m.actuator_gainprm[:, 0]
+            max_force = np.array([100] * 4 + [12] * 3 + [200])
+            for _ in range(4):
+                force = np.clip((ref - d.qpos[:8]) * kp, -max_force, max_force)
+                d.ctrl[:] = d.qpos[:8] + force / kp
+                mujoco.mj_step(m, d)
             result[i] = np.r_[d.qpos, d.qvel]
         return result
 
@@ -132,7 +150,9 @@ def test_cable_arm_rigid_step_and_reaction_vjp_match_mujoco() -> None:
     )
     result = tensors[0]
     for _ in range(4):
-        result = arm.step(result, tensors[1], tensors[2])
+        result = arm.step(
+            result, tensors[1], tensors[2], tensors[0].new_tensor(gravity)
+        )
     np.testing.assert_allclose(
         result.detach().cpu().numpy(), reference(*args), atol=1e-5
     )

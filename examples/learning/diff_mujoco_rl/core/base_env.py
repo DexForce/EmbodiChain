@@ -396,10 +396,14 @@ class DiffMuJoCoBaseEnv(ABC):
         params = self._step_params()
 
         st = prev_state
+        integration = getattr(self, "_after_integration", None)
         con_accum = None
         for _ in range(self.control_substeps):
             wrench = self._step_wrench(st)
+            prior = st
             st, con_out = self.adjoint.step(st, ctrl, wrench, params=params)
+            if integration is not None:
+                st = integration(prior, st)
             if self.direct_only:
                 # Cut both outputs at every substep. Future CAD loads, depth,
                 # FK, and measured feedback are then functions of constants.

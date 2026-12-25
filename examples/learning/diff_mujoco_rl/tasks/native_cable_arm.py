@@ -32,9 +32,22 @@ JOINT_LOWER = (-2.8973, -1.7628, -2.8973, -3.0718, -2.8973, -0.0175, -2.8973, 0.
 JOINT_UPPER = (2.8973, 1.7628, 2.8973, -0.0698, 2.8973, 3.7525, 2.8973, 0.04, 0.04)
 
 # Isaac Lab v3.0.0, franka_soft_env_cfg.FrankaSoftBaseSceneCfg.__post_init__.
-# The follower has no actuator. Limits are on total drive force, including damping.
+# Position force is limited before damping. The joint limits the sum.
+_POSITION_FORCE = (100, 100, 100, 100, 12, 12, 12, 200)
 _ARMATURE = (0.6057, 0.6057, 0.4625, 0.4625, 0.2055, 0.2055, 0.2055, 0.1, 0.1)
 _EFFORT = (87, 87, 87, 87, 12, 12, 12, 500, 1)
+# Reference MJWarp limit impedance after importing the Franka USD.
+_LIMIT_SOLREF = (
+    (0.00049462804, 1.00541568),
+    (0.00151432247, 0.57461351),
+    (0.00037049552, 1.16169882),
+    (0.00048047258, 1.02011871),
+    (0.00016778786, 1.72625422),
+    (0.00017939163, 1.66949034),
+    (0.00014792460, 1.83850491),
+    (0.00459901895, 0.32972538),
+    (0.00459901942, 0.32972538),
+)
 _KP = (600, 600, 600, 600, 250, 150, 50, 1000)
 _KD = (50, 50, 50, 50, 30, 25, 15, 100)
 
@@ -57,14 +70,17 @@ def native_cable_arm_xml(dt: float = 1.0 / 480) -> str:
         joints.append(
             f'<joint name="{name}" {joint} armature="{inertia}" '
             f'limited="true" range="{JOINT_LOWER[i]} {JOINT_UPPER[i]}" '
+            f'solreflimit="{_LIMIT_SOLREF[i][0]} {_LIMIT_SOLREF[i][1]}" '
             f'actuatorfrcrange="{-_EFFORT[i]} {_EFFORT[i]}"/>'
         )
         if i < len(_KP):
-            drives.append(f'<position joint="{name}" kp="{_KP[i]}" kv="{_KD[i]}"/>')
+            drives.append(
+                f'<position joint="{name}" kp="{_KP[i]}" kv="{_KD[i]}" ctrllimited="true" ctrlrange="{JOINT_LOWER[i]} {JOINT_UPPER[i]}"/>'
+            )
     return f"""<mujoco model="franka_panda">
   <compiler angle="radian" inertiafromgeom="false" fusestatic="false"/>
-  <option gravity="0 0 0" timestep="{dt}" integrator="implicitfast" solver="Newton"
-          cone="elliptic" iterations="60" ls_iterations="50" tolerance="1e-10"/>
+  <option gravity="0 0 -9.81" timestep="{dt}" integrator="implicitfast" solver="Newton"
+          cone="elliptic" iterations="100" ls_iterations="50" tolerance="1e-6"/>
   <default>
     <geom contype="1" conaffinity="0" friction="1 .005 .0001"/>
   </default>
@@ -280,11 +296,16 @@ class NativeCableArm(NativeCableArmFK):
             dt=dt,
             device=str(device),
             nconmax=16,
-            njmax=64,
-            gravity=(0.0, 0.0, 0.0),
+            njmax=300,
+            solver_iterations=100,
+            gravity=(0.0, 0.0, -9.81),
             jacobian="dense",
             cone="elliptic",
-            extra_mujoco_options={"ls_iterations": 50},
+            extra_mujoco_options={
+                "ls_iterations": 50,
+                "ccd_iterations": 35,
+                "tolerance": 1e-6,
+            },
         )
         self.mj_model = m = self.solver.mujoco_solver.mj_model
         if (m.nq, m.nv, m.nu, m.neq, m.nbody, m.ngeom) != (
@@ -303,12 +324,21 @@ class NativeCableArm(NativeCableArmFK):
             raise RuntimeError(
                 "Franka import changed the rigid topology or passive finger coupling"
             )
+        self._target_min = torch.tensor(JOINT_LOWER[:8], device=device)
+        self._target_max = torch.tensor(JOINT_UPPER[:8], device=device)
+        self._max_error = torch.tensor(
+            [force / kp for force, kp in zip(_POSITION_FORCE, _KP)], device=device
+        )
         self.adjoint = PureMuJoCoForestGPUAdjoint(
             self.solver, dt, config=make_adjoint_config()
         )
 
     def step(
-        self, state: torch.Tensor, target: torch.Tensor, wrench: torch.Tensor
+        self,
+        state: torch.Tensor,
+        target: torch.Tensor,
+        wrench: torch.Tensor,
+        gravity: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Advance the arm by one physical substep.
 
@@ -317,8 +347,21 @@ class NativeCableArm(NativeCableArmFK):
             target: (B, 8) seven arm angles and the active finger position.
             wrench: (B, 3, 6) hand and finger forces and moments about their
                 respective centers of mass, all expressed in world axes.
+            gravity: Per-world acceleration (B, 3) shared with the cable.
+                Defaults to full Earth gravity for isolated evaluation.
         """
         # The adjoint accepts one wrench for every body except the world.
         full = torch.nn.functional.pad(wrench, (0, 0, 8, 0))
-        updated, _ = self.adjoint.step(state, target, full)
+        # Newton uses separate position and velocity drives. Encode the
+        # position-force bound in the target of our combined PD actuator.
+        # Re-evaluate every substep and retain the saturated state's VJP.
+        q = state[:, :8]
+        limited = target.clamp(self._target_min, self._target_max)
+        effective = limited.clamp(q - self._max_error, q + self._max_error)
+        # In the registered Isaac Lab 3.0 Newton proxy solver the arm has
+        # zero gravcomp, even though the spawn config disables gravity.
+        # Pass the reset-specific tensor through the functional API so the
+        # backward pass sees the same per-world values as the forward pass.
+        params = None if gravity is None else {"gravity": gravity}
+        updated, _ = self.adjoint.step(state, effective, full, params=params)
         return updated

@@ -221,6 +221,10 @@ def _restore_apg_anchor(trainer, anchor: tuple[dict, dict, dict]) -> None:
 
 def _run(args, train, ev, folder):
     method = args.method
+    seat_study = getattr(args, "seat_study", None)
+    if seat_study == "compensated":
+        for env in (train, ev):
+            env.enable_position_carry()
     holdout = (
         (1400120 if args.gear_brake else 1400119) if args.variant == "r14" else HELD_OUT
     )
@@ -310,6 +314,9 @@ def _run(args, train, ev, folder):
     if timed_ppo and not pin_ppo:
         cfg.ppo_max_lr = 1e-3
         cfg.ppo_desired_kl = 0.01
+    if seat_study and cfg.algo == "ppo":
+        # The 449 endpoint is often more than 30 controls after drift starts.
+        cfg.gae_lambda = 0.99
     if args.gear_feedback and cfg.algo == "apg":
         # Keep the per-row guard for runaway contact adjoints. Ordinary
         # contributions are summed before the actor-wide norm clip at 1.
@@ -331,6 +338,8 @@ def _run(args, train, ev, folder):
         worlds=args.num_envs,
         holdout=holdout,
         study_control=args.study_control,
+        seat_study=seat_study,
+        gae_lambda=cfg.gae_lambda if cfg.algo == "ppo" else None,
         stratified=bool(factorial and args.task == "pin"),
         seat_width_um=args.seat_width_um if factorial and _threaded(args) else None,
         gear_brake=args.gear_brake,
@@ -567,6 +576,8 @@ def _run(args, train, ev, folder):
                 key = "joint_hits"
 
             def rank(row):
+                if seat_study:
+                    return (row["isaac_timeout"], row["both_endpoints_safe"])
                 return _validation_rank(row) if timed else (row[key],)
 
             if i == 1 or rank(r) > max(rank(x) for x in rows[1:-1]):
@@ -620,6 +631,13 @@ def _run(args, train, ev, folder):
     def project_pin(policy: torch.nn.Module, raw: torch.Tensor) -> dict[str, float]:
         return lateral.project(policy, raw) if lateral is not None else {}
 
+    def regress(current, best):
+        if seat_study:
+            return (
+                best["isaac_timeout"] - current["isaac_timeout"] > 0.02 * args.eval_envs
+            )
+        return _regressed(current, best, args.eval_envs)
+
     def ppo_before_batch(completed: int, algo: runner.PPO) -> None:
         nonlocal anchor, lateral
         # Check the *previous* validation before drawing the next on-policy
@@ -640,7 +658,7 @@ def _run(args, train, ev, folder):
                     lateral = _restored_trust(algo.policy, interval, current)
             elif anchor is not None and completed >= args.steps // 2:
                 best = rows[meta["selected_validation"]]
-                if _regressed(current, best, args.eval_envs):
+                if regress(current, best):
                     algo.policy.load_state_dict(anchor[0])
                     algo.load_state_dict(copy.deepcopy(anchor[1]))
                     if protect_pin and args.pin_drift_recovery:
@@ -681,7 +699,7 @@ def _run(args, train, ev, folder):
                     )
                 elif anchor is not None and completed >= args.steps // 2:
                     best = rows[meta["selected_validation"]]
-                    if _regressed(rows[interval], best, args.eval_envs):
+                    if regress(rows[interval], best):
                         _restore_apg_anchor(trainer, anchor)
                         meta["rollbacks"].append(
                             dict(after=interval, to=meta["selected_validation"])
@@ -1019,7 +1037,12 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--seat-width-um", type=float, choices=(7.0, 25.0, 50.0), default=25.0
     )
     parser.add_argument("--study-bptt", type=int, choices=(16, 32, 64))
+    parser.add_argument("--seat-study", choices=("original", "compensated"))
     args = parser.parse_args(argv)
+    if args.seat_study and (
+        args.task != "forge_nut" or not args.study_control or args.seed != 11
+    ):
+        parser.error("--seat-study requires FORGE nut C0/C1 and seed 11")
     if args.study_control and (
         args.variant != "coordinated_assembly"
         or args.task not in ("forge_nut", "pin")

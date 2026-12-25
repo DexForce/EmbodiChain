@@ -110,10 +110,13 @@ def build_actor_critic(
     *,
     hidden: tuple[int, ...] = (256, 128),
     initial_std: float = 0.5,
+    actor_tanh: bool = True,
     actor_obs_norm: bool = True,
     critic_obs_norm: bool = True,
 ) -> ActorCritic:
-    actor = make_mlp(obs_dim, act_dim, hidden=hidden, last_tanh=True, last_scale=0.05)
+    actor = make_mlp(
+        obs_dim, act_dim, hidden=hidden, last_tanh=actor_tanh, last_scale=0.05
+    )
     critic = make_mlp(obs_dim, 1, hidden=hidden, last_tanh=False, last_scale=1.0)
     return ActorCritic(
         obs_dim=obs_dim,
@@ -135,8 +138,11 @@ def build_actor_only(
     *,
     hidden: tuple[int, ...] = (256, 128),
     initial_std: float = 0.25,
+    actor_tanh: bool = True,
 ) -> ActorOnly:
-    actor = make_mlp(obs_dim, act_dim, hidden=hidden, last_tanh=True, last_scale=0.05)
+    actor = make_mlp(
+        obs_dim, act_dim, hidden=hidden, last_tanh=actor_tanh, last_scale=0.05
+    )
     policy = ActorOnly(
         obs_dim=obs_dim,
         action_dim=act_dim,
@@ -344,6 +350,7 @@ class BenchConfig:
     out_dir: str = "outputs/diff_mujoco_rl_bench"
     segment_length: int | None = None
     freeze_update_norm: bool = False
+    actor_tanh: bool = True
 
 
 def _call_env_factory(
@@ -449,6 +456,7 @@ def run_benchmark(
             device,
             hidden=cfg.hidden,
             initial_std=cfg.ppo_initial_std,
+            actor_tanh=cfg.actor_tanh,
             actor_obs_norm=True,
             critic_obs_norm=True,
         )
@@ -546,7 +554,12 @@ def run_benchmark(
     else:
         if cfg.algo == "apg":
             policy = build_actor_only(
-                env.obs_dim, env.action_dim, device, hidden=cfg.hidden, initial_std=0.2
+                env.obs_dim,
+                env.action_dim,
+                device,
+                hidden=cfg.hidden,
+                initial_std=0.2,
+                actor_tanh=cfg.actor_tanh,
             )
             algo = APG(
                 APGCfg(
@@ -572,6 +585,7 @@ def run_benchmark(
                 device,
                 hidden=cfg.hidden,
                 initial_std=cfg.shac_initial_std,
+                actor_tanh=cfg.actor_tanh,
                 actor_obs_norm=False,
                 critic_obs_norm=False,
             )

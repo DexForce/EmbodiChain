@@ -59,3 +59,27 @@ def test_cable_paired_contrast_accounts_for_both_directions() -> None:
         np.array([True, True, False, True]), np.array([True, False, True, False])
     )
     assert result == dict(both=1, apg_only=2, other_only=1, neither=0, delta_pp=25.0)
+
+
+def test_cube_terminal_hit_and_relift_ignore_spawn_and_next_reset() -> None:
+    # The first scene begins above 4 cm and never relifts in its first
+    # episode. Its only post-settling peak belongs to a second episode.
+    z = np.array([[0.052, 0.052], [0.04, 0.02], [0.3, 0.30]])
+    distance = np.array([[0.25, 0.25], [0.01, 0.2], [0.01, 0.01]])
+    state = np.zeros((*z.shape, 25))
+    state[..., 11] = z
+    trace = dict(
+        state=state,
+        mean_z=z,
+        nearest=distance.copy(),
+        distance=distance,
+        reward=z.copy(),
+        finite=np.ones_like(z, bool),
+        hit=(distance < 0.05) & (z > 0.04),
+        success=(distance < 0.05) & (z > 0.04),
+        terminated=np.zeros_like(z, bool),
+        truncated=np.array([[False, False], [True, False], [False, True]]),
+    )
+    result = _score(trace)
+    assert result["lifted"] == 2 and result["relifted"] == 1
+    assert result["hits"] == 1 and trace["ever_hit"].tolist() == [False, True]

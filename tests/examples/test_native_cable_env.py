@@ -42,8 +42,13 @@ class _Arm:
         return self.transforms(state), twists
 
     def step(
-        self, state: torch.Tensor, target: torch.Tensor, wrench: torch.Tensor
+        self,
+        state: torch.Tensor,
+        target: torch.Tensor,
+        wrench: torch.Tensor,
+        gravity: torch.Tensor,
     ) -> torch.Tensor:
+        self.gravity = gravity
         self.calls.append((state, target, wrench))
         speed = target[:, 0] - state[:, 0] + 0.1 * wrench[:, 0, 0]
         out = state.clone()
@@ -67,6 +72,7 @@ class _Cable:
         forces: torch.Tensor,
         proxy: torch.Tensor,
     ) -> tuple[torch.Tensor, ...]:
+        self.gravity = gravity
         self.calls.append((frame, velocity, wrench, proxy))
         next_pose = poses.clone()
         next_pose[:, :, 0] = poses[:, :, 0] + 0.01 * (
@@ -90,6 +96,7 @@ def test_target_timing_and_proxy_handoff() -> None:
     assert torch.equal(env.proxy_pose, env.arm.transforms(env.arm_state))
     _, _, _, _, info = env.step(action)
     assert info["finger_forces"].shape == (2, 16, 2)
+    assert env.arm.gravity is env.cable.gravity
     assert len(env.arm.calls) == len(env.cable.calls) == 16
     for i, ((arm, target, reaction), (frame, velocity, prev, proxy)) in enumerate(
         zip(env.arm.calls, env.cable.calls, strict=True)
