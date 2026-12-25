@@ -163,3 +163,37 @@ approximate. The offline verifier sums the two origins per controller and
 prints the step-449 and joint counts for unchanged, full and direct-only
 directions. These 1,536 trials reuse scenarios across two starting policies.
 They do not represent additional training seeds.
+
+## Additional reference experiments
+
+The optional **seed11-checks.zip** is an offline supplement. It contains
+positions, goals and first-episode validity masks for state cable and cube,
+plus the three historical contact, lift and target masks for OpenArm and
+the cloth and soft RGB tasks. It runs independently of the policy bundle.
+
+```bash
+unzip -q seed11-checks.zip
+python examples/learning/diff_mujoco_rl/reference_scores.py all
+```
+
+Replace `all` with `cube`, `cable`, `openarm`, `soft_camera` or
+`cloth_camera`. The reference manifest pins the raw array hashes.
+For native lift, `diff` denotes the differentiable backend and `lab` the
+independent Newton (cable) or compatible OvPhysX (cube) evaluation.
+`study` is the common start. The three PPO budgets are 50 updates
+(`ppo`), near-equal interaction count (`budget`, the primary comparison)
+and near-equal time (`eq`). The main criterion counts any valid hit.
+`continuous10` and `last` are additional diagnostics.
+
+The cable `cold` rows cover the original curriculum at checkpoint 2999,
+its extension, the public reference, and the gradual curriculum on the
+paired and fresh scenes. The cube `cold` rows compare the current and
+legacy Panda on both backends. These reference runs require the original
+external simulators to regenerate. This script scores their recorded
+trajectories without importing those simulators.
+
+OpenArm uses force versus state PPO controls over 25 final steps. The
+two RGB tasks use 15 final steps. Compare APG with and without the direct
+force path at 16-step (`apg`, `no_force`) and 4-step (`short`,
+`state_short`) horizons. The 16-step APG row also appears in the policy
+bundle. Do not count it as another independent experiment.
