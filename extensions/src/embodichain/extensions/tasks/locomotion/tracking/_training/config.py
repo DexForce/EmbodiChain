@@ -28,7 +28,7 @@ from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from .._deployment import TrackingOptions, deployment_options
-from .components import ExecutionCfg, MethodCfg, SamplingCfg, TiltedReferenceCfg
+from .components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
 from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
@@ -71,12 +71,8 @@ def _select_variant(base: dict, values: dict, path: str) -> None:
         and values.get("kind", base["kind"]) != base["kind"]
     ):
         kind = values["kind"]
-        if kind not in ("uniform", "tilted_reference"):
-            raise ValueError(f"{path}.kind must be uniform or tilted_reference")
         base.clear()
-        base.update(
-            asdict(SamplingCfg() if kind == "uniform" else TiltedReferenceCfg())
-        )
+        base.update(asdict(sampling_defaults(kind)))
     elif (
         path == "workflow.method.world_model"
         and values.get("kind", base["kind"]) != base["kind"]
@@ -138,6 +134,12 @@ def _override(
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"{field} must be a sequence")
             value = list(value)
+            if field.endswith(".kwargs.betas"):
+                if len(value) != 2 or any(
+                    type(v) not in (float, int) or not 0 <= v < 1 for v in value
+                ):
+                    raise ValueError(f"{field} must contain two values in [0, 1)")
+                value = list(map(float, value))
         elif default is not None and type(value) is not type(default):
             raise ValueError(f"{field} must be {type(default).__name__}")
         base[key] = value
@@ -169,7 +171,12 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         path = (
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
-    preset = data["workflow"].pop("preset", None)
+    workflow = data["workflow"]
+    if "preset" in workflow and "source_preset" in workflow:
+        raise ValueError(
+            "workflow.preset and workflow.source_preset are mutually exclusive"
+        )
+    preset = workflow.pop("preset", None)
     if preset is None and not {"policy", "algorithm"} <= data.keys():
         raise ValueError("Full recipes require policy and algorithm")
     presets = load_config(f"{_ROOT}/presets.yaml")
@@ -181,11 +188,14 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         if not isinstance(preset, str) or preset not in presets["methods"]:
             raise ValueError("workflow.preset must name a known motion tracking preset")
         _override(defaults, presets["methods"][preset])
+    source = workflow.pop("source_preset", preset)
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ValueError("workflow.source_preset must be a nonempty name or null")
     _override(defaults, data)
     flow = defaults["workflow"]
     flow["method"] = asdict(MethodCfg.resolve(flow["method"]))
     flow["execution"] = asdict(ExecutionCfg(**flow["execution"]))
-    defaults["workflow"]["preset"] = preset
+    flow["source_preset"] = source
     defaults["trainer"]["gym_config"] = path
     return defaults
 
@@ -215,11 +225,6 @@ def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
             f"{path}.name requires Adam with Muon, otherwise Adam or AdamW"
         )
     kwargs = block["kwargs"]
-    betas = kwargs["betas"]
-    if len(betas) != 2 or any(
-        type(v) not in (float, int) or not 0 <= v < 1 for v in betas
-    ):
-        raise ValueError(f"{path}.kwargs.betas must contain two values in [0, 1)")
     if block["learning_rate"] <= 0 or kwargs["eps"] <= 0 or kwargs["weight_decay"] < 0:
         raise ValueError(
             f"{path} needs positive learning_rate and eps and nonnegative weight_decay"
@@ -289,6 +294,7 @@ def validate_recipe(config: dict, gym: dict) -> None:
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
     _validate_components(config)
+    window_counts(w["method"], w["wm_batch"])
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
@@ -322,30 +328,3 @@ def validate_recipe(config: dict, gym: dict) -> None:
         < 1
     ):
         raise ValueError("Invalid training budget or replay window")
-
-
-def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
-    """Exclude paths, reporting and runtime switches from the learning identity."""
-    result = deepcopy(config)
-    for key in (
-        "collections",
-        "snapshot_every",
-        "checkpoint_every",
-        "eval_every",
-        "first_eval",
-        "evaluate_final",
-        "log_every",
-        "execution",
-        "task_options",  # Resolved into the deployment and task identity.
-        "preset",
-        "episode_context_in_info",
-        "wm_checkpoint",
-        "motion_path",
-    ):
-        result["workflow"].pop(key, None)
-    method = result["workflow"]["method"]
-    if not method["ema"]["enabled"]:
-        method["ema"] = {"enabled": False}
-    result["trainer"].pop("gym_config")
-    result.pop("policy")
-    return result

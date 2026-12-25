@@ -25,6 +25,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    canonical_recipe,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training import workflow
 from embodichain.extensions.tasks.locomotion.tracking._training.loop import (
     run_loop,
@@ -85,7 +88,7 @@ def test_tracking_recipe_budget_and_observability(
     assert all(
         flow["execution"][key + "_cuda_graph"] for key in ("fit", "replay", "optimizer")
     )
-    assert flow["preset"] == name
+    assert flow["source_preset"] == name
     method = flow["method"]
     assert method["world_model"]["kind"] == "structured"
     assert method["world_model"]["optimizer"]["kwargs"]["betas"] == [0.9, 0.95]
@@ -149,7 +152,6 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         compose,
         deployment,
-        recipe_identity,
     )
 
     gym = deployment(
@@ -185,7 +187,7 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     assert options["task"] == {"tilt_threshold": 0.9, "history_steps": 4}
     restored = compose(json.loads(json.dumps(config)), tmp_path)
     assert restored == config
-    assert recipe_identity(restored) == recipe_identity(config)
+    assert canonical_recipe(restored) == canonical_recipe(config)
     assert deployment(restored) == deployment(config)
     assert options["clips"] == ["stand"] and flow["seed"] == 7
     assert Path(config["trainer"]["gym_config"]) == tmp_path / "custom.json"
@@ -352,7 +354,6 @@ def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     from copy import deepcopy
     from embodichain.extensions.tasks.locomotion.tracking._training.config import (
         compose,
-        recipe_identity,
         validate_recipe,
         deployment,
     )
@@ -379,9 +380,9 @@ def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     assert resolved == baseline
     resumed = deepcopy(resolved)
     resumed["workflow"]["execution"].update(compile_mode=None, replay_cuda_graph=False)
-    assert recipe_identity(resumed) == recipe_identity(resolved)
+    assert canonical_recipe(resumed) == canonical_recipe(resolved)
     resumed["workflow"]["method"]["lr_schedule"]["counter"] = "collections"
-    assert recipe_identity(resumed) != recipe_identity(resolved)
+    assert canonical_recipe(resumed) != canonical_recipe(resolved)
 
 
 @pytest.mark.parametrize(
@@ -415,6 +416,79 @@ def test_invalid_component_reports_yaml_path(tmp_path, invalid, path):
         resolved = compose(recipe, tmp_path)
         validate_recipe(resolved, deployment(resolved))
     assert "workflow.method." + path in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "component,field",
+    [("sampling", "priority_fraction"), ("augmentation", "mirror_fraction")],
+)
+def test_positive_fraction_needs_at_least_one_window(tmp_path, component, field):
+    settings = {field: 0.25}
+    if component == "sampling":
+        settings["kind"] = "tilted_reference"
+    cfg = workflow.compose(
+        dict(
+            trainer=dict(gym_config=_deployment("g1")),
+            workflow=dict(
+                preset="supermimic", wm_batch=2, method={component: settings}
+            ),
+        ),
+        tmp_path,
+    )
+    with pytest.raises(ValueError, match=f"{field}.*wm_batch=2"):
+        workflow.validate_recipe(cfg, workflow.deployment(cfg))
+    cfg["workflow"]["wm_batch"] = 4
+    workflow.validate_recipe(cfg, workflow.deployment(cfg))
+
+
+def test_execution_reports_disabled_compiler():
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        OnlineWorld,
+    )
+
+    env = SimpleNamespace(
+        device=torch.device("cpu"), motion_cfg=SimpleNamespace(compile_mode=None)
+    )
+    cfg = dict(
+        fit_cuda_graph=False, replay_cuda_graph=False, optimizer_cuda_graph=False
+    )
+    world = SimpleNamespace(
+        workflow=dict(execution=cfg),
+        first_call_seconds={"wm": 1.0},
+        env=env,
+        compile_mode="reduce-overhead",
+        learner=SimpleNamespace(optimizer=None),
+        learning=SimpleNamespace(replay_status="eager"),
+        algorithm=SimpleNamespace(optimizer=None),
+        _actor_stepped=False,
+    )
+    with torch._dynamo.config.patch(disable=True):
+        report = OnlineWorld.execution_report(world)
+    assert (
+        report["fit"].startswith("eager") and "torch.compile disabled" in report["fit"]
+    )
+    assert report["actor_optimizer"] == "not_run"
+
+
+def test_learning_rate_counter_and_actor_multiplier_are_independent():
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+        learning_rate_scales,
+    )
+
+    cfg = dict(
+        counter="collections",
+        decay_steps=100,
+        final_fraction=0.2,
+        actor_multiplier=dict(start=20, length=60, final_fraction=0.5),
+    )
+    assert learning_rate_scales(cfg, collections=50, policy_updates=0) == pytest.approx(
+        (0.6, 0.45)
+    )
+    cfg["counter"] = "policy_updates"
+    assert learning_rate_scales(cfg, collections=50, policy_updates=0) == (1.0, 1.0)
+    assert learning_rate_scales(
+        cfg, collections=500, policy_updates=100
+    ) == pytest.approx((0.2, 0.1))
 
 
 def test_tilt_priority_stops_at_clip_boundary():
@@ -1092,7 +1166,7 @@ def test_mimic_windows_keep_replay_order_and_generator(fraction: float) -> None:
         mirror.augment(expected, 16)
         after = replay.generator.get_state()
         replay.generator.set_state(seed)
-        actual = graph(32, 3)
+        actual = graph()
         assert torch.equal(replay.generator.get_state(), after)
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     assert graph.filter.is_captured and graph.fetch.is_captured

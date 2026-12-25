@@ -1,7 +1,7 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 
-"""Build the tracking model, sampling and optimization rules from a resolved recipe."""
+"""Bind tracking samplers, symmetry, averaging and optimizer settings."""
 
 from __future__ import annotations
 
@@ -10,13 +10,10 @@ from typing import Any
 
 import torch
 
-from embodichain.extensions.models.dynamics.rwm import (
-    KinematicWorldModel,
-    KinematicWorldModelCfg,
-    TransitionReplay,
-)
+from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
 from embodichain.learning.sl import SupervisedLearner
+from ..components import window_counts
 from .ema import build_ema
 from .optimizers import HiddenMuon, bind_parameters, install
 from .sampling import WindowGraph, tilted_frames
@@ -25,43 +22,19 @@ from .symmetry import Mirror, TiedActor
 __all__: list[str] = []
 
 
-def model_error_weights(
-    joint_weights: tuple[float, ...], device: torch.device
-) -> tuple[float, ...] | None:
-    """Normalize joint penalties for position and velocity after the root channels."""
-    if not joint_weights:
-        return None
-    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
-    w = w / w.mean()
-    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
-
-
-def build_model(env: Any, cfg: dict) -> KinematicWorldModel:
-    """Keep the kinematic baseline and compact dynamics on the same state layout."""
-    model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
-    options = {}
-    if cfg["kind"] == "structured":
-        from embodichain.extensions.models.dynamics.rwm._structured import (
-            StructuredCfg,
-            StructuredModel,
-        )
-
-        model_type, config_type = StructuredModel, StructuredCfg
-        options.update(hidden_norm=cfg["hidden_norm"], substeps=env.solver_steps)
-    options["step_dt"] = env.step_dt
-    return model_type(
-        env.urdf,
-        config_type(
-            **options,
-            joint_names=env.names,
-            resting_position=tuple(env.rest.tolist()),
-            action_dim=env.task.dof,
-            context_dim=env.context_dim,
-            hidden_dims=tuple(cfg["hidden_dims"]),
-            normalization_epsilon=cfg["normalization_epsilon"],
-            amp_bfloat16=cfg["amp_bfloat16"],
-        ),
-    ).to(env.device)
+def learning_rate_scales(
+    cfg: dict, *, collections: int, policy_updates: int
+) -> tuple[float, float]:
+    """Return the base and actor scales at the requested schedule boundary."""
+    index = policy_updates if cfg["counter"] == "policy_updates" else collections
+    frac = cfg["final_fraction"]
+    ratio = min(1.0, index / cfg["decay_steps"])
+    scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
+    actor = cfg["actor_multiplier"]
+    progress = (index - actor["start"]) / actor["length"]
+    return scale, scale * (
+        1.0 - (1.0 - actor["final_fraction"]) * min(max(progress, 0.0), 1.0)
+    )
 
 
 class TrackingMethod:
@@ -72,6 +45,7 @@ class TrackingMethod:
         self.execution = config["execution"]
         self.batch = config["wm_batch"]
         self.horizon = config["wm_horizon"]
+        self.hard, self.flip = window_counts(self.cfg, self.batch)
 
     def bind(
         self,
@@ -112,7 +86,7 @@ class TrackingMethod:
     ) -> None:
         self.reflection = self.mirror = self.tied = None
         tie = self.cfg["symmetry"]["tie_actor"]
-        if self.cfg["augmentation"]["mirror_fraction"] or tie:
+        if self.flip or tie:
             self.reflection = env.profile.reflection()
             self.mirror = Mirror(self.reflection, env.device)
         if tie:
@@ -125,8 +99,6 @@ class TrackingMethod:
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
         self.replay = replay
         sampling = self.cfg["sampling"]
-        self.hard = round(self.batch * sampling.get("priority_fraction", 0.0))
-        self.flip = round(self.batch * self.cfg["augmentation"]["mirror_fraction"])
         self.priority = None
         if self.hard:
             self.priority = tilted_frames(
@@ -152,7 +124,7 @@ class TrackingMethod:
     def windows(self) -> dict[str, torch.Tensor]:
         """Select intact rows before augmentation and measured-data statistics."""
         if self._windows is not None:
-            return self._windows(self.batch, self.horizon)
+            return self._windows()
         windows = self.replay.sample_complete_windows(
             self.batch,
             self.horizon,
@@ -170,22 +142,12 @@ class TrackingMethod:
         actor_optimizer: torch.optim.Optimizer,
     ) -> None:
         """Use one explicit time base for the cosine and optional actor multiplier."""
-        cfg = self.cfg["lr_schedule"]
-        frac = cfg["final_fraction"]
-        index = (
-            schedule.policy_updates
-            if cfg["counter"] == "policy_updates"
-            else schedule.iterations
+        base, actor = learning_rate_scales(
+            self.cfg["lr_schedule"],
+            collections=schedule.iterations,
+            policy_updates=schedule.policy_updates,
         )
-        ratio = min(1.0, index / cfg["decay_steps"])
-        scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
-        actor = cfg["actor_multiplier"]
         for optimizer, rates in groups:
-            multiplier = scale
-            if optimizer is actor_optimizer:
-                progress = (index - actor["start"]) / actor["length"]
-                multiplier *= 1.0 - (1.0 - actor["final_fraction"]) * min(
-                    max(progress, 0.0), 1.0
-                )
+            multiplier = actor if optimizer is actor_optimizer else base
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
                 group["lr"] = lr * multiplier

@@ -24,7 +24,7 @@ import time
 from typing import Any
 import torch
 
-from ..config import recipe_identity
+from .identity import canonical_recipe
 from ..learning.ema import evaluation_weights
 from ..loop import save_weights
 
@@ -43,6 +43,11 @@ def check_schema(state: dict) -> None:
             f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
             "Use the original training revision to evaluate or resume schema 7 artifacts."
         )
+
+
+def _check_recipe(state: dict) -> None:
+    if state["identity"].get("training") != canonical_recipe(state["config"]):
+        raise ValueError("Saved learning configuration and training identity differ")
 
 
 def _checkpoint_weights(state: dict) -> dict:
@@ -70,6 +75,7 @@ def load_evaluation_state(checkpoint: Path) -> dict:
         raise ValueError(
             "Expected a self-contained motion checkpoint with config, identity and policy"
         )
+    _check_recipe(state)
     if state["purpose"] == "training":
         state["policy"] = _checkpoint_weights(state)
     return state
@@ -119,8 +125,7 @@ def validate_training(session: Any, state: dict) -> None:
     if state["schedule"]["policy_updates"] != count:
         raise ValueError("Checkpoint policy and world-model counters differ")
     t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
-    if recipe_identity(state["config"]) != session.identity["training"]:
-        raise ValueError("Saved learning configuration and training identity differ")
+    _check_recipe(state)
     _checkpoint_weights(state)
     for optimizer, saved_opt in (
         (t.algorithm.optimizer, state["algorithm"]["optimizer"]),
@@ -159,6 +164,7 @@ def restore_training(session: Any, state: dict) -> None:
     session.training_s = state["training_s"]
     session.run_id = state["run_id"]
     session.method = state["method"]
+    session.workflow["source_preset"] = state["config"]["workflow"]["source_preset"]
     session.best = state["best"]
     saved = state["trainer"]
     t.global_step = saved["global_step"]

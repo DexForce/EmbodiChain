@@ -261,6 +261,16 @@ done
 | `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
 | `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
 
+Use `workflow.preset` to select defaults in a new YAML file. The resolved
+`configs/train.json` stores the name as `workflow.source_preset` and includes
+the full policy, algorithm and workflow. Reusing this file reads the saved
+settings directly. Editing the label alone leaves the deployment unchanged.
+Supplying both fields is an error.
+
+Priority and mirror fractions each reserve `round(workflow.wm_batch * fraction)`
+windows. Increase `wm_batch` if a positive fraction rounds to zero. For
+example, a priority fraction of 0.25 needs at least three windows per batch.
+
 ### Pair the random draws
 
 Set `workflow.paired_ablation: true` **in both runs** when changing model
@@ -620,7 +630,13 @@ CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate
 ```
 
 Read `outputs/full-seed0/world-model-eval/result.json` for the per-horizon
-prediction metrics.
+prediction metrics. The evaluator loads the selected policy and world
+model at their saved precision. It creates a fresh replay buffer without
+constructing optimizers, a training sampler or an imagined environment.
+Set `--collect-steps` to at least 64 and cover the longest requested
+horizon. For example, `--collect-steps 64 --horizons 1 8` also works with
+a checkpoint trained on longer windows. Increase collection if too few
+complete episodes contribute windows.
 
 The evaluator collects fresh physical episodes, samples windows within each
 episode, and supplies measured actions to open-loop model rollouts. It reports
@@ -641,9 +657,16 @@ embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/
 The trainer restores the networks, optimizers, schedule, normalization,
 sampler and random streams, then refills measured replay. An interrupted
 run can therefore diverge from an uninterrupted trajectory.
-Keep the learning settings and pairing mode fixed. The preset labels the
-original run, so a fully expanded equivalent recipe can omit it on resume.
-Execution settings under `workflow.execution` may change. Configure physical
+Keep the learning settings and pairing mode fixed. Resume preserves the
+original run label. The recipe digest treats Adam betas written as `0` and
+`0.0` alike and ignores the start and length of a constant actor multiplier
+with `final_fraction: 1`. Resume and evaluation reject a checkpoint whose
+learning settings disagree with its recorded identity.
+
+Execution settings under `workflow.execution` may change. Check `result.json`
+for per-stage graph capture and fallback reasons. `torch.compile requested`
+records a request without certifying kernel generation. A global compiler
+disable reports eager execution for the uncaptured loss. Configure physical
 collection overrides in the deployment. Nested `workflow.task_options`
 supply missing defaults and preserve each explicit deployment field.
 Both policy and frozen world-model evaluation use the selected actor

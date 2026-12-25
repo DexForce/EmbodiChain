@@ -33,14 +33,20 @@ from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoi
 )
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
     identity,
+    motion_identity,
     verify_deployment,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
     write_run_metadata,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-    MotionTraining,
+from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    load_prediction,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+    build_measured_env,
+    measure,
+    exploration_generator,
 )
 
 
@@ -68,8 +74,7 @@ def main() -> None:
     saved = load_evaluation_state(args.checkpoint)
     if saved["purpose"] != "training":
         parser.error("World-model evaluation requires a full training checkpoint")
-    recipe = deepcopy(saved["config"])
-    config = recipe["workflow"]
+    config = deepcopy(saved["config"]["workflow"])
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
     args.output.mkdir(parents=True, exist_ok=False)
@@ -84,35 +89,45 @@ def main() -> None:
         buffer_steps=args.collect_steps,
     )
     config["execution"]["compile_mode"] = None
-    recipe["trainer"]["num_envs"] = args.num_envs
     gym["num_envs"] = args.num_envs
-    workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
+    env = build_measured_env(gym, config)
     try:
-        model, policy, env = workflow.model, workflow.policy, workflow.env
+        env.reset(seed=args.seed)
         verify_deployment(saved, identity(env))
-        model.load_state_dict(saved["model"]["model"])
-        policy.load_state_dict(saved["policy"])
-        model.eval()
-        policy.eval()
+        model, policy, replay = load_prediction(
+            env, saved, collect_steps=args.collect_steps, seed=args.seed
+        )
+        generator = (
+            exploration_generator(env.device, args.seed)
+            if config["paired_ablation"]
+            else None
+        )
         metadata = write_run_metadata(
             args.output,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
             config=dict(config, amp=policy.cfg.amp_bfloat16),
             gym_config=gym,
-            motion=workflow.identity["motion"],
+            motion=motion_identity(env.motion),
             motion_path=Path(get_data_path(env.motion_cfg.motion_path)),
             device=env.device,
             resume_checkpoint=args.checkpoint.resolve(),
         )
         start = time.perf_counter()
+        invalid = torch.zeros((), device=env.device, dtype=torch.int64)
         for _ in range(args.collect_steps):
-            workflow.collect(
-                update_normalization=False,
-                reference_control=args.control == "reference",
+            before = env.capture_transition_start()
+            obs = env.policy_observation()
+            action = (
+                env._reference_action(before["frame"])
+                if args.control == "reference"
+                else policy.actor(obs)
             )
+            step = measure(env, replay, before, action, config, generator)
+            invalid += (~step.extras["usable"]).sum()
+        invalid = int(invalid)
         collection_seconds = time.perf_counter() - start
         for _ in range(8):
-            windows = workflow.replay.sample_windows(args.batch_size * 4, horizons[-1])
+            windows = replay.sample_windows(args.batch_size * 4, horizons[-1])
             valid = windows["valid"].all(1) & windows["usable"].all(1)
             if int(valid.sum()) >= args.batch_size:
                 windows = {k: v[valid][: args.batch_size] for k, v in windows.items()}
@@ -216,12 +231,12 @@ def main() -> None:
                 )
             },
             "horizons": horizons,
-            "prediction_precision": "Checkpoint network precision; FP32 state integration and errors",
+            "prediction_precision": "Checkpoint network precision with FP32 state integration and errors",
             "normalization_floor": None,
-            "split": "Fresh physical episodes from the frozen checkpoint; no fitting or normalization updates. Complete windows respect episode boundaries.",
+            "split": "Frozen networks predict fresh physical episodes. Complete windows respect episode boundaries.",
             "model_and_statistics_unchanged": unchanged,
             "policy_and_statistics_unchanged": policy_unchanged,
-            "invalid_transitions": workflow.invalid_transitions,
+            "invalid_transitions": invalid,
             "collection_seconds": collection_seconds,
             "prediction_seconds": time.perf_counter() - prediction_started,
             "metrics": metrics,
@@ -229,7 +244,7 @@ def main() -> None:
         (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
     finally:
-        workflow.close()
+        env.close()
 
 
 if __name__ == "__main__":

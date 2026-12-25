@@ -48,3 +48,12 @@ def stage_path(
     if device.type != "cuda":
         return f"{fallback} (requires CUDA)"
     return observed
+
+
+def compile_path(mode: str | None) -> str:
+    """Describe the requested compiler without claiming a kernel was generated."""
+    if mode is None:
+        return "eager"
+    if torch._dynamo.config.disable:
+        return "eager (torch.compile disabled)"
+    return "torch.compile requested"

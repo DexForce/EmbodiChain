@@ -740,7 +740,7 @@ def _train_and_resume(directory: str) -> None:
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
             run.close()
             cfg = json.loads(json.dumps(cfg))
-            del cfg["workflow"]["preset"]
+            cfg["workflow"]["source_preset"] = "independent-run"
             cfg = compose(cfg, root)
             resumed = MotionTraining(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
@@ -748,6 +748,7 @@ def _train_and_resume(directory: str) -> None:
             e = resumed.env
             assert resumed.index == math.ceil(boundary / flow["updates_per_collect"])
             assert resumed.snapshot()["method"] == name
+            assert resumed.workflow["source_preset"] == name
             assert resumed.trainer.num_skipped_updates == boundary - 1
             for stream, gen in resumed.paired_generators.items():
                 assert torch.equal(

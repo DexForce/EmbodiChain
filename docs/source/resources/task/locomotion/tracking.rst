@@ -75,8 +75,10 @@ same launch settings. To isolate a change in model type or window sampling,
 set ``workflow.paired_ablation: true`` in both recipes and use the same seed.
 This keeps the initial policy independent of model construction and gives
 the policy its own start and exploration draws. The saved configuration
-records the resolved ``workflow.method`` and
-``workflow.execution`` before the first online update. See
+records the resolved ``workflow.method`` and ``workflow.execution`` before
+the first online update. In this file, ``workflow.source_preset`` only
+identifies the starting preset. Reuse the file to resume with the same
+settings. Use ``workflow.preset`` in a new recipe to apply defaults. See
 :ref:`the component settings <motion-recipe-components>` for the individual
 options and checkpoint requirements.
 

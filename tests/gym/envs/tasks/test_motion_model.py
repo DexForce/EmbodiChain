@@ -107,15 +107,8 @@ def make_env(noise=False, compile_mode=None):
     return env, wm
 
 
-def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
-    """Changing model construction or window draws must not shift a paired policy."""
+def _physical_fixture():
     from types import SimpleNamespace
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-        compose,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
-    )
 
     source, _ = make_env()
     task = source.task
@@ -130,6 +123,8 @@ def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
         device=torch.device("cpu"),
         motion=source.motion,
         task=task,
+        single_observation_space=source.single_observation_space,
+        single_action_space=source.single_action_space,
         motion_cfg=SimpleNamespace(observation_noise=False),
         profile=SimpleNamespace(model_weights=()),
         policy_dimensions=dict(
@@ -140,10 +135,77 @@ def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
         ),
     )
 
+    return env
+
+
+def test_frozen_prediction_uses_evaluation_capacity_and_saved_precision():
+    """A shorter evaluation must never construct the training window sampler."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+        load_prediction,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+        build_model,
+    )
+
+    env = _physical_fixture()
+    cfg = dict(
+        kind="kinematic",
+        hidden_dims=[16, 16],
+        normalization_epsilon=0.001,
+        amp_bfloat16=False,
+    )
+    model = build_model(env, cfg)
+    policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            **env.policy_dimensions,
+            latent_dim=4,
+            encoder_hidden=(8,),
+            decoder_hidden=(8,),
+            critic_hidden=(8,),
+            amp_bfloat16=True,
+        ),
+        device=env.device,
+    )
+    saved = dict(
+        config=dict(
+            workflow=dict(
+                wm_horizon=65,
+                prefill_steps=80,
+                execution=dict(replay_cuda_graph=True),
+                method=dict(world_model=cfg),
+            )
+        ),
+        policy=policy.state_dict(),
+        model=dict(model=model.state_dict()),
+    )
+    frozen, actor, replay = load_prediction(env, saved, collect_steps=64, seed=0)
+    assert not frozen.training and not actor.training
+    assert actor.cfg.amp_bfloat16 and not frozen.cfg.amp_bfloat16
+    assert replay.capacity == 64 and "policy_action" in replay.extra_fields
+    for module, expected in (
+        (frozen, saved["model"]["model"]),
+        (actor, saved["policy"]),
+    ):
+        actual = module.state_dict()
+        assert actual.pop("_extra_state") == expected["_extra_state"]
+        for name, tensor in actual.items():
+            assert torch.equal(tensor, expected[name])
+
+
+def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
+    """Changing model construction or window draws must not shift a paired policy."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+        compose,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
+
+    env = _physical_fixture()
+
     def draw(kind="kinematic", sampling="uniform"):
         run = object.__new__(MotionTraining)
         run.env = env
-        run.record_policy_actions = False
         run.config = compose(
             dict(
                 trainer=dict(gym_config="fixture.yaml"),
@@ -176,7 +238,7 @@ def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
         run._setup_learning()
         for frame in range(7):
             ids = torch.full((2,), frame)
-            state = pack_robot_state(source.motion.frame(ids))
+            state = pack_robot_state(env.motion.frame(ids))
             run.replay.append(
                 state,
                 torch.zeros(2, 1),

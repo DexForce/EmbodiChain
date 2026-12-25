@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from dataclasses import fields, is_dataclass
+from typing import TypeVar
+
 from embodichain.learning.rl.utils.config import OptimizerCfg
 from embodichain.utils import configclass
 
@@ -67,6 +70,39 @@ class TiltedReferenceCfg(SamplingCfg):
             raise ValueError(
                 "workflow.method.sampling requires priority_fraction in (0, 1], lookahead >= 0 and tilt_threshold in [-1, 1]"
             )
+
+
+def sampling_defaults(kind: str) -> SamplingCfg:
+    """Select the schema used for both merging and validation."""
+    if kind == "uniform":
+        return SamplingCfg()
+    if kind == "tilted_reference":
+        return TiltedReferenceCfg()
+    raise ValueError(
+        "workflow.method.sampling.kind must be uniform or tilted_reference"
+    )
+
+
+def window_counts(method: dict, batch: int) -> tuple[int, int]:
+    """Return the fixed priority and mirror quotas, rejecting silent no-ops."""
+
+    def count(fraction: float, path: str) -> int:
+        slots = round(batch * fraction)
+        if fraction and not slots:
+            raise ValueError(
+                f"workflow.method.{path} rounds to zero windows at workflow.wm_batch={batch}"
+            )
+        return slots
+
+    return (
+        count(
+            method["sampling"].get("priority_fraction", 0.0),
+            "sampling.priority_fraction",
+        ),
+        count(
+            method["augmentation"]["mirror_fraction"], "augmentation.mirror_fraction"
+        ),
+    )
 
 
 @configclass
@@ -147,25 +183,21 @@ class MethodCfg:
     @classmethod
     def resolve(cls, values: dict) -> MethodCfg:
         """Validate each fully merged component, after variant selection."""
-        world = values["world_model"].copy()
-        optimizer = OptimizerCfg(**world.pop("optimizer"))
-        lr = values["lr_schedule"].copy()
-        multiplier = ActorMultiplierCfg(**lr.pop("actor_multiplier"))
-        sampling = values["sampling"]
-        sampler = (
-            TiltedReferenceCfg
-            if sampling["kind"] == "tilted_reference"
-            else SamplingCfg
-        )
-        return cls(
-            world_model=WorldModelCfg(**world, optimizer=optimizer),
-            muon=MuonCfg(**values["muon"]),
-            sampling=sampler(**sampling),
-            augmentation=AugmentationCfg(**values["augmentation"]),
-            symmetry=SymmetryCfg(**values["symmetry"]),
-            ema=EMACfg(**values["ema"]),
-            lr_schedule=LRScheduleCfg(**lr, actor_multiplier=multiplier),
-        )
+        defaults = cls(sampling=sampling_defaults(values["sampling"]["kind"]))
+        return _build_component(defaults, values)
+
+
+_Config = TypeVar("_Config")
+
+
+def _build_component(schema: _Config, values: dict) -> _Config:
+    """Construct nested configclasses bottom up so each runs its own validation."""
+    kwargs = values.copy()
+    for field in fields(schema):
+        child = getattr(schema, field.name)
+        if is_dataclass(child):
+            kwargs[field.name] = _build_component(child, values[field.name])
+    return type(schema)(**kwargs)
 
 
 @configclass

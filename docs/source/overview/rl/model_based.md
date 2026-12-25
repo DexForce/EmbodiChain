@@ -100,8 +100,9 @@ Use the same deployment, dataset and scoring protocol for comparisons.
 
 `train-rl` resolves the shared defaults, `workflow.preset`, YAML overrides
 and supported CLI overrides in that order. The resolved recipe in
-`configs/train.json` and each checkpoint records the starting preset for
-provenance. Learning uses the expanded values. Explicit deployment settings
+`configs/train.json` and each checkpoint replaces the selector with
+`workflow.source_preset`. This label records provenance. Reloading the
+expanded recipe uses its saved values. Explicit deployment settings
 take precedence over `workflow.task_options`. Keep the robot's joint order,
 signed reflection and calibration in its profile.
 
@@ -123,6 +124,8 @@ components under `workflow.method`.
 See the {ref}`runnable ablations <tracking-ablations>`. For example,
 `workflow.method.sampling: {kind: uniform}` removes XMimic v2's priority
 sampling while preserving augmentation, actor symmetry and learning rates.
+Positive priority and mirror fractions must each round to at least one
+window at the selected `workflow.wm_batch`.
 
 For paired experiments, set `workflow.paired_ablation: true` and the same
 `workflow.seed` on both sides. The policy initializes independently of
@@ -235,7 +238,9 @@ projection hooks and EMA update stay outside the captured optimizer work.
 The `execution` report in `result.json` and checkpoints shows the actual
 path per stage, including unavailable or warming-up graphs. A stage that
 has not run in this process reports `not_run`, including model fitting
-and window sampling during fixed-model training.
+and window sampling during fixed-model training. For uncaptured fitting,
+`torch.compile requested` records compiler intent. A globally disabled
+compiler reports `eager (torch.compile disabled)`.
 
 The first two world-model updates warm up the model. The third captures
 and replays the forward loss and parameter gradients for complete windows
@@ -260,9 +265,12 @@ learning components and ordered parameter groups. Changing the optimizer
 layout, static optimizer hyperparameters or LR counter requires a fresh run. Use the producing revision for
 schema 7 policies and training checkpoints. Their implicit component
 settings cannot validate an ablation resume. A curve must use one run ID,
-training seed and recipe digest. The original preset is retained as provenance
-when resuming from an equivalent expanded recipe. Both evaluation commands
-load the same selected policy and reject incomplete EMA state. A rejected
+training seed and recipe digest. The digest normalizes Adam beta values and
+ignores the timing of an inactive actor multiplier. Resume keeps the original
+preset label. Both evaluators validate the recorded learning identity and
+load the selected policy with its buffers. Physical scoring uses FP32.
+Frozen prediction uses checkpoint precision and a fresh buffer sized by
+`--collect-steps`, independent of the training sampler and fit horizon. A rejected
 actor update never advances EMA. The CLI stops on unhealthy updates and
 retains the most recent healthy training checkpoint.
 All deployments check the ordered joint targets, scales, drives

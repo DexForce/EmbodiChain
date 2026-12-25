@@ -28,6 +28,7 @@ import torch
 
 from ..._deployment import deployment_options
 from ..storage.checkpoint import load_evaluation_state
+from ..storage.identity import training_digest
 
 __all__: list[str] = []
 
@@ -109,15 +110,11 @@ def evaluate(
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
     else:
-        identity = state["identity"]
-        recipe = {k: identity[k] for k in ("training", "policy", "wm")}
         report["training"] = dict(
             method=state["method"],
             run_id=state["run_id"],
             seed=state["config"]["workflow"]["seed"],
-            recipe_sha256=hashlib.sha256(
-                json.dumps(recipe, sort_keys=True).encode()
-            ).hexdigest(),
+            recipe_sha256=training_digest(state["identity"]),
         )
     report["iteration"] = (
         None if reference_policy is not None else state["schedule"]["iterations"]

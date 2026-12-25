@@ -161,9 +161,12 @@ capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
 `components.py` owns the typed `workflow.method` and `workflow.execution`
 defaults and component checks. `config.py` merges preset and recipe overrides.
-Nested task defaults fill only missing deployment leaves. Treat the preset
-as provenance. Resume checks the effective learning settings, LR counter
-and ordered optimizer groups. Execution switches are invocation-local.
+Nested task defaults fill only missing deployment leaves. The input selector
+`workflow.preset` becomes `workflow.source_preset` in the resolved configuration.
+`storage/identity.py` owns the effective learning settings and curve digest.
+Resume checks these settings, the LR counter and ordered optimizer groups.
+Execution switches are invocation-local. Positive priority and mirroring
+fractions must round to at least one window each.
 The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
@@ -202,7 +205,11 @@ marks the result as a partial-horizon evaluation. Evaluation records its own
 hardware, software, precision and data provenance.
 
 `evaluate_world_model.py` loads a frozen online checkpoint and collects fresh
-physical episodes under policy or reference-PD control. It compares open-loop
+physical episodes under policy or reference-PD control. `_training/world.py`
+shares model construction, physical stepping and replay storage with training.
+`evaluation/rollout.py:load_prediction` restores the frozen networks and
+allocates only the requested evaluation buffer. It requires no training
+sampler, optimizer or imagined environment. The example compares open-loop
 predictions and a state-hold diagnostic at 1/8/16/32 steps, respecting episode
 boundaries and retaining model/normalizer values. State, reward and termination
 errors measure each prediction endpoint; the supervised training loss aggregates

@@ -73,7 +73,5 @@ class WindowGraph:
             self.mirror.augment(data, self.flip)
         return data
 
-    def __call__(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        if (batch, horizon) != (self.sampler.batch, self.sampler.horizon):
-            raise ValueError("Expected fixed complete replay windows")
+    def __call__(self) -> dict[str, torch.Tensor]:
         return self.sampler.sample(self.filter, self.fetch)

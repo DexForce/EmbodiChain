@@ -24,12 +24,15 @@ from embodichain.utils.utility import load_config
 import pytest
 
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-    recipe_identity,
     compose,
     deployment,
     validate_recipe,
 )
 
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    canonical_recipe,
+    training_digest,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
     SCHEMA,
     load_evaluation_state,
@@ -68,8 +71,8 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
                 physical = gym["env"], gym["robot"]
             assert physical == (gym["env"], gym["robot"])
             if shared_recipe is None:
-                shared_recipe = recipe_identity(config)
-            assert shared_recipe == recipe_identity(config)
+                shared_recipe = canonical_recipe(config)
+            assert shared_recipe == canonical_recipe(config)
 
 
 @pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
@@ -148,16 +151,16 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     block = config[owner]
     block["name"] = name
     original = deepcopy(config)
-    saved_identity = recipe_identity(config)
+    saved_identity = canonical_recipe(config)
     resumed = deepcopy(config)
     resumed["workflow"]["collections"] = 20
     validate_recipe(resumed, deployment(resumed))
     assert config == original
     original["workflow"]["collections"] = 20
     assert resumed == original
-    assert recipe_identity(resumed) == saved_identity
+    assert canonical_recipe(resumed) == saved_identity
     resumed["workflow"]["eval_cap"] = 128
-    assert recipe_identity(resumed) != saved_identity
+    assert canonical_recipe(resumed) != saved_identity
     assert saved_identity["algorithm"]["name"] == config["algorithm"]["name"]
 
 
@@ -317,11 +320,18 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         },
         ema=ema.state_dict(),
     )
+    state["identity"]["training"] = canonical_recipe(state["config"])
     torch.save(state, path)
     policy = load_evaluation_state(path)["policy"]
     torch.testing.assert_close(policy["actor.weight"], actor.weight)
     assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
     assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
+    tampered = deepcopy(state)
+    tampered["config"]["workflow"]["method"]["ema"]["evaluation"] = "live"
+    for purpose in ("training", "evaluation"):
+        torch.save(dict(tampered, purpose=purpose), path)
+        with pytest.raises(ValueError, match="learning configuration"):
+            load_evaluation_state(path)
     torch.save({k: v for k, v in state.items() if k != "ema"}, path)
     with pytest.raises(ValueError, match="Averaged actor"):
         load_evaluation_state(path)
@@ -370,7 +380,15 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
         with pytest.raises(ValueError, match="seed"):
             compose(dict(source, seed=1234), Path.cwd())
     assert deployment(actual) == deployment(expanded)
-    assert recipe_identity(actual) == recipe_identity(expanded)
+    assert canonical_recipe(actual) == canonical_recipe(expanded)
+    assert "preset" not in actual["workflow"]
+    actual["workflow"]["source_preset"] = "blinkmimic"
+    renamed = compose(actual, Path.cwd())
+    assert deployment(renamed) == deployment(expanded)
+    assert canonical_recipe(renamed) == canonical_recipe(expanded)
+    actual["workflow"]["preset"] = "xmimic_v2"
+    with pytest.raises(ValueError, match="workflow.source_preset"):
+        compose(actual, Path.cwd())
     selector["trainer"]["workflow"] = selector.pop("workflow")
     with pytest.raises(ValueError, match="top-level workflow"):
         compose(selector, Path.cwd())
@@ -405,3 +423,24 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
     config["workflow"]["wm_horizon"] = 5
     with pytest.raises(ValueError, match="replay window"):
         validate_recipe(config, gym)
+
+
+def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_path):
+    def resolved(beta, start, final_fraction):
+        cfg = _load_recipe("supermimic.g1")
+        cfg["workflow"]["method"] = {
+            "world_model": {"optimizer": {"kwargs": {"betas": [beta, 0.95]}}},
+            "lr_schedule": {
+                "actor_multiplier": {"start": start, "final_fraction": final_fraction}
+            },
+        }
+        return compose(cfg, tmp_path)
+
+    def signature(config):
+        key = canonical_recipe(config)
+        return key, training_digest(dict(training=key, policy=config["policy"], wm={}))
+
+    original = resolved(0, 0, 1.0)
+    equivalent = resolved(0.0, 100, 1.0)
+    assert signature(original) == signature(equivalent)
+    assert signature(original) != signature(resolved(0.0, 100, 0.5))

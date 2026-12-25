@@ -45,7 +45,7 @@ from embodichain.learning.rl.utils.optimizer import build_optimizer
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from .ema import evaluation_weights, update_ema
-from .execution import run_graph, stage_path
+from .execution import run_graph, stage_path, compile_path
 
 __all__: list[str] = []
 
@@ -54,7 +54,7 @@ def _optimizer_config(block: dict, device: torch.device) -> dict:
     """Convert YAML sequences without changing the saved portable recipe."""
     cfg = deepcopy(block)
     kwargs = cfg["kwargs"]
-    kwargs["betas"] = tuple(map(float, kwargs["betas"]))
+    kwargs["betas"] = tuple(kwargs["betas"])
     if device.type != "cuda":
         kwargs.pop("fused", None)
     return cfg
@@ -157,7 +157,7 @@ class OnlineWorld(ABC):
     def setup_world(
         self,
         *,
-        extras: dict,
+        replay: TransitionReplay,
         error_weights: tuple[float, ...] | None = None,
     ) -> None:
         """Bind the supervised learner, replay and fractional collection schedule."""
@@ -196,16 +196,7 @@ class OnlineWorld(ABC):
             ),
             max_grad_norm=1.0,
         )
-        self.replay = TransitionReplay(
-            flow["buffer_steps"],
-            self.env.num_envs,
-            self.model.state_dim,
-            self.model.cfg.action_dim,
-            context_dim=self.env.context_dim,
-            device=device,
-            seed=flow["seed"] + 1,
-            extra_fields=extras,
-        )
+        self.replay = replay
         self.schedule = OnlineModelBasedSchedule(
             OnlineModelBasedScheduleCfg(
                 warmup_updates=flow.get("warmup_updates", 0),
@@ -238,7 +229,7 @@ class OnlineWorld(ABC):
                     execution["fit_cuda_graph"],
                     device,
                     getattr(self.learner, "graph_status", "eager"),
-                    fallback="torch.compile" if self.compile_mode else "eager",
+                    fallback=compile_path(self.compile_mode),
                 )
                 if fitted
                 else "not_run"
