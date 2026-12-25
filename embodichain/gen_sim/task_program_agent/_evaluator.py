@@ -517,14 +517,21 @@ def _sim_rw_binds(
     )
 
 
-def _sim_data_overlay_args(data_root: Path, cache_dir: Path) -> list[str]:
+def _sim_data_overlay_args(
+    data_root: Path,
+    cache_dir: Path,
+    *,
+    assets_dir: Path | None = None,
+) -> list[str]:
     """Mount ``data_root`` read-only at ``/data`` with writable cache overlays.
 
     Mounts each existing top-level entry of ``data_root`` read-only under a
     read-only ``/data`` tmpfs, while providing isolated writable overlays for
     ``/data/download/.locks``, ``/data/assembled``, and ``/data/derived`` (used
     by ``embodichain.data.urdf.materialize_urdf_subtree`` for single-URDF robots
-    such as Tianji Marvin) without ever mutating the host data root.
+    such as Tianji Marvin) without ever mutating the host data root. When a
+    staged deployment ships a local ``assets/`` tree, binds it read-only at
+    ``/data/assets`` so ``get_data_path("./assets/...")`` resolves natively.
     """
     data_root = data_root.resolve()
     cache_dir = cache_dir.resolve()
@@ -532,6 +539,8 @@ def _sim_data_overlay_args(data_root: Path, cache_dir: Path) -> list[str]:
     if data_root.is_dir():
         for entry in sorted(data_root.iterdir(), key=lambda p: p.name):
             args += ["--ro-bind", str(entry), f"/data/{entry.name}"]
+    if assets_dir is not None and assets_dir.is_dir():
+        args += ["--ro-bind", str(assets_dir.resolve()), "/data/assets"]
     if (data_root / "download" / ".locks").is_dir():
         locks_dir = cache_dir / "data_locks"
         locks_dir.mkdir(parents=True, exist_ok=True)
@@ -736,7 +745,9 @@ def run_reset_sanity_probe(
         ),
         masked_paths=job.masked_paths,
     )
-    cmd += _sim_data_overlay_args(data_root, cache_dir)
+    cmd += _sim_data_overlay_args(
+        data_root, cache_dir, assets_dir=job.work_dir / "assets"
+    )
     for name in ("task.yaml", "frozen", "editable"):
         cmd += ["--ro-bind", str(job.work_dir / name), f"/job/{name}"]
     if (job.work_dir / "assets").is_dir():
@@ -1456,7 +1467,9 @@ class SimBridge:
             masked_paths=self.job.masked_paths,
             omp_threads=omp_threads,
         )
-        cmd += _sim_data_overlay_args(self.data_root, cache_dir)
+        cmd += _sim_data_overlay_args(
+            self.data_root, cache_dir, assets_dir=self.job.work_dir / "assets"
+        )
         for base in ("/cache", "/tmp/.cache"):
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
@@ -2800,7 +2813,9 @@ def evaluate_independent(
                 ),
                 omp_threads=_omp_threads_for_workers(1),
             )
-            + _sim_data_overlay_args(data_root, cache_dir)
+            + _sim_data_overlay_args(
+                data_root, cache_dir, assets_dir=eval_bundle / "assets"
+            )
             + [
                 "--",
                 "/opt/py/bin/python",
@@ -2869,7 +2884,9 @@ def evaluate_independent(
                     rw_binds=_sim_rw_binds(worker_cache, data_root),
                     omp_threads=omp_threads,
                 )
-                + _sim_data_overlay_args(data_root, worker_cache)
+                + _sim_data_overlay_args(
+                    data_root, worker_cache, assets_dir=eval_bundle / "assets"
+                )
                 + [
                     "--",
                     *_stock_cli_args(

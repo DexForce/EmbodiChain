@@ -1791,7 +1791,7 @@ def run_diagnosis_sandboxed(
             ),
             masked_paths=effective_masked,
         )
-        + _sim_data_overlay_args(data_root, cache_dir)
+        + _sim_data_overlay_args(data_root, cache_dir, assets_dir=work_dir / "assets")
         + [
             "--",
             "/opt/py/bin/python",

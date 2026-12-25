@@ -1892,7 +1892,15 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
                 "task_program": {
                     "program": "program.json",
                     "integration": "integration.yaml",
-                    "execution_policy": {"component": "../../components/policy.yaml"},
+                    "execution_policy": {
+                        "component": "../../components/policy.yaml",
+                        "overrides": {
+                            "motion": {"velocity_limit": 1.5},
+                            "timing": {
+                                "by_call": {"simulation.park": {"sample_count": 20}}
+                            },
+                        },
+                    },
                 },
             }
         )
@@ -1916,6 +1924,19 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
     ]
     staged_task = yaml.safe_load((staged.work_dir / "task.yaml").read_text())
     assert staged_task["embodiment"]["variant"] == "special"
+    assert staged_task["task_program"]["execution_policy"] == {
+        "component": "editable/execution_policy.yaml",
+        "overrides": {"timing": {"by_call": {"simulation.park": {"sample_count": 20}}}},
+    }
+    staged_policy = yaml.safe_load(
+        (staged.work_dir / "editable/execution_policy.yaml").read_text()
+    )
+    assert staged_policy["motion"]["velocity_limit"] == 1.5
+    assert "timing" not in staged_policy
+    overlay_args = evaluator._sim_data_overlay_args(
+        tmp_path / "data", tmp_path / "cache", assets_dir=staged.work_dir / "assets"
+    )
+    assert "/data/assets" in overlay_args
     emb_doc = yaml.safe_load((staged.work_dir / "frozen/embodiment.yaml").read_text())
     assert (
         emb_doc["simulation"]["solver_cfg"]["arm"]["urdf_path"]

@@ -857,6 +857,8 @@ def stage_workspace(
     program_segment_count = _count_program_segments(program_doc)
 
     # Flatten {component, overrides} on integration and execution_policy into single editable YAML files.
+    # Policy override keys not accepted inside the base execution_policy component schema (e.g. `timing`)
+    # stay on the selector's `overrides` mapping so unmodified stock CLI decodes cleanly.
     editable_docs: dict[str, dict[str, Any]] = {}
     for key, filename in (
         ("integration", "integration.yaml"),
@@ -869,11 +871,27 @@ def stage_workspace(
         base_doc = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
         if not isinstance(base_doc, dict):
             raise ValueError(f"Expected YAML mapping in {comp_path}")
+        selector_only_overrides: dict[str, Any] = {}
+        merge_overrides = deepcopy(overrides) if overrides is not None else None
+        if (
+            key == "execution_policy"
+            and isinstance(merge_overrides, dict)
+            and "timing" in merge_overrides
+        ):
+            selector_only_overrides["timing"] = merge_overrides.pop("timing")
         resolved_doc = (
-            _merge_mapping(base_doc, overrides) if overrides is not None else base_doc
+            _merge_mapping(base_doc, merge_overrides)
+            if merge_overrides
+            else deepcopy(base_doc)
         )
         editable_docs[filename] = resolved_doc
-        tp[key] = f"editable/{filename}"
+        if selector_only_overrides:
+            tp[key] = {
+                "component": f"editable/{filename}",
+                "overrides": selector_only_overrides,
+            }
+        else:
+            tp[key] = f"editable/{filename}"
 
     if fault_spec is not None:
         edits = fault_spec.get("edits", [])

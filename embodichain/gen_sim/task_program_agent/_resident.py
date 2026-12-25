@@ -268,9 +268,13 @@ def _rebind_env_task_program(
     started = time.monotonic()
     tp_sel = deepcopy(dict(base_task_program))
     tp_sel["integration"] = str((candidate_dir / "integration.yaml").resolve())
-    tp_sel["execution_policy"] = str(
-        (candidate_dir / "execution_policy.yaml").resolve()
-    )
+    ep_cand = str((candidate_dir / "execution_policy.yaml").resolve())
+    if isinstance(tp_sel.get("execution_policy"), Mapping):
+        ep_rebuilt = dict(tp_sel["execution_policy"])
+        ep_rebuilt["component"] = ep_cand
+        tp_sel["execution_policy"] = ep_rebuilt
+    else:
+        tp_sel["execution_policy"] = ep_cand
     deployment = _load_configured_task_program_deployment(
         task_program=tp_sel,
         skill_profile=comp_resolution.embodiment_skill_profile,
@@ -946,7 +950,11 @@ class ResidentSimWorker:
             ),
             masked_paths=effective_masked,
         )
-        cmd += _sim_data_overlay_args(self.data_root, self.cache_dir)
+        cmd += _sim_data_overlay_args(
+            self.data_root,
+            self.cache_dir,
+            assets_dir=self.job.work_dir / "assets",
+        )
         for base in ("/cache", "/tmp/.cache"):
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
