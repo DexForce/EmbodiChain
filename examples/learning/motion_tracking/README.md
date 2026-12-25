@@ -148,7 +148,10 @@ base. The solver integrates four 5 ms substeps per 50 Hz command. Both Newton
 solver choices use the same action manager, episode reset, pre-reset transition,
 replay sampler, learned dynamics rollout and evaluation code. The shared
 `MotionTrackingModelRL` environment predicts motion while the actor is updated.
-Gradients flow through that model. The simulator collects physical measurements.
+Gradients flow through that model. The last reference frame earns its reward
+with zero continuation. A shorter rollout within the clip can still bootstrap.
+The simulator rejects a measurement if any substep overflows a solver buffer
+or returns a nonfinite active contact. Other environments continue normally.
 
 | Robot | Newton + MuJoCo Warp (default) | Newton + DexUni | Joints |
 | --- | --- | --- | ---: |
@@ -189,7 +192,9 @@ Use a fresh output folder per run. Parallel jobs need separate devices.
 The PPO smoke test uses the same deployment and clip scoring. It saves a
 native Gym run under `outputs/`. The saved Gym configuration includes
 the scoring rules and anchor frames, even when the deployment references a
-relative scoring file. Pass the run directory to the evaluator.
+relative scoring file. Resolve scoring files from the file that declares `env`
+and anchor banks from the file that declares `anchors`. A symlink keeps the
+name and directory selected by the caller. Pass the run directory to the evaluator.
 
 ```bash
 embodichain train-rl --config "$CONFIGS/ppo.yaml" --gym-config "$task/env.h1.mujoco_warp.yaml"
@@ -416,7 +421,9 @@ execution and throughput. Use the full schedule to compare convergence.
 
 #### Checkpoint requirements
 
-Use `last.pt` for the final actor and `latest.pt` to resume. Both compact methods
+Use `last.pt` for the final actor and `latest.pt` to resume. An evaluation with
+`metrics.invalid > 0` keeps its JSON report and the latest checkpoint. Only
+valid evaluations can publish or replace `best.pt`. Both compact methods
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.

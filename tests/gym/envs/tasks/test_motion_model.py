@@ -178,6 +178,30 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
         env.step(actions[0])
 
 
+def test_last_reference_frame_keeps_reward_without_bootstrapping() -> None:
+    from embodichain.learning.rl.algo.apg_actor_critic import (
+        differentiable_lambda_returns,
+    )
+
+    torch.manual_seed(14)
+    env, _ = make_env()
+    env._start.frame[1] = 4
+    env.reset()
+    for _ in range(3):
+        _, reward, done, _, info = env.step(torch.full((2, 1), 0.02))
+    assert info["next_valid"].all() and not info["hard_failure"].any()
+    target = differentiable_lambda_returns(
+        reward[None],
+        torch.ones_like(reward[None]),
+        info["continuation"][None],
+        done[None],
+        gamma=0.99,
+        gae_lambda=0.95,
+    )[0]
+    assert target[0] > reward[0]
+    assert target[1] == reward[1] > 0
+
+
 def test_detach_preserves_noisy_observation_and_reference_progress():
     env, wm = make_env(noise=True)
     first, _ = env.reset(seed=43)
@@ -296,7 +320,8 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
 
 
 @pytest.mark.parametrize("compiled", [False, True])
-def test_physical_transition_excludes_nonfinite_rows(compiled):
+@pytest.mark.parametrize("solver_failure", [False, True])
+def test_physical_transition_excludes_invalid_rows(compiled, solver_failure):
     """Divergent state rows terminate with finite features and zero return."""
     from types import SimpleNamespace
     from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
@@ -308,7 +333,8 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     reference = env.motion.frame(frame)
     state = {key: value.clone() for key, value in reference.items()}
     state["q"][0] += 0.17
-    state["q"][1] = float("nan")
+    if not solver_failure:
+        state["q"][1] = float("nan")
     state["q"].requires_grad_()
     future = env.motion.future(frame, env.task.future_offsets)
     action = torch.full((2, 1), 0.08)
@@ -320,7 +346,8 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
 
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
-    result = evaluate(state, reference, future, action, zero, zero)
+    invalid = torch.tensor([0, int(solver_failure)], dtype=torch.int32)
+    result = evaluate(state, reference, future, action, zero, zero, invalid)
     assert result["valid"].tolist() == [True, False]
     assert result["failed"][1]
     assert result["reward"][1] == 0
@@ -334,6 +361,58 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     gradient = torch.autograd.grad(result["reward"].sum(), state["q"])[0]
     assert torch.isfinite(gradient).all()
     torch.testing.assert_close(gradient[1], torch.zeros_like(gradient[1]))
+
+
+def test_solver_faults_latch_only_for_the_current_control_interval(monkeypatch) -> None:
+    """A healthy fourth substep must not erase a bad second substep."""
+    from types import SimpleNamespace
+    import warp as wp
+    from embodichain.lab.gym.envs import EmbodiedEnv
+    from embodichain.lab.sim.physics import _mujoco_validity as validity
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    contact = SimpleNamespace(
+        worldid=wp.array([0, 1, 2, 3], dtype=int, device="cpu"),
+        dist=wp.zeros(4, dtype=float, device="cpu"),
+        pos=wp.zeros(4, dtype=wp.vec3, device="cpu"),
+        frame=wp.zeros(4, dtype=wp.mat33, device="cpu"),
+    )
+    data = SimpleNamespace(
+        nworld=5,
+        naconmax=4,
+        nacon=wp.array([3], dtype=int, device="cpu"),
+        contact=contact,
+        overflow=wp.zeros(5, dtype=int, device="cpu"),
+    )
+    ctx = SimpleNamespace(result=SimpleNamespace(world=object()), device="cpu")
+    backend = SimpleNamespace(mujoco_solver=SimpleNamespace(mjw_data=data))
+    monkeypatch.setattr(validity, "get_newton_backend", lambda world: backend)
+    env = object.__new__(MotionTrackingEnv)
+    env._diagnostics = validity._MuJoCoValidity()
+    env._diagnostics.initialize(ctx)
+    inject = True
+
+    def simulate(self):
+        for index in range(4):
+            if inject and index == 1:
+                wp.to_torch(data.overflow)[4] = 4
+                wp.to_torch(contact.dist)[0] = float("nan")
+                wp.to_torch(contact.pos)[1, 1] = float("inf")
+                wp.to_torch(contact.frame)[2, 1, 1] = float("nan")
+            else:
+                for buf in (data.overflow, contact.dist, contact.pos, contact.frame):
+                    buf.zero_()
+            wp.to_torch(contact.dist)[3] = float("nan")  # Inactive capacity.
+            self._diagnostics(ctx, index, 4, 0.005)
+
+    monkeypatch.setattr(EmbodiedEnv, "_advance_physics", simulate)
+    env._advance_physics()
+    assert env._diagnostics.invalid.tolist() == [1, 1, 1, 0, 1]
+    inject = False
+    env._advance_physics()
+    assert not env._diagnostics.invalid.any()
 
 
 def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatch):
@@ -367,6 +446,7 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
         outputs.update(env._compute_transition(*args))
         return outputs
 
+    env._diagnostics = SimpleNamespace(invalid=torch.zeros(2, dtype=torch.int32))
     env._task_analytics = evaluate
     monkeypatch.setattr(EmbodiedEnv, "_update_sim_state", lambda *args, **kw: None)
     env._update_sim_state()

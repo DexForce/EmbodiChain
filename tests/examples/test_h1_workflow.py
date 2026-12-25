@@ -559,6 +559,8 @@ def test_signed_turn_and_strict_gate() -> None:
     assert contact["contact_return"] == pytest.approx(0.92)
     assert contact["reward"] == pytest.approx(0.93)
     assert checkpoint_rank(contact) == checkpoint_rank(basic)
+    invalid = dict(row, complete=False, end_reasons=["invalid_transition"])
+    assert summarize_tracking([invalid], [], full=True, protocol=None)["invalid"] == 1
     assert not summary([dict(r, contact_return=0.0) for r in rows])["qualified"]
     assert not summary(rows, full=False)["qualified"]
     extra = dict(row, complete=False, coverage=0.01, normalized_return=0.0)

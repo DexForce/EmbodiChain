@@ -346,13 +346,55 @@ class _Session:
         print(json.dumps(record), file=stream, flush=True)
 
     def evaluate(self, label, cap):
-        return dict(metrics=dict(complete=1, coverage=1.0, reward=1 / self.index))
+        return dict(
+            metrics=dict(complete=1, coverage=1.0, reward=1 / self.index, invalid=0)
+        )
 
     def snapshot(self):
         return dict(num_updates=self.index)
 
     def checkpoint(self, path):
         save_weights(path, dict(**self.snapshot(), trainer={}, best=self.best))
+
+
+def test_invalid_evaluation_keeps_latest_without_publishing_best(
+    tmp_path: Path,
+) -> None:
+    session = _Session()
+
+    def evaluate(label, cap):
+        return dict(
+            metrics=dict(
+                complete=1,
+                coverage=1.0,
+                reward=session.index,
+                invalid=int(session.index != 2),
+            )
+        )
+
+    session.evaluate = evaluate
+    for target in (1, 2, 3):
+        result = run_loop(
+            session,
+            tmp_path,
+            {},
+            target=target,
+            save_every=0,
+            eval_every=1,
+            evaluate_final=False,
+            cap=None,
+        )
+        report = json.loads((tmp_path / f"eval_{target:06d}.json").read_text())
+        assert report["metrics"]["invalid"] == int(target != 2)
+        latest = torch.load(tmp_path / "latest.pt", weights_only=True)
+        assert latest["num_updates"] == target
+        best = tmp_path / "best.pt"
+        if target == 1:
+            assert result["best_checkpoint_path"] is None
+            assert latest["best"] is None and not best.exists()
+        else:
+            assert latest["best"] == session.best == (1, 1.0, 2)
+            assert torch.load(best, weights_only=True)["num_updates"] == 2
 
 
 def test_run_manifest_resume_and_policy_evaluation(tmp_path, monkeypatch):

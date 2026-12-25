@@ -79,6 +79,18 @@ class MotionTrackingEnv(EmbodiedEnv):
         configure_scene(cfg, self.profile, self.motion_cfg, self.urdf)
         super().__init__(cfg, **kwargs)
 
+    def _setup_scene(self, **kwargs: Any) -> None:
+        from embodichain.lab.sim.physics._mujoco_validity import _MuJoCoValidity
+
+        super()._setup_scene(**kwargs)
+        self._diagnostics = _MuJoCoValidity()
+        self.sim.add_runtime_control(self._diagnostics)
+
+    def _advance_physics(self) -> None:
+        # A control interval can span multiple scene steps and solver substeps.
+        self._diagnostics.invalid.zero_()
+        super()._advance_physics()
+
     def _init_tracking(self) -> None:
         """Bind the ordered dataset, kinematics and observation layout once per scene."""
         options = self.motion_cfg
@@ -460,11 +472,12 @@ class MotionTrackingEnv(EmbodiedEnv):
         action: torch.Tensor,
         previous_action: torch.Tensor,
         bias: torch.Tensor,
+        invalid: torch.Tensor,
     ) -> dict[str, Any]:
-        """Evaluate finite state rows and task outputs in one compiled function."""
+        """Exclude solver failures and nonfinite states before task arithmetic."""
         valid = torch.stack(
             [torch.isfinite(value).flatten(1).all(1) for value in state.values()]
-        ).all(0)
+        ).all(0) & (invalid == 0)
         # Invalid rows use finite reference values for task arithmetic and are
         # excluded from dynamics supervision by the returned validity mask.
         state = {
@@ -501,6 +514,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             self.position_action.raw_actions,
             self.position_action.previous_raw_actions,
             self.position_action.position_bias,
+            self._diagnostics.invalid,
         )
         self._transition_valid = analytics["valid"]
         self._transition_state = analytics["state"]

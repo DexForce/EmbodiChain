@@ -310,7 +310,8 @@ def summarize_tracking(
 ) -> dict:
     """Apply challenge pass rules and the optional full-library gate."""
     metrics = summary(
-        rows, invalid=sum("non_finite" in r.get("end_reasons", ()) for r in rows)
+        rows,
+        invalid=sum("invalid_transition" in r.get("end_reasons", ()) for r in rows),
     )
     if protocol is None:
         return metrics

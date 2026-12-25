@@ -291,7 +291,7 @@ def score(
             post = unpack_robot_state(state[1:])
             reasons = []
             if invalid[j]:
-                reasons.append("non_finite")
+                reasons.append("invalid_transition")
             elif failed[j]:
                 reasons = [
                     key
@@ -326,7 +326,7 @@ def score(
             if protocol:
                 if invalid[j]:
                     raise FloatingPointError(
-                        "Non-finite transition in contact evaluation"
+                        "Invalid physical transition in contact evaluation"
                     )
                 row.update(
                     contact_scores(
@@ -356,7 +356,9 @@ def score(
             env, policy, trials[off : off + env.num_envs], challenge=True
         )
         if any(invalid):
-            raise FloatingPointError("Non-finite transition in challenge evaluation")
+            raise FloatingPointError(
+                "Invalid physical transition in challenge evaluation"
+            )
         successes.extend(not f for f in failed)
     hits = np.asarray(successes, dtype=int).reshape(-1, TRIALS).sum(1).tolist()
     metrics = summarize_tracking(rows, hits, full=full, protocol=protocol)

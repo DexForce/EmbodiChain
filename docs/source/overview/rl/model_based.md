@@ -132,7 +132,10 @@ instead. Set `env.extensions.motion_tracking.full_reference_residual` to
 Each clip contributes its realized task reward divided by the maximum
 reward over the entire reference. The macro mean (`metrics.reward`) is
 the score used for the 0.82 threshold. Checkpoints rank by completed
-clips, then coverage, then this score. PPO and model-based evaluation
+clips, then coverage, then this score. If a solver overflows or an active
+contact is nonfinite on any substep, that transition is unusable. A report
+with `metrics.invalid > 0` remains available for diagnosis and cannot
+select `best.pt`. PPO and model-based evaluation
 disable training noise, domain randomization and random starts before
 constructing the simulator. Every clip begins at its first frame.
 
@@ -144,7 +147,9 @@ specifies the expected clips and turns, error limits and anchor file.
 Adapt these to the reference library. A capped rollout cannot qualify.
 
 Reference `evaluation.h1.yaml` to share one protocol across both H1 deployments.
-Resolve a relative anchor path beside the YAML file that declares it. Each JSON entry
+Resolve a relative scoring file beside the deployment or environment
+component that supplies `env`. Resolve a relative anchor path beside the
+file declaring the anchor, including a separate scoring file. Each JSON entry
 maps a clip name to its integer frame count (`length`) and zero-based
 `frames`. For a clip of length N, use integer frame indices from 95 through
 N − 101 inclusive. The nine trials start 25 to 95 frames before the anchor

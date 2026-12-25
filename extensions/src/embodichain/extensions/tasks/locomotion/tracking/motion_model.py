@@ -470,6 +470,8 @@ class MotionModelEnv:
             state_dict, reference, action, previous, links, ref_links
         )
         hard, continuation = self.task.termination(state_dict, reference)
+        # The last frame earns its reward but has no successor value.
+        continuation = continuation * (remaining.squeeze(-1) > 0)
         return (
             predicted,
             history,

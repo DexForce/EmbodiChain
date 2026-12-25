@@ -195,6 +195,8 @@ def run_loop(
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
                 save_json(output / f"eval_{update:06d}.json", report)
+                if review["invalid"]:
+                    continue
                 score = checkpoint_rank(review)
                 if session.best is None or score > session.best:
                     session.best = score
