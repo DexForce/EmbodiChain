@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -25,6 +27,7 @@ import shlex
 import subprocess
 import sys
 import tarfile
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 import pytest
@@ -135,40 +138,110 @@ def test_package_build_is_selective_and_only_tags_upload() -> None:
         == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
     )
 
+    patterns = upload["with"]["path"].splitlines()
+    for suffix in ("-py3-none-any.whl", ".tar.gz"):
+        assert any(
+            Path(f"dist/embodichain-0.4.1{suffix}").match(pattern)
+            for pattern in patterns
+        )
+        assert not any(
+            Path(f"dist/embodichain_extensions-0.4.1{suffix}").match(pattern)
+            for pattern in patterns
+        )
 
-def test_publisher_requires_complete_matching_pair(tmp_path: Path) -> None:
-    """Stop a partial, mixed-version or unexpected download before the first upload."""
-    steps = _load_workflow("release-publish.yml")["jobs"]["publish"]["steps"]
-    guard = next(
-        step for step in steps if step.get("name") == "Verify paired release files"
+
+def test_publisher_resume_requires_main() -> None:
+    assert _eligible_jobs("release-publish.yml", "workflow_dispatch") == {"publish"}
+    assert not _eligible_jobs(
+        "release-publish.yml", "workflow_dispatch", ref="refs/heads/other"
     )
-    publish = next(
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "fresh",
+        "legacy",
+        "partial",
+        "complete",
+        "missing",
+        "mixed",
+        "unexpected",
+        "empty",
+        "mismatch",
+        "unavailable",
+        "absent",
+    ],
+)
+def test_publisher_stages_only_sdk_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """The publisher accepts only the requested SDK pair, even with the old tag artifact."""
+    job = _load_workflow("release-publish.yml")["jobs"]["publish"]
+    steps = job["steps"]
+    stage = next(step for step in steps if step.get("id") == "stage")
+    (upload,) = [
         step for step in steps if "gh-action-pypi-publish" in step.get("uses", "")
+    ]
+    assert steps.index(stage) < steps.index(upload)
+    monkeypatch.chdir(tmp_path)
+    version = "0.4.0" if mode == "legacy" else "0.4.1"
+    monkeypatch.setenv("RELEASE_TAG", f"v{version}")
+    monkeypatch.setenv(
+        "GITHUB_EVENT_NAME", "release" if mode == "fresh" else "workflow_dispatch"
     )
-    assert steps.index(guard) < steps.index(publish)
+    output = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     dist = tmp_path / "dist"
     dist.mkdir()
-    for project in ("embodichain", "embodichain_extensions"):
-        for suffix in ("-py3-none-any.whl", ".tar.gz"):
-            (dist / f"{project}-1.2.3{suffix}").write_bytes(b"artifact")
+    wheel = f"embodichain-{version}-py3-none-any.whl"
+    source = f"embodichain-{version}.tar.gz"
+    for name in (wheel, source):
+        (dist / name).write_bytes(name.encode())
+    if mode in {"legacy", "unexpected"}:
+        for name in (wheel, source):
+            (
+                dist / name.replace("embodichain-", "embodichain_extensions-")
+            ).write_bytes(b"extension")
+    if mode == "mixed":
+        (dist / source).rename(dist / "embodichain-0.3.3.tar.gz")
+    elif mode == "missing":
+        (dist / source).unlink()
+    elif mode == "empty":
+        (dist / source).write_bytes(b"")
 
-    def check() -> int:
-        return subprocess.run(
-            ["bash", "-c", guard["run"]],
-            cwd=tmp_path,
-            env={**os.environ, "RELEASE_TAG": "v1.2.3"},
-            timeout=10,
-        ).returncode
+    def lookup(url: str, *, timeout: int) -> BytesIO:
+        assert mode != "fresh"
+        assert url == f"https://pypi.org/pypi/embodichain/{version}/json"
+        if mode in {"unavailable", "absent"}:
+            raise HTTPError(
+                url, 503 if mode == "unavailable" else 404, "Index response", {}, None
+            )
+        rows = []
+        for name in ([wheel] if mode == "partial" else [wheel, source]):
+            digest = hashlib.sha256(name.encode()).hexdigest()
+            if mode == "mismatch":
+                digest = "0" * 64
+            rows.append({"filename": name, "digests": {"sha256": digest}})
+        return BytesIO(json.dumps({"urls": rows}).encode())
 
-    assert check() == 0
-    source = dist / "embodichain_extensions-1.2.3.tar.gz"
-    source.rename(dist / "embodichain_extensions-1.2.2.tar.gz")
-    assert check() != 0
-    source.write_bytes(b"artifact")
-    assert check() != 0
-    (dist / "embodichain_extensions-1.2.2.tar.gz").unlink()
-    source.unlink()
-    assert check() != 0
+    monkeypatch.setattr("urllib.request.urlopen", lookup)
+    if mode in {"missing", "mixed", "unexpected", "empty", "mismatch", "unavailable"}:
+        with pytest.raises(HTTPError if mode == "unavailable" else SystemExit):
+            exec(stage["run"], {})
+        assert not output.exists()
+        return
+    exec(stage["run"], {})
+    expected = (
+        {wheel, source}
+        if mode in {"fresh", "absent"}
+        else ({source} if mode == "partial" else set())
+    )
+    staged = tmp_path / upload["with"]["packages-dir"]
+    assert {path.name for path in staged.iterdir()} == expected
+    assert output.read_text().strip() == f"pending={str(bool(expected)).lower()}"
+    for name in expected:
+        assert (staged / name).read_bytes() == (dist / name).read_bytes()
 
 
 @pytest.mark.parametrize("event_name", ["schedule", "workflow_dispatch"])
@@ -595,6 +668,8 @@ def test_metrics_upload_is_optional_but_required_checks_block(
         "bytecode",
         "extensions_in_core",
         "required_extensions",
+        "optional_extensions",
+        "uploadable_extensions",
         "wrong_sdk_license",
         "missing_extension_notice",
         "stale_source_notice",
@@ -637,12 +712,12 @@ def test_release_guard_validates_core_and_extension_wheels(
     core_info = f"embodichain-{version}.dist-info"
     extension_info = f"embodichain_extensions-{version}.dist-info"
     core_metadata = [f"Version: {version}"]
-    for extra in ("extensions", "policy-deploy", "rigidformer"):
-        core_metadata.append(f"Provides-Extra: {extra}")
-        requirement = "embodichain-extensions"
-        if invalid_contents != "required_extensions" or extra != "extensions":
-            requirement += f'; extra == "{extra}"'
-        core_metadata.append(f"Requires-Dist: {requirement}")
+    if invalid_contents == "required_extensions":
+        core_metadata.append("Requires-Dist: embodichain-extensions")
+    elif invalid_contents == "optional_extensions":
+        core_metadata.append(
+            'Requires-Dist: embodichain_extensions; extra == "policy-deploy"'
+        )
     core_members = {
         "embodichain/VERSION": version,
         "embodichain/gen_sim/asset_engine/configs/gen_config.json": "{}",
@@ -714,6 +789,10 @@ def test_release_guard_validates_core_and_extension_wheels(
         (tmp_path / path).write_text(text)
     dist = tmp_path / "dist"
     dist.mkdir()
+    if invalid_contents != "uploadable_extensions":
+        members[
+            f"{extension_info}/METADATA"
+        ] += "Classifier: Private :: Do Not Upload\n"
     for name, files in (
         ("embodichain", core_members),
         ("embodichain_extensions", members),

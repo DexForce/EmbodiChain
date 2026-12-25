@@ -5,7 +5,7 @@ This package provides task understanding and declaration validation independentl
 of simulation. TaskSpec owns normative identity and evaluation; shared Task
 Program, Atomic Skill and Motion modules own execution.
 
-Start with :doc:`/features/generative_sim/task_engine` for configuration, CLI
+Start with :doc:`/overview/generative_sim/task_engine` for configuration, CLI
 usage, artifacts, pending bindings, offline display, and runtime handoff.
 
 .. automodule:: embodichain.gen_sim.task_engine

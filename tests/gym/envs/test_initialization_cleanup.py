@@ -152,11 +152,9 @@ def test_preparation_seed_precedes_hook_and_is_reused_during_scene_setup(
 
 
 @pytest.mark.parametrize("phase", ["scene", "prepare", "robot"])
-def test_initialization_failure_destroys_owned_simulation(monkeypatch, phase):
+def test_initialization_failure_closes_owned_simulation(monkeypatch, phase):
     error = ValueError("invalid scene declaration")
     sim = SimpleNamespace(profiler=Mock(), prepare=Mock(), close=Mock())
-    flush = Mock()
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", flush)
 
     def setup_scene(env, **kwargs):
         env.sim = sim
@@ -171,7 +169,6 @@ def test_initialization_failure_destroys_owned_simulation(monkeypatch, phase):
         module.BaseEnv(module.EnvCfg())
     assert caught.value is error
     sim.close.assert_called_once_with()
-    flush.assert_not_called()
 
 
 def test_initialization_failure_before_simulation_creation_preserves_error(monkeypatch):
@@ -191,14 +188,11 @@ def test_cleanup_failure_does_not_mask_initialization_error(monkeypatch):
         raise original
 
     monkeypatch.setattr(module.BaseEnv, "_setup_scene", setup)
-    flush = Mock()
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", flush)
     sim.close.side_effect = RuntimeError("cleanup failed")
     with pytest.raises(ValueError) as caught:
         module.BaseEnv(module.EnvCfg())
     assert caught.value is original
     assert "cleanup failed" in original.__notes__[0]
-    flush.assert_not_called()
 
 
 def test_post_base_initialization_failure_releases_simulation(monkeypatch):
@@ -216,7 +210,6 @@ def test_post_base_initialization_failure_releases_simulation(monkeypatch):
         env.active_joint_ids = [0]
 
     monkeypatch.setattr(module.BaseEnv, "__init__", base_init)
-    monkeypatch.setattr(module.SimulationManager, "flush_cleanup_queue", Mock())
     original = ValueError("dataset initialization failed")
     monkeypatch.setattr(embodied_module, "DatasetManager", Mock(side_effect=original))
     cfg = embodied_module.EmbodiedEnvCfg(

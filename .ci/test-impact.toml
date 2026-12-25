@@ -1039,12 +1039,15 @@ risk = "medium"
 [[rules]]
 id = "tutorials-general"
 paths = [
+  "scripts/tutorials/basics/*.py",
+  "scripts/tutorials/robotics/*.py",
   "scripts/tutorials/gym/*.py",
   "scripts/tutorials/sim/*.py",
   "scripts/tutorials/scene/*.py",
   "scripts/tutorials/learning/*.py",
   "scripts/tutorials/rl/*.py",
   "scripts/tutorials/data/*.py",
+  "scripts/tutorials/advanced/*.py",
 ]
 tests = ["tests/visualization/test_example_tutorial_coverage.py"]
 risk = "low"

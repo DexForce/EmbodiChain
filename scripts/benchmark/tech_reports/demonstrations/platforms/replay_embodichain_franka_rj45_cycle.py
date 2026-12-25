@@ -62,7 +62,6 @@ def main() -> None:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.extensions.robots.franka.rj45_assets import get_rj45_models
 
     recording = args.recording.expanduser().resolve(strict=True)
@@ -231,8 +230,7 @@ def main() -> None:
             if frame % 600 == 0 and frame < steps:
                 print(f"Completed {frame}/{steps} recorded controls", flush=True)
     except BaseException:
-        env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        env.close()
         raise
     else:
         env.close()

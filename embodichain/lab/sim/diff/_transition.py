@@ -122,10 +122,6 @@ class _SceneTransition:
                 "Differentiable Gym transitions currently require rigid scenes."
             )
         if cfg.mode == "kinematics":
-            if meta["solver_type"] != "semi_implicit":
-                raise ValueError(
-                    "Functional kinematics requires the semi_implicit solver."
-                )
             self.model = sim.differentiable_runtime.model
             snapshot = scene.dynamics_snapshot()
             self.initial = self._fk(

@@ -198,7 +198,7 @@ and every decoded RGB pixel outside `robot-mask.png`. The camera support
 must resolve to an unambiguous bottom-edge component. An edit that leaves all
 detected robot pixels unchanged fails without publishing `input.png`.
 
-[External whole-scene generators](../../docs/source/features/generative_sim/scene_providers.md)
+[External whole-scene generators](../../docs/source/guides/scene_providers.md)
 use the independent `embodichain.gensim_scene_providers` contract. Public
 operations in `embodichain.gen_sim.workflow` publish a Task Plan and scene
 requirements, retain durable provider job identities, validate a provider-neutral generated scene,
@@ -358,7 +358,7 @@ and omit `input_camera`.
 ## Outputs and verdicts
 
 For a route comparison and the path from specification to physical evidence, see the
-[Task Engine guide](../../docs/source/features/generative_sim/task_engine.md) and
+[Task Engine guide](../../docs/source/overview/generative_sim/task_engine.md) and
 [paired 20-task evaluation](../../scripts/benchmark/task_engine/README.md).
 Standalone `gensim task plan` defaults to hybrid. Its published stage distinguishes
 authoring only, pending visual binding and readiness for scene qualification.

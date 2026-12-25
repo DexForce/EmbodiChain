@@ -79,13 +79,12 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="hybrid"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_window()
 
-    cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_window()
+        from IPython import embed
 
-    from IPython import embed
-
-    embed()  # noqa: F401
+        embed()  # noqa: F401

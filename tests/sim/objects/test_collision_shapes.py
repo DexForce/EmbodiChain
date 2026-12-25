@@ -103,8 +103,7 @@ try:
         assert faces.numel() > 0
     print('NORENDER_SEMANTICS_PASSED', flush=True)
 finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
+    sim.close()
 """
     result = subprocess.run(
         [sys.executable, "-c", program, str(path)],
@@ -256,8 +255,7 @@ def test_native_compound_aperture_and_parent_lifecycle(solver: str) -> None:
         assert sim.get_rigid_object("aperture") is None
         assert np.isfinite(peg.get_local_pose().cpu().numpy()).all()
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -329,8 +327,7 @@ def test_native_raw_mujoco_contact_parameters_reach_solver(solver: str) -> None:
         sim.update(step=1)
         assert np.isfinite(backend.state_0.body_q.numpy()).all()
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -456,8 +453,7 @@ def test_native_prepared_variants_keep_mass_reset_and_rebuild(solver: str) -> No
         torch.testing.assert_close(body.get_mass(), expected_masses)
         torch.testing.assert_close(group.get_mass(), expected_masses[:, None])
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -596,8 +592,7 @@ def test_native_dexuni_compound_and_profiles_in_mixed_scene(tmp_path) -> None:
     finally:
         arm = fixture = peg = backend = mujoco = None
         arms.clear()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_get_collision_shapes_rejects_batched_topology_mismatch():

@@ -171,8 +171,7 @@ def robot_scene() -> Iterator[SimulationManager]:
         sim.prepare()
         yield sim
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 class TestToppraPlanBatched:

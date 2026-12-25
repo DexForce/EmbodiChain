@@ -31,7 +31,7 @@ from embodichain.lab.gym.envs.expert_trajectory import ExpertTrajectoryCfg
 from embodichain.lab.gym.envs.types import ControllerAction
 from embodichain.lab.gym.envs.wrapper import ReplayWrapper
 from embodichain.lab.gym.utils.registration import register_env
-from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim import SimulationManagerCfg
 from embodichain.lab.sim.cfg import JointDrivePropertiesCfg, RigidObjectCfg, RobotCfg
 from embodichain.lab.sim.shapes import CubeCfg
 from embodichain.lab.gym.envs.managers.actions import RelativeJointPositionAction
@@ -113,7 +113,6 @@ def test_record_trajectory_populates_states():
         assert torch.allclose(pending, env.robot.get_qpos(), atol=1e-5)
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -141,7 +140,6 @@ def test_expert_rollout_pairs_action_with_pre_action_observation():
         assert not env.rollout_buffer["valid"][0, 1]
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -174,7 +172,6 @@ def test_save_trajectory_round_trip(tmp_path):
         assert "cube" in data["states"]["rigid_objects"].keys()
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -221,7 +218,6 @@ def test_position_velocity_targets_keep_fixed_env_step_and_are_saved(tmp_path):
         assert saved["meta"]["qvel_slice"] == [env.robot.dof, 2 * env.robot.dof]
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -257,7 +253,6 @@ def test_no_auto_reset_when_replay_flag_set():
         assert reset_calls[0] == 1
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -272,7 +267,6 @@ def test_kinematic_replay_reproduces_recorded_states(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     recorded = torch.load(path, weights_only=False)
@@ -308,7 +302,6 @@ def test_kinematic_replay_reproduces_recorded_states(tmp_path):
         assert bool(trunc.all())  # truncated after consuming all steps
     finally:
         env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -323,7 +316,6 @@ def test_dynamic_replay_tracks_recorded_states(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     rec = torch.load(path, weights_only=False)
@@ -347,7 +339,6 @@ def test_dynamic_replay_tracks_recorded_states(tmp_path):
         assert inner._replay_no_auto_reset is True
     finally:
         env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -360,7 +351,6 @@ def test_single_env_trajectory_broadcasts_to_many(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     env2 = ReplayTestEnv(record_trajectory=False, num_envs=2, device="cpu")
@@ -371,7 +361,6 @@ def test_single_env_trajectory_broadcasts_to_many(tmp_path):
         assert obs["robot"]["qpos"].shape[0] == 2  # broadcast to 2 envs
     finally:
         env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -384,7 +373,6 @@ def test_close_restores_physics(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     env2 = ReplayTestEnv(record_trajectory=False, num_envs=1, device="cpu")
@@ -403,7 +391,6 @@ def test_close_restores_physics(tmp_path):
     finally:
         if not closed:
             env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -417,7 +404,6 @@ def test_replay_respects_per_env_lengths(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     # Override lengths: env0 -> 3 steps, env1 -> 5 steps.
@@ -440,7 +426,6 @@ def test_replay_respects_per_env_lengths(tmp_path):
         assert bool(trunc[0]) and bool(trunc[1])  # both eventually done
     finally:
         env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -456,7 +441,6 @@ def test_auto_save_at_episode_end(tmp_path):
         env.reset(options={"reset_ids": torch.tensor([0])})
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     files = list(save_dir.glob("*.pt"))
@@ -477,7 +461,6 @@ def test_close_discards_uncommitted_trajectory(tmp_path):
         _drive(env, num_steps=3)
         env.close()
     finally:
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     files = list(save_dir.glob("*.pt"))
@@ -501,7 +484,6 @@ def test_async_envs_do_not_corrupt_recording():
         assert not torch.all(env1_qpos_step4 == 0)
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -587,7 +569,6 @@ def test_dynamic_replay_with_action_manager(tmp_path):
             )
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     env2 = ReplayDeltaEnv(record_trajectory=False, num_envs=1, device="cpu")
@@ -608,7 +589,6 @@ def test_dynamic_replay_with_action_manager(tmp_path):
         assert env2.env._replay_no_auto_reset is True
     finally:
         env2.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -622,7 +602,6 @@ def test_control_mode_scrubs_to_recorded_state(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     rec = torch.load(path, weights_only=False)
@@ -652,7 +631,6 @@ def test_control_mode_scrubs_to_recorded_state(tmp_path):
         )
     finally:
         rw.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -707,7 +685,6 @@ def test_run_task_replay_function(tmp_path):
         env.save_trajectory(str(path))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     # replay() borrows the environment; the caller remains responsible for close().
@@ -716,7 +693,6 @@ def test_run_task_replay_function(tmp_path):
         replay(env_k, str(path), mode="kinematic")
     finally:
         env_k.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     # dynamic replay on a fresh env
@@ -725,5 +701,4 @@ def test_run_task_replay_function(tmp_path):
         replay(env_d, str(path), mode="dynamic")
     finally:
         env_d.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()

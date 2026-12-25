@@ -122,6 +122,11 @@ Core code imports no examples. See the
 [example guide](../../../examples/sim/atomic_skill/README.md) for commands and
 calibrated embodiments, and the
 [switching walkthrough](../../../scripts/tutorials/atomic_skill/README.md).
+The gallery and the source tutorials own separate entry points, scene
+setup and playback. Both use the official robot extension's
+[`_manipulation`](../../../extensions/src/embodichain/extensions/robots/_manipulation/)
+for calibrated arms, TCPs, embodiment settings and contact geometry.
+Keep tutorial imports independent of the installed demo catalog.
 
 The shared Atomic plan adapter rebuilds trajectories, velocities and phase
 metadata through Motion expansion. Built-in permissions can only narrow;

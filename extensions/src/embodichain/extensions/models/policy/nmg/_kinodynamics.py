@@ -18,10 +18,49 @@
 
 from __future__ import annotations
 
+import math
+
 import torch
 
 _VEL_FD_GUARD = 0.9995
 _ACC_FD_GUARD = 0.994
+
+
+def _substep_count(control_dt_s: float, sample_dt: float) -> int:
+    """Keep the sampling grid aligned with the policy clock."""
+    if (
+        isinstance(sample_dt, bool)
+        or not isinstance(sample_dt, (int, float))
+        or not math.isfinite(sample_dt)
+        or sample_dt <= 0
+    ):
+        raise ValueError("sample_dt must be finite and positive")
+    ratio = control_dt_s / sample_dt
+    if not math.isfinite(ratio) or ratio < 1 - 1e-6 or abs(ratio - round(ratio)) > 1e-6:
+        raise ValueError(
+            f"control_dt_s ({control_dt_s}) must be an integer multiple of sample_dt ({sample_dt})"
+        )
+    return round(ratio)
+
+
+def _sample_command(
+    q0: torch.Tensor,
+    v0: torch.Tensor,
+    q1: torch.Tensor,
+    v1: torch.Tensor,
+    lower: torch.Tensor,
+    upper: torch.Tensor,
+    dt: float,
+    count: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Sample (0, dt] from the last drive target to the new feedback command."""
+    u = torch.arange(1, count + 1, dtype=q0.dtype, device=q0.device)[:, None] / count
+    velocity = torch.lerp(v0[:, None], v1[:, None], u)
+    # Exact constant-acceleration motion for a trapezoidal step. Distribute
+    # any position correction from measured feedback across the whole tick.
+    position = torch.lerp(q0[:, None], q1[:, None], u)
+    position = position + (0.5 * dt * u * (1 - u)) * (v0 - v1)[:, None]
+    return position.clamp(lower, upper), velocity
 
 
 def _max_safe_speed(
@@ -47,6 +86,7 @@ def _integrate_joints(
     lower: torch.Tensor,
     upper: torch.Tensor,
     dt: float,
+    drive_velocity: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     v_eff = v_limit * _VEL_FD_GUARD
     a_eff = a_limit * _ACC_FD_GUARD
@@ -58,10 +98,17 @@ def _integrate_joints(
         torch.maximum(v - a_eff * dt, torch.minimum(-v_eff, v + a_eff * dt)),
         -_max_safe_speed(q - lower, -v, a_eff, dt),
     )
-    mid = 0.5 * (v_low + v_high)
+    # Live measurements may leave less room than the current speed needs
+    # to stop. Brake at the acceleration bound and clip the position below.
+    # A midpoint between incompatible bounds would exceed that deceleration.
+    fallback = (
+        torch.where(v > 0, v_low, v_high)
+        if deadline is None
+        else 0.5 * (v_low + v_high)
+    )
     crossed = v_low > v_high
-    v_low = torch.where(crossed, mid, v_low)
-    v_high = torch.where(crossed, mid, v_high)
+    v_low = torch.where(crossed, fallback, v_low)
+    v_high = torch.where(crossed, fallback, v_high)
 
     # Only fixed goal sequences have a deadline. A streamed reference
     # can change indefinitely, including after a stop or a pause.
@@ -83,6 +130,13 @@ def _integrate_joints(
         torch.where(waiting[:, None], rest_v, policy_v),
         torch.zeros_like(v),
     )
+    if drive_velocity is not None:
+        # Bound the reference change even if the measured and commanded
+        # velocities disagree. Brake towards a tighter speed cap if needed.
+        delta = a_eff * dt
+        next_v = next_v.clamp(-v_eff, v_eff).clamp(
+            drive_velocity - delta, drive_velocity + delta
+        )
     next_q = torch.where(
         alive_col, (q + 0.5 * dt * (v + next_v)).clamp(min=lower, max=upper), q
     )

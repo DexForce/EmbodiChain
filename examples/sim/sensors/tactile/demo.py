@@ -31,7 +31,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RigidObjectCfg, VisualObjectCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RigidObjectCfg, VisualObjectCfg
 from embodichain.lab.sim.objects import RigidObject
 from embodichain.lab.sim.sensors import BaseSensor, SensorCfg
 from embodichain.lab.sim.shapes import MeshCfg, SphereCfg
@@ -89,7 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def create_manager(args: argparse.Namespace) -> SimulationManager:
-    """Create a headless scene with the Default backend."""
+    """Create a headless scene with Newton and DexUni."""
     return SimulationManager(
         SimulationManagerCfg(
             headless=True,
@@ -100,7 +100,7 @@ def create_manager(args: argparse.Namespace) -> SimulationManager:
             enable_entity_gizmo=False,
             width=720,
             height=540,
-            physics_cfg=DefaultPhysicsCfg(device=args.device, gravity=(0.0, 0.0, 0.0)),
+            physics_cfg=NewtonPhysicsCfg(device=args.device, gravity=(0.0, 0.0, 0.0)),
         )
     )
 

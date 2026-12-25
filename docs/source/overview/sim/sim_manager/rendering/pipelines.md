@@ -61,10 +61,11 @@ the selected render GPU.
 from dexsim.types import Renderer
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, DenoisingCfg, RenderCfg
 
 with SimulationManager(
     SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=True,
         render_cfg=RenderCfg(
             renderer="fast-rt",

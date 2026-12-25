@@ -88,7 +88,8 @@ def run_demo(
         "mode": mode,
         "view": view,
         "seed": seed,
-        "physics": "default",
+        "physics": "newton",
+        "solver": "dexuni",
         "device": "cpu",
         "accepted": False,
         "layout": {

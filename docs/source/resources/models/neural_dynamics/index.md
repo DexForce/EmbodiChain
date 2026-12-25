@@ -2,7 +2,7 @@
 
 Choose a dynamics model by the quantity you observe and the quantity you want
 to predict. Each family ships as `embodichain.extensions.models.dynamics.<family>`
-in the optional `embodichain-extensions` wheel. You can import a model independently of a
+in the optional `embodichain-extensions` source package. You can import a model independently of a
 simulator. Its example handles the required data, assets and weights.
 
 ## Choose a model

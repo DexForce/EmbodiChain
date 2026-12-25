@@ -70,6 +70,7 @@ extensions = [
     "architecture_sphinx",
     "task_catalog_sphinx",
     "robot_catalog_sphinx",
+    "tutorial_sidebar",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
@@ -104,8 +105,8 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-# The homepage and robot categories already include these source files.
-exclude_patterns = ["introduction.rst", "resources/robot/*/*.md"]
+# The homepage and robot categories already include these source files; _static holds assets, not pages.
+exclude_patterns = ["introduction.rst", "resources/robot/*/*.md", "_static"]
 
 
 # -- Version selector sidebar ---------------------------------------------------
@@ -126,10 +127,10 @@ html_theme = "sphinx_book_theme"
 html_logo = "../../assets/imgs/embodichain-mark.svg"
 html_favicon = "_static/favicon.ico"
 html_static_path = ["_static"]
-html_css_files = ["sidebar.css"]
+html_css_files = ["sidebar.css", "tutorials/recordings.css"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root
-html_js_files = []
+html_js_files = ["tutorials/recordings.js"]
 
 # Configure HTML base URL for better local previewing
 # Use empty string to use relative paths from the build directory
@@ -142,6 +143,15 @@ doc_redirects = {
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.opw_solver": "api_reference/embodichain/embodichain.utils.warp.kinematics#opw-kinematics-solver",
     "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.warp_trajectory": "api_reference/embodichain/embodichain.utils.warp.kinematics#trajectory-warping-utilities",
     "introduction": "index",
+    "tutorial/simulation/index": "tutorial/index",
+    "tutorial/create_scene": "tutorial/basics/scene",
+    "tutorial/data_expansion": "guides/data_expansion",
+    "features/generative_sim/index": "overview/generative_sim/index",
+    "features/generative_sim/asset_engine": "overview/generative_sim/asset_engine",
+    "features/generative_sim/scene_engine": "overview/generative_sim/scene_engine",
+    "features/generative_sim/task_engine": "overview/generative_sim/task_engine",
+    "features/generative_sim/model_services": "overview/generative_sim/model_services",
+    "features/generative_sim/scene_providers": "guides/scene_providers",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",
@@ -154,6 +164,7 @@ doc_redirects = {
     "features/interaction/window": "overview/sim/visualization/window",
     "features/interaction/gizmo": "overview/sim/visualization/gizmo",
     "features/interaction/preview_asset": "guides/preview_asset",
+    "features/mcp/index": "guides/mcp",
     "overview/sim/viser_visualization": "overview/sim/visualization/viser",
     "overview/sim/sim_soft_object": "overview/sim/sim_volume_deformable_object",
     "overview/sim/sim_cloth": "overview/sim/sim_surface_deformable_object",
@@ -184,6 +195,33 @@ doc_redirects = {
     "overview/rl/dexterous": "resources/task/manipulation/dexterous",
 }
 doc_redirect_anchors = {
+    "tutorial/simulation/index": {
+        "simulation-and-control": "tutorial/index#tutorials",
+        "additional-runnable-scripts": "tutorial/index#choose-a-project",
+    },
+    "tutorial/create_scene": {
+        "creating-a-simulation-scene": "tutorial/basics/scene#build-a-simulation",
+        "the-code": "tutorial/data/video#complete-script",
+        "the-code-explained": "tutorial/basics/scene#describe-the-two-bodies",
+        "configuring-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "adding-objects-to-the-scene": "tutorial/data/video#load-a-mesh",
+        "headless-recording": "tutorial/data/video#headless-recording",
+        "browser-visualization": "tutorial/data/video#browser-visualization",
+        "running-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "exiting-the-simulation": "tutorial/data/video#headless-recording",
+        "the-code-execution": "tutorial/data/video#try-it-yourself",
+        "next-steps": "tutorial/index#choose-a-project",
+    },
+    "features/generative_sim/model_services": {
+        section: f"guides/gensim_model_services#{section}"
+        for section in (
+            "preserve-existing-configuration",
+            "configure-a-normal-wheel-installation",
+            "define-profiles",
+            "inject-a-run-from-python",
+            "implement-an-adapter",
+        )
+    },
     "overview/rl/algorithm": {
         "apg": "overview/rl/model_based#rl-apg-variants",
         "apg-actor-critic": "overview/rl/model_based#rl-apg-variants",
@@ -287,7 +325,7 @@ _public_types = {
         "TaskProgramPlanRequest",
         "TaskProgramPlanTransformFactory",
     ),
-    "learning.rl.policy_evaluation": ("PolicyViewerCameraCfg",),
+    "learning.rl.policy_evaluation": ("MotionProfile", "PolicyViewerCameraCfg"),
     "learning.sl": ("SupervisedLearner", "SupervisedTrainer"),
 }
 _type_targets = {

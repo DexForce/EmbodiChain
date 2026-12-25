@@ -272,7 +272,7 @@ class _RigidConstraintTestSim:
         self._articulations = {}
         self._constraints = {}
         self.physics = DefaultPhysicsBackend(self)
-        self._is_pending_kill = False
+        self._closed = False
         self._spawn_scene = MagicMock()
         self._spawn_scene.builder.is_finalized = False
         self.device = torch.device("cpu")

@@ -101,9 +101,8 @@ def w1_solver() -> Iterator[PytorchSolver]:
         sim.prepare()
         yield robot.get_solver("left_arm")
     finally:
-        sim.destroy(exit_process=False)
         robot = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 class TestQposSeedSelSampler:

@@ -126,7 +126,7 @@ def _record(
     import torch
 
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import DLSSCfg, RenderCfg
+    from embodichain.lab.sim.cfg import DLSSCfg, NewtonPhysicsCfg, RenderCfg
     from embodichain.lab.sim.sensors import CameraCfg
 
     width, height = _SIZE
@@ -134,6 +134,7 @@ def _record(
     center = demo.camera_height
     with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(device="cpu"),
             headless=True,
             num_envs=1,
             robot_ik_gizmo=None,

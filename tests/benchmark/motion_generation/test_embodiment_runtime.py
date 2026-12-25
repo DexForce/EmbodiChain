@@ -476,8 +476,7 @@ def test_suite_validates_case_identity_before_planning_and_persistence(
         assert runner.records == []
         assert not list(tmp_path.rglob("case_manifest.json"))
         close_runtime.assert_called_once_with()
-        sim.destroy.assert_called_once_with(exit_process=False)
-        factory.flush_cleanup_queue.assert_called_once()
+        sim.close.assert_called_once_with()
         return
     result = runner.run()
 
@@ -498,8 +497,7 @@ def test_suite_validates_case_identity_before_planning_and_persistence(
     assert (result.run_dir / "aggregates.json").is_file()
     assert "Leaderboard" in result.report_path.read_text()
     close_runtime.assert_called_once_with()
-    sim.destroy.assert_called_once_with(exit_process=False)
-    factory.flush_cleanup_queue.assert_called_once()
+    sim.close.assert_called_once_with()
 
 
 def test_example_has_nominal_and_position_domains() -> None:

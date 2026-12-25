@@ -266,10 +266,9 @@ def test_public_batch_replay_preserves_original_records_and_scores(
             robot=Robot(cfg.num_envs),
             update=lambda **kw: None,
             sync_render_state=lambda: None,
-            destroy=lambda **kw: destroyed_simulations.append(cfg.num_envs),
+            close=lambda: destroyed_simulations.append(cfg.num_envs),
         )
 
-    simulation.flush_cleanup_queue = lambda: None
     monkeypatch.setattr(runner_module, "SimulationManager", simulation)
     monkeypatch.setattr(
         runner_module,

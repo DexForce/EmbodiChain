@@ -509,7 +509,7 @@ class MyDiffTaskEnv(DifferentiableEnv):
 
 Mode-specific input contracts:
 
-- **`kinematics`**: Requires `solver_type: semi_implicit`. `_map_action`
+- **`kinematics`**: Works with the default or any non-CHA Newton solver (without an enabled DexUni adjoint). `_map_action`
   returns flattened Newton `{"joint_q": ..., "joint_qd": ...}`; FK runs once
   per control via the owned Warp bridge without stepping dynamics.
 - **`dynamics`**: Requires CUDA DexUni with an enabled `adjoint`.
@@ -620,7 +620,7 @@ python -m scripts.benchmark.rl.differentiable_rl \
 ```
 
 Reference measurements on an NVIDIA GeForce RTX 5090 (CUDA 13.0, PyTorch 2.11,
-DexSim `0.7.0`, `num_envs=64`, `249,856` environment steps, 32 deterministic
+`num_envs=64`, `249,856` environment steps, 32 deterministic
 evaluation episodes at `eval_seed=777`, `seed=0`):
 
 | Task | Algorithm | Wall (s) | SPS | CG Speedup | Nominal Return (`latest` / `best`) | Nominal Success (`latest` / `best`) | Peak VRAM (MB) |

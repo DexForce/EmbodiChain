@@ -172,7 +172,6 @@ def _run_episode() -> dict[str, Any]:
         execute_init_hooks,
         make,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     discover_task_packages()
@@ -229,8 +228,7 @@ def _run_episode() -> dict[str, Any]:
         }
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 @pytest.mark.requires_sim
@@ -276,7 +274,6 @@ def test_long_horizon_drawer_storage_completes_with_supported_release_and_contac
 
 
 if __name__ == "__main__":
-    os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     status = 1
     try:
         report = _run_episode()

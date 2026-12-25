@@ -119,10 +119,8 @@ class StereoCameraTest:
         ):
             self.sim.remove_asset(self.camera.uid)
         if hasattr(self, "sim"):
-            self.sim.destroy()
-        import embodichain.lab.sim as om
+            self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         import gc
 
         gc.collect()

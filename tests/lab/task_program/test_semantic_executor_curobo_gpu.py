@@ -385,5 +385,4 @@ def test_semantic_runtime_replans_after_dynamic_curobo_world_change() -> None:
     finally:
         if planner is not None:
             planner.close()
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

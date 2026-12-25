@@ -89,5 +89,6 @@ if __name__ == "__main__":
         if error.name != "embodichain.extensions":
             raise
         raise SystemExit(
-            "This example needs the official extensions. Run pip install 'embodichain[extensions]'."
+            "This example needs the official extensions. From the repository root, run "
+            "'python -m pip install -e . -e ./extensions'."
         ) from None

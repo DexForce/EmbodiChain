@@ -59,7 +59,7 @@ dev = ["embodichain[dev]"]
 
 [project.optional-dependencies]
 dev = ["black==26.10.1", "pytest"]
-all = ["embodichain[extensions,learning,gensim,geometry,mcp,policy-deploy,rigidformer]"]
+all = ["embodichain[learning,gensim,geometry,mcp,policy-deploy,rigidformer]"]
 learning = [
   "wandb>=0.21.0",
   "tensorboard>=2.20.0",
@@ -72,21 +72,18 @@ learning = [
   "opencv-python-headless==4.12.0.88; python_version < '3.12'",
   "opencv-python-headless==4.13.0.92; python_version >= '3.12'",
 ]
-extensions = ["embodichain-extensions"]
 mcp = ["mcp>=2,<3"]
 geometry = [
   # Optional mesh inputs for pure numerical geometry; no simulation/FCL backend.
   "trimesh>=4.9",
 ]
 rigidformer = [
-  "embodichain-extensions",
   "einops>=0.8.1",
   "roma==1.5.4",
   "trimesh>=4.9",
 ]
 policy-deploy = [
   "colorama>=0.4.6",
-  "embodichain-extensions",
   # ORT 1.27+ defaults to CUDA 13; EmbodiChain's supported stack uses CUDA 12.
   "onnxruntime-gpu>=1.20,<1.27",
 ]
@@ -123,7 +120,6 @@ environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and py
 members = ["extensions"]
 
 [tool.uv.sources]
-embodichain-extensions = { workspace = true }
 embodichain = { workspace = true }
 bpy = { index = "blender" }
 dexsim-engine = { index = "dexsim" }

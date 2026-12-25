@@ -529,10 +529,8 @@ def collect_asset_batches(
 
     One environment and its recorders are retained across batches. Only selected
     bodies are replaced; every batch obtains fresh task bindings and a new scene
-    acceptance snapshot. Cleanup is drained after the final close and successful
-    helper-frame unwind; a failed native
-    constructor or execution traceback must be released by its caller before
-    deferred cleanup can safely be drained. Exceptions preserve their original
+    acceptance snapshot. The environment closes its simulation after the
+    final batch. Exceptions preserve their original
     identity when close or reporting also fails.
 
     Args:

@@ -158,5 +158,4 @@ def test_registered_grid_reads_native_default_cpu_total_impulse() -> None:
         assert data["magnitude_valid"].all() and not data["normal_valid"].any()
         assert sensor.get_data_descriptors()["impulse_magnitude"]["quantity"] == "total"
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

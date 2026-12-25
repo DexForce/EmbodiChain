@@ -97,12 +97,13 @@ def _write_test_wheel(tmp_path: Path, requirements: list[str]) -> Path:
 
 def test_official_task_registration_belongs_to_optional_distribution() -> None:
     core = _read_project_metadata()["project"]
-    assert core["optional-dependencies"]["extensions"] == ["embodichain-extensions"]
+    assert "extensions" not in core["optional-dependencies"]
     assert "embodichain.tasks" not in core["entry-points"]
     assert "official_robots" not in core["entry-points"]["embodichain.assets"]
     metadata_path = _REPOSITORY_ROOT / "extensions/pyproject.toml"
     with metadata_path.open("rb") as stream:
         extensions = tomllib.load(stream)["project"]
+    assert "Private :: Do Not Upload" in extensions["classifiers"]
     assert extensions["entry-points"]["embodichain.tasks"] == {
         "official_tasks": "embodichain.extensions.tasks"
     }

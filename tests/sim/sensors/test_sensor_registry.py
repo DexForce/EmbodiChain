@@ -797,7 +797,7 @@ def test_context_clock_and_owned_state_follow_only_the_selected_manager(
     assert qvel[0, 0] == pytest.approx(0.1)
     with pytest.raises(ValueError, match="does not provide joint state"):
         context.state.get_joint_state("missing")
-    manager._is_pending_kill = True
+    manager._closed = True
     with pytest.raises(RuntimeError, match="unavailable"):
         context.clock.now()
 

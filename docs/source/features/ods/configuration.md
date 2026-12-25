@@ -1,63 +1,40 @@
 # Configure ODS from measured throughput
 
-Use `embodichain.data_pipeline.configuration` to plan bounded data consumption
-from two rates: accepted trajectory production and active learner demand.
-The result is a static configuration plan. A consumer applies its cache and
-sampling settings, then can select `ODSFlowController` for explicit owner-side
-pacing/refill or provide its own scheduler.
+Use `embodichain.data_pipeline.configuration` to compute a static cache, reuse,
+and pacing plan from two measured rates: accepted trajectory production (`g`)
+and active learner demand (`t`). Apply the returned `ODSConfiguration` to
+`OnlineDataEngineCfg`, then optionally attach `ODSFlowController` for
+owner-side refill and pacing.
 
-This method applies across tasks and learners. See [ODS](../online_data.md) for engine and source ownership and
-[Verify the plan](#verify-the-plan) for checking the resulting behavior.
+For cache mechanics, causal context layout, and delivery-budget / error rules,
+see [Architecture and data flow](architecture.md).
 
 ## Inputs and units
 
 | Input | Meaning and ownership |
 | --- | --- |
-| `accepted_episodes_per_second`, g | Successfully accepted/published trajectories per active production second, including failed attempts and retry cost. Measure complete production intervals. |
-| `training_chunks_per_second`, t | Completed training selections per active learner second, including sampling, copies, feature conversion, transfer and optimizer completion. Exclude deliberate pacing and evaluation waits. |
-| `ODSReuseProfileCfg` | A versioned task/model/sampler protection policy with recommended minimum/maximum selections and a hard ceiling. Supplied by the caller. |
-| `ODSRuntimeCfg` | Measured batch B, producer concurrency P, first-publication latency, minimum cache diversity, measurement scope and optional storage allowance. |
+| `accepted_episodes_per_second`, `g` | Accepted/published trajectories per active production second (including failed attempts and retries). Measure across complete refill intervals. |
+| `training_chunks_per_second`, `t` | Completed training selections per active learner second (sampling, copies, feature conversion, transfer, and optimizer step), excluding deliberate pacing and evaluation waits. If probing updates/s, multiply by batch size `B`. |
+| `ODSReuseProfileCfg` | Caller-supplied protection bounds `K_min <= K_max <= K_hard`, `qualified` flag, scope, and latency safety factor `s >= 1`. |
+| `ODSRuntimeCfg` | Measured batch `B`, producer concurrency `P`, `first_publication_p95_seconds`, minimum cache diversity, measurement scope, and optional episode-storage memory allowance. |
 
-One selection is one returned chunk anchored in a source trajectory. Ten draws
-from a trajectory in a batch consume ten selections. This is neither ten full
-trajectory passes nor a count of supervised frames. History/horizon, trajectory
-length and sampling distribution affect exposure; record them in the profile.
-If the probe reports completed updates/s, multiply by its batch size B to obtain
-t. Observation frames/s require an explicit conversion and cannot be substituted.
+Measurement notes:
 
-Measure production and training under the intended concurrent placement. A
-producer-only benchmark does not establish its capacity while sharing a GPU
-with the learner. A paced wall rate is not the learner's active capacity.
-Repeat measurements after changing concurrency, batch, representation, device
-placement, display or the pacing schedule.
+- **Measure under concurrent placement**: producer-only or paced wall rates do
+  not reflect active capacity when sharing CPU/GPU resources. Re-measure after
+  changing `B`, `P`, representation, placement, or rendering.
+- **Use `measure_ods_throughput(production, training)`**: converts two
+  `ODSRateMeasurementCfg` records over a shared monotonic window into active
+  and wall rates. Avoid taking mid-refill ratios from `get_stats()`, because
+  counts and active durations advance on different boundaries.
+- **Profile qualification**: throughput alone cannot prove learning-safe reuse
+  bounds. New or unvalidated profiles may set `qualified=False` (preserved in
+  the plan diagnostics) and require revalidation after material model, horizon,
+  or distribution changes.
 
-`measure_ods_throughput(production, training)` accepts two
-`ODSRateMeasurementCfg` records with the same absolute monotonic window,
-explicit count units and active durations. It returns active and wall rates.
-It calculates rates from supplied observations; it does not run a probe or
-verify simultaneous saturation. `get_stats()` is also an observation interface,
-not an automatic capacity estimator. Counters and production duration advance
-at different publication/refill boundaries, so a mid-refill counter ratio can
-misstate throughput. Prefer completed refill intervals or lifecycle timestamps.
+## Balance, cache, and rate formulas
 
-## Reuse profile
-
-The profile supplies integer bounds `K_min <= K_max <= K_hard`, an explicit
-`qualified` flag, an identity/scope and a latency safety factor s >= 1.
-Throughput cannot establish learning-safe bounds. A new profile may be marked
-`qualified=False`; the plan retains that qualification and a diagnostic reason.
-
-Changing hardware changes measured rates. Material changes to the model,
-trajectory distribution, horizon or sampler require profile revalidation.
-The public calculator validates fields and ranges, not the scientific truth
-of a caller's qualification or scope. It also cannot detect stale measurements
-from two scalar rates; freshness and workload compatibility belong to the host.
-
-## Balance, cache and rate limits
-
-The calculator keeps B and P at the measured values. Two rates do not predict
-the scaling curve of other batch sizes or producer counts, nor determine the
-optimizer/model settings or total updates needed for convergence.
+The planner holds `B` and `P` fixed at their measured values and computes:
 
 ```text
 K_balance = t / g
@@ -68,47 +45,37 @@ C_base = round_up_to_P(max(2*P, min_cache_episodes, P + ceil(B/K)))
 C_desired = round_up_to_P(max(C_base, P + ceil(t*L_safe/K)))
 ```
 
-For memory allowance M and measured episode-storage bytes E:
+If both episode-storage memory allowance `M` and per-episode bytes `E` are
+provided (covering episode payloads only—reserve model, simulator, and
+allocator memory separately):
 
 ```text
 C_memory = P * floor(M / E / P)
-C = min(C_desired, C_memory)
+C = min(C_desired, C_memory)        # raises if C < C_base
 ```
 
-Both memory fields must be supplied together. The calculator rejects capacity
-below `C_base`. Without a memory allowance it uses `C_desired`. The allowance
-covers episode storage, not model, native simulator, SDK cache or allocator
-memory; reserve these separately.
-
-The actual rates also include the active limit imposed by usable cache quota:
+Effective pacing and refill targets account for usable unlocked cache quota:
 
 ```text
 unlocked_budget = (C - P) * K
 t_active_cap = min(t, unlocked_budget / L_safe)
-t_target = min(t_active_cap, g*K)
+t_target = min(t_active_cap, g * K)
 u_target = t_target / B
 g_target = t_target / K
 refill_remaining_chunks = max(B, ceil(t_active_cap * L_safe))
-initial_max_updates = floor(C*K / B)
+initial_max_updates = floor(C * K / B)
 learner_duty_estimate = t_target / t
 producer_duty_estimate = g_target / g
 ```
 
-The implementation conservatively rounds published floating-point limits down
-where required. Use returned fields rather than reproducing floating arithmetic
-in another scheduler. Cache/refill sizing is a latency heuristic: first
-publication does not guarantee sustained subsequent supply or protection from
-arbitrary stalls. Validate later publication spacing and actual unlocked windows.
-
-When demand exceeds bounded supply, pace the learner. When supply exceeds
-demand, request less production while retaining the profile's planned minimum
-budget. K_min is not a guarantee that every trajectory receives that exposure:
-replacement, failures and early stopping may leave allowances unused.
+When demand exceeds bounded supply, pace the learner; when supply exceeds
+demand, request fewer refills while retaining the profile's budget. Use the
+returned plan fields directly (the planner rounds conservative bounds down
+internally) and treat cache sizing as a latency heuristic to verify at runtime.
 
 ## Calculate a plan
 
-The following complete CPU-only example uses illustrative rates and bounds,
-not a qualified task profile:
+Complete CPU-only example with illustrative (unqualified) rates:
 
 ```python
 from dataclasses import asdict
@@ -138,23 +105,18 @@ assert plan.episode_sample_budget == 600
 print(asdict(plan))
 ```
 
-`ODSConfiguration` includes assigned budget and hard limit, cache size/storage,
-initial credits/update ceiling, active/average rate targets, refill threshold,
-duty estimates, profile qualification, diagnostic reasons and stopping rule.
-Invalid/non-positive rates, invalid profiles and infeasible memory raise an
-error; they do not silently remove protection.
+Invalid rates, out-of-range profiles, or infeasible memory limits raise
+immediately rather than disabling delivery protection.
 
 ## Apply the plan
 
 | Plan field | Runtime owner |
 | --- | --- |
-| `buffer_size`, `batch_size`, `producer_envs` | Host constructs the cache/consumer at these measured settings. |
-| `episode_sample_budget`, `episode_sample_hard_limit` | Pass to `OnlineDataEngineCfg`; engine samplers enforce per-source delivery under the producer lock. Resident sources have their own optional ledger. |
-| `active_chunks_per_second_cap`, `training_chunks_per_second_target` | `ODSFlowController.prepare_batch()` spaces batch starts at the smaller rate. The host calls it before sampling/training; actual completed throughput still needs measurement. |
-| `refill_remaining_chunks` | With a plan, the controller compares coarse unlocked quota with this threshold and schedules manual refill. |
-| `publication_episodes_per_second_target` | Production target to compare with observed publication. The controller schedules whole-cache refills by quota, without a separate per-episode time gate. |
-
-For example, after supplying the task's validated `gym_config` and state width:
+| `buffer_size`, `batch_size`, `producer_envs` | Host configures engine cache, `gym_config["num_envs"]`, and consumer batch size. |
+| `episode_sample_budget`, `episode_sample_hard_limit` | Passed to `OnlineDataEngineCfg` and enforced under the shared lock (see [Delivery budgets](architecture.md#delivery-budgets-and-error-semantics)). |
+| `active_chunks_per_second_cap`, `training_chunks_per_second_target` | `ODSFlowController.prepare_batch()` spaces batch starts at the smaller rate (no catch-up credits after slow updates or eval pauses). |
+| `refill_remaining_chunks` | Compared against coarse unlocked quota by `ODSFlowController` to trigger manual refill (distinct from legacy `sample_threshold` `refill_threshold`). |
+| `publication_episodes_per_second_target` | Target production rate for runtime comparison; refills are scheduled as whole caches. |
 
 ```python
 from embodichain.data_pipeline.datasets import OnlineDataSource, SequenceSpecCfg
@@ -173,7 +135,6 @@ engine_cfg = OnlineDataEngineCfg(
     include_provenance=True,
 )
 
-# The application supplies the truthful schema, feature transform and train_step.
 with OnlineDataEngine(engine_cfg) as engine:
     source = OnlineDataSource(
         engine, schema=your_schema, observation_transform=your_feature_transform
@@ -191,130 +152,52 @@ with OnlineDataEngine(engine_cfg) as engine:
         train_step(batch)
 ```
 
-The context manager starts and stops the engine. The controller requires manual
-refill and runs only in its creating process/thread; it creates no background
-scheduler or DataLoader worker. Its `sample_context()` accepts only an
-`OnlineDataSource` wrapping the controlled engine. Sample resident sources
-directly through their own `sample_context()`; do not pass them to the controller.
-It validates the engine's cache, producer count
-and assigned/hard quotas against the plan; `prepare_batch()` validates batch
-size. With either a plan or a production limit, `engine.cfg.gym_config` must
-declare a positive integer `num_envs` that divides cache size, so each fill
-produces exactly one cache. Unplanned, unlimited legacy engines do not acquire
-this restriction. The host retains responsibility for workload and semantic
-schema compatibility. Constructing a controller does not apply engine settings.
+Key controller contracts:
 
-With a plan, `prepare_batch()` schedules refill, waits for enough coarse unlocked
-quota and spaces batch starts. It returns `False` when no further whole-cache
-refill fits the production limit and remaining quota cannot fund a full batch.
-Slow updates or evaluation pauses do not accumulate catch-up credits. Call it
-before each planned batch: `sample_context()` alone does not apply pacing.
-
-`max_generated_episodes` includes initial fill and must be at least cache size.
-It limits requests made through this controller to complete cache refills;
-unused partial-cache capacity remains unproduced. An already pending refill
-is adopted without another engine request or a fabricated request timestamp.
-Calls made directly to the engine bypass this controller policy.
-
-Without `plan`, `prepare_batch()` only polls health/events. Refill stays explicit
-through `flow.request_refill()`, which returns a target generation or `None`
-when no whole cache fits. This supports caller-defined round schedules without
-automatically changing their data distribution.
-
-The planner's remaining-quota threshold is **not** engine `refill_threshold`.
-The engine's default `sample_threshold` policy counts delivered samples against
-`refill_threshold * buffer_size` after successful calls. Quota exhaustion does
-not itself request refill. Use manual scheduling for the plan above.
-
-### Bounded waits and callbacks
-
-`ODSFlowControllerCfg` defaults to 30 seconds for data/quota waits, 1800 seconds
-for a complete generation and 0.02 seconds between polling probes. A transient
-live `DataUnavailableError` or `DataBudgetExhaustedError` is retried only within
-the configured data deadline. Worker failures, invalid inputs and caller
-cancellation propagate. Callbacks run synchronously; an interval observer
-failure preserves an already active error with a diagnostic note. Resident
-sources are sampled directly; Source and Dataset APIs retain their immediate
-error semantics.
-
-`flow.wait_for_generation(generation, deadline=...)` waits for the whole fill,
-not its first publication. Its optional absolute `time.monotonic()` deadline
-can shorten the configured generation timeout. This lets a collector count time
-spent writing a previous generation against the same request deadline.
-
-All waiting/pacing loops poll caller progress, drain lifecycle events and check
-engine health. Optional callbacks let the application retain its own accounting:
+- **Ownership & validation**: `ODSFlowController` requires
+  `refill_policy="manual"`, runs only in the creator process/thread, accepts
+  only an `OnlineDataSource` bound to that engine, and validates `buffer_size`,
+  `num_envs` (must divide `buffer_size` when a plan or `max_generated_episodes`
+  is set), and budgets against `plan`. It does not start/stop the engine or
+  snapshot/restore pacing state.
+- **Planned vs. manual rounds**: with `plan`, call `prepare_batch(batch_size)`
+  before every `sample_context()`—it schedules refills within
+  `max_generated_episodes` (counting initial fill), waits for unlocked quota,
+  and paces starts. Without `plan`, `prepare_batch()` only polls health/events
+  and refills stay explicit via `flow.request_refill()`.
+- **Bounded waits & callbacks**: `ODSFlowControllerCfg` defaults to `30 s`
+  data/quota wait, `1800 s` full-generation wait (`flow.wait_for_generation()`
+  accepts an optional shorter monotonic `deadline`), and `0.02 s` poll
+  interval. Waiting loops check `check_health()`, read lightweight
+  `get_flow_status()` counters, drain lifecycle events (also callable via
+  `flow.drain_events()` after stop/failure), and invoke optional synchronous
+  callbacks:
 
 | Callback | Meaning |
 | --- | --- |
 | `progress()` | Check application deadlines or cancellation; raise to interrupt. |
-| `on_events(events)` | Receive drained publication/eviction records. Events are drained even without an observer; install one to retain accounting. |
-| `on_refill(generation, requested_at)` | Observe new requests made by this controller, once per generation, in absolute host monotonic seconds. Adopting an already pending generation emits no request callback. |
-| `on_interval(kind, started, ended)` | Receive `data_wait`, `quota_wait` and `usage_throttle` intervals in absolute host monotonic seconds, including zero-duration waits. |
-
-Convert callback times explicitly when an application reports seconds since
-launch; do not mix them with Unix acceptance timestamps. The application owns
-completed optimizer counts, telemetry and shutdown. `flow.drain_events()` can
-also drain final records after stop/failure. An enabled lifecycle log still
-needs capacity for initial fill before `start()` returns. The controller does
-not snapshot or restore cache, quotas or pacing state.
-
-For frequent probes, `engine.check_health()` checks readiness/liveness without
-sampling or refill. `get_flow_status()` returns compact detached generation,
-accepted-episode and optional quota counters without constructing per-row audit
-records or copying trajectory payloads. Producer and quota counters use separate
-lock snapshots. Unlocked quota requires a valid continuity-qualified anchor and
-excludes the write window; sequence/mode/generation filters may further restrict
-sampling. Use `get_sampling_budget_snapshot()` for the full retained-source
-audit rather than in every pacing poll.
-
-## Strict budget and consumer accounting
-
-For an immutable `(run_id, episode_id)`, each requested batch's selection,
-copy and debit share the producer lock. Within-batch duplicate draws count
-separately. The assigned K is a delivery allowance; the hard limit bounds its
-configuration. Current budgets are fixed for an engine/source lifetime: the
-planner does not implement online adaptation or replenish exhausted identities.
-
-Failed optimization, transforms or prefetched data do not refund delivered
-chunks. Track optimizer-completed chunks separately. Live replacement retires
-unused credits; it cannot move them to another identity. A new live run creates
-new identities. Replaying existing identities requires restored usage accounting.
-
-The initial update count is a ceiling, not a convergence recommendation.
-After production stops, the host may consume only remaining quotas and must
-stop when a requested full batch cannot be funded. Flow control applies the
-given profile and plan; it does not derive a new safe K or convergence budget.
+| `on_events(events)` | Receive drained publication/eviction records (events are still drained if omitted). |
+| `on_refill(generation, requested_at)` | Fires once per newly requested generation in host monotonic seconds (not when adopting an already pending refill). |
+| `on_interval(kind, started, ended)` | Reports `data_wait`, `quota_wait`, and `usage_throttle` intervals in host monotonic seconds (including zero-duration waits). |
 
 ## Verify the plan
 
-Observe several complete refills under the intended concurrent workload and
-compare the resolved plan with these measurements:
+Observe several complete refills under concurrent load and cross-check:
 
 | Check | What to record |
 | --- | --- |
-| Supply and consumption | Accepted episodes/s, completed chunks/s, and first/full-publication latency. Keep active service rates separate from wall rates that include pacing and waits. |
-| Protected reuse | Per-source delivered chunks versus assigned K, completed optimizer chunks, generation shares and unused allowance retired on replacement. Retain source history in the application because engine snapshots contain only current rows. |
-| Frame exposure | Unique anchors and valid supervised-frame appearances through `loss_mask`; a chunk selection is not a whole-episode pass. |
-| Waiting and resources | Data/quota waits, intentional pacing, actual cache storage and total CPU/GPU memory. The cache allowance covers episode payloads only. |
+| Supply and consumption | Accepted episodes/s, completed chunks/s, and first/full-publication latency (keep active service rates separate from paced wall rates). |
+| Protected reuse | Per-source delivered chunks vs. `K`, completed optimizer chunks, generation shares, and unused credits retired on replacement (retain history in the application; engine snapshots show active rows only). |
+| Frame exposure | Unique anchors and valid supervised-frame counts via `loss_mask`. |
+| Waiting and resources | Data/quota waits, intentional pacing, episode cache bytes, and total CPU/GPU memory. |
 
-Use one monotonic time domain and retain counts with their interval boundaries.
-Sampled acceptance timestamps use Unix time and require explicit alignment
-before comparison with monotonic publication events. Cross-check lifetime
-deliveries against application records; prefetched or failed consumer work
-still spends delivery quota.
-
-## Recalibration and diagnosis
+## Troubleshooting
 
 | Observation | Check before changing configuration |
 | --- | --- |
-| Learner waits at zero quota | Separate intentional protection from missing production. Measure joint supply before changing P; keep profile bounds. |
-| Quota remains but sampling fails | Check write locks, continuity, sequence length and segment/generation filters. Positive credits alone do not prove an eligible context exists. |
-| New trajectories retire unused | Inspect residence, cache replacement and refill timing; more production may increase waste. |
-| Old/first-generation data dominates | Inspect startup allowance, gaps, source age and post-production training. The average target alone does not constrain every tail. |
-| Quality regresses at healthy throughput | Audit exposure and development rollouts; rates cannot determine convergence or diagnose all policy failures. |
-| More producers reduce throughput | Re-measure learner capacity and CPU/NUMA/GPU contention under joint load. |
-
-Record the resolved plan and inputs, actual accepted/delivered/completed counts,
-generation shares, retired allowances, latency observations, waits and resource
-scope. Compare predictions with measured rates after changing the schedule.
+| Learner waits at zero quota | Separate intentional protection from under-provisioned supply; re-measure joint `g` before raising `P` and keep profile bounds. |
+| Quota remains but sampling fails | Check write locks, continuity boundaries, sequence length, and segment/generation filters—positive unlocked quota alone does not guarantee an eligible window. |
+| New trajectories retire unused | Inspect residence time, replacement cadence, and refill timing; higher production can increase waste. |
+| First-generation data dominates | Inspect startup allowance, gaps, source age, and post-production drain; average targets do not constrain every tail. |
+| Quality regresses at healthy throughput | Audit actual frame exposure and evaluation rollouts; throughput rates cannot guarantee convergence. |
+| More producers lower throughput | Re-measure learner capacity and CPU/NUMA/GPU contention under joint load. |

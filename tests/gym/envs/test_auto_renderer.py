@@ -186,7 +186,7 @@ def test_reusing_authored_configuration_can_enable_cameras(monkeypatch) -> None:
         return SimpleNamespace(
             profiler=Mock(),
             prepare=Mock(side_effect=RuntimeError("stop after world construction")),
-            destroy=Mock(),
+            close=Mock(),
         )
 
     monkeypatch.setattr(base_module, "SimulationManager", create_sim)

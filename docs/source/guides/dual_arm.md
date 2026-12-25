@@ -44,21 +44,26 @@ workspace overlap.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.lab.sim.robots import DualArmRobotCfg
 
-sim = SimulationManager(SimulationManagerCfg(headless=True, num_envs=4))
-
-cfg = DualArmRobotCfg.from_dict(
-    {
-        "base_robot": "ur5",
-        "mount": {
-            "preset": "mirrored_rz",
-            "separation": 0.6,
-            "rz": 0.7853981633974483,
-        },
-    }
+sim_cfg = SimulationManagerCfg(
+    headless=True, num_envs=4, physics_cfg=NewtonPhysicsCfg(device="cpu")
 )
-robot = sim.add_robot(cfg=cfg)
+with SimulationManager(sim_cfg) as sim:
+    cfg = DualArmRobotCfg.from_dict(
+        {
+            "base_robot": "ur5",
+            "mount": {
+                "preset": "mirrored_rz",
+                "separation": 0.6,
+                "rz": 0.7853981633974483,
+            },
+        }
+    )
+    robot = sim.add_robot(cfg=cfg)
+    sim.prepare()
+    print(robot.joint_names)
 ```
 
 ## Mount Presets

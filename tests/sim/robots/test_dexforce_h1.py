@@ -286,8 +286,7 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
             ):
                 Projector(model)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim

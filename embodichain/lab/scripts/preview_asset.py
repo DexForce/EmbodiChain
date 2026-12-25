@@ -292,7 +292,7 @@ def _run_preview_mode(
 
 
 def main(args: argparse.Namespace) -> None:
-    """Orchestrate: create simulation, load asset, optionally preview, destroy.
+    """Load and optionally preview an asset in a scoped simulation.
 
     Args:
         args: Parsed CLI arguments.
@@ -301,9 +301,7 @@ def main(args: argparse.Namespace) -> None:
 
     sim_cfg = build_sim_cfg(args)
     log_info("Creating simulation manager ...", color="green")
-    sim = SimulationManager(sim_cfg)
-
-    try:
+    with SimulationManager(sim_cfg) as sim:
         if args.env_map:
             log_info(f"Setting environment map: {args.env_map} ...", color="green")
             sim.set_indirect_lighting(args.env_map)
@@ -314,9 +312,6 @@ def main(args: argparse.Namespace) -> None:
         joint_controller = _setup_viser_joint_control(sim, assets, args)
         _publish_loaded_assets(sim, args)
         _run_preview_mode(sim, assets, args, joint_controller)
-    finally:
-        log_info("Destroying simulation ...", color="green")
-        sim.destroy()
 
 
 def _create_parser() -> argparse.ArgumentParser:

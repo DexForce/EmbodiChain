@@ -141,7 +141,7 @@ observations, objects, and Python demo logic task-local. Ordinary component
 paths resolve relative to the runnable config that declares them
 (conventionally `task.<embodiment>.yaml`). References starting with
 `embodichain/extensions/tasks/configs/` resolve to the official task configs
-in the checkout or the matching optional `embodichain-extensions` distribution.
+from the matching [local extension project](../../../extensions/README.md).
 The imported SDK's package search path also covers an extension wheel installed
 alongside an editable core. Same-named CWD files do not override these selections.
 Both component resolvers reuse

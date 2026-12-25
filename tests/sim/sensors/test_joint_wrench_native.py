@@ -123,5 +123,4 @@ def test_joint_wrench_uses_child_frame_and_retains_unreset_rows(
             sensor.get_data()["torque"], torque, atol=1e-3, rtol=0
         )
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

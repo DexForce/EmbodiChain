@@ -86,6 +86,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--approach_distance", type=float, default=0.10)
     parser.add_argument("--retract_distance", type=float, default=0.10)
     parser.add_argument("--door_waypoint_count", type=int, default=50)
+    parser.set_defaults(n_sample=1600)
     return parse_affordance_sampling_arguments(parser)
 
 
@@ -149,7 +150,13 @@ def run(args: argparse.Namespace) -> None:
 
 
 def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
-    robot = add_ur5_handle_robot(sim)
+    # A compliant arm tracks the curved handle path without breaking pad
+    # contact during the pull. Keep the native Default drive preset.
+    robot = add_ur5_handle_robot(
+        sim,
+        arm_stiffness=2.0e4 if sim.is_newton_backend else None,
+        arm_damping=500.0 if sim.is_newton_backend else None,
+    )
     microwave = create_microwave(sim)
     hand_open, hand_close = get_hand_open_close_qpos(robot, close_qpos=0.04)
     semantics = create_door_handle_semantics(microwave)
@@ -245,8 +252,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
             raise RuntimeError(
                 f"Atomic planning failed: {compiled.plan_success.tolist()}"
             )
-        logger.log_warning("Failed to plan the OpenDoor tutorial trajectory.")
-        return
+        raise RuntimeError("Failed to plan the OpenDoor tutorial trajectory.")
 
     focus_position = handle_pose[0, :3, 3].tolist()
     camera_position = [
@@ -266,6 +272,9 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
         look_at=[camera_position, focus_position, [0.0, 0.0, 1.0]],
         compiled=compiled,
     )
+    measured = microwave.get_qpos(target=False)[:, hinge_joint_index]
+    print("Door target (deg)", math.degrees(args.open_angle))
+    print("Measured door angle (deg)", measured.rad2deg().tolist())
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")
 

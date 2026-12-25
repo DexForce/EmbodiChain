@@ -117,17 +117,17 @@ not a replacement model for another ARX hardware revision.
 Select the exact catalog ID with `--robot ARX5`:
 
 ```bash
-embodichain preview-robot --robot ARX5
-embodichain preview-robot --robot ARX5 --headless --renderer no-render --device cpu --physics default --max-steps 100
+embodichain preview-robot --robot ARX5 --physics newton
+embodichain preview-robot --robot ARX5 --headless --renderer no-render --device cpu --physics newton --max-steps 100
 ```
 
-The {ref}`Atomic Skills tutorial <atomic-embodiment-switching>`
-uses this preset directly. Its fixture inherits the adjusted ready pose and
+The {ref}`Atomic Skills embodiment recipes <skill-recipe-switching>`
+use this preset directly. Its fixture inherits the adjusted ready pose and
 self-collision setting, adds a 50 mm table and scene-specific IK branch limits,
 and executes the same PickUp → Place invocation code used for UR5 and Franka:
 
 ```bash
-python scripts/tutorials/atomic_skill/embodiment_switching.py --task pick_place --robot arx5
+embodichain run-example sim/atomic_skill/embodiment_switching --task pick_place --robot arx5
 ```
 
 The tutorial selector is lowercase `arx5`; the robot catalog ID is `ARX5`.

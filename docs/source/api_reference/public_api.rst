@@ -680,7 +680,7 @@ builds its Policy Spec and names this adapter.
 embodichain.gen_sim.asset_engine.cli.start
 -----------------------------------------------
 
-Single-directory entry point for the :doc:`/features/generative_sim/asset_engine`.
+Single-directory entry point for the :doc:`/overview/generative_sim/asset_engine`.
 Mesh inputs run normalization and parser
 stages; configured direct-copy formats preserve raw files without those stages.
 
@@ -721,7 +721,7 @@ embodichain.gen_sim.asset_engine.configs
 Read articulated-asset service settings from the shared GenSim dotenv file.
 Legacy Scene Engine articulation keys remain accepted as aliases. These service
 settings are separate from the general mesh pipeline's ``OPENAI_*`` and JSON
-configuration; see :doc:`/features/generative_sim/asset_engine`.
+configuration; see :doc:`/overview/generative_sim/asset_engine`.
 
 .. currentmodule:: embodichain.gen_sim.asset_engine.configs
 
@@ -1492,11 +1492,13 @@ Neither entry point derives numerical policy values from task or object names.
 
 .. autofunction:: project_configured_placement_evidence_binding
 
+.. _gensim-task-spec-api:
+
 embodichain.gen_sim.task_spec
 -----------------------------
 
-Simulator-independent task identity, predicate evaluation and content-addressed
-storage. TaskSpec describes roles, initial and final conditions, invariants,
+See :doc:`/overview/generative_sim/task_spec` for the role of a specification
+in planning and evaluation. TaskSpec describes roles, initial and final conditions, invariants,
 bounded temporal conditions and ordered milestones; callers supply observations.
 Missing evidence remains unavailable and cannot produce a certificate.
 
@@ -4049,16 +4051,23 @@ embodichain.lab.sim.atomic_skills.transports
 embodichain.lab.sim.diff
 ------------------------
 
-Public bridge from task-defined Newton kinematics and Warp tapes into PyTorch
-autograd, plus the read-only :class:`DifferentiableDynamicsView` handle for
-indexing and reading DexUni differentiable rigid-body state.
+Public differentiable simulation interfaces: Newton kinematics Warp bridges,
+the read-only :class:`DifferentiableDynamicsView` handle for DexUni rigid-body
+dynamics, and the managed CUDA 3D Gaussian Splatting differentiable capture
+API.
 
 .. currentmodule:: embodichain.lab.sim.diff
 
 .. autosummary::
 
    DifferentiableDynamicsView
+   GaussianAttributeOverride
+   GaussianCameras
+   GaussianCaptureBinding
+   GaussianCaptureInputs
+   GaussianPoseBinding
    NewtonStepFunc
+   se3_exp
    tape_context
 
 embodichain.lab.sim.diff.bridge
@@ -4086,6 +4095,43 @@ and CUDA-Graph compatibility.
 
 .. autoclass:: DifferentiableDynamicsView
    :members:
+
+embodichain.lab.sim.diff.gaussian_capture
+-----------------------------------------
+
+Public EmbodiChain wrappers for differentiable CUDA 3D Gaussian Splatting
+capture and pose/appearance fitting. Accepts EmbodiChain
+:class:`~embodichain.lab.sim.sensors.Camera` sensors, environment indices, and
+:class:`~embodichain.lab.sim.objects.VisualObject` targets without exposing
+internal DexSim capture types or private scene arena names.
+
+.. currentmodule:: embodichain.lab.sim.diff.gaussian_capture
+
+.. autosummary::
+
+   GaussianAttributeOverride
+   GaussianCameras
+   GaussianCaptureBinding
+   GaussianCaptureInputs
+   GaussianPoseBinding
+   se3_exp
+
+.. autoclass:: GaussianCameras
+   :members:
+
+.. autoclass:: GaussianAttributeOverride
+   :members:
+
+.. autoclass:: GaussianCaptureInputs
+   :members:
+
+.. autoclass:: GaussianCaptureBinding
+   :members:
+
+.. autoclass:: GaussianPoseBinding
+   :members:
+
+.. autofunction:: se3_exp
 
 embodichain.lab.sim.cfg.source
 -------------------------------
@@ -6780,7 +6826,7 @@ One Atomic Skill executes a pinned demonstration asset through the ordinary plan
 Image semantic planning
 -----------------------
 
-See :doc:`/features/generative_sim/task_engine` for the image-to-graph workflow
+See :doc:`/overview/generative_sim/task_engine` for the image-to-graph workflow
 and :doc:`embodichain/embodichain.gen_sim.task_engine` for the curated image
 planning and CLI API entries. Plans use the full canonical call catalog and
 retain explicit pending bindings before runtime scene/robot integration.

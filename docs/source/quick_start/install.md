@@ -2,14 +2,13 @@
 
 EmbodiChain runs on the [DexSim](https://github.com/DexForce) simulation engine. The SDK provides
 simulation, the CLI, and plugin discovery. The optional `embodichain-extensions`
-package supplies official tasks, robot presets, models, solver adapters, sensor
-presets, and benchmarks. Both packages use the same release version.
+package supplies official tasks, robot presets, models, Playground scenarios,
+solver adapters, sensor presets and benchmarks. Both packages use the same release version.
 
 > [!NOTE]
-> The split applies to this checkout and releases that publish both packages.
-> Version 0.3.3 still bundles the official features. Until the first paired
-> release, use the [source instructions](#install-from-source) for the new CLI
-> and package layout.
+> PyPI provides the SDK. For the official catalog, [install from source](#install-from-source).
+> The published 0.4.0 SDK lists an `extensions` extra. Use the local
+> `extensions/` project whenever that version needs the official packages.
 
 ## Licensing before installation
 
@@ -70,8 +69,8 @@ Python version. The core SDK installs Torch and torchvision independently.
 
 | Python | LeRobot | Hugging Face Hub | Torch / torchvision / TorchCodec | TensorDict |
 | --- | --- | --- | --- | --- |
-| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.7.x / 0.22.x / 0.5.x | >=0.13, <0.15 |
-| 3.12 | 0.6.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
+| 3.11 | 0.4.4 | >=0.35.3, <0.36 | 2.10.x / 0.25.x / 0.10.x | >=0.13, <0.15 |
+| 3.12 | 0.7.1, including training/dataset dependencies | >=1.6, <2 | 2.11.x / 0.26.x / >=0.11.1, <0.12 | >=0.15.3, <0.16 |
 
 TorchCodec must match the Torch binary interface. LeRobot's wider
 dependency ranges alone do not enforce that pairing. CI pins exact patch
@@ -98,7 +97,7 @@ both routes. LeRobot 0.6.1 exposes `subtask_index` but does not automatically
 resolve `meta/subtasks.parquet`; the EmbodiChain preview resolves it explicitly.
 Use the [standalone exporter](https://github.com/DexForce/EmbodiChain/blob/main/tools/lerobot_export/README.md) for native 0.6.1
 persistent-language annotations and depth features. The [ACT example](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md) uses the official LeRobot
-0.6.1 trainer and policy on Python 3.12. Historical custom ACT checkpoints require
+0.7.1 trainer and policy on Python 3.12. Historical custom ACT checkpoints require
 retraining.
 
 ## Package indexes
@@ -217,17 +216,12 @@ Set the variables in [Package indexes](#package-indexes) in your current shell.
 For CUDA 12.8, follow the [Torch wheel instructions](#python-and-lerobot-compatibility)
 or use `uv pip install --torch-backend cu128` with the desired packages.
 
-#### Install a paired release
-
-Choose one profile. The last two rows include the official extensions and
-their learning dependencies.
+#### Install the SDK from PyPI
 
 | Workflow | Command |
 | --- | --- |
 | Simulation and external tasks | `python -m pip install embodichain ${PIP_EXTRA_ARGS}` |
 | Training and LeRobot with your own tasks | `python -m pip install 'embodichain[learning]' ${PIP_EXTRA_ARGS}` |
-| Official tasks, robots and models | `python -m pip install 'embodichain[extensions]' ${PIP_EXTRA_ARGS}` |
-| All runtime extras, including GenSim and ONNX deployment | `python -m pip install 'embodichain[all]' ${PIP_EXTRA_ARGS}` |
 
 You can replace `python -m pip install` with `uv pip install` in an active
 environment. For development tools, add `dev` to your selected extras.
@@ -236,8 +230,17 @@ Blender and cuRobo have separate installation steps below.
 (install-from-source)=
 #### Install from source
 
-From the root of a checkout containing `extensions/pyproject.toml`, choose
-one method. Use a separate environment for each checkout.
+Use a separate environment for each checkout. To reproduce a release, clone
+its tag. Omit `--branch v0.4.0` to develop on the default branch.
+
+```bash
+git clone --branch v0.4.0 --depth 1 https://github.com/DexForce/EmbodiChain.git
+cd EmbodiChain
+```
+
+Run one of the following installation methods from the repository root.
+Both install the SDK and the local official extensions. Keep the checkout
+in place while using the editable packages.
 
 ```bash
 # Locked workspace, both editable projects and development tools
@@ -260,18 +263,20 @@ to add GenSim to the paired editable installation.
 (official-task-environments)=
 ### 3. Official task environments
 
-The extension wheel registers `embodichain.extensions.tasks` through the
+The local extension project registers `embodichain.extensions.tasks` through the
 `embodichain.tasks` entry point and ships its JSON and YAML files. Existing
 `embodichain.extensions.*` imports and configuration references such as
 `embodichain/extensions/tasks/configs/tasks/manipulation/tableware/pour_water/task.cobotmagic.yaml`
 still work. Use the logical path above even though the checkout stores these
 files under `extensions/src/`.
 
-To keep official features when upgrading a bundled installation to a paired release,
-upgrade with the extra in the same command.
+#### Upgrade from a bundled release
+
+Set the [package index variables](#package-indexes) in your current shell.
+From the [checkout](#install-from-source), upgrade the SDK and install the local extensions together.
 
 ```bash
-python -m pip install --upgrade 'embodichain[extensions]' ${PIP_EXTRA_ARGS}
+python -m pip install -e . -e ./extensions ${PIP_EXTRA_ARGS}
 embodichain doctor
 embodichain list-task
 embodichain list-robot
@@ -304,19 +309,12 @@ See {ref}`first-run-scene` for the tutorial command and local or remote display 
 
 ## Optional: policy deployment (`policy-deploy`)
 
-The `policy-deploy` extra includes the official extensions. Use it to run ONNX policies with NeuralPlanner/NMG
-or DexSim Motion Policy Kit. It installs `onnxruntime-gpu>=1.20,<1.27` for the
+Install the `policy-deploy` dependencies alongside the official extensions
+from the repository root to run ONNX policies. The extra installs `onnxruntime-gpu>=1.20,<1.27` for the
 CUDA 12.x stack; ORT 1.27 and later default to CUDA 13. The base EmbodiChain
 installation does not request ONNX Runtime.
 
-Use the index variables from [Package indexes](#package-indexes).
-
-| Source | Tool | Command |
-|--------|------|---------|
-| PyPI | uv | `uv pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}` |
-| PyPI | pip | `pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}` |
-| Git clone | uv | `uv pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}` |
-| Git clone | pip | `pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}` |
+Use the [package index variables](#package-indexes) and install from the checkout.
 
 The GPU package also provides CPU execution. Install only one of
 `onnxruntime` and `onnxruntime-gpu` in an environment; see the
@@ -326,20 +324,18 @@ and cuDNN libraries using the
 [CUDA provider requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html#requirements).
 Installing the extra does not override a policy's execution-provider selection.
 
-Use `policy-deploy` for ORT inference. If both ORT distributions are present,
-remove the existing runtime packages before installing the shared GPU runtime
-to avoid overlapping files.
+When switching from the CPU package, run `python -m pip uninstall onnxruntime`
+first. If both packages are already installed, remove both with
+`python -m pip uninstall onnxruntime onnxruntime-gpu` to clear overlapping
+files. Then install the deployment dependencies and local extensions.
 
 ```bash
-python -m pip uninstall -y onnxruntime onnxruntime-gpu
-python -m pip install "embodichain[policy-deploy]" ${PIP_EXTRA_ARGS}
+python -m pip install -e ".[policy-deploy]" -e ./extensions ${PIP_EXTRA_ARGS}
 ```
-
-For an editable checkout, use `-e ".[policy-deploy]" -e ./extensions` in the second command.
 
 ## NMG exported graph deployment
 
-Install `embodichain[extensions]` to use the official NMG provider, including
+Install the official extensions from the checkout to use the NMG provider, including
 standalone PT2 inference. The matching extension package supplies
 `embodichain.extensions.models.policy.nmg` and registers the `nmg` provider.
 A source checkout needs both editable projects so the entry point is visible.
@@ -351,8 +347,8 @@ python -m pip install -e . -e ./extensions
 The core `embodichain.learning.inference.TensorGraphExecutor` runs the
 verified `policy.onnx` or `policy.pt2` export. The private training package is
 unnecessary. The default ONNX format uses ONNX Runtime. The
-`embodichain[policy-deploy]` extra includes both GPU ONNX Runtime and the
-official extensions. For PT2 input gradients, set `enable_grad=True` in
+`policy-deploy` extra supplies GPU ONNX Runtime. For PT2 input gradients,
+set `enable_grad=True` in
 `provider_config` or when constructing `NeuralMotionGenerator`.
 
 See the [NMG integration guide](../resources/models/policy/nmg.md) for bundle
@@ -441,9 +437,10 @@ Use the index variables from [Package indexes](#package-indexes).
 | Git clone | uv | `uv pip install -e ".[gensim]" ${PIP_EXTRA_ARGS}` |
 | Git clone | pip | `pip install -e ".[gensim]" ${PIP_EXTRA_ARGS}` |
 
-To include the official examples and robot presets with GenSim, use
-`embodichain[gensim,extensions]` for a paired release or add `-e ./extensions`
-to the checkout command.
+For GenSim with the official robot presets, run
+`python -m pip install -e ".[gensim]" -e ./extensions ${PIP_EXTRA_ARGS}`
+from the checkout. For all SDK runtime extras and the official catalog,
+use `-e ".[all]" -e ./extensions` in the same command.
 
 The Docker images already configure the isolated Blender worker. For a local
 installation, run the following from a source checkout with `uv` installed:
@@ -461,7 +458,8 @@ The installer applies the locked Blender dependencies and the wheel metadata
 correction described in the
 [Blender runtime notes](https://github.com/DexForce/EmbodiChain/blob/main/docker/README.md#blender-and-native-library-isolation).
 
-For Asset Engine usage and LLM configuration, see [Asset Engine](../features/generative_sim/asset_engine.md).
+Start with [Generative Simulation](../overview/generative_sim/index.rst) to choose an engine.
+For credentials and role selection, see [Configure GenSim model services](../guides/gensim_model_services.md).
 
 ## Troubleshooting
 

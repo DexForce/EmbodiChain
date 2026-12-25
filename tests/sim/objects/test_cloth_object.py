@@ -188,10 +188,8 @@ class BaseSoftObjectTest(DeformableContract):
 
     def teardown_method(self):
         """Clean up resources after each test method."""
-        self.sim.destroy()
-        import embodichain.lab.sim as om
+        self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         self.__dict__.clear()
         import gc
 

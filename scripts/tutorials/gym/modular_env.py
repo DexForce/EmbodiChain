@@ -31,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser()
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, scope="task environment")
     return parser
 
@@ -41,8 +42,6 @@ if __name__ == "__main__":
 
 
 import torch
-
-from typing import List, Dict, Any
 
 import embodichain.lab.gym.envs.managers.randomization as rand
 import embodichain.lab.gym.envs.managers.events as events
@@ -61,7 +60,6 @@ from embodichain.lab.sim.shapes import MeshCfg
 from embodichain.lab.sim.cfg import (
     RenderCfg,
     physics_cfg_for_backend,
-    LightCfg,
     ArticulationCfg,
     RobotCfg,
     RigidObjectCfg,
@@ -146,7 +144,7 @@ class ExampleEventCfg:
 class ObsCfg:
 
     obj_pose: ObservationCfg = ObservationCfg(
-        func=obs.get_rigid_object_pose,
+        func=obs.get_object_pose,
         mode="add",
         name="fork_pose",
         params={"entity_cfg": SceneEntityCfg(uid="fork")},
@@ -161,12 +159,14 @@ class ExampleCfg(EmbodiedEnvCfg):
         {
             "uid": "dexforce_w1",
             "version": "v021",
+            # Keep the BrainCo hand assembly separate from custom W1 grippers.
+            "urdf_cfg": {"fname": "DexforceW1V021_BrainCo_Revo1"},
             "init_pos": [0.0, 0, 0.0],
         }
     )
 
     # Define the sensor configuration using StereoCameraCfg
-    sensor: List[SensorCfg] = [
+    sensor: list[SensorCfg] = [
         StereoCameraCfg(
             uid="eye_in_head",
             width=960,
@@ -182,7 +182,7 @@ class ExampleCfg(EmbodiedEnvCfg):
         )
     ]
 
-    background: List[RigidObjectCfg] = [
+    background: list[RigidObjectCfg] = [
         RigidObjectCfg(
             uid="table",
             shape=MeshCfg(
@@ -205,7 +205,7 @@ class ExampleCfg(EmbodiedEnvCfg):
         ),
     ]
 
-    rigid_object: List[RigidObjectCfg] = [
+    rigid_object: list[RigidObjectCfg] = [
         RigidObjectCfg(
             uid="fork",
             shape=MeshCfg(
@@ -216,7 +216,7 @@ class ExampleCfg(EmbodiedEnvCfg):
         ),
     ]
 
-    articulation_cfg: List[ArticulationCfg] = [
+    articulation_cfg: list[ArticulationCfg] = [
         ArticulationCfg(
             uid="drawer",
             fpath="SlidingBoxDrawer/SlidingBoxDrawer.urdf",
@@ -268,24 +268,17 @@ class ModularEnv(EmbodiedEnv):
     and uses custom event and observation managers.
     """
 
-    def __init__(self, cfg: EmbodiedEnvCfg, **kwargs):
+    def __init__(self, cfg: EmbodiedEnvCfg, **kwargs) -> None:
         cfg, self._initial_fork_path = _preselect_initial_fork(cfg)
         super().__init__(cfg, **kwargs)
 
 
 if __name__ == "__main__":
     import gymnasium as gym
-    import argparse
 
     from embodichain.lab.sim import SimulationManagerCfg
-    from embodichain.cli.sim import (
-        add_sim_args_to_parser,
-        add_seed_arg_to_parser,
-        resolve_seed,
-    )
     from embodichain.lab.visualization import visualization_cfg_from_args
 
-    parser = build_parser()
     args = _cli_args
     seed = resolve_seed(args.seed)
     print(f"[INFO]: Environment seed: {seed}", flush=True)
@@ -303,11 +296,12 @@ if __name__ == "__main__":
         num_envs=args.num_envs,
     )
 
-    # Create the Gym environment
     with gym.make("ModularEnv-v1", cfg=env_cfg) as env:
-        for i in range(5):
+        action = torch.zeros(env.action_space.shape, device=env.unwrapped.device)
+        for episode in range(5):
             obs, info = env.reset()
-
-            for i in range(100):
-                action = torch.zeros(env.action_space.shape, dtype=torch.float32)
-                obs, reward, done, truncated, info = env.step(action)
+            print(f"Episode {episode}, fork at reset (m)", obs["fork_pose"][:, :3, 3])
+            for step in range(100):
+                obs, reward, terminated, truncated, info = env.step(action)
+                if step == 0:
+                    print("Fork after one step (m)", obs["fork_pose"][:, :3, 3])

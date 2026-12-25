@@ -44,11 +44,6 @@ native_initializations = []
 def _initialize_sim_engine(renderer):
     native_initializations.append(renderer)
 
-@pytest.fixture(autouse=True)
-def wait_scene_destruction_after_test():
-    # Native initialization is mocked, so no native cleanup is needed.
-    yield
-
 def pytest_sessionfinish(session, exitstatus):
     assert native_initializations == EXPECTED
 """.replace(
@@ -445,14 +440,6 @@ def test_failed_native_owner_is_released_before_next_case(
     """Traceback retention must not pin a failed test's native owners indefinitely."""
     source = Path(__file__).parents[1] / "conftest.py"
     pytester.makeconftest(source.read_text() + """
-import gc, sys, types
-for name in ('embodichain', 'embodichain.lab', 'embodichain.lab.sim'):
-    module = types.ModuleType(name)
-    module.__path__ = []
-    sys.modules[name] = module
-module = types.ModuleType('embodichain.lab.sim.sim_manager')
-module.SimulationManager = types.SimpleNamespace(flush_cleanup_queue=gc.collect)
-sys.modules[module.__name__] = module
 def _initialize_sim_engine(renderer): pass
 """)
     pytester.makeini(

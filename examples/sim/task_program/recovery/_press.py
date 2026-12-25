@@ -46,7 +46,7 @@ from embodichain.lab.sim.atomic_skills import (
     TrackingPolicy,
 )
 from embodichain.lab.sim.atomic_skills.primitives.press import PressPlanningRecovery
-from embodichain.lab.sim.cfg import RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 from embodichain.lab.sim.motion.motion_generator import MotionGenerator
 from embodichain.lab.sim.objects import Articulation, Robot
 from embodichain.lab.task_program.compiler.lowering import SemanticCallCompiler
@@ -341,6 +341,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             device="cuda:0",
             width=1280,

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import torch
@@ -46,7 +47,7 @@ def play_closed_loop(
     target_states: list[PlanState],
     modalities: list[str],
     joint_ids: Sequence[int],
-    control_dt: float,
+    constraints: dict[str, float | list[float]],
     markers: TrajectoryMarkers | None,
 ) -> dict[str, object]:
     """Step the exported policy online against live simulator measurements."""
@@ -97,16 +98,28 @@ def play_closed_loop(
         targets.append(goal)
 
     physics_dt = sim.sim_config.physics_dt
-    substeps = round(control_dt / physics_dt)
     started = sim.simulation_time
     lower, upper = robot.get_qpos_limits(name="arm").unbind(-1)
     arrivals, disturbance = [], None
     feedback_steps, injected_after_step = 0, 0
     # The host decides when a measured pose has settled and changes the target.
-    # Carry the same velocity and action history across stops and disturbances.
+    # Carry the command history across normal waypoint transitions.
     cfg = model.task_config
     q, tcp_pos, tcp_quat, world_pose = observe()
     state = model.init_state(q)
+    last_velocity = robot.get_qvel(name="arm").clone()
+    peak_velocity = last_velocity.abs()
+    peak_acceleration = torch.zeros_like(last_velocity)
+
+    def advance() -> None:
+        nonlocal last_velocity
+        sim.update(step=1)
+        measured = robot.get_qvel(name="arm")
+        torch.maximum(peak_velocity, measured.abs(), out=peak_velocity)
+        acceleration = (measured - last_velocity).abs() / physics_dt
+        torch.maximum(peak_acceleration, acceleration, out=peak_acceleration)
+        last_velocity = measured.clone()
+
     for _ in range(MAX_STEPS_PER_TARGET * len(targets)):
         slot = len(arrivals)
         goal = targets[slot]
@@ -118,11 +131,23 @@ def play_closed_loop(
             },
             target={**goal, "stop_required": True},
             state=state,
+            velocity_limit=constraints["velocity"],
+            acceleration_limit=constraints["acceleration"],
+            sample_dt=physics_dt,
         )
         if markers is not None:
             markers.show_targets(slot, active=slot)
-        robot.set_qpos(command.joint_target, joint_ids=joint_ids)
-        sim.update(physics_dt, substeps)
+        # Run the policy once per control tick, then advance the unchanged
+        # physics clock once for each drive target.
+        for position, velocity in zip(
+            command.joint_position_samples.unbind(1),
+            command.joint_velocity_samples.unbind(1),
+            strict=True,
+        ):
+            robot.set_state(
+                joint_ids=joint_ids, target_qpos=position, target_qvel=velocity
+            )
+            advance()
         feedback_steps += 1
         q, tcp_pos, tcp_quat, world_pose = observe()
         if (
@@ -152,6 +177,10 @@ def play_closed_loop(
                 "recovered": False,
             }
             q = after_q
+            # The injected displacement also reset the drive targets. Restart
+            # interpolation there while retaining the policy action history.
+            state = replace(state, previous_joint_target=q, joint_velocity=zeros)
+            last_velocity = zeros
             injected_after_step = feedback_steps
             if markers is not None:
                 markers.show_perturbation(before_tip, world_pose[0, :3, 3])
@@ -192,13 +221,20 @@ def play_closed_loop(
 
     completed = len(arrivals) == len(targets)
     if completed:
-        robot.set_qpos(q, joint_ids=joint_ids)
-        sim.update(step=round(FINAL_HOLD_SECONDS / physics_dt))
+        robot.set_state(
+            joint_ids=joint_ids,
+            target_qpos=q,
+            target_qvel=torch.zeros_like(q),
+        )
+        for _ in range(round(FINAL_HOLD_SECONDS / physics_dt)):
+            advance()
 
     return {
         "simulation_playback": "completed" if completed else "failed",
         "playback_duration_s": sim.simulation_time - started,
         "feedback_steps": feedback_steps,
+        "measured_peak_velocity_rad_s": peak_velocity[0].tolist(),
+        "measured_peak_acceleration_rad_s2": peak_acceleration[0].tolist(),
         "feedback_arrivals": arrivals,
         "perturbation": disturbance,
     }

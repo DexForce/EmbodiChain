@@ -408,7 +408,6 @@ def test_real_producer_loop_publishes_fresh_quotas_and_preserves_lifetime(
         "embodichain.lab.gym.envs.demo",
         SimpleNamespace(execute_demo_episode=execute),
     )
-    monkeypatch.delenv("EMBODICHAIN_SIM_EXIT_PROCESS", raising=False)
     initialized = MagicMock()
     initialized.is_set.side_effect = [False, True]
 

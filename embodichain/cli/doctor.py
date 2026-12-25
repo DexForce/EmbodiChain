@@ -49,5 +49,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     print(f"embodichain-extensions {version} ({spec.origin})")
     if version != embodichain.__version__:
         raise SystemExit(
-            "Version mismatch. Run pip install -U 'embodichain[extensions]'."
+            "Version mismatch. From the repository root, run "
+            "'python -m pip install -e . -e ./extensions'."
         )

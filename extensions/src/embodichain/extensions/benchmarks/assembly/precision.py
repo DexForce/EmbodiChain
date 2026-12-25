@@ -728,6 +728,38 @@ def _run_mujoco(
     }
 
 
+def _native_overflow_flags(sim: Any, cfg: PrecisionRunCfg) -> Any | None:
+    """Return the live per-world capacity flags for native MuJoCo contacts.
+
+    The native passive probe runs exactly one solver step per update. Other
+    contact pipelines need their own capacity evidence.
+    """
+    if cfg.backend != "newton" or cfg.use_mujoco_cpu:
+        return None
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+
+    backend = get_newton_backend(sim.spawn_result.world)
+    solver = getattr(backend, "mujoco_solver", None)
+    options = getattr(getattr(solver, "mjw_model", None), "opt", None)
+    if not getattr(options, "run_collision_detection", False):
+        return None
+    flags = getattr(getattr(solver, "mjw_data", None), "overflow", None)
+    if flags is None or flags.size == 0:
+        return None
+    return flags
+
+
+def _passive_outcome(metrics: dict[str, Any]) -> tuple[str, str | None]:
+    """Accept a passive probe only with complete behavior and capacity evidence."""
+    if not metrics["finite"] or metrics["success_rate"] != 1:
+        return "failed", "Physical probe failed."
+    if metrics["overflow_count"] is None:
+        return "unverified", "Native contact-overflow accounting is unavailable."
+    if metrics["overflow_count"]:
+        return "failed", "Native solver reported a capacity overflow."
+    return "passed", None
+
+
 def _run_embodichain(
     asset: AssemblyAsset,
     cfg: PrecisionRunCfg,
@@ -777,7 +809,7 @@ def _run_embodichain(
             gravity=asset.source_options.get("gravity", [0, 0, -9.81])
         )
     )
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=not native_window,
             width=1280 if native_window else 1920,
@@ -799,9 +831,8 @@ def _run_embodichain(
             ground_plane_attrs=ground_attrs,
             visualization=visualization,
         )
-    )
-    objects: dict[str, Any] = {}
-    try:
+    ) as sim:
+        objects: dict[str, Any] = {}
         if cfg.route == "usd":
             path = asset.write_usd(Path(cfg.work_dir) / f"{asset.content_hash}.usda")
             if any(b.joint.kind == "hinge" for b in asset.bodies):
@@ -876,6 +907,16 @@ def _run_embodichain(
                 for name, obj in objects.items()
             }
 
+        # The solver clears its flags on every step. Accumulate on its Warp
+        # stream to retain transient overflows without a per-step CPU fence.
+        flags = _native_overflow_flags(sim, cfg)
+        if flags is not None:
+            import warp as wp
+
+            stream = wp.stream_to_torch(wp.get_stream(flags.device))
+            live_flags = wp.to_torch(flags)
+            with torch.cuda.stream(stream):
+                seen_flags = live_flags.clone()
         initial = snapshot()
         if on_step is not None:
             on_step(sim, objects, 0)
@@ -899,26 +940,22 @@ def _run_embodichain(
             if before_step is not None:
                 before_step(sim, objects, step)
             sim.update(step=1)
+            if flags is not None:
+                with torch.cuda.stream(stream):
+                    seen_flags.bitwise_or_(live_flags)
             if on_step is not None:
                 on_step(sim, objects, step + 1)
         torch.cuda.synchronize()
         elapsed = time.perf_counter() - start
         final = snapshot()
         metrics = _score(asset, initial, final, cfg)
-        # Native capacity health is not exposed by the current Scene facade.
-        # Preserve the actual behavior metrics, but do not certify precision.
-        metrics["overflow_count"] = None
+        metrics["overflow_count"] = (
+            int(torch.count_nonzero(seen_flags).item()) if flags is not None else None
+        )
+        status, reason = _passive_outcome(metrics)
         return {
-            "status": (
-                "unverified"
-                if metrics["finite"] and metrics["success_rate"] == 1
-                else "failed"
-            ),
-            "reason": (
-                "Native contact-overflow accounting is not exposed by the Scene facade."
-                if metrics["finite"] and metrics["success_rate"] == 1
-                else "Physical probe failed; native contact-overflow accounting is unavailable."
-            ),
+            "status": status,
+            "reason": reason,
             "metrics": metrics,
             **_native_solver_metadata(sim, cfg, asset.source_options),
             "source_solver": asset.source_options.get("solver"),
@@ -928,9 +965,6 @@ def _run_embodichain(
             "step_time_ms": elapsed * 1000 / steps / cfg.num_envs,
             "timing_scope": "SimulationManager end-to-end wall time per world-step; includes publication and control",
         }
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
 
 def _source_floor_attributes(

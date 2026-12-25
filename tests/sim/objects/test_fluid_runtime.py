@@ -246,8 +246,7 @@ def _run_fluid_lifecycle(num_envs: int, automatic: bool) -> dict[str, object]:
         }
     finally:
         fluid = rigid = moving = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _run_fluid_lifecycle_batch(result_path: Path, cases: list[list[object]]) -> int:
@@ -268,7 +267,6 @@ def _run_fluid_lifecycle_batch(result_path: Path, cases: list[list[object]]) -> 
         finally:
             gc.collect()
             try:
-                SimulationManager.flush_cleanup_queue()
                 teardown_newton_physics()
                 assert not SimulationManager._instances
                 assert dexsim.get_world_num() == 0

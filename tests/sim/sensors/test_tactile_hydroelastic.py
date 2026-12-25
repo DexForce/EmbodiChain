@@ -261,5 +261,4 @@ def test_native_pad_uses_completed_surface_and_rebinds_after_rebuild(
         torch.testing.assert_close(first.vertices, before_reset)
         torch.testing.assert_close(first.body_poses, held_poses)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

@@ -3,8 +3,8 @@
 The bundled `embodichain.extensions.benchmarks` extension owns evaluation orchestration,
 baseline adapters, scenarios, scoring policies, reports and suite resources.
 It consumes the simulation, planning and Atomic Skill APIs in `embodichain`.
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 Benchmark sources live in `extensions/src/embodichain/extensions/benchmarks/`.
 
 Select an evaluation family with `TrackCfg.scenario`:

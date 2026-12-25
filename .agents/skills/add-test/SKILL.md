@@ -104,8 +104,7 @@ class TestMySimComponent:
         # ... setup ...
 
     def teardown_method(self):
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_basic_behavior(self):
         result = self.sim.do_something()
@@ -136,8 +135,7 @@ The CI runner discovers serial GPU/simulation selections in a separate
 collection-only process, then executes their exact ordered node IDs. Execution
 checks that node order and markers match discovery before setup. Keep imports
 and parametrization independent of unrelated test modules; discovery and
-execution startup both count toward lane time. Retain native destruction,
-cleanup-queue flushes and garbage collection in every test lifecycle.
+execution startup both count toward lane time. Close native resources in their owning test or fixture before returning.
 
 GPU tests are skipped by default to keep normal test runs within the shared VRAM budget. Run them explicitly and serially:
 
@@ -151,8 +149,7 @@ pytest tests/ --run-gpu -m gpu
 
 For backend/device matrices, run the complete contract on one representative
 configuration and use small (one environment, low-resolution) smoke tests for
-the remaining configurations. Always destroy a real `SimulationManager` and
-flush its cleanup queue in teardown.
+the remaining configurations. Use `with SimulationManager(cfg) as sim:` or call `sim.close()` in the owning fixture.
 
 ## Task Program and task-configuration tests
 
@@ -326,7 +323,7 @@ black tests/<subpath>/test_<module>.py
 | Using real `SimulationManager` for functor tests | Use `MockEnv`/`MockSim` — much faster, no GPU needed |
 | Hardcoded numbers without explanation | Define as `EXPECTED_DISTANCE = 0.5  # cube at origin, target at (0.5, 0, 0)` |
 | Testing multiple concepts in one function | Split into separate `test_<scenario>` functions |
-| Forgetting cleanup | Call `self.sim.destroy()` and `SimulationManager.flush_cleanup_queue()` in teardown |
+| Forgetting cleanup | Close the owning manager or Gym environment in teardown |
 | Using full matrices | Use one full representative case and low-resource smoke coverage elsewhere |
 | Not running `black` on test file | CI checks all files including tests |
 

@@ -407,3 +407,45 @@ def test_nested_namespace_directories_need_no_initializers(
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "53"
+
+
+def test_gallery_preserves_editorial_order_without_imports(
+    examples: Path, capsys
+) -> None:
+    (examples / "featured.yaml").write_text(
+        "examples:\n- entry: nested/demo\n- entry: nested\n"
+    )
+    launcher.main(["--list", "--featured"])
+    assert capsys.readouterr().out.splitlines() == ["nested/demo", "nested"]
+    launcher.main(["--list"])
+    assert "nested/helper" in capsys.readouterr().out.splitlines()
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        None,
+        "examples: [",
+        "examples: [{entry: missing}]",
+        "examples: [{entry: ../outside}]",
+        "examples: [{entry: nested}, {entry: nested}]",
+    ],
+)
+def test_unusable_gallery_does_not_block_normal_discovery(
+    examples: Path, contents: str | None, capsys
+) -> None:
+    if contents is not None:
+        (examples / "featured.yaml").write_text(contents)
+    with pytest.raises(SystemExit) as exc:
+        launcher.main(["--list", "--featured"])
+    assert exc.value.code == 2
+    assert not capsys.readouterr().out
+    launcher.main(["--list"])
+    assert "nested/demo" in capsys.readouterr().out
+
+
+def test_featured_requires_list(examples: Path, capsys) -> None:
+    with pytest.raises(SystemExit) as exc:
+        launcher.main(["--featured"])
+    assert exc.value.code == 2
+    assert "--featured requires --list" in capsys.readouterr().err

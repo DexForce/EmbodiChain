@@ -3,11 +3,13 @@ Rigid constraint tutorial
 
 .. currentmodule:: embodichain.lab.sim
 
-This tutorial shows how to attach two rigid objects via a fixed physics
-constraint, observe the constraint holding their relative pose, and then remove
-it. It follows the style used in the :doc:`rigid_object_group` tutorial and
-references the example script located in
-``scripts/tutorials/sim/create_rigid_constraint.py``.
+Grouping bodies gives you a way to address them together. How do you
+keep their relative pose fixed while they move? Weld two falling cubes,
+remove the weld, and compare the vertical separation in both phases.
+
+This lesson runs on both Default and composed Newton/DexUni
+(``--physics newton``). See `Backend requirements`_ below for composed DexUni
+partition rules.
 
 A *fixed constraint* (a weld) binds two dynamic bodies so that their relative
 pose is held constant by the physics solver — they move as a single rigid
@@ -26,8 +28,16 @@ be joined temporarily.
 The Code
 ~~~~~~~~
 
-The tutorial corresponds to the ``create_rigid_constraint.py`` script in the
-``scripts/tutorials/sim`` directory.
+For an offscreen run, use either backend from the repository root.
+
+.. code-block:: bash
+
+   python scripts/tutorials/sim/create_rigid_constraint.py --headless --device cpu
+   python scripts/tutorials/sim/create_rigid_constraint.py --physics newton --num-envs 3 --headless --renderer no-render
+
+In one run, the vertical offset stayed near −0.20 m during the weld and
+changed to about −0.16 m after release. Compare the change with
+:doc:`managing independent objects <rigid_object_group>`.
 
 .. dropdown:: Code for create_rigid_constraint.py
 	:icon: code

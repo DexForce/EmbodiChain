@@ -86,6 +86,34 @@ for local reproduction and the full-run sharding policy.
 
 To contribute a new robot, please check the documentation on [Adding a New Robot](https://dexforce.github.io/EmbodiChain/main/guides/add_robot.html).
 
+## Tutorials and runnable examples
+
+Teach a single concept in `scripts/tutorials/` with a page under
+`docs/source/tutorial/`. State prerequisites, show a small expected result,
+give the shortest run command, explain the relevant code, and ask the reader
+to change one input and check the outcome. Use Sphinx `literalinclude` with
+`:pyobject:` or stable markers. Include the complete script in a dropdown
+and link a next lesson and a related demonstration.
+
+Put complete workflows in `examples/`. Keep shared helpers private and
+use the SDK for reusable algorithms. Document the setup, smallest reproducible
+run, output files and success criteria in the topic README. Preserve existing
+entry paths when moving code. Put numerical regression checks in
+`scripts/validation/` and timing studies in `scripts/benchmark/`.
+
+Keep the six CUDA Fundamentals lessons and four project tracks (Robotics, Task
+Development, Data Generation, and Robot Learning) on the tutorial page.
+Put online learning, streaming and differentiable labs in Advanced Tutorials.
+Long reference material belongs in guides. Place each new page under the
+directory of the `toctree` that owns it.
+
+For a featured example in `embodichain run-example --list --featured`, verify
+the command, capture a preview from that run and add a distinct capability to
+[featured.yaml](examples/featured.yaml) and [examples/README.md](examples/README.md).
+Record hardware, first-run preparation, arguments, measured outcomes and a
+related lesson. Keep large videos and weights out of the wheel. Ordinary
+examples are discovered automatically without a featured entry.
+
 ## Contribute specific environments
 
 To contribute a new environment, please check the documentation on [Embodied Environments](https://dexforce.github.io/EmbodiChain/main/overview/gym/env.html) and see the tutorial below:

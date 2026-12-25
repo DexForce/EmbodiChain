@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create and simulate a robot in SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 
@@ -57,12 +58,14 @@ import torch
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.utility.gripper_geometry import grasp_generator_parameters
 from embodichain.lab.visualization import visualization_cfg_from_args
-from embodichain.lab.sim.objects import Robot, RigidObject
+from embodichain.lab.sim.objects import Robot
 from embodichain.compute.trajectory import interpolate_with_distance
 from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
 from embodichain.lab.sim.motion.solvers import URSolverCfg
 from embodichain.data import get_data_path
-from examples.sim.atomic_skill.gripper_geometry import mounted_gripper_geometry
+from embodichain.extensions.robots._manipulation.gripper_geometry import (
+    mounted_gripper_geometry,
+)
 from embodichain.utils import logger
 from embodichain.lab.sim.cfg import (
     RenderCfg,

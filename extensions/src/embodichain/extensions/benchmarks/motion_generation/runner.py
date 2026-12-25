@@ -288,10 +288,7 @@ class BenchmarkRunner:
         try:
             robot = self.robot_provider.add_robot(sim)
         except BaseException:
-            try:
-                sim.destroy(exit_process=False)
-            finally:
-                SimulationManager.flush_cleanup_queue()
+            sim.close()
             raise
         return sim, robot
 
@@ -1184,10 +1181,7 @@ class BenchmarkRunner:
                     finally:
                         if sim is not None:
                             # Let the caller continue after simulator teardown.
-                            try:
-                                sim.destroy(exit_process=False)
-                            finally:
-                                SimulationManager.flush_cleanup_queue()
+                            sim.close()
 
     def prepare_case_manifest(
         self,

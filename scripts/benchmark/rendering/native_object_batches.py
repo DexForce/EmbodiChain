@@ -82,7 +82,6 @@ def _measure(
 
 def _worker(args: argparse.Namespace) -> None:
     """Run the imported checkout's real public facades on the selected SDK."""
-    import gc
     import importlib.metadata
     import platform
     import numpy as np
@@ -286,10 +285,8 @@ def _worker(args: argparse.Namespace) -> None:
             camera_create_once_ms=camera_create_ms, light_create_once_ms=light_create_ms
         )
     finally:
-        sim.destroy(exit_process=False)
-    del camera, light, sim
-    gc.collect()
-    SimulationManager.flush_cleanup_queue()
+        camera = light = None
+        sim.close()
     environment = dict(
         source=str(root),
         imported=embodichain.__file__,

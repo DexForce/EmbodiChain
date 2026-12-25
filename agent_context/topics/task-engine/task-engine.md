@@ -124,7 +124,7 @@ physical adaptation and runtime workflow configuration are separate layers.
 
 Fixed candidate/graph inputs can be checked without invoking a model. Run
 `tests/gen_sim/task_engine/` for candidate/spec, coverage and import/ownership
-boundaries. The [Task Engine guide](../../../docs/source/features/generative_sim/task_engine.md)
+boundaries. The [Task Engine guide](../../../docs/source/overview/generative_sim/task_engine.md)
 owns CLI configuration, artifact interpretation, offline display and runtime
 handoff. Public API descriptions are in the
 [Task Engine reference](../../../docs/source/api_reference/embodichain/embodichain.gen_sim.task_engine.rst).

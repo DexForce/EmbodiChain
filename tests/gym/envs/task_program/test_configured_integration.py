@@ -1444,7 +1444,7 @@ def test_tableware_programs_decode_and_preflight_without_task_environment_code(
 
 @pytest.mark.parametrize(
     ("variant", "grasp_z", "tilt_degrees"),
-    [("cobotmagic", 0.0321167707, -60), ("cobotmagic.fluid", -0.010, -105)],
+    [("cobotmagic", -0.010, -60), ("cobotmagic.fluid", -0.010, -105)],
     ids=["rigid", "fluid"],
 )
 def test_pour_water_integration_declares_live_transport_and_axis_aware_pour(

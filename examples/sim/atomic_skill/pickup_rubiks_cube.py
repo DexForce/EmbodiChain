@@ -54,7 +54,11 @@ from embodichain.lab.sim.atomic_skills import (
     MotionPolicy,
     PickUpOptions,
 )
-from embodichain.lab.sim.cfg import ArticulationCfg, ArticulationRootPropertiesCfg
+from embodichain.lab.sim.cfg import (
+    ArticulationCfg,
+    ArticulationRootPropertiesCfg,
+    JointDrivePropertiesCfg,
+)
 from embodichain.lab.sim.objects import Articulation
 from embodichain.utils import logger
 from examples.sim.atomic_skill.support import (
@@ -117,6 +121,7 @@ def parse_arguments() -> argparse.Namespace:
         default=DEFAULT_ASSET_PATH,
         help="Path to the rubiks_cube_001 USD asset.",
     )
+    parser.set_defaults(n_sample=64)
     return parser.parse_args()
 
 
@@ -168,6 +173,7 @@ def create_pick_object(sim, asset_path: str) -> Articulation:
         cfg=ArticulationCfg(
             uid=CUBE_UID,
             fpath=resolved_asset_path,
+            asset_physics_mode="overlay",
             init_pos=[
                 OBJECT_XY[0] - offset_x,
                 OBJECT_XY[1] - offset_y,
@@ -177,6 +183,11 @@ def create_pick_object(sim, asset_path: str) -> Articulation:
             # drawers and doors but welds a graspable object to the table: the
             # lift plans and executes while the cube never moves.
             root_props=ArticulationRootPropertiesCfg(fixed_base=False),
+            joint_drive_props=JointDrivePropertiesCfg(
+                target_mode={TURN_JOINT: "position"},
+                stiffness={TURN_JOINT: LOCK_STIFFNESS},
+                damping={TURN_JOINT: LOCK_DAMPING},
+            ),
         )
     )
     sim.prepare()
@@ -246,6 +257,9 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
                 n_sample=args.n_sample,
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
+                # The USD cube is upright. Sampling arbitrary resting faces
+                # can leave only side grasps for this top-down approach.
+                validation_support_up_axis=(0.0, 0.0, 1.0),
                 validation_approach_directions=(APPROACH_DIRECTION,),
             )
         },
@@ -287,8 +301,7 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
         engine.initial_context(control_dt=sim.sim_config.physics_dt),
     )
     if not compiled.plan_success.all():
-        logger.log_warning("Failed to plan the Rubik's-cube PickUp trajectory.")
-        return
+        raise RuntimeError("Failed to plan the Rubik's-cube PickUp trajectory.")
     logger.log_info(
         "Planned Rubik's-cube PickUp over "
         f"{compiled.trajectory.positions.shape[1]} control steps."
