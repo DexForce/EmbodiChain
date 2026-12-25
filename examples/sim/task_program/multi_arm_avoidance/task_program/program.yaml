@@ -1,0 +1,27 @@
+program_id: reach_around
+instruction: Move both arms to their targets together without touching the posts.
+targets: {}
+program:
+  - segment: move_together
+    steps:
+      - kind: parallel
+        branches:
+          - kind: invoke
+            call:
+              kind: registered
+              call_id: simulation.move_end_effector
+              resources:
+                primary: west
+              arguments:
+                target: goal_west
+          - kind: invoke
+            call:
+              kind: registered
+              call_id: simulation.move_end_effector
+              resources:
+                primary: east
+              arguments:
+                target: goal_east
+        barrier:
+          kind: barrier
+          name: arrived

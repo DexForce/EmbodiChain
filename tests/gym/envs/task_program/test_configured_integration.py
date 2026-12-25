@@ -1734,6 +1734,31 @@ def test_pour_water_registered_lowerers_build_only_typed_goals() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("max_extensions", 0),
+        ("resolution", float("nan")),
+        ("clearance_m", -0.01),
+        ("ignore_collisions", True),
+        ("lookahead_steps", 0),
+        ("prediction_horizon_s", float("inf")),
+        ("payloads", [{"resource": "west"}]),
+    ],
+)
+def test_obstacle_avoidance_rejects_invalid_search_settings(
+    field: str, value: object
+) -> None:
+    """Keep the planning budget, finite physical limits and field set closed."""
+    payload = _tableware_integration_payload("pour_water")
+    payload["runtime_services"]["obstacle_avoidance"] = {
+        "kind": "rrt_connect",
+        field: value,
+    }
+    with pytest.raises(ValueError, match="obstacle_avoidance"):
+        _decode_configured_task_program_integration(payload)
+
+
 def test_move_held_object_lowerer_rejects_non_se3_relative_pose() -> None:
     """Configured live-relative transport fails closed on malformed transforms."""
     payload = deepcopy(_tableware_integration_payload("pour_water"))
@@ -1778,22 +1803,32 @@ def test_coordinated_transport_lowerer_builds_one_releasing_atomic_goal() -> Non
         (semantics,),
     )
 
+    tray = torch.eye(4).unsqueeze(0)
+    tray[:, 2, 3] = 0.4
+    qpos = torch.zeros(1, 2)
+    context = PlanningContext(
+        robot=RobotObservation(timestamp=1.0, qpos=qpos, qvel=torch.zeros_like(qpos)),
+        task=TaskState(batch_size=1, device="cpu"),
+        scene=SceneSnapshot(
+            timestamp=1.0, version=1, entities={"tray": EntityState(tray)}
+        ),
+        env_ids=torch.tensor([0]),
+    )
     lowering = lowerer.lower(
         RegisteredSemanticCall(
             call_id="simulation.coordinated_transport",
             arguments={"object": "tray", "target": "tray_forward"},
         ),
-        context=None,  # type: ignore[arg-type]
+        context=context,
         bound=None,  # type: ignore[arg-type]
         option_template=CoordinatedPickmentOptions(release=True),
     )
 
     assert type(lowering.goal) is CoordinatedPickGoal
     assert lowering.goal.object_initial_pose is None
-    assert lowering.goal.object_target_pose.entity_id == "tray"
-    assert lowering.goal.object_target_pose.relative_pose == pytest.approx(
-        torch.tensor(relative_pose, dtype=torch.float32).reshape(4, 4)
-    )
+    expected = tray @ torch.tensor(relative_pose, dtype=torch.float32).reshape(4, 4)
+    tray[:, 2, 3] += 0.08
+    torch.testing.assert_close(lowering.goal.object_target_pose, expected)
     assert lowering.registered_effect is not None
     assert lowering.registered_effect.effect_kind is SemanticEffectKind.RELEASE
     assert tuple(

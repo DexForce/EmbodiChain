@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
 import math
@@ -891,13 +892,14 @@ class ParallelSemanticExecutor:
         self._status = SemanticExecutionStatus.RUNNING
         started: list[ParallelExecutorBranch] = []
         try:
-            for branch in self._branches:
-                branch.executor.start(
-                    *branch.calls,
-                    workflow_id=f"{workflow_id}:{branch.branch_id}",
-                    eligible_mask=eligible,
-                )
-                started.append(branch)
+            with self._planning_group():
+                for branch in self._branches:
+                    branch.executor.start(
+                        *branch.calls,
+                        workflow_id=f"{workflow_id}:{branch.branch_id}",
+                        eligible_mask=eligible,
+                    )
+                    started.append(branch)
         except Exception as exc:
             reason = "Parallel branch startup failed: " f"{type(exc).__name__}: {exc}"
             for branch in started:
@@ -953,9 +955,10 @@ class ParallelSemanticExecutor:
                 )
                 self._finish_if_complete()
                 return self.result
-            for branch in self._branches:
-                if not branch.executor.result.terminal:
-                    branch.executor.step()
+            with self._planning_group():
+                for branch in self._branches:
+                    if not branch.executor.result.terminal:
+                        branch.executor.step()
             self._update_barrier()
             self._dispatch_grid_frame()
             self._finish_if_complete()
@@ -1319,6 +1322,11 @@ class ParallelSemanticExecutor:
         self._deferred_frame = None
         self._deferred_lane_frames.clear()
         return self._send_merged_frame(frame, lane_frames)
+
+    def _planning_group(self) -> AbstractContextManager[None]:
+        """Scope optional peer trajectory reservations to one coordinator pass."""
+        group = getattr(self._safety_validator, "planning_group", None)
+        return nullcontext() if group is None else group()
 
     def _send_merged_frame(
         self,

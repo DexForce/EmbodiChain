@@ -47,6 +47,10 @@ from ._configured_controls import (
     _TwistLowererFactory,
     _OpenDoorLowererFactory,
 )
+from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+    _Carrier,
+    _LoadSharing,
+)
 from ._configured_services import (
     _AntipodalGraspPoseGeneratorFactory,
     _ArticulationLinkJointTargetSlideLowererFactory,
@@ -2855,6 +2859,82 @@ def _decode_goal_pose(
     )
 
 
+def _decode_sharing(value: object, path: str) -> _LoadSharing:
+    """Require finite physical parameters and a rigid grasp per numbered slot."""
+    import numpy as np
+
+    cfg = _mapping(
+        value,
+        path=path,
+        required=frozenset({"carriers", "friction", "reserve", "preload_n", "com_m"}),
+        optional=frozenset({"admittance_m_ns"}),
+    )
+    carriers = []
+    preload = _real(
+        cfg["preload_n"], path=f"{path}.preload_n", minimum=0.0, strict_minimum=True
+    )
+    for i, entry in enumerate(_sequence(cfg["carriers"], path=f"{path}.carriers")):
+        location = f"{path}.carriers[{i}]"
+        fields = ("contact_position_m", "stiffness_n_m", "max_normal_n", "weight")
+        carrier = _mapping(
+            entry,
+            path=location,
+            required=frozenset(("object_to_eef", *fields)),
+            optional=frozenset({"patch_half_extents_m"}),
+        )
+        pose = _pose_matrix(carrier["object_to_eef"], path=f"{location}.object_to_eef")
+        matrix = np.array(pose).reshape(4, 4)
+        rotation = matrix[:3, :3]
+        if not (
+            np.allclose(matrix[3], [0.0, 0.0, 0.0, 1.0], atol=1e-6)
+            and np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-5)
+            and np.linalg.det(rotation) > 0
+        ):
+            raise ValueError(f"{location} requires a rigid grasp transform")
+        params = {
+            name: _real(
+                carrier[name],
+                path=f"{location}.{name}",
+                minimum=0.0,
+                strict_minimum=True,
+            )
+            for name in fields
+        }
+        if params["max_normal_n"] < preload:
+            raise ValueError(f"{location} cannot supply preload")
+        patch = None
+        if "patch_half_extents_m" in carrier:
+            patch = _finite_tuple(
+                carrier["patch_half_extents_m"],
+                path=f"{location}.patch_half_extents_m",
+                expected_length=3,
+            )
+            if min(patch) <= 0:
+                raise ValueError(f"{location} requires positive patch half extents")
+        carriers.append(_Carrier(pose, patch_half_extents_m=patch, **params))
+    if len({c.patch_half_extents_m is None for c in carriers}) > 1:
+        raise ValueError(
+            "Every carrier must declare patch_half_extents_m for six-axis transport"
+        )
+    if len(carriers) < 3:
+        raise ValueError("load_sharing requires at least three carriers")
+    return _LoadSharing(
+        tuple(carriers),
+        _finite_tuple(cfg["com_m"], path=f"{path}.com_m", expected_length=3),
+        _real(
+            cfg["friction"], path=f"{path}.friction", minimum=0.0, strict_minimum=True
+        ),
+        _real(cfg["reserve"], path=f"{path}.reserve", minimum=1.0),
+        preload,
+        _real(
+            cfg.get("admittance_m_ns", 0.0005),
+            path=f"{path}.admittance_m_ns",
+            minimum=0.0,
+            maximum=0.001,
+        ),
+    )
+
+
 def _decode_registered_lowerer(
     value: object,
     *,
@@ -3001,6 +3081,7 @@ def _decode_registered_lowerer(
                 "object_id",
                 "object_ids",
                 "routes",
+                "load_sharing",
                 "stage_id",
                 "target",
             }
@@ -3181,6 +3262,7 @@ def _decode_registered_lowerer(
             value,
             path=path,
             required=frozenset({"kind", "routes"}),
+            optional=frozenset({"load_sharing"}),
         )
         routes: list[_CoordinatedTransportRoute] = []
         for index, route_value in enumerate(
@@ -3243,7 +3325,14 @@ def _decode_registered_lowerer(
                     ),
                 )
             )
-        return _CoordinatedTransportLowererFactory(routes=tuple(routes))
+        return _CoordinatedTransportLowererFactory(
+            routes=tuple(routes),
+            sharing=(
+                _decode_sharing(config["load_sharing"], f"{path}.load_sharing")
+                if "load_sharing" in config
+                else None
+            ),
+        )
     if kind == "place_relative":
         config = _mapping(
             value,
@@ -3580,6 +3669,7 @@ def _decode_runtime_services(
                 "nominal_motion_sources",
                 "cable_material",
                 "settle_presets",
+                "obstacle_avoidance",
             }
         ),
     )
@@ -3862,6 +3952,105 @@ def _decode_runtime_services(
         nominal.append(declaration)
     if len({item.call_index for item in nominal}) != len(nominal):
         raise ValueError(f"{path}.nominal_motion_sources has duplicate call indices")
+    if "obstacle_avoidance" in config:
+        if safety is not None:
+            raise ValueError("Choose exactly one collision service per integration")
+        from .simulation._avoidance import _AvoidanceFactory
+
+        from .simulation._avoidance_world import _Payload
+
+        scope = f"{path}.obstacle_avoidance"
+        spec = _mapping(
+            config["obstacle_avoidance"],
+            path=scope,
+            required=frozenset({"kind"}),
+            optional=frozenset(
+                {
+                    "seed",
+                    "max_extensions",
+                    "step",
+                    "resolution",
+                    "clearance_m",
+                    "prediction_horizon_s",
+                    "lookahead_steps",
+                    "payloads",
+                }
+            ),
+        )
+        if spec["kind"] != "rrt_connect":
+            raise ValueError(f"{scope}.kind must be rrt_connect")
+        loads = []
+        for index, raw in enumerate(
+            _sequence(spec.get("payloads", ()), path=f"{scope}.payloads")
+        ):
+            prefix = f"{scope}.payloads[{index}]"
+            item = _mapping(
+                raw,
+                path=prefix,
+                required=frozenset({"resource", "object", "robot", "link"}),
+                optional=frozenset({"entity_id", "contact_links", "support_contacts"}),
+            )
+            loads.append(
+                _Payload(
+                    resource=_identifier(item["resource"], path=f"{prefix}.resource"),
+                    body=_identifier(item["object"], path=f"{prefix}.object"),
+                    entity=_identifier(
+                        item.get("entity_id", item["object"]),
+                        path=f"{prefix}.entity_id",
+                    ),
+                    robot=_identifier(item["robot"], path=f"{prefix}.robot"),
+                    link=_identifier(item["link"], path=f"{prefix}.link"),
+                    supports=_identifier_tuple(
+                        item.get("support_contacts", ()),
+                        path=f"{prefix}.support_contacts",
+                    ),
+                    contacts=_identifier_tuple(
+                        item.get("contact_links", ()), path=f"{prefix}.contact_links"
+                    ),
+                )
+            )
+        if len({(item.resource, item.entity) for item in loads}) != len(loads):
+            raise ValueError(
+                f"{scope}.payloads must uniquely bind each resource and entity"
+            )
+        safety = _AvoidanceFactory(
+            payloads=tuple(loads),
+            prediction_horizon_s=_real(
+                spec.get("prediction_horizon_s", 1.0),
+                path=f"{scope}.prediction_horizon_s",
+                minimum=0,
+                maximum=10,
+            ),
+            lookahead_steps=_integer(
+                spec.get("lookahead_steps", 12),
+                path=f"{scope}.lookahead_steps",
+                minimum=1,
+                maximum=128,
+            ),
+            seed=_integer(spec.get("seed", 0), path=f"{scope}.seed", minimum=0),
+            max_extensions=_integer(
+                spec.get("max_extensions", 512),
+                path=f"{scope}.max_extensions",
+                minimum=1,
+                maximum=10000,
+            ),
+            step=_real(
+                spec.get("step", 0.35),
+                path=f"{scope}.step",
+                minimum=0,
+                strict_minimum=True,
+                maximum=1.0,
+            ),
+            clearance_m=_real(
+                spec.get("clearance_m", 0.0), path=f"{scope}.clearance_m", minimum=0
+            ),
+            resolution=_real(
+                spec.get("resolution", 0.025),
+                path=f"{scope}.resolution",
+                minimum=0.001,
+                maximum=0.05,
+            ),
+        )
     return _DecodedRuntimeServices(
         grasp_pose_generators=generators,
         hand_geometries=hand_geometries,

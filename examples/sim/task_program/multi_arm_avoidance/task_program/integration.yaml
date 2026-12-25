@@ -1,0 +1,35 @@
+integration_id: pair_transit
+program_id: reach_around
+requires:
+  scene_contract: two_posts
+  embodiment_contract: pair
+scene_binding:
+  contract_id: two_posts
+  registry_id: posts
+profile:
+  defaults:
+    move_end_effector:
+      primary: west
+  skill_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+    - kind: move_end_effector
+      routes:
+        - target_id: goal_west
+          poses:
+            - [-0.605141371, 0.794089598, 0.056794648, -0.425345887, 0.796117636, 0.603670406, 0.042175236, -1.310540821,
+              -0.000794332, 0.070737202, -0.99749467, 0.780568723, 0.0, 0.0, 0.0, 1.0]
+        - target_id: goal_east
+          poses:
+            - [-0.605141371, 0.794089598, 0.056794648, -0.425345887, 0.796117636, 0.603670406, 0.042175236, 0.389459179, -0.000794332,
+              0.070737202, -0.99749467, 0.780568723, 0.0, 0.0, 0.0, 1.0]
+  obstacle_avoidance:
+    kind: rrt_connect
+    seed: 42
+    max_extensions: 512
+    clearance_m: 0.01
+    prediction_horizon_s: 1.0
+    lookahead_steps: 12

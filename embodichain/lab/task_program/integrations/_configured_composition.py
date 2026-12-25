@@ -64,7 +64,7 @@ _RUNTIME_SERVICE_FIELDS = frozenset(
     }
 )
 _TASK_RUNTIME_SERVICE_FIELDS = _RUNTIME_SERVICE_FIELDS | frozenset(
-    {"grasp_pose_generator_overrides", "nominal_motion_sources"}
+    {"grasp_pose_generator_overrides", "nominal_motion_sources", "obstacle_avoidance"}
 )
 _GRASP_GENERATOR_OVERRIDE_FIELDS = frozenset(
     {
@@ -285,6 +285,8 @@ def _merge_runtime_services(
         result["cable_material"] = deepcopy(
             task.get("cable_material", skill_profile.get("cable_material"))
         )
+    if "obstacle_avoidance" in task:
+        result["obstacle_avoidance"] = deepcopy(task["obstacle_avoidance"])
     if "nominal_motion_sources" in task:
         result["nominal_motion_sources"] = _owned_sequence(
             task["nominal_motion_sources"],

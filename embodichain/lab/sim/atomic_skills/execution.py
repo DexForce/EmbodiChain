@@ -38,6 +38,7 @@ from .plans import (
     TrajectorySegment,
 )
 from .policies import RecoveryPolicy
+from .runtime import _CooperativePlanner, _TrajectoryMonitor
 from .runtime_commands import RuntimeCommandFrame, TimedCommandSequence
 from .state import EntityState, PlanningContext, TaskState
 from .verification import (
@@ -403,6 +404,7 @@ class ExecutionSession:
         self._invocation_index = 0
         self._waypoint_index = 0
         self._last_commanded_plan_sample: tuple[str | None, int] | None = None
+        self._cooperative_contact: torch.Tensor | None = None
         self._plan: SkillPlan | None = None
         self._active_targets: dict[
             tuple[str, str],
@@ -1167,7 +1169,7 @@ class ExecutionSession:
                 )
             try:
                 accepted, valid, normalized_error = self._evaluate_tracking_frame(
-                    plan.tracking.frames[-1],
+                    self._last_tracking_frame or plan.tracking.frames[-1],
                     terminal.metrics,
                 )
             except Exception as exc:  # noqa: BLE001 - fail required feedback closed
@@ -1443,9 +1445,20 @@ class ExecutionSession:
     ) -> None:
         """Plan the current invocation from the latest observation."""
         request = self._requests[self._invocation_index]
+        planning = self._pending
+        generator = self._engine.motion_generator
+        if (
+            event_kind is ExecutionEventKind.REPLANNED
+            and isinstance(generator, _CooperativePlanner)
+            and generator._resume_qpos is not None
+        ):
+            # Pending includes retryable rows that never reached the grasp.
+            # A carry-only recovery cannot acquire a missing load.
+            assert self._plan is not None
+            planning = planning & self._plan.plan_success
         plan = self._engine._plan_request(
             request,
-            replace(context, planning_mask=self._pending),
+            replace(context, planning_mask=planning),
             plan_transform=self._plan_transform,
             nominal_source=self._nominal_source,
         )
@@ -1687,6 +1700,15 @@ class ExecutionSession:
         if self._plan is None:
             return
         previous_routes = self._active_tracking_routes
+        if (
+            event_kind is ExecutionEventKind.REPLANNED
+            and not self._active_targets
+            and not previous_routes
+        ):
+            # A failed initial search installed no commands or tracking.
+            # A retry establishes both for the first time. An empty replan
+            # after execution retains its prior destinations and routes.
+            return
         replacement_routes = self._tracking_routes(plan)
         if (
             event_kind is ExecutionEventKind.REPLANNED
@@ -1739,11 +1761,30 @@ class ExecutionSession:
                 "Action attempt timeout exceeded.",
             )
         collision_mask = execution_mask & self._collision_world_change_mask(plan)
+        monitor = self._engine.motion_generator
+        restartable = not (
+            isinstance(monitor, _TrajectoryMonitor)
+            and self._waypoint_index >= plan.commands.frame_count
+            and plan.skill_id in {"pick_up", "place", "coordinated_pickment"}
+        )
+        if (
+            isinstance(monitor, _TrajectoryMonitor)
+            and self._waypoint_index < plan.commands.frame_count
+        ):
+            threats, restartable = monitor._trajectory_conflicts(
+                self._context,
+                plan,
+                self._waypoint_index,
+                execution_mask,
+                self._requests[self._invocation_index],
+            )
+            collision_mask |= execution_mask & threats
         if collision_mask.any():
             return self._attempt_replan(
                 collision_mask,
                 ExecutionEventKind.COLLISION_WORLD_CHANGED,
                 "The collision world changed after this trajectory was planned.",
+                restartable=restartable,
             )
         in_flight = plan.tracking_policy.in_flight
         if (
@@ -1787,6 +1828,7 @@ class ExecutionSession:
                         ExecutionEventKind.TRACKING_DIVERGED,
                         "Observed in-flight tracking diverged from the commanded "
                         f"setpoint (max_normalized_error={max_error:.6f}).",
+                        restartable=restartable,
                     )
         scene_mask, scene_message = self._dynamic_scene_change(
             plan,
@@ -1798,6 +1840,7 @@ class ExecutionSession:
                 scene_mask,
                 ExecutionEventKind.DYNAMIC_GOAL_CHANGED,
                 scene_message,
+                restartable=restartable,
             )
         return events
 
@@ -1818,6 +1861,8 @@ class ExecutionSession:
         trigger_mask: torch.Tensor,
         reason: ExecutionEventKind,
         message: str,
+        *,
+        restartable: bool = True,
     ) -> list[ExecutionEvent]:
         """Apply per-row budgets and replan the synchronized active cohort."""
         assert self._plan is not None
@@ -1825,6 +1870,7 @@ class ExecutionSession:
         events = [self._event(reason, trigger_mask, message)]
         allowed = (
             trigger_mask
+            & restartable
             & plan.replannable
             & (self._replans < plan.recovery_policy.max_replans)
         )
@@ -1836,12 +1882,21 @@ class ExecutionSession:
                 self._event(
                     ExecutionEventKind.RECOVERY_EXHAUSTED,
                     exhausted,
-                    "Local replan budget exhausted.",
+                    (
+                        "Local replan budget exhausted."
+                        if restartable
+                        else "Cannot replay an in-progress contact effect."
+                    ),
                 )
             )
         if allowed.any():
             self._replans[allowed] += 1
-            self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+            generator = self._engine.motion_generator
+            if isinstance(generator, _CooperativePlanner):
+                with generator._resume_carry(plan, self._waypoint_index):
+                    self._plan_current(self._context, ExecutionEventKind.REPLANNED)
+            else:
+                self._plan_current(self._context, ExecutionEventKind.REPLANNED)
             events.extend(self._drain_events())
         terminal_event = self._update_terminal_status()
         if terminal_event is not None:
@@ -1864,6 +1919,16 @@ class ExecutionSession:
         self._pending_effect = None
         self._effect_failures &= ~trigger_mask
         allowed = trigger_mask & (self._action_retries < policy.max_skill_retries)
+        # A failed initial search has no segments. A failed carry replan
+        # can look identical, so retain command history across installations.
+        contacted = None
+        if self._cooperative_contact is not None:
+            contacted = self._pending & self._cooperative_contact
+            allowed &= ~contacted
+            # Installing a full retry replaces the plan for every pending
+            # peer. Never restart one that is still carrying the load.
+            if (contacted & ~trigger_mask).any():
+                allowed.fill_(False)
         exhausted = trigger_mask & ~allowed
         if exhausted.any():
             self._eligible &= ~exhausted
@@ -1872,7 +1937,11 @@ class ExecutionSession:
                 self._event(
                     ExecutionEventKind.RECOVERY_EXHAUSTED,
                     exhausted,
-                    "Action retry budget exhausted.",
+                    (
+                        "Cannot replay cooperative contact."
+                        if contacted is not None and contacted.any()
+                        else "Action retry budget exhausted."
+                    ),
                 )
             )
         if allowed.any():
@@ -2139,6 +2208,7 @@ class ExecutionSession:
             )
         )
         self._invocation_index += 1
+        self._cooperative_contact = None
         if self._invocation_index >= len(self._requests):
             self._status = (
                 ExecutionStatus.COMPLETED
@@ -2183,6 +2253,39 @@ class ExecutionSession:
             if plan.tracking is None
             else plan.tracking.frames[waypoint_index].snapshot()
         )
+        generator = self._engine.motion_generator
+        if (
+            isinstance(generator, _CooperativePlanner)
+            and plan.skill_id == "coordinated_pickment"
+        ):
+            adjusted = generator._grip_frame(plan, waypoint_index, frame)
+            if adjusted is not frame and self._last_tracking_frame is not None:
+                # Keep the configured feedback channels, but project the
+                # command actually sent after wrist admittance corrections.
+                binding = self._requests[self._invocation_index].binding
+                commands = {cmd.destination_key: cmd for cmd in adjusted.commands}
+                self._last_tracking_frame = TrackingFrame(
+                    tuple(
+                        replace(
+                            point,
+                            desired=self._engine.tracking_runtime.project(
+                                commands[
+                                    binding.endpoint(
+                                        *point.endpoint_key
+                                    ).destination_key
+                                ],
+                                point.binding,
+                            ),
+                        )
+                        for point in self._last_tracking_frame.setpoints
+                    )
+                )
+            frame = adjusted
+            if plan.segment_at(waypoint_index).name != "approach":
+                if self._cooperative_contact is None:
+                    self._cooperative_contact = frame.active_mask.clone()
+                else:
+                    self._cooperative_contact |= frame.active_mask
         self._last_command_mask = frame.active_mask.clone()
         if waypoint_index == plan.commands.frame_count - 1:
             self._terminal_started_at = self._context.robot.timestamp

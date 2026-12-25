@@ -308,7 +308,7 @@ def semantic_planning_catalog(
     ] = "Supply an absolute joint position only when the deployed lowerer binds a joint target."
     calls["simulation.coordinated_transport"][
         "description"
-    ] = "Both arms acquire, transport and RELEASE the object. No separate placement afterward."
+    ] = "All arms acquire, transport and RELEASE one object. Use left and right for paired pickup or consecutive carrier_0, carrier_1, ... slots with a configured group."
     calls["move_held_object"] = dict(
         skill="move_held_object",
         required={"object": "entity", "at": "target_ref"},
@@ -391,6 +391,22 @@ def validate_semantic_call_payload(
     ):
         raise ValueError("place requires exactly one destination")
     resources = call.get("resources", {})
+    if (
+        cid == "simulation.coordinated_transport"
+        and contracts is None
+        and type(resources) is dict
+        and len(resources) >= 3
+    ):
+        # The registration supplies the exact arity. Reject holes or mixed
+        # left/right and numbered roles before reaching live binding.
+        slots = [f"carrier_{i}" for i in range(len(resources))]
+        if set(resources) != set(slots) or len(
+            {v for v in resources.values() if type(v) is str}
+        ) != len(slots):
+            raise ValueError(
+                "Group transport requires distinct consecutive carrier slots"
+            )
+        spec = {**spec, "resource_slots": slots}
     if (
         type(resources) is not dict
         or set(resources) - set(spec["resource_slots"])

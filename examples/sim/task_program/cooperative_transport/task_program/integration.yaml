@@ -1,0 +1,60 @@
+integration_id: beam_transit
+program_id: carry_beam
+requires:
+  scene_contract: beam_and_post
+  embodiment_contract: paired_fr3
+scene_binding:
+  contract_id: beam_and_post
+  registry_id: workcell
+  rigid_objects:
+    - entity_id: beam
+      dynamics: dynamic
+      semantic_type: block
+      affordances:
+        - entity_id: grip
+          kind: antipodal_grasp
+    - entity_id: post
+      dynamics: static
+      semantic_type: support_surface
+profile:
+  defaults: {}
+  skill_options:
+    simulation.coordinated_transport:
+      kind: coordinated_pickment
+      release: true
+      pre_grasp_distance: 0.11
+      lift_height: 0.08
+      hand_interp_steps: 35
+      release_steps: 16
+      retreat_distance: 0.08
+      retreat_steps: 25
+      hold_steps: 8
+      left_to_right_arm_direction: [0.0, 1.0, 0.0]
+      paired_object_to_eef:
+        - [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -0.24, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
+        - [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.24, 0.0, 0.0, -1.0, 0.009, 0.0, 0.0, 0.0, 1.0]
+  effect_monitors: {}
+runtime_services:
+  obstacle_avoidance:
+    kind: rrt_connect
+    seed: 42
+    prediction_horizon_s: 0.5
+    payloads:
+      - resource: south
+        object: beam
+        robot: TwinFR3
+        link: right_fr3_hand
+        contact_links: [right_fr3_leftfinger, right_fr3_rightfinger]
+        support_contacts: [default_plane]
+      - resource: north
+        object: beam
+        robot: TwinFR3
+        link: left_fr3_hand
+        contact_links: [left_fr3_leftfinger, left_fr3_rightfinger]
+        support_contacts: [default_plane]
+  registered_semantic_lowerers:
+    - kind: coordinated_transport
+      routes:
+        - object_id: beam
+          target_id: post
+          world_displacement: [0.2, 0.0, 0.004]
