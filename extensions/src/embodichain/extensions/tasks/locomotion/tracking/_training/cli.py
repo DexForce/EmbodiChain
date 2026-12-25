@@ -58,7 +58,7 @@ def main() -> None:
         parser.error("Pass --env and --agent together")
     args["collections"] = args.pop("iterations")
     try:
-        config_path = resolve_config_path(path or env).resolve()
+        config_path = resolve_config_path(path or env).absolute()
         recipe = (
             load_config(config_path)
             if path

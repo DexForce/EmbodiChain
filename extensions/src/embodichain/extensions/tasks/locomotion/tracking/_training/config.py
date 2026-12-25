@@ -126,8 +126,8 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             "Bind this agent to a deployment with train-rl --gym-config or train.py --env and --agent"
         )
     if not path.startswith("embodichain/"):
-        resolved = resolve_config_path(path, base_dir=directory).resolve()
-        packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").resolve().parent
+        resolved = resolve_config_path(path, base_dir=directory).absolute()
+        packaged = resolve_config_path(f"{_ROOT}/catalog.yaml").absolute().parent
         path = (
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
@@ -160,11 +160,12 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
 def deployment(recipe: dict) -> dict:
     """Resolve the deployment and record the effective batch before saving the recipe."""
     trainer = recipe["trainer"]
-    path = resolve_config_path(trainer["gym_config"]).resolve()
-    gym = resolve_gym_components(load_config(path), base_dir=path.parent).config
+    path = resolve_config_path(trainer["gym_config"]).absolute()
+    components = resolve_gym_components(load_config(path), base_dir=path.parent)
+    gym = components.config
     gym["num_envs"] = trainer["num_envs"]
     options = deployment_options(gym)
-    resolve_evaluation(gym["env"]["extensions"], path.parent)
+    resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
     flow = recipe["workflow"]
     for key, value in flow.get("task_options", {}).items():
         if key == "profile":

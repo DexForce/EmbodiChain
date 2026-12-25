@@ -105,7 +105,7 @@ def train(
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
 
-    recipe = compose(config, config_path.resolve().parent)
+    recipe = compose(config, config_path.absolute().parent)
     flow = recipe["workflow"]
     if seed is not None:
         flow["seed"] = seed

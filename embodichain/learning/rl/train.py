@@ -488,7 +488,7 @@ def train_from_config(
             raise ValueError(
                 "--gym-config requires an agent with trainer.gym_config: null"
             )
-        trainer_cfg["gym_config"] = str(resolve_config_path(gym_config).resolve())
+        trainer_cfg["gym_config"] = str(resolve_config_path(gym_config).absolute())
     elif trainer_cfg.get("gym_config", False) is None:
         raise ValueError("Bind this agent to a deployment with --gym-config")
     if workflow is not None:
@@ -721,7 +721,7 @@ def train_from_config(
             renderer=renderer,
             gpu_id=gpu_id,
             seed=effective_seed,
-            config_dir=Path(config_path).resolve().parent,
+            config_dir=Path(config_path).parent,
             profiler=profiler,
             trainer_events=(*train_event_cfg.values(), *eval_event_cfg.values()),
         )

@@ -122,7 +122,11 @@ def test_component_can_own_complete_task_options(tmp_path, method):
         "sensor": [],
     }
     (tmp_path / "world.yaml").write_text(json.dumps(env))
-    (tmp_path / "run.yaml").write_text(json.dumps(entry))
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = shared / "deployment"
+    target.write_text(json.dumps(entry))
+    (tmp_path / "run.yaml").symlink_to(target)
     source["trainer"]["gym_config"] = "run.yaml"
     resolved = deployment(compose(source, tmp_path))
     assert resolved["env"] == inline["env"]

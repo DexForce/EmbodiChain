@@ -340,6 +340,54 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
     assert protocol.starts(motion) == [(0, 5360), (0, 5806)]
 
 
+@pytest.mark.parametrize("external", [False, True], ids=["inline", "score-file"])
+def test_scoring_bank_uses_declaring_file_for_both_trainers(
+    tmp_path: Path, external: bool
+) -> None:
+    """The same bank name in three directories must freeze the right windows."""
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.learning.rl.train import _freeze_gym_config
+
+    deploy, shared, scores = [
+        tmp_path / name for name in ("deploy", "shared", "scores")
+    ]
+    for folder, frame in ((deploy, 120), (shared, 145), (scores, 170)):
+        folder.mkdir()
+        (folder / "anchors.h1.json").write_text(
+            json.dumps({"clip": {"length": 320, "frames": [frame]}})
+        )
+
+    root = f"{TRACK}/motion_tracking"
+    scene = load_config(f"{root}/env.mujoco_warp.yaml")
+    scene["env"] = load_config(f"{root}/env.h1.mujoco_warp.yaml")["env"]
+    protocol = load_config(f"{root}/evaluation.h1.yaml")
+    if external:
+        (scores / "score.yaml").write_text(json.dumps(protocol))
+        protocol = "../scores/score.yaml"
+    scene["env"]["extensions"]["motion_evaluation"] = protocol
+    (shared / "world.yaml").write_text(json.dumps(scene))
+    raw = dict(
+        id="MotionTrackingRL-v1",
+        robot={"uid": "robot"},
+        environment={"component": "../shared/world.yaml"},
+    )
+    path = deploy / "run.yaml"
+    path.write_text(json.dumps(raw))
+
+    recipe = _recipe()
+    recipe["trainer"]["gym_config"] = str(path)
+    rwm = deployment(recipe)
+    env = SimpleNamespace(cfg=config_to_cfg(raw, source_path=path))
+    ppo = export_evaluation(env, _freeze_gym_config(raw, path), deploy)
+    for bank in tmp_path.glob("*/anchors.h1.json"):
+        bank.unlink()
+    for snapshot in (rwm, ppo):
+        anchors = snapshot["env"]["extensions"]["motion_evaluation"]["anchors"]
+        assert anchors == {
+            "clip": {"length": 320, "frames": [170 if external else 145]}
+        }
+
+
 def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     tmp_path, monkeypatch
 ) -> None:

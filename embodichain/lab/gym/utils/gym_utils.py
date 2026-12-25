@@ -687,6 +687,7 @@ def config_to_cfg(
     task_program_path_override: str | os.PathLike[str] | None = None,
     component_sources: Mapping[str, Mapping[str, object]] | None = None,
     evaluation_registry: PredicateRegistry | None = None,
+    default_headless: bool = False,
     _register_env: bool = True,
 ) -> "EmbodiedEnvCfg":
     """Parser configuration file into cfgs for env initialization.
@@ -716,6 +717,7 @@ def config_to_cfg(
         config (dict): The configuration dictionary containing an optional
             environment component plus an embodiment component or inline robot.
         evaluation_registry: Optional trusted registry for the selected rule library.
+        default_headless: Fallback when neither deployment nor component sets headless.
         _register_env: Internal preflight switch; False validates without registering.
         manager_modules (list): List of module paths for dataset, event, observation, and reward managers.
             If not provided, uses default module paths.
@@ -989,7 +991,7 @@ def config_to_cfg(
     )
     # Resource exporters need the owner of relative references after component
     # expansion. Keep this runtime metadata out of the saved deployment.
-    env_cfg.__deployment_dir__ = base_dir.absolute()
+    env_cfg.__env_owner_dir__ = component_resolution.env_owner_dir
     env_cfg._usd_scene_inventory = component_resolution.usd_scene_inventory
     env_cfg.enable_ground_plane = config.get("enable_ground_plane")
     if (
@@ -1027,7 +1029,7 @@ def config_to_cfg(
         startup_summary=config.get("startup_summary", "compact"),
         dexsim_startup_info=config.get("dexsim_startup_info", False),
         scene_node_capacity=config.get("scene_node_capacity"),
-        headless=config.get("headless", False),
+        headless=config.get("headless", default_headless),
         web=config.get("web", False),
         enable_entity_gizmo=config.get("enable_entity_gizmo", True),
         robot_ik_gizmo=config.get("robot_ik_gizmo", {}),
@@ -2055,12 +2057,13 @@ def build_env_cfg_from_args(
                 ).resolve()
             )
         }
+    env_owner_dir = gym_config_source_path.parent
     if "environment" in gym_config:
         from embodichain.lab.gym.utils._component_composition import (
             _resolve_environment_component,
         )
 
-        gym_config = _resolve_environment_component(
+        gym_config, env_owner_dir = _resolve_environment_component(
             gym_config,
             base_dir=gym_config_source_path.parent,
             selected_backend=getattr(args, "physics", None),
@@ -2105,6 +2108,7 @@ def build_env_cfg_from_args(
             gym_config["collection"] = collection_config
         if real2sim_config is not None:
             gym_config["real2sim"] = real2sim_config
+    cfg.__env_owner_dir__ = env_owner_dir
     cfg.filter_visual_rand = args.filter_visual_rand
     cfg.filter_dataset_saving = args.filter_dataset_saving
     if getattr(args, "disable_sensor", False):

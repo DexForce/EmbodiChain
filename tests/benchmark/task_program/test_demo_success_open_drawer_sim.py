@@ -60,7 +60,7 @@ def _write_headless_cpu_gym_config(tmp_path: Path) -> Path:
     payload = load_config(_OPEN_DRAWER_GYM_CONFIG)
     if type(payload) is not dict:
         raise TypeError("The packaged OpenDrawer Gym config must be a mapping.")
-    payload = _resolve_environment_component(
+    payload, _ = _resolve_environment_component(
         payload,
         base_dir=_OPEN_DRAWER_GYM_CONFIG.parent,
         selected_backend="default",

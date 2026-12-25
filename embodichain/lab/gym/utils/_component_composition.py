@@ -133,7 +133,7 @@ def _component_path(
         if component_path not in sources:
             raise ValueError(f"{path} is absent from the supplied component snapshot.")
     else:
-        component_path = resolve_config_path(selected, base_dir=base_dir).resolve()
+        component_path = resolve_config_path(selected, base_dir=base_dir).absolute()
     if component_path.suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"{path} must be a YAML file: {component_path}.")
     if sources is None and not component_path.is_file():
@@ -222,8 +222,8 @@ def _resolve_environment_component(
     base_dir: Path,
     selected_backend: str | None = None,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
-) -> dict[str, object]:
-    """Expand one selected reusable physical environment component.
+) -> tuple[dict[str, object], Path]:
+    """Return the expanded declaration and the directory owning its env block.
 
     A deployment may use the compact ``environment.default/newton`` mapping;
     resolution still produces one concrete component before Gym decoding.
@@ -334,7 +334,8 @@ def _resolve_environment_component(
     for field_name, value in environment_values.items():
         if field_name not in resolved:
             resolved[field_name] = value
-    return resolved
+    owner = component_path.parent if "env" in component else base_dir
+    return resolved, owner.absolute()
 
 
 def _override_drive_properties(simulation: dict[str, object], value: object) -> None:
@@ -899,8 +900,9 @@ def _resolve_gym_components(
             "declare task_program in the runnable task deployment."
         )
     environment_selected = "environment" in resolved
+    env_owner_dir = selected_base_dir.absolute()
     if environment_selected:
-        resolved = _resolve_environment_component(
+        resolved, env_owner_dir = _resolve_environment_component(
             resolved,
             base_dir=selected_base_dir,
             sources=sources,
@@ -1025,6 +1027,7 @@ def _resolve_gym_components(
 
     return _ResolvedGymComponents(
         config=resolved,
+        env_owner_dir=env_owner_dir,
         embodiment_selected=embodiment_selected,
         scene_selected=environment_selected
         or scene_component_selected

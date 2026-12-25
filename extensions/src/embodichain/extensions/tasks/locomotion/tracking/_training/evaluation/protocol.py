@@ -148,17 +148,17 @@ def contact_protocol(extensions: dict) -> ContactProtocol | None:
 
 def export_evaluation(env: Any, gym: dict, config_dir: Path) -> dict:
     """Freeze native Gym scoring resources beside the policy at snapshot time."""
-    resolve_evaluation(gym["env"]["extensions"], env.cfg.__deployment_dir__)
+    resolve_evaluation(gym["env"]["extensions"], env.cfg.__env_owner_dir__)
     return gym
 
 
 def resolve_evaluation(extensions: dict, owner: Path) -> None:
-    """Resolve deployment-local assets and validate them before allocating a scene."""
+    """Resolve owner-relative assets and validate them before allocating a scene."""
     source = extensions.get("motion_evaluation")
     if source is None:
         return
     if isinstance(source, str):
-        path = resolve_config_path(source, base_dir=owner).resolve()
+        path = resolve_config_path(source, base_dir=owner).absolute()
         extensions["motion_evaluation"] = load_config(path)
         owner = path.parent
     protocol = contact_protocol(extensions)
@@ -166,7 +166,7 @@ def resolve_evaluation(extensions: dict, owner: Path) -> None:
         return
     if isinstance(protocol.anchors, str):
         protocol.anchors = str(
-            resolve_config_path(protocol.anchors, base_dir=owner).resolve()
+            resolve_config_path(protocol.anchors, base_dir=owner).absolute()
         )
     # Store the actual windows in the deployment and resume identity. A path
     # alone can silently change the comparison set between evaluations.

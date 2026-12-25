@@ -260,7 +260,7 @@ def _configure_packaged_environment(relative_path: Path, *, physics: str | None 
     )
     payload = _read_payload(relative_path)
     if physics is not None:
-        payload = _resolve_environment_component(
+        payload, _ = _resolve_environment_component(
             payload,
             base_dir=path.parent,
             selected_backend=physics,
