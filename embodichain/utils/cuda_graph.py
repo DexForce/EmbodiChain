@@ -63,6 +63,7 @@ __all__ = [
     "get_capture_coordinator",
     "iter_tensor_tree",
     "resolve_capture_stream",
+    "warp_scratch_reuse_guard",
 ]
 
 _VALID_CAPTURE_ERROR_MODES: tuple[str, ...] = ("global", "thread_local", "relaxed")
@@ -559,6 +560,189 @@ def constant_tensor_cache_guard(
         yield
     finally:
         torch.tensor = orig_tensor  # type: ignore[assignment]
+
+
+@contextmanager
+def warp_scratch_reuse_guard(
+    pool: dict[tuple[Any, ...], list[Any]],
+    *,
+    caller_substrings: tuple[str, ...] = ("mujoco_warp",),
+    stop_substrings: tuple[str, ...] = (
+        "_pure_mujoco_forest_gpu",
+        "_truncated_bptt_cuda_graph",
+    ),
+) -> Iterator[None]:
+    """Reuse temporary Warp scratch arrays across sequentially captured substeps.
+
+    During CUDA Graph capture, ``mujoco_warp`` allocates per-substep scratch
+    buffers (such as convex EPA / MultiCCD and implicit solver temporaries) via
+    ``wp.empty`` / ``wp.zeros``. Because Warp retains every array allocated
+    inside ``wp.ScopedCapture`` for the lifetime of the captured graph, an
+    unrolled multi-step rollout otherwise pins one separate copy per substep
+    (tens of GiB on convex-mesh scenes).
+
+    During non-capturing warmup, this guard discovers the exact per-call-site
+    working set using reference counts and stores those pre-allocated Warp
+    buffers in ``pool`` (which the caller must keep alive while captured graphs
+    are in use). During subsequent CUDA Graph capture, each ``wp.ScopedCapture``
+    substep resets a per-site slot cursor and reuses the pre-allocated buffers
+    on the same sequential stream without recording new graph allocation nodes.
+    """
+    wp = _get_loaded_warp_module()
+    if wp is None:
+        yield
+        return
+
+    orig_empty = wp.empty
+    orig_empty_like = wp.empty_like
+    orig_zeros = wp.zeros
+    orig_zeros_like = wp.zeros_like
+    orig_full = wp.full
+    orig_sc_enter = wp.ScopedCapture.__enter__
+    cursor: dict[tuple[Any, ...], int] = {}
+
+    def _find_caller_site() -> tuple[str, int] | None:
+        frame = sys._getframe(2)
+        while frame is not None:
+            filename = frame.f_code.co_filename
+            if any(token in filename for token in caller_substrings):
+                return (filename, frame.f_lineno)
+            if any(token in filename for token in stop_substrings):
+                return None
+            frame = frame.f_back
+        return None
+
+    def _norm_shape(shape: Any) -> tuple[int, ...] | None:
+        if isinstance(shape, int):
+            return (int(shape),)
+        if isinstance(shape, (tuple, list)):
+            try:
+                return tuple(int(dim) for dim in shape)
+            except (TypeError, ValueError):
+                return None
+        return None
+
+    def _acquire(
+        site: tuple[str, int],
+        shape: tuple[int, ...],
+        dtype: Any,
+        device: Any,
+    ) -> Any:
+        dev = wp.get_device(device)
+        key = (site, shape, dtype, str(dev))
+        bucket = pool.setdefault(key, [])
+        if torch.cuda.is_current_stream_capturing():
+            slot = cursor.get(key, 0)
+            cursor[key] = slot + 1
+            if slot < len(bucket):
+                return bucket[slot]
+            arr = orig_empty(shape=shape, dtype=dtype, device=dev)
+            bucket.append(arr)
+            return arr
+        # Non-capturing warmup: bucket[i] has refcount == 2 (bucket + arg) iff unused.
+        for idx in range(len(bucket)):
+            if sys.getrefcount(bucket[idx]) == 2:
+                return bucket[idx]
+        arr = orig_empty(shape=shape, dtype=dtype, device=dev)
+        bucket.append(arr)
+        return arr
+
+    def _safe_empty(
+        shape: Any = None,
+        dtype: Any = float,
+        device: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if not kwargs and shape is not None:
+            norm_shape = _norm_shape(shape)
+            if norm_shape is not None:
+                site = _find_caller_site()
+                if site is not None:
+                    return _acquire(site, norm_shape, dtype, device)
+        return orig_empty(shape=shape, dtype=dtype, device=device, **kwargs)
+
+    def _safe_empty_like(
+        src: Any,
+        device: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if not kwargs and hasattr(src, "shape") and hasattr(src, "dtype"):
+            norm_shape = _norm_shape(src.shape)
+            if norm_shape is not None:
+                site = _find_caller_site()
+                if site is not None:
+                    dev = src.device if device is None else device
+                    return _acquire(site, norm_shape, src.dtype, dev)
+        return orig_empty_like(src, device=device, **kwargs)
+
+    def _safe_zeros(
+        shape: Any = None,
+        dtype: Any = float,
+        device: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if not kwargs and shape is not None:
+            norm_shape = _norm_shape(shape)
+            if norm_shape is not None:
+                site = _find_caller_site()
+                if site is not None:
+                    arr = _acquire(site, norm_shape, dtype, device)
+                    arr.zero_()
+                    return arr
+        return orig_zeros(shape=shape, dtype=dtype, device=device, **kwargs)
+
+    def _safe_zeros_like(
+        src: Any,
+        device: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if not kwargs and hasattr(src, "shape") and hasattr(src, "dtype"):
+            norm_shape = _norm_shape(src.shape)
+            if norm_shape is not None:
+                site = _find_caller_site()
+                if site is not None:
+                    dev = src.device if device is None else device
+                    arr = _acquire(site, norm_shape, src.dtype, dev)
+                    arr.zero_()
+                    return arr
+        return orig_zeros_like(src, device=device, **kwargs)
+
+    def _safe_full(
+        shape: Any = None,
+        value: Any = 0,
+        dtype: Any = None,
+        device: Any = None,
+        **kwargs: Any,
+    ) -> Any:
+        if not kwargs and shape is not None and dtype is not None:
+            norm_shape = _norm_shape(shape)
+            if norm_shape is not None:
+                site = _find_caller_site()
+                if site is not None:
+                    arr = _acquire(site, norm_shape, dtype, device)
+                    arr.fill_(value)
+                    return arr
+        return orig_full(shape=shape, value=value, dtype=dtype, device=device, **kwargs)
+
+    def _safe_sc_enter(sc_self: Any) -> Any:
+        cursor.clear()
+        return orig_sc_enter(sc_self)
+
+    wp.empty = _safe_empty
+    wp.empty_like = _safe_empty_like
+    wp.zeros = _safe_zeros
+    wp.zeros_like = _safe_zeros_like
+    wp.full = _safe_full
+    wp.ScopedCapture.__enter__ = _safe_sc_enter
+    try:
+        yield
+    finally:
+        wp.empty = orig_empty
+        wp.empty_like = orig_empty_like
+        wp.zeros = orig_zeros
+        wp.zeros_like = orig_zeros_like
+        wp.full = orig_full
+        wp.ScopedCapture.__enter__ = orig_sc_enter
 
 
 def _is_cuda_0d_int(obj: Any) -> bool:

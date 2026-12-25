@@ -830,3 +830,147 @@ def test_hybrid_fo_zo_cuda_graph_updates_multiple_steps():
         assert metrics["cuda_graph_replayed"] == 1.0
         assert metrics["ppo_updates"] == 4.0
         assert metrics["critic_updates"] == 4.0
+
+
+def test_fo_kl_hard_limit_backtracking_and_rejection():
+    """Verify PR #1397-style KL backtracking halves or rejects oversized FO steps."""
+    policy = ActorCritic(
+        1,
+        1,
+        torch.device("cpu"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.2,
+    )
+    with pytest.raises(ValueError, match="fo_kl_hard_limit"):
+        APGActorCritic(APGActorCriticCfg(fo_kl_hard_limit=0.0), policy)
+    with pytest.raises(ValueError, match="fo_kl_backtrack_attempts"):
+        APGActorCritic(APGActorCriticCfg(fo_kl_backtrack_attempts=0), policy)
+
+    # 1. Oversized FO step backtracks to a halved scale strictly within fo_kl_hard_limit.
+    env_bt = _BatchedToyEnv(num_envs=8, episode_length=8, device="cpu", step_bonus=True)
+    torch.manual_seed(7)
+    pol_bt = ActorCritic(
+        1,
+        1,
+        torch.device("cpu"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.1,
+    )
+    algo_bt = APGActorCritic(
+        APGActorCriticCfg(
+            optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+            critic_optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
+            critic_epochs=1,
+            critic_minibatches=1,
+            fo_desired_kl=0.005,
+            fo_kl_hard_limit=0.01,
+            fo_kl_backtrack_attempts=10,
+        ),
+        pol_bt,
+    )
+    trainer_bt = DifferentiableTrainer(
+        env=env_bt,
+        policy=pol_bt,
+        algorithm=algo_bt,
+        cfg=DifferentiableTrainerCfg(segment_length=4),
+    )
+    m_bt = trainer_bt.update_once()
+    assert 0.0 < m_bt["fo_kl_backtrack_scale"] < 1.0
+    assert m_bt["fo_kl_rejected"] == 0.0
+    assert m_bt["fo_kl"] <= 0.01 + 1e-9
+    assert algo_bt.current_learning_rate() < 0.5
+
+    # 2. Impossibly tight limit rejects and restores actor weights & Adam state.
+    env_rej = _BatchedToyEnv(
+        num_envs=8, episode_length=8, device="cpu", step_bonus=True
+    )
+    torch.manual_seed(7)
+    pol_rej = ActorCritic(
+        1,
+        1,
+        torch.device("cpu"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.05,
+    )
+    algo_rej = APGActorCritic(
+        APGActorCriticCfg(
+            optimizer=OptimizerCfg(name="adam", learning_rate=1.0),
+            critic_optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
+            critic_epochs=1,
+            critic_minibatches=1,
+            fo_kl_hard_limit=1e-8,
+            fo_kl_backtrack_attempts=2,
+        ),
+        pol_rej,
+    )
+    trainer_rej = DifferentiableTrainer(
+        env=env_rej,
+        policy=pol_rej,
+        algorithm=algo_rej,
+        cfg=DifferentiableTrainerCfg(segment_length=4),
+    )
+    before_w = pol_rej.actor.weight.detach().clone()
+    before_b = pol_rej.actor.bias.detach().clone()
+    m_rej = trainer_rej.update_once()
+    assert m_rej["fo_kl_rejected"] == 1.0
+    assert m_rej["fo_kl_backtrack_scale"] == 0.0
+    assert torch.equal(pol_rej.actor.weight, before_w)
+    assert torch.equal(pol_rej.actor.bias, before_b)
+    assert len(algo_rej.optimizer.state) == 0
+    assert algo_rej.current_learning_rate() == pytest.approx(0.5)
+
+
+@pytest.mark.gpu
+def test_fo_kl_hard_limit_cuda_graph_pure_and_hybrid_gpu():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    for ppo_coef in (0.0, 1.0):
+        env = _BatchedToyEnv(
+            num_envs=16, episode_length=8, device="cuda", step_bonus=True
+        )
+        torch.manual_seed(9)
+        policy = ActorCritic(
+            1,
+            1,
+            torch.device("cuda"),
+            torch.nn.Linear(1, 1),
+            torch.nn.Linear(1, 1),
+            initial_action_std=0.1,
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda",
+                optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+                critic_epochs=2,
+                critic_minibatches=2,
+                fo_actor_coef=1.0,
+                ppo_actor_coef=ppo_coef,
+                ppo_epochs=2,
+                ppo_minibatches=2,
+                ppo_actor_lr=1e-3,
+                fo_desired_kl=0.005,
+                fo_kl_hard_limit=0.01,
+                fo_kl_backtrack_attempts=10,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            env=env,
+            policy=policy,
+            algorithm=algo,
+            cfg=DifferentiableTrainerCfg(
+                segment_length=4,
+                use_cuda_graph=True,
+                normalize_observations=True,
+                bptt_options={"warmup_steps": 1, "graph_chunk_steps": 2},
+            ),
+        )
+        for _ in range(2):
+            m = trainer.update_once()
+            assert m["cuda_graph_replayed"] == 1.0
+            assert m["fo_kl"] <= 0.01 + 1e-6
+            assert 0.0 <= m["fo_kl_backtrack_scale"] <= 1.0

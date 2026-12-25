@@ -270,6 +270,13 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         track_episode_stats: Whether to track per-episode return and length
             windows on host after each CUDA Graph replay (requires
             ``use_cuda_graph=True``).
+        graph_chunk_steps: Optional positive chunk size for splitting a large
+            ``segment_length`` rollout into sequential forward and reverse
+            backward CUDA sub-graphs sharing one memory pool while preserving
+            exact ``segment_length`` truncated BPTT gradients (requires
+            ``use_cuda_graph=True``). Useful on heavy multi-substep scenes or
+            older CUDA drivers whose single-graph launch limit is exceeded by
+            one monolithic ``segment_length`` graph.
     """
 
     canonical_mode = "segmented"
@@ -282,20 +289,33 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         warmup_steps: int = 2,
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
+        graph_chunk_steps: int | None = None,
     ) -> None:
         if not isinstance(use_cuda_graph, bool):
             raise TypeError("use_cuda_graph must be a bool.")
+        if graph_chunk_steps is not None and (
+            isinstance(graph_chunk_steps, bool)
+            or not isinstance(graph_chunk_steps, int)
+            or graph_chunk_steps < 1
+        ):
+            raise ValueError("graph_chunk_steps must be None or a positive integer.")
         if not use_cuda_graph and (
-            warmup_steps != 2 or not capture_critic_update or track_episode_stats
+            warmup_steps != 2
+            or not capture_critic_update
+            or track_episode_stats
+            or graph_chunk_steps is not None
         ):
             raise ValueError(
                 "CUDA Graph options (warmup_steps, capture_critic_update, "
-                "track_episode_stats) require use_cuda_graph=True."
+                "track_episode_stats, graph_chunk_steps) require use_cuda_graph=True."
             )
         self.use_cuda_graph = use_cuda_graph
         self.warmup_steps = int(warmup_steps)
         self.capture_critic_update = bool(capture_critic_update)
         self.track_episode_stats = bool(track_episode_stats)
+        self.graph_chunk_steps = (
+            None if graph_chunk_steps is None else int(graph_chunk_steps)
+        )
         self._cuda_graph_runner: Any | None = None
         if use_cuda_graph:
             from embodichain.learning.rl._truncated_bptt_cuda_graph import (
@@ -306,6 +326,7 @@ class TruncatedBPTTStrategy(BPTTStrategy):
                 warmup_steps=warmup_steps,
                 capture_critic_update=capture_critic_update,
                 track_episode_stats=track_episode_stats,
+                graph_chunk_steps=self.graph_chunk_steps,
             )
 
     def reset_graph(self) -> None:
