@@ -63,6 +63,38 @@ def fixture(
         sim.add_visual_object(VisualObjectCfg(uid=name, init_pos=position, shape=shape))
 
 
+def simulation_config(
+    *, dt: float, substeps: int, iterations: int, headless: bool, graph: bool = True
+) -> SimulationManagerCfg:
+    """Use the same two zero-gravity arenas for the lesson and the native viewer."""
+    return SimulationManagerCfg(
+        device="cuda:0",
+        num_envs=2,
+        arena_space=2.0,
+        headless=headless,
+        visualization=VisualizationCfg(),
+        enable_ground_plane=False,
+        enable_entity_gizmo=False,
+        robot_ik_gizmo=None,
+        physics_cfg=NewtonPhysicsCfg(
+            device="cuda:0",
+            physics_dt=dt,
+            num_substeps=substeps,
+            gravity=(0.0, 0.0, 0.0),
+            use_cuda_graph=graph,
+            solver_cfg={
+                "solver_type": "dexuni",
+                "vbd_options": {
+                    "iterations": iterations,
+                    "particle_enable_self_contact": False,
+                    "particle_enable_tile_solve": False,
+                    "particle_enable_multilevel_correction": False,
+                },
+            },
+        ),
+    )
+
+
 @contextmanager
 def simulation(
     description: str, *, dt: float, substeps: int, iterations: int, table_z: float
@@ -89,31 +121,12 @@ def simulation(
         elif not args.headless:
             parser.error("No display detected. Use --video output.mp4 or --headless.")
 
-    cfg = SimulationManagerCfg(
-        device="cuda:0",
-        num_envs=2,
-        arena_space=2.0,
+    cfg = simulation_config(
+        dt=dt,
+        substeps=substeps,
+        iterations=iterations,
         headless=args.headless or args.video is not None,
-        visualization=VisualizationCfg(),
-        enable_ground_plane=False,
-        enable_entity_gizmo=False,
-        robot_ik_gizmo=None,
-        physics_cfg=NewtonPhysicsCfg(
-            device="cuda:0",
-            physics_dt=dt,
-            num_substeps=substeps,
-            gravity=(0.0, 0.0, 0.0),
-            use_cuda_graph=args.graph,
-            solver_cfg={
-                "solver_type": "dexuni",
-                "vbd_options": {
-                    "iterations": iterations,
-                    "particle_enable_self_contact": False,
-                    "particle_enable_tile_solve": False,
-                    "particle_enable_multilevel_correction": False,
-                },
-            },
-        ),
+        graph=args.graph,
     )
     with SimulationManager(
         cfg, requires_native_renderer=not cfg.headless or args.video is not None

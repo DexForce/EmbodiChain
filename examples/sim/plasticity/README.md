@@ -20,6 +20,15 @@ python -m examples.sim.plasticity.wire_bending
 | [Clay](clay_stamp.py) | A cylindrical die indents each tetrahedral block | Mean depth in mm around the center |
 | [Wire](wire_bending.py) | A 0.018 N·m torque acts on each last segment for 0.15 s | Last segment center displacement along X in mm |
 
+The [Advanced physics lesson](../../../docs/source/tutorial/advanced/plasticity.rst)
+uses the same blocks and dies. Run it from a source checkout to compare
+the depth under load with the depth after release and after reset.
+
+```bash
+python -m scripts.tutorials.advanced.plasticity
+python -m scripts.tutorials.advanced.plasticity --yield-strain 0.12
+```
+
 ## Record the native camera
 
 ```bash

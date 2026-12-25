@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from collections.abc import Callable
 
 import numpy as np
 import torch
@@ -18,13 +18,21 @@ from embodichain.lab.sim.cfg import (
     VolumeDeformableObjectCfg,
     VolumeDeformablePhysicsCfg,
 )
+from embodichain.lab.sim.objects import VolumeDeformableObject
 from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg
 
-from ._scene import CENTERS, compare, fixture, material, metal, simulation, smooth
+if __package__:
+    from . import _scene
+else:  # Companion files downloaded together from the tutorial.
+    import _scene
 
-__all__ = ["main"]
+__all__ = ["build_scene", "main"]
 
 DT = 1 / 600
+SUBSTEPS = 3
+ITERATIONS = 10
+STEPS = 1200
+YIELD_STRAIN = 0.012
 
 
 def _slab() -> tuple[np.ndarray, np.ndarray]:
@@ -44,7 +52,22 @@ def _slab() -> tuple[np.ndarray, np.ndarray]:
     return vertices, tets.astype(np.int32)
 
 
-def _run(sim: SimulationManager, video: Path | None) -> None:
+def build_scene(sim: SimulationManager, yield_strain: float = YIELD_STRAIN) -> tuple[
+    VolumeDeformableObject,
+    VolumeDeformableObject,
+    Callable[[int], None],
+    Callable[[], torch.Tensor],
+]:
+    """Build a matched pair of blocks and dies in each arena.
+
+    Args:
+        sim: Unprepared simulation manager.
+        yield_strain: Dimensionless yield strain for the orange block.
+
+    Returns:
+        The elastic block, clay block, die motion for a one-based step and a
+        depth reader in millimetres with rows for materials and columns for arenas.
+    """
     vertices, tets = _slab()
     # Measure the same top-surface nodes throughout the test, even after lateral flow.
     center = (np.linalg.norm(vertices[:, :2], axis=1) < 0.021) & (
@@ -54,9 +77,10 @@ def _run(sim: SimulationManager, video: Path | None) -> None:
     blocks, dies = [], []
     poses = torch.zeros((2, sim.num_envs, 7), device=sim.device)
     poses[:, :, 6] = 1.0
-    for i, (x, y) in enumerate(CENTERS):
+    for i, (x, y) in enumerate(_scene.CENTERS):
+        plasticity = SoftBodyPlasticityCfg(tet_yield_strain=yield_strain) if i else None
         model = TetrahedralModelCfg(
-            shape=MeshCfg(vertices=vertices, visual_material=material(i == 1)),
+            shape=MeshCfg(vertices=vertices, visual_material=_scene.material(i == 1)),
             tetrahedra=tets,
             attrs=VolumeDeformablePhysicsCfg(
                 density=900.0,
@@ -64,7 +88,7 @@ def _run(sim: SimulationManager, video: Path | None) -> None:
                 poissons=0.25,
                 elasticity_damping=0.035,
                 add_surface_edges=False,
-                plasticity=SoftBodyPlasticityCfg(tet_yield_strain=0.012) if i else None,
+                plasticity=plasticity,
                 contact_material={
                     "stiffness": 400000.0,
                     "damping": 40.0,
@@ -90,14 +114,14 @@ def _run(sim: SimulationManager, video: Path | None) -> None:
                     body_type="kinematic",
                     init_pos=(x, y, 0.856),
                     shape=CylinderCfg(
-                        radius=0.036, half_height=0.036, visual_material=metal()
+                        radius=0.036, half_height=0.036, visual_material=_scene.metal()
                     ),
                 )
             )
         )
         poses[i, :, 0] = x
         poses[i, :, 1] = y
-        fixture(
+        _scene.fixture(
             sim,
             f"stand{i}",
             (x, y, 0.487),
@@ -106,19 +130,19 @@ def _run(sim: SimulationManager, video: Path | None) -> None:
                 visual_material=VisualMaterialCfg(base_color=[0.20, 0.27, 0.34, 1.0]),
             ),
         )
-        fixture(
+        _scene.fixture(
             sim,
             f"cap{i}",
             (x, y, 0.497),
-            CubeCfg(size=(0.188, 0.188, 0.006), visual_material=metal()),
+            CubeCfg(size=(0.188, 0.188, 0.006), visual_material=_scene.metal()),
         )
 
     def drive(step: int) -> None:
         t = step * DT
         if t > 1.43:
             return
-        stroke = smooth(min((t - 0.08) / 0.38, (1.05 - t) / 0.34))
-        clearance = smooth(max((0.2 - t) / 0.2, (t - 1.05) / 0.38))
+        stroke = _scene.smooth(min((t - 0.08) / 0.38, (1.05 - t) / 0.34))
+        clearance = _scene.smooth(max((0.2 - t) / 0.2, (t - 1.05) / 0.38))
         poses[:, :, 2] = 0.636 - 0.069 * stroke + 0.22 * clearance
         for die, pose in zip(dies, poses):
             die.set_local_pose(pose)
@@ -131,27 +155,27 @@ def _run(sim: SimulationManager, video: Path | None) -> None:
             depths.append((z0 - z).mean(dim=1) * 1000.0)
         return torch.stack(depths)
 
-    compare(
-        sim,
-        video,
-        target=(0.0, 0.0, 0.532),
-        elevation=0.96,
-        focal=3000.0,
-        steps=1200,
-        drive=drive,
-        measure=indentation,
-        specimen=blocks[1],
-        unit="mm",
-    )
+    return blocks[0], blocks[1], drive, indentation
 
 
 def main() -> None:
     """Measure the residual central depression after withdrawing the dies."""
-    with simulation(__doc__, dt=DT, substeps=3, iterations=10, table_z=0.48) as (
-        sim,
-        video,
-    ):
-        _run(sim, video)
+    with _scene.simulation(
+        __doc__, dt=DT, substeps=SUBSTEPS, iterations=ITERATIONS, table_z=0.48
+    ) as (sim, video):
+        _, clay, drive, indentation = build_scene(sim)
+        _scene.compare(
+            sim,
+            video,
+            target=(0.0, 0.0, 0.532),
+            elevation=0.96,
+            focal=3000.0,
+            steps=STEPS,
+            drive=drive,
+            measure=indentation,
+            specimen=clay,
+            unit="mm",
+        )
 
 
 if __name__ == "__main__":

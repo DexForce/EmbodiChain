@@ -65,6 +65,10 @@ Add `--video output/clay.mp4` to record the native camera view or
 plastic history. Other solids keep their shape and hardening state. The
 operation preserves the global step and time.
 
+In the {doc}`clay stamping tutorial </tutorial/advanced/plasticity>`,
+vary the yield strain and compare depths during loading, after release
+and after a single-object reset.
+
 ## Setup & Initialization
 
 This headless example uses an explicit tetrahedron to keep the four

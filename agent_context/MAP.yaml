@@ -68,6 +68,7 @@ topics:
   - docs/source/tutorial/rigid_constraint.rst
   - docs/source/tutorial/create_cloth.rst
   - docs/source/tutorial/create_softbody.rst
+  - docs/source/tutorial/advanced/plasticity.rst
   - docs/source/tutorial/advanced/multiphysics.rst
   - docs/source/tutorial/simple_newton_solver.rst
   - docs/source/tutorial/rigid_constraint.rst
