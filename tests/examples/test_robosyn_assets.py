@@ -133,6 +133,30 @@ def test_stages_only_manifest_assets_and_reuses_robot_link(
         } == {scene / name: data for name, data in _ASSETS.items()}
 
 
+def test_interrupted_receipt_can_be_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = _pinned_example(tmp_path, monkeypatch)
+    receipt = tmp_path / "state/asset-inputs.json"
+    original = Path.open
+
+    def interrupt(path: Path, mode: str = "r", *args, **kwargs):
+        stream = original(path, mode, *args, **kwargs)
+        if mode in ("xb", "wb") and path.name == receipt.name:
+            with stream:
+                stream.write(b"{")
+            raise OSError("disk full")
+        return stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", interrupt)
+        with pytest.raises(OSError, match="disk full"):
+            runpy.run_path(str(script), run_name="__main__")
+    assert not receipt.exists()
+    runpy.run_path(str(script), run_name="__main__")
+    assert json.loads(receipt.read_bytes())["task"] == "task10"
+
+
 def test_rejects_corrupt_member_in_pinned_archive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

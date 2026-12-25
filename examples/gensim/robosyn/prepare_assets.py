@@ -21,7 +21,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import yaml
@@ -72,13 +74,21 @@ def _stage(path: Path, data: bytes, expected: str) -> None:
     """Write a checked member once, or verify its existing bytes."""
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError(f"Archive member digest differs: {path}")
-    if path.exists():
-        if _sha256(path) != expected:
-            raise ValueError(f"Existing staged file differs: {path}")
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("xb") as stream:
-        stream.write(data)
+    if not os.path.lexists(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=path.parent) as staging:
+            part = Path(staging) / path.name
+            part.write_bytes(data)
+            if _sha256(part) != expected:
+                raise ValueError(f"Incomplete staged file: {path}")
+            try:
+                os.link(part, path)
+                return
+            except FileExistsError:
+                # Another process published first. Verify its bytes below.
+                pass
+    if path.is_symlink() or not path.is_file() or _sha256(path) != expected:
+        raise ValueError(f"Existing staged file differs: {path}")
 
 
 def _fetch(source: dict, root: Path | None) -> Path:

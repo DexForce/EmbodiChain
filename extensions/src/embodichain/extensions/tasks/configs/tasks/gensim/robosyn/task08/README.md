@@ -12,6 +12,11 @@ geometry. This preserves both original physical grasp targets with one
 option, rather than modifying the shared robot preset or skill.
 Franka releases the seated left connector before the right connector.
 
+At docking, after both releases and at final acceptance, the left tip must
+sit 6.0–14.2 mm inside the right socket. The fit check uses the archived
+mouth and tip centers, a radial error limit of about 2.87 mm and a maximum
+axis angle of 7 degrees. The original origin-spacing check also applies.
+
 ## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Final insertion (mm) | Final radial error (mm) | Axis angle (deg) |

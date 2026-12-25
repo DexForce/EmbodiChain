@@ -5,6 +5,7 @@ graph:
   - spoon_on_side
   - spoon_flat
   - plate_stable
+  - utensils_parallel
   - left_home
   - right_home
   rules:
@@ -42,6 +43,13 @@ graph:
         pose: rigid_objects/spoon/frame
       params:
         maximum_tilt_degrees: 15
+    utensils_parallel:
+      kind: planar_parallel
+      bindings:
+        pose: rigid_objects/fork/frame
+        reference: rigid_objects/spoon/frame
+      params:
+        maximum_angle_degrees: 8
     plate_stable:
       kind: inside_region
       bindings:
@@ -75,5 +83,6 @@ final_acceptance:
 - spoon_on_side
 - spoon_flat
 - plate_stable
+- utensils_parallel
 - left_home
 - right_home

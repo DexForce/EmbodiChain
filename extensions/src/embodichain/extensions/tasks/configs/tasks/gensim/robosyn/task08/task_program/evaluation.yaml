@@ -5,6 +5,22 @@ graph:
   - right_home
   rules:
     connectors_axial:
+      kind: all
+      refs: [connector_spacing, connector_fit]
+    connector_fit:
+      kind: axial_insertion
+      bindings:
+        pose: rigid_objects/left_tube/frame
+        reference: rigid_objects/right_tube/frame
+      params:
+        # Local points in metres from mated-terminal-a001/fit.json.
+        tip: [-0.09778174, -0.00032489507507818495, -0.0006420692957843509]
+        mouth: [0.07829097, 0.00006806287094240221, -0.00006653600675773745]
+        minimum_depth: 0.006
+        maximum_depth: 0.0142
+        maximum_radial_error: 0.002867474451612033
+        maximum_angle_degrees: 7
+    connector_spacing:
       kind: relative_position
       bindings:
         pose: rigid_objects/left_tube/frame

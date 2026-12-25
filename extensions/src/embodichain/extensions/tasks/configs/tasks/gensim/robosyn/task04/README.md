@@ -20,6 +20,10 @@ Y, both lying flat and parallel. The original benchmark's object-specific
 side/height rule was not satisfied by that archived convention either; this
 example does not claim to restore it or the strict 80 ms native synchrony gate.
 
+After release, after the arms return and at final acceptance, the fork and
+spoon must be parallel within 8 degrees. The check compares their long
+axes in the table plane and allows either end to point forward.
+
 ## Historical stock-CLI results (059f59f)
 
 | Embodiment | Segments | Simulation seconds | Peak lift, fork / spoon (mm) | Parallel error |
@@ -28,8 +32,8 @@ example does not claim to restore it or the strict 80 ms native synchrony gate.
 | Tianji native | 10/10 | 25.00 | 61.56 / 141.27 | 2.28 degrees |
 | Tianji live recording | 10/10 | 25.00 | 61.54 / 134.18 | 2.05 degrees |
 
-Both runs passed all seven configured final conditions. Both utensils were
-airborne together for 36 controls. Final plate-relative Y was -156.23 mm
+Both Franka runs passed the seven conditions configured at the time. Both
+utensils were airborne together for 36 controls. Final plate-relative Y was -156.23 mm
 for the fork and +161.73 mm for the spoon. Neither utensil moved during the
 returns; the plate was undisturbed. The independent live camera recording
 matched the native geometry measurements and was visually checked (282
