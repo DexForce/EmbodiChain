@@ -745,6 +745,7 @@ def test_invalid_worker_limit_is_rejected(workers: int) -> None:
         ("changed-after-gate", "failed"),
         ("no-gate", "failed"),
         ("skip-eval", "completed_unverified"),
+        ("skip-empty", "completed_unverified"),
         ("broken-scene", "blocked_scene_sanity"),
         ("tampered", "rejected_integrity"),
     ],
@@ -780,6 +781,8 @@ def test_cli_qualifies_only_the_submitted_candidate(
 
     runner = Mock(side_effect=agent)
     monkeypatch.setattr(cli, "run_native", runner)
+    skip_eval = case in {"skip-eval", "skip-empty"}
+    confirmations = () if case == "skip-empty" else HIDDEN
     args = [
         "run",
         "--deployment",
@@ -795,22 +798,28 @@ def test_cli_qualifies_only_the_submitted_candidate(
         "--lock-path",
         str(tmp_path / "lock"),
         "--confirm-seeds",
-        ",".join(map(str, HIDDEN)),
+        ",".join(map(str, confirmations)),
         "--no-resident-worker",
         "--eval-workers",
         "1",
     ]
-    if case == "skip-eval":
+    if skip_eval:
         args.extend(["--skip-eval", "--keep-caches"])
     code = cli.main(args)
     report = json.loads((output / "report.json").read_text())
     assert report["status"] == status
     assert (code == 0) == (status in ("verified", "completed_unverified"))
-    assert (output / "sim_cache").exists() == (case == "skip-eval")
+    assert (output / "sim_cache").exists() == skip_eval
+    if skip_eval:
+        manifest = json.loads((output / "host_meta/manifest.json").read_text())
+        assert manifest["confirm_seeds"] == list(confirmations)
+        assert report["submitted_dev_gate_passed"]
+        assert report["independent_eval"] is None
+        return
     if case == "broken-scene":
         runner.assert_not_called()
         assert report["sanity_probe"]["anomalies"] == ["dropped object"]
-    if case in {"broken-scene", "tampered", "skip-eval"}:
+    if case in {"broken-scene", "tampered"}:
         assert report["independent_eval"] is None
     else:
         assert report["independent_eval"]["seeds"] == [0, *HIDDEN]

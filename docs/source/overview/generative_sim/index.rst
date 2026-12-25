@@ -149,8 +149,9 @@ the checkout. Inspect ``report.json`` for the submitted configuration's
 development gate and independent results. The latter include the primary
 development seed as well as the confirmation seeds. Supply at least one
 held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
-Use ``--skip-eval`` for an unverified run. Diagnosis and checkpoint resumes
-do not qualify a submission.
+Only ``--skip-eval`` permits an explicitly empty ``--confirm-seeds`` list.
+A successful run in this mode is ``completed_unverified``, never ``verified``.
+Diagnosis and checkpoint resumes do not qualify a submission.
 
 To check the client and sandbox without a robot, use ``smoke --output``
 with a fresh directory. Success requires the Python probe to exit cleanly,
