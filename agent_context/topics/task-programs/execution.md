@@ -210,7 +210,10 @@ and refresh each selected row's native bounds with its measured positions
 for planning and dispatch. Each held resource binds a physical carrier
 frame and a semantic object. The world groups carriers by physical body,
 measures their attachments and checks every shape once per pose. Contact
-permissions name specific pads and supports. Shared loads require agreement
+permissions name specific pads and supports. During single-arm placement
+only exclusive holders receive contact exemptions. Empty hands may execute
+explicit TCP goals with full checks. Shared holders remain attached and are
+ineligible for that placement, independently of their peers. Shared loads require agreement
 across carriers. `simulation/_shared_path.py` projects all carriers onto a
 single object path for [coordinated pickup and delivery](../../../examples/sim/task_program/cooperative_transport/README.md)
 or a single combined joint target for an existing shared grasp. Partial

@@ -28,6 +28,7 @@ from embodichain.lab.sim.atomic_skills import (
     Affordance,
     HeldObjectState,
     ObjectSemantics,
+    PlaceGoal,
     TaskState,
 )
 from embodichain.lab.sim.motion.motion_generator import MotionGenOptions
@@ -43,8 +44,7 @@ from embodichain.lab.task_program.integrations.simulation._avoidance_world impor
 from embodichain.lab.task_program.runtime.parallel_executor import ParallelSafetyError
 
 
-def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
-    """A post between two grippers blocks a beam, but leaves its endpoints free."""
+def _bar_world(batch: int = 1) -> tuple[_World, np.ndarray, HeldObjectState]:
     pin = pytest.importorskip("pinocchio")
     coal = pytest.importorskip("coal")
     # Independent roots, identical joint names and a permuted group order.
@@ -90,11 +90,18 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     world.payloads = {(s.resource, s.entity): s for s in specs}
     world._held, world.phases, world._grasp_refs = {}, {}, {}
     world.grouped = False
-    world._observed = {0: (np.zeros(6), np.zeros((2, 6)), np.tile([-1.0, 1.0], (6, 1)))}
+    world.support_endpoints = {}
+    world._observed = {
+        i: (np.zeros(6), np.zeros((2, 6)), np.tile([-1.0, 1.0], (6, 1)))
+        for i in range(batch)
+    }
     poses = np.tile(np.eye(4), (5, 1, 1))
     poses[:3, 1, 3] = [-0.3, 0.0, 0.3]
     poses[4, :3, 3] = [0.15, 0.15, 0.0]
-    world.snapshot = lambda rows: (poses[None], np.zeros((1, 6)))
+    world.snapshot = lambda rows: (
+        np.broadcast_to(poses, (len(rows), *poses.shape)),
+        np.zeros((len(rows), 6)),
+    )
     relation = HeldObjectState(
         semantics=ObjectSemantics(
             affordance=Affordance(), geometry={}, entity_id="bar"
@@ -103,6 +110,13 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
         grasp_xpos=torch.eye(4),
         env_mask=torch.tensor([True]),
     )
+    return world, poses, relation
+
+
+def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
+    """A post between two grippers blocks a beam, but leaves its endpoints free."""
+    world, poses, relation = _bar_world()
+    specs = tuple(world.payloads.values())
     task = TaskState(
         batch_size=1, device="cpu", held_objects={s.resource: relation for s in specs}
     )
@@ -154,6 +168,71 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     poses[3, 0, 3] += 0.025
     world.select(0, poses)
     assert not world.grasp_intact(0, "bar")
+
+
+def test_place_avoidance_scopes_contacts_and_recovery_to_exclusive_rows() -> None:
+    """Only an exclusive holder may release. Empty rows still run collision checks."""
+    from dataclasses import replace
+    from unittest.mock import patch
+
+    rows = torch.tensor([2, 0, 1])
+    world, _, relation = _bar_world(3)
+    spec = world.payloads["a", "bar"]
+    task = TaskState(
+        batch_size=3,
+        device="cpu",
+        held_objects={
+            "a": replace(relation, env_mask=torch.tensor([False, True, True])),
+            "b": replace(relation, env_mask=torch.tensor([False, False, True])),
+        },
+    )
+    context = SimpleNamespace(task=task, env_ids=rows, planning_mask=None)
+    target = SimpleNamespace(joint_ids=(0, 1))
+    endpoint = SimpleNamespace(task_state_key="a", require_target=lambda _: target)
+    request = SimpleNamespace(
+        skill_id="place",
+        goal=PlaceGoal(torch.eye(4)),
+        binding=SimpleNamespace(endpoint=lambda *_: endpoint),
+    )
+    planner = object.__new__(_AvoidanceGenerator)
+    planner.world = world
+    planner.settings = _AvoidanceFactory(
+        seed=1, max_extensions=12, step=0.1, resolution=0.01, clearance_m=0.001
+    )
+    planner.control_dt = 0.04
+    planner._env_ids = tuple(rows.tolist())
+    planner.reservations = None
+    planner.robot = SimpleNamespace(
+        get_joint_ids=lambda part: [0, 1], get_qvel_limits=lambda name: torch.ones(3, 2)
+    )
+    planner._prepare_planning_context(context, request)
+    assert world.phases == {0: {spec: "place"}}
+    valid, _ = planner._plan_joint_keyframes(
+        torch.zeros(3, 3, 2),
+        torch.ones(3, dtype=torch.bool),
+        MotionGenOptions(control_part="arm", sample_count=5, interpolation_dt=0.04),
+    )
+    assert valid.tolist() == [True, True, False]
+    cmd = SimpleNamespace(
+        target=target, payload=SimpleNamespace(positions=torch.zeros(3, 2))
+    )
+    plan = SimpleNamespace(
+        skill_id="place",
+        segments=[SimpleNamespace(start=0, stop=1, name="release")],
+        expected_effects=SimpleNamespace(held_object_updates={"a": None}),
+        commands=SimpleNamespace(frames=[SimpleNamespace(commands=[cmd])]),
+    )
+    with patch.object(world, "edge", wraps=world.edge) as check:
+        conflicts, _ = planner._trajectory_conflicts(context, plan, 0, valid, request)
+        assert not conflicts.any() and check.call_count == 2
+    conflicts, _ = planner._trajectory_conflicts(
+        context, plan, 0, torch.ones_like(valid), request
+    )
+    assert conflicts.tolist() == [False, False, True]
+    assert world.phases == {0: {spec: "release"}}
+    assert len(world._held[1]["bar"]) == 2
+    with pytest.raises(ParallelSafetyError, match="single carrier"):
+        world.grasp_phase("a", None, "release", rows[2:])
 
 
 def test_one_teleport_preserves_another_obstacles_prediction() -> None:

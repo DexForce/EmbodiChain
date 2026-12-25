@@ -30,6 +30,7 @@ import torch
 from embodichain.compute.trajectory.interpolation import interpolate_minimum_jerk
 from embodichain.lab.sim.atomic_skills import (
     JointPositionPayload,
+    PlaceGoal,
     JointPositionTarget,
     RuntimeCommandFrame,
 )
@@ -216,8 +217,27 @@ class _CommandGate:
         self.check(rows, positions)
 
 
+def _place_masks(
+    context: PlanningContext, request: ResolvedSkillRequest, resource: str
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return movable rows and the subset allowed to change a payload contact."""
+    task = context.task
+    exclusive = task.exclusive_held_object_mask(resource)
+    free = ~task.held_object_mask(resource)
+    for pair, state in task.coordinated_held_objects.items():
+        if resource in pair:
+            exclusive &= ~state.env_mask
+            free &= ~state.env_mask
+    # An explicit TCP goal also permits an empty hand. It has no object
+    # to detach and must not gain any pad contact exemptions.
+    eligible = exclusive | free if isinstance(request.goal, PlaceGoal) else exclusive
+    return eligible, exclusive
+
+
 class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
     """Plan free-space and shared-load transitions in the same physical scene."""
+
+    _place_eligible: torch.Tensor | None = None
 
     def __init__(
         self,
@@ -247,15 +267,16 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         self, context: PlanningContext, request: ResolvedSkillRequest
     ) -> None:
         self.world.observe_holds(context.task, context.env_ids)
+        self._place_eligible = None
         self._cartesian_contact = request.skill_id in {"pick_up", "place"}
         if self._cartesian_contact:
             motion = request.binding.endpoint("primary", "motion")
             resource = motion.task_state_key
             joint_ids = motion.require_target(JointPositionTarget).joint_ids
             rows = context.env_ids
-            if context.planning_mask is not None:
-                rows = rows[context.planning_mask]
             if request.skill_id == "pick_up":
+                if context.planning_mask is not None:
+                    rows = rows[context.planning_mask]
                 semantics = getattr(request.goal, "semantics", None)
                 if semantics is None:
                     raise ParallelSafetyError(
@@ -265,7 +286,13 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                     resource, semantics.entity_id, "approach", rows, joint_ids
                 )
             else:
-                self.world.grasp_phase(resource, None, "place", rows, joint_ids)
+                eligible, exclusive = _place_masks(context, request, resource)
+                if context.planning_mask is not None:
+                    eligible = eligible & context.planning_mask
+                self._place_eligible = eligible
+                self.world.grasp_phase(
+                    resource, None, "place", rows[eligible & exclusive], joint_ids
+                )
 
     def _bind_load(
         self, request: ResolvedSkillRequest, phase: str, rows: torch.Tensor
@@ -425,6 +452,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         world = self.world
         world.observe_holds(context.task, context.env_ids)
         carrying = None
+        monitored = active
         restartable = True
         stop = index + self.settings.lookahead_steps
         if plan.skill_id == "coordinated_pickment":
@@ -448,7 +476,12 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                     else phase.name
                 )
                 entity = None if update is None else update.semantics.entity_id
-                world.grasp_phase(resource, entity, name, context.env_ids[active])
+                contact = active
+                if plan.skill_id == "place" and update is None:
+                    eligible, exclusive = _place_masks(context, request, resource)
+                    monitored = monitored & eligible
+                    contact = monitored & exclusive
+                world.grasp_phase(resource, entity, name, context.env_ids[contact])
         frames = plan.commands.frames[index:stop]
         # A lane owns only its endpoints. Other columns in a full-robot
         # trajectory are snapshots, not commands for independently moving peers.
@@ -480,7 +513,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         )
         conflicts = np.zeros(len(poses), dtype=bool)
         rows = context.env_ids.tolist()
-        for i in active.nonzero(as_tuple=True)[0].tolist():
+        for i in monitored.nonzero(as_tuple=True)[0].tolist():
             row = rows[i]
             world.select(row, poses[i])
             shared = carrying or world.shared_body(cols)
@@ -493,6 +526,9 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
             elif self.reservations is not None:
                 self.reservations[row] = full
         threatened = torch.as_tensor(conflicts, device=active.device)
+        if monitored is not active:
+            # An exclusive grasp may have become shared since planning.
+            threatened |= active & ~monitored
         if grip is not None:
             threatened |= grip.lost
         elif (
@@ -560,6 +596,10 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         )
         frozen = _numpy(speeds) == 0
         starts = _numpy(keyframes)
+        # Place also checks ownership after IK. Exclude ineligible rows before
+        # searching so a shared grasp cannot enter a single-carrier route.
+        if self._place_eligible is not None:
+            success = success & self._place_eligible
         valid = success.detach().cpu().numpy().copy()
         paths = []
         shared = {}
