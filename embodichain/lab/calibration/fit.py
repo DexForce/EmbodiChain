@@ -317,7 +317,14 @@ def fit_calibration(
             if c.chains[k].camera is not None
         },
         "hardware_id": c.hardware_id,
-        "capture_digest": _digest(capture),
+        "capture_digest": _digest(
+            {
+                **capture,
+                "profile": CalibrationProfile(capture["profile"]).to_dict(
+                    include_binding=False
+                ),
+            }
+        ),
         "chains": {k: chain.digest for k, chain in c.chains.items()},
         "kinematics": _kinematic_identity(c),
         "board_pose": None if board is None else board.tolist(),

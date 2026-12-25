@@ -65,9 +65,9 @@ def _allowed_pads(
     result = set()
     session = robot.session
     for name, uid in contacts:
-        if name not in session.profile.end_effectors:
+        if name not in session.binding.end_effectors:
             raise ValueError(f"Unknown calibrated end effector {name}")
-        owner, part = session.profile.routes[name]
+        owner, part = session.binding.routes[name]
         binding = (
             getattr(session.robots[owner].cfg, "gripper_bindings", None) or {}
         ).get(name)

@@ -31,7 +31,6 @@ from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
 from embodichain.lab.gym.envs.wrapper.replay import ReplayWrapper
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg, load_trajectory
 from embodichain.lab.gym.utils.registration import discover_task_packages, make
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     EndpointCommand,
     JointPositionPayload,
@@ -45,7 +44,9 @@ pytestmark = [pytest.mark.slow, pytest.mark.requires_sim]
 
 
 @pytest.fixture(scope="module")
-def calibrated_env(request: pytest.FixtureRequest) -> Iterator[EmbodiedEnv]:
+def calibrated_env(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[EmbodiedEnv]:
     """Use the registered deployment with two different joint calibration samples."""
     discover_task_packages()
     source = (
@@ -55,6 +56,18 @@ def calibrated_env(request: pytest.FixtureRequest) -> Iterator[EmbodiedEnv]:
         / "task.yaml"
     )
     payload = load_config(source)
+    if source.parent.name == "calibrated_pick":
+        evaluation = tmp_path_factory.mktemp("calibrated_eval") / "evaluation.yaml"
+        evaluation.write_text("""graph:
+  roots: [released]
+  rules:
+    released:
+      kind: command_preset_match
+      bindings: {position: robot/south/grasp/qpos}
+      params: {preset: open, tolerance: 0.005}
+final_acceptance: [released]
+""")
+        payload["evaluation"] = {"component": str(evaluation)}
     # Share the process renderer with the other native simulation tests.
     payload.pop("renderer", None)
     cfg = config_to_cfg(payload, source_path=source)
@@ -66,7 +79,6 @@ def calibrated_env(request: pytest.FixtureRequest) -> Iterator[EmbodiedEnv]:
         yield env
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
 
@@ -157,6 +169,17 @@ def test_physical_rows_and_collision_gate(
     # The last active lane is still checked against the idle arm.
     gate.validate(branch_frames={"west": lanes["west"]}, merged_frame=lanes["west"])
     gate.validate(branch_frames=lanes, merged_frame=frame(*commands))
+    # A narrower bound for one world must apply to the existing gate.
+    native = env.robots["unit_b"]
+    saved = native.body_data.qpos_limits[1, :1].clone()
+    narrowed = saved.clone()
+    narrowed[0, 1] = commands[0].payload.positions[0, 0] - 0.01
+    try:
+        native.set_qpos_limits(narrowed, joint_ids=[0], env_ids=[1])
+        with pytest.raises(ParallelSafetyError, match="physical joint limits"):
+            gate.validate(branch_frames=lanes, merged_frame=frame(*commands))
+    finally:
+        native.set_qpos_limits(saved, joint_ids=[0], env_ids=[1])
     with monkeypatch.context() as patch:
         poses = env.robots["unit_a"].get_local_pose(True).clone()
         poses[1] = env.robots["unit_b"].get_local_pose(True)[1]
@@ -199,6 +222,15 @@ def test_calibrated_grasps_and_obstacles(
     """Use identical native hand names, real pad contacts, obstacles and mimic joints."""
     env = calibrated_env
     env.reset(seed=42, options={"save_data": False})
+    from embodichain.lab.gym.envs.managers.observations import _get_evaluation_state
+
+    for quantity in ("qpos", "command"):
+        sample = _get_evaluation_state(env, {}, field=f"robot/south_eef/{quantity}")
+        assert sample.descriptor.joint_names == ("fr3_finger_joint1",)
+        torch.testing.assert_close(
+            sample.values,
+            env.robots["south_fr3"].get_qpos(name="eef", target=quantity == "command"),
+        )
     assert env.calibration.parts["south_eef"] == [7]
     assert env.calibration.parts["north_eef"] == [15]
     assert all(r.get_qpos().shape == (2, 9) for r in env.robots.values())

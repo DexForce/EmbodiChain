@@ -1715,7 +1715,7 @@ class EmbodiedEnv(BaseEnv):
         """Filter configuration independently of the overridable demand hook."""
         from .managers.randomization.calibrated import _profile_for_env
 
-        self._calibration_profile = _profile_for_env(self)
+        self._calibration_profile, self._calibration_binding = _profile_for_env(self)
         self._apply_functor_filter()
         recipe = getattr(self.cfg, "usd_scene", None)
         ground = getattr(self.cfg, "enable_ground_plane", None)
@@ -3847,6 +3847,13 @@ class EmbodiedEnv(BaseEnv):
             TypeError: If the action or one of its commands has an invalid type.
             ValueError: If its keys, batch, dimensions, or values are invalid.
         """
+        if (
+            getattr(self, "calibration", None) is not None
+            and isinstance(action, TensorDict)
+            and set(action.keys()) != {"qpos"}
+        ):
+            raise ValueError("Calibrated control accepts absolute qpos only")
+
         supported_keys = ("qpos", "qvel", "qf")
         active_dim = len(self.active_joint_ids)
         full_dim = int(self.robot.get_qpos().shape[-1])
@@ -4143,13 +4150,6 @@ class EmbodiedEnv(BaseEnv):
 
     def _apply_controller_action(self, action: EnvAction) -> EnvAction:
         """Apply one validated controller command directly to active joints."""
-
-        if (
-            getattr(self, "calibration", None) is not None
-            and isinstance(action, TensorDict)
-            and set(action.keys()) != {"qpos"}
-        ):
-            raise ValueError("Calibrated control accepts absolute qpos only")
 
         def active_joint_command(command: torch.Tensor, key: str) -> torch.Tensor:
             """Normalize full-robot commands to the active-joint layout."""
@@ -4592,9 +4592,7 @@ class EmbodiedEnv(BaseEnv):
             if self.cfg.enable_sensor:
                 self.sim._plan_camera_groups(sensors)
             uids = {r.uid for r in robots}
-            if len(uids) != len(robots) or uids != {
-                arm.uid for arm in self._calibration_profile.arms.values()
-            }:
+            if len(uids) != len(robots) or uids != self._calibration_binding.robot_uids:
                 raise ValueError(
                     "Every calibrated robot must have a unique declared UID"
                 )
@@ -4633,7 +4631,9 @@ class EmbodiedEnv(BaseEnv):
             from embodichain.lab.calibration.session import CalibrationSession
             from .managers.randomization.calibrated import _EncoderRobot
 
-            self.calibration = CalibrationSession(self.sim, self._calibration_profile)
+            self.calibration = CalibrationSession(
+                self.sim, self._calibration_profile, binding=self._calibration_binding
+            )
             group = _EncoderRobot(self.calibration)
             self.active_joint_ids = group.active_joint_ids
             limits = group.body_data.qpos_limits[0].cpu().numpy()

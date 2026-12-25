@@ -26,17 +26,23 @@ from types import SimpleNamespace
 import pytest
 import torch
 from scipy.spatial.transform import Rotation
+from tensordict import TensorDict
+
+from embodichain.lab.calibration.profile import CalibrationProfile
 
 from embodichain.lab.calibration.session import CalibrationSession
 from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.envs.types import ControllerAction
 from embodichain.lab.gym.envs.wrapper.replay import ReplayWrapper
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg, load_trajectory
-from embodichain.lab.sim import SimulationManager
 
 
 def _configuration(
-    managed: bool = False, *, heterogeneous: bool = False, newton: bool = False
+    managed: bool = False,
+    *,
+    heterogeneous: bool = False,
+    newton: bool = False,
+    interval: int = 1,
 ) -> EmbodiedEnvCfg:
     asset = next(
         (Path(__file__).resolve().parents[2] / "fixtures" / "external_task").rglob(
@@ -123,6 +129,7 @@ def _configuration(
                             "solver_type": "mujoco_warp",
                             "separate_worlds": True,
                             "use_mujoco_cpu": False,
+                            "update_data_interval": interval,
                         }
                     }
                 }
@@ -144,21 +151,41 @@ def _configuration(
 
 @pytest.mark.requires_sim
 @pytest.mark.gpu
-def test_newton_reset_clears_both_arms_only_in_selected_world() -> None:
+@pytest.mark.parametrize("interval", [1, 0])
+def test_newton_reset_clears_both_arms_only_in_selected_world(
+    interval: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A Newton solver owns all articulations of a world together."""
     pytest.importorskip("newton")
     pytest.importorskip("mujoco_warp")
-    env = EmbodiedEnv(_configuration(newton=True))
+    env = EmbodiedEnv(_configuration(newton=True, interval=interval))
     try:
         env.reset(seed=42)
-        for robot in env.robots.values():
-            robot.set_state(qvel=torch.full_like(robot.get_qvel(), 0.1))
+        if interval:
+            for robot in env.robots.values():
+                robot.set_state(qvel=torch.full_like(robot.get_qvel(), 0.1))
+        else:
+            # Sparse input rejects individual state writes. Exercise restore
+            # after an actual complete-world write has succeeded.
+            before = {uid: r.get_qpos().clone() for uid, r in env.robots.items()}
+            with monkeypatch.context() as patch:
+
+                def fail(*args: object) -> None:
+                    raise RuntimeError("injected readback failure")
+
+                patch.setattr(env.calibration, "_verify", fail)
+                with pytest.raises(RuntimeError, match="injected readback failure"):
+                    env.calibration.reset([1], distribution="off")
+            for uid, robot in env.robots.items():
+                torch.testing.assert_close(robot.get_qpos(), before[uid])
+                torch.testing.assert_close(robot.get_qpos(target=True), before[uid])
+
         untouched = env.calibration.metadata(0)
         env.calibration.reset([1], distribution="nominal")
         for name, zero in (("west", 0.01), ("east", -0.02)):
             robot = env.robots[name]
             assert robot.get_qvel()[:, 0].tolist() == pytest.approx(
-                [0.1, 0.0], abs=1e-6
+                [0.1 if interval else 0.0, 0.0], abs=1e-6
             )
             assert robot.get_qpos(target=True)[1, 0].item() == pytest.approx(
                 zero, abs=1e-6
@@ -166,7 +193,6 @@ def test_newton_reset_clears_both_arms_only_in_selected_world() -> None:
         assert env.calibration.metadata(0) == untouched
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
 
 def test_calibrated_camera_rejects_intrinsic_randomization() -> None:
@@ -214,8 +240,31 @@ class TestCalibratedArms:
 
     def cleanup(self) -> None:
         self.env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
+
+    def test_one_saved_profile_binds_two_layouts(self, tmp_path: Path) -> None:
+        """Swapping equal-width native routes must still invalidate replay."""
+        env = self.env
+        env.reset(seed=42)
+        original = env.calibration
+        raw = original.profile.to_dict(include_binding=False)
+        path = tmp_path / "profile.json"
+        path.write_text(json.dumps(raw))
+        p = CalibrationProfile.load(path)
+        assert p.digest == original.profile.digest
+        mapping = original.binding.to_dict()
+        first = CalibrationSession(env.sim, p, binding=mapping)
+        first.validate_record(original.metadata(0))
+        mapping["west"]["robot_uid"], mapping["east"]["robot_uid"] = "east", "west"
+        other = CalibrationSession(env.sim, p, binding=mapping)
+        with pytest.raises(ValueError, match="binding"):
+            other.reset([0], replay={0: original.metadata(0)})
+        other.reset(distribution="calibrated")
+        assert other.metadata(0)["profile"] == original.metadata(0)["profile"]
+        assert other.metadata(0)["binding"] != original.metadata(0)["binding"]
+        assert env.robots["east"].get_qpos()[0, 0].item() == pytest.approx(0.01)
+        assert env.robots["east"].get_local_pose()[0, 0].item() == pytest.approx(0.02)
+        assert first.native_part("west")[0] is env.robots["west"]
 
     def test_encoder_actions_subsets_and_replay(
         self, monkeypatch: pytest.MonkeyPatch
@@ -260,6 +309,27 @@ class TestCalibratedArms:
         assert east.get_qpos()[0, 0].item() == pytest.approx(-0.02)
         env.reset(seed=42)
 
+        # The legal encoder range moves with each row's zero. A later
+        # native limit update must reject the whole batch before any write.
+        physical = torch.tensor([[-0.149, 0.149], [0.08, 0.0]])
+        session = env.calibration
+        session.reset(distribution="nominal")
+        encoded = session.to_encoder(physical)
+        assert encoded[0, 0] < -0.15 and encoded[0, 1] > 0.15
+        session.command(encoded)
+        torch.testing.assert_close(west.get_qpos(target=True)[:, 0], physical[:, 0])
+        torch.testing.assert_close(east.get_qpos(target=True)[:, 0], physical[:, 1])
+        west.set_qpos_limits(torch.tensor([[[-0.15, 0.05]]]), env_ids=[1])
+        assert env.robot.body_data.qpos_limits[:, 0, 1].tolist() == pytest.approx(
+            [0.14, 0.04]
+        )
+        encoded[0, 0] = 0.0
+        with pytest.raises(ValueError, match="limits"):
+            session.command(encoded)
+        torch.testing.assert_close(west.get_qpos(target=True)[:, 0], physical[:, 0])
+        west.set_qpos_limits(torch.tensor([[[-0.15, 0.15]]]), env_ids=[1])
+        env.reset(seed=42)
+
         # A failure on the second physical root must undo the first write.
         before = {k: r.get_local_pose().clone() for k, r in env.robots.items()}
         original = east.set_state
@@ -294,6 +364,13 @@ def test_physical_plans_and_recorded_calibration(
     try:
         env.reset(seed=42)
         session = env.calibration
+        targets = env.robot.get_qpos(target=True).clone()
+        mixed = TensorDict(
+            {"qpos": targets + 0.005, "qvel": targets, "qf": targets}, batch_size=[2]
+        )
+        with pytest.raises(ValueError, match="absolute qpos only"):
+            env._preprocess_action(ControllerAction(mixed))
+        torch.testing.assert_close(env.robot.get_qpos(target=True), targets)
         east = torch.zeros(2, 3, 7)
         east[..., 3] = 0.037
         east[..., 5] = torch.tensor([0.015, 0.025, 0.03])
@@ -314,6 +391,26 @@ def test_physical_plans_and_recorded_calibration(
         first = session.metadata(1)
         if not managed:
             robot = env.robots["east"]
+            with monkeypatch.context() as patch:
+                # The source asset lists j0 last. Use the native conversion on
+                # distinct, unnamed positions just as an ordinary reset would.
+                source = list(robot.joint_names[1:]) + [robot.joint_names[0]]
+                handle = SimpleNamespace(
+                    get_actived_joint_names=lambda: source,
+                    joint_dof_layout=[
+                        SimpleNamespace(name=k) for k in robot.joint_names
+                    ],
+                )
+                patch.setattr(
+                    robot.cfg, "init_qpos", [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07]
+                )
+                patch.setattr(robot.cfg, "init_qpos_joint_names", None)
+                patch.setattr(robot, "_entities", [handle, *robot._entities[1:]])
+                initial = CalibrationSession(env.sim, session.profile)
+            initial.reset(distribution="off")
+            assert robot.get_qpos()[0].tolist() == pytest.approx(
+                [0.07, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06]
+            )
             with monkeypatch.context() as patch:
                 original = robot.get_joint_ids
                 patch.setattr(
@@ -382,5 +479,4 @@ def test_physical_plans_and_recorded_calibration(
         assert session.metadata(1) == first
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
         gc.collect()

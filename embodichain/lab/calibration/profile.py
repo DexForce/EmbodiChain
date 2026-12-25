@@ -24,7 +24,9 @@ import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Sequence, Mapping
+
+from ._binding import CalibrationBinding
 
 import numpy as np
 import torch
@@ -66,13 +68,10 @@ def _name(value: Any, field: str) -> str:
 @dataclass(frozen=True)
 class _Arm:
     arm_id: str
-    uid: str
-    part: str
     base_link: str
     base: torch.Tensor
     joints: tuple[str, ...]
     nominal_zero: torch.Tensor
-    camera_uid: str | None
     camera_link: str | None
     mount_cv: torch.Tensor | None
     zero: slice
@@ -120,11 +119,26 @@ class CalibrationProfile:
                 "Unsupported calibration fields; supply rigid baselines and constant zeros only"
             )
         self.device = torch.device(device)
+        # Accept legacy inline routes, but keep the versioned document free
+        # of simulator UIDs, control parts and gripper endpoint names.
+        self._legacy_json = json.dumps(
+            data, sort_keys=True, allow_nan=False, separators=(",", ":")
+        )
+        data = json.loads(self._legacy_json)
+        arms = data["arms"]
+        inline = {}
+        for arm in arms:
+            row = {k: arm.pop(k) for k in ("robot_uid", "part", "eef") if k in arm}
+            camera = arm.get("camera")
+            if isinstance(camera, dict) and "uid" in camera:
+                row["camera_uid"] = camera.pop("uid")
+            if row:
+                inline[arm["arm_id"]] = row
         self._json = json.dumps(
             data, sort_keys=True, allow_nan=False, separators=(",", ":")
         )
         self.digest = hashlib.sha256(self._json.encode()).hexdigest()
-        arms = data["arms"]
+        self._legacy_digest = hashlib.sha256(self._legacy_json.encode()).hexdigest()
         ids = [_name(a["arm_id"], "arm_id") for a in arms]
         if not ids or len(set(ids)) != len(ids):
             raise ValueError("arm_id values must be unique and nonempty")
@@ -186,14 +200,11 @@ class CalibrationProfile:
         for arm in arms:
             if set(arm) - {
                 "arm_id",
-                "robot_uid",
-                "part",
                 "base_link",
                 "base",
                 "joint_names",
                 "zero",
                 "camera",
-                "eef",
             }:
                 raise ValueError(f"Unsupported arm parameters for {arm['arm_id']}")
             key = arm["arm_id"]
@@ -210,14 +221,11 @@ class CalibrationProfile:
             zeros = _array(arm.get("zero", [0.0] * len(joints)), (len(joints),), "zero")
             camera = arm.get("camera")
             if camera is not None:
-                if set(camera) != {"uid", "parent", "mount_cv", "cov_b"}:
+                if set(camera) != {"parent", "mount_cv", "cov_b"}:
                     raise ValueError(
-                        "A wrist camera requires uid, parent, mount_cv and cov_b"
+                        "A wrist camera requires parent, mount_cv and cov_b"
                     )
-                uid = _name(camera["uid"], "camera UID")
-                if uid in cameras:
-                    raise ValueError(f"Duplicate camera {uid}")
-                cameras[uid] = factor_covariance(
+                cameras[key] = factor_covariance(
                     _array(camera["cov_b"], (6, 6), "cov_b"), 6
                 )
             layout[key] = (
@@ -249,8 +257,6 @@ class CalibrationProfile:
                     "Only Gaussian and uniform geometry posteriors are supported"
                 )
         self.arms: dict[str, _Arm] = {}
-        self.routes: dict[str, tuple[str, str]] = {}
-        self.end_effectors: dict[str, str] = {}
         self.residual_factors = {k: v.to(self.device) for k, v in cameras.items()}
         for a in arms:
             k = a["arm_id"]
@@ -258,13 +264,10 @@ class CalibrationProfile:
             camera = a.get("camera")
             self.arms[k] = _Arm(
                 k,
-                _name(a["robot_uid"], "robot UID"),
-                _name(a["part"], "control part"),
                 _name(a["base_link"], "base_link"),
                 bases[k].to(self.device),
                 joints,
                 zeros.to(self.device),
-                camera["uid"] if camera else None,
                 _name(camera["parent"], "camera parent") if camera else None,
                 (
                     _pose(camera["mount_cv"], "mount_cv").to(self.device)
@@ -275,27 +278,37 @@ class CalibrationProfile:
                 wrist,
                 reserve(6 if camera else 0),
             )
-            arm = self.arms[k]
-            self.routes[k] = (arm.uid, arm.part)
-            if "eef" in a:
-                spec = a["eef"]
-                if not isinstance(spec, dict) or set(spec) != {"id", "part"}:
-                    raise ValueError(
-                        f"{k}: eef requires a logical id and a native part"
-                    )
-                name = _name(spec["id"], "eef ID")
-                part = _name(spec["part"], "eef part")
-                if name in ids or name in self.routes or part == arm.part:
-                    raise ValueError(
-                        f"{k}: duplicate logical ID or overlapping eef part"
-                    )
-                self.routes[name] = (arm.uid, part)
-                self.end_effectors[name] = k
         self.sample_width = cursor
+        self.default_binding = CalibrationBinding(self, inline) if inline else None
 
-    def to_dict(self) -> dict[str, Any]:
-        """Return an independent JSON-compatible profile for Gym or persistence."""
-        return json.loads(self._json)
+    def bind(self, mapping: Mapping[str, Any] | None = None) -> CalibrationBinding:
+        """Resolve scene routes without changing the profile or its identity.
+
+        Supply one row per logical arm. A row names its robot_uid, part,
+        optional camera_uid and optional eef with id and part. Omission is
+        supported only for declarations with complete legacy inline bindings.
+        """
+        if mapping is not None:
+            return CalibrationBinding(self, mapping)
+        if self.default_binding is None:
+            raise ValueError(
+                "Supply a scene binding for a portable calibration profile"
+            )
+        return self.default_binding
+
+    @property
+    def routes(self) -> Mapping[str, tuple[str, str]]:
+        """Legacy inline routes. Live integrations use the session binding."""
+        return self.bind().routes
+
+    @property
+    def end_effectors(self) -> Mapping[str, str]:
+        """Legacy inline grippers keyed by logical endpoint."""
+        return self.bind().end_effectors
+
+    def to_dict(self, *, include_binding: bool = True) -> dict[str, Any]:
+        """Return a detached document, optionally stripping legacy scene defaults."""
+        return json.loads(self._legacy_json if include_binding else self._json)
 
     @classmethod
     def load(
@@ -309,7 +322,7 @@ class CalibrationProfile:
             path.name == "profile.json"
             and len(version) == 64
             and all(ch in "0123456789abcdef" for ch in version)
-            and profile.digest != version
+            and version not in (profile.digest, profile._legacy_digest)
         ):
             raise ValueError("Profile does not match its version directory")
         return profile
@@ -396,9 +409,9 @@ class CalibrationProfile:
         )
         result[:, : self.width] = self.shift + gamma * delta
         for a in self.arms.values():
-            if a.camera_uid:
+            if a.camera_link:
                 result[:, a.residual] = (
-                    result[:, a.residual] @ self.residual_factors[a.camera_uid].T
+                    result[:, a.residual] @ self.residual_factors[a.arm_id].T
                 )
         return result
 
@@ -418,6 +431,13 @@ class CalibrationProfile:
             return torch.zeros(
                 (len(keys), self.sample_width), dtype=torch.float64, device=self.device
             )
+        if distribution == "calibrated":
+            # The deployed center includes the projected geometry correction.
+            # Residual camera noise and geometry noise are both exactly zero.
+            draws = self.to_world.new_zeros((len(keys), self.sample_width))
+            if self.factor is not None:
+                draws[:, : self.width] = self.shift
+            return draws
         if self.distribution is None or distribution != self.distribution:
             raise ValueError(f"Unknown calibration distribution {distribution}")
         noise = np.empty((len(keys), self.sample_width))
@@ -431,7 +451,7 @@ class CalibrationProfile:
             )
             for stream, a in zip(
                 streams[1:],
-                (a for a in self.arms.values() if a.camera_uid),
+                (a for a in self.arms.values() if a.camera_link),
                 strict=True,
             ):
                 noise[i, a.residual] = np.random.default_rng(stream).standard_normal(6)

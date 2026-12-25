@@ -30,9 +30,11 @@ from embodichain.compute.calibration import pose_delta
 from embodichain.utils.math import trans_matrix_to_xyz_quat
 
 from .profile import CalibrationProfile
+from ._binding import CalibrationBinding
 
 if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager
+    from embodichain.lab.sim.objects import Robot
 
 __all__ = ["CalibrationSession"]
 
@@ -75,7 +77,13 @@ class CalibrationSession:
     joint order. A failed reset blocks commands until those rows recover.
     """
 
-    def __init__(self, sim: SimulationManager, profile: CalibrationProfile) -> None:
+    def __init__(
+        self,
+        sim: SimulationManager,
+        profile: CalibrationProfile,
+        *,
+        binding: CalibrationBinding | Mapping[str, Any] | None = None,
+    ) -> None:
         self.sim = sim
         self.profile = profile
         source = profile.to_dict().get("source")
@@ -87,6 +95,9 @@ class CalibrationSession:
             "embodichain.piper-import/1",
             "embodichain.fitted/1",
         }
+        self.binding = profile.bind(
+            binding.to_dict() if isinstance(binding, CalibrationBinding) else binding
+        )
         self.robots = {}
         self.cameras = {}
         self._intrinsics = {}
@@ -110,23 +121,21 @@ class CalibrationSession:
         owners = {}
         for group in profile.installations:
             for key in group.ids:
-                uid = profile.arms[key].uid
+                uid = self.binding.routes[key][0]
                 if uid in owners and (
                     owners[uid] is not group or group.kind not in ("fixed", "anchored")
                 ):
                     raise ValueError(f"Independent bases cannot share robot {uid}")
                 owners[uid] = group
         for key, arm in profile.arms.items():
-            uid = arm.uid
+            uid, part = self.binding.routes[key]
             robot = sim.get_robot(uid)
             if (
                 robot is None
                 or not robot.control_parts
-                or arm.part not in robot.control_parts
+                or part not in robot.control_parts
             ):
-                raise ValueError(
-                    f"{key}: missing robot or control part {uid}/{arm.part}"
-                )
+                raise ValueError(f"{key}: missing robot or control part {uid}/{part}")
             if calibrated:
                 from embodichain.lab.sim.cfg.source import _asset_file_path
                 from ._kinematics import _check_kinematics
@@ -135,6 +144,11 @@ class CalibrationSession:
                 if not path or not str(path).lower().endswith(".urdf"):
                     raise ValueError(f"{key}: a matching calibrated URDF is required")
                 _check_kinematics(path, source["joints"][key])
+                scale = torch.as_tensor(robot.cfg.body_scale, dtype=torch.float64)
+                if scale.shape != (3,) or not torch.equal(
+                    scale, torch.ones_like(scale)
+                ):
+                    raise ValueError(f"{key}: calibrated URDF requires unit body scale")
             self.robots[uid] = robot
             q = robot.get_qpos()
             if q.device != profile.to_world.device:
@@ -142,23 +156,21 @@ class CalibrationSession:
             zeros = [robot.joint_names.index(j) for j in arm.joints]
             self._zero_ids[key] = zeros
             if uid not in self._initial:
-                self._initial[uid] = torch.as_tensor(
-                    robot.cfg.init_qpos, device=q.device, dtype=q.dtype
-                ).clone()
+                self._initial[uid] = robot._initial_joint_positions().to(q).clone()
                 initial_bias[uid] = torch.zeros_like(q)
             # Rigid installation between the calibration datum and the asset root.
             base = robot.get_link_pose(arm.base_link, to_matrix=True).double()
             offset = torch.linalg.inv(base) @ robot.get_local_pose(True).double()
             _check(offset, offset[:1].expand_as(offset), f"{key} base-to-root")
             self._mounts[key] = offset[0]
-            if arm.camera_uid:
-                cam = sim.get_sensor(arm.camera_uid)
+            if camera_uid := self.binding.cameras.get(key):
+                cam = sim.get_sensor(camera_uid)
                 if (
                     cam is None
                     or cam.cfg.extrinsics.parent != f"{uid}/{arm.camera_link}"
                 ):
                     raise ValueError(
-                        f"{key}: camera {arm.camera_uid} must be mounted on {uid}/{arm.camera_link}"
+                        f"{key}: camera {camera_uid} must be mounted on {uid}/{arm.camera_link}"
                     )
                 if calibrated:
                     expected = source["cameras"][key]
@@ -176,13 +188,13 @@ class CalibrationSession:
                             f"{key}: incompatible calibrated camera intrinsics or resolution"
                         )
                     fx, fy, cx, cy = expected["intrinsics"]
-                    self._intrinsics[arm.camera_uid] = torch.tensor(
+                    self._intrinsics[camera_uid] = torch.tensor(
                         [[fx, 0, cx], [0, fy, cy], [0, 0, 1]],
                         device=profile.device,
                         dtype=torch.float32,
                     )
-                self.cameras[arm.camera_uid] = cam
-        for name, (uid, part) in profile.routes.items():
+                self.cameras[camera_uid] = cam
+        for name, (uid, part) in self.binding.routes.items():
             robot = self.robots[uid]
             if part not in robot.control_parts:
                 raise ValueError(f"{name}: missing robot or control part {uid}/{part}")
@@ -196,30 +208,34 @@ class CalibrationSession:
             self.joint_names.extend(f"{name}/{robot.joint_names[j]}" for j in ids)
             self.parts[name] = list(range(start, len(self.joint_names)))
             self._indices[name] = torch.tensor(ids, device=profile.device)
-        self._binding = _digest(
-            {
-                "packed_joints": self.joint_names,
-                "robots": {
-                    uid: [list(robot.joint_names), self._initial[uid].tolist()]
-                    for uid, robot in self.robots.items()
-                },
-                "cameras": {
-                    uid: [
-                        cam.cfg.width,
-                        cam.cfg.height,
-                        cam.cfg.intrinsics,
-                    ]
-                    for uid, cam in self.cameras.items()
-                },
-            }
+        layout = {
+            "packed_joints": self.joint_names,
+            "robots": {
+                uid: [list(robot.joint_names), self._initial[uid].tolist()]
+                for uid, robot in self.robots.items()
+            },
+            "cameras": {
+                uid: [
+                    cam.cfg.width,
+                    cam.cfg.height,
+                    cam.cfg.intrinsics,
+                ]
+                for uid, cam in self.cameras.items()
+            },
+        }
+        self._binding = _digest({**layout, "routes": self.binding.to_dict()})
+        # Original recordings hashed scene defaults into the profile instead.
+        # Never accept that pair when rebinding the same geometry elsewhere.
+        self._legacy_identity = (
+            (profile._legacy_digest, _digest(layout))
+            if profile.default_binding is not None
+            and self.binding.to_dict() == profile.default_binding.to_dict()
+            else None
         )
         self._packed_bias = self.pack(initial_bias)
-        self.limits = self.pack(
-            {uid: r.body_data.qpos_limits for uid, r in self.robots.items()}
-        )
         self._dispatch = {}
         for uid in self.robots:
-            keys = [k for k, (owner, _) in profile.routes.items() if owner == uid]
+            keys = [k for k, (owner, _) in self.binding.routes.items() if owner == uid]
             self._dispatch[uid] = (
                 torch.tensor(
                     [i for k in keys for i in self.parts[k]], device=profile.device
@@ -235,6 +251,18 @@ class CalibrationSession:
         }
         # Check shared fixed mounts even before the first episode.
         self._plan(profile.sample([(0, 0)], seed=0, distribution="nominal"))
+
+    @property
+    def limits(self) -> torch.Tensor:
+        """Gather current physical limits, including changes to individual worlds."""
+        return self.pack(
+            {uid: r.body_data.qpos_limits for uid, r in self.robots.items()}
+        )
+
+    @property
+    def encoder_limits(self) -> torch.Tensor:
+        """Translate the physical interval by the same zero used to encode targets."""
+        return self.limits - self._packed_bias.unsqueeze(-1)
 
     def invalidate(self, env_ids: torch.Tensor) -> None:
         """Block commands when the host aborts a reset after application."""
@@ -273,12 +301,12 @@ class CalibrationSession:
         """Reject incompatible or modified recorder snapshots before application."""
         if (
             not isinstance(record, Mapping)
-            or record.get("profile") != self.profile.digest
-            or record.get("binding") != self._binding
+            or (record.get("profile"), record.get("binding"))
+            not in ((self.profile.digest, self._binding), self._legacy_identity)
             or record.get("joint_names") != self.joint_names
             or record.get("command_space") != "encoder_absolute"
             or record.get("distribution")
-            not in ("off", "nominal", "joint_gaussian", "joint_uniform")
+            not in ("off", "nominal", "calibrated", "joint_gaussian", "joint_uniform")
             or record.get("sample_id") != _sample_identity(record)
             or record.get("record_digest")
             != _digest({k: v for k, v in record.items() if k != "record_digest"})
@@ -291,7 +319,7 @@ class CalibrationSession:
         zeros = {}
         cameras = {}
         for key, a in self.profile.arms.items():
-            uid = a.uid
+            uid = self.binding.routes[key][0]
             root = bases[key] @ self._mounts[key]
             if uid in roots:
                 _check(root, roots[uid], f"incompatible fixed assembly {uid}")
@@ -303,8 +331,8 @@ class CalibrationSession:
             zeros[uid][:, self._zero_ids[key]] = (
                 a.nominal_zero + draws[:, a.zero]
             ).float()
-            if a.camera_uid:
-                cameras[a.camera_uid] = (
+            if camera_uid := self.binding.cameras.get(key):
+                cameras[camera_uid] = (
                     a.mount_cv
                     @ pose_delta(draws[:, a.wrist])
                     @ pose_delta(draws[:, a.residual])
@@ -323,9 +351,9 @@ class CalibrationSession:
                 root[off] = self._native_roots[uid][rows].to(root)
                 zeros[uid][off] = 0
             for key, arm in self.profile.arms.items():
-                bases[key][off] = roots[arm.uid][off] @ torch.linalg.inv(
-                    self._mounts[key]
-                )
+                bases[key][off] = roots[self.binding.routes[key][0]][
+                    off
+                ] @ torch.linalg.inv(self._mounts[key])
             for uid, mount in mounts.items():
                 mount[off] = self._native_cameras[uid][rows]
         return roots, zeros, mounts, bases
@@ -346,12 +374,56 @@ class CalibrationSession:
             uid: c.get_local_pose(True)[ids] for uid, c in self.cameras.items()
         }
 
-    def _restore(self, ids: list[int], snapshot: tuple[dict, dict]) -> None:
-        states, cameras = snapshot
+    def _write_states(
+        self,
+        ids: list[int],
+        states: dict[str, dict[str, torch.Tensor]],
+        *,
+        restoring: bool = False,
+    ) -> None:
+        newton = self.sim.physics.name == "newton"
+        if newton:
+            from embodichain.lab.sim.objects.backends.newton import (
+                _requires_mujoco_reset,
+            )
+
+            if _requires_mujoco_reset(self.sim.spawn_result):
+                from embodichain.lab.sim.objects.backends.scene import (
+                    _write_mujoco_articulations,
+                )
+
+                # The packed prefix is calibrated. Carry other world members
+                # through the same solver write, including during rollback.
+                names = list(self.robots)
+                names.extend(
+                    uid
+                    for uid in self.sim.get_robot_uid_list()
+                    if uid not in self.robots
+                )
+                names.extend(self.sim.get_articulation_uid_list())
+                batch = self.sim._newton_articulation_reset_batch(names, ids)
+                robots = list(self.robots.values())
+                _write_mujoco_articulations(
+                    batch,
+                    robots,
+                    robots[0]._resolve_env_ids(ids),
+                    [states[uid] for uid in self.robots],
+                )
+                return
         for uid, values in states.items():
             self.robots[uid].set_state(
-                env_ids=ids, **values, clamp_qpos=False, clamp_target_qpos=False
+                env_ids=ids,
+                **values,
+                clear_dynamics=not newton and not restoring,
+                clamp_qpos=not restoring,
+                clamp_target_qpos=not restoring,
             )
+        if newton and not restoring:
+            self.sim.clear_articulation_dynamics(env_ids=ids)
+
+    def _restore(self, ids: list[int], snapshot: tuple[dict, dict]) -> None:
+        states, cameras = snapshot
+        self._write_states(ids, states, restoring=True)
         for uid, pose in cameras.items():
             self.cameras[uid].set_local_pose(pose, env_ids=ids)
         if cameras:
@@ -370,23 +442,23 @@ class CalibrationSession:
         for uid, root in roots.items():
             r = self.robots[uid]
             _check(r.get_local_pose(True)[ids], root, uid)
-            q = self._initial[uid] + zeros[uid]
+            q = r._project_reset_positions(self._initial[uid] + zeros[uid])
             _check(r.get_qpos()[ids], q, uid + "/qpos")
             _check(r.get_qpos(target=True)[ids], q, uid + "/target")
         for k, a in self.profile.arms.items():
-            r = self.robots[a.uid]
+            r = self.robots[self.binding.routes[k][0]]
             _check(
                 r.get_link_pose(a.base_link, to_matrix=True)[ids], bases[k], k + "/base"
             )
-            if a.camera_uid:
-                cam = self.cameras[a.camera_uid]
-                if a.camera_uid in self._intrinsics:
+            if camera_uid := self.binding.cameras.get(k):
+                cam = self.cameras[camera_uid]
+                if camera_uid in self._intrinsics:
                     _check(
                         cam.get_intrinsics()[ids],
-                        self._intrinsics[a.camera_uid],
+                        self._intrinsics[camera_uid],
                         k + "/intrinsics",
                     )
-                mount = cameras[a.camera_uid]
+                mount = cameras[camera_uid]
                 _check(cam.get_local_pose(True)[ids], mount, k + "/mount")
                 parent = r.get_link_pose(a.camera_link, to_matrix=True)[ids]
                 _check(cam.get_arena_pose(True)[ids], parent @ mount, k + "/camera")
@@ -485,23 +557,16 @@ class CalibrationSession:
                 record["record_digest"] = _digest(record)
         targets = {}
         for uid, r in self.robots.items():
-            q = self._initial[uid] + zeros[uid]
+            q = r._project_reset_positions(self._initial[uid] + zeros[uid])
             _limits(q, r.body_data.qpos_limits[ids], uid)
-            targets[uid] = q
+            targets[uid] = dict(
+                root_pose=trans_matrix_to_xyz_quat(roots[uid]).float(),
+                qpos=q,
+                target_qpos=q,
+            )
         snapshot = self._snapshot(ids)
-        # Newton owns solver history per world, shared by all of its articulations.
-        reset_world = self.sim.physics.name == "newton"
         try:
-            for uid, r in self.robots.items():
-                r.set_state(
-                    env_ids=ids,
-                    root_pose=trans_matrix_to_xyz_quat(roots[uid]).float(),
-                    qpos=targets[uid],
-                    target_qpos=targets[uid],
-                    clear_dynamics=not reset_world,
-                )
-            if reset_world:
-                self.sim.clear_articulation_dynamics(env_ids=ids)
+            self._write_states(ids, targets)
             for uid, c in self.cameras.items():
                 c.set_local_pose(cameras[uid], env_ids=ids)
             self._verify(ids, plan)
@@ -537,6 +602,11 @@ class CalibrationSession:
                 self._invalid.update(ids)
                 raise
 
+    def native_part(self, name: str) -> tuple[Robot, str]:
+        """Resolve a logical arm or gripper to the native evaluation layout."""
+        uid, part = self.binding.routes[name]
+        return self.robots[uid], part
+
     def select_part(self, name: str, values: torch.Tensor) -> torch.Tensor:
         """Gather one arm or end effector in profile order.
 
@@ -554,7 +624,7 @@ class CalibrationSession:
         return torch.cat(
             [
                 self.select_part(k, values[uid])
-                for k, (uid, _) in self.profile.routes.items()
+                for k, (uid, _) in self.binding.routes.items()
             ],
             dim=1,
         )
@@ -635,7 +705,7 @@ class CalibrationSession:
                     if layout == "robot"
                     else positions[k]
                 )
-                for k, (uid, _) in self.profile.routes.items()
+                for k, (uid, _) in self.binding.routes.items()
             ],
             dim=-1,
         ).to(self._packed_bias)
@@ -661,16 +731,17 @@ class CalibrationSession:
             )
         if encoder.shape != (self.sim.num_envs, len(self.joint_names)):
             raise ValueError("Invalid packed encoder command shape")
-        physical = self._physical_target(encoder)
-        # One validation barrier for the complete batch, before any target write.
+        # Validate the inverse image of the physical interval. A second comparison
+        # of encoded positions against the physical bounds rejects legal commands.
         low, high = self.limits.unbind(-1)
         if not (
-            (encoder >= low)
-            & (encoder <= high)
-            & (physical >= low)
-            & (physical <= high)
+            (encoder >= low - self._packed_bias)
+            & (encoder <= high - self._packed_bias)
+            & torch.isfinite(encoder)
         ).all():
             raise ValueError("Command outside encoder or physical limits")
+        # Counter roundoff at an exactly encoded physical endpoint.
+        physical = self._physical_target(encoder).clamp(low, high)
         for uid, (cols, indices) in self._dispatch.items():
             self.robots[uid].set_qpos(
                 qpos=physical.index_select(1, cols), joint_ids=indices

@@ -21,12 +21,12 @@ from __future__ import annotations
 import math
 import secrets
 from collections.abc import Mapping, Sequence
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import torch
 from tensordict import TensorDict
 
+from embodichain.lab.calibration._binding import CalibrationBinding
 from embodichain.lab.calibration.profile import CalibrationProfile
 from embodichain.lab.calibration.session import CalibrationSession
 from ..cfg import EventCfg, SceneEntityCfg
@@ -38,7 +38,9 @@ if TYPE_CHECKING:
 __all__ = ["ApplyCalibratedRandomization"]
 
 
-def _profile_for_env(env: EmbodiedEnv) -> CalibrationProfile | None:
+def _profile_for_env(
+    env: EmbodiedEnv,
+) -> tuple[CalibrationProfile, CalibrationBinding] | tuple[None, None]:
     """Preflight before filtering disabled sensors or declaring scene objects."""
     events = getattr(env.cfg, "events", None)
     terms = (
@@ -66,7 +68,7 @@ def _profile_for_env(env: EmbodiedEnv) -> CalibrationProfile | None:
     if not selected:
         if getattr(env.cfg, "additional_robots", None):
             raise ValueError("Multiple robots require a calibration reset event")
-        return None
+        return None, None
     if len(selected) != 1 or selected[0].mode != "reset":
         raise ValueError("Declare exactly one calibration event in reset mode")
     if (
@@ -87,7 +89,8 @@ def _profile_for_env(env: EmbodiedEnv) -> CalibrationProfile | None:
         if "fpath" in source
         else CalibrationProfile(source, device=env.sim_cfg.device)
     )
-    uids = {a.uid for a in profile.arms.values()}
+    binding = profile.bind(params.get("binding"))
+    uids = binding.robot_uids
     entities = [cfg.uid for cfg in params["entity_cfgs"]]
     if len(set(entities)) != len(entities) or set(entities) != uids:
         raise ValueError(
@@ -95,12 +98,21 @@ def _profile_for_env(env: EmbodiedEnv) -> CalibrationProfile | None:
         )
     if profile.residual_factors and not env.cfg.enable_sensor:
         raise ValueError("Calibration requires the configured wrist cameras")
-    resources = uids.union(profile.residual_factors)
+    resources = uids.union(binding.cameras.values())
     for name, term in writes:
         targets = [term.params.get("entity_cfg"), *term.params.get("entity_cfgs", ())]
         if any(getattr(t, "uid", None) in resources for t in targets):
             raise ValueError(f"Calibration conflicts with event {name}")
-    return profile
+    return profile, binding
+
+
+class _EncoderData:
+    def __init__(self, session: CalibrationSession) -> None:
+        self._session = session
+
+    @property
+    def qpos_limits(self) -> torch.Tensor:
+        return self._session.encoder_limits
 
 
 class _EncoderRobot:
@@ -115,7 +127,7 @@ class _EncoderRobot:
         # Observation capture caches physical state by asset UID.
         while self.uid in session.sim.asset_uids:
             self.uid = "_" + self.uid
-        self.body_data = SimpleNamespace(qpos_limits=session.limits)
+        self.body_data = _EncoderData(session)
 
     def get_joint_ids(
         self, name: str | None = None, remove_mimic: bool = False
@@ -165,7 +177,7 @@ class ApplyCalibratedRandomization(Functor):
         params = cfg.params
         distribution = params.get("distribution", "joint_gaussian")
         if (
-            distribution not in ("off", "nominal")
+            distribution not in ("off", "nominal", "calibrated")
             and distribution != env.calibration.profile.distribution
         ):
             raise ValueError("Calibration distribution requires a matching posterior")
@@ -186,6 +198,7 @@ class ApplyCalibratedRandomization(Functor):
         worker: int = 0,
         command_space: str = "encoder_absolute",
         verify_on_reset: bool = True,
+        binding: dict[str, Any] | None = None,
     ) -> None:
         if isinstance(env_ids, slice):
             env_ids = torch.arange(env.num_envs, device=env.device)[env_ids]

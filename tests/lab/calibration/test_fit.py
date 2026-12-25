@@ -21,6 +21,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -198,6 +199,55 @@ def test_joint_fit_projection_version_and_drift(tmp_path: Path) -> None:
         verify_calibration(p, raw)
     with pytest.raises(ValueError, match="overwrite"):
         save_version(tmp_path, p, {**r, "passed": False})
+
+
+def test_portable_fit_reproduces_qualified_center(tmp_path: Path) -> None:
+    """Scene names cannot change the survey or the projected center."""
+    from embodichain.lab.calibration.fit import _Capture, _Observations
+
+    raw = _survey()
+    raw["limits"]["probe/position_mm"] = 0.5
+    p, report = fit_calibration(raw)
+    assert report["passed"]
+    path = save_version(tmp_path, p, report) / "profile.json"
+    portable = CalibrationProfile.load(path)
+    assert portable.default_binding is None
+    robot = SimpleNamespace(
+        cfg=SimpleNamespace(
+            fpath=raw["chains"]["probe"]["urdf"], body_scale=(1.1,) * 3
+        ),
+        control_parts={"arm": ["j4", "j5"]},
+    )
+    with pytest.raises(ValueError, match="unit body scale"):
+        CalibrationSession(
+            SimpleNamespace(num_envs=1, get_robot=lambda uid: robot),
+            portable,
+            binding=p.bind(),
+        )
+    raw["profile"]["arms"][0].update(robot_uid="station", part="joints")
+    raw["profile"]["arms"][0]["camera"]["uid"] = "other_camera"
+    renamed, renamed_report = fit_calibration(raw)
+    assert renamed.digest == p.digest
+    assert save_version(tmp_path, renamed, renamed_report) == path.parent
+    assert portable.bind(renamed.bind().to_dict()).cameras["probe"] == "other_camera"
+    checkpoint = verify_calibration(portable, raw)
+    assert checkpoint["passed"]
+    raw["profile"] = portable.to_dict()
+    raw["profile"].pop("posterior")
+    c = _Capture(raw, tmp_path)
+    center = portable.sample(
+        [(1, 3), (0, 0)], seed=11, distribution="calibrated"
+    ).numpy()
+    np.testing.assert_array_equal(center[0], center[1])
+    assert not center[:, portable.width :].any()
+    for split, expected in (("holdout", report), ("check", checkpoint)):
+        obs = _Observations(c, split)
+        x = np.zeros(c.width)
+        assert obs.metrics(x)["probe/position_mm"] > 0.5
+        x[: portable.width] = center[0, : portable.width]
+        assert obs.metrics(x)["probe/position_mm"] == pytest.approx(
+            expected["metrics"]["probe/position_mm"]
+        )
 
 
 def test_verification_keeps_fitted_coverage_and_noise(tmp_path: Path) -> None:

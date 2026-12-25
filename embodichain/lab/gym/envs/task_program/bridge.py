@@ -2058,6 +2058,11 @@ class TaskProgramDemoBridge:
             action = ControllerAction(
                 value, metadata=metadata, calibration_ids=action.calibration_ids
             )
+            # A cached encoder hold may replace a measured position after the
+            # policy was checked. Validate exactly what the host will consume.
+            factory = self._sink._controller_action_factory
+            if factory is not None:
+                factory.check_hold(action.value)
         lifecycle.pending_action = action.snapshot()
         lifecycle.yielded_action_count += 1
         yield action

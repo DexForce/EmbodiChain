@@ -344,9 +344,14 @@ def _get_evaluation_state(
         key = ("evaluation_robot", part, quantity)
 
         def produce() -> ObservationSample:
-            values = env.robot.get_qpos(name=part, target=quantity == "command")
+            from embodichain.lab.task_program.integrations.simulation.bindings import (
+                _evaluation_part,
+            )
+
+            robot, native_part = _evaluation_part(env.robot, part)
+            values = robot.get_qpos(name=native_part, target=quantity == "command")
             names = tuple(
-                env.robot.joint_names[i] for i in env.robot.get_joint_ids(name=part)
+                robot.joint_names[i] for i in robot.get_joint_ids(name=native_part)
             )
             descriptor = ObservationDescriptor(
                 part,

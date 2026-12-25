@@ -205,7 +205,9 @@ opts into task-owned `runtime_services.obstacle_avoidance`. The closed
 parallel validator. The generator routes adaptive `ik_interp` free-space
 joint keyframes after IK, retaining the physical row order and all required
 goals. `simulation/_avoidance_world.py` owns unit-scale URDF and rigid-body geometry,
-including idle robots. Each held resource binds a physical carrier
+including idle robots. Resolve packed joints from the active session binding
+and refresh each selected row's native bounds with its measured positions
+for planning and dispatch. Each held resource binds a physical carrier
 frame and a semantic object. The world groups carriers by physical body,
 measures their attachments and checks every shape once per pose. Contact
 permissions name specific pads and supports. Shared loads require agreement
@@ -306,7 +308,10 @@ generator. FK and IK route to the native robot and part, preserving selected
 arena order. Do not use the encoder-space Gym robot as the planning robot.
 Idle columns come from physical drive targets. The command sink converts the
 assembled command once, including observed holds, and preserves sample IDs
-through decoration and abort. A local reset revision invalidates bridges that
+through decoration and abort. Recheck the final command against live obstacles
+after substituting any rejected-row holds. For preset evaluation, resolve
+the logical endpoint to the native control part and its joint names.
+A local reset revision invalidates bridges that
 own that row even when replay restores the same sample ID.
 
 Expert position control supports TOPPRA and trapezoidal planners. There is

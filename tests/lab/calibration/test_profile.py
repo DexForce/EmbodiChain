@@ -238,6 +238,13 @@ def test_layered_import_binds_the_corrected_chain_and_supports_uniform_sampling(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data))
     p = load_roboras_package(tmp_path, binding, group="G3")
+    physical = {
+        key: value
+        for key, value in spec.items()
+        if key not in ("robot_uid", "camera_uid", "part")
+    }
+    offline = load_roboras_package(tmp_path, dict(binding, arms=[physical]), group="G3")
+    assert offline.digest == p.digest and offline.default_binding is None
     assert p.arms["supply"].nominal_zero.tolist() == pytest.approx(
         [-0.01, 0.01, 0.01, 0.01]
     )

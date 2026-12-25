@@ -24,7 +24,13 @@ The `__init__.py` of the randomization package re-exports everything via `from .
 `ApplyCalibratedRandomization` in `managers/randomization/calibrated.py`
 is a reset event. It consumes one `entity_cfgs` entry per physical UID.
 `embodichain/lab/calibration/profile.py` owns the ordered parameter blocks,
-installation constraints and posterior. An empty constraint list gives each
+installation constraints and posterior. Published versions exclude scene
+names. Bind logical IDs to robot UIDs, parts, optional hand endpoints and
+camera UIDs in the event's `params.binding` or with `profile.bind(mapping)`.
+`_binding.py` validates those routes separately from physical identity.
+Legacy inline declarations supply defaults. Use `calibrated` to reproduce
+the verified posterior center, `nominal` for the unshifted baseline and
+`off` for prepared asset geometry. An empty constraint list gives each
 arm a free base. Only a fixed group or anchored bases can share a root.
 `embodichain/compute/calibration/` owns tensor geometry, estimation and
 bench identification. The [workflow](../../../examples/sim/task_program/calibrated_arms/calibration.md)
@@ -44,6 +50,9 @@ diagnostics, with no implicit changes to simulation dynamics.
 
 `CalibrationSession` binds physical instances after prepare. For Newton, write
 all robot states before clearing solver history once per selected world.
+Sparse MuJoCo inputs need one complete-world write for reset and rollback.
+Initial poses use native state order. Read live physical bounds by row
+and subtract its zero offsets for the encoder view.
 Never reset a single articulation's solver history in isolation. The calibrated
 Gym joint view uses encoder coordinates in profile order. Query
 `env.robots[uid]` for physical robot state or FK. Never apply the same bias in
@@ -61,8 +70,8 @@ freezes encoder commands across the three modes to preserve zero-offset effects.
 For [Task Program experts](../task-programs/execution.md#independent-calibrated-arms),
 map resource endpoints to logical arm IDs. Packed planning states remain
 physical. Only the Gym command boundary subtracts the sampled zero offsets.
-An optional `arms[].eef` mapping adds its logical `id` immediately after the
-arm in `CalibrationProfile.routes`. Its native `part` uses the parent's
+An optional `eef` binding adds its logical `id` immediately after the
+arm in `session.binding.routes`. Its native `part` uses the parent's
 robot UID. A hand contributes non-mimic command columns and zero bias,
 without extending the geometry parameter blocks or the posterior.
 

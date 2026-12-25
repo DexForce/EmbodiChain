@@ -190,7 +190,7 @@ class _World:
         self.grouped = False
         self.phases: dict[int, dict[_Payload, str]] = {}
         self.horizon = prediction_horizon_s
-        self._observed: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+        self._observed: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
         self._history: dict[int, tuple[int, np.ndarray, np.ndarray]] = {}
         self.support_endpoints: dict[tuple[int, str], np.ndarray] = {}
         self._grasp_refs: dict[tuple[int, _Payload], Any] = {}
@@ -228,13 +228,10 @@ class _World:
         self.factors = np.array([m[2] for m in mimic])
         self.biases = np.array([m[3] for m in mimic])
         self.columns = self._physical_columns(offsets)
-        self.limits = _numpy(
+        limits = _numpy(
             torch.cat([r.body_data.qpos_limits for r in self.robots.values()], dim=1)
         )
-        if (
-            not np.isfinite(self.limits).all()
-            or (self.limits[..., 1] < self.limits[..., 0]).any()
-        ):
+        if not np.isfinite(limits).all() or (limits[..., 1] < limits[..., 0]).any():
             raise ValueError("Avoidance requires finite ordered joint bounds")
 
         count = self.model.ngeoms
@@ -488,7 +485,7 @@ class _World:
         if session is None or session.sim is not self.sim:
             raise ValueError("Unknown physical robot for avoidance")
         columns = np.full(robot.dof, -1, dtype=int)
-        for logical, (uid, part) in session.profile.routes.items():
+        for logical, (uid, part) in session.binding.routes.items():
             native = self.robots[uid]
             if session.robots[uid] is not native:
                 raise ValueError("Stale native robot binding")
@@ -545,14 +542,27 @@ class _World:
                 dim=1,
             )
         )
-        q = _numpy(
-            torch.cat(
-                [r.get_qpos().index_select(0, rows) for r in self.robots.values()],
-                dim=1,
-            )
+        # Gather the live per-world joint limits in the same transfer as
+        # the positions. Keep native robot and selected world order intact.
+        positions = torch.cat(
+            [r.get_qpos().index_select(0, rows) for r in self.robots.values()], dim=1
         )
-        if not np.isfinite(poses).all() or not np.isfinite(q).all():
+        limits = torch.cat(
+            [
+                r.body_data.qpos_limits.index_select(0, rows)
+                for r in self.robots.values()
+            ],
+            dim=1,
+        )
+        state = _numpy(torch.cat((positions, limits.flatten(1)), dim=1))
+        q = state[:, : positions.shape[1]]
+        bounds = state[:, positions.shape[1] :].reshape(
+            len(poses), positions.shape[1], 2
+        )
+        if not np.isfinite(poses).all() or not np.isfinite(state).all():
             raise ParallelSafetyError("Nonfinite physical scene")
+        if (bounds[..., 1] < bounds[..., 0]).any():
+            raise ParallelSafetyError("Invalid physical joint bounds")
         velocities = np.zeros((len(poses), len(self.bodies), 6))
         if self.horizon and self.bodies:
             dynamic = [
@@ -574,7 +584,7 @@ class _World:
         if not np.isfinite(velocities).all():
             raise ParallelSafetyError("Nonfinite obstacle velocity")
         for i, row in enumerate(rows.tolist()):
-            self._observed[row] = q[i], velocities[i]
+            self._observed[row] = q[i], velocities[i], bounds[i]
         return poses, q
 
     def _estimate_kinematic(
@@ -615,10 +625,9 @@ class _World:
         """Set the arena transforms for the next sequence of FK queries."""
         import pinocchio as pin
 
-        self.bounds = self.limits[row]
         transforms = [pin.SE3(p[:3, :3], p[:3, 3]) for p in poses]
         self.roots = transforms[: len(self.chains)]
-        q, velocities = self._observed[row]
+        q, velocities, self.bounds = self._observed[row]
         held = self._held.get(row, {}).copy()
         phases = self.phases.get(row, {})
         stationary = set()

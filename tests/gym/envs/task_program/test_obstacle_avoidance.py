@@ -28,7 +28,6 @@ import yaml
 from embodichain.lab.gym.envs.demo import execute_demo_episode
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg, load_trajectory
 from embodichain.lab.gym.utils.registration import discover_task_packages, make
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     TaskState,
     HeldObjectState,
@@ -198,9 +197,26 @@ def test_parallel_transit(
             )
             actual = robot.get_link_pose(name + "_ee_link", to_matrix=True)
             assert (target[:, :3, 3] - actual[:, :3, 3]).norm(dim=1).max() < 0.015
+        if not crossing:
+            # The planned final hold is valid. A post-plan limit update on
+            # one physical world must also affect the existing gate in
+            # reversed row order. Native setters can change the angle chart,
+            # so exercise them after checking the recorded trajectory.
+            gate = assembly.parallel_safety_validator
+            hold = commands[rows, -1]
+            gate.check(rows, hold)
+            joint = ids[0][0]
+            original = robot.body_data.qpos_limits[0, joint].clone().reshape(1, 2)
+            reduced = original.clone()
+            reduced[0, 1] = 0.5
+            try:
+                robot.set_qpos_limits(reduced, joint_ids=[joint], env_ids=[0])
+                with pytest.raises(ParallelSafetyError, match="environment 0"):
+                    gate.check(rows, hold)
+            finally:
+                robot.set_qpos_limits(original, joint_ids=[joint], env_ids=[0])
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
 
 def test_loaded_transit_prediction_and_live_recovery(tmp_path: Path) -> None:
@@ -329,7 +345,6 @@ def test_loaded_transit_prediction_and_live_recovery(tmp_path: Path) -> None:
         assert len(branches["branch_1"]["calls"][0]["plan_attempts"]) == 1
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.parametrize("deployment", ["cooperative_transport", "group_transport"])
@@ -424,7 +439,6 @@ def test_cooperative_transport_replans_with_closed_grippers(deployment: str) -> 
             )
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
 
 def test_group_wrenches_turn_during_recovery() -> None:
@@ -488,4 +502,3 @@ def test_group_wrenches_turn_during_recovery() -> None:
         assert not sensor.get_data()["is_valid"].any()
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()

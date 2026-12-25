@@ -72,7 +72,6 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     ]
     world.columns = np.arange(6)
     world.followers = np.array([], dtype=int)
-    world.limits = np.tile([-1.0, 1.0], (1, 6, 1))
     world.robots = {s.robot: None for s in specs}
     world.bodies = {"bar": None, "post": None}
     world.model = pin.GeometryModel()
@@ -91,7 +90,7 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
     world.payloads = {(s.resource, s.entity): s for s in specs}
     world._held, world.phases, world._grasp_refs = {}, {}, {}
     world.grouped = False
-    world._observed = {0: (np.zeros(6), np.zeros((2, 6)))}
+    world._observed = {0: (np.zeros(6), np.zeros((2, 6)), np.tile([-1.0, 1.0], (6, 1)))}
     poses = np.tile(np.eye(4), (5, 1, 1))
     poses[:3, 1, 3] = [-0.3, 0.0, 0.3]
     poses[4, :3, 3] = [0.15, 0.15, 0.0]
@@ -174,7 +173,7 @@ def test_one_teleport_preserves_another_obstacles_prediction() -> None:
             assert velocity[0, 0] == pytest.approx(1.0)
         if jump:
             assert not velocity[1].any()
-        world._observed[0] = None, velocity
+        world._observed[0] = None, velocity, None
 
 
 def test_bounded_gravity_sharing_and_internal_wrench() -> None:

@@ -48,7 +48,7 @@ class _PlanningRobot:
 
     def __init__(self, session: CalibrationSession) -> None:
         self.session = session
-        self.device = session.limits.device
+        self.device = session.profile.device
         self.num_instances = session.sim.num_envs
         self.joint_names = tuple(session.joint_names)
         self.dof = len(self.joint_names)
@@ -59,7 +59,7 @@ class _PlanningRobot:
         }
         self._routes = {
             key: (session.robots[uid], part)
-            for key, (uid, part) in session.profile.routes.items()
+            for key, (uid, part) in session.binding.routes.items()
         }
 
     def validate_ownership(self, simulation: object) -> None:
@@ -148,7 +148,7 @@ class _PlanningRobot:
         limits = self.session.pack(
             {
                 uid: _joint_velocity_limits(
-                    robot, device=self.device, dtype=self.session.limits.dtype
+                    robot, device=self.device, dtype=robot.body_data.qpos_limits.dtype
                 )
                 for uid, robot in self.session.robots.items()
             }
@@ -252,6 +252,7 @@ class _CalibratedCommands:
 
     def check_hold(self, value: EnvAction) -> None:
         """Recheck a previously encoded hold against live obstacles."""
+        self.check()
         if self.safety is not None:
             if not isinstance(value, torch.Tensor):
                 raise ValueError("Expected a calibrated position hold")

@@ -2184,6 +2184,39 @@ def test_post_policy_and_validator_ports_stay_at_demo_boundary(mode) -> None:
     assert validator_port.seen == [validator]
 
 
+def test_rejected_hold_checked_after_post_policy_substitution() -> None:
+    """The final encoder hold must clear the live gate before reaching the host."""
+
+    class CheckedCommands:
+        def check_rows(self, env_ids):
+            pass
+
+        def __call__(self, value, metadata):
+            return ControllerAction(value, metadata=metadata)
+
+        def check_hold(self, value):
+            if value[0, 0] == 9.0:
+                raise ValueError("blocked hold")
+
+    bridge, _, _ = _bridge(
+        duration=STEP_DT,
+        segment=_FakeSegment(post_policies=(object(), object())),
+        post_policy_port=_PostPolicyPort(torch.ones(BATCH_SIZE, ROBOT_DOF)),
+    )
+    bridge._sink._controller_action_factory = CheckedCommands()
+    actions = iter(next(bridge.iter_segments()).actions)
+    for action in actions:
+        if action.metadata["bridge_action_kind"] == "program_post_policy":
+            held = action.value.clone()
+            held[0] = 9.0
+            bridge.request_row_rejection(
+                (7,), ControllerAction(held), reason="rejected"
+            )
+            break
+    with pytest.raises(ValueError, match="blocked hold"):
+        next(actions)
+
+
 @pytest.mark.parametrize("mode", ["position", "position_velocity"])
 @pytest.mark.parametrize("reject_tick", [0, 2])
 @pytest.mark.parametrize("process", [False, True])
