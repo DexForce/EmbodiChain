@@ -386,6 +386,15 @@ def inspect_grasp_coverage(
             and getattr(source, "gripper_mode", None) == "recorded"
         )
         sim = env.unwrapped.sim
+        registration = getattr(adapter, "_registration", None)
+        rigid_uids = (
+            {
+                binding.entity_id: binding.simulation_uid
+                for binding in registration.scene_binding.rigid_objects
+            }
+            if registration is not None
+            else {}
+        )
         for src in _program_grasp_inputs(
             assembly,
             program,
@@ -459,15 +468,19 @@ def inspect_grasp_coverage(
                         # Resolve object rotation if world-frame approach direction.
                         obj_rot = None
                         if not link_local:
-                            obj = sim.get_rigid_object(src.target)
-                            if obj is not None:
-                                obj_pose = (
-                                    obj.get_local_pose(to_matrix=True)[0]
-                                    .detach()
-                                    .cpu()
-                                    .float()
+                            uid = rigid_uids.get(src.target, src.target)
+                            obj = sim.get_rigid_object(uid)
+                            if obj is None:
+                                raise ValueError(
+                                    f"Cannot resolve world-frame approach for {src.target!r} (uid={uid!r})"
                                 )
-                                obj_rot = obj_pose[:3, :3]
+                            obj_pose = (
+                                obj.get_local_pose(to_matrix=True)[0]
+                                .detach()
+                                .cpu()
+                                .float()
+                            )
+                            obj_rot = obj_pose[:3, :3]
                         best_in_cone = 0
                         best_min_angle = 180.0
                         for d_vec in approach_dirs:

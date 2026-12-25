@@ -126,6 +126,30 @@ To connect a service, choose the output it supplies. A segmentation
 model handles one :doc:`model role <model_services>`. A generator that
 returns a whole scene uses the :doc:`/guides/scene_providers` interface.
 
+Diagnose a configured Task Program
+----------------------------------
+
+From a source checkout with the official extensions and required assets,
+inspect a failing deployment without starting a model session:
+
+.. code-block:: bash
+
+   python -m embodichain.gen_sim.task_program_agent diagnose \
+       --deployment path/to/task.yaml --seeds 0,101,202 --output diagnosis.json
+
+The diagnosis runs simulation. For world-frame grasp approaches it uses
+the scene binding to look up the physical object behind the semantic ID.
+An unresolved pose is an inspection error, not evidence of an empty cone.
+
+For assisted debugging, the ``run`` subcommand requires Linux, bubblewrap,
+an authenticated local Codex CLI and a fresh ``--output`` directory.
+Use ``--blind-mask`` to hide the deployment directory and resolved source
+configs elsewhere in the checkout. Keep other copies of solutions outside
+the checkout. Inspect ``report.json`` for the submitted configuration's
+development gate and independent results. The latter include the primary
+development seed as well as the confirmation seeds. Diagnosis and checkpoint
+resumes do not qualify a submission.
+
 Real2Sim and Gen2Sim settings
 -----------------------------
 
