@@ -1,14 +1,14 @@
 # Independent reinforcement learning runs
 
-**34 of 57 pairs pass with 4,096 parallel training environments** as of
+**35 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 29/42 | 5/15 | 34/57 |
-| All recorded sizes | 29/42 | 5/15 | 34/57 |
+| 4,096 | 30/42 | 5/15 | 35/57 |
+| All recorded sizes | 30/42 | 5/15 | 35/57 |
 
 The five priority reruns all passed at 4,096 environments. Each task and
 method pair counts once, including when a separate historical transfer
@@ -26,6 +26,14 @@ A baseline actor predicts the environment action directly from its observations.
 The environment retains its native actuators. A task-specific feedback controller
 or a training objective that prescribes the actor's actions disqualifies a run.
 Each run starts from random weights or continues its own task and algorithm.
+
+## SO-101 keyboard PPO
+
+The [two-stage PPO run](diff_so101_keyboard/ppo/README.md) reached
+**207/256** on validation and **210/256** on the benchmark at update
+1,300 (85,196,800 transitions). It resumed its own update 550 checkpoint.
+The second stage rewards progress through a key press and release.
+The actor learns all six joint commands.
 
 ## SO-101 keyboard APG
 
