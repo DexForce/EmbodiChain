@@ -107,6 +107,8 @@ def _parse_seeds(
         sampled = SystemRandom().sample(range(2**31), len(forbidden) + 2)
         return tuple(seed for seed in sampled if seed not in forbidden)[:2]
     seeds = tuple(int(item) for item in raw.split(",") if item.strip())
+    if not seeds:
+        raise ValueError("Specify at least one confirmation seed or use --skip-eval")
     if len(set(seeds)) != len(seeds) or forbidden.intersection(seeds):
         raise ValueError(
             "Confirmation seeds must be distinct and exclude all development seeds"
@@ -526,20 +528,28 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
     binary = find_codex_binary(Path(args.codex_bin) if args.codex_bin else None)
     auth = Path(args.auth_json).expanduser().resolve(strict=True)
     service_tier = "priority" if args.fast else args.service_tier
-    stats: dict = {}
+    stats: dict = {"probe_passed": False}
     started = time.monotonic()
 
     def simulate(sim_args: list[str]) -> str:
         if sim_args != ["scratch/probe.py"]:
             raise ValueError(f"Expected ['scratch/probe.py'], got {sim_args!r}")
         log = output_dir / "runs" / "smoke_probe.log"
-        with child(
-            sandbox(work_dir, gpu=False)
-            + ["--unshare-net", "--", "/usr/bin/python3", "scratch/probe.py"],
-            log,
-        ) as proc:
+        log.parent.mkdir(exist_ok=True)
+        with (
+            log.open("xb") as stdout,
+            child(
+                sandbox(work_dir, gpu=False)
+                + ["--unshare-net", "--", "/usr/bin/python3", "scratch/probe.py"],
+                log.with_suffix(".stderr.log"),
+                stdout=stdout,
+            ) as proc,
+        ):
             code = proc.wait(10)
-        return f"Probe exit {code}\n" + log.read_text(encoding="utf-8")[-200:]
+        output = log.read_text(encoding="utf-8", errors="replace")
+        stats["probe_exit_code"] = code
+        stats["probe_passed"] = code == 0 and output.strip() == "221"
+        return f"Probe exit {code}\n" + output[-200:]
 
     run_native(
         work_dir,
@@ -559,12 +569,16 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
         effort=args.effort,
         service_tier=service_tier,
         stop_usd=args.stop_usd,
+        max_sim_calls=1,
+    )
+    stats["smoke_passed"] = (
+        stats["probe_passed"] and stats.get("last_message", "").strip() == "221"
     )
     (output_dir / "stats.json").write_text(
         json.dumps(stats, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     print(json.dumps(stats, ensure_ascii=False))
-    return 0
+    return 0 if stats["smoke_passed"] else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -619,7 +633,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument(
         "--confirm-seeds",
-        help="Comma-separated held-out confirmation seeds (default: two private random seeds)",
+        help="One or more comma-separated held-out seeds (default: two private random seeds)",
     )
     run_p.add_argument(
         "--renderer",

@@ -187,7 +187,7 @@ def _client(
         "CODEX_HOME",
         "/private",
         "--",
-        "/tools/codex",
+        f"/tools/{binary.name}",
     ]
 
 

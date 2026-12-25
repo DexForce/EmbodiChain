@@ -301,11 +301,16 @@ def classify_first_failure(
         final_acceptance.get("accepted") is True
         and final_acceptance.get("physical_satisfied") is True
     ):
-        failed_conds = {
-            k: v
-            for k, v in (final_acceptance.get("conditions") or {}).items()
-            if isinstance(v, Mapping) and v.get("status") != "satisfied"
-        }
+        failed_conds = {}
+        for name, condition in (final_acceptance.get("conditions") or {}).items():
+            if not isinstance(condition, Mapping):
+                continue
+            # Live rule reports are batched; the diagnosis and its masks use row 0.
+            status = condition.get("status")
+            if isinstance(status, (list, tuple)):
+                status = status[0] if status else None
+            if status != "satisfied":
+                failed_conds[name] = condition
         return {
             "layer": LAYER_POST_EVAL,
             "segment_index": None,
@@ -357,6 +362,17 @@ def _snapshot_articulation_qpos(sim: Any) -> dict[str, list[float]]:
     return out
 
 
+def _rigid_uids(adapter: Any) -> dict[str, str]:
+    registration = getattr(adapter, "_registration", None)
+    if registration is None:
+        return {}
+    return {
+        name: binding.simulation_uid
+        for binding in registration.scene_binding.rigid_objects
+        for name in (binding.entity_id, *getattr(binding, "aliases", ()))
+    }
+
+
 def inspect_grasp_coverage(
     env: Any, program: Any, adapter: Any
 ) -> list[dict[str, Any]]:
@@ -386,15 +402,7 @@ def inspect_grasp_coverage(
             and getattr(source, "gripper_mode", None) == "recorded"
         )
         sim = env.unwrapped.sim
-        registration = getattr(adapter, "_registration", None)
-        rigid_uids = (
-            {
-                binding.entity_id: binding.simulation_uid
-                for binding in registration.scene_binding.rigid_objects
-            }
-            if registration is not None
-            else {}
-        )
+        rigid_uids = _rigid_uids(adapter)
         for src in _program_grasp_inputs(
             assembly,
             program,
@@ -521,6 +529,42 @@ def inspect_grasp_coverage(
     return records
 
 
+def _manipulated_objects(runtime: Mapping[str, Any]) -> set[str]:
+    """Identify motion subjects, not placement supports or destination frames."""
+    objects: set[str] = set()
+    for branch in (runtime.get("branches") or {}).values():
+        objects.update(_manipulated_objects(branch))
+    calls = list(runtime.get("calls") or ())
+    calls.extend(item.get("call") for item in runtime.get("workflow_recoveries") or ())
+    for trace in calls:
+        if not isinstance(trace, Mapping):
+            continue
+        entered = (trace.get("masks") or {}).get("entered")
+        if entered and not entered[0]:
+            continue
+        call = trace.get("call") or {}
+        args = call.get("arguments") or {}
+        # Registered calls wrap their payload; built-ins serialize a SceneObjectRef.
+        subject = (args.get("arguments") or args).get("object")
+        if isinstance(subject, Mapping):
+            subject = subject.get("entity_id")
+        if isinstance(subject, str):
+            objects.add(subject)
+        elif trace.get("skill_id") == "move_held_object":
+            # Only the participating hand's load moves, not every held object.
+            policy = trace.get("resolved_core_policy") or {}
+            keys = {
+                ep.get("task_state_key") or ep["resource_id"]
+                for ep in policy.get("endpoints", ())
+            }
+            held = (runtime.get("task_state") or {}).get("held_objects", ())
+            for item in held:
+                active = item.get("active_mask")
+                if item["resource_id"] in keys and (not active or active[0]):
+                    objects.add(item["object_id"])
+    return objects
+
+
 def _extract_segment_diag(
     seg_res: Any,
     *,
@@ -528,6 +572,7 @@ def _extract_segment_diag(
     after_poses: Mapping[str, Sequence[float]],
     reset_poses: Mapping[str, Sequence[float]],
     joint_continuity: Mapping[str, Any],
+    rigid_uids: Mapping[str, str],
     disturbance_pos_m: float,
     disturbance_rot_deg: float,
 ) -> dict[str, Any]:
@@ -579,18 +624,22 @@ def _extract_segment_diag(
         for p in (meta.get("post_policies") or [])
         if isinstance(p, Mapping)
     ]
+    subjects = {rigid_uids.get(name, name) for name in _manipulated_objects(rt)}
+    target_uid = getattr(seg_res, "target_uid", None)
+    if target_uid is None and len(subjects) == 1:
+        target_uid = next(iter(subjects))
     displacements, disturbances = compute_object_displacements(
         before_poses,
         after_poses,
         reset_poses,
-        target_uid=getattr(seg_res, "target_uid", None),
+        target_uid=target_uid,
         disturbance_pos_m=disturbance_pos_m,
         disturbance_rot_deg=disturbance_rot_deg,
     )
     return {
         "segment_id": int(seg_res.segment_id),
         "name": seg_res.name,
-        "target_uid": getattr(seg_res, "target_uid", None),
+        "target_uid": target_uid,
         "success": bool(seg_res.success),
         "outcome_kind": getattr(seg_res, "outcome_kind", None)
         or ("succeeded" if seg_res.success else "failed"),
@@ -604,7 +653,9 @@ def _extract_segment_diag(
         "post_policies": post_policies,
         "joint_continuity": dict(joint_continuity),
         "object_displacements": displacements,
-        "unintended_disturbances": disturbances,
+        "unintended_disturbances": [
+            d for d in disturbances if d["uid"] not in subjects
+        ],
     }
 
 
@@ -651,6 +702,7 @@ def diagnose_live_env(
     reset_art = _snapshot_articulation_qpos(sim)
 
     adapter = getattr(target_env, "_task_program_adapter", None)
+    rigid_uids = _rigid_uids(adapter)
     tp_cfg = getattr(target_env.cfg, "task_program", None)
     compiled = (
         target_env.compile_task_program(tp_cfg)
@@ -751,6 +803,7 @@ def diagnose_live_env(
             after_poses=after_poses,
             reset_poses=reset_rigid,
             joint_continuity=continuity,
+            rigid_uids=rigid_uids,
             disturbance_pos_m=disturbance_pos_m,
             disturbance_rot_deg=disturbance_rot_deg,
         )
@@ -815,11 +868,7 @@ def diagnose_live_env(
                             else f"rule_{idx}"
                         )
                         try:
-                            rep_row = _rule_report(cres)
-                            if isinstance(rep_row, list) and rep_row:
-                                conds[ref] = rep_row[0]
-                            else:
-                                conds[ref] = rep_row
+                            conds[ref] = _rule_report(cres)
                         except Exception:
                             status_val = getattr(cres, "status", None)
                             if (
