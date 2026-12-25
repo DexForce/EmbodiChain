@@ -1,14 +1,14 @@
 # Independent reinforcement learning runs
 
-**35 of 57 pairs pass with 4,096 parallel training environments** as of
+**36 of 57 pairs pass with 4,096 parallel training environments** as of
 25 December 2026. Each pair is one environment and one of PPO, APG or SHAC.
 The original-reward PPO column is a separate reference. The same 256-world
 evaluation applies at every training size.
 
 | Training environments | State | Vision | Total |
 | --- | ---: | ---: | ---: |
-| 4,096 | 30/42 | 5/15 | 35/57 |
-| All recorded sizes | 30/42 | 5/15 | 35/57 |
+| 4,096 | 31/42 | 5/15 | 36/57 |
+| All recorded sizes | 31/42 | 5/15 | 36/57 |
 
 The five priority reruns all passed at 4,096 environments. Each task and
 method pair counts once, including when a separate historical transfer
@@ -42,6 +42,14 @@ The [keyboard APG run](diff_so101_keyboard/apg/README.md) reached
 (11,468,800 transitions). The policy learned all six commands from random
 weights using key travel estimated from observed positions. This result
 counts independently of the withdrawn keyboard controller experiments.
+
+## SO-101 keyboard SHAC
+
+The [five-stage SHAC run](diff_so101_keyboard/shac_eager/README.md) reached
+**205/256** on validation and **207/256** on the benchmark at update 1,400
+(45,875,200 transitions). It continued the same SHAC policy from update 1,300.
+The final training reward encourages the fingertip to reach the key's
+actuation depth once aligned. All three keyboard methods now pass.
 
 ## Navigation APG with direct rotor commands
 

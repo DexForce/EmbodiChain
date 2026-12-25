@@ -1,0 +1,74 @@
+--- a/extensions/src/embodichain/extensions/tasks/manipulation/diff_so101_keyboard.py
++++ b/extensions/src/embodichain/extensions/tasks/manipulation/diff_so101_keyboard.py
+@@ -705,5 +705,71 @@
+             "action": action,
+         }
+         edits = (target >= 0).sum(1) + (buffer >= 0).sum(1) - 2 * prefix.squeeze(1)
++        # Give partial credit for approaching the key for the next edit.
++        # Use the pre-stroke buffer to score the whole step against the same key.
++        old_prefix = self._prefix(target, typed).long()
++        count = (typed >= 0).sum(1, keepdim=True)
++        next_letter = target.gather(1, old_prefix.clamp(0, 4)).long()
++        next_key = torch.where(count > old_prefix, self._backspace, next_letter).clamp_min(0)
++        keys, _, centers, _, _, normal = self._scene(task["layout"])
++        centre = centers.gather(1, next_key[:, :, None].expand(-1, 1, 3)).squeeze(1)
++        half = keys[:, :, 9].gather(1, next_key)
++        contact = centre + normal * (half + self.TIP_RADIUS + level.gather(1, next_key))
++        tips = self._forward(q)[0]
++        delta = tips - contact[:, None]
++        axial = (delta * normal[:, None]).sum(2)
++        radial = (delta - axial[..., None] * normal[:, None]).square().sum(2)
++        # Score only physical state. An already depressed switch cannot
++        # generate another key stroke until it has risen above actuation.
++        threshold = level.gather(1, next_key)
++        was_down = before.gather(1, next_key) < threshold
++        level_now = after.gather(1, next_key)
++        depth = (level_now / threshold).clamp(0, 1.25)
++        stroke = torch.where(was_down, 1.0 - depth, depth)
++        offset = radial[:, 0] + 0.55 * axial[:, 0].square()
++        reach = 1.0 / (1.0 + offset / 0.018**2)
++        distance = (offset + 1e-6).sqrt()
++        # Differentiate through measured motion and unload neighbouring keys.
++        depression = (after / low.clamp_max(-1e-5)).clamp(0.0, 1.0)
++        spill = (depression.square() * (self._id108 != next_key)).sum(1)
++        lift = torch.tanh(180.0 * axial[:, 0]) * was_down[:, 0].float()
++        # Approximate the press and release edges with a smooth response
++        # around each key's own physical threshold. A stationary key earns zero.
++        scale = level.clamp_max(-1e-5)
++        ready = before >= level
++        before_soft = torch.sigmoid(8.0 * (before / scale - 0.98))
++        after_soft = torch.sigmoid(8.0 * (after / scale - 0.98))
++        change = after_soft - before_soft
++        edge = change.gather(1, next_key).squeeze(1)
++        switch = torch.where(was_down[:, 0], -edge, edge)
++        # Discourage stray presses while allowing the last key to rebound.
++        other = (self._id108 != next_key) & ready
++        stray = (change.clamp_min(0.0) * other).sum(1)
++        # A non-target key can travel far before its switch actually trips.
++        # Penalize added load near that threshold, only while the key is moving
++        # down. Leaving a key and moving through free space cost nothing here.
++        travel = ((after - before) / scale).clamp(0.0, 1.5)
++        loaded = torch.sigmoid(7.0 * (after / scale - 0.55))
++        unwanted = (other * travel * loaded).sum(1)
++        correct = pressed.gather(1, next_key).float().squeeze(1)
++        incorrect = pressed.sum(1).float() - correct
++        old_edits = (target >= 0).sum(1) + count[:, 0] - 2 * old_prefix[:, 0]
++        reward = (
++            0.18 * reward
++            + 0.055 * reach
++            - 2.8 * distance
++            + 0.12 * stroke[:, 0]
++            + 0.15 * lift
++            - 0.13 * spill
++            + 0.24 * switch
++            - 0.17 * stray
++            - 0.18 * unwanted
++            + 1.20 * (old_edits - edits)
++            + 0.45 * correct
++            - 0.75 * incorrect
++            + 3.0 * complete.float()
++            - 0.002 * action.square().mean(1)
++            - 0.50 * abnormal.float()
++        )
+         info = {"success": complete.detach(), "edits_left": edits.detach()}
+         return reward, complete | abnormal, torch.zeros_like(complete), next_task, info
