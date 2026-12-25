@@ -23,6 +23,7 @@ import math
 
 import torch
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     create_simulation_atomic_skill_engine,
@@ -36,7 +37,6 @@ from embodichain.lab.sim.motion.planners import (
     ToppraPlanOptions,
     TrajectorySampleMethod,
 )
-from embodichain.utils import logger
 from examples.sim.atomic_skill.axis_align import (
     OBJECT_SIZE,
     create_align_object,
@@ -50,14 +50,13 @@ from examples.sim.atomic_skill.support import (
     create_parallel_jaw_grasp_pose_generator,
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     initialize_pre_pick_robot_pose,
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
     TutorialPlanner,
 )
 
@@ -88,6 +87,7 @@ def parse_arguments() -> argparse.Namespace:
         default=math.pi / 4.0,
         help="Signed pouring rotation in radians.",
     )
+    parser.set_defaults(n_sample=128)
     return parser.parse_args()
 
 
@@ -124,32 +124,26 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(
-        args,
-        newton_solver_options=(
-            {
-                "vbd_options": {"rigid_contact_history": True},
-                "collision_options": {"contact_matching": "latest"},
-            }
-            if args.physics == "newton"
-            else None
-        ),
-    )
-    use_vbd_grasp = sim.physics.solver_type == "dexuni"
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    use_dexuni_grasp = sim.physics.solver_type == "dexuni"
     robot = add_tutorial_robot(
         sim,
         "ur5",
         tcp_point="grasp",
-        newton_gripper_friction=4.0 if use_vbd_grasp else None,
+        newton_gripper_friction=4.0 if use_dexuni_grasp else None,
     )
     obj_position = list(OBJ_POSITION)
-    if use_vbd_grasp:
+    if use_dexuni_grasp:
         obj_position[2] += 0.001
     obj = create_align_object(sim, obj_position=obj_position)
     hand_open, hand_close = get_hand_open_close_qpos(
         robot,
         close_qpos=(
-            DEXUNI_CUBE_CLOSE_QPOS if use_vbd_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
+            DEXUNI_CUBE_CLOSE_QPOS if use_dexuni_grasp else DEFAULT_GRIPPER_CLOSE_QPOS
         ),
     )
     initialize_pre_pick_robot_pose(robot, obj, hand_open)
@@ -239,10 +233,9 @@ def run(args: argparse.Namespace) -> None:
             for plan in compiled.skill_plans
             if not plan.plan_success.all()
         ]
-        logger.log_warning(
+        raise RuntimeError(
             "Failed to plan PickUp followed by Pour: " + "; ".join(failed)
         )
-        return
 
     if wait_for_user:
         sim.wait_for_input("Press Enter to replay the PickUp + Pour trajectory...")
@@ -266,7 +259,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
-import os
 import random
 import time
 
@@ -78,7 +77,6 @@ def capture_workload(source: Path, output: Path) -> Path | None:
     )
     original_frames = RobotFeasibilityBackend.frame_poses
     original_extract = feasibility_geometry.collision_bodies_from_simulation
-    previous_exit = os.environ.get("EMBODICHAIN_SIM_EXIT_PROCESS")
     totals = {
         "geometry_setup_s": 0.0,
         "check_s": 0.0,
@@ -131,7 +129,6 @@ def capture_workload(source: Path, output: Path) -> Path | None:
         return value
 
     try:
-        os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
         NewtonCollisionChecker.__init__, NewtonCollisionChecker.check = (
             initialize,
             check,
@@ -164,7 +161,3 @@ def capture_workload(source: Path, output: Path) -> Path | None:
         )
         RobotFeasibilityBackend.frame_poses = original_frames
         feasibility_geometry.collision_bodies_from_simulation = original_extract
-        if previous_exit is None:
-            os.environ.pop("EMBODICHAIN_SIM_EXIT_PROCESS", None)
-        else:
-            os.environ["EMBODICHAIN_SIM_EXIT_PROCESS"] = previous_exit

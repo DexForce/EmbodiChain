@@ -101,8 +101,7 @@ class _CableObjectCUDAScenario:
 
     def teardown_method(self) -> None:
         if hasattr(self, "sim"):
-            self.sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            self.sim.close()
 
     def test_replicated_state_force_and_cleanup(self, tmp_path: Path) -> None:
         frames = Rotation.from_euler("z", [[37], [-19]], degrees=True).as_quat()
@@ -202,8 +201,7 @@ class _CableObjectCUDAScenario:
             cable.write_segment_state_to_sim(torch.full_like(state, float("nan")), [0])
         torch.testing.assert_close(cable.data.segment_state_w[0], state[0])
         data = cable.data
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
         assert cable.data is None
         with pytest.raises(RuntimeError, match="invalid"):
             _ = data.segment_state_w
@@ -516,7 +514,6 @@ def _run_cable_batch(cases: list[list[str]], report_path: Path) -> None:
         finally:
             gc.collect()
             try:
-                SimulationManager.flush_cleanup_queue()
                 teardown_newton_physics()
                 assert not SimulationManager._instances
                 assert dexsim.get_world_num() == 0

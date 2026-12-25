@@ -105,19 +105,10 @@ binds one environment and must be collected through its manual-reset wrapper.
 Reinforcement Learning
 ----------------------
 
-.. automodule:: embodichain.learning.rl
-   :members:
-   :undoc-members:
-   :show-inheritance:
+.. toctree::
+   :maxdepth: 1
 
-   .. autosummary::
-      :toctree: .
-
-      algo
-      buffer
-      collector
-      train
-      utils
+   embodichain.learning.rl
 
 Differentiable layers
 ---------------------

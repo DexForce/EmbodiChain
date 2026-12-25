@@ -32,6 +32,7 @@ class ResolvedGymComponents:
     Attributes:
         config: Expanded environment/robot/sensor/scene values and untouched
             Task Program selectors. These are not constructed runtime configs.
+        env_owner_dir: Directory of the file declaring the complete env block.
         embodiment_selected: Whether an embodiment component supplied robot/sensors.
         scene_selected: Whether a component or inline fields supplied scene values.
         embodiment_skill_profile: Optional detached profile for the public Task
@@ -45,6 +46,7 @@ class ResolvedGymComponents:
     """
 
     config: dict[str, object]
+    env_owner_dir: Path
     embodiment_selected: bool
     scene_selected: bool
     embodiment_skill_profile: dict[str, object] | None

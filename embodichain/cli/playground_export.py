@@ -1,0 +1,96 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Generate Playground commands from registry metadata without loading providers."""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+from typing import Any
+
+from embodichain import __version__
+from embodichain.policy_registry import PolicySpec
+
+__all__ = ["playground_launch"]
+
+
+def playground_launch(
+    spec: PolicySpec, *, manifest: Path | None = None
+) -> dict[str, Any]:
+    """Describe a policy's default launches and first-use requirements.
+
+    Commands are POSIX shell examples. A local checkpoint path is a placeholder.
+    Downloads describe a cold policy cache, independent of local readiness.
+    Unsupported standalone policies have no launches.
+    """
+    target = ["--manifest", str(manifest)] if manifest else [spec.policy_id]
+    cli = ["embodichain", "playground"]
+    cfg = spec.provider_config
+    setup = cfg.get("playground_setup", {})
+    downloads = list(setup.get("downloads", ()))
+    dependencies = list(setup.get("dependencies", ()))
+    if spec.artifacts.pretrained_model_id:
+        downloads.append("rl_bundle")
+    if cfg.get("artifact_source", {}).get("kind") == "git_sparse":
+        downloads.append("git_assets")
+        dependencies.append("Git")
+    checkpoint = cfg.get("requires_checkpoint", False)
+    prepare = [*cli, "prepare", *target]
+    launches = []
+    for scenario in spec.interface.scenarios or (None,):
+        command = [*cli, "run", *target]
+        if len(spec.interface.scenarios) > 1:
+            command.extend(["--scenario", scenario])
+        if checkpoint:
+            command.extend(["--checkpoint", "/path/to/model.onnx"])
+        for mode in ("viewer", "web", "headless"):
+            if not getattr(spec.runtime, "supports_" + mode):
+                continue
+            run = [*command, "--" + mode]
+            extra = setup.get(mode, {})
+            steps = [shlex.join(prepare)] if spec.artifacts.requires_prepare else []
+            if example := extra.get("prepare_example"):
+                steps.append(
+                    shlex.join(
+                        ["embodichain", "run-example", example, "--prepare-assets"]
+                    )
+                )
+            launches.append(
+                {
+                    "scenario": scenario,
+                    "mode": mode,
+                    "run": shlex.join(run),
+                    "prepare": steps,
+                    "offline": shlex.join([*run, "--offline"]),
+                    "cache": shlex.join([*run, "--cache-dir", "./policy-cache"]),
+                    "downloads": [*downloads, *extra.get("downloads", ())],
+                    "dependencies": [*dependencies, *extra.get("dependencies", ())],
+                }
+            )
+    version = __version__
+    if version == "unknown":
+        source_version = Path(__file__).resolve().parents[2] / "VERSION"
+        if source_version.is_file():
+            version = source_version.read_text(encoding="utf-8").strip()
+    return {
+        "schema_version": 1,
+        "sdk_version": version,
+        "auto_prepare": bool(launches and spec.artifacts.requires_prepare),
+        "extras": list(spec.artifacts.optional_extras),
+        "requires_checkpoint": bool(checkpoint),
+        "launches": launches,
+    }

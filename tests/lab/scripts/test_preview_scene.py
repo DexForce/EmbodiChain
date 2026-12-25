@@ -79,13 +79,11 @@ def preview_world(tmp_path, monkeypatch):
             self.events.append("display")
             yield
 
-        def destroy(self, *, exit_process):
-            assert exit_process is False
-            self.events.append("destroy")
+        def __enter__(self):
+            return self
 
-        @staticmethod
-        def flush_cleanup_queue():
-            instances[-1].events.append("flush")
+        def __exit__(self, *exc):
+            self.events.append("close")
 
     monkeypatch.setattr("embodichain.lab.sim.SimulationManager", Simulation)
     monkeypatch.setattr(
@@ -118,7 +116,7 @@ def test_plain_usd_headless_preserves_explicit_stepping_and_cleanup(
     assert result["simulation_time"] == pytest.approx(0.0 if steps is None else 0.03)
     assert result["entities"][0]["prim_path"] == "/World/Visual"
     assert instances[0].events.count("physics") == (0 if steps is None else steps)
-    assert instances[0].events[-2:] == ["destroy", "flush"]
+    assert instances[0].events[-1] == "close"
     assert json.loads(report.read_text()) == result
 
 
@@ -135,7 +133,7 @@ def test_failed_scene_import_writes_stage_diagnostic_and_closes_owner(
     assert payload["status"] == "error"
     assert payload["diagnostics"][0]["stage"] == stage
     assert payload["physics_steps"] == 0
-    assert instances[0].events[-2:] == ["destroy", "flush"]
+    assert instances[0].events[-1] == "close"
 
 
 @pytest.mark.parametrize("simulate,steps", [(True, None), (False, 1), (True, 0)])
@@ -187,7 +185,7 @@ def test_paused_interactive_frames_do_not_integrate_physics(
     result = preview_scene(source, sim_cfg=cfg, on_frame=callback)
     assert result["physics_steps"] == 0
     assert instances[0].events.count("display") == 2
-    assert instances[0].events[-2:] == ["destroy", "flush"]
+    assert instances[0].events[-1] == "close"
     if cfg.web:
         assert result["frontend"] == "web"
         assert result["endpoint"] == "http://127.0.0.1:8765/"
@@ -205,14 +203,14 @@ def test_reset_recreates_the_owned_world_instead_of_partial_state_restore(
     def callback(sim):
         if len(instances) == 1:
             raise ReloadPreview()
-        assert instances[0].events[-2:] == ["destroy", "flush"]
+        assert instances[0].events[-1] == "close"
         raise KeyboardInterrupt()
 
     result = preview_scene(source, sim_cfg=cfg, on_frame=callback)
     assert result["resets"] == 1
     assert len(instances) == 2
     assert result["physics_steps"] == 0
-    assert instances[1].events[-2:] == ["destroy", "flush"]
+    assert instances[1].events[-1] == "close"
 
 
 def test_step_pause_play_commands_have_exact_budgets():

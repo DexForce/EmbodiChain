@@ -196,3 +196,74 @@ def test_auxiliary_fields_are_aligned_owned_budgeted_and_restorable():
         )
         torch.testing.assert_close(sample["policy_action"] + 100, sample["action"])
         assert not sample["policy_action"].requires_grad
+
+
+def test_intact_gather_preserves_order_and_can_prioritize_retained_starts() -> None:
+    replay = TransitionReplay(
+        6,
+        2,
+        3,
+        1,
+        seed=93,
+        extra_fields={"frame": (None, torch.long), "usable": (None, torch.bool)},
+    )
+    for i in range(8):
+        x = torch.full((2, 3), float(i))
+        replay.append(
+            x,
+            x[:, :1],
+            x + 1,
+            terminated=torch.tensor([i == 4, False]),
+            extras={
+                "frame": torch.full((2,), i),
+                "usable": torch.tensor([i != 3, True]),
+            },
+        )
+    before = replay.generator.get_state()
+    old = replay.sample_windows(128, 2)
+    selected = torch.where(old["valid"].all(1) & old["usable"].all(1))[0][:32]
+    after = replay.generator.get_state()
+    replay.generator.set_state(before)
+    actual = replay.sample_complete_windows(32, 2)
+    assert torch.equal(replay.generator.get_state(), after)
+    for k, v in actual.items():
+        torch.testing.assert_close(v, old[k][selected])
+    hard = replay.sample_complete_windows(
+        32, 2, preferred_frames=torch.arange(8) == 6, preferred_count=16
+    )
+    assert int((hard["state"][:, 0, 0] == 6).sum()) >= 16
+
+
+def test_complete_windows_reject_reference_jumps_within_one_episode() -> None:
+    """A new clip can interrupt H1 reference frames without an episode reset."""
+    replay = TransitionReplay(
+        5, 1, 3, 1, seed=4, extra_fields={"frame": (None, torch.long)}
+    )
+    for frame in (0, 1, 9, 10, 11):
+        state = torch.full((1, 3), float(frame))
+        replay.append(
+            state, state[:, :1], state + 1, extras={"frame": torch.tensor([frame])}
+        )
+    samples = replay.sample_complete_windows(64, 3, consecutive_frames=True)
+    expected = torch.tensor([9.0, 10.0, 11.0]).expand(64, -1)
+    torch.testing.assert_close(samples["state"][..., 0], expected)
+
+    missing = TransitionReplay(5, 2, 3, 1)
+    _append(missing, 0)
+    with pytest.raises(ValueError, match="recorded frames"):
+        missing.sample_complete_windows(1, 1, consecutive_frames=True)
+
+
+@pytest.mark.parametrize(
+    ("field", "dtype"), [("frame", torch.long), ("usable", torch.bool)]
+)
+def test_complete_windows_require_scalar_metadata_before_sampling(field, dtype):
+    replay = TransitionReplay(2, 2, 3, 1, extra_fields={field: (1, dtype)})
+    state = torch.zeros(2, 3)
+    replay.append(
+        state, state[:, :1], state, extras={field: torch.ones(2, 1, dtype=dtype)}
+    )
+    before = replay.generator.get_state()
+    with pytest.raises(ValueError, match="scalar"):
+        replay.sample_complete_windows(1, 1, consecutive_frames=field == "frame")
+    assert torch.equal(replay.generator.get_state(), before)

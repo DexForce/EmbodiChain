@@ -8,7 +8,7 @@ Choose the workflow by its environment/data contract and checkpoint format.
 | Native model-free RL with PPO or GRPO | EmbodiChain RL | {doc}`/overview/rl/model_free` |
 | Policy optimization through a differentiable model | EmbodiChain APG | {doc}`/overview/rl/model_based` |
 | External RL workers consuming EmbodiChain Gym tasks | RLinf | {doc}`rlinf` |
-| Visual imitation learning with official ACT | LeRobot 0.6.1 | {doc}`lerobot` |
+| Visual imitation learning with official ACT | LeRobot 0.7.1 | {doc}`lerobot` |
 | Model-owned supervised objectives such as dynamics learning | EmbodiChain SL | {doc}`/overview/learning/supervised_learning` |
 
 ## Shared simulation and data, separate training runtimes

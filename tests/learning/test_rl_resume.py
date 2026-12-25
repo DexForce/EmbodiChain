@@ -1006,12 +1006,9 @@ def test_gym_setup_or_resume_error_closes_runtime_without_process_exit(
     runtime.close.assert_called_once_with()
 
 
-def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
+def test_cli_propagates_resume_error(monkeypatch):
     import embodichain.learning.rl.train as training
     from embodichain.lab.gym.utils import registration
-    from embodichain.lab.sim.sim_manager import SimulationManager
-
-    calls = []
 
     def incompatible(*args, **kwargs):
         raise ValueError("incompatible resume configuration")
@@ -1019,12 +1016,8 @@ def test_cli_flushes_cleanup_and_propagates_resume_error(monkeypatch):
     monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
     monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
     monkeypatch.setattr(training, "train_from_config", incompatible)
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: calls.append("cleanup")
-    )
     with pytest.raises(ValueError, match="incompatible resume"):
         training.cli(["--config", "train.json", "--resume", "source.pt"])
-    assert calls == ["cleanup"]
 
 
 @pytest.mark.parametrize("legacy", [False, True])

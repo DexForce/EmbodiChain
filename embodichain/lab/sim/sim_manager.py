@@ -17,12 +17,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from embodichain.lab.sim._lifecycle import _clear_failure_frames
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 from embodichain.lab.sim.objects.fluid import FluidObject
 
 import os
 import gc
-import sys
 import queue
 import struct
 import time
@@ -36,6 +36,7 @@ import numpy as np
 import warp as wp
 
 from pathlib import Path
+from types import MappingProxyType, TracebackType
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 from copy import deepcopy
@@ -74,7 +75,6 @@ from dexsim.types import (
     ActorType,
     Backend,
     Renderer,
-    ThreadMode,
 )
 from dexsim.core import TASK_RETURN
 from dexsim.engine import Material, ObjectManipulator
@@ -94,6 +94,8 @@ from embodichain.lab.sim.objects import (
     Light,
     RigidConstraint,
 )
+from embodichain.lab.sim.objects.backends.newton import _requires_mujoco_reset
+from embodichain.lab.sim.objects.backends.scene import _reset_mujoco_articulations
 from embodichain.lab.sim.objects.gizmo import Gizmo, GizmoCfg
 from embodichain.lab.sim.sensors import (
     SensorCfg,
@@ -179,7 +181,6 @@ from embodichain.utils import configclass, logger
 from embodichain.utils.math import (
     look_at_to_pose,
     matrix_from_quat,
-    pose_inv,
     quat_wxyz_to_xyzw,
 )
 
@@ -241,6 +242,12 @@ def _initialize_warp_runtime(physics_cfg: PhysicsBackendCfg) -> None:
         wp.init()
 
 
+from embodichain.lab.sim.diff.gaussian_capture import (
+    GaussianCaptureBinding,
+    GaussianPoseBinding,
+    _GaussianTargetRecord,
+)
+
 # Deformable objects are Newton particle sets. The Default implementation is
 # deliberately absent so stale soft/cloth configurations fail at declaration.
 _DEFORMABLE_BACKEND_IMPLEMENTATIONS = {
@@ -264,7 +271,11 @@ _DEFORMABLE_BACKEND_IMPLEMENTATIONS = {
 
 @configclass
 class SimulationManagerCfg:
-    """Global robot simulation configuration."""
+    """Configure the simulation world, physics, rendering and visualization.
+
+    Pass ``num_envs`` and all subsequent parameters by keyword. Native engine
+    thread settings are managed internally.
+    """
 
     def __init__(
         self,
@@ -273,8 +284,7 @@ class SimulationManagerCfg:
         headless: bool = False,
         render_cfg: RenderCfg | None = None,
         gpu_id: int = 0,
-        thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE,
-        cpu_num: int = 1,
+        *,
         num_envs: int = 1,
         arena_space: float = 5.0,
         enable_entity_gizmo: bool = True,
@@ -311,8 +321,6 @@ class SimulationManagerCfg:
         self.web = web
         self.render_cfg = RenderCfg() if render_cfg is None else render_cfg
         self.gpu_id = gpu_id
-        self.thread_mode = thread_mode
-        self.cpu_num = cpu_num
         self.num_envs = num_envs
         self.arena_space = arena_space
         self.arena_collision_policy = arena_collision_policy
@@ -427,16 +435,6 @@ class SimulationManagerCfg:
     
     Note: it will affect the gpu physics device if using gpu physics.
     """
-
-    thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE
-    """The threading mode for the simulation engine.
-    
-    - RENDER_SHARE_ENGINE: The rendering thread shares the same thread with the simulation engine.
-    - RENDER_SCENE_SHARE_ENGINE: The rendering thread and scene update thread share the same thread with the simulation engine.
-    """
-
-    cpu_num: int = 1
-    """The number of CPU threads to use for the simulation engine."""
 
     num_envs: int = 1
     """The number of parallel environments (arenas) to simulate."""
@@ -624,7 +622,8 @@ class SimulationManager:
     # DexSim NoRender uses the 17-bit EntityManager node allocator.
     _NO_RENDER_SCENE_NODE_CAPACITY = 131071
 
-    _cleanup_queue: queue.Queue = queue.Queue()
+    _registry_lock = threading.RLock()
+    _closed = False
     _DEFAULT_PLANE_GIZMO_TARGET_ID = (1 << 64) - 1
 
     # Compatibility overrides for pre-registry factories. New extensions use
@@ -637,17 +636,21 @@ class SimulationManager:
         *,
         defer_startup_summary: bool = False,
         requires_native_renderer: bool | None = None,
-    ):
-        """Create or return the instance based on instance_id."""
-        n_instance = 0
-        while n_instance in cls._instances:
-            n_instance += 1
-        instance = super(SimulationManager, cls).__new__(cls)
-        # Store sim_config in the instance for use in __init__ or elsewhere
+    ) -> SimulationManager:
+        """Reserve a unique slot before native construction starts."""
+        instance = super().__new__(cls)
         instance.sim_config = sim_config
         instance._is_constructed = False
-        instance.instance_id = n_instance
-        cls._instances[n_instance] = instance
+        instance._closed = False
+        instance._entered = False
+        instance._close_error: BaseException | None = None
+        instance._close_lock = threading.RLock()
+        with cls._registry_lock:
+            n_instance = 0
+            while n_instance in cls._instances:
+                n_instance += 1
+            instance.instance_id = n_instance
+            cls._instances[n_instance] = instance
         return instance
 
     def __init__(
@@ -659,9 +662,8 @@ class SimulationManager:
     ) -> None:
         """Construct the simulation World with a fixed renderer selection.
 
-        Failed construction queues cleanup for its owned World without exiting
-        the process. Flush the cleanup queue after constructor frames unwind.
-        Failures before World creation remove only their own registry entry.
+        Construction rolls back its own resources on failure, including when
+        used as a context manager. Other managers remain live.
 
         Args:
             sim_config: Simulation, physics and rendering configuration.
@@ -677,17 +679,53 @@ class SimulationManager:
                 defer_startup_summary=defer_startup_summary,
                 requires_native_renderer=requires_native_renderer,
             )
-        except BaseException:
-            if getattr(self, "_world", None) is not None:
-                try:
-                    self.destroy(exit_process=False)
-                except Exception as error:
-                    logger.log_warning(
-                        f"Failed to queue constructor cleanup: {error!r}"
-                    )
-            elif type(self)._instances.get(self.instance_id) is self:
-                type(self)._instances.pop(self.instance_id)
+        except BaseException as error:
+            # __exit__ cannot run if construction itself fails.
+            if getattr(self, "_world", None) is None:
+                self._unregister()
+            else:
+                self._close_after_failure(error)
             raise
+
+    def _unregister(self) -> None:
+        with self._registry_lock:
+            if SimulationManager._instances.get(self.instance_id) is self:
+                SimulationManager.reset(self.instance_id)
+
+    def _require_open(self) -> None:
+        if self._closed:
+            raise RuntimeError("SimulationManager is closing or already closed.")
+
+    def __enter__(self) -> SimulationManager:
+        """Return this manager for a single, non-reentrant ownership scope."""
+        with self._close_lock:
+            self._require_open()
+            if self._entered:
+                raise RuntimeError("SimulationManager is already in a context.")
+            self._entered = True
+            return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        """Close on success, failure or interruption without suppressing errors."""
+        if exc_value is None:
+            self.close()
+        else:
+            self._close_after_failure(exc_value)
+
+    def _close_after_failure(self, error: BaseException) -> None:
+        if self._close_error is error:
+            return
+        _clear_failure_frames(error)
+        try:
+            self.close()
+        except BaseException as cleanup_error:
+            if cleanup_error is not error:
+                error.add_note(f"Simulation cleanup also failed: {cleanup_error!r}")
 
     def _initialize_simulation(
         self,
@@ -974,9 +1012,10 @@ class SimulationManager:
 
         This allows creating a new instance with different configuration.
         """
-        if instance_id in cls._instances:
-            logger.log_debug(f"Resetting SimulationManager instance {instance_id}.")
-            del cls._instances[instance_id]
+        with cls._registry_lock:
+            if instance_id in cls._instances:
+                logger.log_debug(f"Resetting SimulationManager instance {instance_id}.")
+                del cls._instances[instance_id]
 
     @classmethod
     def is_instantiated(cls, instance_id: int = 0) -> bool:
@@ -1446,12 +1485,13 @@ class SimulationManager:
         win_config = dexsim.WindowsConfig()
         win_config.width = sim_config.width
         win_config.height = sim_config.height
-        world_config.cpu_num = sim_config.cpu_num
+        # Keep DexSim's native thread mode and pin the CPU budget to one.
+        # Leaving cpu_num at zero would auto-size it from the host.
+        world_config.cpu_num = 1
         world_config.win_config = win_config
         world_config.open_windows = not sim_config.headless
         self.is_window_opened = not sim_config.headless
         world_config.backend = Backend.VULKAN
-        world_config.thread_mode = sim_config.thread_mode
         world_config.cache_path = str(self._material_cache_dir)
 
         if sim_config.visualization.backend == "dexsim-web":
@@ -2096,6 +2136,7 @@ class SimulationManager:
 
     def prepare(self) -> None:
         """Materialize declarations, bind state, and restore camera parents."""
+        self._require_open()
         self._ready_spawn_topology_revision = -1
         managed_sensors = getattr(self, "_managed_sensors", {})
         scene = self._spawn_scene
@@ -2135,6 +2176,8 @@ class SimulationManager:
         scene.prepare_runtime_config(result)
         self._prepare_spawn_runtime(result)
         scene.bind()
+        for constraint in getattr(self, "_constraints", {}).values():
+            constraint._bind(int(result.topology_revision))
         self._prepare_partitioned_particle_meshes()
         if getattr(scene, "has_visual_composition", False) is True:
             scene.bind_visuals()
@@ -2379,22 +2422,6 @@ class SimulationManager:
         """Whether physics is enabled through this manager's owned runtime API."""
         return getattr(self, "_physics_enabled", True)
 
-    def init_gpu_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
-
-    def finalize_newton_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
-
     def render_camera_group(self, group_ids: list[int]) -> None:
         """Synchronize physics state and render camera groups.
 
@@ -2438,7 +2465,16 @@ class SimulationManager:
                 for group_id in group_ids:
                     self._invalidate_gaussian_captures(group_id)
                     self._world.render_camera_group([group_id])
-                    self._capture_gaussian_status(group_id)
+                    group_camera = next(
+                        (sensor for sensor in cameras if sensor.group_id == group_id),
+                        None,
+                    )
+                    if (
+                        group_camera is None
+                        or not hasattr(group_camera, "_gaussian_active_on_target")
+                        or group_camera._gaussian_active_on_target()
+                    ):
+                        self._capture_gaussian_status(group_id, camera=group_camera)
                     for sensor in cameras:
                         if sensor.group_id == group_id:
                             sensor._snapshot_render_metadata()
@@ -2531,36 +2567,369 @@ class SimulationManager:
             raise RuntimeError(
                 "Gaussian output contract changed between capture queries; render a fresh frame."
             )
+        sensors = (
+            [camera]
+            if camera is not None
+            else list(getattr(self, "_sensors", {}).values())
+        )
+        matched_camera = next(
+            (
+                sensor
+                for sensor in sensors
+                if isinstance(sensor, Camera) and sensor.group_id == group_id
+            ),
+            None,
+        )
+        renderer_name = self._world.get_renderer_type().name
+        approach_name: str | None = None
+        shading_mode_name: str | None = None
+        pipeline_state: dict[str, Any] | None = None
+        if matched_camera is not None and hasattr(
+            matched_camera, "get_render_pipeline_state"
+        ):
+            try:
+                pipeline_state = matched_camera.get_render_pipeline_state()
+            except Exception:
+                pipeline_state = None
+        if pipeline_state is not None:
+            mode = pipeline_state.get("mode")
+            if getattr(mode, "name", None):
+                renderer_name = str(mode.name)
+            approach = pipeline_state.get("gaussian_approach")
+            if getattr(approach, "name", None):
+                approach_name = str(approach.name)
+        effective_getter = getattr(self._world, "get_gaussian_effective_config", None)
+        if callable(effective_getter):
+            try:
+                normalized = effective_getter().get("normalized", {})
+            except Exception:
+                normalized = {}
+            if approach_name is None:
+                norm_approach = normalized.get("approach")
+                if getattr(norm_approach, "name", None):
+                    approach_name = str(norm_approach.name)
+            norm_shading = normalized.get("shading_mode")
+            if getattr(norm_shading, "name", None):
+                shading_mode_name = str(norm_shading.name)
+        gaussian_cfg = getattr(self.sim_config.render_cfg, "gaussian", None)
+        if approach_name is None:
+            configured_approach = getattr(gaussian_cfg, "approach", "splatting")
+            approach_name = str(configured_approach).upper()
+        if shading_mode_name is None:
+            configured_shading = getattr(gaussian_cfg, "shading_mode", "captured_sh")
+            shading_mode_name = str(configured_shading).upper()
         snapshot = {
             "status": status,
             "output_contract": contract,
             "frame_id": status.get("frame_index"),
             "simulation_time": self._visualization_sim_time,
-            "renderer": self._world.get_renderer_type().name,
+            "renderer": renderer_name,
             "configured_offscreen_denoising": self.sim_config.render_cfg.denoising.offscreen,
-            "gaussian_approach": "RASTER_CUDA",
+            "gaussian_approach": approach_name,
+            "gaussian_shading_mode": shading_mode_name,
             "gaussian_instances": self._spawn_scene._gaussian_capture_state(),
             "camera_pose_convention": "opengl",
             "length_unit": "meter",
             "tone_mapping_enabled": self.sim_config.render_cfg.tone_mapping_enabled,
             "exposure": self.sim_config.render_cfg.tone_mapping_exposure,
         }
-        sensors = (
-            [camera] if camera is not None else getattr(self, "_sensors", {}).values()
-        )
-        for sensor in sensors:
-            if isinstance(sensor, Camera) and sensor.group_id == group_id:
-                snapshot["camera_id"] = sensor.uid
-                snapshot["outputs"] = tuple(sensor.cfg.get_data_types())
-                snapshot["intrinsics"] = sensor.get_intrinsics().detach().clone()
-                snapshot["arena_poses"] = (
-                    sensor.get_arena_pose(to_matrix=True).detach().clone()
-                )
-                snapshot["env_ids"] = tuple(range(sensor.num_instances))
+        depth_contract = contract.get("depth")
+        if (
+            isinstance(depth_contract, Mapping)
+            and "opacity_threshold" in depth_contract
+        ):
+            snapshot["depth_opacity_threshold"] = depth_contract["opacity_threshold"]
+        if matched_camera is not None:
+            snapshot["camera_id"] = matched_camera.uid
+            snapshot["outputs"] = tuple(matched_camera.cfg.get_data_types())
+            snapshot["intrinsics"] = matched_camera.get_intrinsics().detach().clone()
+            snapshot["arena_poses"] = (
+                matched_camera.get_arena_pose(to_matrix=True).detach().clone()
+            )
+            snapshot["env_ids"] = tuple(range(matched_camera.num_instances))
+            if hasattr(matched_camera, "get_gaussian_sort_mode"):
+                try:
+                    snapshot["gaussian_sort_modes"] = (
+                        matched_camera.get_gaussian_sort_mode()
+                    )
+                except Exception:
+                    pass
         if not hasattr(self, "_gaussian_captures"):
             self._gaussian_captures = {}
         self._gaussian_captures[group_id] = snapshot
         return deepcopy(snapshot)
+
+    def _find_managed_gaussian_owner(self, handle: Any) -> _GaussianTargetRecord:
+        """Map a native Gaussian handle back to its owning VisualObject if managed."""
+        for visual in getattr(self, "_visual_objects", {}).values():
+            binding = getattr(visual, "_visual_binding", None)
+            if binding is not None:
+                for elem_idx, (element, handles) in enumerate(
+                    zip(binding.elements, binding.handles)
+                ):
+                    if not element.gaussian:
+                        continue
+                    for env_idx, candidate in enumerate(handles):
+                        if candidate is handle:
+                            return _GaussianTargetRecord(
+                                handle=handle,
+                                visual=visual,
+                                env_id=env_idx,
+                                element_index=elem_idx,
+                            )
+            else:
+                for env_idx, entity in enumerate(getattr(visual, "_entities", ())):
+                    if entity is handle:
+                        return _GaussianTargetRecord(
+                            handle=handle,
+                            visual=visual,
+                            env_id=env_idx,
+                            element_index=None,
+                        )
+        return _GaussianTargetRecord(handle=handle)
+
+    def _resolve_gaussian_capture_records(
+        self,
+        targets: Sequence[VisualObject | str | Any],
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> tuple[_GaussianTargetRecord, ...]:
+        """Resolve EmbodiChain visual facades or native handles with owner metadata."""
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "Gaussian differentiable capture requires SimulationManager.prepare()."
+            )
+        from dexsim.scene import SpawnedGaussianSplat
+        from dexsim.scene.objects import SpawnedRigidBody
+
+        resolved: list[_GaussianTargetRecord] = []
+        for target in targets:
+            asset: Any = target
+            if isinstance(target, str):
+                if target in self._visual_objects:
+                    asset = self._visual_objects[target]
+                elif (
+                    target in self._rigid_objects
+                    or target in self._articulations
+                    or target in self._robots
+                ):
+                    raise ValueError(
+                        f"Gaussian differentiable capture target {target!r} must be a "
+                        "physics-free VisualObject, not a physical RigidObject or Articulation."
+                    )
+                elif target in scene.handles:
+                    resolved.append(
+                        self._find_managed_gaussian_owner(scene.handles[target])
+                    )
+                    continue
+                else:
+                    raise ValueError(f"Unknown Gaussian capture target {target!r}.")
+            if isinstance(asset, (RigidObject, Articulation)):
+                raise ValueError(
+                    f"Gaussian differentiable capture target {asset.uid!r} must be a "
+                    "physics-free VisualObject, not a physical RigidObject or Articulation."
+                )
+            if isinstance(asset, (SpawnedGaussianSplat, SpawnedRigidBody)):
+                resolved.append(self._find_managed_gaussian_owner(asset))
+                continue
+            if isinstance(asset, VisualObject):
+                asset._require_bound()
+                rows = asset._indices(env_ids)
+                binding = getattr(asset, "_visual_binding", None)
+                if binding is not None:
+                    matched_groups = [
+                        (elem_idx, handles)
+                        for elem_idx, (element, handles) in enumerate(
+                            zip(binding.elements, binding.handles)
+                        )
+                        if element.gaussian
+                        and (element_id is None or element.config.id == element_id)
+                    ]
+                    if not matched_groups:
+                        raise ValueError(
+                            f"VisualObject {asset.uid!r} has no matching Gaussian visual element"
+                            + (f" {element_id!r}." if element_id is not None else ".")
+                        )
+                    for elem_idx, handles in matched_groups:
+                        for row in rows:
+                            resolved.append(
+                                _GaussianTargetRecord(
+                                    handle=handles[row],
+                                    visual=asset,
+                                    env_id=row,
+                                    element_index=elem_idx,
+                                )
+                            )
+                else:
+                    if element_id is not None:
+                        raise ValueError(
+                            f"USD-native Gaussian VisualObject {asset.uid!r} does not use explicit element_id selection."
+                        )
+                    for row in rows:
+                        entity = asset._entities[row]
+                        if not getattr(entity, "_gaussian_visuals", ()):
+                            raise ValueError(
+                                f"VisualObject {asset.uid!r} contains no Gaussian visuals."
+                            )
+                        resolved.append(
+                            _GaussianTargetRecord(
+                                handle=entity,
+                                visual=asset,
+                                env_id=row,
+                                element_index=None,
+                            )
+                        )
+                continue
+            raise TypeError(
+                f"Unsupported Gaussian capture target type: {type(target).__name__}."
+            )
+        return tuple(resolved)
+
+    def _resolve_gaussian_capture_targets(
+        self,
+        targets: Sequence[VisualObject | str | Any],
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> tuple[Any, ...]:
+        """Resolve EmbodiChain visual facades or native handles for differentiable capture."""
+        return tuple(
+            rec.handle
+            for rec in self._resolve_gaussian_capture_records(
+                targets, env_ids=env_ids, element_id=element_id
+            )
+        )
+
+    def bind_gaussian_capture(
+        self,
+        targets: Sequence[VisualObject | str | Any] = (),
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> GaussianCaptureBinding:
+        """Bind Gaussian visuals (or cameras only) for differentiable CUDA capture.
+
+        Returns a managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+        so callers can pass EmbodiChain :class:`VisualObject` facades (or UIDs),
+        :class:`~embodichain.lab.sim.diff.GaussianCameras` / :class:`Camera`
+        sensors, and :class:`~embodichain.lab.sim.diff.GaussianAttributeOverride`
+        entries without importing DexSim internals. Synchronizes staged visual
+        transforms before creating the binding.
+
+        .. attention::
+            Differentiable capture requires a supporting DexSim build with CUDA PyTorch and
+            ``GaussianRenderCfg(enabled=True, approach="splatting")``. Pass
+            ``targets=()`` for camera-only optimization.
+
+        Args:
+            targets: Ordered physics-free :class:`VisualObject` facades, their
+                UIDs, or native DexSim Gaussian handles/paths. Empty sequence
+                selects camera-only differentiable rendering.
+            env_ids: Optional environment indices to bind for each
+                :class:`VisualObject` target (defaults to all environments).
+            element_id: Optional visual element ID when a :class:`VisualObject`
+                owns multiple Gaussian elements.
+
+        Returns:
+            Managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+            supporting ``capture(...)``, ``snapshot()``, ``layout``,
+            ``capabilities``, and ``initial_object_to_world(...)``.
+
+        Raises:
+            RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
+            NotImplementedError: If the installed DexSim SDK lacks differentiable
+                capture or the active approach is not ``"splatting"``.
+            ValueError: If any target is invalid or owns physics.
+        """
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "bind_gaussian_capture() requires SimulationManager.prepare()."
+            )
+        binder = getattr(scene, "bind_gaussian_capture", None)
+        if not callable(binder):
+            raise NotImplementedError(
+                "Differentiable Gaussian capture requires DexSim 0.7.0+."
+            )
+        if not self.sim_config.render_cfg.gaussian.enabled:
+            raise RuntimeError(
+                "bind_gaussian_capture() requires render_cfg.gaussian.enabled=True."
+            )
+        if self.sim_config.render_cfg.gaussian.uses_ray_tracing:
+            raise NotImplementedError(
+                "Differentiable Gaussian capture currently requires approach='splatting'."
+            )
+        self.sync_render_state()
+        records = self._resolve_gaussian_capture_records(
+            targets, env_ids=env_ids, element_id=element_id
+        )
+        native_binding = binder(tuple(rec.handle for rec in records))
+        return GaussianCaptureBinding(self, native_binding, records)
+
+    def bind_gaussian_poses(
+        self,
+        targets: Sequence[VisualObject | str | Any],
+        *,
+        env_ids: Sequence[int] | None = None,
+        element_id: str | None = None,
+    ) -> GaussianPoseBinding:
+        """Bind Gaussian-only visual roots for differentiable pose fitting.
+
+        Wraps DexSim's ``Scene.bind_gaussian_poses()``. Use the returned
+        binding's ``capture(...)`` during optimization and
+        ``apply_object_poses(...)`` to publish fitted detached transforms.
+        For managed :class:`VisualObject` targets, ``apply_object_poses(...)``
+        also updates the owning :class:`VisualObject` pose (or the bound
+        element's per-environment transform on multi-element objects) and
+        synchronizes render state so subsequent renders preserve the fitted
+        poses.
+
+        Args:
+            targets: Nonempty sequence of physics-free :class:`VisualObject`
+                facades, their UIDs, or native DexSim Gaussian handles/paths.
+            env_ids: Optional environment indices to bind for each
+                :class:`VisualObject` target (defaults to all environments).
+            element_id: Optional visual element ID when a :class:`VisualObject`
+                owns multiple Gaussian elements.
+
+        Returns:
+            Managed :class:`~embodichain.lab.sim.diff.GaussianPoseBinding`
+            instance.
+
+        Raises:
+            RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
+            NotImplementedError: If the installed DexSim SDK lacks differentiable
+                pose binding or the active approach is not ``"splatting"``.
+            ValueError: If ``targets`` is empty, invalid, or owns physics.
+        """
+        scene = self._spawn_scene.builder.result
+        if scene is None:
+            raise RuntimeError(
+                "bind_gaussian_poses() requires SimulationManager.prepare()."
+            )
+        binder = getattr(scene, "bind_gaussian_poses", None)
+        if not callable(binder):
+            raise NotImplementedError(
+                "Differentiable Gaussian pose binding requires DexSim 0.7.0+."
+            )
+        if not self.sim_config.render_cfg.gaussian.enabled:
+            raise RuntimeError(
+                "bind_gaussian_poses() requires render_cfg.gaussian.enabled=True."
+            )
+        if self.sim_config.render_cfg.gaussian.uses_ray_tracing:
+            raise NotImplementedError(
+                "Differentiable Gaussian pose binding currently requires approach='splatting'."
+            )
+        self.sync_render_state()
+        records = self._resolve_gaussian_capture_records(
+            targets, env_ids=env_ids, element_id=element_id
+        )
+        if not records:
+            raise ValueError("bind_gaussian_poses() requires at least one target.")
+        native_binding = binder(tuple(rec.handle for rec in records))
+        return GaussianPoseBinding(self, native_binding, records)
 
     def update(
         self,
@@ -3398,23 +3767,37 @@ class SimulationManager:
             raise NotImplementedError(
                 "USD Gaussian visuals currently require physics='default' in EmbodiChain."
             )
-        if self._world.get_renderer_type() != Renderer.HYBRID:
-            raise NotImplementedError(
-                "DexSim USD Gaussian visuals currently require the Hybrid renderer."
-            )
         if not self.sim_config.render_cfg.gaussian.enabled:
             raise ValueError(
                 "USD Gaussian visuals require render_cfg.gaussian.enabled=True before World construction."
             )
         effective_config = getattr(self._world, "get_gaussian_effective_config", None)
-        if (
-            not callable(effective_config)
-            or not effective_config()["normalized"]["enabled"]
-        ):
+        effective_data = effective_config() if callable(effective_config) else None
+        if not effective_data or not effective_data["normalized"]["enabled"]:
             raise RuntimeError("The native renderer has Gaussian composition disabled.")
+        renderer_type = self._world.get_renderer_type()
+        effective_info = effective_data.get("effective", {})
+        if "approach_available" in effective_info:
+            if renderer_type not in (
+                Renderer.HYBRID,
+                Renderer.FASTRT,
+                Renderer.OFFLINERT,
+            ) or not effective_info.get("approach_available", False):
+                raise NotImplementedError(
+                    "USD Gaussian visuals require a supported ray-tracing renderer "
+                    "(Hybrid, FastRT, or OfflineRT)."
+                )
+        elif renderer_type != Renderer.HYBRID:
+            raise NotImplementedError(
+                "DexSim USD Gaussian visuals currently require the Hybrid renderer."
+            )
         render = self.sim_config.render_cfg
-        if "nrd" in (render.denoising.window, render.denoising.offscreen):
+        if renderer_type == Renderer.HYBRID and "nrd" in (
+            render.denoising.window,
+            render.denoising.offscreen,
+        ):
             raise ValueError("Hybrid standalone NRD omits Gaussian composition.")
+        render._validate_gaussian_pipeline_modes(_renderer_name(renderer_type))
         if getattr(self, "_window_record_state", None) is not None:
             raise NotImplementedError(
                 "Gaussian recording requires a managed Camera, not the native viewer recorder."
@@ -3579,9 +3962,12 @@ class SimulationManager:
                 "Explicit visual composition is not yet supported by Viser; use native cameras or a native window."
             )
         has_gaussian = False
+        gaussian_resources: list[GaussianSplatCfg] = []
         for elements in groups.values():
             for element in _visual_elements(elements) or ():
-                has_gaussian |= isinstance(element.representation, GaussianSplatCfg)
+                if isinstance(element.representation, GaussianSplatCfg):
+                    has_gaussian = True
+                    gaussian_resources.append(element.representation)
         if not has_gaussian or self.sim_config.render_cfg.renderer == "no-render":
             return
         from dexsim import spawn as native_spawn
@@ -3628,13 +4014,34 @@ class SimulationManager:
                 "The native renderer has Gaussian composition disabled; configure it before World startup."
             )
         render = self.sim_config.render_cfg
-        if self._world.get_renderer_type() == Renderer.HYBRID and "nrd" in (
+        renderer_type = self._world.get_renderer_type()
+        if renderer_type == Renderer.HYBRID and "nrd" in (
             render.denoising.window,
             render.denoising.offscreen,
         ):
             raise ValueError("Hybrid standalone NRD omits Gaussian composition.")
+        render._validate_gaussian_pipeline_modes(_renderer_name(renderer_type))
+        if render.gaussian.uses_ray_tracing:
+            for resource in gaussian_resources:
+                if resource.lod_path or resource.file_path.lower().endswith(".gsq"):
+                    raise ValueError(
+                        "Gaussian RTX approaches require flat, uncompressed .ply "
+                        "assets without LoD sidecars."
+                    )
         for sensor in self._sensors.values():
             self._validate_gaussian_camera(sensor.cfg, type(sensor))
+
+    def _gaussian_supports_geometry_outputs(self) -> bool:
+        """Whether the active DexSim SDK publishes Gaussian normal and mask AOVs."""
+        effective_getter = getattr(self._world, "get_gaussian_effective_config", None)
+        if callable(effective_getter):
+            try:
+                effective = effective_getter().get("effective", {})
+                if "approach_available" in effective:
+                    return bool(effective.get("approach_available", False))
+            except Exception:
+                pass
+        return hasattr(dexsim, "GaussianSortMode")
 
     def _validate_gaussian_camera(
         self, cfg: object, sensor_factory: object = None
@@ -3646,12 +4053,19 @@ class SimulationManager:
             raise NotImplementedError(
                 "Gaussian capture metadata is currently qualified for Camera; StereoCamera is not yet supported."
             )
-        if any(
-            getattr(cfg, name, False)
-            for name in ("enable_mask", "enable_normal", "enable_position")
+        if getattr(cfg, "enable_position", False):
+            raise ValueError("Gaussian scenes do not support position camera outputs.")
+        if any(getattr(cfg, name, False) for name in ("enable_mask", "enable_normal")):
+            if not self._gaussian_supports_geometry_outputs():
+                raise NotImplementedError(
+                    "Gaussian mask and normal camera outputs require DexSim 0.7.0+."
+                )
+        if (
+            getattr(cfg, "gaussian_sort_mode", "depth") == "radial"
+            and self.sim_config.render_cfg.gaussian.uses_ray_tracing
         ):
             raise ValueError(
-                "Gaussian scenes do not support complete mask, normal or position camera outputs."
+                "CameraCfg.gaussian_sort_mode='radial' requires Gaussian approach='splatting'."
             )
 
     def add_visual_object(self, cfg: VisualObjectCfg) -> VisualObject:
@@ -3859,6 +4273,7 @@ class SimulationManager:
         was_materialized = self.spawn_result is not None
         for uid, descriptor, materials, rigid_obj in declarations:
             if replace:
+                self._forget_rigid_constraints(uid)
                 self._spawn_scene.remove(uid)
             self._spawn_scene.declare("rigid_object", uid, descriptor, facade=rigid_obj)
             self._rigid_objects[uid] = rigid_obj
@@ -4382,32 +4797,6 @@ class SimulationManager:
         return list(self._rigid_objects.keys())
 
     @staticmethod
-    def _broadcast_frame(
-        frame: np.ndarray | None,
-        num_envs: int,
-        env_ids: Sequence[int],
-        name: str,
-    ) -> list[np.ndarray]:
-        """Broadcast a local constraint frame to the selected environments."""
-        if frame is None:
-            identity = np.eye(4, dtype=np.float32)
-            return [identity for _ in env_ids]
-        frame_np = np.asarray(frame, dtype=np.float32)
-        if frame_np.shape == (4, 4):
-            return [frame_np for _ in env_ids]
-        if frame_np.ndim == 3 and frame_np.shape[1:] == (4, 4):
-            if frame_np.shape[0] != num_envs:
-                logger.log_error(
-                    f"Constraint '{name}' local frame has shape {frame_np.shape} "
-                    f"but num_envs is {num_envs}. Expected ({num_envs}, 4, 4)."
-                )
-            return [frame_np[i] for i in env_ids]
-        logger.log_error(
-            f"Constraint '{name}' local frame has invalid shape {frame_np.shape}. "
-            "Expected None, (4, 4), or (N, 4, 4)."
-        )
-
-    @staticmethod
     def _normalize_env_ids(
         env_ids: Sequence[int] | torch.Tensor | None,
         num_envs: int,
@@ -4427,195 +4816,261 @@ class SimulationManager:
         Returns:
             A list of int env indices.
         """
-        if env_ids is None:
-            return list(range(num_envs))
-        if isinstance(env_ids, torch.Tensor):
-            return env_ids.detach().cpu().tolist()
-        return [int(i) for i in env_ids]
+        from .common import _validated_env_ids
+
+        if isinstance(env_ids, torch.Tensor) and env_ids.ndim != 1:
+            raise ValueError("Constraint env_ids must be a vector.")
+        return _validated_env_ids(env_ids, num_envs)
+
+    @property
+    def rigid_constraints(self) -> Mapping[str, RigidConstraint]:
+        """All declared constraints, including inactive ones, keyed by UID."""
+        return MappingProxyType(self._constraints)
+
+    def add_rigid_constraint(self, cfg: RigidConstraintCfg) -> RigidConstraint:
+        """Declare a fixed constraint and return its stable batch.
+
+        Declare after the endpoints and before :meth:`prepare`. Adding a new
+        pair to a prepared scene may require a physical topology rebuild.
+
+        Args:
+            cfg: Endpoints, initial frames and initial activation.
+
+        Returns:
+            The scene-owned constraint. It stays registered while detached.
+        """
+        return self._register_rigid_constraint(cfg, on_demand=False)
+
+    def _register_rigid_constraint(
+        self, cfg: RigidConstraintCfg, *, on_demand: bool
+    ) -> RigidConstraint:
+        """Register a declaration or a new endpoint pair for a legacy create call."""
+        self._require_open()
+        if not self.physics.supports_rigid_constraints:
+            raise NotImplementedError(
+                f"The {self.physics.name} solver does not support rigid constraints."
+            )
+        cfg._validate_for_scene(self.num_envs)
+        previous = self._constraints.get(cfg.name)
+        if previous is not None:
+            if not on_demand:
+                raise RuntimeError(f"Constraint {cfg.name!r} already exists.")
+            if (
+                not previous._on_demand
+                or not previous.is_bound
+                or previous._has_active()
+            ):
+                raise ValueError(
+                    f"Constraint {cfg.name!r} is registered for different endpoints."
+                )
+
+        def endpoint(uid: str, link: str | None) -> RigidObject | Articulation:
+            if link is None:
+                obj = self._rigid_objects.get(uid)
+            else:
+                obj = self._robots.get(uid) or self._articulations.get(uid)
+            if obj is None or obj.num_instances != self.num_envs:
+                raise RuntimeError(
+                    f"Constraint {cfg.name!r} requires an endpoint {uid!r} in every arena."
+                )
+            if link is not None:
+                if obj.is_spawn_bound:
+                    names = obj.link_names
+                else:
+                    self._spawn_scene.resolve_sources()
+                    desc = next(
+                        item
+                        for item in self._spawn_scene.builder.articulations
+                        if item.name == uid
+                    )
+                    names = [item.name for item in desc.links]
+                if link not in names:
+                    raise ValueError(f"Unknown constraint link {link!r} on {uid!r}.")
+            return obj
+
+        cfg = cfg.copy()
+        first = endpoint(cfg.rigid_object_a_uid, cfg.link_name_a)
+        second = endpoint(cfg.rigid_object_b_uid, cfg.link_name_b)
+        if previous is not None:
+            self.delete_rigid_constraint(cfg.name)
+        view = self.physics._create_constraint_view(cfg, first, second)
+        constraint = RigidConstraint(
+            cfg=cfg,
+            rigid_object_a=first,
+            rigid_object_b=second,
+            device=self.device,
+            manager=self,
+            view=view,
+            on_demand=on_demand,
+        )
+        self._constraints[cfg.name] = constraint
+        if self._spawn_scene.builder.is_finalized:
+            try:
+                self.prepare()
+            except Exception:
+                self.delete_rigid_constraint(cfg.name)
+                raise
+        return constraint
+
+    def declare_rigid_constraint(self, cfg: RigidConstraintCfg) -> RigidConstraint:
+        """Reserve a named pair before preparation. Repeated matching reservations are safe.
+
+        Args:
+            cfg: Constraint declaration.
+
+        Returns:
+            The existing or newly declared constraint.
+        """
+        existing = self._constraints.get(cfg.name)
+        if existing is not None:
+            cfg._validate_for_scene(self.num_envs)
+            if not existing._matches_endpoints(cfg):
+                raise ValueError(
+                    f"Constraint {cfg.name!r} is registered for different endpoints."
+                )
+            return existing
+        if self._spawn_scene.builder.is_finalized:
+            raise RuntimeError("Declare rigid constraints before prepare().")
+        return self.add_rigid_constraint(cfg)
 
     def create_rigid_constraint(
         self,
         cfg: RigidConstraintCfg,
         env_ids: Sequence[int] | torch.Tensor | None = None,
     ) -> RigidConstraint:
-        """Create a fixed constraint between two rigid objects.
+        """Activate selected arenas using the original on-demand API.
 
-        Constraints are native Default-backend resources owned by each Arena.
-        Spawn owns the two actors; this method only borrows their native actor
-        handles while creating the constraint.
+        The first call selects the active arenas. Its ``enabled`` flag defines
+        the reset default. Once all arenas are released, an on-demand name
+        can be reused for a different pair. Explicit declarations keep their pair.
 
         Args:
-            cfg: The constraint configuration.
-            env_ids: Target environment indices. Accepts a tensor (as passed by
-                the :class:`EventManager`) or a sequence of ints. None -> all arenas.
+            cfg: Constraint endpoints and frames for this activation. An
+                omitted B frame captures the current offset, including frame A.
+            env_ids: Distinct arena indices, or all arenas when omitted.
 
         Returns:
-            The created constraint batch.
+            The persistent batch. Already active selections raise before mutation.
         """
-        if hasattr(self, "physics") and not self.physics.supports_rigid_constraints:
+        if not self.physics.supports_rigid_constraints:
             raise NotImplementedError(
-                f"The {self.physics.name} backend does not support rigid constraints."
+                f"The {self.physics.name} solver does not support rigid constraints."
             )
-        if cfg.constraint_type != "fixed":
-            logger.log_error(
-                f"Constraint '{cfg.name}' has unsupported type "
-                f"'{cfg.constraint_type}'. Only 'fixed' is supported."
+        ids = self._normalize_env_ids(env_ids, self.num_envs)
+        existing = self._constraints.get(cfg.name)
+        if not ids:
+            return existing or RigidConstraint(
+                cfg, [None] * self.num_envs, device=self.device
             )
-        if cfg.rigid_object_a_uid not in self._rigid_objects:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_a_uid}' not found for constraint "
-                f"'{cfg.name}'. Available: {list(self._rigid_objects.keys())}."
-            )
-        if cfg.rigid_object_b_uid not in self._rigid_objects:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_b_uid}' not found for constraint "
-                f"'{cfg.name}'. Available: {list(self._rigid_objects.keys())}."
-            )
-        if cfg.name in self._constraints:
-            logger.log_error(
-                f"Constraint '{cfg.name}' already exists. Remove it before recreating."
-            )
-
-        rigid_object_a = self._rigid_objects[cfg.rigid_object_a_uid]
-        rigid_object_b = self._rigid_objects[cfg.rigid_object_b_uid]
-        if hasattr(self, "_spawn_scene"):
-            self.prepare()
-
-        num_envs = self.num_envs
-        if rigid_object_a.num_instances != num_envs:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_a_uid}' has "
-                f"{rigid_object_a.num_instances} instances but num_envs is {num_envs}."
-            )
-        if rigid_object_b.num_instances != num_envs:
-            logger.log_error(
-                f"RigidObject '{cfg.rigid_object_b_uid}' has "
-                f"{rigid_object_b.num_instances} instances but num_envs is {num_envs}."
-            )
-
-        target_env_ids = self._normalize_env_ids(env_ids, num_envs)
-        frames_a = self._broadcast_frame(
-            cfg.local_frame_a, num_envs, target_env_ids, cfg.name
-        )
-        if cfg.local_frame_b is None:
-            pose_a = rigid_object_a.get_local_pose(to_matrix=True)
-            pose_b = rigid_object_b.get_local_pose(to_matrix=True)
-            frame_b = (
-                torch.bmm(pose_inv(pose_b), pose_a).cpu().numpy().astype(np.float32)
-            )
-            frames_b = [frame_b[i] for i in target_env_ids]
-        else:
-            frames_b = self._broadcast_frame(
-                cfg.local_frame_b, num_envs, target_env_ids, cfg.name
-            )
-
-        handles: list = [None] * num_envs
-        try:
-            for index, env_id in enumerate(target_env_ids):
-                actor_a = rigid_object_a._entities[env_id]
-                actor_b = rigid_object_b._entities[env_id]
-                if getattr(rigid_object_a, "is_spawn_bound", False) is True:
-                    actor_a = actor_a.native()
-                if getattr(rigid_object_b, "is_spawn_bound", False) is True:
-                    actor_b = actor_b.native()
-                if actor_a is None or actor_b is None:
-                    logger.log_error(
-                        f"Constraint '{cfg.name}' references a released Spawn actor "
-                        f"in environment {env_id}."
-                    )
-
-                arena = self.get_env(env_id)
-                name = cfg.name if num_envs <= 1 else f"{cfg.name}_{env_id}"
-                handle = arena.create_fixed_constraint(
-                    name,
-                    actor_a,
-                    actor_b,
-                    frames_a[index],
-                    frames_b[index],
+        if existing is not None and existing._matches_endpoints(cfg):
+            cfg._validate_for_scene(self.num_envs)
+            if existing._active_env_ids(ids):
+                raise RuntimeError(
+                    f"Constraint {cfg.name!r} already exists in selected arenas."
                 )
-                if handle is None:
-                    logger.log_error(
-                        f"Failed to create constraint '{name}' in arena {env_id}."
-                    )
-                handles[env_id] = handle
+            constraint = existing
+        else:
+            constraint = self._register_rigid_constraint(cfg, on_demand=True)
+        try:
+            if not constraint.is_bound:
+                self.prepare()
+            constraint._activate(constraint._indices(ids), cfg, capture=False)
         except Exception:
-            RigidConstraint(
-                cfg=cfg,
-                constraint_handles=handles,
-                rigid_object_a=rigid_object_a,
-                rigid_object_b=rigid_object_b,
-                device=self.device,
-            ).destroy(env_ids=target_env_ids, arena_resolver=self.get_env)
+            if constraint is not existing:
+                self.delete_rigid_constraint(cfg.name)
             raise
-
-        constraint = RigidConstraint(
-            cfg=cfg,
-            constraint_handles=handles,
-            rigid_object_a=rigid_object_a,
-            rigid_object_b=rigid_object_b,
-            device=self.device,
-        )
-        self._constraints[cfg.name] = constraint
         return constraint
+
+    def remove_rigid_constraint(
+        self, name: str, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> bool:
+        """Release selected arenas and retain the pair for future activations.
+
+        Args:
+            name: Constraint name.
+            env_ids: Arena indices, or all when omitted.
+
+        Returns:
+            False for an unknown or wholly inactive constraint.
+        """
+        constraint = self.get_rigid_constraint(name)
+        if constraint is None:
+            return False
+        constraint.detach(env_ids)
+        return True
+
+    def delete_rigid_constraint(self, name: str) -> bool:
+        """Release all arenas and permanently unregister a constraint.
+
+        Args:
+            name: Constraint name.
+
+        Returns:
+            Whether the declaration existed.
+        """
+        constraint = self._constraints.get(name)
+        if constraint is None:
+            return False
+        constraint._close()
+        del self._constraints[name]
+        return True
+
+    def get_rigid_constraint(
+        self, name: str, *, include_inactive: bool = False
+    ) -> RigidConstraint | None:
+        """Look up an active batch or optionally a dormant declaration.
+
+        Args:
+            name: Constraint name.
+            include_inactive: Include never-activated and fully released batches.
+
+        Returns:
+            The registered batch if it matches the selection.
+        """
+        constraint = self._constraints.get(name)
+        if constraint is not None and (include_inactive or constraint._has_active()):
+            return constraint
+        return None
+
+    def get_rigid_constraint_uid_list(
+        self, *, include_inactive: bool = False
+    ) -> list[str]:
+        """List constraint names in declaration order.
+
+        Args:
+            include_inactive: Include dormant declarations.
+
+        Returns:
+            Names of matching constraints.
+        """
+        return [
+            name
+            for name, c in self._constraints.items()
+            if include_inactive or c._has_active()
+        ]
+
+    def _forget_rigid_constraints(self, uid: str) -> None:
+        for name, constraint in tuple(getattr(self, "_constraints", {}).items()):
+            if uid in (
+                constraint.cfg.rigid_object_a_uid,
+                constraint.cfg.rigid_object_b_uid,
+            ):
+                self.delete_rigid_constraint(name)
+
+    def _reset_rigid_constraints(
+        self, env_ids: Sequence[int] | None, excluded: set[str]
+    ) -> None:
+        for constraint in self._constraints.values():
+            cfg = constraint.cfg
+            if (
+                cfg.rigid_object_a_uid not in excluded
+                or cfg.rigid_object_b_uid not in excluded
+            ):
+                constraint.reset(env_ids)
 
     def get_deformable_object_uid_list(self) -> List[str]:
         """Return all deformable object UIDs in declaration order."""
         return list(self._deformable_objects.keys())
-
-    def remove_rigid_constraint(
-        self,
-        name: str,
-        env_ids: Sequence[int] | torch.Tensor | None = None,
-    ) -> bool:
-        """Remove a rigid constraint by name.
-
-        With ``env_ids=None`` the constraint is removed from every arena and
-        dropped from the registry. With a subset, only those arenas are cleared;
-        the registry entry is kept until all handles become None.
-
-        Args:
-            name: The base constraint name.
-            env_ids: Subset of arenas to clear. Accepts a tensor (as passed by
-                the :class:`EventManager`) or a sequence of ints. None -> all.
-
-        Returns:
-            True if the constraint was found (and removed or partially removed),
-            False if the name is unknown.
-        """
-        constraint = self._constraints.get(name, None)
-        if constraint is None:
-            logger.log_warning(f"Constraint '{name}' not found. Nothing to remove.")
-            return False
-
-        target_env_ids = self._normalize_env_ids(env_ids, constraint.num_envs)
-        constraint.destroy(env_ids=target_env_ids, arena_resolver=self.get_env)
-
-        # drop from registry if no handles remain active
-        if all(h is None for h in constraint.constraint_handles):
-            del self._constraints[name]
-        return True
-
-    def get_rigid_constraint(self, name: str) -> RigidConstraint | None:
-        """Get a rigid constraint by its base name.
-
-        Args:
-            name: The base constraint name.
-
-        Returns:
-            The constraint, or None if not found.
-        """
-        if name not in self._constraints:
-            logger.log_warning(f"Constraint '{name}' not found.")
-            return None
-        return self._constraints[name]
-
-    def get_rigid_constraint_uid_list(self) -> List[str]:
-        """Get the list of registered constraint base names.
-
-        Returns:
-            List[str]: list of constraint names.
-        """
-        return list(self._constraints.keys())
 
     def add_rigid_object_group(self, cfg: RigidObjectGroupCfg) -> RigidObjectGroup:
         """Add a rigid object group to the scene.
@@ -5736,6 +6191,7 @@ class SimulationManager:
         for group in tuple(getattr(self, "_marker_groups", {}).values()):
             group._detach_parent(uid)
         was_materialized = scene.builder.is_finalized
+        self._forget_rigid_constraints(uid)
         scene.remove(uid)
         visual = getattr(self, "_visual_objects", {}).get(uid)
         if visual is not None:
@@ -5929,6 +6385,7 @@ class SimulationManager:
 
         Args:
             cfg (MarkerCfg): Marker configuration with the following key parameters:
+
                 - name (str): Unique identifier for the marker group
                 - marker_type (str): Type of marker ("axis" currently supported)
                 - axis_xpos (np.ndarray | List[np.ndarray]): 4x4 transformation matrices
@@ -5941,11 +6398,10 @@ class SimulationManager:
             List[MeshObject]: List of created marker handles, False if invalid input,
             None if no poses provided.
 
-        Example:
-            ```python
+        .. code-block:: python
+
             cfg = MarkerCfg(name="test_axis", marker_type="axis", axis_xpos=np.eye(4))
             markers = sim.draw_marker(cfg)
-            ```
         """
         # Validate marker type
         if cfg.marker_type != "axis":
@@ -7049,7 +7505,9 @@ class SimulationManager:
         Cable, material-point and deformable attachment/control scenes restore each selected environment through
         one native episode reset. This restores every physical asset in those
         environments and the native solver history while preserving global time.
-        The scene reset rejects physical exclusions.
+        The scene reset rejects physical exclusions. Both backends restore the
+        declared activation and frames of constraints touching a reset owner.
+        Exclude both owners to leave a constraint unchanged.
 
         Args:
             env_ids (Sequence[int] | None): The environment IDs to reset. If None, reset all environments.
@@ -7059,8 +7517,13 @@ class SimulationManager:
         """
         excluded_uids = set(excluded_uids) if excluded_uids is not None else set()
         excluded_sensor_uids = set(excluded_sensor_uids or ())
+        has_constraints = bool(getattr(self, "_constraints", None))
+        if has_constraints:
+            env_ids = self._normalize_env_ids(env_ids, self.num_envs)
         reset_ids = self.physics._reset_scene_state(env_ids, excluded_uids)
         if reset_ids is not None:
+            if has_constraints:
+                self._reset_rigid_constraints(reset_ids, excluded_uids)
             # The backend restored physical state and solver history.
             if reset_ids:
                 for uid, visual in getattr(self, "_visual_objects", {}).items():
@@ -7105,18 +7568,18 @@ class SimulationManager:
                 reset_articulation_uids,
                 env_ids,
             )
-        for uid, robot in self._robots.items():
-            if uid not in excluded_uids:
-                if use_coordinated_newton_clear:
-                    robot.reset(env_ids, clear_dynamics=False)
-                else:
-                    robot.reset(env_ids)
-        for uid, articulation in self._articulations.items():
-            if uid not in excluded_uids:
-                if use_coordinated_newton_clear:
-                    articulation.reset(env_ids, clear_dynamics=False)
-                else:
-                    articulation.reset(env_ids)
+        sparse_reset = use_coordinated_newton_clear and _requires_mujoco_reset(
+            self.spawn_result
+        )
+        if not sparse_reset:
+            for group in (self._robots, self._articulations):
+                for uid, obj in group.items():
+                    if uid in excluded_uids:
+                        continue
+                    if use_coordinated_newton_clear:
+                        obj.reset(env_ids, clear_dynamics=False)
+                    else:
+                        obj.reset(env_ids)
         for uid, visual in getattr(self, "_visual_objects", {}).items():
             if uid not in excluded_uids and visual.is_spawn_bound:
                 visual.reset(env_ids)
@@ -7126,6 +7589,17 @@ class SimulationManager:
         for uid, rigid_obj_group in self._rigid_object_groups.items():
             if uid not in excluded_uids:
                 rigid_obj_group.reset(env_ids)
+        # Sparse MuJoCo takes its next input from the solver. Commit the selected
+        # worlds only after all free rigid bodies have written their reset state.
+        if sparse_reset:
+            actors = {**self._robots, **self._articulations}
+            _reset_mujoco_articulations(
+                newton_articulation_batch,
+                [actors[uid] for uid in reset_articulation_uids],
+                env_ids,
+            )
+        if has_constraints:
+            self._reset_rigid_constraints(env_ids, excluded_uids)
         for uid, fluid_obj in self._fluid_objects.items():
             if uid not in excluded_uids:
                 fluid_obj.reset(env_ids)
@@ -7140,7 +7614,7 @@ class SimulationManager:
                 sensor.reset(env_ids)
                 if isinstance(sensor, BaseSensor):
                     sensor._invalidate_samples(env_ids)
-        if use_coordinated_newton_clear:
+        if use_coordinated_newton_clear and not sparse_reset:
             self._clear_newton_articulation_dynamics(newton_articulation_batch)
 
     def _newton_articulation_reset_batch(
@@ -7238,11 +7712,15 @@ class SimulationManager:
             return False
 
     @staticmethod
-    def wait_scene_destruction(timeout_ms: int = 10000) -> None:
-        """A public helper to wait for the underlying C++ scenes (dexsim.World) to destruct completely."""
-        import dexsim
-        import gc
+    def wait_scene_destruction(
+        timeout_ms: int = 10000, *, raise_on_timeout: bool = False
+    ) -> None:
+        """Wait for all native Worlds after releasing the last manager.
 
+        Args:
+            timeout_ms: Maximum polling duration in milliseconds.
+            raise_on_timeout: Raise TimeoutError instead of logging a warning.
+        """
         if dexsim.get_world_num() == 0:
             return
 
@@ -7255,6 +7733,9 @@ class SimulationManager:
         scene_count = dexsim.get_world_num()
         max_loops = timeout_ms // 10
         while scene_count > 0 and wait_times < max_loops:
+            # Another owner may have started after the last-manager check.
+            if raise_on_timeout and SimulationManager._instances:
+                return
             time.sleep(0.01)
             scene_count = dexsim.get_world_num()
             wait_times += 1
@@ -7267,42 +7748,63 @@ class SimulationManager:
         if scene_count > 0:
             from embodichain.utils import logger
 
-            logger.log_warning(
-                f"Scene destruction wait timeout, {scene_count} C++ scene(s) still alive!"
-            )
+            message = f"Scene destruction wait timeout, {scene_count} C++ scene(s) still alive!"
+            if raise_on_timeout:
+                raise TimeoutError(message)
+            logger.log_warning(message)
 
-    def destroy(self, exit_process: bool | None = None) -> None:
+    def close(self) -> None:
+        """Release this manager synchronously and return to the caller.
+
+        A successful close is idempotent. A failed close reports its error
+        again without repeating a partially completed native teardown.
+        Release borrowed Scene views and stop consumers before closing.
+        Prefer a context manager around a function that owns those views.
+
+        Raises:
+            TimeoutError: If native Worlds remain after closing the last manager.
         """
-        No longer destructs C++ objects in place due to lingering deep local variables;
-        instead, packages itself into a destruction task, submits to the cleanup queue,
-        and waits for top-level delayed consumption.
+        with self._close_lock:
+            if self._closed:
+                if self._close_error is not None:
+                    raise self._close_error
+                return
 
-        Args:
-            exit_process (bool | None): Whether to call os._exit(0) after queuing
-                the destruction task. If None, reads EMBODICHAIN_SIM_EXIT_PROCESS.
-        """
+            # Claim ownership before callbacks can re-enter close().
+            self._closed = True
+            self._is_constructed = False
+            try:
+                self._release_resources()
+                # Let the teardown frame release its native references first.
+                gc.collect()
+                if not SimulationManager._instances:
+                    self.wait_scene_destruction(raise_on_timeout=True)
+            except BaseException as error:
+                self._close_error = error
+                raise
 
+    def _release_resources(self) -> None:
+        """Stop consumers before releasing their backing Scene and World."""
+        viewer_error = None
         try:
-            self.stop_visualization()
+            try:
+                self.stop_visualization()
+            except BaseException as error:
+                _clear_failure_frames(error)
+                viewer_error = error
             self._web_camera_group = None
-        except Exception as error:
-            logger.log_warning(f"Failed to stop Viser visualization cleanly: {error!r}")
+            self._release_world()
+        except BaseException as error:
+            if viewer_error is not None:
+                error.add_note(f"Viewer shutdown also failed: {viewer_error!r}")
+            raise
+        finally:
+            self._unregister()
+        if viewer_error is not None:
+            raise viewer_error
 
-        if exit_process is None:
-            exit_process = (
-                os.getenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1").strip().lower()
-            )
-            exit_process = exit_process not in ("0", "false", "no", "off")
-
-        self._is_pending_kill = True
-        # Transfer the actual destruction logic to the cleanup queue
-        SimulationManager._cleanup_queue.put(self._deferred_destroy)
-
-        if exit_process:
-            os._exit(0)
-
-    def _deferred_destroy(self) -> None:
-        """Destroy all simulated assets and release resources."""
+    def _release_world(self) -> None:
+        """Release child references before their owning native resources."""
         # Release caller-retained group callbacks and native meshes before arenas.
         for group in tuple(getattr(self, "_marker_groups", {}).values()):
             group.remove()
@@ -7323,10 +7825,10 @@ class SimulationManager:
         if getattr(self, "is_window_opened", False):
             self.close_window()
 
-        import sys, gc
-
         # Release backend-owned views before Scene closes the native
         # resources that back them. Newton also synchronizes its device here.
+        for name in tuple(getattr(self, "_constraints", {})):
+            self.delete_rigid_constraint(name)
         self.physics.prepare_for_teardown()
 
         # Render-only cameras may be attached to Spawn articulation link
@@ -7397,11 +7899,6 @@ class SimulationManager:
         if self._world:
             self._world.quit()
 
-        # REMOVE INSTANCE FROM POOL
-        instance_id = getattr(self, "instance_id", 0)
-        if SimulationManager._instances.get(instance_id) is self:
-            SimulationManager.reset(instance_id)
-
         # Helper to aggressively decouple C++ wrapped objects
         def _sever_wrapper_refs(obj_registry):
             if not hasattr(self, obj_registry):
@@ -7449,49 +7946,6 @@ class SimulationManager:
         self._markers.clear()
         self._gizmos.clear()
         self._constraints.clear()
-
-        if SimulationManager._instances.get(self.instance_id) is self:
-            SimulationManager.reset(self.instance_id)
-
-        # The queue performs the post-World collection after destruction-task
-        # locals unwind. Keep the pre-Scene collection for child destructors.
-
-    @staticmethod
-    def flush_cleanup_queue() -> None:
-        """Run pending destruction tasks and wait for their scenes to disappear.
-
-        An empty queue means that no manager requested destruction.  In that
-        case, returning immediately is important: other managers may still own
-        live worlds, and waiting for the global world count to reach zero would
-        block until the timeout even though there is nothing to clean up.
-        """
-        import gc
-
-        drained_task = False
-        while True:
-            try:
-                task = SimulationManager._cleanup_queue.get_nowait()
-            except queue.Empty:
-                break
-
-            drained_task = True
-            try:
-                task()
-            except Exception as e:
-                from embodichain.utils import logger
-
-                logger.log_error(f"Error during delayed destruction: {e}")
-
-        if not drained_task:
-            return
-
-        # After the queue is emptied, perform a top-level full GC to thoroughly reclaim dead objects that haven't released their RefPtrs yet
-        gc.collect()
-
-        # Other live managers still own native worlds; their world count must
-        # not be mistaken for an incomplete teardown of the drained tasks.
-        if not SimulationManager._instances:
-            SimulationManager.wait_scene_destruction()
 
 
 def get_physics_scene(instance_id: int = 0):

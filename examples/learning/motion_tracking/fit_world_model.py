@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Collect G1 physical transitions and fit an eight-step world model through shared SL."""
+"""Collect physical transitions and fit an eight-step world model through shared SL."""
 
 from __future__ import annotations
 
@@ -35,9 +35,11 @@ from embodichain.extensions.models.dynamics.rwm import (
     RobotWorldModelObjective,
     replay_supervised_batch,
 )
-from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
-from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-    UnitreeG1MotionEnv,
+from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+    model_error_weights,
+)
+from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+    MotionTrackingEnv,
 )
 
 
@@ -101,7 +103,7 @@ def prediction_metrics(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--config", type=Path, required=True, help="G1 Gym deployment YAML"
+        "--config", type=Path, required=True, help="Motion tracking Gym deployment YAML"
     )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--num-envs", type=int, default=160)
@@ -115,9 +117,7 @@ def main() -> None:
         "--hidden-dims", type=int, nargs="+", default=[2048, 2048, 2048]
     )
     parser.add_argument(
-        "--weights",
-        type=Path,
-        default=Path(__file__).with_name("world_model_weights.yaml"),
+        "--weights", type=Path, help="Override the profile's joint error weights"
     )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
@@ -137,36 +137,32 @@ def main() -> None:
     torch.backends.cuda.matmul.allow_tf32 = False
     config = yaml.safe_load(args.config.read_text())
     config["num_envs"] = args.num_envs
-    cfg = config_to_cfg(config)
+    cfg = config_to_cfg(config, source_path=args.config)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
-    try:
+    with MotionTrackingEnv(cfg) as env:
         env.reset(seed=args.seed)
         task = env.task
         wm_cfg = KinematicWorldModelCfg(
-            joint_names=env.motion_joint_names,
+            joint_names=env.names,
             resting_position=tuple(task.resting_position.cpu().tolist()),
             action_dim=task.dof,
-            context_dim=task.dof + 4,
+            context_dim=env.context_dim,
             hidden_dims=tuple(args.hidden_dims),
             step_dt=env.step_dt,
             amp_bfloat16=not args.fp32,
         )
-        model = KinematicWorldModel(Path(cfg.robot.fpath).read_text(), wm_cfg).to(
-            env.device
-        )
-        table = yaml.safe_load(args.weights.read_text())
-        if set(table) != set(env.motion_joint_names):
-            raise ValueError(
-                "Joint error weights must cover the configured joint names"
-            )
-        joint_weights = torch.tensor(
-            [table[name] for name in env.motion_joint_names], device=env.device
-        ).clamp(0.25, 4)
-        joint_weights = joint_weights / joint_weights.mean()
-        weights = torch.cat((joint_weights.new_ones(12), joint_weights, joint_weights))
+        model = KinematicWorldModel(env.urdf, wm_cfg).to(env.device)
+        joint_weights = env.profile.model_weights
+        if args.weights is not None:
+            table = yaml.safe_load(args.weights.read_text())
+            if set(table) != set(env.names):
+                raise ValueError(
+                    "Joint error weights must cover the configured joint names"
+                )
+            joint_weights = tuple(table[name] for name in env.names)
+        weights = model_error_weights(joint_weights, env.device)
         objective = RobotWorldModelObjective(
-            None, temporal_reduction="sum", error_weights=tuple(weights.cpu().tolist())
+            None, temporal_reduction="sum", error_weights=weights
         )
         learner = SupervisedLearner(
             model,
@@ -176,7 +172,6 @@ def main() -> None:
         )
         extras = {
             "frame": (None, torch.int64),
-            "policy_action": (task.dof, torch.float32),
             "previous_action": (task.dof, torch.float32),
             "usable": (None, torch.bool),
         }
@@ -206,7 +201,7 @@ def main() -> None:
                 k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()
             },
             "model": wm_cfg.to_dict(),
-            "error_weights": weights.cpu().tolist(),
+            "error_weights": weights,
             "parameter_count": sum(p.numel() for p in model.parameters()),
             "collection": "reference joint-position commands with 0.1 Gaussian action noise in 75% of environments",
             "holdout": "last eval_envs worlds; their episodes never enter training or normalization",
@@ -218,47 +213,30 @@ def main() -> None:
         with torch.no_grad():
             for step in range(args.collect_steps):
                 before = env.capture_transition_start()
-                reference = env.motion.future(
-                    env.motion_frame, task.future_offsets.new_ones(1)
-                )["q"][:, 0]
-                action = (
-                    (reference - task.resting_position)
-                    / task.action_scale
-                    * (1 - task.reference_weight)
-                )
+                action = env._reference_action(before["frame"])
                 noise = torch.randn_like(action) * 0.1
                 noise[: round(args.num_envs * 0.25)] = 0
-                _, _, terminated, truncated, info = env.step(action + noise)
-                after = info["transition"]
-                state, successor = pack_robot_state(before["state"]), pack_robot_state(
-                    after["state"]
-                )
-                usable = after["usable"] & torch.isfinite(state).all(-1)
+                measured = env._measured_step(before, action + noise)
+                usable = measured.extras["usable"]
                 invalid += int((~usable).sum())
-                payload = {
-                    "frame": before["frame"],
-                    "previous_action": before["previous_action"],
-                    "policy_action": after["action"],
-                    "usable": usable,
-                }
                 for replay, rows in (
                     (train, slice(None, train_envs)),
                     (holdout, slice(train_envs, None)),
                 ):
                     replay.append(
-                        state[rows],
-                        after["setpoint_action"][rows],
-                        successor[rows],
+                        measured.state[rows],
+                        measured.control[rows],
+                        measured.successor[rows],
                         context=before["context"][rows],
-                        terminated=terminated[rows],
-                        truncated=truncated[rows],
-                        extras={k: v[rows] for k, v in payload.items()},
+                        terminated=measured.terminated[rows],
+                        truncated=measured.truncated[rows],
+                        extras={k: v[rows] for k, v in measured.extras.items()},
                     )
                 valid_train = usable[:train_envs]
                 model.update_normalization(
-                    state[:train_envs][valid_train],
-                    after["setpoint_action"][:train_envs][valid_train],
-                    successor[:train_envs][valid_train],
+                    measured.state[:train_envs][valid_train],
+                    measured.control[:train_envs][valid_train],
+                    measured.successor[:train_envs][valid_train],
                     before["context"][:train_envs][valid_train],
                 )
                 if (step + 1) % 64 == 0:
@@ -318,8 +296,6 @@ def main() -> None:
         print(json.dumps(report, indent=2), flush=True)
         if not report["improved_over_identity"] or not report["improved_over_initial"]:
             raise RuntimeError("Held-out eight-step prediction did not improve")
-    finally:
-        env.close(exit_process=False)
 
 
 if __name__ == "__main__":

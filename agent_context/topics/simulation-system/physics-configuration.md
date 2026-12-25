@@ -16,6 +16,11 @@ config device. Omission preserves the backend default. Environment tensors
 use `sim.device`; `gpu_id` selects the render GPU and fills an unindexed CUDA
 device, not a separate environment tensor device.
 
+Native threading is internal to the manager. When converting to
+`dexsim.WorldConfig`, retain DexSim's default thread mode and set
+`cpu_num=1` for both backends. The native zero value selects an automatic
+CPU budget. These settings do not configure Newton solver parallelism.
+
 `DefaultPhysicsCfg.cache_material` controls native material reuse.
 `DefaultPhysicsCfg.num_substeps` divides each manager physics interval into
 native integration steps (default one). Manager time, control/observer intervals
@@ -119,7 +124,23 @@ settings; see [articulation adapters](articulation-adapters.md).
 diagnostics (graph status, effective VBD options, contact capacity) are read
 from `sim.spawn_result.get_solver_diagnostics()` after `prepare()`.
 
-Default owns native rigid constraints, and Newton owns deformables. The manager
+`add_rigid_constraint()` returns a stable scene-owned batch. The shared
+`objects/constraint.py` facade owns activation masks, initial and live frames
+and selected reset. `attach()` captures `inv(T_B) @ T_A @ frame_A`, while
+`enable()` restores the declared target. Legacy create activates selected rows
+and preserves the first configuration's reset default. Only fully released
+on-demand pairs can reuse a name for different endpoints. `destroy()` unregisters
+through the manager. Both backends restore configured activation (default off)
+when either endpoint resets.
+`objects/backends/constraint/` owns native view writes. Default manages arena
+joints. Composed non-gradient DexUni requires both endpoints in the dynamic
+MuJoCo partition. `spawn/constraints.py` reserves template rows before
+replication, verifies the solver projection and coalesces notifications before
+stepping. A new pair after prepare requires a mutable model rebuild. Rebind
+replays live frames. A failed weld mapping invalidates the views until the
+next successful bind. Generic USD `ConstraintDesc` remains Default-only.
+
+The manager
 rechecks contact support after Newton solver resolution. DexUni requires
 per-row `ContactBuffer` quantity validity. DexUni MJMPM uses particle contact
 impulses as its contact interface. SDK builds with CPU MuJoCo contact reporting

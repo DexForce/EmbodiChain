@@ -291,6 +291,5 @@ def test_published_model_spawn_command_and_reset(side: str) -> None:
         torch.testing.assert_close(robot.get_qpos(target=True), measured_initial)
     finally:
         if sim is not None:
-            sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+            sim.close()
         gc.collect()

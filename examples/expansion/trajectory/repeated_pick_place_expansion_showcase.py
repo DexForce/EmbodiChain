@@ -186,6 +186,7 @@ def _create_parser() -> argparse.ArgumentParser:
         description="Run configured Repeated Pick/Place trajectory candidates."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, default=None, scope="task environment")
     parser.add_argument(
         "--task-config",
@@ -386,8 +387,7 @@ def main(argv: list[str] | None = None) -> None:
     discover_task_packages()
     execute_init_hooks()
     env_cfg, gym_config, action_config = build_env_cfg_from_args(args)
-    env = gymnasium.make(id=gym_config["id"], cfg=env_cfg, **action_config)
-    try:
+    with gymnasium.make(id=gym_config["id"], cfg=env_cfg, **action_config) as env:
         for candidate_index in candidate_indices:
             reset_params: dict[str, object] = {}
             batch_size = int(env.unwrapped.num_envs)
@@ -511,8 +511,6 @@ def main(argv: list[str] | None = None) -> None:
                     except ValueError:
                         scheduler.cancel()
                         break
-    finally:
-        env.close()
     if args.concat_video:
         if not args.save_video:
             raise ValueError("--concat-video requires --save-video")

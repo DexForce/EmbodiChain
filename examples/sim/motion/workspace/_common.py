@@ -26,7 +26,7 @@ import numpy as np
 import torch
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.visualization import (
     add_viser_args_to_parser,
@@ -70,15 +70,15 @@ def workspace_scene(
     np.set_printoptions(precision=5, suppress=True)
     torch.set_printoptions(precision=5, sci_mode=False)
     window = {"width": 1080, "height": 1080} if reference_pose else {}
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=False,
             sim_device=args.sim_device,
             visualization=visualization_cfg_from_args(args),
             **window,
         )
-    )
-    try:
+    ) as sim:
         robot = sim.add_robot(
             cfg=DexforceW1Cfg.from_dict(
                 {
@@ -111,9 +111,6 @@ def workspace_scene(
                 )
             )
         yield sim, robot, pose
-    finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
 
 
 def show_results(

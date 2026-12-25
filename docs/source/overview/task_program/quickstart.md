@@ -6,11 +6,10 @@ Run an existing Franka task, edit one YAML file, measure the result, and save
 one episode. This tutorial assumes you have completed {doc}`/quick_start/install`
 and have access to the robot assets described in {doc}`/resources/assets`.
 
-The walkthrough used the wheel built from `a8226e14` and its DexSim
-dependency on Linux with Python 3.11, Warp `1.17.0` and an NVIDIA RTX PRO 5000.
-All runs use Default physics, seed **7**, one environment and one episode.
-Commands below use the current `run-task` entry point. See {doc}`validation`
-for the physical-run baseline, command migration and validation limits.
+Use **Newton with DexUni**, seed **7**, one environment and one episode.
+First, have the robot lift the cube and return it to its starting XY position.
+Then move the cube 10 cm along the Y axis. You will check both placements
+against the same 3 cm position tolerance.
 
 ## 1. Find the task and inspect its deployment
 
@@ -24,17 +23,16 @@ embodichain show-task embodichain.extensions.tasks:repeated_pick_place
 ```
 
 Find `franka: TaskProgramRepeatedPickPlace-Franka-v1` in the detailed output.
-It selects a Franka Panda, `envs/default.yaml` for Default physics, and
-`task_program/program.yaml`. The same deployment can select `envs/newton.yaml`
-with `--physics newton`. This walkthrough sets `--physics default` to match
-the run in {doc}`validation`. See {doc}`deployment` for the component selection
-and backend rules.
+The deployment pairs an FR3 arm and Panda hand with
+`task_program/program.yaml`. Pass `--physics newton` to select
+`envs/newton.yaml`, which explicitly configures DexUni. To reproduce the
+older backend selection, use `--physics default` consistently for label
+preparation, execution and recording. See {doc}`deployment` for other tasks.
 
 The following commands use the **installed package reference**, so you do not
 need the source checkout or the absolute install path printed by `show-task`.
-The Franka deployment has no expansion declaration. Other deployments may
-have different robots, defaults, or expansion settings; do not substitute one
-without checking {doc}`/guides/task_catalog`.
+The Franka deployment has no expansion declaration. Check the
+{doc}`/guides/task_catalog` before switching robots or environment variants.
 
 | Choice | Behavior |
 |---|---|
@@ -46,156 +44,94 @@ without checking {doc}`/guides/task_catalog`.
 
 See {doc}`/guides/run_task` for display and replay options.
 
-## 2. Run the original program
+## 2. Choose a short transfer
 
-```bash
-embodichain run-task \
-  --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
-  --headless --filter_dataset_saving
-```
+The installed {download}`original program <../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`
+repeats Pick and Place three times over a longer path. The
+{doc}`archived Default run <validation>` shows that sequence. On Newton, the
+longer program can hit the 1,200-step episode limit and the cube can slip
+during transport. Use the short exercise below for this walkthrough.
 
-The program repeats three times. Call the first target **A**
-`[-0.40, 0.48, 0.10]` and the second **B** `[-0.42, -0.08, 0.10]`.
-Each repetition picks the cube and places it at the next cyclic target:
-**A → B → A**. Six progress entries alternate `pick_cube` and `place_cube`.
-The first run can take longer while assets, kernels, and grasp candidates are
-prepared.
+Download {download}`short_transfer.yaml <examples/short_transfer.yaml>` and
+save it as **`program.yaml`** in your working directory. Keep
+`program_id: repeated_cube_pick_place` so the task integration can bind the
+program. The integration supplies the semantic entity `cube`.
 
-These are actual frames from the original program, recorded through
-`SimulationManager.start_window_record()` at a fixed viewpoint. Headless runs
-of the command above do not automatically produce these images or a video.
-
-```{figure} /_static/task_program/initial.jpg
-:alt: Franka above the floor with the cube at its starting position before the first approach.
-:width: 85%
-
-Original program, start of the first Pick (video frame 1).
-```
-
-```{figure} /_static/task_program/pick.jpg
-:alt: Franka gripper around the cube during the first Pick and lift.
-:width: 85%
-
-Original program, first Pick and lift (frame 31).
-```
-
-```{figure} /_static/task_program/place.jpg
-:alt: Cube below the open Franka gripper at target A after the final Place motion.
-:width: 85%
-
-Original program, end of the third Place at A (frame 191).
-```
-
-For example, the recorded progress output includes this line (terminal colors
-and carriage returns removed):
-
-```text
-Steps  [fixed]    Ep 0 · Seg 6/6 · place_cube 100%│██████████│ 40/40 [00:00<00:00, 174.23 step/s]
-```
-
-Check that all six segments finish without an invalid-attempt warning. The
-progress count proves command completion, not measured physical success.
-This deployment uses `effect_assurance: projected`: it proceeds from the
-expected effects of completed calls. Step 4 adds independent measured checks.
-Also, the runner's collection summary can say “episode saved” even with
-`--filter_dataset_saving`; only recorder output and readable files establish
-that data was saved.
-
-## 3. Download and change the program
-
-Download the
-{download}`original program <../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/program.yaml>`
-and save it as **`program.yaml`** in your working directory. Change:
-
-1. `program.repeat.count` from `3` to `2`.
-2. The order of the two entries in `targets.drop_pose.values` to B, then A.
-3. The root `instruction` to `Move the cube to target B, then to target A.`
-
-The complete edited file is shown below. You can instead download
-{download}`two_moves.yaml <examples/two_moves.yaml>` and save it as `program.yaml`.
-
-```{literalinclude} examples/two_moves.yaml
+::::{dropdown} Complete program
+```{literalinclude} examples/short_transfer.yaml
 :language: yaml
 ```
+::::
 
-Run your local file with the same deployment:
+Each of the two repetitions runs `pick_cube` and `place_cube`.
+The robot releases the cube above **B** on the first pass and above **A**
+on the second. Each target appears in two lists with matching XY coordinates.
+
+| Target | Release centre `drop_pose` (m) | Settled centre `rest_pose` (m) |
+| --- | --- | --- |
+| B | `[-0.42, -0.08, 0.05]` | `[-0.42, -0.08, 0.025]` |
+| A | `[-0.42, -0.18, 0.05]` | `[-0.42, -0.18, 0.025]` |
+
+The cube is 5 cm tall. On a floor at Z = 0 its centre rests at 0.025 m.
+Releasing it at 0.05 m lets it fall the last 2.5 cm.
+
+## 3. Run without saving data
+
+Prepare the physical grasp labels for the selected robot, object and backend.
+Use the same environment and asset cache for execution. Initial preparation
+can take several minutes.
 
 ```bash
-embodichain run-task \
-  --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
-  --headless --filter_dataset_saving --task-program program.yaml
+TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$TASK" --physics newton
+embodichain run-task --gym_config "$TASK" --physics newton \
+  --num_envs 1 --max_episodes 1 --seed 7 --headless \
+  --filter_dataset_saving --task-program program.yaml
 ```
 
-Expect **four** segments and target order **B → A**. B has the cube's initial XY
-position, so the first move returns it near where it started; the second moves
-it across to A. It is not a requirement that every Place move to a new XY.
+Expect **four** completed segments. The execution policy uses
+`effect_assurance: projected`. The program adds independent checks after
+each Place. If a check fails, the runner discards the episode and may retry
+it. Use `--debug-mode` to inspect the first failure.
 
-Keep `program_id: repeated_cube_pick_place`: it must match the chosen
-integration. `instruction` describes the task and supplies language annotations;
-it does not change the actions. `object: cube` is a semantic entity supplied by
-this integration. Renaming that string does not create or rename a physical object.
+## 4. Measure the result and change the target
 
-## 4. Check stability and the resting position
-
-Download {download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>`
-and replace your local `program.yaml` with it. This retains B → A and adds a
-separate `rest_pose` target and checks to each Place segment:
-
-```{literalinclude} examples/two_moves_checked.yaml
+```{literalinclude} examples/short_transfer.yaml
 :language: yaml
+:start-at:     post:
 ```
 
-Run the same command from step 3. The Place progress changes from a fixed
-40-step trajectory to a dynamic sequence because waiting for stability can
-require additional steps. A failed check invalidates the episode; the runner
-may retry it up to the configured attempt limit. Look for invalid-attempt
-warnings, not just a process exit code.
+`wait_stable` waits for the cube to settle. The validator compares its measured
+centre with the matching `rest_pose` using **3D Euclidean distance**. It checks
+position only. In one recorded Newton run the two checks gave these results.
 
-The two target families have different purposes:
+| Place | Measured centre (m), rounded | Position error | Stable |
+| --- | --- | --- | --- |
+| B | `[-0.4161, -0.0898, 0.0250]` | 10.5 mm | Yes |
+| A | `[-0.4174, -0.1768, 0.0250]` | 4.1 mm | Yes |
 
-| Target | Z | Meaning |
-|---|---|---|
-| `drop_pose` | `0.10 m` | Requested object pose for Place/release. |
-| `rest_pose` | `0.025 m` | Expected center of the 5 cm cube after it rests on the ground. |
-
-Both target lists use matching XY values and order. The nearest enclosing
-repeat iteration selects the same index in each list. `wait_stable` runs after
-the motion, then `object_near_target` checks the cube's **3D Euclidean position
-error** against `0.03 m`. It does not check orientation.
-
-The recorded checked run passed both stability and position checks:
-
-| Place | Target center (m) | Measured center (m), rounded | Position error |
-|---|---|---|---|
-| B | `[-0.42, -0.08, 0.025]` | `[-0.42025, -0.05720, 0.02600]` | `0.02282 m` |
-| A | `[-0.40, 0.48, 0.025]` | `[-0.39827, 0.49619, 0.02600]` | `0.01631 m` |
-
-These are observations from one controlled run, not a guarantee for every seed
-or machine. The policy remains `projected`; the added checks measure position
-and stability, not full grasp-contact or release evidence. Do not increase the
-tolerance to make a failed run appear successful. Follow {doc}`troubleshooting`
-and inspect the saved validation metadata in the next step.
+Try moving along X instead. Change the **second** position in both lists.
+Set `drop_pose` to `[-0.50, -0.08, 0.05]` and `rest_pose` to
+`[-0.50, -0.08, 0.025]`. Keep the orientations, stability check and tolerance
+unchanged. Run step 3 again. This moves the destination 8 cm along negative
+X from B. In a second run the measured errors were 12.5 mm at B and 2.8 mm
+at A. Your values can vary. Inspect the physical outcome before saving data.
 
 ## 5. Save and read one trajectory
 
-Keep the checked program as `program.yaml`. Remove `--filter_dataset_saving` and
-choose an explicit output directory:
+Keep the checked program as `program.yaml`. Remove `--filter_dataset_saving`
+and choose an explicit output directory.
 
 ```bash
 embodichain run-task \
   --gym_config embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml \
-  --physics default --num_envs 1 --max_episodes 1 --seed 7 \
+  --physics newton --num_envs 1 --max_episodes 1 --seed 7 \
   --headless --task-program program.yaml --dataset-dir "$PWD/datasets"
 ```
 
-The recorder creates a numbered dataset subdirectory. In the recorded run it
-reported:
-
-```text
-Episode 0 (env 0): 188 frames
-```
+The recorder creates a numbered dataset subdirectory. The Y-axis example
+produced 669 frames at 25 Hz. The X-axis exercise produced 658 frames.
+Use the actual frame count from your run.
 
 The resulting tree includes:
 
@@ -226,11 +162,11 @@ embodichain preview_lerobot_data "$PWD/datasets" \
   --latest --episode 0 --expect-segments 4
 ```
 
-Actual output excerpts:
+For example, the Y-axis run produced the following output.
 
 ```text
-  Dataset : 1 episode(s), 188 total frame(s)
-  Episode : 0 | 188 frame(s) | 7.52s
+  Dataset : 1 episode(s), 669 total frame(s)
+  Episode : 0 | 669 frame(s) | 26.76s
   Task    : Move the cube to target B, then to target A.
   Sidecar : success=True
   [PASS] Dataset structure and segment metadata are consistent.

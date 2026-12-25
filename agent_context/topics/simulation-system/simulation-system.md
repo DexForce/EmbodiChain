@@ -92,10 +92,16 @@ NoRender imports that omit native Gaussian resources.
 
 ## Lifecycle
 
+Recommend Newton with DexUni for new scenes, including rigid CPU starters.
+`NewtonPhysicsCfg` uses DexUni by default. `SimulationManagerCfg()` without
+`physics_cfg` retains Default physics. Keep explicit backend requirements
+for rigid constraints (Default joints or composed DexUni dynamic MuJoCo welds),
+recordings and qualified solver-specific paths.
+
 ```text
 construct → declare source/assets/controls → prepare and bind
           → publish render state and attach cameras → metadata-dependent setup
-          → explicit update substeps → selected reset → deferred teardown
+          → explicit update substeps → selected reset → close
 ```
 
 Default may materialize handles during declaration; Newton defers physical
@@ -104,7 +110,7 @@ metadata/state/physics use. Preparation stays convergent/retryable and a committ
 scene is not ready until all binding/publication/attachment succeeds.
 `update()` prepares defensively; rendering/diagnostics do not step physics or
 finalize an empty scene. See [lifecycle](lifecycle.md) for readiness, replacement,
-reset, runtime controls and child-before-parent deferred destruction.
+reset, runtime controls and child-before-parent destruction.
 
 `simulation_time` and `physics_step_index` count successful manager substeps,
 including explicit warmup, before `after_substep`. Preparation, render sync,
@@ -166,9 +172,8 @@ Use non-symmetric test rotations to detect order mistakes.
 - Deformables require Newton/CUDA and supported non-gradient solvers. Cables
   require DexUni/CUDA without gradients, pre-prepare declaration and fixed
   finalized topology; reset belongs to their Scene.
-- Native write/teardown boundaries are capability-specific. Unwind caller scene
-  locals and tracebacks before draining deferred cleanup; release child views
-  before parents.
+- Native write/teardown boundaries are capability-specific. Keep borrowed views in a
+  function that returns before context exit. Release children before parents.
 
 ## Where to Make Changes
 

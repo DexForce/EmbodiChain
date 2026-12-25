@@ -1780,6 +1780,28 @@ class TestConfigToCfgFromFile:
                 source_path=tmp_path / "task.ur5.yaml",
             )
 
+    def test_environment_and_deployment_have_one_env_owner(self, tmp_path) -> None:
+        from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+        component = self._environment_component_payload()
+        deployment = {
+            "id": "Test-v1",
+            "environment": {"component": "env.yaml"},
+            "env": {"extensions": {"custom": {"n": 2}}},
+        }
+        path = tmp_path / "env.yaml"
+        save_config(path, component)
+        with pytest.raises(ValueError, match="must not also appear"):
+            resolve_gym_components(deployment, base_dir=tmp_path)
+        component.pop("env")
+        save_config(path, component)
+        resolved = resolve_gym_components(deployment, base_dir=tmp_path).config
+        assert resolved["physics"] == "default"
+        assert resolved["env"] == deployment["env"]
+        deployment.pop("env")
+        with pytest.raises(ValueError, match="missing required fields.*env"):
+            resolve_gym_components(deployment, base_dir=tmp_path)
+
     def test_environment_component_requires_physics_backend(self, tmp_path) -> None:
         """A reusable physical environment owns one explicit backend."""
         self._write_deployment(tmp_path)
@@ -3668,3 +3690,47 @@ def test_viser_cli_selection_overrides_authored_web_mode():
     )
     assert merged["web"] is False
     assert merged["visualization"]["backend"] == "viser"
+
+
+@pytest.mark.parametrize("owner", ["inline", "environment", "scene"])
+def test_gym_declares_fixed_constraints_after_endpoints(
+    owner: str, tmp_path: Path
+) -> None:
+    """Preserve typed link references through component composition and setup."""
+    from unittest.mock import Mock
+    from embodichain.lab.gym.envs import EmbodiedEnv
+    from embodichain.lab.sim.cfg import BodyRefCfg, RigidConstraintCfg
+
+    entry = {
+        "uid": "tool",
+        "body_a": {"uid": "arm", "link_name": "tip"},
+        "body_b": {"uid": "box"},
+        "enabled": True,
+    }
+    config = {
+        "id": "EmbodiedEnv-v1",
+        "robot": {"uid": "arm"},
+        "env": {},
+        "physics": "default",
+    }
+    if owner == "inline":
+        config["rigid_constraint"] = [entry]
+    else:
+        component = {"simulation": {"rigid_constraint": [entry]}}
+        if owner == "environment":
+            component.update(environment_id="fixed", physics="default", env={})
+            del config["physics"], config["env"]
+        else:
+            component["scene_id"] = "fixed"
+        save_config(tmp_path / "fixed.yaml", component)
+        config[owner] = {"component": "fixed.yaml"}
+    cfg = config_to_cfg(config, source_path=tmp_path / "task.yaml", _register_env=False)
+    (joint,) = cfg.rigid_constraint
+    assert joint.body_a == BodyRefCfg("arm", "tip")
+    assert joint.rigid_object_b_uid == "box"
+    assert joint.enabled
+    assert RigidConstraintCfg(**cfg.to_dict()["rigid_constraint"][0]) == joint
+    host = Mock(cfg=cfg, _physical_replay=None)
+    EmbodiedEnv._prepare_scene(host)
+    host.sim.add_rigid_constraint.assert_called_once_with(joint)
+    host.sim.prepare.assert_not_called()

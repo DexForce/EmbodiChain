@@ -107,22 +107,40 @@ class CameraCfg(SensorCfg):
     geometry and ground embedded in scanned assets are unaffected.
     """
 
+    gaussian_sort_mode: Literal["depth", "radial"] = "depth"
+    """Per-camera Gaussian splat ordering for ``approach="splatting"``.
+
+    ``"depth"`` sorts by camera-space view-Z (default); ``"radial"`` sorts by
+    Euclidean distance from the camera center and reduces popping under wide
+    rotations. Requires a supporting DexSim build and Gaussian Splatting (RTX approaches
+    reject ``"radial"``).
+    """
+
     fx: float = intrinsics[0]
     fy: float = intrinsics[1]
     cx: float = intrinsics[2]
     cy: float = intrinsics[3]
 
+    def __post_init__(self) -> None:
+        if type(self.gaussian_sort_mode) is not str or self.gaussian_sort_mode not in {
+            "depth",
+            "radial",
+        }:
+            raise ValueError(
+                "CameraCfg.gaussian_sort_mode must be 'depth' or 'radial'; "
+                f"got {self.gaussian_sort_mode!r}."
+            )
+
     def get_view_attrib(self) -> dr.ViewFlags:
         """Get the view attributes for the camera.
 
-        The camera view whcich is used to render the scene
-        Default view attributes for the camera are: [COLOR, DEPTH, MASK]
-        The supported view attributes are:
-            - COLOR: RGBA images
-            - DEPTH: Depth images
-            - MASK: Instance segmentation masks
-            - NORMAL: Normal images
-            - POSITION: Position images with 3D coordinates.
+        Supported camera outputs include the following:
+
+        - COLOR: RGBA images
+        - DEPTH: Depth images
+        - MASK: Instance segmentation masks
+        - NORMAL: Normal images
+        - POSITION: Position images with 3D coordinates.
 
         Returns:
             The view attributes for the camera.
@@ -185,10 +203,17 @@ class Camera(BaseSensor):
         owner._require_native_renderer("Native cameras")
         if not isinstance(config.ground_plane_visible, bool):
             raise ValueError("ground_plane_visible must be a bool")
+        if type(
+            config.gaussian_sort_mode
+        ) is not str or config.gaussian_sort_mode not in {"depth", "radial"}:
+            raise ValueError("gaussian_sort_mode must be 'depth' or 'radial'")
         if not config.ground_plane_visible:
             owner._require_ground_plane_filtering()
         self._owner_ref = self._owner
         self._ground_plane_visibility = [True] * owner.num_envs
+        self._gaussian_sort_modes: list[Literal["depth", "radial"]] = [
+            config.gaussian_sort_mode
+        ] * owner.num_envs
         self._capture_metadata: dict[str, object] | None = None
         self._capture_sequence = 0
         self._pending_capture_metadata: dict[str, object] | None = None
@@ -235,6 +260,13 @@ class Camera(BaseSensor):
         owner = self._owner_ref()
         if owner is None:
             raise RuntimeError("Camera owner is unavailable.")
+        supports_sort_mode = "gaussian_sort_mode" in getattr(
+            CameraDesc, "__dataclass_fields__", {}
+        )
+        if not supports_sort_mode and config.gaussian_sort_mode != "depth":
+            raise NotImplementedError(
+                "CameraCfg.gaussian_sort_mode='radial' requires DexSim 0.7.0+."
+            )
         descriptors = []
         for eye, values in enumerate(intrinsics):
             matrix = np.eye(3, dtype=np.float32)
@@ -243,17 +275,18 @@ class Camera(BaseSensor):
                 suffix = (
                     "" if len(intrinsics) == 1 else ("_left" if eye == 0 else "_right")
                 )
-                descriptors.append(
-                    CameraDesc(
-                        name=f"{config.uid}{suffix}_view{i + 1}",
-                        width=config.width,
-                        height=config.height,
-                        intrinsic=matrix,
-                        near=config.near,
-                        far=config.far,
-                        view_flags=config.get_view_attrib(),
-                    )
-                )
+                desc_kwargs: dict[str, Any] = {
+                    "name": f"{config.uid}{suffix}_view{i + 1}",
+                    "width": config.width,
+                    "height": config.height,
+                    "intrinsic": matrix,
+                    "near": config.near,
+                    "far": config.far,
+                    "view_flags": config.get_view_attrib(),
+                }
+                if supports_sort_mode:
+                    desc_kwargs["gaussian_sort_mode"] = config.gaussian_sort_mode
+                descriptors.append(CameraDesc(**desc_kwargs))
         arena_names = list(self._arena_names) * len(intrinsics)
         owner._spawn_scene._require_unreserved_render_paths(
             arena_names, (descriptor.name for descriptor in descriptors)
@@ -382,6 +415,233 @@ class Camera(BaseSensor):
             self._entities[index].set_excluded_render_categories(excluded)
             self._ground_plane_visibility[index] = visible
 
+    def set_gaussian_sort_mode(
+        self,
+        mode: Literal["depth", "radial"] | Sequence[Literal["depth", "radial"]],
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+    ) -> None:
+        """Select per-camera Gaussian splat ordering for subsequent renders.
+
+        ``"depth"`` sorts splats by camera-space view-Z; ``"radial"`` sorts by
+        Euclidean distance from the camera center. Reported depth remains
+        view-Z. ``"radial"`` requires a supporting DexSim build with enabled Gaussian
+        Splatting (RTX approaches reject ``"radial"``).
+
+        Args:
+            mode: ``"depth"`` or ``"radial"``, or one value per selected
+                environment.
+            env_ids: Environment indices, or all instances when omitted.
+
+        Raises:
+            ValueError: If mode values or environment indices are invalid.
+            RuntimeError: If the camera is destroyed.
+            NotImplementedError: If the SDK lacks Gaussian sort mode control or
+                the active Gaussian approach rejects radial sorting.
+        """
+        if self._is_destroyed:
+            raise RuntimeError("Camera is destroyed")
+        rows, offsets = _normalize_render_rows(env_ids, self.num_instances)
+        row_list = list(range(self.num_instances)) if rows is None else list(rows)
+        if not row_list:
+            return
+        if isinstance(mode, str):
+            modes: list[Literal["depth", "radial"]] = [mode] * len(row_list)
+        else:
+            raw = list(mode)
+            if len(raw) == self.num_instances and offsets is not None:
+                raw = [raw[int(i)] for i in offsets]
+            elif len(raw) != len(row_list):
+                raise ValueError(
+                    f"Expected {len(row_list)} sort modes, got {len(raw)}."
+                )
+            modes = raw
+        if any(
+            type(item) is not str or item not in {"depth", "radial"} for item in modes
+        ):
+            raise ValueError("Gaussian sort mode must be 'depth' or 'radial'.")
+        batch = self._batch
+        if hasattr(batch, "apply_gaussian_sort_mode"):
+            encoded = np.asarray(
+                [1 if item == "radial" else 0 for item in modes], dtype=np.int32
+            )
+            batch.apply_gaussian_sort_mode(encoded, rows=rows)
+        elif self._camera_handles and hasattr(
+            self._camera_handles[0], "set_gaussian_sort_mode"
+        ):
+            for index, value in zip(row_list, modes, strict=True):
+                self._camera_handles[index].set_gaussian_sort_mode(value)
+        else:
+            raise NotImplementedError(
+                "Per-camera Gaussian sort mode requires DexSim 0.7.0+."
+            )
+        for index, value in zip(row_list, modes, strict=True):
+            self._gaussian_sort_modes[index] = value
+        self._capture_metadata = None
+
+    def get_gaussian_sort_mode(
+        self,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+    ) -> tuple[Literal["depth", "radial"], ...]:
+        """Return applied Gaussian sort modes for selected environments.
+
+        Args:
+            env_ids: Environment indices, or all instances when omitted.
+
+        Returns:
+            Tuple of ``"depth"`` or ``"radial"`` matching the selected
+            environments (or all environments when ``env_ids`` is ``None``).
+
+        Raises:
+            ValueError: If environment indices are invalid.
+            RuntimeError: If the camera is destroyed.
+        """
+        if self._is_destroyed:
+            raise RuntimeError("Camera is destroyed")
+        rows, _ = _normalize_render_rows(env_ids, self.num_instances)
+        batch = self._batch
+        if hasattr(batch, "fetch_gaussian_sort_mode"):
+            raw = batch.fetch_gaussian_sort_mode()
+            values = (
+                raw.detach().cpu().tolist()
+                if isinstance(raw, torch.Tensor)
+                else list(raw)
+            )
+            all_modes: tuple[Literal["depth", "radial"], ...] = tuple(
+                "radial" if int(v) == 1 else "depth"
+                for v in values[: self.num_instances]
+            )
+        elif self._camera_handles and hasattr(
+            self._camera_handles[0], "get_gaussian_sort_mode"
+        ):
+            all_modes = tuple(
+                self._camera_handles[i].get_gaussian_sort_mode().name.lower()
+                for i in range(self.num_instances)
+            )
+        else:
+            all_modes = tuple(self._gaussian_sort_modes)
+        if rows is None:
+            return all_modes
+        return tuple(all_modes[int(i)] for i in rows)
+
+    def set_render_pipeline(
+        self,
+        renderer: Literal["raster", "fast-rt", "rt", "hybrid"],
+        *,
+        gaussians: bool | None = None,
+    ) -> bool:
+        """Switch this camera's active native render pipeline in place.
+
+        Requires a unified DexSim World (``RenderCfg.pipeline_residency``
+        set to ``"lazy"`` or ``"prewarm"``) or a supporting target.
+
+        Args:
+            renderer: Target pipeline (``"raster"``, ``"fast-rt"``, ``"rt"``, or ``"hybrid"``).
+            gaussians: Optional explicit Gaussian toggle (``True`` enables the
+                Scene's Gaussian transport, ``False`` switches to mesh-only,
+                ``None`` keeps the target's default).
+
+        Returns:
+            True if all owned native camera groups accepted the switch.
+
+        Raises:
+            ValueError: If ``renderer`` or ``gaussians`` is invalid.
+            RuntimeError: If the camera is destroyed.
+            NotImplementedError: If the SDK lacks live render-pipeline switching.
+        """
+        if self._is_destroyed:
+            raise RuntimeError("Camera is destroyed")
+        if gaussians is not None and type(gaussians) is not bool:
+            raise ValueError("gaussians must be a bool or None")
+        from dexsim.types import Renderer
+
+        mapping = {
+            "raster": Renderer.RASTER,
+            "fast-rt": Renderer.FASTRT,
+            "rt": Renderer.OFFLINERT,
+            "hybrid": Renderer.HYBRID,
+        }
+        if type(renderer) is not str or renderer not in mapping:
+            raise ValueError(
+                "renderer must be one of 'raster', 'fast-rt', 'rt', or 'hybrid'; "
+                f"got {renderer!r}."
+            )
+        if not self._camera_groups or not hasattr(
+            self._camera_groups[0], "set_render_pipeline"
+        ):
+            raise NotImplementedError(
+                "Live render pipeline switching requires DexSim 0.7.0+."
+            )
+        native_mode = mapping[renderer]
+        results = [
+            bool(group.set_render_pipeline(native_mode, gaussians=gaussians))
+            for group in self._camera_groups
+        ]
+        self._capture_metadata = None
+        owner = self._owner_ref()
+        if owner is not None:
+            for gid in self.group_ids:
+                owner._invalidate_gaussian_captures(gid)
+        return all(results)
+
+    def get_render_pipeline_state(self) -> dict[str, Any]:
+        """Return the active native render-pipeline state for this camera.
+
+        Returns:
+            Dictionary describing the active mode, reconstruction, Gaussian
+            approach, residency, prepared pipelines, and output revision.
+
+        Raises:
+            RuntimeError: If the camera is destroyed.
+            NotImplementedError: If the SDK lacks pipeline state queries.
+        """
+        if self._is_destroyed:
+            raise RuntimeError("Camera is destroyed")
+        if not self._camera_groups or not hasattr(
+            self._camera_groups[0], "get_render_pipeline_state"
+        ):
+            raise NotImplementedError(
+                "Render pipeline state queries require DexSim 0.7.0+."
+            )
+        return dict(self._camera_groups[0].get_render_pipeline_state())
+
+    def get_gaussian_capabilities(self) -> dict[str, Any]:
+        """Query authoritative DexSim Gaussian capabilities for this camera.
+
+        Returns:
+            Dictionary describing active renderer, Gaussian approach,
+            eligibility, supported/unsupported outputs, and denoising modes.
+
+        Raises:
+            RuntimeError: If the camera is destroyed.
+            NotImplementedError: If the SDK lacks camera Gaussian capability queries.
+        """
+        if self._is_destroyed:
+            raise RuntimeError("Camera is destroyed")
+        if not self._camera_handles or not hasattr(
+            self._camera_handles[0], "get_gaussian_capabilities"
+        ):
+            raise NotImplementedError(
+                "Camera Gaussian capability queries require DexSim 0.6.0+."
+            )
+        return dict(self._camera_handles[0].get_gaussian_capabilities())
+
+    def _gaussian_active_on_target(self) -> bool:
+        """Whether this camera target currently executes Gaussian composition."""
+        groups = getattr(self, "_camera_groups", ())
+        if not groups or not hasattr(groups[0], "get_render_pipeline_state"):
+            return True
+        try:
+            state = groups[0].get_render_pipeline_state()
+        except Exception:
+            return True
+        mode = state.get("mode")
+        if getattr(mode, "name", None) == "RASTER":
+            return False
+        approach = state.get("gaussian_approach")
+        if getattr(approach, "name", None) == "NONE":
+            return False
+        return True
+
     def get_capture_metadata(self) -> dict[str, object] | None:
         """Return a copy of metadata for the last successful image update.
 
@@ -496,6 +756,7 @@ class Camera(BaseSensor):
         gaussian = (
             getattr(getattr(owner, "_spawn_scene", None), "has_gaussians", False)
             is True
+            and self._gaussian_active_on_target()
         )
         if gaussian:
             owner._validate_gaussian_camera(self.cfg)
@@ -771,8 +1032,17 @@ class Camera(BaseSensor):
         )
 
     def reset(self, env_ids: Sequence[int] | None = None) -> None:
-        """Restore configured extrinsics and ground visibility for selected views."""
+        """Restore configured extrinsics, ground visibility, and Gaussian sort mode."""
         self.set_ground_plane_visibility(self.cfg.ground_plane_visible, env_ids)
+        tracked = getattr(self, "_gaussian_sort_modes", None)
+        if tracked is not None:
+            rows, _ = _normalize_render_rows(env_ids, self.num_instances)
+            ids = list(range(self.num_instances)) if rows is None else list(rows)
+            changed = [i for i in ids if tracked[i] != self.cfg.gaussian_sort_mode]
+            if changed:
+                self.set_gaussian_sort_mode(
+                    self.cfg.gaussian_sort_mode, env_ids=changed
+                )
         self._reset_pose(env_ids)
 
     def _reset_pose(self, env_ids: Sequence[int] | None = None) -> None:

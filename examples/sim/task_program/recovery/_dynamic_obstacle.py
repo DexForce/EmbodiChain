@@ -218,6 +218,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     from embodichain.lab.sim.atomic_skills.runner import RunnerStep
     from embodichain.lab.sim.cfg import (
         CollisionPropertiesCfg,
+        NewtonPhysicsCfg,
         RenderCfg,
         RigidBodyPhysicsCfg,
     )
@@ -248,6 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     set_seed(_SEED)
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             device="cuda:0",
             num_envs=1,
@@ -560,8 +562,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                     sim.stop_window_record()
                 sim.wait_window_record_saves()
         finally:
-            if planner is not None:
-                planner.close()
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            try:
+                if planner is not None:
+                    planner.close()
+            finally:
+                sim.close()
     return 0

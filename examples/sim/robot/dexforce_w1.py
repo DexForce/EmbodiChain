@@ -25,6 +25,7 @@ import argparse
 import numpy as np
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import DexforceW1Cfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
@@ -36,8 +37,15 @@ from embodichain.lab.visualization import (
 def main(visualization: VisualizationCfg | None = None) -> None:
     np.set_printoptions(precision=5, suppress=True)
 
-    config = SimulationManagerCfg(visualization=visualization or VisualizationCfg())
-    sim = SimulationManager(config)
+    config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
+        visualization=visualization or VisualizationCfg(),
+    )
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     cfg = DexforceW1Cfg.from_dict(
         {
@@ -49,6 +57,7 @@ def main(visualization: VisualizationCfg | None = None) -> None:
                 "right_eef": ["RIGHT_FINGER1_JOINT", "RIGHT_FINGER2_JOINT"],
             },
             "urdf_cfg": {
+                "fname": "DexforceW1V021_DualPGC14050",
                 "components": [
                     {
                         "component_type": "left_hand",
@@ -58,7 +67,7 @@ def main(visualization: VisualizationCfg | None = None) -> None:
                         "component_type": "right_hand",
                         "urdf_path": "DH_PGC_140_50/DH_PGC_140_50.urdf",
                     },
-                ]
+                ],
             },
             "joint_drive_props": {
                 "max_effort": {

@@ -1,17 +1,16 @@
 # Sensor Backend Support
 
-EmbodiChain selects physics with `physics: default` or `physics: newton` in Gym
-configuration. The `default` backend runs through DexSim. DexUni is a solver
-path within Newton. Select it with `solver_type="dexuni"` or use the default
-Newton solver configuration. See {doc}`../sim_manager/physics/index` for
-backend selection and the separate renderer configuration.
+For new sensors, start with `physics: newton` and the default DexUni
+solver. Check the requested acquisition mode in the first support column.
+Specialized solvers can expose different data. See
+{doc}`../sim_manager/physics/index` for device and renderer selection.
 
 **Supported** means EmbodiChain provides the acquisition path for that
 configuration. **Conditional** means availability or the requested output depends
 on the solver, device, scene, or SDK. **Unsupported** means the acquisition mode
 is unavailable on that backend or solver path.
 
-| Sensor or acquisition mode | `default` | Newton (other solvers) | Newton (DexUni) | Requirements and output limits |
+| Sensor or acquisition mode | Newton (DexUni) | Newton (other solvers) | `default` | Requirements and output limits |
 | :--- | :--- | :--- | :--- | :--- |
 | {doc}`camera` and {doc}`stereo_camera` | Supported | Supported | Supported | Enable a DexSim renderer. Headless simulation can use offscreen rendering. |
 | `JointEncoder` | Supported | Supported | Supported | Requires a robot or articulation that exposes joint position and velocity. |
@@ -19,9 +18,9 @@ is unavailable on that backend or solver path.
 | `PVA` / `IMU` (finite difference) | Supported | Supported | Supported | Estimates acceleration from completed state samples. Check `acceleration_valid` after initialization or reset. |
 | `PVA` / `IMU` (native acceleration) | Unsupported | Conditional | Unsupported | Requires a dynamic rigid body on non-differentiable CUDA MuJoCo Warp with RNE enabled. `acceleration_source="auto"` falls back to finite differences when native acquisition is unavailable. |
 | `JointWrench` | Unsupported | Conditional | Unsupported | Requires non-differentiable CUDA MuJoCo Warp with RNE and `NewtonPhysicsCfg.enable_joint_wrenches=True`. Check `wrench_valid` before reading the joint reaction. |
-| {doc}`contact_sensor` | Supported | Conditional | Conditional | Requires a contact report from the active runtime. Available impulse components depend on the report. |
+| {doc}`contact_sensor` | Conditional | Conditional | Supported | Requires a contact report from the active runtime. Available impulse components depend on the report. |
 | `ContactResultant` | Conditional | Conditional | Conditional | Reports contact presence and separate normal and friction forces. Read each force with its validity flag. |
-| `ContactGrid` | Supported | Conditional | Conditional | Bins contact counts and reported impulses. Use the component validity flags and the sample's completeness and impulse duration. |
+| `ContactGrid` | Conditional | Conditional | Supported | Bins contact counts and reported impulses. Use the component validity flags and the sample's completeness and impulse duration. |
 | `TerrainScan` | Supported | Supported | Supported | Casts a grid of rays against supported geometry and reports distances, positions, and hit flags. |
 | `RayLidar` | Supported | Supported | Supported | Casts geometric rays against supported static or moving targets. |
 | `RayDepthCamera` | Supported | Supported | Supported | Reports axial depth and radial distance from geometric rays. The query can run with rendering disabled. |

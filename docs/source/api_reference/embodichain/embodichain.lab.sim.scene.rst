@@ -63,7 +63,7 @@ The link-box reader preserves separate connected components and applies scale on
 .. autofunction:: snapshot_collision_sources
 
 Robot-aware workspace proposals
-------------------------------
+-------------------------------
 
 The reusable workspace adapter combines Robot cache sampling with object-local
 grasp geometry. ``sample_object_poses`` returns proposed object poses and joint
@@ -422,7 +422,7 @@ A report passes only when its nonempty required checks all pass. Fixed-step sett
    :imported-members:
 
 embodichain.lab.sim.scene.physics
---------------------------------
+---------------------------------
 
 Capture and restore measured mass, principal inertia and friction baselines for
 selected dynamic rigid bodies on Default or Newton. Mass scaling also scales
@@ -503,7 +503,7 @@ robot installation search, independent validation and the configured entry point
    embodichain.lab.sim.scene.feasibility
 
 Authored collider inputs
------------------------
+------------------------
 
 ``LinkMesh`` carries owned link-local source vertices and triangle indices.
 Its implementation belongs to ``spawn.source_geometry``; the Scene import

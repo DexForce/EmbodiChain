@@ -35,7 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Scoop ice task simulation")
     add_sim_args_to_parser(parser)
     # The ice material uses authored transmission and requires OfflineRT.
-    parser.set_defaults(renderer="rt")
+    parser.set_defaults(physics="newton", renderer="rt")
     add_seed_arg_to_parser(parser, default=0, scope="ice placement")
     return parser
 
@@ -95,13 +95,7 @@ def initialize_simulation(args):
         physics_dt=1.0 / 100.0,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
-
-    light = sim.add_light(
-        cfg=LightCfg(uid="main_light", intensity=10.0, init_pos=(0, 0, 2.0))
-    )
-
-    return sim
+    return SimulationManager(config)
 
 
 def randomize_ice_positions(
@@ -554,7 +548,12 @@ def main(args: argparse.Namespace | None = None) -> None:
     This function initializes the simulation, creates the robot and other objects,
     and performs the scoop ice task.
     """
-    sim = initialize_simulation(args)
+    with initialize_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.add_light(cfg=LightCfg(uid="main_light", intensity=10.0, init_pos=(0, 0, 2.0)))
 
     # Create simulation objects
     robot = create_robot(sim)

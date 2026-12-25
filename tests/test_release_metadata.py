@@ -97,12 +97,13 @@ def _write_test_wheel(tmp_path: Path, requirements: list[str]) -> Path:
 
 def test_official_task_registration_belongs_to_optional_distribution() -> None:
     core = _read_project_metadata()["project"]
-    assert core["optional-dependencies"]["extensions"] == ["embodichain-extensions"]
+    assert "extensions" not in core["optional-dependencies"]
     assert "embodichain.tasks" not in core["entry-points"]
     assert "official_robots" not in core["entry-points"]["embodichain.assets"]
     metadata_path = _REPOSITORY_ROOT / "extensions/pyproject.toml"
     with metadata_path.open("rb") as stream:
         extensions = tomllib.load(stream)["project"]
+    assert "Private :: Do Not Upload" in extensions["classifiers"]
     assert extensions["entry-points"]["embodichain.tasks"] == {
         "official_tasks": "embodichain.extensions.tasks"
     }
@@ -142,12 +143,10 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
         "extensions/LICENSE",
         "extensions/NOTICE",
         "extensions/README.md",
-        "extensions/licenses/YamI2rt-MIT.txt",
     ):
         destination = checkout / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_REPOSITORY_ROOT / name, destination)
-    shutil.copytree(_REPOSITORY_ROOT / "licenses", checkout / "licenses")
 
     (checkout / "embodichain/extensions/tasks").mkdir(parents=True)
     extension_root = checkout / "extensions/src/embodichain/extensions"
@@ -228,6 +227,7 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
         for name in (
             "embodichain_tasks",
             "embodichain/extensions",
+            "embodichain/learning/inference/retired_policy",
             "embodichain/lab/_scene_config",
             "embodichain/lab/sim/atomic_actions",
             "embodichain/toolkits/graspkit/scripts",
@@ -236,6 +236,11 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
     for stale_dir in stale_dirs:
         stale_dir.mkdir(parents=True)
         (stale_dir / "__init__.py").touch()
+    inference = tmp_path / "embodichain/learning/inference"
+    removed = inference / "obsolete.py"
+    removed.touch()
+    current = inference / "executor.py"
+    current.touch()
     stale_link = tmp_path / "embodichain_models"
     stale_link.symlink_to(stale_dirs[0], target_is_directory=True)
 
@@ -256,6 +261,8 @@ def test_build_staging_prunes_retired_packages(tmp_path: Path, dry_run: bool) ->
 
     for directory in stale_dirs:
         assert directory.exists() == dry_run
+    assert removed.exists() == dry_run
+    assert current.is_file()
     assert stale_link.is_symlink() == dry_run
     assert cable_config.is_file() == dry_run
 

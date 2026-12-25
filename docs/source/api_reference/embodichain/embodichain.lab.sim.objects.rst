@@ -6,8 +6,8 @@ embodichain.lab.sim.objects
 Overview
 --------
 
-Scene-object classes spawned into the :class:`SimulationManager`. Every object
-derives from :class:`~embodichain.lab.sim.common.BatchEntity` and pairs a
+Scene-object classes spawned into the :class:`SimulationManager`. Physical assets generally
+derive from :class:`~embodichain.lab.sim.common.BatchEntity` and pair a
 runtime class with a ``*Cfg`` config and, for physical assets, a ``*Data`` buffer. The hierarchy
 covers lights (``Light``), rigid bodies (``RigidObject`` and grouped
 ``RigidObjectGroup``), articulated chains (``Articulation``) and their robot
@@ -41,6 +41,7 @@ bodies.
     GizmoCfg
     create_robot_ik_gizmo_controller
     RigidConstraint
+    RigidConstraintData
 
 .. currentmodule:: embodichain.lab.sim.objects
 
@@ -175,7 +176,7 @@ Robot
     :members:
     :inherited-members:
     :show-inheritance:
-    :exclude-members: __init__, copy, replace, to_dict, validate
+    :exclude-members: __init__, copy, replace, to_dict, validate, SolverCfg
 
 .. autoclass:: RobotWorkspaceCfg
     :members:
@@ -220,6 +221,9 @@ The runnable example ``examples/sim/gizmo/gizmo_robot.py`` exposes
 
 Rigid Constraint
 ----------------
+
+.. autoclass:: RigidConstraintData
+    :members:
 
 .. autoclass:: RigidConstraint
     :members:

@@ -51,7 +51,12 @@ Run it from the repository root:
 
    python scripts/tutorials/task_program/build_and_compile.py
 
-The output shows the deterministic expansion:
+:download:`Download build_and_compile.py <../../../scripts/tutorials/task_program/build_and_compile.py>`
+and run ``python build_and_compile.py`` in the download directory.
+
+Before running it again, change ``RepeatCfg(count=3, ...)`` to four
+repetitions. Predict the fourth target. The original run prints the following
+three segments. A fourth iteration should return to target 1.
 
 .. code-block:: text
 
@@ -165,3 +170,5 @@ Next steps
 - :doc:`/overview/task_program/index` — study the full language, semantic, and
   integration architecture.
 - :doc:`atomic_skills` — directly construct and execute typed Atomic Skills.
+
+Continue with :doc:`basic_env` to see how the host steps a robot.

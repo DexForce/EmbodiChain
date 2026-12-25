@@ -5,8 +5,8 @@ for a complete model-preparation, step/readback/reset/close example. The
 [execution record](../../../../../examples/learning/nerd/VALIDATION.md) separates measured
 native execution from training and viewer claims.
 
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 Adapters are discovered through `dexsim.newton_solvers`. Importing the
 package does not initialize the simulator.
 Core simulation never imports a concrete adapter.

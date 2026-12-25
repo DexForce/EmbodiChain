@@ -1,8 +1,8 @@
 
 .. _tutorial_solver:
 
-Create a solver
-===============
+Follow a straight line with SRS inverse kinematics
+=======================================================
 
 .. currentmodule:: embodichain.lab.sim.motion.solvers
 
@@ -31,95 +31,29 @@ The tutorial corresponds to the ``srs_solver.py`` script in the ``scripts/tutori
         :language: python
         :linenos:
 
-Typical Usage
-~~~~~~~~~~~~~~~~~~~~~~~~
+Compare the target and the solution
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-**Step 1: Configure solver**
+After :doc:`robotics/reach`, try a seven-joint W1 left arm with the official
+extensions and a display. The script samples a straight line while preserving
+the starting orientation.
 
-.. code-block:: python
+.. code-block:: bash
 
-   from embodichain.lab.sim.motion.solvers import SRSSolverCfg
+   python scripts/tutorials/sim/srs_solver.py --num-steps 50
 
-   srs_cfg = SRSSolverCfg(
-       urdf_path="/path/to/robot.urdf",
-       joint_names=[
-           "shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
-           "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"
-       ],
-       end_link_name="ee_link",
-       root_link_name="base_link"
-   )
+.. literalinclude:: ../../../scripts/tutorials/sim/srs_solver.py
+   :language: python
+   :start-at: arm_name = "left_arm"
+   :end-at: target_poses[:, :3, 3] += interpolation.unsqueeze(1) * offset
 
-**Step 2: Instantiate the robot with solver**
+Each waypoint can have multiple IK solutions. Inspect the joint changes and
+the translation error after computing FK on the selected solution.
+Repeat with 100 waypoints. Does the largest joint change get smaller?
+The same TCP pose can be achieved with different elbow configurations.
 
-.. code-block:: python
-
-   import torch
-
-   robot_cfg.solver_cfg = srs_cfg
-   robot = Robot(cfg=robot_cfg, device=torch.device("cpu"))
-
-**Step 3: Use FK/IK/Jacobian**
-
-.. code-block:: python
-
-   import numpy as np
-   import torch
-
-   qpos = torch.tensor([[0.0, -1.57, 1.57, 0.0, 1.57, 0.0]])
-   ee_pose = robot.compute_fk(qpos=qpos, name="arm", to_matrix=True)
-
-   target_pose = np.array([
-       [0, -1, 0, 0.5],
-       [1,  0, 0, 0.2],
-       [0,  0, 1, 0.3],
-       [0,  0, 0, 1.0]
-   ])
-   success, qpos_sol = robot.compute_ik(
-       target_pose, joint_seed=qpos, name="arm"
-   )
-   J = robot.get_solver("arm").get_jacobian(qpos)
-
-
-**Note**
-
-- robot.compute_fk(qpos) internally calls the bound solver's get_fk method.
-- robot.compute_ik(target_pose, joint_seed) internally calls the solver's get_ik method.
-
-API Reference
-~~~~~~~~~~~~~
-
-**BaseSolver**
-
-.. code-block:: python
-
-   class BaseSolver:
-       def get_fk(self, qpos, **kwargs) -> torch.Tensor:
-           """Compute forward kinematics for the end-effector."""
-
-       def get_ik(self, target_pose, joint_seed=None, num_samples=None, **kwargs) -> Tuple[torch.Tensor, torch.Tensor]:
-           """Compute inverse kinematics for a given pose."""
-
-       def get_jacobian(self, qpos, locations=None, jac_type="full") -> torch.Tensor:
-           """Compute the Jacobian matrix for the given joint positions."""
-
-- **set_ik_nearest_weight**: Set weights for IK nearest-neighbor search.
-- **set_qpos_limits / get_qpos_limits**: Set or get joint position limits.
-- **set_tcp / get_tcp**: Set or get the tool center point (TCP) transformation.
-
-Configuration
-~~~~~~~~~~~~~
-
-- All solvers are configured via a `SolverCfg` or its subclass (e.g., `PinkSolverCfg`).
-- Key config fields: `urdf_path`, `joint_names`, `end_link_name`, `root_link_name`, `tcp`, and solver-specific parameters.
-- Use `cfg.init_solver()` to instantiate the solver, or assign to `robot_cfg.solver_cfg` for automatic integration.
-
-Notes & Best Practices
-~~~~~~~~~~~~~~~~~~~~~~
-- Always ensure URDF and joint/link names match your robot model.
-- For IK, providing a good `qpos_seed` improves convergence and solution quality.
-- Use `set_iteration_params` (if available) to tune solver performance for your application.
-- For custom robots or new algorithms, subclass `BaseSolver` and register your solver.
+Compare FK → IK → FK for one waypoint before interpolating the whole path.
+See :doc:`/overview/sim/motion/solvers/index` for solver configuration.
 
 See Also
 ~~~~~~~~

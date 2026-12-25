@@ -32,5 +32,6 @@ else:
     if _core_version not in ("unknown", _version):
         raise ImportError(
             f"embodichain-extensions {_version} requires embodichain {_version}, "
-            f"found {_core_version}. Reinstall both with pip install -U 'embodichain[extensions]'."
+            f"found {_core_version}. Reinstall both with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
         )

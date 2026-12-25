@@ -181,9 +181,11 @@ def test_main_opens_native_window_after_spawn_prepare(
         def wait_window_record_saves(self) -> None:
             pass
 
-        def destroy(self, *, exit_process: bool) -> None:
-            assert exit_process is False
-            events.append("destroy")
+        def __enter__(self) -> FakeSimulation:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            events.append("close")
 
     monkeypatch.setattr(
         tutorial.argparse.ArgumentParser,
@@ -209,9 +211,9 @@ def test_main_opens_native_window_after_spawn_prepare(
     if prepare_fails:
         with pytest.raises(RuntimeError, match="prepare failed"):
             tutorial.main()
-        assert events == ["create_scene", "prepare", "destroy"]
+        assert events == ["create_scene", "prepare", "close"]
     else:
         tutorial.main()
-        assert events == ["create_scene", "prepare", "open_viewer", "destroy"]
+        assert events == ["create_scene", "prepare", "open_viewer", "close"]
     assert captured_cfg["headless"] is True
     assert captured_cfg["seed"] == 17

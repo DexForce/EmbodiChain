@@ -55,8 +55,7 @@ class TestAgilexPiperX:
         )
 
     def teardown_method(self) -> None:
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_arm_position_drive_tracks_target(self) -> None:
         """The bare-arm preset creates active drives with source effort caps."""

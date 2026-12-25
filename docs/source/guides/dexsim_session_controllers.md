@@ -1,34 +1,61 @@
-# DexSim session controllers
+(dexsim-session-controllers)=
+# DexSim Runtime
 
-A DexSim Runtime session keeps one World alive for SDK, CLI and MCP clients.
-DexSim's `ControlHub` lets one Policy Adapter own one articulation of that World
-while every other articulation stays under manual control, and runs each
-controller before the physics steps it is due. The hub, its rules and its SDK/MCP
-calls are documented in DexSim's *Session robot controllers* tutorial.
+Use a running DexSim World to control a robot with an EmbodiChain policy or
+Atomic Skill. The Runtime host owns the World and runs the controller.
+For read-only access to joint positions and velocities from an MCP client,
+follow the {doc}`MCP connection guide <mcp>`.
 
-EmbodiChain supplies four controllers in `embodichain.lab.sim.dexsim_session`.
-They run inside the session host, so the host environment needs EmbodiChain
-installed; ACT additionally needs the Python 3.12 profile with
-`lerobot[training]==0.6.1`.
+## Connect to a session
+
+Run `dexsim session list` to find a local host. Set `SESSION_ID` to its ID
+and check the scene paths before choosing a robot.
+
+```bash
+export SESSION_ID=dsws_example
+dexsim session status "$SESSION_ID"
+dexsim session exec "$SESSION_ID" 'scene.get_paths()'
+```
+
+Use the same ID in Python. Run the controller calls below inside the
+`with` block. Leaving the block closes the client connection and keeps
+the host running.
+
+```python
+import os
+from dexsim.runtime import Session
+
+CONTROL = "dexsim.kit.motion_policy.session_control"
+CAPABILITIES = "embodichain.lab.sim.dexsim_session.capabilities"
+
+with Session.connect(os.environ["SESSION_ID"]) as session:
+    print(session.session_id)
+    # Attach and command a controller here.
+```
+
+## Choose a controller
+
+DexSim's `ControlHub` lets one adapter own one articulation. Other robots
+can remain under manual control. The hub calls the adapter before each
+scheduled control step. Install EmbodiChain in the host environment.
+For Visual ACT, use the Python 3.12 training profile in the
+{doc}`LeRobot guide <lerobot>`.
+
+Short module names in the table are relative to
+`embodichain.lab.sim.dexsim_session`.
 
 | Controller | Module | Input | Output |
 |---|---|---|---|
 | Motion Profile policy | `policies` | Policy Spec + adapter from a registered Motion Profile | the profile adapter's joint targets |
+| Flat-Velocity RL bundle | `embodichain.extensions.models.policy.flat_velocity_rl:FlatVelocityRLSessionAdapter` | trained flat-velocity RL checkpoint + velocity command | joint position targets for `g1_flat`, `go1_flat`, `go2_flat`, `h1_2_flat`, `anymal_c_flat`, or `microduck_flat` |
 | Atomic Skills | `skills:AtomicSkillAdapter` | skill commands sent with `command` | one planned trajectory sample per control period |
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
 | RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |
 
-EmbodiChain registers none of them with DexSim: the host imports an adapter by
-its full `module:Class` path, or from a Policy Spec file, when it is attached.
-`dexsim_list_controllers` therefore does not list them; the deployment tells
-clients which controllers it offers through capability YAMLs (below).
-
-All examples below assume `session` is a connected `dexsim.runtime.Session` and
-
-```python
-CONTROL = "dexsim.kit.motion_policy.session_control"
-CAPABILITIES = "embodichain.lab.sim.dexsim_session.capabilities"
-```
+The host imports an adapter by its full `module:Class` path or from a
+Policy Spec when you attach it. The built-in `dexsim_list_controllers`
+listing omits these project adapters. Use the deployment's capability
+YAMLs and the shared `embodichain.policy_registry` catalog to discover them.
 
 ## Capability YAMLs
 
@@ -77,6 +104,28 @@ moved onto the centre of the support's top face, keeping the object's current
 orientation, with its bottom `clearance` metres above the face.
 
 `examples/sim/dexsim_session/` holds the UR5 + PGI, ANYmal-C and RP1 examples.
+
+### Unified Discovery in DexPilot MCP
+
+`embodichain.mcp.capabilities` exposes both directory capability YAMLs and
+session-attachable policies registered in `embodichain.policy_registry` through
+the same MCP tools:
+
+* `list_capabilities(robot_id=..., variant=..., family=...)` filters across
+  both sources and reports `execution_mode` (`continuous` or `episodic`),
+  `needs_prepare`, `roles`, and `commands`.
+* `prepare_capability(capability, device=...)` downloads and verifies policy
+  weights into the shared cache via
+  `python -m embodichain.lab.policy._prepare_capability` and writes a ready
+  capability YAML under `--data-directory`.
+* `execute_capability(...)` steps `episodic` skills with
+  `until="controllers_idle"` and advances `continuous` locomotion policies over
+  a finite `duration_s` / `steps` horizon (falling back to `default_duration_s`
+  or `5.0` s) so velocity controllers return cleanly without waiting for idle.
+
+Pass `--no-registry` to `python -m embodichain.mcp.capabilities` to expose only
+explicit directory YAMLs. See {doc}`policy_playground` for the unified policy
+catalog and Playground CLI.
 
 ## Motion Profile policies
 

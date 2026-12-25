@@ -170,14 +170,8 @@ class BaseTestMotionGenerator(object):
     @classmethod
     def teardown_class(cls):
         if hasattr(cls, "robot_sim"):
-            cls.robot_sim.destroy()
-            import embodichain.lab.sim as om
-
-            om.SimulationManager.flush_cleanup_queue()
+            cls.robot_sim.close()
             del cls.robot_sim
-            import gc
-
-            gc.collect()
 
     def _execute_forward_trajectory(self, robot, qpos_list, delay=0.1):
         """Helper method to execute trajectory"""

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Twist two fixed cloth edges in opposite directions with Newton VBD."""
+"""Twist two fixed cloth edges in opposite directions with Newton DexUni."""
 
 from __future__ import annotations
 
@@ -255,7 +255,7 @@ def build_twist_trajectory(
 
 
 def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
-    """Create the zero-gravity Newton VBD simulation manager."""
+    """Create the zero-gravity Newton DexUni simulation manager."""
     cfg = SimulationManagerCfg(
         width=1920,
         height=1080,
@@ -273,16 +273,18 @@ def initialize_simulation(args: argparse.Namespace) -> SimulationManager:
             gravity=(0.0, 0.0, 0.0),
             num_substeps=NUM_SUBSTEPS,
             use_cuda_graph=False,
+            collision_cfg=None,
             solver_cfg={
-                "solver_type": "vbd",
-                "iterations": SOLVER_ITERATIONS,
-                "particle_enable_self_contact": True,
-                "particle_self_contact_radius": 0.002,
-                "particle_self_contact_margin": 0.0035,
-                "particle_enable_tile_solve": True,
-                "soft_contact_ke": 1.0e3,
-                "soft_contact_kd": 1.0e-1,
-                "soft_contact_mu": 0.2,
+                "solver_type": "dexuni",
+                "contact_mode": "soft",
+                "vbd_options": {
+                    "iterations": SOLVER_ITERATIONS,
+                    "particle_enable_self_contact": True,
+                    "particle_self_contact_radius": 0.002,
+                    "particle_self_contact_margin": 0.0035,
+                    "particle_enable_tile_solve": True,
+                    "rigid_contact_k_start": 1.0e3,
+                },
             },
         ),
         visualization=visualization_cfg_from_args(args),
@@ -352,44 +354,41 @@ def main(args: argparse.Namespace | None = None) -> None:
         vertices,
         args.iterations,
     )
-    sim = initialize_simulation(args)
-
     try:
-        cloth = create_cloth(
-            sim,
-            texture_path,
-            vertices,
-            triangles,
-            uv_coords,
-            particle_flags,
-        )
-        sim.register_kinematic_nodal_trajectory(
-            cloth.uid,
-            node_indices,
-            offsets,
-            rebuild_self_contact_bvh=True,
-        )
-        sim.prepare()
+        with initialize_simulation(args) as sim:
+            cloth = create_cloth(
+                sim,
+                texture_path,
+                vertices,
+                triangles,
+                uv_coords,
+                particle_flags,
+            )
+            sim.register_kinematic_nodal_trajectory(
+                cloth.uid,
+                node_indices,
+                offsets,
+                rebuild_self_contact_bvh=True,
+            )
+            sim.prepare()
 
-        if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
-            configure_window_camera(sim)
+            if (not args.headless or getattr(args, "web", False)) and sim.open_viewer():
+                configure_window_camera(sim)
 
-        particle_count = cloth.data.n_nodes
-        logger.log_info(
-            f"Running cloth twist for {args.iterations} frames at {FPS} Hz "
-            f"with {particle_count} particles."
-        )
-        for frame in range(args.iterations):
-            sim.update(step=1)
-            if frame % 50 == 0:
-                logger.log_info(
-                    f"Frame {frame}/{args.iterations}, sim_time={frame / FPS:.2f}s"
-                )
-        logger.log_info("Cloth twist simulation complete.")
+            particle_count = cloth.data.n_nodes
+            logger.log_info(
+                f"Running cloth twist for {args.iterations} frames at {FPS} Hz "
+                f"with {particle_count} particles."
+            )
+            for frame in range(args.iterations):
+                sim.update(step=1)
+                if frame % 50 == 0:
+                    logger.log_info(
+                        f"Frame {frame}/{args.iterations}, sim_time={frame / FPS:.2f}s"
+                    )
+            logger.log_info("Cloth twist simulation complete.")
     except KeyboardInterrupt:
         logger.log_info("\nExit")
-    finally:
-        sim.destroy()
 
 
 if __name__ == "__main__":

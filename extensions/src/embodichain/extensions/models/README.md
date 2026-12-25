@@ -1,7 +1,7 @@
 # Official models
 
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 The package groups official implementations by model family.
 
 Import a named model package explicitly. The top-level package and family
@@ -33,13 +33,20 @@ Use the following canonical packages for the current model directions:
 | --- | --- | --- |
 | Ordinary state/visual BC | `embodichain.extensions.models.policy.bc` | Target for the BC follow-up; not created yet. |
 | Visual ACT | `embodichain.extensions.models.policy.act` | Official LeRobot ACT configuration, provenance and simulator inference. |
+| Neural Motion Generator (NMG) | `embodichain.extensions.models.policy.nmg` | Franka and PiPER tracking and waypoint planning from ONNX or PT2 exports. |
 | Motion tracking | `embodichain.extensions.models.policy.motion_tracking` | Goal-conditioned tracking policy and critic. |
+| MicroDuck | `embodichain.extensions.models.policy.microduck_actor` | Feed-forward and recurrent ONNX actors with optional standby handoff. |
 | PartyMimic | `embodichain.extensions.models.policy.partymimic` | Official RP1 sparse5 policy inference. |
 | NeRD | `embodichain.extensions.models.dynamics.nerd` | Network/codec, shared SL, independent transition/geometry and learning-env consumers. |
 | Robot world model (RWM) | `embodichain.extensions.models.dynamics.rwm` | Implemented. |
 | LeWM visual latent dynamics | `embodichain.extensions.models.dynamics.lewm` | Image-conditioned dynamics, shared SL and CEM planning. |
 | RigidFormer | `embodichain.extensions.models.dynamics.rigidformer` | Native author architecture, official weights and shared-SL recipe. |
 | WorldParticle | `embodichain.extensions.models.dynamics.worldparticle` | Frozen particle transition; optional native deployment and operator qualification are separate. |
+
+The `embodichain.neural_providers` entry point exposes NMG to `NeuralPlanner`.
+For direct deployment, import `NeuralMotionGenerator` from
+`embodichain.extensions.models.policy.nmg`. The [NMG guide](../../../../../docs/source/resources/models/policy/nmg.md)
+covers standalone inference, PT2 gradients and simulation examples.
 
 For Motion Tracking and PartyMimic, replace the former
 `embodichain.extensions.models.policies` import prefix with

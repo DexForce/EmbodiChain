@@ -62,8 +62,7 @@ class TestImportedRobotNewtonGap:
         )
 
     def teardown_method(self) -> None:
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_preserved_source_shapes_receive_application_gap(self) -> None:
         import newton

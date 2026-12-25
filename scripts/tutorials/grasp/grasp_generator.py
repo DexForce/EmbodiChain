@@ -32,6 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create and simulate a robot in SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 
@@ -57,12 +58,14 @@ import torch
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.utility.gripper_geometry import grasp_generator_parameters
 from embodichain.lab.visualization import visualization_cfg_from_args
-from embodichain.lab.sim.objects import Robot, RigidObject
+from embodichain.lab.sim.objects import Robot
 from embodichain.compute.trajectory import interpolate_with_distance
 from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
 from embodichain.lab.sim.motion.solvers import URSolverCfg
 from embodichain.data import get_data_path
-from examples.sim.atomic_skill.gripper_geometry import mounted_gripper_geometry
+from embodichain.extensions.robots._manipulation.gripper_geometry import (
+    mounted_gripper_geometry,
+)
 from embodichain.utils import logger
 from embodichain.lab.sim.cfg import (
     RenderCfg,
@@ -101,18 +104,7 @@ def initialize_simulation(args) -> SimulationManager:
         arena_space=2.5,
         visualization=visualization_cfg_from_args(args),
     )
-    sim = SimulationManager(config)
-
-    light = sim.add_light(
-        cfg=LightCfg(
-            uid="main_light",
-            color=(0.6, 0.6, 0.6),
-            intensity=30.0,
-            init_pos=(1.0, 0, 3.0),
-        )
-    )
-
-    return sim
+    return SimulationManager(config)
 
 
 def create_robot(sim: SimulationManager, position=[0.0, 0.0, 0.0]) -> Robot:
@@ -235,11 +227,16 @@ def get_grasp_traj(sim: SimulationManager, robot: Robot, grasp_xpos: torch.Tenso
     return interp_trajectory
 
 
-if __name__ == "__main__":
-    import time
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    sim.add_light(
+        cfg=LightCfg(
+            uid="main_light",
+            color=(0.6, 0.6, 0.6),
+            intensity=30.0,
+            init_pos=(1.0, 0, 3.0),
+        )
+    )
 
-    args = _cli_args
-    sim = initialize_simulation(args)
     robot = create_robot(sim, position=[0.0, 0.0, 0.0])
     obj = create_obj(sim)
     sim.prepare()
@@ -311,3 +308,8 @@ if __name__ == "__main__":
         sim.update(step=4)
         time.sleep(1e-2)
     sim.wait_for_input("Press Enter to exit the simulation...")
+
+
+if __name__ == "__main__":
+    with initialize_simulation(_cli_args) as sim:
+        _simulate(sim, _cli_args)

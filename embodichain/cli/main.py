@@ -143,6 +143,16 @@ COMMANDS = (
         help="List robot families, variants, independent control DOFs, and mimic joints.",
     ),
     Command(
+        name="list-policy",
+        target="embodichain.cli.playground:list_main",
+        help="List registered runnable policies (alias for 'playground list').",
+    ),
+    Command(
+        name="playground",
+        target="embodichain.cli.playground:main",
+        help="Discover, inspect, prepare, and run robot policies in the Playground.",
+    ),
+    Command(
         name="show-task",
         target="embodichain.cli.show_task:main",
         help="Inspect a logical task and its deployments.",
@@ -289,7 +299,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         if error.name == "embodichain.extensions":
             parser.error(
-                "Install official providers with pip install 'embodichain[extensions]'."
+                "Install official providers with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
         raise
 

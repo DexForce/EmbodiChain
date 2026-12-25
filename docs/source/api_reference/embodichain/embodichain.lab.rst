@@ -24,6 +24,15 @@ browser visualization (``visualization``).
    sim
    visualization
 
+Environments and simulation
+---------------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.lab.gym
+   embodichain.lab.sim
+
 Browser Visualization
 ---------------------
 

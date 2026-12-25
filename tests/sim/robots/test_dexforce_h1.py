@@ -19,77 +19,56 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import sys
+from typing import Literal
 import xml.etree.ElementTree as ET
 
 import pytest
 import trimesh
 
 from embodichain.data import get_data_path
-from embodichain.extensions.robots import DexforceH1Cfg
+from embodichain.extensions.robots import DexforceH1Cfg, _motion
 from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
-from embodichain.extensions.robots.dexforce.h1 import _appearance
+from embodichain.extensions.robots.dexforce.h1 import _appearance, motion
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.robot_registry import resolve_robot_cfg
 
 
-@pytest.mark.no_sim
-@pytest.mark.slow
-def test_dexforce_h1_preset_matches_asset() -> None:
-    """Exercise catalog resolution, source limits, ordered chains and round trips."""
-    cfg = resolve_robot_cfg("DexforceH1")
-    assert isinstance(cfg, DexforceH1Cfg)
-    assert cfg.appearance == "yellow"
-    cfg.validate()
-    urdf = Path(cfg.fpath)
-    model = ET.parse(urdf)
-    joints = {
-        joint.attrib["name"]: joint.find("limit").attrib
-        for joint in model.findall("joint")
-        if joint.attrib["type"] == "revolute"
-    }
-    controlled = [joint for group in cfg.control_parts.values() for joint in group]
-    assert len(controlled) == len(joints) == 31
-    assert set(controlled) == joints.keys()
-    assert not model.findall(".//mimic")
-    assert cfg.joint_drive_props.max_effort == {
-        name: float(limit["effort"]) for name, limit in joints.items()
-    }
-    assert cfg.joint_drive_props.max_velocity == {
-        name: float(limit["velocity"]) for name, limit in joints.items()
-    }
-    capsules = {
-        collision.attrib["name"]: capsule.attrib
-        for collision in model.findall(".//collision")
-        if (capsule := collision.find("geometry/capsule")) is not None
-    }
-    assert len(capsules) == 17
-    assert all(
-        float(capsule["length"]) > 2 * float(capsule["radius"])
-        for capsule in capsules.values()
-    )
-    assert float(capsules["torso_collision"]["length"]) == pytest.approx(0.41)
-    assert float(capsules["l_knee_y_collision"]["length"]) == pytest.approx(0.22)
-    for mesh in model.findall(".//mesh"):
-        path = (urdf.parent / mesh.attrib["filename"]).resolve()
-        assert path.is_relative_to(urdf.parent) and path.is_file()
+@pytest.fixture
+def h1_appearance_asset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise material preparation and caching without downloading h1.zip."""
+    from embodichain.data import constants
+    from scripts.tools.prepare_dexforce_h1_assets import _align_plastics
 
-    spec = ROBOT_CONFIGS["DexforceH1"]
-    assert spec["dof"] == 31
-    assert spec["control_parts"] == {
-        part: len(names) for part, names in cfg.control_parts.items()
-    }
-    chains = cfg.build_pk_serial_chain()
-    assert chains.keys() == {"left_arm", "right_arm"}
-    for part, chain in chains.items():
-        assert chain.get_joint_parameter_names() == cfg.control_parts[part]
-
-    fields = cfg.to_dict()
-    assert RobotCfg.from_dict(fields).to_dict() == fields
-    assert DexforceH1Cfg.from_dict(fields).to_dict() == fields
+    # Supply source materials, then let the production converter author the
+    # palette textures and UVs. Each shell mesh needs its own cache entry.
+    scene = trimesh.Scene()
+    for name in ("塑胶", "塑胶 (1)", "塑胶 (2)"):
+        mesh = trimesh.creation.box()
+        mesh.visual = trimesh.visual.TextureVisuals(
+            material=trimesh.visual.material.PBRMaterial(
+                name=name, baseColorFactor=[0, 0, 0, 255], roughnessFactor=0.15
+            )
+        )
+        scene.add_geometry(mesh)
+    prepared = _align_plastics(scene.export(file_type="glb"))
+    root = tmp_path / "DexforceH1"
+    (root / "glb").mkdir(parents=True)
+    model = ET.parse(Path(__file__).parents[2] / "fixtures/kinematics/dexforce_h1.urdf")
+    # The prepared model has 25 shell meshes, including the head.
+    for link in model.findall("link[inertial]")[-25:]:
+        filename = f"glb/{link.attrib['name']}.glb"
+        geometry = ET.SubElement(ET.SubElement(link, "visual"), "geometry")
+        ET.SubElement(geometry, "mesh", filename=filename)
+        (root / filename).write_bytes(prepared)
+    model.write(root / "h1.urdf", encoding="utf-8")
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
 
 
 @pytest.mark.no_sim
-@pytest.mark.slow
+@pytest.mark.usefixtures("h1_appearance_asset")
 @pytest.mark.parametrize(
     ("appearance", "shell_rgb"),
     [("yellow", (248, 195, 73)), ("white", (232, 231, 225))],
@@ -97,11 +76,8 @@ def test_dexforce_h1_preset_matches_asset() -> None:
 def test_dexforce_h1_plastics_use_catalog_palette(
     appearance: str,
     shell_rgb: tuple[int, int, int],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Read each shell finish and its trim with an independent GLB reader."""
-    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
     cfg = resolve_robot_cfg("DexforceH1", variant=appearance)
     if appearance == "white":
         assert cfg.to_dict()["fpath"] == "DexforceH1/h1.urdf"
@@ -126,12 +102,9 @@ def test_dexforce_h1_plastics_use_catalog_palette(
 
 
 @pytest.mark.no_sim
-@pytest.mark.slow
-def test_dexforce_h1_white_appearance_round_trips(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("h1_appearance_asset")
+def test_dexforce_h1_white_appearance_round_trips() -> None:
     """Check the white cache, the canonical URDF and selection after serialization."""
-    monkeypatch.setattr(_appearance, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
     source = Path(get_data_path("DexforceH1/h1.urdf"))
     cfg = resolve_robot_cfg("DexforceH1", {"appearance": "white", "fpath": str(source)})
     assert cfg.appearance == "white"
@@ -139,9 +112,181 @@ def test_dexforce_h1_white_appearance_round_trips(
     fields = cfg.copy().to_dict()
     assert fields["fpath"] == str(source)
     assert DexforceH1Cfg.from_dict(fields).fpath == cfg.fpath
-    assert DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"}).fpath == str(
-        source
+    yellow = DexforceH1Cfg.from_dict({**fields, "appearance": "yellow"})
+    assert yellow.fpath == str(source)
+    assert RobotCfg.from_dict(yellow.to_dict()).to_dict() == yellow.to_dict()
+
+
+@pytest.mark.no_sim
+@pytest.mark.usefixtures("h1_motion_asset")
+def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the motion preset suppresses imported visual collision proxies."""
+    default = resolve_robot_cfg("DexforceH1")
+    source = Path(default.fpath)
+    original = source.read_bytes()
+    model = ET.fromstring(original)
+    # Both foot models must preserve the catalogued controller ordering and
+    # the limits of the offline physics reference.
+    spec = ROBOT_CONFIGS["DexforceH1"]
+    limits = {
+        joint.attrib["name"]: joint.find("limit").attrib
+        for joint in model.findall("joint[@type='revolute']")
+    }
+    assert len(limits) == spec["dof"] == 31
+    assert spec["control_parts"] == {
+        name: len(ids) for name, ids in default.control_parts.items()
+    }
+    assert default.joint_drive_props.max_effort == {
+        name: float(limit["effort"]) for name, limit in limits.items()
+    }
+    assert default.joint_drive_props.max_velocity == {
+        name: float(limit["velocity"]) for name, limit in limits.items()
+    }
+    chains = default.build_pk_serial_chain()
+    assert chains.keys() == {"left_arm", "right_arm"}
+    for part, chain in chains.items():
+        assert chain.get_joint_parameter_names() == default.control_parts[part]
+
+    visual_only = {
+        link.attrib["name"]
+        for link in model.findall("link")
+        if link.find("visual") is not None and link.find("collision") is None
+    }
+    assert len(visual_only) == 13
+    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    box = motion.h1_motion_robot_cfg()
+    spheres = motion.h1_motion_robot_cfg(foot_collision="spheres")
+    for cfg in (box, spheres):
+        cfg.validate()
+        assert cfg.control_parts == default.control_parts
+        assert {
+            joint for group in cfg.control_parts.values() for joint in group
+        } == limits.keys()
+        assert not cfg.root_props.fixed_base and cfg.root_props.self_collision_enabled
+        (group,) = cfg.link_attrs.values()
+        assert set(group.link_names_expr) == visual_only | {"imu_link"}
+        assert all(
+            model.find(f"link[@name='{name}']/collision") is None
+            for name in group.link_names_expr
+        )
+        assert group.attrs.collision_props.collision_enabled is False
+    assert Path(box.fpath) == source
+    assert len(model.findall("link/collision/geometry/box")) == 2
+    derived = Path(spheres.fpath)
+    assert derived.is_relative_to(tmp_path)
+    pads = ET.parse(derived)
+    assert len(pads.findall("link/collision/geometry/capsule")) == 17
+    assert not pads.findall("link/collision/geometry/box")
+    for side in ("l", "r"):
+        foot = pads.find(f"link[@name='{side}_ankle_x_link']")
+        contacts = foot.findall("collision")
+        assert len(contacts) == 10
+        for contact in contacts:
+            assert float(contact.find("geometry/sphere").attrib["radius"]) == 0.005
+            assert float(contact.find("origin").attrib["xyz"].split()[2]) == -0.036
+    for mesh in pads.iter("mesh"):
+        name = mesh.attrib["filename"]
+        assert (derived.parent / name).samefile(source.parent / name)
+    assert source.read_bytes() == original
+    assert resolve_robot_cfg("DexforceH1").to_dict() == default.to_dict()
+
+
+@pytest.mark.no_sim
+def test_h1_sphere_contacts_without_visual_assets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The physics-only training URDF must work in an empty data root."""
+    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    source = tmp_path / "h1.urdf"
+    source.write_bytes(
+        (
+            Path(__file__).parents[2] / "fixtures/kinematics/dexforce_h1.urdf"
+        ).read_bytes()
     )
+    cfg = motion.h1_motion_robot_cfg(fpath=str(source), foot_collision="spheres")
+    derived = Path(cfg.fpath)
+    assert len(ET.parse(derived).findall("link/collision/geometry/sphere")) == 20
+    assert not (derived.parent / "glb").is_symlink()
+    renamed = tmp_path / "renamed.urdf"
+    renamed.write_bytes(source.read_bytes())
+    second = motion.h1_motion_robot_cfg(fpath=str(renamed), foot_collision="spheres")
+    assert Path(second.fpath).read_bytes() == derived.read_bytes()
+    assert Path(second.fpath).name == renamed.name
+
+
+@pytest.mark.no_sim
+def test_h1_motion_rejects_unknown_foot_collision() -> None:
+    with pytest.raises(ValueError, match="foot_collision"):
+        motion.h1_motion_robot_cfg(foot_collision="mesh")
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.subprocess_sim
+@pytest.mark.usefixtures("h1_motion_asset")
+@pytest.mark.parametrize("foot_collision", ["box", "spheres"])
+def test_h1_motion_dexuni_geometry(foot_collision: str) -> None:
+    """Check the compiled solver model, where visual meshes used to reappear."""
+    # The headless training backend needs its own no-render engine instance.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import runpy, sys; runpy.run_path(sys.argv[1])['_check_geometry'](sys.argv[2])",
+            str(Path(__file__).resolve()),
+            foot_collision,
+        ],
+        check=True,
+    )
+
+
+def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
+    from collections import Counter
+
+    from dexsim.engine.newton_physics.backend_registry import get_newton_backend
+    from mujoco import mjtGeom
+
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
+
+    sim = SimulationManager(
+        SimulationManagerCfg(
+            headless=True,
+            num_envs=1,
+            enable_ground_plane=False,
+            startup_summary="off",
+            render_cfg=RenderCfg(renderer="no-render"),
+            physics_cfg=NewtonPhysicsCfg(
+                use_cuda_graph=False, solver_cfg={"solver_type": "dexuni"}
+            ),
+        )
+    )
+    try:
+        sim.add_robot(cfg=motion.h1_motion_robot_cfg(foot_collision=foot_collision))
+        sim.prepare()
+        model = get_newton_backend(sim.get_world()).mujoco_solver.mj_model
+        expected = {mjtGeom.mjGEOM_CAPSULE: 17}
+        if foot_collision == "box":
+            expected[mjtGeom.mjGEOM_BOX] = 2
+        else:
+            expected[mjtGeom.mjGEOM_SPHERE] = 20
+        assert Counter(mjtGeom(int(kind)) for kind in model.geom_type) == expected
+        if foot_collision == "spheres":
+            from embodichain.extensions.robots.dexforce.h1.retargeting._projection import (
+                Projector,
+            )
+
+            # Retargeting uses one common pad layout for both ankle targets.
+            Projector(model)
+            right = model.body("arena_0_r_ankle_x_link").id
+            pad = next(i for i, body in enumerate(model.geom_bodyid) if body == right)
+            model.geom_pos[pad, 2] += 0.01
+            with pytest.raises(
+                ValueError, match="Foot geometry differs from the tracking profile"
+            ):
+                Projector(model)
+    finally:
+        sim.close()
 
 
 @pytest.mark.no_sim

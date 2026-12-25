@@ -64,7 +64,7 @@ def _run_open_drawer_episode(source: Path) -> None:
         opened = float(drawer.get_qpos(target=False)[0, rail])
         assert opened - start == pytest.approx(slide["translation_distance"], abs=0.02)
     finally:
-        env.close(exit_process=False)
+        env.close()
 
 
 @pytest.mark.requires_sim

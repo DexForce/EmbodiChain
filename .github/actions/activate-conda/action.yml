@@ -1,13 +1,19 @@
-name: Activate conda py311 environment
-description: Activate py311 and expose its executables on PATH.
+name: Activate conda environment
+description: Activate the selected environment and expose its executables on PATH.
+inputs:
+  profile:
+    description: Conda environment and matching Docker profile
+    default: py311
 runs:
   using: composite
   steps:
-    - name: Activate conda py311 environment
+    - name: Activate conda environment
       shell: bash -l {0}
+      env:
+        PROFILE: ${{ inputs.profile }}
       run: |
-        source activate py311
+        source activate "$PROFILE"
         echo "$CONDA_PREFIX/bin" >> "$GITHUB_PATH"
-        echo "EMBODICHAIN_ENV=py311" >> "$GITHUB_ENV"
+        echo "EMBODICHAIN_ENV=$PROFILE" >> "$GITHUB_ENV"
         python --version
         which python pip

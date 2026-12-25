@@ -113,8 +113,8 @@ the same ``MotionGenerator`` entry point::
         ),
     )
 
-The complete batched simulation tutorial is
-``scripts/tutorials/sim/planner/trapezoidal_planner.py``.
+The complete batched simulation example is
+``embodichain run-example sim/motion/planners/trapezoidal_planner``.
 Pass ``--backend torch`` or ``--backend warp`` to compare implementations.
 For repeatable timing and memory measurements, run
 ``scripts/benchmark/motion_generation/trapezoidal_planner.py``.
@@ -165,7 +165,7 @@ whether a bounded retry is needed; the replacement hold is not an accepted plan.
     :show-inheritance:
 
 Joint path retiming
-------------------
+-------------------
 
 TOPPRA uses a single Warp calculation chain on CPU and CUDA. Its configuration
 accepts ``grid_size`` and the shared robot/manager fields; the removed
@@ -179,6 +179,6 @@ per-row waypoint prefixes, and returns explicit timing with isolated failures.
 .. autosummary::
    :nosignatures:
 
-   embodichain.lab.sim.motion.planners.toppra_planner.retime_joint_paths
+   toppra_planner.retime_joint_paths
 
 .. autofunction:: embodichain.lab.sim.motion.planners.toppra_planner.retime_joint_paths

@@ -1,0 +1,94 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Shared rollout, recording and score reduction for physical evaluations."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+
+__all__: list[str] = []
+
+
+@torch.no_grad()
+def rollout(
+    actor: Callable,
+    observe: Callable,
+    advance: Callable,
+    active: torch.Tensor,
+    horizon: int,
+    *,
+    check_every: int = 1,
+) -> torch.Tensor:
+    """Run from the supplied clip starts. A stopped row can never rejoin a clip.
+
+    Count only transitions through the first terminal successor.
+    """
+    for step in range(1, horizon + 1):
+        if (step - 1) % check_every == 0 and not bool(active.any()):
+            break
+        action = actor(observe())
+        active = active & advance(step, action, active)
+    return active
+
+
+def record_trajectory(
+    path: Path,
+    env: Any,
+    state: np.ndarray,
+    reference: np.ndarray,
+    active: np.ndarray,
+) -> None:
+    """Record a contiguous prefix per clip with its explicit reference frame origin."""
+    np.savez_compressed(
+        path,
+        profile=env.profile_key,
+        first_frame=0,
+        state=state,
+        reference=reference,
+        active=active,
+        dt=env.step_dt,
+        names=env.motion.names,
+        joint_names=env.names,
+        tracked_link_names=env.profile.tracked_links,
+    )
+
+
+def load_policy(env: Any, weights: dict) -> torch.nn.Module:
+    """Validate the policy inputs and actions used for inference and strictly load all weights."""
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+        MotionTrackingPolicyCfg,
+    )
+
+    cfg = MotionTrackingPolicyCfg(**weights["_extra_state"])
+    if (
+        cfg.history_dim + cfg.goal_dim
+        != env.single_observation_space["policy"].shape[-1]
+        or cfg.action_dim != env.single_action_space.shape[-1]
+    ):
+        raise ValueError(
+            "Policy observation or action dimensions differ from the deployment"
+        )
+    net = MotionTrackingPolicy(cfg, device=env.device)
+    net.load_state_dict(weights, strict=True)
+    net.actor.cfg.amp_bfloat16 = False
+    return net.eval()

@@ -41,6 +41,7 @@ from scipy.spatial.transform import Rotation as SciRotation
 
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.lab.sim import SimulationManager
+from embodichain.lab.sim._runtime_controls import _DexUniAllJointOwnership
 from embodichain.lab.sim.atomic_skills import (
     ControlPartCommandProfile,
     create_simulation_atomic_skill_engine,
@@ -91,7 +92,6 @@ from examples.sim.atomic_skill.support import (
     get_hand_open_close_qpos,
     prepare_tutorial_scene,
     replay_trajectory,
-    run_tutorial,
 )
 
 # Bake the GLB geometry into the authored Z-up frame before native loading.
@@ -235,6 +235,8 @@ def create_dual_robot(
         urdf_name=f"dual_{robot_type}_coordinated_placement",
         tcp_z=GRIPPER_TCP_Z,
         init_pos=ROBOT_INIT_POS,
+        hand_stiffness=3000.0 if sim.is_newton_backend else 1000.0,
+        hand_damping=160.0 if sim.is_newton_backend else 100.0,
         newton_gripper_friction=4.0 if sim.is_newton_backend else None,
         newton_mimic_stabilizer=True if sim.is_newton_backend else None,
     )
@@ -452,6 +454,9 @@ def run_coordinated_placement_demo(
     create_table(sim)
     bread = create_bread(sim)
     pan = create_pan(sim)
+    if sim.is_newton_backend:
+        # Keep the grasped meshes and both hands in the same rigid solve.
+        sim.add_runtime_control(_DexUniAllJointOwnership())
     sim.prepare()
     settle_object(sim, bread, step=0)
     settle_object(sim, pan, step=0)
@@ -493,7 +498,8 @@ def run_coordinated_placement_demo(
     left_pick_options = PickUpOptions(
         pre_grasp_distance=PICK_APPROACH_DISTANCE,
         lift_height=0.12,
-        hand_interp_steps=10,
+        hand_interp_steps=25 if sim.is_newton_backend else 10,
+        grasp_settle_steps=15 if sim.is_newton_backend else 0,
     )
     right_pick_options = PickUpOptions(
         pre_grasp_distance=PICK_APPROACH_DISTANCE,
@@ -837,35 +843,23 @@ def run_coordinated_placement_demo(
         sim.wait_for_input("Press Enter to exit the simulation...")
 
 
-def main() -> None:
-    """Run the coordinated placement demo."""
-    args = parse_arguments()
-    sim = create_tutorial_simulation(
+def _placement_simulation(args: argparse.Namespace) -> SimulationManager:
+    return create_tutorial_simulation(
         args,
         arena_space=3.0,
         # Resolve the finger release and the thin pan floor at 5 ms while
         # preserving the 10 ms manager clock and the planned command timing.
         default_num_substeps=2,
-        newton_solver_options=(
-            {
-                "coupling": "two_way",
-                # DexSim's native two-way pick/place example uses soft contacts
-                # without rigid contact history and increases the proxy mass.
-                "coupling_options": {"mass_scale": 4.0, "proxy_relaxation": 0.5},
-                "vbd_options": {
-                    "iterations": 12,
-                    "friction_epsilon": 1e-4,
-                    "rigid_contact_hard": False,
-                    "rigid_contact_history": False,
-                },
-            }
-            if args.physics == "newton"
-            else None
-        ),
     )
-    robot = create_dual_robot(sim, args.robot)
-    run_coordinated_placement_demo(args, sim, robot)
+
+
+def main() -> None:
+    """Run the coordinated placement demo."""
+    args = parse_arguments()
+    with _placement_simulation(args) as sim:
+        robot = create_dual_robot(sim, args.robot)
+        run_coordinated_placement_demo(args, sim, robot)
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

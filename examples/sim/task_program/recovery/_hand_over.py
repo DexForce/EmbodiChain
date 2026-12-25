@@ -39,7 +39,9 @@ _FAULT_PHASE = "receive_approach"
 _FAULT_CONTROL = 3
 _MAX_FAULT_CONTROLS = 18
 _MIN_DROP_M = 0.035
-_GRASP_SAMPLES = 2048
+# Bound first-run labeling for this fixed can without changing the motion,
+# loss monitor, recovery budget, or delivery predicate.
+_GRASP_SAMPLES = 256
 _GRASP_CANDIDATES = 64
 
 
@@ -475,7 +477,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     output.mkdir(parents=True, exist_ok=True)
@@ -519,7 +520,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     env = REGISTERED_ENVS[declaration["id"]].make(cfg=cfg)
     recording = False
-    try:
+    with env:
         env.reset(seed=_SEED)
         prepare_initial_grasps(env)
         if not args.no_video:
@@ -560,15 +561,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         if recording and args.mode == "once":
             _write_subtitles(output / "native.srt", report)
         print(json.dumps(report, indent=2), flush=True)
-    finally:
-        try:
-            if recording:
-                if env.sim.is_window_recording():
-                    env.sim.stop_window_record()
-                env.sim.wait_window_record_saves()
-        finally:
-            env.close(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
     if recording and not (output / "native.mp4").is_file():
         raise RuntimeError("The native recorder did not save native.mp4.")
     return 0

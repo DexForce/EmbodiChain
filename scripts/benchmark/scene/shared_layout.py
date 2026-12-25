@@ -298,8 +298,7 @@ def main() -> None:
                         print(json.dumps(row), flush=True)
                         del typed, loaded, result
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
     metadata = {
         "workspace": str(args.workspace.resolve()),
         "source_sha256": source.fingerprint,

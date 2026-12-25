@@ -27,7 +27,7 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
     add_viser_args_to_parser,
@@ -42,11 +42,16 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     # Set up simulation with specified device (CPU or CUDA)
     device = "cpu"
     config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=False,
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Load robot URDF file
     urdf = get_data_path("Rokae/SR5/SR5.urdf")
@@ -89,7 +94,6 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     )
     qpos = qpos.unsqueeze(0)
     robot.set_qpos(qpos=qpos, joint_ids=robot.get_joint_ids("main_arm"))
-    import time
 
     sim.update(step=round(3.0 / sim.sim_config.physics_dt))
     fk_xpos = robot.compute_fk(qpos=qpos, name=arm_name, to_matrix=True)
@@ -112,7 +116,6 @@ def main(visualization: VisualizationCfg | None = None) -> None:
 
     qpos = ik_qpos
     res, ik_qpos = robot.compute_ik(pose=end_pose, joint_seed=qpos, name=arm_name)
-    import time
 
     a = time.time()
     if ik_qpos.dim() == 3:

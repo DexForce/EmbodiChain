@@ -28,6 +28,8 @@ sim dependencies.
 
 from __future__ import annotations
 
+import os
+
 import multiprocessing as mp
 from unittest.mock import MagicMock, patch
 
@@ -229,9 +231,23 @@ def test_defaults_are_unrestricted_and_stopped_snapshot_is_detached() -> None:
     assert engine.get_sampling_budget_snapshot()["enabled"] is False
     assert engine.get_sampling_budget_snapshot()["total_delivered_chunks"] is None
     budgeted = _engine()
-    budgeted.sample_batch(1, 1)
-    budgeted._set_state(OnlineDataEngineState.STOPPED)
+    import weakref
+
+    payload = weakref.ref(budgeted.shared_buffer["obs"])
+    sample = budgeted.sample_batch(1, 1)
+    expected_sample = sample.clone()
+    frames = budgeted.get_stats()["valid_frames"]
+    expected = budgeted.get_sampling_budget_snapshot()
+    budgeted._owner_pid = os.getpid()
+    # This fixture has no worker. Exercise owner retirement with a real ring.
+    with patch.object(budgeted, "_detect_preexisting_worker_exit", return_value=None):
+        budgeted.stop()
     first = budgeted.get_sampling_budget_snapshot()
+    assert payload() is None
+    torch.testing.assert_close(sample["obs"], expected_sample["obs"])
+    assert budgeted.get_stats()["valid_frames"] == frames
+    assert first == expected
+    assert not budgeted.shared_buffer["continuity_id"].is_shared()
     first["rows"][0]["remaining"] = -999
     assert budgeted.get_sampling_budget_snapshot()["rows"][0]["remaining"] >= 0
 
@@ -392,7 +408,6 @@ def test_real_producer_loop_publishes_fresh_quotas_and_preserves_lifetime(
         "embodichain.lab.gym.envs.demo",
         SimpleNamespace(execute_demo_episode=execute),
     )
-    monkeypatch.delenv("EMBODICHAIN_SIM_EXIT_PROCESS", raising=False)
     initialized = MagicMock()
     initialized.is_set.side_effect = [False, True]
 

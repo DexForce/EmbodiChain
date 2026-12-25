@@ -26,7 +26,7 @@ from IPython import embed
 from embodichain.lab.sim.objects import Robot
 from embodichain.extensions.robots import CobotMagicCfg
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.visualization import (
     VisualizationCfg,
     add_viser_args_to_parser,
@@ -42,11 +42,16 @@ def main(visualization: VisualizationCfg | None = None) -> None:
     # Initialize simulation
     device = "cpu"
     config = SimulationManagerCfg(
+        physics_cfg=NewtonPhysicsCfg(),
         headless=False,
         device=device,
         visualization=visualization or VisualizationCfg(),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        _simulate(sim)
+
+
+def _simulate(sim: SimulationManager) -> None:
 
     # Robot configuration dictionary
     cfg_dict = {

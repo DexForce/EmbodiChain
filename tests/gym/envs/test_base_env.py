@@ -189,9 +189,7 @@ class BaseEnvTest:
         """Clean up resources after each test method."""
         if hasattr(cls, "env") and cls.env is not None:
             cls.env.close()
-        import embodichain.lab.sim as om
 
-        om.SimulationManager.flush_cleanup_queue()
         import gc
 
         gc.collect()

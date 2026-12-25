@@ -214,6 +214,11 @@ def _resolve_rollout_hooks(
     scope = None
     setter = None
     for layer in _iter_env_chain(env):
+        # Managed DifferentiableEnv steps functional tensors directly and never
+        # populates an external RolloutBuffer inside step(); let SyncCollector
+        # write transition fields itself when running PPO/GRPO on it.
+        if getattr(layer, "_managed", False) and hasattr(layer, "differentiation_spec"):
+            return None, None
         owns_scope = _owns_attr(layer, "_action_history_scope")
         owns_setter = _owns_attr(layer, "set_rollout_buffer")
         if owns_setter and setter is None:

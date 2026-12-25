@@ -58,8 +58,10 @@ scope after checking references and replacement playback.
 ## Publication checks
 
 For publication, verify the release commit's version, dependency metadata,
-paired SDK and extension wheels, source archives and tag-build outcome. Main/PR CI success does not
-establish that the tag-only distribution gate passed. Keep local checks, CI,
+both local workspace builds and the tag-build outcome. Publish only the SDK
+wheel and source archive. The official extensions are installed from a matching
+repository checkout. Keep them out of PyPI, release assets and SDK extras.
+Verify the tag-only distribution gate independently of main and PR checks. Keep local checks, CI,
 physical qualification and historical demo results distinct.
 
 Check that publishing reuses validated distributions and preserves older

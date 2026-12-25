@@ -1,7 +1,7 @@
 # Geometric tactile indentation
 
 Run from the root of an installed EmbodiChain checkout with Torch, Warp, and
-Matplotlib. The tested path uses the Default physics backend on CPU with DexSim
+Matplotlib. The tested path uses Newton with DexUni on CPU with DexSim
 offscreen rendering. Install FFmpeg with an H.264 encoder for the optional
 video.
 

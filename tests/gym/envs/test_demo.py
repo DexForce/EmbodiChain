@@ -2014,7 +2014,7 @@ def test_failed_event_addition_keeps_created_recorders_owned_for_cleanup() -> No
     assert env.calls == [("kept", "discard"), ("kept", "finalize")]
 
 
-class _CloseEnvStub:
+class _CloseEnvStub(EmbodiedEnv):
     def __init__(self, *, finalize_error: Exception | None = None) -> None:
         self._closed = False
         self._close_error = None
@@ -2022,12 +2022,12 @@ class _CloseEnvStub:
         self.discard = _CloseDependencyStub()
         self.finalize = _CloseDependencyStub(error=finalize_error)
         self.report = _CloseDependencyStub()
-        self.destroy = _CloseDependencyStub()
+        self.sim_close = _CloseDependencyStub()
         self.dataset_manager = type(
             "DatasetManagerStub", (), {"finalize": self.finalize}
         )()
         self._profiler = type("ProfilerStub", (), {"report": self.report})()
-        self.sim = type("SimulationStub", (), {"destroy": self.destroy})()
+        self.sim = type("SimulationStub", (), {"close": self.sim_close})()
 
     def _discard_pending_recordings(self) -> None:
         self.discard()
@@ -2043,7 +2043,23 @@ def test_close_is_idempotent_and_never_commits_pending_data() -> None:
     assert len(env.discard.calls) == 1
     assert len(env.finalize.calls) == 1
     assert len(env.report.calls) == 1
-    assert env.destroy.calls == [((), {})]
+    assert env.sim_close.calls == [((), {})]
+
+
+def test_gym_wrapper_keeps_body_error_when_recording_and_close_fail() -> None:
+    import gymnasium as gym
+    from unittest.mock import Mock
+
+    env = _CloseEnvStub(finalize_error=OSError("recording failed"))
+    env.sim.close = Mock(side_effect=RuntimeError("world failed"))
+    original = ValueError("step failed")
+    with pytest.raises(ValueError) as caught:
+        with gym.Wrapper(env):
+            raise original
+    assert caught.value is original
+    assert "recording failed" in original.__notes__[0]
+    assert "world failed" in original.__notes__[1]
+    env.sim.close.assert_called_once_with()
 
 
 def test_close_propagates_durability_failure_before_process_exit() -> None:
@@ -2056,7 +2072,7 @@ def test_close_propagates_durability_failure_before_process_exit() -> None:
     with pytest.raises(RuntimeError, match="disk full"):
         EmbodiedEnv.close(env)
 
-    assert env.destroy.calls == [((), {"exit_process": False})]
+    assert env.sim_close.calls == [((), {})]
     assert len(env.discard.calls) == 1
     assert len(env.finalize.calls) == 1
 
@@ -2247,13 +2263,13 @@ def test_close_incomplete_execution_cleans_runtime_before_sim_without_stepping()
     env.dataset_manager.finalize = lambda: order.append("finalize")
     env._task_program_adapter = SimpleNamespace(close=lambda: order.append("runtime"))
     env._profiler.report = lambda: order.append("report")
-    env.sim.destroy = lambda **kwargs: order.append("destroy")
+    env.sim.close = lambda: order.append("sim close")
     env.step = lambda *args: pytest.fail(
         "close must not step physics or issue commands"
     )
-    EmbodiedEnv.close(env, exit_process=False)
-    EmbodiedEnv.close(env, exit_process=False)
-    assert order == ["discard", "finalize", "runtime", "report", "destroy"]
+    EmbodiedEnv.close(env)
+    EmbodiedEnv.close(env)
+    assert order == ["discard", "finalize", "runtime", "report", "sim close"]
     assert env._active_task_program_bridge.is_complete is False
 
 

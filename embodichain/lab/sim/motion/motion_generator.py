@@ -50,7 +50,7 @@ from embodichain.compute.trajectory.interpolation import (
 )
 from embodichain.compute.trajectory.limits import joint_velocity_validity
 from embodichain.utils import logger, configclass
-from embodichain.planning._registry import register_planner_type, resolve_planner_type
+from embodichain.planner_registry import register_planner_type, resolve_planner_type
 from embodichain.utils.math import (
     axis_angle_from_quat,
     axis_angle_to_rotation_matrix,
@@ -99,6 +99,8 @@ class MotionGenCfg:
 
 @configclass
 class MotionGenOptions:
+    """Per-request strategy, sampling and joint limits for motion generation."""
+
     strategy: Literal["motion_gen", "ik_interp"] = "motion_gen"
     """Motion strategy: backend planning or deterministic IK interpolation."""
 

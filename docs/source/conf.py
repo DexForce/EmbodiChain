@@ -27,12 +27,16 @@ from __future__ import annotations
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#project-information
 
 import gc
+import inspect
 import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from docutils.nodes import Element, document
+    from sphinx.addnodes import pending_xref
+    from sphinx.environment import BuildEnvironment
     from sphinx.application import Sphinx
     from sphinx.builders import Builder
 
@@ -41,7 +45,10 @@ os.environ.setdefault(
 )
 os.environ.setdefault("AZURE_OPENAI_API_KEY", "mock-api-key-for-docs-build")
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+repo_root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(repo_root))
+# The GenSim UI runs as a script and imports its sibling modules by name.
+sys.path.append(str(repo_root / "embodichain/gen_sim/gradio_ui"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
@@ -63,13 +70,13 @@ extensions = [
     "architecture_sphinx",
     "task_catalog_sphinx",
     "robot_catalog_sphinx",
+    "tutorial_sidebar",
     "autodocsumm",
     "sphinx.ext.autodoc",
     "sphinx.ext.autosummary",
     "sphinx.ext.napoleon",
     "sphinx.ext.todo",
     "sphinx.ext.viewcode",
-    "sphinx_autodoc_typehints",  # optional, shows type hints
     "sphinx_design",
     "sphinxcontrib.mermaid",
     "myst_parser",  # if you prefer Markdown pages
@@ -78,6 +85,8 @@ extensions = [
 # Napoleon settings if using Google/NumPy docstring style:
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
+# Document attribute descriptions as fields. Autodoc indexes the actual members.
+napoleon_use_ivar = True
 
 autodoc_typehints = "signature"
 autodoc_class_signature = "separated"
@@ -96,8 +105,8 @@ myst_fence_as_directive = ["mermaid"]
 
 
 templates_path = ["_templates"]
-# The homepage and robot categories already include these source files.
-exclude_patterns = ["introduction.rst", "resources/robot/*/*.md"]
+# The homepage and robot categories already include these source files; _static holds assets, not pages.
+exclude_patterns = ["introduction.rst", "resources/robot/*/*.md", "_static"]
 
 
 # -- Version selector sidebar ---------------------------------------------------
@@ -118,10 +127,10 @@ html_theme = "sphinx_book_theme"
 html_logo = "../../assets/imgs/embodichain-mark.svg"
 html_favicon = "_static/favicon.ico"
 html_static_path = ["_static"]
-html_css_files = ["sidebar.css"]
+html_css_files = ["sidebar.css", "tutorials/recordings.css"]
 html_extra_path = ["labs"]
 # Don't include version-redirect.js automatically - we add it manually to root
-html_js_files = []
+html_js_files = ["tutorials/recordings.js"]
 
 # Configure HTML base URL for better local previewing
 # Use empty string to use relative paths from the build directory
@@ -129,7 +138,20 @@ html_baseurl = ""
 
 # Keep published URLs working after documentation reorganizations.
 doc_redirects = {
+    "api_reference/embodichain/_autosummary/embodichain.utils.warp.kernels": "api_reference/embodichain/embodichain.utils.warp#kernel-operators",
+    "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics": "api_reference/embodichain/embodichain.utils.warp.kinematics",
+    "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.opw_solver": "api_reference/embodichain/embodichain.utils.warp.kinematics#opw-kinematics-solver",
+    "api_reference/embodichain/_autosummary/embodichain.utils.warp.kinematics.warp_trajectory": "api_reference/embodichain/embodichain.utils.warp.kinematics#trajectory-warping-utilities",
     "introduction": "index",
+    "tutorial/simulation/index": "tutorial/index",
+    "tutorial/create_scene": "tutorial/basics/scene",
+    "tutorial/data_expansion": "guides/data_expansion",
+    "features/generative_sim/index": "overview/generative_sim/index",
+    "features/generative_sim/asset_engine": "overview/generative_sim/asset_engine",
+    "features/generative_sim/scene_engine": "overview/generative_sim/scene_engine",
+    "features/generative_sim/task_engine": "overview/generative_sim/task_engine",
+    "features/generative_sim/model_services": "overview/generative_sim/model_services",
+    "features/generative_sim/scene_providers": "guides/scene_providers",
     "features/neural_dynamics": "resources/models/neural_dynamics/index",
     "resources/models/policy_models": "resources/models/policy/index",
     "resources/models/nmg": "resources/models/policy/nmg",
@@ -142,6 +164,7 @@ doc_redirects = {
     "features/interaction/window": "overview/sim/visualization/window",
     "features/interaction/gizmo": "overview/sim/visualization/gizmo",
     "features/interaction/preview_asset": "guides/preview_asset",
+    "features/mcp/index": "guides/mcp",
     "overview/sim/viser_visualization": "overview/sim/visualization/viser",
     "overview/sim/sim_soft_object": "overview/sim/sim_volume_deformable_object",
     "overview/sim/sim_cloth": "overview/sim/sim_surface_deformable_object",
@@ -172,6 +195,33 @@ doc_redirects = {
     "overview/rl/dexterous": "resources/task/manipulation/dexterous",
 }
 doc_redirect_anchors = {
+    "tutorial/simulation/index": {
+        "simulation-and-control": "tutorial/index#tutorials",
+        "additional-runnable-scripts": "tutorial/index#choose-a-project",
+    },
+    "tutorial/create_scene": {
+        "creating-a-simulation-scene": "tutorial/basics/scene#build-a-simulation",
+        "the-code": "tutorial/data/video#complete-script",
+        "the-code-explained": "tutorial/basics/scene#describe-the-two-bodies",
+        "configuring-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "adding-objects-to-the-scene": "tutorial/data/video#load-a-mesh",
+        "headless-recording": "tutorial/data/video#headless-recording",
+        "browser-visualization": "tutorial/data/video#browser-visualization",
+        "running-the-simulation": "tutorial/basics/scene#create-the-simulation-and-measure-the-fall",
+        "exiting-the-simulation": "tutorial/data/video#headless-recording",
+        "the-code-execution": "tutorial/data/video#try-it-yourself",
+        "next-steps": "tutorial/index#choose-a-project",
+    },
+    "features/generative_sim/model_services": {
+        section: f"guides/gensim_model_services#{section}"
+        for section in (
+            "preserve-existing-configuration",
+            "configure-a-normal-wheel-installation",
+            "define-profiles",
+            "inject-a-run-from-python",
+            "implement-an-adapter",
+        )
+    },
     "overview/rl/algorithm": {
         "apg": "overview/rl/model_based#rl-apg-variants",
         "apg-actor-critic": "overview/rl/model_based#rl-apg-variants",
@@ -234,6 +284,114 @@ html_theme_options = {
 }
 
 
+# Public import paths for annotations whose types are documented both at the
+# package boundary and in their implementation modules. Forward references can
+# remain unqualified when runtime imports are guarded by TYPE_CHECKING.
+_public_types = {
+    "data_pipeline.datasets": (
+        "DataUnavailableError",
+        "OnlineDataSource",
+        "SequenceSpecCfg",
+    ),
+    "extensions.models.dynamics.rwm": ("KinematicWorldModel",),
+    "lab.evidence": ("PhysicalObservationStamp",),
+    "lab.gym.envs.managers": (
+        "ActionTermCfg",
+        "ConditionCfg",
+        "DatasetFunctorCfg",
+        "DatasetManager",
+        "EventCfg",
+        "FunctorCfg",
+        "ObservationCfg",
+        "RLTaskCfg",
+        "RewardCfg",
+        "SceneEntityCfg",
+    ),
+    "lab.sim.cfg": ("CableObjectCfg", "FluidObjectCfg", "UsdImportCfg", "UsdSourceCfg"),
+    "lab.sim.motion.expansion": ("CombinedExpansionProfile",),
+    "lab.sim.motion.workspace": ("RobotWorkspaceCfg",),
+    "lab.task_program": (
+        "CompiledTaskProgram",
+        "TaskProgramCfg",
+        "TaskProgramIntegrationCfg",
+    ),
+    "lab.task_program.integrations": (
+        "CombinedTaskProgramExpansionFactory",
+        "ConfiguredTaskProgramDeployment",
+        "TaskProgramExpansionRecord",
+    ),
+    "lab.task_program.runtime": (
+        "TaskProgramNominalSourceFactory",
+        "TaskProgramPlanRequest",
+        "TaskProgramPlanTransformFactory",
+    ),
+    "learning.rl.policy_evaluation": ("MotionProfile", "PolicyViewerCameraCfg"),
+    "learning.sl": ("SupervisedLearner", "SupervisedTrainer"),
+}
+_type_targets = {
+    name: f"embodichain.{module}.{name}"
+    for module, names in _public_types.items()
+    for name in names
+}
+
+
+def _qualify_api_types(app: Sphinx, doctree: document) -> None:
+    """Link short type names in API signatures and prose to public definitions."""
+    from sphinx.addnodes import pending_xref
+
+    for ref in doctree.findall(pending_xref):
+        if ref.get("refdomain") != "py" or "refspecific" not in ref:
+            continue
+        module = ref.get("py:module") or ""
+        if not module.startswith("embodichain."):
+            continue
+        name = ref["reftarget"]
+        target = _type_targets.get(name)
+        # These names denote different classes depending on the importing API.
+        if module.startswith("embodichain.lab.task_program.integrations") and name in (
+            "SceneManifest",
+            "HandOver",
+        ):
+            target = f"embodichain.lab.task_program.semantics.{name}"
+        elif module == "embodichain.lab.sim.sim_manager" and name == "SceneManifest":
+            target = "embodichain.lab.visualization.SceneManifest"
+        elif (
+            module
+            in (
+                "embodichain.lab.sim.atomic_skills",
+                "embodichain.lab.sim.atomic_skills.runtime",
+            )
+            and name == "NativeClosingQuery"
+        ):
+            target = "embodichain.toolkits.graspkit.pg_grasp.native_contact.NativeClosingQuery"
+        if target:
+            ref["reftarget"] = target
+
+
+def _link_reexport(
+    app: Sphinx, env: BuildEnvironment, node: pending_xref, contnode: Element
+) -> Element | None:
+    """Fall back to the defining module when a public alias has no own page."""
+    if node.get("refdomain") != "py":
+        return None
+    module, _, name = node["reftarget"].rpartition(".")
+    if not module.startswith("embodichain.") or module not in sys.modules:
+        return None
+    namespace = vars(sys.modules[module])
+    if name not in namespace.get("__all__", ()):
+        return None
+    obj = namespace.get(name)
+    if not (inspect.isclass(obj) or inspect.isfunction(obj)):
+        return None
+    target = f"{obj.__module__}.{obj.__qualname__}"
+    domain = env.get_domain("py")
+    if target == node["reftarget"]:
+        return None
+    return domain.resolve_xref(
+        env, node["refdoc"], app.builder, node["reftype"], target, node, contnode
+    )
+
+
 def _freeze_build_inputs(app: Sphinx, builder: Builder) -> None:
     # Autodoc imports and the parsed environment live until the build ends.
     # Keep them out of repeated full collections while rendering hundreds of
@@ -246,10 +404,12 @@ def _freeze_build_inputs(app: Sphinx, builder: Builder) -> None:
 
 
 def setup(app: Sphinx) -> None:
-    """Limit garbage collection overhead during CI HTML builds.
+    """Resolve API type links and limit garbage collection during CI HTML builds.
 
     Args:
         app: Sphinx application for this build.
     """
+    app.connect("doctree-read", _qualify_api_types)
+    app.connect("missing-reference", _link_reexport)
     if "ci" in app.tags:
         app.connect("write-started", _freeze_build_inputs)

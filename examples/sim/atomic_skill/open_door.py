@@ -49,7 +49,7 @@ from examples.sim.atomic_skill.support import (
     create_parallel_jaw_grasp_pose_generator,
     create_toppra_motion_generator,
     create_tutorial_argument_parser,
-    create_tutorial_simulation,
+    sample_simulation,
     draw_axis_marker,
     get_hand_open_close_qpos,
     handle_validation_attrs,
@@ -58,7 +58,6 @@ from examples.sim.atomic_skill.support import (
     prepare_tutorial_scene,
     replay_trajectory,
     _compile_demo,
-    run_tutorial,
 )
 
 MICROWAVE_ASSET = "Microwave/microwave.urdf"
@@ -87,6 +86,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--approach_distance", type=float, default=0.10)
     parser.add_argument("--retract_distance", type=float, default=0.10)
     parser.add_argument("--door_waypoint_count", type=int, default=50)
+    parser.set_defaults(n_sample=1600)
     return parse_affordance_sampling_arguments(parser)
 
 
@@ -145,8 +145,18 @@ def run(args: argparse.Namespace) -> None:
     Args:
         args: Resolved standalone or configured host arguments.
     """
-    sim = create_tutorial_simulation(args)
-    robot = add_ur5_handle_robot(sim)
+    with sample_simulation(args) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
+    # A compliant arm tracks the curved handle path without breaking pad
+    # contact during the pull. Keep the native Default drive preset.
+    robot = add_ur5_handle_robot(
+        sim,
+        arm_stiffness=2.0e4 if sim.is_newton_backend else None,
+        arm_damping=500.0 if sim.is_newton_backend else None,
+    )
     microwave = create_microwave(sim)
     hand_open, hand_close = get_hand_open_close_qpos(robot, close_qpos=0.04)
     semantics = create_door_handle_semantics(microwave)
@@ -242,8 +252,7 @@ def run(args: argparse.Namespace) -> None:
             raise RuntimeError(
                 f"Atomic planning failed: {compiled.plan_success.tolist()}"
             )
-        logger.log_warning("Failed to plan the OpenDoor tutorial trajectory.")
-        return
+        raise RuntimeError("Failed to plan the OpenDoor tutorial trajectory.")
 
     focus_position = handle_pose[0, :3, 3].tolist()
     camera_position = [
@@ -263,6 +272,9 @@ def run(args: argparse.Namespace) -> None:
         look_at=[camera_position, focus_position, [0.0, 0.0, 1.0]],
         compiled=compiled,
     )
+    measured = microwave.get_qpos(target=False)[:, hinge_joint_index]
+    print("Door target (deg)", math.degrees(args.open_angle))
+    print("Measured door angle (deg)", measured.rad2deg().tolist())
     if wait_for_user:
         sim.wait_for_input("Press Enter to exit the simulation...")
 
@@ -273,7 +285,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()
 
 
 __all__: list[str] = []

@@ -181,10 +181,8 @@ class CameraTest:
         ):
             self.sim.remove_asset(self.camera.uid)
         if hasattr(self, "sim"):
-            self.sim.destroy()
-        import embodichain.lab.sim as om
+            self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         import gc
 
         gc.collect()
@@ -575,8 +573,7 @@ def test_camera_native_batch_selection_reset_and_owned_reads(stereo, input_devic
             left_k = camera.get_intrinsics()
         torch.testing.assert_close(left_k[:, 0, 0], full_left[:, 0].to(sim.device))
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.gpu
@@ -654,8 +651,7 @@ def test_batched_camera_depth_matches_known_geometry(stereo):
             2.9, abs=2e-3
         )
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim
@@ -838,8 +834,7 @@ def _run_camera_ground_visibility_case(renderer: str) -> None:
         assert cameras[1].get_capture_metadata()["ground_plane_visible"] == (False,) * 4
         assert sim._default_plane.object_desc.physics is not None
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.no_sim

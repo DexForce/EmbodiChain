@@ -79,9 +79,10 @@ SimulationManager.set_default_renderer("fast-rt")
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, DenoisingCfg, RenderCfg
 
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     render_cfg=RenderCfg(
         renderer="fast-rt",
         spp=4,
@@ -99,17 +100,59 @@ For DLSS-specific settings, see {doc}`dlss`.
 ## Gaussian composition
 
 Use `RenderCfg.for_gaussian()` in Python or `render_cfg.preset: gaussian` in
-Gym YAML to enable native Gaussian rendering before loading assets. The
-preset selects Hybrid with `off` denoising for the window and `optix` for
-offscreen targets. To load native USD Gaussian references, use Default
-physics and Hybrid.
+Gym YAML to enable native Gaussian rendering before loading assets.
+{class}`~embodichain.lab.sim.cfg.GaussianRenderCfg` selects:
+
+- `approach`: `"splatting"` (CUDA Gaussian rasterization, default),
+  `"hybrid_ray_tracing"` (rasterized primary splats with OptiX secondary
+  proxies), or `"ray_tracing"` (volume ray-traced Gaussian emission/extinction).
+- `shading_mode`: `"captured_sh"` (default) or `"approximate_lambert"` (RTX
+  direct-light relighting, optionally paired with `indirect_lighting_enabled=True`
+  and `relighting_*` / `proxy_*` / bounce controls).
+- `depth_opacity_threshold`: cumulative opacity threshold in `(0, 1 - 1e-4]`
+  (default `0.5`) selecting published Gaussian view-Z depth, world-space
+  normals, and Entity IDs.
+- `min_projected_radius_px`: non-negative screen-space radius culling threshold
+  in pixels for small splats.
+- `capture_memory_limit_bytes`: per-device native budget for differentiable
+  CUDA Gaussian capture via `SimulationManager.bind_gaussian_capture()` and
+  `bind_gaussian_poses()` (`approach="splatting"`).
+
+```python
+from embodichain.lab.sim import SimulationManagerCfg
+from embodichain.lab.sim.cfg import DefaultPhysicsCfg, GaussianRenderCfg, RenderCfg
+
+# Hybrid RTX relighting with indirect lighting and FastRT + DLSS RR defaults
+sim_config = SimulationManagerCfg(
+    physics_cfg=DefaultPhysicsCfg(),  # USD Gaussian references require Default.
+    render_cfg=RenderCfg.for_gaussian(
+        spp=16,
+        gaussian=GaussianRenderCfg(
+            enabled=True,
+            approach="hybrid_ray_tracing",
+            shading_mode="approximate_lambert",
+            indirect_lighting_enabled=True,
+        ),
+    )
+)
+```
+
+For `approach="splatting"`, the preset selects Hybrid with `off` denoising for
+the window and `optix` for offscreen targets. For RTX approaches
+(`"hybrid_ray_tracing"` / `"ray_tracing"`), the preset selects FastRT with
+`off` window denoising and `dlss` offscreen Ray Reconstruction; RTX approaches
+require flat uncompressed `.ply` assets with `lod_mode="disabled"`, reject
+standalone NRD, and reject `optix` on Hybrid. Native USD Gaussian
+references work on Hybrid, FastRT, and OfflineRT with Default physics.
 
 For display-referred captures such as SuperSplat or Inria PLYs, set
 `gaussian.apply_display_srgb: false` to avoid a second sRGB transfer. The
 transfer covers the whole ray-traced RGB frame, including meshes, when
 Gaussian composition is enabled. Choose the HDR tone curve independently.
-See {doc}`../../sim_visual_object` for scene loading and supported camera
-outputs.
+Run `examples/sim/gaussian_rendering_showcase.py` for an end-to-end visual
+walkthrough of RTX relighting, geometry outputs, sort modes, and differentiable
+capture. See {doc}`../../sim_visual_object` for scene loading, camera sort
+modes, and supported camera outputs.
 
 ## Native window capture
 
@@ -119,9 +162,10 @@ pose. Configure the control next to the recording and camera-pose settings:
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import WindowCaptureCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, WindowCaptureCfg
 
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     window_capture=WindowCaptureCfg(
         enable_hotkey=True,
         hotkey="c",

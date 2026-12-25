@@ -180,3 +180,37 @@ def test_checkpoint_rejects_different_kinematic_geometry(tmp_path):
     other = KinematicWorldModel(URDF.replace('xyz="1 0 0"', 'xyz="2 0 0"'), model.cfg)
     with pytest.raises(ValueError, match="contract"):
         other.load_state_dict(state)
+
+
+@pytest.mark.parametrize("norm", ["layer", "rms"])
+def test_structured_drift_and_loss_statistics(norm: str) -> None:
+    from embodichain.extensions.models.dynamics.rwm._structured import (
+        StructuredCfg,
+        StructuredModel,
+    )
+
+    original, state = model_and_state()
+    model = StructuredModel(
+        URDF, StructuredCfg(**original.cfg.to_dict(), hidden_norm=norm)
+    )
+    state[:, 12] = 1
+    state[:, 19] = 2
+    action = torch.zeros(2, 1)
+    assert model.inputs(state, action).shape[-1] == 16
+    torch.testing.assert_close(
+        model.inputs(state, action),
+        model.inputs(state, action, features=original.features(state)),
+    )
+    # Four equal substeps with joint rates 3,4,5,6 integrate to 0.09 rad.
+    target = state.clone()
+    target[:, 0] += 0.02
+    target[:, 19] = 6
+    target[:, 18] = 0.09
+    model.update_normalization(state, action, target)
+    torch.testing.assert_close(model.output_normalizer.mean[0, -2], torch.tensor(0.0))
+    torch.testing.assert_close(
+        model.increment_normalizer.mean[0, -2], torch.tensor(0.09)
+    )
+    torch.testing.assert_close(model(state, action), target)
+    model(state, action).sum().backward()
+    assert model.net[-1].weight.grad.abs().sum() > 0

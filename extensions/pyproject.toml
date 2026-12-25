@@ -8,7 +8,8 @@ description = "Official tasks, robots, models, solvers, sensors, and benchmarks 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
+classifiers = ["Private :: Do Not Upload"]
+license-files = ["LICENSE", "NOTICE"]
 dynamic = ["version", "dependencies"]
 
 [project.urls]
@@ -21,8 +22,14 @@ worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:W
 [project.entry-points."embodichain.tasks"]
 official_tasks = "embodichain.extensions.tasks"
 
+[project.entry-points."embodichain.neural_providers"]
+nmg = "embodichain.extensions.models.policy.nmg._provider:create_provider"
+
 [project.entry-points."embodichain.robots"]
 official = "embodichain.extensions.robots._catalog:ROBOT_CONFIGS"
+
+[project.entry-points."embodichain.policies"]
+official = "embodichain.extensions.models.policy._catalog:POLICY_SPECS"
 
 [project.entry-points."embodichain.sensors"]
 VLP16 = "embodichain.extensions.sensors.vlp16:VLP16_REGISTRATION"

@@ -1,0 +1,38 @@
+trainer:
+  num_envs: 128
+  gym_config: null
+policy:
+  cfg:
+    encoder_hidden:
+    - 256
+    - 128
+    decoder_hidden:
+    - 256
+    - 128
+    critic_hidden:
+    - 128
+    - 64
+  name: motion_tracking
+workflow:
+  kind: test
+  clips:
+  - walk1_subject1
+  - dance1_subject1
+  learning_batch: 128
+  buffer_steps: 256
+  warmup_updates: 50
+  collections: 200
+  wm_batches: 2
+  wm_batch: 128
+  wm_hidden:
+  - 256
+  - 256
+  - 256
+  eval_every: 200
+  checkpoint_every: 200
+  snapshot_every: 200
+  log_every: 25
+  compile_mode: null
+  preset: supermimic
+algorithm:
+  name: apg_actor_critic

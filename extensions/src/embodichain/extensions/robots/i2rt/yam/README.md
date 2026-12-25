@@ -7,7 +7,7 @@ both simulation and kinematics.
 
 The archive retains the pinned upstream source, conversion provenance and
 I2RT Robotics MIT license. `scripts/tools/prepare_yam_i2rt_assets.py` owns the
-source conversion; repository `NOTICE` and `licenses/YamI2rt-MIT.txt` preserve
+source conversion; repository `NOTICE` and `LICENSE.YamI2rt` preserve
 attribution. Model gains and initial pose describe this simulation embodiment,
 not verified hardware calibration. Task-specific contact settings and Newton
 gravity compensation belong to the consuming embodiment or deployment.

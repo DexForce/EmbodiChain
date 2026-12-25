@@ -52,8 +52,7 @@ class TestAgilexNero:
         )
 
     def teardown_method(self) -> None:
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_flange_kinematics_and_joint_drives(self) -> None:
         cfg = resolve_robot_cfg("AgilexNero")

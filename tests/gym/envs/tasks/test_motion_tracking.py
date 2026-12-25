@@ -32,7 +32,10 @@ from embodichain.lab.gym.envs.managers.cfg import ActionTermCfg
 from embodichain.extensions.tasks.locomotion.managers.actions import (
     ReferenceJointPositionAction,
 )
-from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingTask
+from embodichain.extensions.tasks.locomotion.tracking._task import (
+    MotionTrackingCfg,
+    MotionTrackingTask,
+)
 
 
 @pytest.mark.subprocess_sim
@@ -62,9 +65,8 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     import yaml
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.sim import SimulationManager
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     data_root = os.environ.get("EMBODICHAIN_DATA_ROOT")
@@ -74,9 +76,13 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     root = Path(__file__).resolve().parents[4]
     config_path = (
         root
-        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml"
     )
-    gym = yaml.safe_load(config_path.read_text())
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    gym = resolve_gym_components(
+        yaml.safe_load(config_path.read_text()), base_dir=config_path.parent
+    ).config
     gym["num_envs"] = 2
     gym["max_episode_steps"] = 2
     gym["physics_config"]["solver_cfg"]["update_data_interval"] = update_data_interval
@@ -88,8 +94,9 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     )
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
+    env = MotionTrackingEnv(cfg)
     try:
+        assert type(env) is MotionTrackingEnv
         env.reset(seed=10000)
         env.sim.update(step=1, render_final_step=False)
         assert env.sim.physics.cuda_graph_status == "captured"
@@ -161,9 +168,8 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
         )
     finally:
         floor = None
-        env.close(exit_process=False)
+        env.close()
         del env
-        SimulationManager.flush_cleanup_queue()
 
 
 def task_and_state():
@@ -189,6 +195,58 @@ def task_and_state():
         "w": torch.zeros(1, 3, dtype=scalar.dtype),
     }
     return task, state
+
+
+def test_g1_robot_relative_goals_and_strided_preview() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+        resolve_options,
+    )
+
+    task, state = task_and_state()
+    _, options = resolve_options({"profile": "unitree/g1", "observation_noise": False})
+    assert options.motion_path == "LAFAN1G1/motion.npz"
+    task.reference_displacement = options.reference_displacement
+    shifted = dict(state, pos=state["pos"] + 1)
+    preview = {key: value[:, None] for key, value in state.items()}
+    actor, critic = task.goals(shifted, state, preview)
+    torch.testing.assert_close(actor[:, :3], torch.zeros_like(state["pos"]))
+    torch.testing.assert_close(critic[:, :3], -torch.ones_like(state["pos"]))
+    torch.testing.assert_close(actor[:, 3:], critic[:, 3:])
+    task.reference_displacement = TrackingOptions(
+        reference_displacement=False
+    ).reference_displacement
+    explicit, _ = task.goals(shifted, state, preview)
+    torch.testing.assert_close(explicit, critic)
+
+    offsets = list(range(0, 50, 5))
+    _, cfg = resolve_options(
+        dict(
+            profile="unitree/g1",
+            task=dict(future_offsets=offsets, align_body_velocity_heading=True),
+        )
+    )
+    assert cfg.task.future_offsets == tuple(offsets)
+    assert cfg.task.align_body_velocity_heading
+    for invalid in ((-1, 1), (0, 0), (0, 2, 1), (0, 1.5)):
+        with pytest.raises(ValueError, match="offsets"):
+            MotionTrackingCfg(future_offsets=invalid)
+
+
+def test_heading_alignment_rotates_only_reference_body_velocities() -> None:
+    task, ref = task_and_state()
+    ref["v"][0, 0] = 1
+    ref["w"][0, 0] = 2
+    yaw = ref["rot"].new_tensor([[[0, -1, 0], [1, 0, 0], [0, 0, 1]]])
+    state = dict(ref, rot=yaw, v=ref["v"].roll(1, -1), w=ref["w"].roll(1, -1))
+    raw = task.tracking_errors(state, ref)
+    assert raw["body_lin"].item() > 0 and raw["body_ang"].item() > 0
+    task.cfg.align_body_velocity_heading = True
+    aligned = task.tracking_errors(state, ref)
+    for key in ("body_lin", "body_ang"):
+        torch.testing.assert_close(aligned[key], torch.zeros_like(raw[key]))
+    for key in ("body_pos", "body_ori", "root_pos", "root_ori"):
+        torch.testing.assert_close(aligned[key], raw[key])
 
 
 def test_reference_reward_and_gradient_point_toward_target():
@@ -324,7 +382,7 @@ def test_rotation_error_has_correct_values_and_gradients_near_zero_and_pi(
     )
 
 
-@pytest.mark.parametrize("future_offsets", [(1, 2), (5, 10)])
+@pytest.mark.parametrize("future_offsets", [(1, 2), (5, 10), tuple(range(0, 50, 5))])
 def test_control_uses_next_frame_independent_of_goal_offsets(future_offsets):
     task, _ = task_and_state()
     task.future_offsets = torch.tensor(future_offsets)

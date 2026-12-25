@@ -77,7 +77,11 @@ def main(args: argparse.Namespace | None = None) -> None:
         robot_ik_gizmo=GizmoCfg(ik_start_enabled=True),
     )
 
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Get UR10 URDF path
     urdf_path = get_data_path("UniversalRobots/UR10/UR10.urdf")
@@ -107,8 +111,7 @@ def main(args: argparse.Namespace | None = None) -> None:
         ),
     )
     robot = sim.add_robot(cfg=robot_cfg)
-    if sim.is_use_gpu_physics:
-        sim.init_gpu_physics()
+    sim.prepare()
 
     # Set initial joint positions
     initial_qpos = torch.tensor(
@@ -173,9 +176,6 @@ def run_simulation(sim: SimulationManager) -> None:
             time.sleep(max(0.0, sim.sim_config.physics_dt - elapsed))
     except KeyboardInterrupt:
         logger.log_info("\nStopping simulation...")
-    finally:
-        sim.destroy()
-        logger.log_info("Simulation terminated successfully")
 
 
 if __name__ == "__main__":

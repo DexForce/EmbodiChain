@@ -61,7 +61,7 @@ File: `embodichain/lab/sim/motion/solvers/<name>_solver.py`
 
 Required pieces (mirror `ur_solver.py`):
 
-- Apache 2.0 copyright header (the 15-line block).
+- [Default Apache-2.0 header](../../../CONTRIBUTING.md#licensing-contributions) with the file's creation year.
 - `from __future__ import annotations` after the header.
 - A `@configclass` config class `<Name>SolverCfg(SolverCfg)`:
   - Fields for any robot-specific parameters (DH params, OPW params, etc.).
@@ -84,10 +84,8 @@ Required pieces (mirror `ur_solver.py`):
 Template:
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-# ... (full Apache 2.0 header) ...
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -238,7 +236,7 @@ exactly:
     4. Re-run FK on the IK output; assert `sample_qpos ≈ ik_qpos` and
        `fk_xpos ≈ ik_xpos` with `atol=5e-3, rtol=5e-3`.
     5. Feed an unreachable pose; assert `res[0] == False` and the output shape.
-  - `teardown_method` calling `self.sim.destroy()`.
+  - `teardown_method` calling `self.sim.close()`.
 - Two concrete subclasses driving `setup_method`:
   - `class TestFooSolverCUDA(BaseSolverTest): setup_method → "cuda"`
   - `class TestFooSolver(BaseSolverTest): setup_method → "cpu"`

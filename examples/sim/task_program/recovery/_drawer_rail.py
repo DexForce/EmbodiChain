@@ -229,7 +229,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
 
     output.mkdir(parents=True, exist_ok=True)
@@ -245,6 +244,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     integration = load_config(path.parent / task["integration"])
     (slide,) = integration["runtime_services"]["registered_semantic_lowerers"]
     slide["target_pose_mode"] = "live"
+    # Rest the detached handle on its back during labeling. The fingers need
+    # clearance on the pull side, as in the standalone Slide example.
+    grip = integration["runtime_services"]["grasp_pose_generator_overrides"]["eef"]
+    grip.update(
+        validation_support_up_axis=[0.0, -1.0, 0.0],
+        validation_approach_directions=[[0.0, 0.0, -1.0]],
+    )
     task["integration"] = {"inline": integration}
     selection = task["execution_policy"]
     policy = load_config(path.parent / selection["component"])
@@ -271,7 +277,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     cfg.sim_cfg.height = 540
     env = REGISTERED_ENVS[declaration["id"]].make(cfg=cfg)
     recording = False
-    try:
+    with env:
         env.reset(seed=_SEED)
         prepare_initial_grasps(env)
         if not args.no_video:
@@ -290,15 +296,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = _verify(episode, timeline, args.mode)
         (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
-    finally:
-        try:
-            if recording:
-                if env.sim.is_window_recording():
-                    env.sim.stop_window_record()
-                env.sim.wait_window_record_saves()
-        finally:
-            env.close(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
     if recording and not (output / "native.mp4").is_file():
         raise RuntimeError("The native recorder did not save the drawer clip.")
     return 0

@@ -289,6 +289,7 @@ def dequantize_depth(
     - ``(H, W, 1)`` or ``(H, W)`` - single frame with channel-last.
     - ``(..., 1, H, W)`` - batched frames with channel-first.
     - ``(..., H, W, 1)`` - batched frames with channel-last.
+
     Output layout is determined by ``output_channel_last``.
 
     Args:

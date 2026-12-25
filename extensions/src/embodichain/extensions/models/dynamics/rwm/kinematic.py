@@ -23,6 +23,7 @@ Geometry and feature evaluation use EmbodiChain's differentiable tree kinematics
 from __future__ import annotations
 
 from contextlib import nullcontext
+from dataclasses import MISSING
 from typing import Any
 
 import torch
@@ -123,8 +124,8 @@ class KinematicWorldModelCfg:
 
     joint_names: tuple[str, ...] = ()
     resting_position: tuple[float, ...] = ()
-    action_dim: int = 29
-    context_dim: int = 33
+    action_dim: int = MISSING
+    context_dim: int = MISSING
     hidden_dims: tuple[int, ...] = (2048, 2048, 2048)
     step_dt: float = 0.02
     action_semantics: str = "normalized_joint_position_setpoint"
@@ -170,7 +171,7 @@ class KinematicWorldModel(nn.Module):
         self.feature_dim = (
             13 + 2 * len(cfg.joint_names) + 6 * (len(tree.moving_link_names) - 1)
         )
-        self.input_dim = self.feature_dim + cfg.action_dim + cfg.context_dim
+        self.input_dim = self._input_features() + cfg.action_dim + cfg.context_dim
         self.register_buffer(
             "resting_position", torch.tensor(cfg.resting_position, dtype=torch.float32)
         )
@@ -180,12 +181,18 @@ class KinematicWorldModel(nn.Module):
         self.output_normalizer = EmpiricalNormalizer(
             self.increment_dim, 1e-4, variance_epsilon=True
         )
+        self._build_network()
+        self._statistics_frozen = False
+
+    def _input_features(self) -> int:
+        return self.feature_dim
+
+    def _build_network(self) -> None:
         self.net = MLP(
-            self.input_dim, self.increment_dim, cfg.hidden_dims, activation="silu"
+            self.input_dim, self.increment_dim, self.cfg.hidden_dims, activation="silu"
         )
         nn.init.orthogonal_(self.net[-1].weight, gain=0.01)
         nn.init.zeros_(self.net[-1].bias)
-        self._statistics_frozen = False
 
     def _geometry(self, device: torch.device) -> tuple[TreeKinematics, torch.Tensor]:
         if device not in self._trees:
@@ -238,9 +245,9 @@ class KinematicWorldModel(nn.Module):
                 or value.device != state.device
             ):
                 raise ValueError(f"{name} must be aligned FP32 data with width {width}")
-        features = self.features(state) if features is None else features
+        features = self._network_features(state, features)
         if (
-            features.shape != state.shape[:-1] + (self.feature_dim,)
+            features.shape != state.shape[:-1] + (self._input_features(),)
             or features.dtype != torch.float32
             or features.device != state.device
         ):
@@ -248,6 +255,14 @@ class KinematicWorldModel(nn.Module):
                 "Precomputed kinematic features must be aligned FP32 tensors."
             )
         return torch.cat((features, action, context), -1)
+
+    def _network_features(
+        self, state: torch.Tensor, features: torch.Tensor | None
+    ) -> torch.Tensor:
+        return self.features(state) if features is None else features
+
+    def _integrate(self, state: torch.Tensor, increment: torch.Tensor) -> torch.Tensor:
+        return integrate_heading_state(state, increment)
 
     def forward(
         self,
@@ -278,7 +293,7 @@ class KinematicWorldModel(nn.Module):
                 prediction.float() * self.output_normalizer.scale
                 + self.output_normalizer.mean
             )
-            return integrate_heading_state(state, increment)
+            return self._integrate(state, increment)
 
     @torch.no_grad()
     def update_normalization(
@@ -294,9 +309,10 @@ class KinematicWorldModel(nn.Module):
         self.input_normalizer.update(
             self.inputs(state, action, context).reshape(-1, self.input_dim)
         )
-        self.output_normalizer.update(
-            heading_state_increment(state, next_state).reshape(-1, self.increment_dim)
-        )
+        self._update_output(heading_state_increment(state, next_state), state)
+
+    def _update_output(self, increment: torch.Tensor, state: torch.Tensor) -> None:
+        self.output_normalizer.update(increment.reshape(-1, self.increment_dim))
 
     def state_error(
         self, predicted: torch.Tensor, target: torch.Tensor

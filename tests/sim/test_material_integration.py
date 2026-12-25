@@ -238,9 +238,8 @@ def test_native_material_creation_reset_and_topology_rebuild(physics):
             [0.1, 0.8, 0.2], abs=1e-5
         )
     finally:
-        sim.destroy(exit_process=False)
         del obj, other, runtime
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("physics", ["default", "newton"])
@@ -360,7 +359,6 @@ def test_native_parameter_material_identity_reset_and_rebuild(physics, source):
         assert runtime.inst.roughness == pytest.approx(0.55)
         assert runtime.inst.mat.get_material_id() == original_ids[0]
     finally:
-        sim.destroy(exit_process=False)
         del obj, runtime, other, child, extra, selected, alias
         del live_instances
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

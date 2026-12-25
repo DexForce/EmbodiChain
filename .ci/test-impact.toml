@@ -49,6 +49,188 @@ full_pr_if = [
   "examples/sim/atomic_skill/handover.py",
 ]
 
+# Native GPU integrations with explicit owners. Matching paths add coverage
+# even in partial plans. Only narrowly scoped PRs may defer unrelated files.
+# This policy never applies to forced full runs or explicitly impacted slow cases.
+[gpu_tests_if]
+"tests/examples/atomic_skill/test_grasp_outcomes.py" = [
+  "embodichain/lab/sim/affordance/**",
+  "embodichain/lab/sim/atomic_skills/**",
+  "embodichain/lab/sim/utility/grip*",
+  "embodichain/lab/sim/utility/grasp*",
+  "embodichain/lab/gym/envs/task_program/_grasp*",
+  "examples/sim/atomic_skill/**",
+  "extensions/src/embodichain/extensions/robots/**",
+  "embodichain/lab/gym/utils/_gripper*",
+  "embodichain/compute/geometry/*grasp*",
+  "embodichain/lab/scripts/label_grasps.py",
+]
+"tests/benchmark/motion_generation/test_placement_geometry.py" = [
+  "embodichain/lab/sim/scene/**",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/objects/rigid*",
+  "embodichain/lab/sim/atomic_skills/**",
+  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
+  "scripts/benchmark/motion_generation/**",
+]
+"tests/sim/motion/planners/test_curobo_integration.py" = [
+  "embodichain/lab/sim/motion/**",
+  "embodichain/compute/trajectory/**",
+  "embodichain/compute/geometry/**",
+  "embodichain/lab/sim/scene/**",
+  "embodichain/utils/*cuda_graph*",
+]
+"tests/lab/expansion/test_extension_ports_sim.py" = [
+  "embodichain/lab/expansion/**",
+  "embodichain/lab/task_program/**",
+  "embodichain/lab/sim/affordance/**",
+  "embodichain/lab/sim/atomic_skills/**",
+  "extensions/src/embodichain/extensions/robots/**",
+]
+"tests/sim/test_gaussian_visuals_e2e.py" = [
+  "embodichain/lab/sim/sensors/**",
+  "embodichain/lab/sim/cfg/*render*",
+  "embodichain/lab/sim/cfg/*visual*",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/objects/visual*",
+  "embodichain/lab/sim/objects/rigid*",
+  "examples/sim/*gaussian*",
+  "embodichain/lab/sim/material.py",
+  "embodichain/lab/sim/objects/light.py",
+  "embodichain/compute/image/**",
+]
+"tests/benchmark/motion_generation/test_constraint_sequences.py" = [
+  "embodichain/lab/sim/motion/**",
+  "embodichain/compute/trajectory/**",
+  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
+  "scripts/benchmark/motion_generation/**",
+]
+"tests/benchmark/assembly/test_probes.py" = [
+  "embodichain/toolkits/assembly/**",
+  "embodichain/lab/sim/sensors/contact/**",
+  "embodichain/compute/geometry/**",
+  "extensions/src/embodichain/extensions/benchmarks/assembly/**",
+  "extensions/src/embodichain/extensions/tasks/**/assembly/**",
+  "scripts/benchmark/assembly/**",
+]
+"tests/benchmark/task_program/test_demo_success_cube_sim.py" = [
+  "embodichain/lab/task_program/**",
+  "embodichain/lab/gym/envs/task_program/**",
+  "embodichain/lab/sim/atomic_skills/**",
+  "embodichain/lab/sim/affordance/**",
+  "extensions/src/embodichain/extensions/tasks/**/repeated_pick_place/**",
+  "scripts/benchmark/task_program/**",
+]
+"tests/gym/envs/tasks/test_open_drawer.py" = [
+  "embodichain/lab/sim/objects/articulation.py",
+  "embodichain/lab/task_program/**",
+  "embodichain/lab/sim/atomic_skills/**",
+  "embodichain/lab/sim/affordance/**",
+  "extensions/src/embodichain/extensions/tasks/**/open_drawer/**",
+]
+"tests/gym/envs/test_auto_renderer_lifecycle.py" = [
+  "embodichain/learning/rl/train.py",
+  "embodichain/learning/rl/runtime*",
+  "embodichain/learning/rl/runtime/**",
+  "embodichain/lab/gym/envs/base_env.py",
+  "embodichain/lab/gym/envs/managers/record*",
+  "embodichain/lab/sim/sensors/**",
+  "embodichain/lab/sim/cfg/*render*",
+]
+"tests/benchmark/grasp_pose_generator/test_physical_metrics.py" = [
+  "embodichain/lab/sim/affordance/**",
+  "embodichain/toolkits/*grasp*",
+  "embodichain/lab/sim/utility/grip*",
+  "extensions/src/embodichain/extensions/benchmarks/grasp_pose_generator/**",
+  "extensions/src/embodichain/extensions/robots/**",
+  "scripts/benchmark/grasp_pose_generator/**",
+]
+"tests/sim/objects/test_cable_two_way_cuda.py" = [
+  "embodichain/lab/sim/objects/cable/**",
+  "embodichain/lab/sim/objects/deformable/**",
+  "embodichain/lab/sim/sensors/contact/**",
+  "embodichain/lab/sim/cfg/*cable*",
+]
+"tests/sim/spawn/test_usd_composite.py" = [
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/scene/**",
+  "embodichain/lab/sim/objects/**",
+  "embodichain/lab/sim/cfg/*usd*",
+  "embodichain/lab/gym/envs/base_env.py",
+]
+"tests/sim/test_dexuni_two_way.py" = [
+  "embodichain/lab/sim/objects/deformable/**",
+  "embodichain/lab/sim/objects/articulation.py",
+  "embodichain/lab/sim/sensors/contact/**",
+  "embodichain/lab/sim/cfg/*physics*",
+]
+"tests/benchmark/motion_generation/test_grasp_contacts.py" = [
+  "embodichain/lab/sim/sensors/contact/**",
+  "embodichain/lab/sim/affordance/**",
+  "embodichain/lab/sim/atomic_skills/**",
+  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
+  "scripts/benchmark/motion_generation/**",
+]
+"tests/sim/scene/expansion/test_layout_sim.py" = [
+  "embodichain/lab/sim/scene/**",
+  "embodichain/lab/expansion/**",
+  "embodichain/lab/gym/envs/managers/events*",
+  "embodichain/gen_sim/scene_engine/randomization/**",
+]
+"tests/sim/objects/test_fluid_visibility.py" = [
+  "embodichain/lab/sim/objects/fluid.py",
+  "embodichain/lab/sim/cfg/*fluid*",
+  "embodichain/lab/sim/sensors/**",
+  "embodichain/lab/sim/cfg/*render*",
+  "embodichain/lab/sim/material.py",
+]
+"tests/gym/envs/task_program/test_usd_scene_import.py" = [
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/scene/**",
+  "embodichain/lab/task_program/**",
+  "embodichain/lab/gym/envs/task_program/**",
+  "extensions/src/embodichain/extensions/tasks/**/gaussian_pick_place/**",
+]
+"tests/sim/objects/test_cable_object_cuda.py" = [
+  "embodichain/lab/sim/objects/cable/**",
+  "embodichain/lab/sim/cfg/*cable*",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/compute/geometry/*cable*",
+]
+"tests/sim/objects/test_deformable_attachments_cuda.py" = [
+  "embodichain/lab/sim/objects/deformable/**",
+  "embodichain/lab/sim/objects/constraint.py",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/lab/sim/cfg/*deform*",
+]
+"tests/sim/objects/test_fluid_online_runtime.py" = [
+  "embodichain/lab/sim/objects/fluid.py",
+  "embodichain/lab/sim/cfg/*fluid*",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/compute/geometry/particles.py",
+]
+"tests/sim/objects/test_collision_shapes.py" = [
+  "embodichain/lab/sim/objects/rigid*",
+  "embodichain/lab/sim/objects/articulation.py",
+  "embodichain/lab/sim/scene/**",
+  "embodichain/lab/sim/cfg/*shape*",
+  "embodichain/compute/geometry/**",
+]
+"tests/sim/objects/test_fluid_runtime.py" = [
+  "embodichain/lab/sim/objects/fluid.py",
+  "embodichain/lab/sim/cfg/*fluid*",
+  "embodichain/lab/sim/spawn/**",
+  "embodichain/compute/geometry/particles.py",
+]
+"tests/gym/envs/test_cable_recording_cuda.py" = [
+  "embodichain/lab/sim/objects/cable/**",
+  "embodichain/lab/sim/cfg/*cable*",
+  "embodichain/lab/gym/envs/managers/*record*",
+  "embodichain/lab/gym/envs/managers/dataset*",
+  "embodichain/data_pipeline/recording/**",
+  "embodichain/lab/sim/spawn/**",
+]
+
 [topics."simulation-system"]
 tests = [
   "tests/sim/test_sim_manager.py",
@@ -627,6 +809,22 @@ tests = [
 risk = "medium"
 
 [[rules]]
+id = "exported-policy-adapters"
+paths = [
+  "embodichain/learning/inference/**",
+  "extensions/src/embodichain/extensions/models/policy/microduck_actor.py",
+  "extensions/src/embodichain/extensions/models/policy/partymimic.py",
+  "examples/learning/microduck_policies/**",
+  "examples/learning/partymimic/**",
+]
+tests = [
+  "tests/learning/inference/test_executor.py",
+  "tests/models/policy/test_onnx_actors.py",
+  "tests/lab/test_dexsim_session_rp1.py",
+]
+risk = "medium"
+
+[[rules]]
 id = "extensions-models-solvers"
 paths = [
   "extensions/src/embodichain/extensions/models/**",
@@ -686,10 +884,16 @@ risk = "medium"
 
 [[rules]]
 id = "planning-contracts"
-paths = ["embodichain/planning/**"]
+paths = [
+  "embodichain/planner_registry.py",
+  "embodichain/learning/inference/neural_planning.py",
+  "extensions/src/embodichain/extensions/models/policy/nmg/**",
+]
 tests = [
   "tests/sim/motion/test_motion_imports.py",
   "tests/sim/motion/planners/test_neural_provider.py",
+  "tests/sim/motion/planners/test_nmg_onnx_provider.py",
+  "tests/test_benchmark_package.py",
 ]
 risk = "medium"
 
@@ -835,12 +1039,15 @@ risk = "medium"
 [[rules]]
 id = "tutorials-general"
 paths = [
+  "scripts/tutorials/basics/*.py",
+  "scripts/tutorials/robotics/*.py",
   "scripts/tutorials/gym/*.py",
   "scripts/tutorials/sim/*.py",
   "scripts/tutorials/scene/*.py",
   "scripts/tutorials/learning/*.py",
   "scripts/tutorials/rl/*.py",
   "scripts/tutorials/data/*.py",
+  "scripts/tutorials/advanced/*.py",
 ]
 tests = ["tests/visualization/test_example_tutorial_coverage.py"]
 risk = "low"

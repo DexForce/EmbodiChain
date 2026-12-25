@@ -52,6 +52,16 @@ from its supplied component snapshot. See
 
 ### Component ownership
 
+A deployment may supply the complete `env` block when its physical environment
+component leaves it out. Exactly one of the two owns this field. The component
+always owns the physical backend and solver configuration. It may supply
+`headless`, `renderer`, `device` and `scene_node_capacity` defaults that
+the deployment can override independently of physics. Use the resolved
+launch settings in online workers. A worker defaults to headless only when
+both files omit that setting. Use `ResolvedGymComponents.env_owner_dir` for
+relative resources declared inside `env`. A selected symlink retains its
+filename and directory.
+
 | File / component | Owns | Must not own |
 |---|---|---|
 | Reusable physical `env.yaml` | Exactly one `physics: default|newton` backend, its optional matching `physics_config`, scene entities, and ordinary environment values; `environment_id` identifies the environment | Runnable `id`, robot, sensor or Task Program fields |
@@ -135,7 +145,7 @@ observations, objects, and Python demo logic task-local. Ordinary component
 paths resolve relative to the runnable config that declares them
 (conventionally `task.<embodiment>.yaml`). References starting with
 `embodichain/extensions/tasks/configs/` resolve to the official task configs
-in the checkout or the matching optional `embodichain-extensions` distribution.
+from the matching [local extension project](../../../extensions/README.md).
 The imported SDK's package search path also covers an extension wheel installed
 alongside an editable core. Same-named CWD files do not override these selections.
 Both component resolvers reuse
@@ -209,6 +219,11 @@ the model, while the object owns its UID and initial pose. See
 for solver and reset behavior.
 An explicit `./` or `../` path in `source.file_path` resolves from the file
 that declares the deformable.
+
+Gym loads `rigid_constraint` alongside physical objects, including
+`simulation.rigid_constraint` in scene and environment components. Resolve
+endpoints after USD import, before preparation. Named events reuse the binding.
+See [constraint ownership](../simulation-system/physics-configuration.md).
 
 The physical environment may also declare `simulation.deformable_attachment`,
 `simulation.particle_seam_release` and `simulation.particle_curve_drive`.

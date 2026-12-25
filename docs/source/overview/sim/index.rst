@@ -31,6 +31,10 @@ integration.
    boundary, and advance time explicitly with :meth:`SimulationManager.update`.
    The manager does not advance physics in the background.
 
+If DexSim Runtime already owns the World, use
+:doc:`DexSim Runtime <../../guides/dexsim_session_controllers>` to attach a
+controller or :doc:`MCP <../../guides/mcp>` to read a robot's joint state.
+
 Architecture
 ------------
 
@@ -47,7 +51,7 @@ observation:
     |-- PhysicsBackend -> Default or Newton
     |-- registries -> assets, sensors, materials, gizmos, and markers
     |-- renderer -> native DexSim window or optional Viser browser runtime
-    `-- explicit prepare / update / reset / destroy lifecycle
+    `-- explicit prepare / update / reset / close lifecycle
                          |
                          v
     batched scene state and sensor observations
@@ -79,7 +83,7 @@ Core components
        preparation, imports/exports USD, advances physics, optionally profiles
        updates, publishes render state, and tears down native resources.
      - Use ``add_*``/``get_*`` methods and :meth:`SimulationManager.prepare`,
-       :meth:`SimulationManager.update`, and ``reset``/``destroy``; task logic
+       :meth:`SimulationManager.update`, and ``reset``/``close``; task logic
        does not belong here.
    * - Scene assets
      - Rigid objects and groups, articulations, robots, volume/surface
@@ -129,18 +133,15 @@ the object pages document the backend-specific fields and precedence.
 Physics backends
 ----------------
 
-The concrete type of ``SimulationManagerCfg.physics_cfg`` selects the physics
-backend. Rendering is configured independently by ``render_cfg``; choosing
-Newton does not select a different camera renderer. ``default`` and ``newton``
-are the only public backend identifiers. ``headless=True`` disables the native
-window while still permitting configured offscreen camera rendering.
+For a new scene, start with **Newton and DexUni**. Set
+``physics_cfg=NewtonPhysicsCfg()`` in :class:`SimulationManagerCfg`.
+Newton uses DexUni by default. Omitting ``physics_cfg`` selects the SDK's
+Default backend. Both use the same scene and stepping APIs.
 
-The selected physics config owns its default compute device (``cpu`` for
-Default and ``cuda:0`` for Newton). An explicit ``SimulationManagerCfg.device``
-or legacy ``sim_device`` value overrides that choice; ``gpu_id`` primarily
-selects the rendering GPU and supplies the index for an unqualified CUDA
-device. Environment tensors derive from ``sim.device``; do not introduce a
-second tensor-device selector in task configuration.
+Newton defaults to ``cuda:0``. Use ``NewtonPhysicsCfg(device="cpu")`` for
+rigid scenes on CPU. An explicit ``SimulationManagerCfg.device`` overrides
+the physics device. Rendering uses ``render_cfg`` independently. Headless
+mode disables the native window and permits offscreen cameras.
 
 .. list-table::
    :header-rows: 1
@@ -150,30 +151,30 @@ second tensor-device selector in task configuration.
      - Configuration
      - Good fit
      - Current boundary
+   * - Newton
+     - ``NewtonPhysicsCfg``
+     - Rigid robots on CPU or CUDA. DexUni also couples articulated robots
+       to supported deformables on CUDA.
+     - Support depends on the resolved solver, device, finalized scene, and
+       requested operation. Composed DexUni supports :doc:`fixed constraints
+       </tutorial/rigid_constraint>` within its dynamic MuJoCo partition.
+       Differentiable simulation supports solver-independent Newton FK
+       kinematics, CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
+       and functional neural dynamics providers.
    * - Default
      - ``DefaultPhysicsCfg``
      - CPU or GPU rigid-body and articulation scenes, including manager-owned
        rigid constraints and the established Constraint Dynamics path.
      - Volume and surface deformables are not implemented by this backend.
-   * - Newton
-     - ``NewtonPhysicsCfg``
-     - GPU rigid, particle, and deformable scenes, solver-specific experiments,
-       and articulated/deformable coupling through DexUni.
-     - Support depends on the resolved solver, device, finalized scene, and
-       requested operation. Manager-owned rigid constraints are unsupported by
-       Newton; differentiable simulation supports ``semi_implicit`` kinematics,
-       CUDA DexUni ``pure_mujoco`` analytic adjoint dynamics,
-       and functional neural dynamics providers.
 
-``physics: default`` and ``physics: newton`` in a Gym configuration identify
+``physics: newton`` and ``physics: default`` in a Gym configuration identify
 the integration, not a blanket capability guarantee. Newton's automatic solver
 is resolved only after the complete scene is finalized, so qualify a runtime
 after :meth:`SimulationManager.prepare` (for example, by inspecting
 ``sim.physics.solver_type`` and the sensor capabilities). See
 :doc:`sim_manager/physics/index` for the capability matrix,
-:doc:`sim_manager/physics/default` for the Default path, and
-:doc:`sim_manager/physics/newton` for Newton, DexUni, and runtime-qualification
-details.
+:doc:`sim_manager/physics/newton` for DexUni and runtime qualification, and
+:doc:`sim_manager/physics/default` for Constraint Dynamics.
 
 For a runnable Gym deployment, the environment file or selected component owns
 the ``physics`` value and its matching ``physics_config``; launcher
@@ -193,7 +194,7 @@ All backends share one declaration-to-step contract:
         -> sim.prepare()
         -> apply targets / read state
         -> sim.update(...)
-        -> reset selected arenas or destroy the manager
+        -> reset selected arenas or close the manager
 
 Call :meth:`SimulationManager.prepare` after the initial ``add_*`` calls and
 before reading joint/link metadata, native handles, or state that depends on a
@@ -204,9 +205,7 @@ publishes the initial render state. Newton defers physical model construction
 until this boundary; Default may materialize some native entities earlier but
 still prepares its GPU/runtime buffers here. Preparation does not advance
 simulation time. If a supported topology change is made later, call
-``prepare()`` again and reacquire any backend views. The older
-``init_gpu_physics()`` and ``finalize_newton_physics()`` names remain
-compatibility aliases; new code should use ``prepare()``.
+``prepare()`` again and reacquire any backend views.
 
 Physics advances only through :meth:`SimulationManager.update`; there is no
 background physics polling path. ``BaseEnv`` inserts the same readiness and
@@ -348,8 +347,8 @@ through an integration that invokes Atomic Skills.
 Typical workflow
 ----------------
 
-1. Choose a ``DefaultPhysicsCfg`` or ``NewtonPhysicsCfg`` and configure the
-   renderer/device independently.
+1. Start with ``NewtonPhysicsCfg`` for DexUni. Configure the renderer and
+   physics device independently.
 2. Construct a :class:`SimulationManager` from
    :class:`SimulationManagerCfg` and declare robots, articulations, objects,
    deformables, lights, and sensors.
@@ -364,9 +363,9 @@ Typical workflow
 7. For learning or declarative tasks, place the same manager logic under
    ``EmbodiedEnv`` or the Task Program integration and let that layer own
    episode/segment bookkeeping.
-8. Call ``destroy(exit_process=False)`` for embedded/test lifecycles, then call
-   ``SimulationManager.flush_cleanup_queue()`` after local scene references are
-   released.
+8. Use ``with SimulationManager(cfg) as sim:`` for a standalone simulation.
+   For a longer-lived owner, call :meth:`SimulationManager.close` after releasing
+   borrowed native views.
 
 Choosing where to start
 -----------------------

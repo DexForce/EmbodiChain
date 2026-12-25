@@ -38,7 +38,6 @@ from sharpa_rl_unilab.tasks.sharpa_inhand.terms.geometry import (
 from sharpa_rl_unilab.training.supermimic_mdp import SharpaSuperMimicMDP
 from unilab.base.torch_env import TorchEnvState
 
-from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.sensors import ArticulationContactFilterCfg, ContactSensorCfg
 
 __all__: list[str] = []
@@ -359,4 +358,3 @@ class _NativeTask:
         self.contact_history = self.contact = self.robot = self.object = None
         self.sim = None
         self.physical.close()
-        SimulationManager.flush_cleanup_queue()

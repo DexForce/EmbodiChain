@@ -61,7 +61,7 @@ from embodichain.lab.sim.atomic_skills.tracking import (
     TrackingPolicy,
     TrackingRuntime,
 )
-from embodichain.lab.sim.cfg import RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg
 from embodichain.lab.sim.motion.motion_generator import MotionGenerator
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.task_program.compiler.program import TaskProgramCompiler
@@ -584,6 +584,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parallel = args.mode in _PARALLEL_MODES
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=True,
             device="cuda:0",
             num_envs=2 if parallel else 1,
@@ -635,10 +636,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 sim.stop_window_record()
                 sim.wait_window_record_saves()
         finally:
-            if motion is not None:
-                close = getattr(motion.planner, "close", None)
-                if close is not None:
-                    close()
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            try:
+                if motion is not None:
+                    close = getattr(motion.planner, "close", None)
+                    if close is not None:
+                        close()
+            finally:
+                sim.close()
     return 0

@@ -119,7 +119,6 @@ def preview_scene(
         "diagnostics": [],
         "outputs": {},
     }
-    sim = imported = proxy = handler = runtime = None
     try:
         if source.suffix.lower() not in {".usd", ".usda", ".usdc", ".usdz"}:
             raise ValueError(
@@ -189,96 +188,100 @@ def preview_scene(
                         "Source changed during preview; start a new preview for the new version."
                     )
                 result["stage"] = "create"
-                sim = SimulationManager(cfg)
-                result["stage"] = "load"
-                imported = sim.add_usd(
-                    UsdImportCfg(
-                        name="preview", source=UsdSourceCfg(file_path=str(source))
-                    )
-                )
-                result["stage"] = "prepare"
-                sim.prepare()
-                sim.sync_render_state()
-                result["entities"] = describe_import(imported)
-                result["physics_backend"] = sim.physics.name
-                runtime = sim.visualization_runtime
-                if runtime is not None:
-                    print(f"Scene preview: {runtime.endpoint}")
-                    result["endpoint"] = runtime.endpoint
-                controls = PreviewControls(running)
-                proxy = _JointControls(sim, imported, joint_control)
-                eye = target = None
-                if image_path is not None or interactive:
-                    result["stage"] = "camera"
-                    eye, target = camera_view(sim)
-                    result["camera"] = {
-                        "eye": eye,
-                        "target": target,
-                        "up": [0.0, 0.0, 1.0],
-                        "resolution": list(resolution),
-                    }
-                if runtime is not None:
-                    runtime.publish_preview_camera(eye=tuple(eye), target=tuple(target))
-                if interactive and not is_viser:
-                    if not sim.open_viewer():
-                        raise RuntimeError(
-                            "Could not open the selected scene-preview viewport."
+                with SimulationManager(cfg) as sim:
+                    try:
+                        result["stage"] = "load"
+                        imported = sim.add_usd(
+                            UsdImportCfg(
+                                name="preview",
+                                source=UsdSourceCfg(file_path=str(source)),
+                            )
                         )
-                    sim.viewer.set_look_at(eye, target, [0, 0, 1])
-                    if is_web:
-                        result["endpoint"] = sim.viewer.endpoint
-                        print(
-                            f"Scene preview: {sim.viewer.endpoint}; close with Ctrl-C."
+                        result["stage"] = "prepare"
+                        sim.prepare()
+                        sim.sync_render_state()
+                        result["entities"] = describe_import(imported)
+                        result["physics_backend"] = sim.physics.name
+                        runtime = sim.visualization_runtime
+                        if runtime is not None:
+                            print(f"Scene preview: {runtime.endpoint}")
+                            result["endpoint"] = runtime.endpoint
+                        controls = PreviewControls(running)
+                        proxy = _JointControls(sim, imported, joint_control)
+                        eye = target = None
+                        if image_path is not None or interactive:
+                            result["stage"] = "camera"
+                            eye, target = camera_view(sim)
+                            result["camera"] = {
+                                "eye": eye,
+                                "target": target,
+                                "up": [0.0, 0.0, 1.0],
+                                "resolution": list(resolution),
+                            }
+                        if runtime is not None:
+                            runtime.publish_preview_camera(
+                                eye=tuple(eye), target=tuple(target)
+                            )
+                        if interactive and not is_viser:
+                            if not sim.open_viewer():
+                                raise RuntimeError(
+                                    "Could not open the selected scene-preview viewport."
+                                )
+                            sim.viewer.set_look_at(eye, target, [0, 0, 1])
+                            if is_web:
+                                result["endpoint"] = sim.viewer.endpoint
+                                print(
+                                    f"Scene preview: {sim.viewer.endpoint}; close with Ctrl-C."
+                                )
+                            else:
+                                handler = install_native_controls(sim, controls)
+                                print(
+                                    "Space: play/pause; N: step; Home: reload source; Esc: stop."
+                                )
+
+                        def before_frame(owner: SimulationManager) -> bool:
+                            changed = (
+                                bool(on_frame(owner)) if on_frame is not None else False
+                            )
+                            controls.update(runtime)
+                            changed = (
+                                proxy.refresh(
+                                    controls.running or controls.pending_steps > 0
+                                )
+                                or changed
+                            )
+                            return changed
+
+                        def committed_step() -> None:
+                            controls.after_step()
+                            result["physics_steps"] += 1
+
+                        result["stage"] = "preview"
+                        _run_preview_loop(
+                            sim,
+                            proxy,
+                            interactive=interactive,
+                            max_steps=steps if not interactive else None,
+                            advance_physics=controls.advance,
+                            on_frame=before_frame,
+                            after_step=committed_step,
+                            should_stop=lambda: controls.stopped
+                            or (steps is not None and result["physics_steps"] >= steps),
+                            hold_during_simulation=False,
+                            frame_interval=0.01 if interactive else 0.0,
                         )
-                    else:
-                        handler = install_native_controls(sim, controls)
-                        print(
-                            "Space: play/pause; N: step; Home: reload source; Esc: stop."
-                        )
-
-                def before_frame(owner: SimulationManager) -> bool:
-                    changed = bool(on_frame(owner)) if on_frame is not None else False
-                    controls.update(runtime)
-                    changed = (
-                        proxy.refresh(controls.running or controls.pending_steps > 0)
-                        or changed
-                    )
-                    return changed
-
-                def committed_step() -> None:
-                    controls.after_step()
-                    result["physics_steps"] += 1
-
-                result["stage"] = "preview"
-                _run_preview_loop(
-                    sim,
-                    proxy,
-                    interactive=interactive,
-                    max_steps=steps if not interactive else None,
-                    advance_physics=controls.advance,
-                    on_frame=before_frame,
-                    after_step=committed_step,
-                    should_stop=lambda: controls.stopped
-                    or (steps is not None and result["physics_steps"] >= steps),
-                    hold_during_simulation=False,
-                    frame_interval=0.01 if interactive else 0.0,
-                )
-                result["simulation_time"] = float(sim.simulation_time)
-                if image_path is not None:
-                    result["stage"] = "screenshot"
-                    capture_image(sim, image_path, eye, target, resolution)
-                    result["outputs"]["screenshot"] = str(image_path)
-                result["status"], result["stage"] = "loaded", "complete"
-                break
+                        result["simulation_time"] = float(sim.simulation_time)
+                        if image_path is not None:
+                            result["stage"] = "screenshot"
+                            capture_image(sim, image_path, eye, target, resolution)
+                            result["outputs"]["screenshot"] = str(image_path)
+                        result["status"], result["stage"] = "loaded", "complete"
+                        break
+                    finally:
+                        imported = proxy = handler = runtime = None
             except ReloadPreview:
                 result["resets"] += 1
                 running = False
-            finally:
-                if sim is not None:
-                    sim.destroy(exit_process=False)
-                    imported = proxy = handler = runtime = None
-                    SimulationManager.flush_cleanup_queue()
-                    sim = None
         return result
     except KeyboardInterrupt:
         result["status"] = "interrupted"

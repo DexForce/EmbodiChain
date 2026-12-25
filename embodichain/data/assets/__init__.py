@@ -26,7 +26,6 @@ from .demo_assets import *
 from .obj_assets import *
 from .scene_assets import *
 from .solver_assets import *
-from .planner_assets import *
 from .task_assets import *
 from .rl_assets import *
 

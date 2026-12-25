@@ -2,6 +2,31 @@
 
 Thank you for your interest in contributing to EmbodiChain! We welcome contributions from the community to help make this project better.
 
+## Licensing contributions
+
+Submit code you are authorized to contribute under the [Apache License 2.0](LICENSE).
+For new, original source files, including extensions, examples, tests and
+benchmarks, use this header by default. Use the year the file was created
+and the comment syntax of the language.
+
+```python
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+```
+
+`The EmbodiChain Project Developers` collectively credits the people and
+organizations [contributing to EmbodiChain](CONTRIBUTORS.md). Copyright
+remains with the respective rights holders. Contributors may identify a
+specific rights holder when appropriate.
+
+Leave existing file headers unchanged. Preserve all applicable copyright,
+license and attribution notices when importing or adapting third-party code.
+
+When including third-party code, models, or assets, identify the source,
+license and required notices in your pull request. For integrations with the
+separately licensed DexSim runtime, reference the dependency and keep runtime
+binaries out of the source submission.
+
 ## Bug report and feature requests
 
 ### Bug Report
@@ -45,10 +70,49 @@ We welcome pull requests for bug fixes, new features, and documentation improvem
     *   Include a summary of the changes and link to any relevant issues (e.g., `Fixes #123`).
     *   Ensure all checks pass.
 
+### How CI selects tests
+
+Ready PRs run the selected Python tests on one GPU runner. Python documentation
+tests have a separate job. The test plan records why files were selected and
+lists any deferred GPU integrations. Editing a test or a mapped dependency
+restores the corresponding checks, including explicitly affected slow cases.
+Scheduled and manually requested full runs include the slow matrix.
+
+The test gate requires every selected node to have exactly one result. A skip
+is recorded separately from a pass. See the [test runner guide](scripts/benchmark/testing/README.md)
+for local reproduction and the full-run sharding policy.
 
 ## Contribute specific robots
 
 To contribute a new robot, please check the documentation on [Adding a New Robot](https://dexforce.github.io/EmbodiChain/main/guides/add_robot.html).
+
+## Tutorials and runnable examples
+
+Teach a single concept in `scripts/tutorials/` with a page under
+`docs/source/tutorial/`. State prerequisites, show a small expected result,
+give the shortest run command, explain the relevant code, and ask the reader
+to change one input and check the outcome. Use Sphinx `literalinclude` with
+`:pyobject:` or stable markers. Include the complete script in a dropdown
+and link a next lesson and a related demonstration.
+
+Put complete workflows in `examples/`. Keep shared helpers private and
+use the SDK for reusable algorithms. Document the setup, smallest reproducible
+run, output files and success criteria in the topic README. Preserve existing
+entry paths when moving code. Put numerical regression checks in
+`scripts/validation/` and timing studies in `scripts/benchmark/`.
+
+Keep the six CUDA Fundamentals lessons and four project tracks (Robotics, Task
+Development, Data Generation, and Robot Learning) on the tutorial page.
+Put online learning, streaming and differentiable labs in Advanced Tutorials.
+Long reference material belongs in guides. Place each new page under the
+directory of the `toctree` that owns it.
+
+For a featured example in `embodichain run-example --list --featured`, verify
+the command, capture a preview from that run and add a distinct capability to
+[featured.yaml](examples/featured.yaml) and [examples/README.md](examples/README.md).
+Record hardware, first-run preparation, arguments, measured outcomes and a
+related lesson. Keep large videos and weights out of the wheel. Ordinary
+examples are discovered automatically without a featured entry.
 
 ## Contribute specific environments
 

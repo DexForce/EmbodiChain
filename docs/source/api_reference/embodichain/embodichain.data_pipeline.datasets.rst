@@ -1,7 +1,7 @@
 embodichain.data_pipeline.datasets
 ==================================
 
-.. automodule:: embodichain.data_pipeline.datasets
+.. currentmodule:: embodichain.data_pipeline.datasets
 
 Overview
 --------
@@ -156,6 +156,8 @@ Reference motion clips
 explicit joint and quaternion conventions, resamples headerless CSV inputs and
 writes portable NPZ archives. Current and future queries return owned tensors;
 future offsets hold the endpoints of each clip instead of crossing boundaries.
+``signed_turn_windows`` identifies non-overlapping upright turns in a single
+50 Hz MuJoCo clip. It takes WXYZ rotations from the raw MuJoCo state.
 
 .. automodule:: embodichain.data_pipeline.datasets.motion
    :members:

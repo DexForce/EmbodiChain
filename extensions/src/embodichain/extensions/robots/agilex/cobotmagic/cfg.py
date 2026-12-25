@@ -328,18 +328,17 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="fast-rt"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        config = {
+            "init_pos": [0.0, 0.0, 1.0],
+        }
 
-    config = {
-        "init_pos": [0.0, 0.0, 1.0],
-    }
+        cfg = CobotMagicCfg.from_dict(config)
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_window()
+        from IPython import embed
 
-    cfg = CobotMagicCfg.from_dict(config)
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_window()
-    from IPython import embed
+        embed()  # noqa: E702
 
-    embed()  # noqa: E702
-
-    print("CobotMagic added to the simulation.")
+        print("CobotMagic added to the simulation.")

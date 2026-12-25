@@ -16,8 +16,8 @@
 
 """Render saved motion-tracking evaluation states with FastRT.
 
-The input is the self-contained NPZ written by evaluate_online.py. Recorded
-successor states and their corresponding reference states are replayed without
+The input is the self-contained NPZ written by evaluate.py. Recorded
+states and their corresponding reference states are replayed without
 advancing physics. Select several clips to produce a labelled video playlist.
 """
 
@@ -39,8 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
         "--asset",
-        default="LAFAN1G1/robot/g1_29dof_rev_1_0.urdf",
-        help="Prepared robot asset ID or absolute URDF path.",
+        help="Override the recording's robot asset with a prepared asset ID or absolute URDF path.",
     )
     parser.add_argument(
         "--clips", help="Comma-separated clips in playback order; default: first clip."
@@ -70,12 +69,18 @@ def _load(args: argparse.Namespace) -> dict:
             "dt",
             "joint_names",
             "tracked_link_names",
+            "first_frame",
+            "profile",
         }
         missing = required - set(data.files)
         if missing:
             raise ValueError(
-                f"Trajectory lacks {sorted(missing)}; record it with evaluate_online.py --trajectories."
+                f"Trajectory lacks {sorted(missing)}; record it with evaluate.py --trajectories."
             )
+        from embodichain.extensions.robots._motion import load_tracking_profile
+
+        profile = load_tracking_profile(str(data["profile"]))
+        origin = int(data["first_frame"])
         names = data["names"].tolist()
         joints = data["joint_names"].tolist()
         tracked = data["tracked_link_names"].tolist()
@@ -113,6 +118,8 @@ def _load(args: argparse.Namespace) -> dict:
             clips.append(
                 {
                     "name": name,
+                    "robot": profile.robot,
+                    "first_frame": first + origin,
                     "state": actual,
                     "reference": target,
                     "world_actual": np.asarray(state[:length, index, :2]).copy(),
@@ -120,7 +127,13 @@ def _load(args: argparse.Namespace) -> dict:
                     "start": first,
                 }
             )
-    return {"clips": clips, "joint_names": joints, "tracked_links": tracked, "dt": dt}
+    return {
+        "clips": clips,
+        "joint_names": joints,
+        "tracked_links": tracked,
+        "dt": dt,
+        "profile": profile,
+    }
 
 
 def _poses(tree, states):
@@ -159,10 +172,10 @@ def _caption(image, *, clip, local_frame, segment, schedule, dt):
     )
     header, footer = round(54 * scale), round(86 * scale)
     draw.rectangle((0, 0, width, header), fill="#18232e")
-    source_time = (clip["start"] + local_frame + 1) * dt
+    source_time = (clip["first_frame"] + local_frame) * dt
     draw.text(
         xy(20, 13),
-        f"G1 | {clip['name']} | source {source_time:.2f} s",
+        f"{clip['robot']} | {clip['name']} | source {source_time:.2f} s",
         font=font,
         fill="#f2f6f8",
     )
@@ -280,7 +293,11 @@ def main() -> None:
     )
 
     torch.set_num_threads(4)
-    asset = Path(get_data_path(args.asset))
+    profile = recording["profile"]
+    source = args.asset or profile.replay_asset
+    if not source:
+        raise ValueError("Set replay_asset on the robot profile or supply --asset")
+    asset = Path(get_data_path(source))
     tree = TreeKinematics(asset.read_text(), recording["joint_names"])
     tracked = [tree.link_names.index(name) for name in recording["tracked_links"]]
     if not tracked:
@@ -357,13 +374,12 @@ def main() -> None:
                 intensity=3.0,
             )
         )
-        robot = sim.add_robot(
-            RobotCfg(
-                uid="recorded_policy",
-                fpath=str(asset),
-                root_props=ArticulationRootPropertiesCfg(fixed_base=False),
-            )
+        robot_cfg = RobotCfg(
+            uid="recorded_policy",
+            fpath=str(profile.collision_asset(asset)),
+            root_props=ArticulationRootPropertiesCfg(fixed_base=False),
         )
+        robot = sim.add_robot(robot_cfg)
         sim.prepare()
         joint_order = [
             recording["joint_names"].index(name) for name in robot.joint_names
@@ -425,7 +441,7 @@ def main() -> None:
             {
                 "clip": item["name"],
                 "frames": len(item["state"]),
-                "source_start_s": (item["start"] + 1) * dt,
+                "source_start_s": item["first_frame"] * dt,
             }
             for item in recording["clips"]
         ]
@@ -578,14 +594,15 @@ def main() -> None:
         args.output.with_suffix(".json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result, indent=2))
     finally:
-        if floor_trajectory is not None:
-            floor_trajectory.close()
-        camera = None
-        balls.clear()
-        robots.clear()
-        robot = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        try:
+            if floor_trajectory is not None:
+                floor_trajectory.close()
+            camera = None
+            balls.clear()
+            robots.clear()
+            robot = None
+        finally:
+            sim.close()
 
 
 if __name__ == "__main__":

@@ -101,6 +101,11 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+   .. py:classmethod:: left_arm_policy_bindings()
+
+      Return fresh scene bindings for both stock arms to share a left-arm
+      policy using ``base_link``, ``left_ee`` and J1–J7 in model order.
+
 .. py:class:: embodichain.extensions.robots.DexforceH1Cfg
 
    Configure the 31-joint H1 with native joint control and numerical wrist FK/IK.
@@ -265,6 +270,10 @@ embodichain.extensions.robots.dexforce.h1
 
    Resolve the H1 URDF and its GLB dependencies through the registered asset cache.
    Set ``data_root`` to place the download and extracted files in a custom cache.
+
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.motion.h1_motion_robot_cfg
+
+.. autofunction:: embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library
 
 
 embodichain.extensions.robots.dexforce.w1
@@ -899,6 +908,8 @@ The RoboParty presets use source joint names and position drives. See
 
    Floating-base RP1. The ``model`` field selects ``28dof``, ``24dof``,
    ``hand``, or ``hand_fixed``.
+
+.. autofunction:: embodichain.extensions.robots.roboparty.rp1.retargeting.retarget_g1_library
 
 .. py:class:: embodichain.extensions.robots.roboparty.rp_hand.cfg.RoboPartyRPHandCfg
 

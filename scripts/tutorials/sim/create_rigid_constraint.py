@@ -22,7 +22,6 @@ observe the constraint holding their relative pose, and then remove it.
 from __future__ import annotations
 
 import argparse
-import sys
 from embodichain.cli.sim import _demo_device_kwargs, add_sim_args_to_parser
 
 
@@ -30,7 +29,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Build CLI options without initializing simulation resources."""
     parser = argparse.ArgumentParser(
         description="Attach and detach two cubes via a fixed rigid constraint",
-        epilog="This tutorial requires --physics default for native rigid constraints.",
+        epilog="Use --physics newton to run with composed DexUni.",
     )
     add_sim_args_to_parser(parser)
     parser.set_defaults(physics="default")
@@ -45,7 +44,9 @@ if __name__ == "__main__":
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.visualization import visualization_cfg_from_args
 from embodichain.lab.sim.cfg import (
+    BodyRefCfg,
     DefaultPhysicsCfg,
+    NewtonPhysicsCfg,
     RigidObjectCfg,
     RigidConstraintCfg,
     RigidBodyPhysicsCfg,
@@ -68,13 +69,6 @@ def main(args: argparse.Namespace | None = None) -> None:
     parser = build_parser()
     if args is None:
         args = parser.parse_args()
-    if args.physics != "default":
-        parser.error("Rigid constraints require --physics default.")
-
-    # The simulation teardown (``SimulationManager.destroy``) calls ``os._exit``,
-    # which skips flushing Python's stdout buffer. Line-buffer stdout so every
-    # ``print`` below is visible even when the script is piped to a file.
-    sys.stdout.reconfigure(line_buffering=True)
 
     # Configure the simulation.
     sim_cfg = SimulationManagerCfg(
@@ -86,11 +80,19 @@ def main(args: argparse.Namespace | None = None) -> None:
         render_cfg=RenderCfg(renderer=args.renderer),
         num_envs=args.num_envs,
         arena_space=3.0,
-        physics_cfg=DefaultPhysicsCfg(),
+        physics_cfg=(
+            NewtonPhysicsCfg(num_substeps=4)
+            if args.physics == "newton"
+            else DefaultPhysicsCfg()
+        ),
         visualization=visualization_cfg_from_args(args),
     )
 
-    sim = SimulationManager(sim_cfg)
+    with SimulationManager(sim_cfg) as sim:
+        _simulate(sim, args)
+
+
+def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
 
     # Shared physics attributes for the two cubes.
     physics_attrs = RigidBodyPhysicsCfg.from_dict(
@@ -124,22 +126,20 @@ def main(args: argparse.Namespace | None = None) -> None:
         )
     )
 
-    sim.prepare()
-
-    print("[INFO]: Scene setup complete with two cubes (cube_a, cube_b).")
-
-    # --- Phase 1: attach the two cubes with a fixed constraint ---------------
-    # With default (None) local frames the constraint welds the cubes at their
-    # *current* relative pose: local_frame_a defaults to identity and
-    # local_frame_b is computed as inv(pose_B) @ pose_A, so the offset is
-    # preserved rather than the two origins being pulled together.
-    constraint = sim.create_rigid_constraint(
-        cfg=RigidConstraintCfg(
-            name="cube_weld",
-            rigid_object_a_uid="cube_a",
-            rigid_object_b_uid="cube_b",
+    # Declare the pair once so activation never needs to rebuild the scene.
+    constraint = sim.add_rigid_constraint(
+        RigidConstraintCfg(
+            uid="cube_weld",
+            body_a=BodyRefCfg(uid="cube_a"),
+            body_b=BodyRefCfg(uid="cube_b"),
         )
     )
+    sim.prepare()
+    print("[INFO]: Scene setup complete with two cubes (cube_a, cube_b).")
+
+    # Capture the live offset in each arena. The same object survives a detach.
+    constraint.attach()
+    assert constraint.data.active.all()
     print("[INFO]: Created constraint 'cube_weld' between cube_a and cube_b.")
 
     # Open the viewer (unless --headless) so the welded motion is visible.
@@ -149,20 +149,28 @@ def main(args: argparse.Namespace | None = None) -> None:
     print("[INFO]: Stepping physics while ATTACHED (relative pose held):")
     _run_phase(sim, cube_a, cube_b, attached=True)
 
-    # --- Phase 2: remove the constraint ------------------------------------
+    # The compatibility API releases the same scene-owned object.
     sim.remove_rigid_constraint("cube_weld")
-    assert "cube_weld" not in sim.get_rigid_constraint_uid_list()
+    assert not constraint.data.active.any()
+    assert sim.rigid_constraints["cube_weld"] is constraint
     print("\n[INFO]: Removed constraint 'cube_weld'. cube_a and cube_b are now free.")
 
-    import time
-
-    sim.sleep(2.0)  # Wait a moment so the viewer can show the constraint removal.
+    if not args.headless:
+        sim.sleep(2.0)
 
     print("[INFO]: Stepping physics while DETACHED (relative pose may drift):")
     _run_phase(sim, cube_a, cube_b, attached=False)
 
+    if sim.num_envs > 1:
+        # Reset both cubes, attach all, then reset only the first arena.
+        sim.reset_objects_state()
+        constraint.attach()
+        sim.reset_objects_state(env_ids=[0])
+        active = constraint.data.active.tolist()
+        assert active == [False] + [True] * (sim.num_envs - 1)
+        print(f"[INFO]: Active after resetting arena 0: {active}")
+    constraint.destroy()
     print("\n[INFO]: Tutorial complete.")
-    sim.destroy()
 
 
 def _relative_z(cube_a, cube_b) -> float:

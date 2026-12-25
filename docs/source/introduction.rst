@@ -14,9 +14,9 @@ multiphysics simulation, reusable task execution, and Real2Sim/Gen2Sim
 workflows so you can build interactive worlds, scale robot experience,
 and learn both policies and dynamics models in simulation.
 
-**DexSim** is EmbodiChain’s GPU-accelerated simulation engine. It
-provides multiphysics and batched sensor rendering for parallel robot
-environments. See the `EmbodiChain Technical Report
+**DexSim** is the required GPU-accelerated simulation runtime from
+DexForce. It provides multiphysics and batched sensor rendering for
+parallel robot environments. See the `EmbodiChain Technical Report
 (PDF) <https://dexforce.github.io/embodichain-site/downloads/2026-12-11/EmbodiChain-Technical-Report.pdf>`__.
 
 Key Features
@@ -37,7 +37,7 @@ Key Features
   demonstrations, and instructions. Expand experience by varying
   layouts, motions, appearance, and physical properties under the same
   task objectives. See the `Real2Sim and Gen2Sim
-  settings <features/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
+  settings <overview/generative_sim/index.html#real2sim-and-gen2sim-settings>`__.
 - ⚡ **Policy and dynamics model learning** covers imitation learning,
   model-free and model-based reinforcement learning, and supervised
   dynamics fitting from measured transitions. Online Data Streaming
@@ -55,10 +55,16 @@ Getting Started
    installation, Python compatibility, and optional dependencies.
 2. **Create your first scene or preview an official task** with the
    `First Run guide <quick_start/first_run.html>`__.
-3. **Explore runnable workflows** in the
+3. **Learn by doing** with the `simulation
+   fundamentals <tutorial/basics/index.html>`__, browse runnable scripts
+   in
    `examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/README.md>`__,
    or consult the `API Reference <api_reference/index.html>`__ to build
    your own.
+4. **Learn while simulating** with the `Streaming DAgger
+   tutorial <tutorial/advanced/streaming.html>`__ and the `Advanced
+   Tutorials <tutorial/advanced/index.html>`__ on online data and
+   interactive imitation.
 
 After installing the `official extensions <#official-extensions>`__,
 discover the available tasks, robots, and examples.
@@ -67,6 +73,7 @@ discover the available tasks, robots, and examples.
 
    embodichain list-task
    embodichain list-robot
+   embodichain run-example --list --featured
    embodichain run-example --list
 
 Task Environments
@@ -80,58 +87,59 @@ configurations, and task authoring guides.
 Third-party Training Frameworks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-EmbodiChain supports **RLinf** and **LeRobot** alongside its native
-trainers. EmbodiChain owns simulation, task configuration and
-demonstration collection; the selected framework owns its training
-runtime and checkpoints.
+EmbodiChain runs the simulation and records expert demonstrations. Each
+framework trains the policy and saves its own checkpoints. `Compare
+these workflows with EmbodiChain’s native
+trainers <guides/training_frameworks.html>`__.
 
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| Workflow                          | Entry point                                                                                    |
-+===================================+================================================================================================+
-| RLinf: train against EmbodiChain  | `RLinf integration <guides/rlinf.html>`__                                                      |
-| Gym environments; the upstream    |                                                                                                |
-| example uses CartPole PPO         |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| LeRobot: collect demonstrations,  | `LeRobot integration <guides/lerobot.html>`__ · `Runnable ACT                                  |
-| train official ACT and evaluate   | example <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md>`__ |
-| in simulation                     |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
-| Export finalized recordings for   | `Dataset export <guides/lerobot_export.html>`__                                                |
-| LeRobot 0.6.1 consumers           |                                                                                                |
-+-----------------------------------+------------------------------------------------------------------------------------------------+
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
+| Framework                         | Use case              | Example                                                                                         |
++===================================+=======================+=================================================================================================+
+| `RLinf <guides/rlinf.html>`__     | Distributed           | `Train a CartPole policy with                                                                   |
+|                                   | reinforcement         | PPO <https://rlinf.readthedocs.io/en/latest/rst_source/examples/embodied/embodichain.html>`__   |
+|                                   | learning on           |                                                                                                 |
+|                                   | EmbodiChain Gym tasks |                                                                                                 |
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
+| `LeRobot <guides/lerobot.html>`__ | Visual imitation      | `Train and evaluate ACT on Franka                                                               |
+|                                   | learning from         | PushCube <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/act/README.md>`__ |
+|                                   | recorded              |                                                                                                 |
+|                                   | demonstrations        |                                                                                                 |
++-----------------------------------+-----------------------+-------------------------------------------------------------------------------------------------+
 
-See `training framework selection <guides/training_frameworks.html>`__
-for dependency profiles, ownership and compatibility boundaries.
+For CartPole, install RLinf separately in the worker environment. For
+PushCube, use Python 3.12 with LeRobot 0.7.1.
+
+To use finalized recordings with LeRobot 0.6.1, run the `standalone
+dataset exporter <guides/lerobot_export.html>`__ in a separate
+environment.
 
 Official Extensions
 -------------------
 
-The default installation contains the SDK. To keep the official tasks,
-robots, models, solvers, sensors, and benchmarks when upgrading from a
-bundled release, install both matching distributions together.
+PyPI provides the ``embodichain`` SDK. For the official tasks, robot
+presets, models, Playground scenarios, solvers, sensors and benchmarks,
+clone the repository and install both projects from its root. Choose the
+release tag you want to run and `configure the DexSim
+index <quick_start/install.html#package-indexes>`__ before installing.
 
 .. code:: bash
 
-   pip install --upgrade 'embodichain[extensions]'
+   git clone --branch v0.4.0 --depth 1 https://github.com/DexForce/EmbodiChain.git
+   cd EmbodiChain
+   python -m pip install -e . -e ./extensions
+   embodichain doctor
 
-The extra installs the matching ``embodichain-extensions`` distribution,
-which provides the ``embodichain.extensions`` Python packages. Run
-``embodichain doctor`` to check the active versions and paths. Use
-``pip uninstall embodichain-extensions`` to return to the SDK alone
-after upgrading.
+For development on ``main``, omit ``--branch v0.4.0``. On Linux x86-64
+you can also use ``uv sync --locked --all-packages --python 3.12``. Keep
+the checkout in place for editable installs. The local
+``embodichain-extensions`` project selects the matching SDK and its
+learning dependencies.
 
-For training and LeRobot without official tasks, install
-``embodichain[learning]``. The official package already selects this
-profile for its learning workflows. Add ``[gensim]`` for scene
-generation, ``[dev]`` for Black and pytest, or ``[all]`` for all runtime
-profiles. The SDK includes the simulation engine and Torch.
-
-From a checkout, install the two editable projects using
-``python -m pip install -e . -e ./extensions`` or
-``uv sync --locked --all-packages --python 3.12`` on Linux x86-64. See
-the `workspace
-guide <https://github.com/DexForce/EmbodiChain/blob/main/extensions/README.md>`__
-for build and installation details.
+Use ``embodichain[learning]`` for training with your own tasks. To add
+GenSim or ONNX deployment to an official setup, run
+``python -m pip install -e ".[gensim,policy-deploy]" -e ./extensions``
+from the same checkout. See the `workspace
+guide <https://github.com/DexForce/EmbodiChain/blob/main/extensions/README.md>`__.
 
 +---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
 | Module                                | What it provides      | Explore                                                                                                                                   |
@@ -161,6 +169,10 @@ for build and installation details.
 |                                       | future states and     |                                                                                                                                           |
 |                                       | environment dynamics. |                                                                                                                                           |
 +---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
+| ``embodichain.extensions.playground`` | Policy providers,     | `Playground sources <https://github.com/DexForce/EmbodiChain/tree/main/extensions/src/embodichain/extensions/playground>`__               |
+|                                       | scenarios and         |                                                                                                                                           |
+|                                       | presentations.        |                                                                                                                                           |
++---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
 | ``embodichain.extensions.solvers``    | Native physics        | `Solver adapters <https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/solvers/README.md>`__           |
 |                                       | deployment adapters.  |                                                                                                                                           |
 +---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
@@ -185,6 +197,23 @@ dependencies.
 See the `extension development
 guide <https://github.com/DexForce/EmbodiChain/blob/main/extensions/README.md>`__
 for installation from a checkout and package layout.
+
+Licensing
+---------
+
+The EmbodiChain framework and official extensions use the `Apache
+License
+2.0 <https://github.com/DexForce/EmbodiChain/blob/main/LICENSE>`__
+except where separately indicated. See
+`NOTICE <https://github.com/DexForce/EmbodiChain/blob/main/NOTICE>`__
+and the license files included with individual components and assets.
+
+DexSim is a proprietary dependency with separate terms. Both the default
+and Newton physics backends use it. Before installing, obtain the terms
+for your DexSim version from DexForce or your distributor. Check
+redistribution rights before sharing a `container
+image <https://github.com/DexForce/EmbodiChain/blob/main/docker/LICENSING.md>`__
+that includes the runtime.
 
 Contribution Guide
 ------------------

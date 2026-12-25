@@ -264,5 +264,4 @@ def test_configured_hard_mimic_survives_replication_and_topology_change(
         )
     finally:
         art = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

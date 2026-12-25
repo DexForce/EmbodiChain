@@ -2,9 +2,9 @@
 
 ## Entry points and ownership
 
-The optional `embodichain-extensions` wheel owns `embodichain.extensions.models` and requires the matching SDK version.
-It is an import package under `extensions/`, not a separate distribution or a
-runtime registry. Shared MLPs and feature normalization stay in core
+The local `extensions/` project owns `embodichain.extensions.models` and
+requires the matching SDK version. Install the [workspace](../../../extensions/README.md)
+to use the official models. Shared MLPs and feature normalization stay in core
 `embodichain.learning.models`; generic supervised orchestration stays in
 [SL](../supervised-learning/supervised-learning.md).
 

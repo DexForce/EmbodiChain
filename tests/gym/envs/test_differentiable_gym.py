@@ -56,7 +56,6 @@ def _exercise(mode: str) -> None:
     import yaml
     from embodichain.lab.gym.utils.registration import discover_task_packages, build_env
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.sim import SimulationManager
     from embodichain.learning.rl.train import train_from_config
 
     discover_task_packages()
@@ -103,9 +102,8 @@ def _exercise(mode: str) -> None:
             )
         assert env.sim.spawn_result.get_simulation_step() == clock
     finally:
-        env.close(exit_process=False)
+        env.close()
     del env
-    SimulationManager.flush_cleanup_queue()
 
     # The last block is shorter. Both a checkpoint boundary and a block
     # interior encounter a time limit during the rollout.
@@ -143,7 +141,6 @@ def _exercise(mode: str) -> None:
         if mode == "dynamics":
             assert metrics["train/adv_dr/steps_taken"] == 1
         results.append(metrics)
-        SimulationManager.flush_cleanup_queue()
     for field in ("train/loss", "train/grad_norm", "train/critic_loss"):
         assert results[0][field] == pytest.approx(results[1][field], rel=1e-4, abs=1e-6)
     if mode == "dynamics":
@@ -234,8 +231,7 @@ def _exercise_nerd(work: Path) -> None:
             dict(sim.spawn_result.dynamics_metadata()), "cartpole"
         ).metadata(dt)
     finally:
-        sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
+        sim.close()
     torch.manual_seed(7)
     net = NeRDModel(
         NeRDModelCfg(
@@ -274,7 +270,7 @@ def _exercise_nerd(work: Path) -> None:
         assert action.grad[0].abs().sum() == 0 and action.grad[1].abs().sum() > 0
 
     finally:
-        env.close(exit_process=False)
+        env.close()
 
 
 def test_differentiation_cfg_spec_and_scene_transition_contracts(
@@ -464,7 +460,7 @@ def test_differentiation_cfg_spec_and_scene_transition_contracts(
         dynamics_metadata=lambda: {
             "world_count": 3,
             "particle_count": 0,
-            "solver_type": "semi_implicit",
+            "solver_type": "dexuni",
             "joint_world": torch.tensor([0, 1, 2]),
             "joint_q_start": torch.tensor([0, 1, 2, 3]),
             "joint_qd_start": torch.tensor([0, 1, 2, 3]),
@@ -690,6 +686,111 @@ def test_managed_differentiable_env_renderer_events_and_reset_boundaries() -> No
             fn()
 
 
+def test_managed_env_initial_physical_state_graph_mode_and_ppo_hooks() -> None:
+    """Verify _initial_physical_state, branchless graph_capture_mode reset, and PPO rollout hooks."""
+    from types import SimpleNamespace
+    import torch
+    from embodichain.lab.differentiation import DifferentiationSpec
+    from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
+    from embodichain.lab.gym.envs.episode_context import EpisodeContext
+    from embodichain.learning.rl.utils.helper import _resolve_rollout_hooks
+
+    class _StateObj:
+        def __init__(self, physical, history=None, valid_history_lengths=None):
+            self.physical = physical
+            self.history = {} if history is None else history
+            self.valid_history_lengths = valid_history_lengths
+
+    class _MockExec:
+        def __init__(self) -> None:
+            self.initial = _StateObj({"x": torch.zeros(3, 1)})
+
+        def check_current(self) -> None:
+            pass
+
+        def reset_rows(self, state, ids, rows, *, reset_state=None):
+            tpl = self.initial if reset_state is None else reset_state
+            if len(rows) == 3:
+                return _StateObj({"x": tpl.physical["x"].detach().clone()})
+            mask = torch.zeros(3, dtype=torch.bool)
+            mask[ids] = True
+            return _StateObj(
+                {
+                    "x": torch.where(
+                        mask[:, None], tpl.physical["x"].detach(), state.physical["x"]
+                    )
+                }
+            )
+
+        def reset_rows_branchless(self, state, done_mask, *, reset_state=None):
+            tpl = self.initial if reset_state is None else reset_state
+            return _StateObj(
+                {
+                    "x": torch.where(
+                        done_mask[:, None],
+                        tpl.physical["x"].detach(),
+                        state.physical["x"],
+                    )
+                }
+            )
+
+    env = object.__new__(DifferentiableEnv)
+    env._managed = True
+    env._closed = False
+    env._started = True
+    env._replaying = False
+    env.graph_capture_mode = False
+    env._num_envs = 3
+    env.sim = SimpleNamespace(device=torch.device("cpu"))
+    env.episode_context = EpisodeContext(num_envs=3, device=torch.device("cpu"))
+    env._all_env_ids = torch.arange(3, dtype=torch.long)
+    env._elapsed_steps = torch.tensor([5, 6, 7], dtype=torch.long)
+    env._state = _StateObj(
+        {"x": torch.tensor([[1.0], [2.0], [3.0]], requires_grad=True)}
+    )
+    env._task_state = {"goal": torch.tensor([[10.0], [20.0], [30.0]])}
+    env._obs = env._state.physical["x"].clone()
+    env._component_generators = {"differentiation": torch.Generator().manual_seed(7)}
+    env._executor = _MockExec()
+    env.differentiation_spec = DifferentiationSpec(
+        "dynamics", "same_step", 0.01, checkpoint_replay=True
+    )
+    env._initial_physical_state = lambda ids, rng, base: _StateObj(
+        {"x": torch.tensor([[100.0], [200.0], [300.0]])}
+    )
+    env._initial_task_state = lambda ids, rng: {
+        "goal": ids.to(torch.float32).unsqueeze(-1) + 50.0
+    }
+    env._observe = lambda state, task: state.physical["x"] + 0.0 * task["goal"]
+
+    # 1. Partial reset applies custom _initial_physical_state only to selected rows
+    #    and keeps unselected row 1 connected to autograd.
+    obs_part, _ = env.reset(options={"reset_ids": [0, 2]})
+    torch.testing.assert_close(obs_part, torch.tensor([[100.0], [2.0], [300.0]]))
+    assert obs_part.requires_grad
+    assert env._elapsed_steps.tolist() == [0, 6, 0]
+
+    # 2. Branchless CUDA-graph auto-reset merges done rows without host sync and
+    #    preserves unselected row gradients while omitting host RNG state in capture.
+    env._state = _StateObj(
+        {"x": torch.tensor([[1.0], [2.0], [3.0]], requires_grad=True)}
+    )
+    env._obs = env._state.physical["x"]
+    env._elapsed_steps = torch.tensor([4, 5, 6], dtype=torch.long)
+    env.graph_capture_mode = True
+    obs_after = env._branchless_auto_reset(torch.tensor([False, True, False]))
+    torch.testing.assert_close(obs_after, torch.tensor([[1.0], [200.0], [3.0]]))
+    assert obs_after.requires_grad
+    assert env._elapsed_steps.tolist() == [4, 0, 6]
+    tensors, meta = env.capture_checkpoint_state()
+    assert meta["rng"] is None
+    env.restore_checkpoint_state(tensors, meta)
+
+    # 3. Managed DifferentiableEnv disables shared EmbodiedEnv rollout hooks so
+    #    SyncCollector populates reward/done itself when running PPO/GRPO.
+    assert _resolve_rollout_hooks(env) == (None, None)
+
+
 def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> None:
     """Verify CPU contract rejections in train_from_config, Trainer, Strategy, and Collector."""
     import gymnasium as gym
@@ -851,6 +952,190 @@ def test_differentiable_trainer_and_collector_spec_guards(tmp_path: Path) -> Non
         col.reset()
         with pytest.raises(exc_type, match=match):
             col.collect(1, deterministic=True)
+
+
+def test_controlled_joints_and_dynamics_view_contracts() -> None:
+    """Verify DifferentiationCfg.controlled_joints, DifferentiableDynamicsView, and scatter binding."""
+    import types
+    import mujoco
+    import numpy as np
+    import torch
+    from embodichain.lab.differentiation import DifferentiationCfg
+    from embodichain.lab.gym.envs.differentiable_env import DifferentiableEnv
+    from embodichain.lab.sim.diff import DifferentiableDynamicsView
+    from embodichain.lab.sim.diff._transition import _SceneTransition
+
+    # 1. Config validation for controlled_joints.
+    cfg = DifferentiationCfg(mode="dynamics", controlled_joints=("j1", "j2"))
+    assert cfg.controlled_joints == ("j1", "j2")
+
+    with pytest.raises(ValueError, match="not both"):
+        DifferentiationCfg(
+            mode="dynamics",
+            actuator_names=("a0",),
+            controlled_joints=("j1",),
+        )
+    with pytest.raises(ValueError, match="dynamics mode"):
+        DifferentiationCfg(mode="kinematics", controlled_joints=("j1",))
+    with pytest.raises(ValueError, match="Duplicate controlled_joints"):
+        DifferentiationCfg(mode="dynamics", controlled_joints=("j1", "j1"))
+    with pytest.raises(TypeError, match="sequence of joint names"):
+        DifferentiationCfg(mode="dynamics", controlled_joints=("",))
+
+    # 2. Build a real minimal MuJoCo model with 2 joints, 2 position actuators + 2 velocity dampers.
+    xml = """
+    <mujoco model="view_test">
+      <compiler angle="radian"/>
+      <worldbody>
+        <body name="base" pos="0 0 0.5">
+          <freejoint name="root_free"/>
+          <geom type="box" size="0.1 0.1 0.1" mass="1.5"/>
+          <body name="link_a" pos="0.2 0 0">
+            <joint name="robot_j1" type="hinge" axis="0 1 0" range="-1.5 1.5"/>
+            <geom type="capsule" size="0.02 0.1" mass="0.5"/>
+          </body>
+          <body name="link_b" pos="-0.2 0 0">
+            <joint name="robot_j2" type="hinge" axis="0 1 0" range="-2.0 2.0"/>
+            <geom type="capsule" size="0.02 0.1" mass="0.4"/>
+          </body>
+        </body>
+      </worldbody>
+      <actuator>
+        <general name="pos_j1" joint="robot_j1" gainprm="50" biasprm="0 -50 0" ctrllimited="true" ctrlrange="-1.2 1.2"/>
+        <general name="vel_j1" joint="robot_j1" gainprm="5" biasprm="0 0 -5"/>
+        <general name="pos_j2" joint="robot_j2" gainprm="80" biasprm="0 -80 0"/>
+        <general name="vel_j2" joint="robot_j2" gainprm="8" biasprm="0 0 -8"/>
+      </actuator>
+    </mujoco>
+    """
+    mj_model = mujoco.MjModel.from_xml_string(xml)
+    num_envs = 2
+
+    class _FakeArray:
+        def __init__(self, arr: np.ndarray) -> None:
+            self._arr = arr
+
+        def numpy(self) -> np.ndarray:
+            return self._arr
+
+    # 3 bodies per world in Newton order (worldbody=0 excluded -> base=0, link_a=1, link_b=2).
+    raw_map = np.array([[-1, 0, 1, 2], [-1, 3, 4, 5]], dtype=np.int32)
+    fake_inner = types.SimpleNamespace(
+        model=types.SimpleNamespace(body_count=num_envs * 3),
+        mjc_body_to_newton=_FakeArray(raw_map),
+        mjw_data=types.SimpleNamespace(
+            mocap_pos=_FakeArray(np.zeros((num_envs, 0, 3), dtype=np.float32))
+        ),
+    )
+    fake_adjoint = types.SimpleNamespace(_model=mj_model, _inner=fake_inner)
+    fake_service = types.SimpleNamespace(
+        adjoint=fake_adjoint,
+        device=torch.device("cpu"),
+        param_spec=types.SimpleNamespace(
+            actuator_names=("pos_j1", "vel_j1", "pos_j2", "vel_j2")
+        ),
+    )
+
+    view = DifferentiableDynamicsView(
+        fake_service, num_envs, controlled_joints=("j2", "j1")
+    )
+    assert (view.nq, view.nv, view.nu, view.num_movable_bodies) == (
+        mj_model.nq,
+        mj_model.nv,
+        4,
+        3,
+    )
+    assert view.bodies_per_world == 3
+    # Suffix resolution ("j1" -> "robot_j1", "j2" -> "robot_j2").
+    assert view.position_actuator_indices(("j2", "j1")) == (2, 0)
+    assert view.joint_position_stiffness("j1") == pytest.approx(50.0)
+    assert view.joint_position_stiffness("j2") == pytest.approx(80.0)
+    lo, hi = view.position_actuator_limits(("j1", "j2"))
+    # j1 is ctrl-limited [-1.2, 1.2], j2 falls back to jnt_range [-2.0, 2.0].
+    torch.testing.assert_close(lo, torch.tensor([-1.2, -2.0]))
+    torch.testing.assert_close(hi, torch.tensor([1.2, 2.0]))
+    q_adr, d_adr, local_b = view.free_joint_addresses("base")
+    assert (q_adr, d_adr, local_b) == (0, 0, 0)
+    assert view.body_mass("base") == pytest.approx(1.5)
+    assert view.body_wrench_slot("link_a") == 1
+    torch.testing.assert_close(view.world_origins(), torch.zeros((num_envs, 3)))
+
+    # Differentiable body_poses and body_wrench_tensor preserve gradients.
+    body_q = torch.zeros((num_envs * 3, 7), requires_grad=True)
+    fake_state = types.SimpleNamespace(
+        physical={"body_q": body_q},
+        history={"mujoco_state": torch.zeros((num_envs, mj_model.nq + mj_model.nv))},
+    )
+    pos, quat = view.body_poses(
+        fake_state, ("link_a", "link_b"), origin=torch.ones((num_envs, 3))
+    )
+    assert pos.shape == (num_envs, 2, 3) and quat.shape == (num_envs, 2, 4)
+    pos.sum().backward()
+    assert body_q.grad is not None and body_q.grad.abs().sum() > 0
+
+    w = torch.tensor([[1.0, 2.0, 3.0, 0.0, 0.0, 0.0]] * num_envs, requires_grad=True)
+    packed = view.body_wrench_tensor("link_a", w)
+    assert packed.shape == (num_envs, 3, 6)
+    torch.testing.assert_close(packed[:, 1], w)
+    torch.testing.assert_close(packed[:, 0], torch.zeros_like(w))
+    packed.sum().backward()
+    torch.testing.assert_close(w.grad, torch.ones_like(w))
+
+    # 3. _SceneTransition scatter-writes controlled_joints into native target tensor,
+    #    zeroes velocity-damping slots, and keeps gradients intact.
+    captured_targets: list[torch.Tensor] = []
+
+    def _fake_step(state, control, *, parameters=None, dt=0.01, publish=False):
+        del parameters, dt, publish
+        captured_targets.append(control["target"])
+        return state
+
+    transition = _SceneTransition.__new__(_SceneTransition)
+    transition.mode = "dynamics"
+    transition.scene = types.SimpleNamespace(functional_step=_fake_step)
+    transition.service = fake_service
+    transition.binding = None
+    transition._dynamics_view = view
+    transition._controlled_joints = ("j2", "j1")
+    transition._controlled_slot_to_col = {2: 0, 0: 1}
+    transition._controlled_num_joints = 2
+    transition._num_actuators = 4
+    transition._target_indices = None
+    transition._compute_impulse = False
+    transition.intervals = 1
+    transition.dt = 0.01
+    transition.check_current = lambda: None
+
+    action_targets = torch.tensor([[0.7, -0.3], [0.2, 0.9]], requires_grad=True)
+    transition.advance(fake_state, {"target": action_targets})
+    assert len(captured_targets) == 1
+    native = captured_targets[0]
+    assert native.shape == (num_envs, 4)
+    # Slot 0 <- j1 (col 1), slot 1 <- 0 (vel damper), slot 2 <- j2 (col 0), slot 3 <- 0.
+    torch.testing.assert_close(native[:, 0], action_targets[:, 1])
+    torch.testing.assert_close(native[:, 1], torch.zeros(num_envs))
+    torch.testing.assert_close(native[:, 2], action_targets[:, 0])
+    torch.testing.assert_close(native[:, 3], torch.zeros(num_envs))
+    (native * torch.tensor([1.0, 5.0, 3.0, 7.0])).sum().backward()
+    torch.testing.assert_close(
+        action_targets.grad, torch.tensor([[3.0, 1.0], [3.0, 1.0]])
+    )
+
+    with pytest.raises(ValueError, match="controlled_joints columns"):
+        transition.advance(fake_state, {"target": torch.zeros((num_envs, 3))})
+
+    # 4. env.dynamics_view exposes the view in managed dynamics mode and rejects other modes.
+    env = DifferentiableEnv.__new__(DifferentiableEnv)
+    env._managed = True
+    env._closed = False
+    env._executor = transition
+    env.cfg = types.SimpleNamespace(differentiation=cfg)
+    assert env.dynamics_view is view
+    env.cfg = types.SimpleNamespace(
+        differentiation=DifferentiationCfg(mode="kinematics")
+    )
+    with pytest.raises(RuntimeError, match="managed dynamics mode"):
+        _ = env.dynamics_view
 
 
 if __name__ == "__main__":

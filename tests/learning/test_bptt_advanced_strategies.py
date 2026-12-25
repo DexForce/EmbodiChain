@@ -349,13 +349,144 @@ def test_override_can_promote_an_alias_without_hiding_a_canonical_mode(
 
 
 def test_advanced_strategies_are_registered_with_aliases() -> None:
+    from types import SimpleNamespace
+    import gymnasium as gym
+    from embodichain.learning.rl import (
+        AdversarialDRCfg,
+        DifferentiationSpec,
+        TruncatedBPTTStrategy,
+    )
+
     names = get_registered_bptt_strategy_names()
-    assert "checkpointed_bptt" in names
-    assert "adaptive_truncated_bptt" in names
+    assert names == [
+        "adaptive_truncated_bptt",
+        "checkpointed_bptt",
+        "complete",
+        "segmented",
+    ]
     assert normalize_rollout_mode("checkpointed") == "checkpointed_bptt"
     assert normalize_rollout_mode("ahac") == "adaptive_truncated_bptt"
+    assert normalize_rollout_mode("truncated_bptt") == "segmented"
     assert isinstance(build_bptt_strategy("checkpointed"), CheckpointedBPTTStrategy)
     assert isinstance(build_bptt_strategy("ahac"), AdaptiveTruncatedBPTTStrategy)
+
+    eager = build_bptt_strategy("segmented")
+    assert isinstance(eager, TruncatedBPTTStrategy)
+    assert eager.use_cuda_graph is False
+
+    cg = build_bptt_strategy("segmented", use_cuda_graph=True, warmup_steps=3)
+    assert isinstance(cg, TruncatedBPTTStrategy)
+    assert cg.use_cuda_graph is True
+    assert cg.warmup_steps == 3
+
+    # Eager and CUDA-Graph modes share identical segmented checkpoint semantics.
+    cfg_eager = DifferentiableTrainerCfg(
+        rollout_mode="segmented", segment_length=8, update_horizon=8
+    )
+    cfg_cg = DifferentiableTrainerCfg(
+        rollout_mode="segmented",
+        use_cuda_graph=True,
+        segment_length=8,
+        update_horizon=8,
+    )
+    assert eager.checkpoint_trainer_config(
+        cfg_eager, SimpleNamespace(), 8
+    ) == cg.checkpoint_trainer_config(cfg_cg, SimpleNamespace(), 8)
+
+    # load_state_dict must invalidate captured CUDA graphs on resume.
+    assert cg._cuda_graph_runner is not None
+    cg._cuda_graph_runner._graph = SimpleNamespace()  # type: ignore[assignment]
+    cg._cuda_graph_runner._critic_graph = SimpleNamespace()  # type: ignore[assignment]
+    cg.load_state_dict({}, cfg_cg)
+    assert cg._cuda_graph_runner._graph is None
+    assert cg._cuda_graph_runner._critic_graph is None
+
+    with pytest.raises(ValueError, match="use_cuda_graph=True"):
+        TruncatedBPTTStrategy(use_cuda_graph=False, warmup_steps=3)
+
+    with pytest.raises(ValueError, match="update_horizon == segment_length"):
+        cg.validate_config(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=True,
+                segment_length=8,
+                update_horizon=16,
+            ),
+            16,
+        )
+
+    with pytest.raises(ValueError, match="adversarial_dr"):
+        cg.validate_config(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=True,
+                segment_length=8,
+                update_horizon=8,
+                adversarial_dr=AdversarialDRCfg(enabled=True),
+            ),
+            8,
+        )
+    cpu_env = SimpleNamespace(
+        device=torch.device("cpu"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        single_observation_space=gym.spaces.Box(-1.0, 1.0, shape=(4,)),
+    )
+    with pytest.raises(ValueError, match="CUDA"):
+        cg.validate_env(cpu_env)
+    no_replay_env = SimpleNamespace(
+        device=torch.device("cuda:0"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        differentiation_spec=DifferentiationSpec(
+            "dynamics", "same_step", 0.01, checkpoint_replay=False
+        ),
+        single_observation_space=gym.spaces.Box(-1.0, 1.0, shape=(4,)),
+    )
+    with pytest.raises(ValueError, match="checkpoint_replay"):
+        cg.validate_env(no_replay_env)
+    dict_obs_env = SimpleNamespace(
+        device=torch.device("cuda:0"),
+        capture_checkpoint_state=lambda: ((), {}),
+        restore_checkpoint_state=lambda t, m: None,
+        differentiation_spec=DifferentiationSpec(
+            "dynamics", "same_step", 0.01, checkpoint_replay=True
+        ),
+        single_observation_space=gym.spaces.Dict(
+            {"a": gym.spaces.Box(-1.0, 1.0, shape=(4,))}
+        ),
+    )
+    with pytest.raises(ValueError, match="1-D Box"):
+        cg.validate_env(dict_obs_env)
+
+    # Unsupported strategies fail fast when use_cuda_graph=True is requested.
+    env = _CheckpointedControlEnv(num_envs=2, dtype=torch.float32)
+    policy, algo = _make_policy_and_algo("apg", dtype=torch.float32)
+    with pytest.raises(ValueError, match="does not support use_cuda_graph=True"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                use_cuda_graph=True,
+                segment_length=4,
+                update_horizon=4,
+            ),
+            env,
+            policy,
+            algo,
+        )
+    with pytest.raises(ValueError, match="Conflicting use_cuda_graph"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=True,
+                bptt_options={"use_cuda_graph": False},
+                segment_length=4,
+                update_horizon=4,
+            ),
+            env,
+            policy,
+            algo,
+        )
 
 
 @pytest.mark.parametrize("algo_name", ["apg", "apg_actor_critic"])
@@ -1513,3 +1644,540 @@ def test_checkpointed_bptt_pass2_interrupt_restores_buffers_and_recovers() -> No
     assert all(p.grad is None for p in policy.parameters())
     metrics = trainer.update_once()
     assert metrics["skipped_update"] == 0.0
+
+
+class _TiledCheckpointedControlEnv:
+    """Deterministic CUDA-graph-safe env tiling a 2-world pair for invariance checks."""
+
+    def __init__(
+        self,
+        *,
+        num_envs: int,
+        device: str | torch.device = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> None:
+        assert num_envs % 2 == 0
+        self.num_envs = num_envs
+        self.device = torch.device(device)
+        self.dtype = dtype
+        self.single_observation_space = Box(-1000.0, 1000.0, (2,))
+        self.single_action_space = Box(-1000.0, 1000.0, (2,))
+        self._pos = torch.zeros((num_envs, 1), device=self.device, dtype=dtype)
+        self._vel = torch.zeros((num_envs, 1), device=self.device, dtype=dtype)
+        # Alternating mild/high gains ensure 0 < clipped_fraction < 1.
+        pair_gain = torch.tensor(
+            [[0.5], [8.0]], device=self.device, dtype=dtype
+        ).repeat(num_envs // 2, 1)
+        self._gain = pair_gain
+        self._zeros_done = torch.zeros(num_envs, device=self.device, dtype=torch.bool)
+
+    def _obs(self) -> torch.Tensor:
+        return torch.cat((self._pos, self._vel), dim=-1)
+
+    def reset(
+        self,
+        *,
+        seed: int | None = None,
+        options: Mapping[str, Any] | None = None,
+    ) -> tuple[torch.Tensor, dict[str, Any]]:
+        del seed, options
+        pair_pos = torch.tensor([[0.2], [1.2]], device=self.device, dtype=self.dtype)
+        self._pos = pair_pos.repeat(self.num_envs // 2, 1)
+        self._vel = -0.1 * self._pos
+        return self._obs(), {}
+
+    def step(
+        self,
+        action: torch.Tensor,
+    ) -> tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        dict[str, Any],
+    ]:
+        new_vel = (
+            0.85 * self._vel + self._gain * action[:, :1] - 0.1 * torch.sin(self._pos)
+        )
+        new_pos = self._pos + 0.3 * new_vel + 0.2 * self._gain * action[:, 1:2]
+        self._pos = new_pos
+        self._vel = new_vel
+        reward = -(self._pos[:, 0].square() + 0.2 * self._vel[:, 0].square())
+        obs = self._obs()
+        return (
+            obs,
+            reward,
+            self._zeros_done,
+            self._zeros_done,
+            {"terminal_observation": obs},
+        )
+
+    def detach_state(self) -> torch.Tensor:
+        self._pos = self._pos.detach()
+        self._vel = self._vel.detach()
+        return self._obs()
+
+    def capture_checkpoint_state(self) -> tuple[tuple[torch.Tensor, ...], Any]:
+        return (self._pos, self._vel), {}
+
+    def restore_checkpoint_state(
+        self,
+        state_tensors: tuple[torch.Tensor, ...],
+        metadata: Any,
+    ) -> torch.Tensor:
+        del metadata
+        self._pos, self._vel = state_tensors
+        return self._obs()
+
+    def close(self) -> None:
+        return None
+
+
+def test_action_adjoint_clip_is_invariant_to_num_envs_return_norm_and_grad_accum() -> (
+    None
+):
+    """Per-world action-adjoint clipping and metrics do not depend on B, H divisor, or grad accum."""
+
+    def run_ac(
+        *, num_envs: int, normalize_return: bool
+    ) -> tuple[dict[str, float], list[torch.Tensor]]:
+        env = _TiledCheckpointedControlEnv(num_envs=num_envs, dtype=torch.float64)
+        policy, algo = _make_policy_and_algo(
+            "apg_actor_critic",
+            obs_dim=2,
+            act_dim=2,
+            dtype=torch.float64,
+            normalize_return=normalize_return,
+            ent_coef=0.0,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                segment_length=4,
+                update_horizon=4,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_b2_norm, p_b2_norm = run_ac(num_envs=2, normalize_return=True)
+    m_b16_norm, p_b16_norm = run_ac(num_envs=16, normalize_return=True)
+    m_b2_raw, _ = run_ac(num_envs=2, normalize_return=False)
+
+    assert 0.0 < m_b2_norm["action_adjoint_clipped_fraction"] < 1.0
+    for other in (m_b16_norm, m_b2_raw):
+        assert other["action_adjoint_clipped_fraction"] == pytest.approx(
+            m_b2_norm["action_adjoint_clipped_fraction"], rel=1e-6, abs=1e-8
+        )
+        assert other["action_adjoint_preclip_mean_norm"] == pytest.approx(
+            m_b2_norm["action_adjoint_preclip_mean_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other["action_adjoint_preclip_max_norm"] == pytest.approx(
+            m_b2_norm["action_adjoint_preclip_max_norm"], rel=1e-6, abs=1e-8
+        )
+    assert m_b16_norm["grad_norm"] == pytest.approx(
+        m_b2_norm["grad_norm"], rel=1e-6, abs=1e-8
+    )
+    for p2, p16 in zip(p_b2_norm, p_b16_norm, strict=True):
+        torch.testing.assert_close(p16, p2, rtol=1e-6, atol=1e-8)
+
+    def run_apg(
+        *, num_envs: int, grad_accum: int
+    ) -> tuple[dict[str, float], list[torch.Tensor]]:
+        env = _TiledCheckpointedControlEnv(num_envs=num_envs, dtype=torch.float64)
+        policy, algo = _make_policy_and_algo(
+            "apg",
+            obs_dim=2,
+            act_dim=2,
+            dtype=torch.float64,
+            ent_coef=0.0,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                update_horizon=4,
+                gradient_accumulation_steps=grad_accum,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_a2, p_a2 = run_apg(num_envs=2, grad_accum=1)
+    m_a16, p_a16 = run_apg(num_envs=16, grad_accum=1)
+    m_a2_acc2, p_a2_acc2 = run_apg(num_envs=2, grad_accum=2)
+
+    assert 0.0 < m_a2["action_adjoint_clipped_fraction"] < 1.0
+    for other_m, other_p in ((m_a16, p_a16), (m_a2_acc2, p_a2_acc2)):
+        assert other_m["action_adjoint_clipped_fraction"] == pytest.approx(
+            m_a2["action_adjoint_clipped_fraction"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["action_adjoint_preclip_mean_norm"] == pytest.approx(
+            m_a2["action_adjoint_preclip_mean_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["action_adjoint_preclip_max_norm"] == pytest.approx(
+            m_a2["action_adjoint_preclip_max_norm"], rel=1e-6, abs=1e-8
+        )
+        assert other_m["grad_norm"] == pytest.approx(
+            m_a2["grad_norm"], rel=1e-6, abs=1e-8
+        )
+        for p_ref, p_cur in zip(p_a2, other_p, strict=True):
+            torch.testing.assert_close(p_cur, p_ref, rtol=1e-6, atol=1e-8)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+@pytest.mark.parametrize("normalize_return", [True, False])
+def test_cuda_graph_tbptt_action_adjoint_clipping_matches_eager_gpu(
+    normalize_return: bool,
+) -> None:
+    """CUDA-Graph segmented TBPTT matches eager row-loss-scaled adjoint clipping and metrics."""
+
+    def run(*, use_cuda_graph: bool) -> tuple[dict[str, float], list[torch.Tensor]]:
+        device = torch.device("cuda:0")
+        env = _TiledCheckpointedControlEnv(
+            num_envs=8, device=device, dtype=torch.float32
+        )
+        torch.manual_seed(123)
+        actor = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2))
+        critic = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1))
+        policy = ActorCritic(2, 2, device, actor=actor, critic=critic)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=2,
+                critic_minibatches=2,
+                gamma=0.95,
+                gae_lambda=0.85,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+                normalize_return=normalize_return,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=4,
+                update_horizon=4,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+                bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    m_eager, p_eager = run(use_cuda_graph=False)
+    m_cg, p_cg = run(use_cuda_graph=True)
+
+    assert m_cg["cuda_graph_replayed"] == 1.0
+    assert 0.0 < m_eager["action_adjoint_clipped_fraction"] < 1.0
+    assert m_cg["action_adjoint_clipped_fraction"] == pytest.approx(
+        m_eager["action_adjoint_clipped_fraction"], rel=1e-5, abs=1e-6
+    )
+    assert m_cg["action_adjoint_preclip_mean_norm"] == pytest.approx(
+        m_eager["action_adjoint_preclip_mean_norm"], rel=1e-4, abs=1e-5
+    )
+    assert m_cg["action_adjoint_preclip_max_norm"] == pytest.approx(
+        m_eager["action_adjoint_preclip_max_norm"], rel=1e-4, abs=1e-5
+    )
+    assert m_cg["grad_norm"] == pytest.approx(m_eager["grad_norm"], rel=1e-4, abs=1e-5)
+    for pe, pc in zip(p_eager, p_cg, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+def test_cuda_graph_tbptt_edge_case_parity_gpu() -> None:
+    """Verify CUDA-Graph TBPTT parity for dropped adjoints, soft continuation, BatchNorm critic, and custom policy."""
+    device = torch.device("cuda:0")
+
+    # 1. All-dropped non-finite action adjoints skip actor optimizer step (preserving Adam momentum).
+    class _PoisonableControlEnv(_TiledCheckpointedControlEnv):
+        def __init__(self) -> None:
+            super().__init__(num_envs=4, device=device, dtype=torch.float32)
+            self.poison_flag = torch.zeros((), dtype=torch.bool, device=device)
+            self._nan_scalar = torch.tensor(
+                float("nan"), dtype=torch.float32, device=device
+            )
+
+        def step(self, action: torch.Tensor):
+            if action.requires_grad:
+                action = action.clone()
+                action.register_hook(
+                    lambda g: torch.where(self.poison_flag, self._nan_scalar, g)
+                )
+            return super().step(action)
+
+    torch.manual_seed(71)
+    env_p = _PoisonableControlEnv()
+    policy_p = ActorCritic(
+        2,
+        2,
+        device,
+        actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+        critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
+    )
+    algo_p = APGActorCritic(
+        APGActorCriticCfg(
+            device="cuda:0",
+            optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-2),
+            critic_optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-2),
+            critic_epochs=1,
+            critic_minibatches=1,
+            ent_coef=0.0,
+            max_grad_norm=100.0,
+            critic_max_grad_norm=100.0,
+        ),
+        policy_p,
+    )
+    trainer_p = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="segmented",
+            use_cuda_graph=True,
+            segment_length=4,
+            update_horizon=4,
+            action_adjoint_max_norm=1e4,
+            deterministic_actions=True,
+            bptt_options={"warmup_steps": 1},
+        ),
+        env_p,
+        policy_p,
+        algo_p,
+    )
+    m_ok = trainer_p.update_once()
+    assert m_ok["cuda_graph_replayed"] == 1.0
+    assert m_ok["skipped_update"] == 0.0
+    actor_before = nn.utils.parameters_to_vector(policy_p.actor.parameters()).detach()
+    critic_before = nn.utils.parameters_to_vector(policy_p.critic.parameters()).detach()
+
+    env_p.poison_flag.fill_(True)
+    m_drop = trainer_p.update_once()
+    actor_after = nn.utils.parameters_to_vector(policy_p.actor.parameters()).detach()
+    critic_after = nn.utils.parameters_to_vector(policy_p.critic.parameters()).detach()
+    assert m_drop["skipped_update"] == 1.0
+    assert m_drop["skipped_excessive_gradient"] == 0.0
+    assert m_drop["action_adjoint_nonfinite_fraction"] == pytest.approx(1.0)
+    assert torch.equal(actor_before, actor_after)
+    assert torch.equal(critic_before, critic_after)
+
+    algo_p.cfg.skip_nonfinite_updates = False
+    with pytest.raises(FloatingPointError, match="non-finite action adjoints"):
+        trainer_p.update_once()
+
+    # 2. Soft continuation (< 1 and 0) weights critic identically to eager SHAC without `valid`.
+    class _SoftContinuationEnv(_TiledCheckpointedControlEnv):
+        def __init__(self) -> None:
+            super().__init__(num_envs=4, device=device, dtype=torch.float32)
+            self._soft = torch.tensor(
+                [1.0, 0.5, 0.25, 0.0], dtype=torch.float32, device=device
+            )
+
+        def step(self, action: torch.Tensor):
+            obs, rew, term, trunc, info = super().step(action)
+            info["continuation"] = self._soft
+            return obs, rew, term, trunc, info
+
+    def run_soft(*, use_cuda_graph: bool):
+        torch.manual_seed(72)
+        env = _SoftContinuationEnv()
+        policy = ActorCritic(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+            critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=1,
+                critic_minibatches=1,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=4,
+                update_horizon=4,
+                deterministic_actions=True,
+                bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.critic.parameters()]
+
+    ms_eager, cs_eager = run_soft(use_cuda_graph=False)
+    ms_cg, cs_cg = run_soft(use_cuda_graph=True)
+    assert ms_cg["cuda_graph_replayed"] == 1.0
+    assert ms_eager["critic_weight_mean"] < 0.9
+    assert ms_cg["critic_weight_mean"] == pytest.approx(
+        ms_eager["critic_weight_mean"], rel=1e-5, abs=1e-6
+    )
+    assert ms_cg["critic_loss"] == pytest.approx(
+        ms_eager["critic_loss"], rel=1e-4, abs=1e-5
+    )
+    for pe, pc in zip(cs_eager, cs_cg, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+    # 3. Captured critic freezes BatchNorm during target evaluation and restores training mode for regression.
+    class _FlattenedBatchNorm1d(nn.Module):
+        def __init__(self, features: int) -> None:
+            super().__init__()
+            self.bn = nn.BatchNorm1d(features)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.bn(x.reshape(-1, x.shape[-1])).reshape_as(x)
+
+    def run_bn_critic(*, use_cuda_graph: bool):
+        torch.manual_seed(73)
+        env = _TiledCheckpointedControlEnv(
+            num_envs=4, device=device, dtype=torch.float32
+        )
+        bn_wrap = _FlattenedBatchNorm1d(8)
+        bn = bn_wrap.bn
+        with torch.no_grad():
+            bn.running_mean.fill_(0.75)
+            bn.running_var.fill_(2.5)
+        policy = ActorCritic(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+            critic=nn.Sequential(nn.Linear(2, 8), bn_wrap, nn.Tanh(), nn.Linear(8, 1)),
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=1,
+                critic_minibatches=1,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=4,
+                update_horizon=4,
+                deterministic_actions=True,
+                bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        if use_cuda_graph:
+            assert trainer.bptt_strategy._cuda_graph_runner._critic_graph is not None
+        return (
+            metrics,
+            bn.running_mean.detach().clone(),
+            bn.running_var.detach().clone(),
+            int(bn.num_batches_tracked.item()),
+            [p.detach().clone() for p in policy.critic.parameters()],
+        )
+
+    mb_e, rm_e, rv_e, nbt_e, cb_e = run_bn_critic(use_cuda_graph=False)
+    mb_c, rm_c, rv_c, nbt_c, cb_c = run_bn_critic(use_cuda_graph=True)
+    assert nbt_c == nbt_e == 1
+    assert mb_c["critic_target_mean"] == pytest.approx(
+        mb_e["critic_target_mean"], rel=1e-4, abs=1e-5
+    )
+    torch.testing.assert_close(rm_c, rm_e, rtol=1e-4, atol=1e-5)
+    torch.testing.assert_close(rv_c, rv_e, rtol=1e-4, atol=1e-5)
+    for pe, pc in zip(cb_e, cb_c, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+    # 4. Custom policy overriding get_differentiable_action() is honored in CUDA Graph mode.
+    class _ScaledTanhActorCritic(ActorCritic):
+        def get_differentiable_action(self, tensordict, deterministic: bool = False):
+            out = super().get_differentiable_action(
+                tensordict, deterministic=deterministic
+            )
+            out["action"] = 0.25 * torch.tanh(out["action"])
+            return out
+
+    def run_custom_policy(*, use_cuda_graph: bool, scaled: bool):
+        torch.manual_seed(74)
+        env = _TiledCheckpointedControlEnv(
+            num_envs=4, device=device, dtype=torch.float32
+        )
+        cls = _ScaledTanhActorCritic if scaled else ActorCritic
+        policy = cls(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+            critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=1,
+                critic_minibatches=1,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=4,
+                update_horizon=4,
+                deterministic_actions=True,
+                bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        metrics = trainer.update_once()
+        return metrics, [p.detach().clone() for p in policy.actor.parameters()]
+
+    mc_e, pc_e = run_custom_policy(use_cuda_graph=False, scaled=True)
+    mc_g, pc_g = run_custom_policy(use_cuda_graph=True, scaled=True)
+    mc_plain, _ = run_custom_policy(use_cuda_graph=True, scaled=False)
+    assert mc_g["cuda_graph_replayed"] == 1.0
+    assert mc_g["objective"] != pytest.approx(mc_plain["objective"], rel=1e-2)
+    assert mc_g["objective"] == pytest.approx(mc_e["objective"], rel=1e-4, abs=1e-5)
+    assert mc_g["grad_norm"] == pytest.approx(mc_e["grad_norm"], rel=1e-4, abs=1e-5)
+    for pe, pc in zip(pc_e, pc_g, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)

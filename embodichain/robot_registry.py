@@ -299,7 +299,8 @@ def resolve_robot_cfg(
     if key == "DualArmRobot" and "base_robot" not in params and "ur10" not in specs:
         raise ValueError(
             "DualArmRobot needs an explicit registered base_robot or variant. "
-            "Install the default UR10 with pip install 'embodichain[extensions]'."
+            "Install the default UR10 with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
         )
     module_name, separator, class_name = spec["class_path"].partition(":")
     if not separator or not module_name or not class_name:

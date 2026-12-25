@@ -3,7 +3,9 @@
 RL orchestration lives in `embodichain/learning/rl/`; shared MLPs, normalization
 and layers live in `learning/models` and `learning/layers`. Package exports stay
 lazy; simulator imports stay in native Gym construction and lifecycle paths so
-lightweight learning environments remain independent.
+lightweight learning environments remain independent. Runtime teardown calls
+the outer environment's `close()`. Gym handles recorder and simulation teardown,
+including partial construction. Training and evaluation share that boundary.
 
 ## Entry Points
 
@@ -16,7 +18,7 @@ lightweight learning environments remain independent.
 | Policy API, registry and observation groups | `embodichain/learning/rl/policies/` |
 | Standard collection/storage | `embodichain/learning/rl/collector/`, `buffer/` |
 | Standard trainer and optimizer scheduling | `embodichain/learning/rl/utils/trainer.py`, `utils/optimizer.py` |
-| Differentiable collection/training | `embodichain/learning/rl/differentiable_trainer.py`, `bptt.py`, `collector/` |
+| Differentiable collection/training | `embodichain/learning/rl/differentiable_trainer.py`, `bptt.py`, `_truncated_bptt_cuda_graph.py`, `collector/` |
 | Completed-episode evaluation | `embodichain/learning/rl/evaluation.py` |
 | Checkpoint, manifest and policy Viewer | `embodichain/learning/rl/checkpoint.py`, `policy_evaluation/` |
 | Official deployment/agent settings | `extensions/src/embodichain/extensions/tasks/configs/tasks/<domain>/<task>/agents/` |
@@ -45,7 +47,11 @@ and when writing checkpoint configuration snapshots.
 Omitted renderer preserves file selection. Recording/eval camera demand is
 resolved before the first World. Ordinary simulator tasks use standard rollouts.
 An explicitly configured `DifferentiableEnv` with `supports_rl=True` can
-also use APG through this entry. Supported task IDs declare RL capability or
+use both differentiable algorithms (APG, APG Actor-Critic with `segmented`
+[eager or `use_cuda_graph: true` built on `embodichain/utils/cuda_graph.py`],
+`complete`, `checkpointed_bptt`, or `adaptive_truncated_bptt`/`ahac`) and standard
+on-policy baselines (PPO, GRPO via `SyncCollector`, without distributed mode
+or trainer events) through this entry. Supported task IDs declare RL capability or
 use a configuration-owned `rl_task` host; [Gym configuration](../env-framework/configuration.md)
 owns that registration. Direct Python callers arrange required discovery.
 
@@ -74,6 +80,12 @@ native physics collection with world-model APG updates; they do not use the
 simulator's `DifferentiableEnv` or differentiate contact physics.
 Their READMEs own physical setup, resource profiles and checkpoint qualification;
 native physics differences preclude strict upstream parity claims.
+
+A registered policy family can supply a task-owned workflow with
+`embodichain/learning/rl/_workflows.py`. Only recipes with an explicit
+`workflow` or `trainer.workflow` block take this path before generic
+environment assembly. The same provider scores motion runs in `eval-policy`.
+See the [online motion workflow](../robot-world-model/robot-world-model.md#online-motion-learning).
 
 ## Rollout and Trainer Routing
 

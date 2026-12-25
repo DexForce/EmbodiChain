@@ -165,8 +165,7 @@ class _FluidOnlineRuntime:
             assert bool(torch.isfinite(fluid.data.particle_state_w).all())
         finally:
             body = fluid = None
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
 
     def test_franka_gripper_stays_stable_with_inner_rigid_solver(self):
         from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -224,8 +223,7 @@ class _FluidOnlineRuntime:
             assert float((fingers[:, 0] - fingers[:, 1]).abs().max()) < 0.002
         finally:
             robot = fluid = None
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
 
     def test_normal_gym_partial_reset_does_not_advance_peer(self):
         from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -287,9 +285,8 @@ class _FluidOnlineRuntime:
             )
             assert env.elapsed_steps.tolist() == [0, 3]
         finally:
-            env.close(exit_process=False)
+            env.close()
             del env
-            SimulationManager.flush_cleanup_queue()
 
 
 def test_online_fluid_boundaries_and_reset_in_fresh_process():

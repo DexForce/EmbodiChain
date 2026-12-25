@@ -50,6 +50,7 @@ the initial scene, then call `prepare()` before reading or writing state.
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
     MassPropertiesCfg,
     RenderCfg,
     RigidBodyPhysicsCfg,
@@ -57,15 +58,14 @@ from embodichain.lab.sim.cfg import (
 )
 from embodichain.lab.sim.shapes import CubeCfg
 
-sim = SimulationManager(
+with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
-)
-try:
+) as sim:
     cube = sim.add_rigid_object(
         RigidObjectCfg(
             uid="cube",
@@ -80,9 +80,6 @@ try:
     selected_pose[:, 2] += 0.1
     cube.set_local_pose(selected_pose, env_ids=[0])
     sim.update(step=1, render_final_step=False)
-finally:
-    sim.destroy(exit_process=False)
-    SimulationManager.flush_cleanup_queue()
 ```
 
 ### USD Import
@@ -186,7 +183,10 @@ share one assignment across the selection. See
 ### Utility & Identification
 
 `sim.get_rigid_object(uid)` retrieves the logical batch. `get_user_ids()`
-returns engine user IDs for its instances. `reset(env_ids=...)` restores the
+returns physical engine user IDs for its instances, while `get_render_ids()`
+returns per-environment render entity IDs matching camera `mask` outputs
+(including composed mesh/Gaussian companions and USD-native Gaussian visuals).
+`reset(env_ids=...)` restores the
 selected initial poses and captured mass properties and materials, then clears
 dynamics. Use `sim.remove_asset(uid)` or `sim.replace_rigid_object(cfg)` for
 topology changes supported by the current scene. Use the replacement's returned
@@ -215,6 +215,6 @@ linear_velocity = cube.body_data.lin_vel.clone()
 
 ## Related Topics
 
-- {doc}`Create Scene </tutorial/create_scene>` for a complete rendered setup.
+- {doc}`Record a scene video </tutorial/data/video>` for a complete rendered setup.
 - {doc}`sim_rigid_object_group` for batched collections with a member axis.
 - {doc}`sensors/contact_sensor` for selecting contact targets and observing forces.

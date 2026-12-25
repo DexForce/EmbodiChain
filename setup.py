@@ -53,20 +53,31 @@ class BuildPy(build_py):
                 "embodichain_sensors",
                 "embodichain_solvers",
                 "embodichain_tasks",
-                "embodichain/_json_contract.py",
-                "embodichain/_material_catalog.py",
-                "embodichain/neural_planning.py",
-                "embodichain/planner_registry.py",
-                "embodichain/lab/_scene_config",
-                "embodichain/lab/sim/atomic_actions",
-                "embodichain/toolkits/graspkit/scripts",
             ):
                 stale_path = Path(self.build_lib) / retired_path
                 if stale_path.is_symlink() or stale_path.is_file():
                     stale_path.unlink(missing_ok=True)
                 elif stale_path.is_dir():
                     shutil.rmtree(stale_path)
+            self._prune_removed_sources()
         super().run()
+
+    def _prune_removed_sources(self) -> None:
+        """Discard obsolete SDK modules left by incremental builds."""
+        source = THIS_DIR / "embodichain"
+        staged = Path(self.build_lib) / "embodichain"
+        if staged.is_symlink() or not source.is_dir():
+            return
+        for directory, children, files in os.walk(staged):
+            destination = Path(directory)
+            current = source / destination.relative_to(staged)
+            if "__init__.py" in files and not current.is_dir():
+                children.clear()
+                shutil.rmtree(destination)
+                continue
+            for name in files:
+                if name.endswith(".py") and not (current / name).is_file():
+                    (destination / name).unlink()
 
 
 class CleanCommand(Command):

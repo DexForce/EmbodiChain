@@ -28,7 +28,7 @@ from matplotlib.figure import Figure
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
-    DefaultPhysicsCfg,
+    NewtonPhysicsCfg,
     JointDrivePropertiesCfg,
 )
 from embodichain.lab.sim.sensors import SensorCfg
@@ -44,11 +44,11 @@ AXIS_COLORS = ("#c0392b", "#26704f", "#2b5bb0")
 
 def run_state(output: Path, device: str, video: bool) -> None:
     """Move a two-arena hinge and visualize arena 0 from batched outputs."""
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=VisualizationCfg(backend="none"),
-            physics_cfg=DefaultPhysicsCfg(device=device, gravity=(0, 0, 0)),
+            physics_cfg=NewtonPhysicsCfg(device=device, gravity=(0, 0, 0)),
             physics_dt=DT,
             render_cfg=SCENE_RENDER,
             enable_entity_gizmo=False,
@@ -57,10 +57,9 @@ def run_state(output: Path, device: str, video: bool) -> None:
             num_envs=2,
             enable_ground_plane=False,
         )
-    )
-    times, angles, speeds, frames = [], [], [], []
-    images = []
-    try:
+    ) as sim:
+        times, angles, speeds, frames = [], [], [], []
+        images = []
         hinge = sim.add_articulation(
             ArticulationCfg(
                 uid="arm",
@@ -114,9 +113,6 @@ def run_state(output: Path, device: str, video: bool) -> None:
             angles.append(encoder.get_data()["qpos"].cpu().numpy().copy()[:, 0])
             speeds.append(encoder.get_data()["qvel"].cpu().numpy().copy()[:, 0])
             frames.append(transform.get_data()["transform"][0].cpu().numpy().copy())
-    finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
 
     if np.ptp(np.asarray(angles)[:, 0]) < 0.2:
         raise RuntimeError("The simulated hinge did not advance.")

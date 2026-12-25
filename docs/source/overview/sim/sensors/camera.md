@@ -20,6 +20,7 @@ The {class}`CameraCfg` class defines the configuration for camera sensors. It in
 | `enable_mask` | `bool` | `False` | Enable segmentation mask capture. |
 | `enable_normal` | `bool` | `False` | Enable surface normal capture. |
 | `enable_position` | `bool` | `False` | Enable 3D position map capture. |
+| `gaussian_sort_mode` | `str` | `"depth"` | Per-camera Gaussian splat ordering (`"depth"` or `"radial"`, `approach="splatting"` only). |
 
 ## Camera Extrinsics
 
@@ -67,8 +68,26 @@ Retrieve sensor data using camera.get_data(). The data is returned as a dictiona
 | :--- | :--- | :--- | :--- |
 | `color` | `torch.uint8` | `(B, H, W, 4)` | RGBA image data. |
 | `depth` | `torch.float32` | `(B, H, W)` | Depth map in meters. |
-| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs. |
-| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors. |
+| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs (includes 3DGS Entity IDs matching `get_render_ids()`). |
+| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors (includes 3DGS world-space normals). |
 | `position` | `torch.float32` | `(B, H, W, 3)` | 3D Position map (OpenGL coords). |
 
 *Note: `B` represents the number of environments (batch size).*
+
+## Gaussian & Render Pipeline Controls
+
+When rendering 3D Gaussian Splatting scenes:
+
+- **Per-camera sort mode** (`approach="splatting"` only): configure
+  `CameraCfg(gaussian_sort_mode="depth" | "radial")` or switch at runtime with
+  `camera.set_gaussian_sort_mode("radial", env_ids=...)` and inspect with
+  `camera.get_gaussian_sort_mode(env_ids=...)`. Calling `camera.reset()`
+  restores the configured default for the selected environments.
+- **Runtime pipeline switching**: call
+  `camera.set_render_pipeline(renderer, gaussians=True | False | None)` on a
+  multi-pipeline World to switch the camera group's native renderer and
+  optionally enable or disable Gaussian composition on that target; read back
+  the active state with `camera.get_render_pipeline_state()`.
+- **Capability inspection**: call `camera.get_gaussian_capabilities()` to query
+  supported outputs (such as `gaussian_normals` and `gaussian_instance_ids`)
+  and native capture limits for the prepared camera group.

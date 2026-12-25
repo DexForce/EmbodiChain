@@ -14,26 +14,16 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Reuse the same Atomic Skills with six robots and interchangeable grippers.
-
-Change --robot and --gripper; neither task recipe branches on hardware.
-Physical calibration is owned by examples/sim/atomic_skill/embodiments.py.
-"""
+"""Switch the hardware binding without changing the object goal."""
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+import argparse
 
 import torch
-from embodichain.utils import logger, set_seed
 
+from embodichain.lab.sim import SimulationManager
 from embodichain.lab.sim.atomic_skills import (
-    SkillInvocation,
     AssembleAffordance,
     AssembleGoal,
     AtomicSkillEngine,
@@ -45,27 +35,61 @@ from embodichain.lab.sim.atomic_skills import (
     PickUpOptions,
     PlaceOptions,
     SceneEntityPose,
+    SkillInvocation,
     create_simulation_atomic_skill_engine,
 )
-from examples.sim.atomic_skill.embodiments import (
+from embodichain.utils import set_seed
+from embodichain.extensions.robots._manipulation.embodiments import (
     EmbodimentCfg,
-    MeasuredTaskCheck,
     create_embodiment,
     create_scene,
-    parse_arguments,
+    MeasuredTaskCheck,
 )
-from examples.sim.atomic_skill.support import (
-    _compile_demo,
+from embodichain.extensions.robots._manipulation.contacts import (
     create_antipodal_semantics,
     create_parallel_jaw_grasp_pose_generator,
-    create_tutorial_motion_generator,
-    create_tutorial_simulation,
-    prepare_tutorial_scene,
-    publish_tutorial_scene,
-    replay_trajectory,
-    run_tutorial,
-    serve_tutorial_scene,
 )
+
+if __package__:
+    from . import _lesson as lesson
+else:
+    try:
+        import _lesson as lesson
+    except ModuleNotFoundError:
+        from scripts.tutorials.atomic_skill import _lesson as lesson
+
+
+def parse_arguments() -> argparse.Namespace:
+    """Validate one of the calibrated task and tool combinations."""
+    parser = lesson.lesson_parser(
+        "Switch a task between robot setups.",
+        robots=("ur5", "franka", "arx5", "cobotmagic", "tianji", "w1_030"),
+    )
+    parser.set_defaults(robot=None)
+    parser.add_argument(
+        "--task", choices=("pick_place", "handover"), default="pick_place"
+    )
+    parser.add_argument(
+        "--gripper", choices=("auto", "pika", "dh_ag95"), default="auto"
+    )
+    args = parser.parse_args()
+    if args.robot is None:
+        args.robot = "ur5" if args.task == "pick_place" else "w1_030"
+    robots = (
+        ("ur5", "franka", "arx5")
+        if args.task == "pick_place"
+        else ("cobotmagic", "tianji", "w1_030")
+    )
+    if args.robot not in robots:
+        parser.error(f"{args.task} supports robots {', '.join(robots)}")
+    mounted = args.robot in ("ur5", "w1_030")
+    if args.gripper != "auto" and not mounted:
+        parser.error("--gripper pika/dh_ag95 is supported on ur5 and w1_030")
+    if args.gripper == "auto":
+        args.gripper = "pika" if mounted else "native"
+    if args.num_envs != 1:
+        parser.error("This walkthrough uses exactly one environment")
+    return args
 
 
 def pick_place(
@@ -84,6 +108,7 @@ def pick_place(
             control_parts=cfg.binding,
             motion_policy=policy,
             skill_options=PickUpOptions(
+                fixed_object_to_eef=cfg.fixed_object_to_eef,
                 pre_grasp_distance=0.10,
                 lift_height=0.12,
                 hand_interp_steps=60,
@@ -143,20 +168,22 @@ def handover(
 
 
 def main() -> None:
-    """Resolve hardware, bind resources, compile goals, and observe playback."""
+    """Run the selected task and measure the final position of the object."""
     args = parse_arguments()
     set_seed(0)
-    logger.log_info(
-        f"Selected task={args.task}, robot={args.robot}, gripper={args.gripper}"
-    )
-    cfg = create_embodiment(args)
-    sim = create_tutorial_simulation(args, arena_space=3.0)
-    robot, obj, pad = create_scene(sim, cfg)
-    publish_tutorial_scene(sim, args)
+    cfg = create_embodiment(args.robot, args.gripper, args.task)
+    with lesson.skill_scene(args) as sim:
+        exercise(sim, args, cfg)
 
+
+def exercise(
+    sim: SimulationManager, args: argparse.Namespace, cfg: EmbodimentCfg
+) -> None:
+    """Keep the same two recipes while the embodiment supplies the resources."""
+    robot, obj, pad = create_scene(sim, cfg)
     # 1. Hardware bindings and named jaw commands form the skill interface.
     engine = create_simulation_atomic_skill_engine(
-        motion_generator=create_tutorial_motion_generator(robot, args.planner),
+        motion_generator=lesson.make_motion(robot, args.planner),
         scene_entities=(obj, pad),
         control_profiles=cfg.command_profiles(robot.device),
         grasp_pose_generators={
@@ -187,41 +214,29 @@ def main() -> None:
     recipe = pick_place if args.task == "pick_place" else handover
     invocations = recipe(engine, semantics, cfg, target, place_goal)
 
-    # 3. Compilation predicts attachments for subsequent goals, without stepping
-    # physics. Command completion alone does not establish a successful grasp.
-    wait = prepare_tutorial_scene(
-        sim, args, "Inspect the embodiment, then press Enter..."
-    )
+    wait = lesson.prepare_viewer(sim, args)
     context = engine.initial_context(control_dt=sim.sim_config.physics_dt)
-    compiled = _compile_demo(engine, args, invocations, context)
+    requests = lesson.prepared_requests(engine, invocations, context)
+    compiled = engine.compile(requests, context)
     if not bool(compiled.plan_success.all()):
-        logger.log_info(
-            'Measured result: {"planning_success": false, "playback_completed": false, "task_success": null}'
-        )
-        raise RuntimeError(
-            f"Planning failed for {args.robot}/{args.gripper}: "
-            f"{[p.plan_success.tolist() for p in compiled.skill_plans]}"
-        )
-
-    # 4. The host executes the commands and reads actual physical observations.
+        raise RuntimeError("Could not plan the selected task")
     measured = MeasuredTaskCheck(cfg, robot, obj, compiled)
     x, y, z = cfg.task_origin
-    replay_trajectory(
+    lesson.replay(
         sim,
         robot,
         compiled.trajectory,
         args,
         video_prefix=f"{args.task}_{args.robot}_{args.gripper}",
         hold_steps=100,
-        on_trajectory_step=measured.observe,
         look_at=cfg.preview_look_at
-        or ((x - 1.1, y - 1.0, z + 0.9), (x, y, z + 0.1), (0, 0, 1)),
+        or ((x - 1.1, y - 1.0, z + 0.9), (x, y, z), (0.0, 0.0, 1.0)),
+        observe=measured.observe,
     )
     measured.finish(sim, target)
     if wait:
         sim.wait_for_input("Press Enter to finish...")
-    serve_tutorial_scene(sim, args)
 
 
 if __name__ == "__main__":
-    run_tutorial(main)
+    main()

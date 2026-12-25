@@ -41,7 +41,7 @@ def test_robot_entrypoint_selects_newton_backend(
     monkeypatch: pytest.MonkeyPatch,
     relative_path: str,
 ) -> None:
-    """Each robot smoke program must forward ``--physics newton``."""
+    """Robot launches must select Newton and release their world when the shell returns."""
     captured: dict[str, object] = {}
 
     class SimulationManagerCfgSpy:
@@ -67,8 +67,11 @@ def test_robot_entrypoint_selects_newton_backend(
         def open_viewer(self) -> None:
             pass
 
-        def destroy(self) -> None:
-            pass
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            captured["closed"] = True
 
     monkeypatch.setattr(sim_module, "SimulationManagerCfg", SimulationManagerCfgSpy)
     monkeypatch.setattr(sim_module, "SimulationManager", SimulationManagerSpy)
@@ -90,3 +93,4 @@ def test_robot_entrypoint_selects_newton_backend(
     assert isinstance(captured["physics_cfg"], NewtonPhysicsCfg)
     assert captured["device"] is None
     assert captured["physics_cfg"].device == "cuda:0"
+    assert captured["closed"] is True

@@ -411,8 +411,7 @@ def main() -> None:
         robot = None
         layers = []
         cameras = []
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

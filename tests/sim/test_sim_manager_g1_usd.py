@@ -204,8 +204,7 @@ def _check_g1(path: str, entry_point: str) -> None:
         finally:
             closures.clear()
             robot = scene = None
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
         assert dexsim.get_world_num() == 0
 
 
