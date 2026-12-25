@@ -380,6 +380,34 @@ def _rigid_uids(adapter: Any) -> dict[str, str]:
     }
 
 
+def _rigid_local_vertices(obj: Any) -> Any | None:
+    """Safely extract local rigid-object vertices without invoking DexSim's empty-mesh segfault path."""
+    import numpy as np
+
+    entities = getattr(obj, "_entities", None)
+    if entities:
+        ent0 = entities[0]
+        get_mesh = getattr(ent0, "get_mesh", None)
+        if callable(get_mesh):
+            for mesh_type in ("collision", "visual"):
+                try:
+                    verts, _ = get_mesh(mesh_type)
+                    arr = np.asarray(verts, dtype=np.float32)
+                    if arr.ndim == 2 and arr.shape[0] > 0 and arr.shape[1] == 3:
+                        return arr
+                except Exception:
+                    continue
+            return None
+
+    verts_fn = getattr(obj, "get_vertices", None)
+    if callable(verts_fn):
+        verts = verts_fn(env_ids=[0], scale=True)
+        if hasattr(verts, "ndim") and verts.numel() > 0:
+            v = verts[0] if verts.ndim == 3 else verts
+            return v.detach().cpu().float().numpy()
+    return None
+
+
 def _snapshot_scene_geometry(sim: Any, robot: Any) -> dict[str, Any]:
     """Collect compact read-only object bounds, articulation limits, and EEF state at reset."""
     rigid_info: dict[str, Any] = {}
@@ -391,18 +419,14 @@ def _snapshot_scene_geometry(sim: Any, robot: Any) -> dict[str, Any]:
                 continue
             entry: dict[str, Any] = {}
             try:
-                verts_fn = getattr(obj, "get_vertices", None)
-                if callable(verts_fn):
-                    verts = verts_fn(env_ids=[0], scale=True)
-                    if hasattr(verts, "ndim") and verts.numel() > 0:
-                        v = verts[0] if verts.ndim == 3 else verts
-                        v_cpu = v.detach().cpu().float()
-                        lo = v_cpu.amin(dim=0).tolist()
-                        hi = v_cpu.amax(dim=0).tolist()
-                        ext = [hi[i] - lo[i] for i in range(3)]
-                        entry["local_aabb_min"] = [round(float(x), 4) for x in lo]
-                        entry["local_aabb_max"] = [round(float(x), 4) for x in hi]
-                        entry["extents_m"] = [round(float(x), 4) for x in ext]
+                v_np = _rigid_local_vertices(obj)
+                if v_np is not None and len(v_np) > 0:
+                    lo = v_np.min(axis=0).tolist()
+                    hi = v_np.max(axis=0).tolist()
+                    ext = [hi[i] - lo[i] for i in range(3)]
+                    entry["local_aabb_min"] = [round(float(x), 4) for x in lo]
+                    entry["local_aabb_max"] = [round(float(x), 4) for x in hi]
+                    entry["extents_m"] = [round(float(x), 4) for x in ext]
             except Exception:
                 pass
             if "extents_m" not in entry:
@@ -1208,7 +1232,7 @@ def run_diagnosis_in_process(
             env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
             env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
         else:
-            env_raw = {}
+            env_raw = raw_selector
         resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
             raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
         )
@@ -1326,7 +1350,7 @@ def run_multi_seed_diagnosis_in_process(
             env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
             env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
         else:
-            env_raw = {}
+            env_raw = raw_selector
         resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
             raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
         )
@@ -1599,7 +1623,7 @@ def aggregate_multi_seed_diagnosis(
 
 def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
     """Format a compact cross-seed diagnosis digest highlighting fragile segments."""
-    compact = {
+    compact: dict[str, Any] = {
         "schema": report.get("schema"),
         "renderer": report.get("renderer"),
         "seeds_run": report.get("seeds_run", []),
@@ -1610,14 +1634,19 @@ def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
         "first_failure_layer_counts": report.get("first_failure_layer_counts", {}),
         "fragile_segments": report.get("fragile_segments", []),
         "grasp_coverage_summary": report.get("grasp_coverage_summary", []),
-        "per_seed": report.get("per_seed", []),
+        "per_seed": [
+            {k: v for k, v in row.items() if v is not None}
+            for row in (report.get("per_seed") or ())
+            if isinstance(row, Mapping)
+        ],
     }
-    return json.dumps(compact, ensure_ascii=False, indent=2)
+    return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 
 def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
-    """Format a compact high-signal text+JSON digest for CLI or Codex consumption."""
-    ff = report.get("first_failure") or {}
+    """Format a compact high-signal JSON digest for CLI or Codex consumption."""
+    ff_raw = report.get("first_failure") or {}
+    ff = {k: v for k, v in ff_raw.items() if v is not None and v != {} and v != []}
     segments = list(report.get("segments") or [])
     first_failed_trace = None
     for s in segments:
@@ -1628,6 +1657,30 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
                 "samples": list(s["trace_samples"])[:6],
             }
             break
+
+    compact_segments: list[dict[str, Any]] = []
+    for s in segments:
+        jc = s.get("joint_continuity") or {}
+        row: dict[str, Any] = {
+            "id": s.get("segment_id"),
+            "name": s.get("name"),
+            "ok": s.get("success"),
+            "steps": s.get("steps"),
+        }
+        if not s.get("success") and s.get("outcome_kind"):
+            row["outcome"] = s.get("outcome_kind")
+        if jc.get("max_step_joint_delta_rad") is not None:
+            row["max_jump"] = jc.get("max_step_joint_delta_rad")
+        if jc.get("min_joint_limit_margin_rad") is not None:
+            row["min_margin"] = jc.get("min_joint_limit_margin_rad")
+        if s.get("unintended_disturbances"):
+            row["unintended_disturbances"] = s["unintended_disturbances"]
+        if s.get("runtime_failures"):
+            row["runtime_failures"] = s["runtime_failures"]
+        if s.get("plan_failures"):
+            row["plan_failures"] = s["plan_failures"]
+        compact_segments.append(row)
+
     compact: dict[str, Any] = {
         "schema": report.get("schema"),
         "seed": report.get("seed"),
@@ -1640,34 +1693,20 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
         "total_steps": report.get("total_steps"),
         "wall_s": report.get("wall_s"),
         "first_failure": ff,
-        "grasp_coverage": report.get("grasp_coverage", []),
-        "final_acceptance": report.get("final_acceptance"),
-        "segments": [
-            {
-                "id": s.get("segment_id"),
-                "name": s.get("name"),
-                "ok": s.get("success"),
-                "outcome": s.get("outcome_kind"),
-                "steps": s.get("steps"),
-                "max_joint_jump_rad": (s.get("joint_continuity") or {}).get(
-                    "max_step_joint_delta_rad"
-                ),
-                "min_limit_margin_rad": (s.get("joint_continuity") or {}).get(
-                    "min_joint_limit_margin_rad"
-                ),
-                "unintended_disturbances": s.get("unintended_disturbances", []),
-                "runtime_failures": s.get("runtime_failures", []),
-                "plan_failures": s.get("plan_failures", []),
-            }
-            for s in segments
-        ],
     }
+    if report.get("grasp_coverage"):
+        compact["grasp_coverage"] = report["grasp_coverage"]
+    if report.get("final_acceptance") is not None:
+        compact["final_acceptance"] = report["final_acceptance"]
+    compact["segments"] = compact_segments
     scene_geom = report.get("scene_geometry")
-    if isinstance(scene_geom, Mapping) and any(scene_geom.values()):
-        compact["scene_geometry"] = scene_geom
+    if isinstance(scene_geom, Mapping):
+        trimmed_geom = {k: v for k, v in scene_geom.items() if v}
+        if trimmed_geom:
+            compact["scene_geometry"] = trimmed_geom
     if first_failed_trace is not None:
         compact["first_failed_segment_trace"] = first_failed_trace
-    return json.dumps(compact, ensure_ascii=False, indent=2)
+    return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 
 def run_diagnosis_sandboxed(

@@ -22,9 +22,11 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 import difflib
+import errno
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 from typing import Any
@@ -134,14 +136,61 @@ def _resolve_component(
     )
 
 
+def _hardlink_tree(src: Path, dst: Path, *, overwrite: bool = False) -> None:
+    """Copy a directory tree using O(1) hardlinks where possible, preserving relative symlinks."""
+    src = src.resolve()
+    dst.mkdir(parents=True, exist_ok=True)
+    for root, dirs, files in os.walk(src, followlinks=False):
+        rel = Path(root).relative_to(src)
+        target_root = dst / rel
+        target_root.mkdir(parents=True, exist_ok=True)
+        kept_dirs: list[str] = []
+        for dname in dirs:
+            s_dir = Path(root) / dname
+            t_dir = target_root / dname
+            if s_dir.is_symlink():
+                if overwrite and (t_dir.exists() or t_dir.is_symlink()):
+                    if t_dir.is_symlink() or t_dir.is_file():
+                        t_dir.unlink()
+                    else:
+                        shutil.rmtree(t_dir)
+                if not t_dir.exists() and not t_dir.is_symlink():
+                    os.symlink(os.readlink(s_dir), t_dir)
+            else:
+                kept_dirs.append(dname)
+        dirs[:] = kept_dirs
+        for fname in files:
+            s_file = Path(root) / fname
+            t_file = target_root / fname
+            if t_file.exists() or t_file.is_symlink():
+                if not overwrite:
+                    continue
+                t_file.unlink()
+            if s_file.is_symlink():
+                os.symlink(os.readlink(s_file), t_file)
+                continue
+            try:
+                os.link(s_file, t_file)
+            except OSError as err:
+                if err.errno not in (errno.EXDEV, errno.EPERM, errno.EACCES):
+                    raise
+                shutil.copy2(s_file, t_file)
+
+
 def _localize_relative_resources(
     data: Any,
     *,
     owner_dir: Path,
     resources_dir: Path,
     copied: dict[Path, str],
+    preserve_assets_roots: tuple[Path, ...] = (),
 ) -> Any:
-    """Copy local relative resource files (e.g. ``./cable.usda``) into ``frozen/resources``."""
+    """Copy local relative resource files (e.g. ``./cable.usda``) into ``frozen/resources``.
+
+    Directory-scoped ``./assets/...`` references whose owner has a sibling ``assets/``
+    directory are kept intact so URDF/MTL/USD sibling mesh & texture paths continue to
+    resolve natively against the read-only staged ``assets/`` tree.
+    """
     if isinstance(data, dict):
         return {
             key: _localize_relative_resources(
@@ -149,6 +198,7 @@ def _localize_relative_resources(
                 owner_dir=owner_dir,
                 resources_dir=resources_dir,
                 copied=copied,
+                preserve_assets_roots=preserve_assets_roots,
             )
             for key, val in data.items()
         }
@@ -159,12 +209,18 @@ def _localize_relative_resources(
                 owner_dir=owner_dir,
                 resources_dir=resources_dir,
                 copied=copied,
+                preserve_assets_roots=preserve_assets_roots,
             )
             for item in data
         ]
     if isinstance(data, str) and (data.startswith("./") or data.startswith("../")):
         candidate = (owner_dir / data).resolve()
         if candidate.is_file():
+            if data.startswith("./assets/") and preserve_assets_roots:
+                if any(
+                    candidate.is_relative_to(root) for root in preserve_assets_roots
+                ):
+                    return data
             if candidate not in copied:
                 resources_dir.mkdir(parents=True, exist_ok=True)
                 stem = f"{len(copied):02d}_{candidate.name}"
@@ -299,19 +355,25 @@ def _collect_collision_glbs(env_cfg: Mapping[str, Any]) -> tuple[list[str], list
                 if isinstance(part, Mapping):
                     _inspect_shape(part.get("shape"))
 
-    for key in ("background", "rigid_object", "rigid_object_group"):
-        entries = sim.get(key)
-        if not isinstance(entries, list):
-            continue
-        for entry in entries:
-            if not isinstance(entry, Mapping):
+    def _inspect_container(container: Any) -> None:
+        if not isinstance(container, Mapping):
+            return
+        for key in ("background", "rigid_object", "rigid_object_group"):
+            entries = container.get(key)
+            if not isinstance(entries, list):
                 continue
-            _inspect_shape(entry.get("shape"))
-            cfgs = entry.get("rigid_objects")
-            if isinstance(cfgs, Mapping):
-                for sub in cfgs.values():
-                    if isinstance(sub, Mapping):
-                        _inspect_shape(sub.get("shape"))
+            for entry in entries:
+                if not isinstance(entry, Mapping):
+                    continue
+                _inspect_shape(entry.get("shape"))
+                cfgs = entry.get("rigid_objects")
+                if isinstance(cfgs, Mapping):
+                    for sub in cfgs.values():
+                        if isinstance(sub, Mapping):
+                            _inspect_shape(sub.get("shape"))
+
+    _inspect_container(sim)
+    _inspect_container(env_cfg)
     return standard, zup
 
 
@@ -340,6 +402,10 @@ def resolve_sim_renderer(
         effective_env = _merge_mapping(effective_env, env_ref["overrides"])
 
     standard_glbs, zup_glbs = _collect_collision_glbs(effective_env)
+    if selector_cfg is not effective_env:
+        sel_std, sel_zup = _collect_collision_glbs(selector_cfg)
+        standard_glbs.extend(p for p in sel_std if p not in standard_glbs)
+        zup_glbs.extend(p for p in sel_zup if p not in zup_glbs)
     declared = _extract_declared_renderer(selector_cfg, effective_env)
     details: dict[str, Any] = {
         "standard_collision_glbs": standard_glbs,
@@ -396,19 +462,50 @@ def _extract_program_segments(node: Any) -> list[dict[str, Any]]:
                     or (shorthand if isinstance(shorthand, str) else "")
                 )
                 calls: list[str] = []
+
+                def _collect_calls(sub: Any) -> None:
+                    if isinstance(sub, list):
+                        for child in sub:
+                            _collect_calls(child)
+                        return
+                    if not isinstance(sub, Mapping):
+                        return
+                    kind = str(sub.get("kind") or "").strip()
+                    if kind == "invoke" and isinstance(sub.get("call"), Mapping):
+                        call_obj = sub["call"]
+                        cname = (
+                            call_obj.get("call_id")
+                            or call_obj.get("semantic_id")
+                            or call_obj.get("kind")
+                            or call_obj.get("action")
+                        )
+                        if isinstance(cname, str):
+                            calls.append(cname)
+                        return
+                    if kind in ("sequence", "parallel"):
+                        for k in ("items", "steps", "body", "calls"):
+                            if k in sub:
+                                _collect_calls(sub[k])
+                        branches = sub.get("branches")
+                        if isinstance(branches, Mapping):
+                            for br in branches.values():
+                                _collect_calls(br)
+                        elif isinstance(branches, list):
+                            _collect_calls(branches)
+                        return
+                    cname = (
+                        sub.get("call_id")
+                        or sub.get("call")
+                        or sub.get("semantic_id")
+                        or sub.get("kind")
+                        or sub.get("action")
+                    )
+                    if isinstance(cname, str):
+                        calls.append(cname)
+
                 for body_key in ("calls", "steps", "body", "items"):
-                    raw_calls = item.get(body_key)
-                    if isinstance(raw_calls, list):
-                        for c in raw_calls:
-                            if isinstance(c, Mapping):
-                                cname = (
-                                    c.get("call")
-                                    or c.get("semantic_id")
-                                    or c.get("kind")
-                                    or c.get("action")
-                                )
-                                if isinstance(cname, str):
-                                    calls.append(cname)
+                    if body_key in item:
+                        _collect_calls(item[body_key])
                 validators = [
                     str(v.get("kind") or v.get("type") or "")
                     for v in (item.get("validators") or ())
@@ -695,6 +792,18 @@ def stage_workspace(
 
     copied_resources: dict[Path, str] = {}
     source_hashes: dict[str, str] = {str(selector_path): sha256_file(selector_path)}
+    asset_roots: list[Path] = []
+    selector_assets = selector_path.parent / "assets"
+    if selector_assets.is_dir():
+        asset_roots.append(selector_assets.resolve())
+
+    def _register_assets_root(owner_dir: Path) -> tuple[Path, ...]:
+        cand = owner_dir / "assets"
+        if cand.is_dir():
+            resolved = cand.resolve()
+            if resolved not in asset_roots:
+                asset_roots.append(resolved)
+        return tuple(asset_roots)
 
     def stage_frozen_component(
         container: dict[str, Any], key: str, target_name: str
@@ -704,11 +813,13 @@ def stage_workspace(
         )
         source_hashes[str(comp_path)] = sha256_file(comp_path)
         comp_data = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
+        roots = _register_assets_root(comp_path.parent)
         localized = _localize_relative_resources(
             comp_data,
             owner_dir=comp_path.parent,
             resources_dir=frozen_dir / "resources",
             copied=copied_resources,
+            preserve_assets_roots=roots,
         )
         dst = frozen_dir / target_name
         _write_yaml(dst, localized)
@@ -722,7 +833,10 @@ def stage_workspace(
             container[key] = f"frozen/{target_name}"
         return localized
 
-    env_cfg = stage_frozen_component(staged_selector, "environment", "env.yaml")
+    if "environment" in staged_selector:
+        env_cfg = stage_frozen_component(staged_selector, "environment", "env.yaml")
+    else:
+        env_cfg = staged_selector
     stage_frozen_component(staged_selector, "embodiment", "embodiment.yaml")
 
     has_evaluation = "evaluation" in staged_selector
@@ -771,11 +885,32 @@ def stage_workspace(
         _write_yaml(editable_dir / filename, doc)
         _write_yaml(host_baseline / filename, doc)
 
+    # Mirror read-only directory-scoped ./assets trees (e.g. URDF+Collision meshes,
+    # OBJ+MTL textures, USD scenes) via O(1) hardlinks so relative ./assets/... paths
+    # resolve identically from both task.yaml (/job/assets) and frozen/*.yaml (/job/frozen/assets).
+    has_assets = bool(asset_roots)
+    if has_assets:
+        host_assets = host_meta / "assets"
+        # Stage component asset roots first, then selector assets with overwrite so scene assets win.
+        ordered_roots = [
+            r
+            for r in asset_roots
+            if not (selector_assets.is_dir() and r == selector_assets.resolve())
+        ]
+        if selector_assets.is_dir():
+            ordered_roots.append(selector_assets.resolve())
+        for idx_root, root in enumerate(ordered_roots):
+            _hardlink_tree(root, host_assets, overwrite=(idx_root > 0))
+        _hardlink_tree(host_assets, work_dir / "assets")
+        frozen_assets_link = frozen_dir / "assets"
+        if not frozen_assets_link.exists() and not frozen_assets_link.is_symlink():
+            os.symlink("../assets", frozen_assets_link)
+
     _write_yaml(work_dir / "task.yaml", staged_selector)
 
     # Mirror pristine frozen artifacts outside /job so independent evaluation never trusts /job.
     shutil.copy2(work_dir / "task.yaml", host_meta / "task.yaml")
-    shutil.copytree(frozen_dir, host_frozen, dirs_exist_ok=True)
+    shutil.copytree(frozen_dir, host_frozen, dirs_exist_ok=True, symlinks=True)
 
     # Copy the debug-task-program Skill into /job/.agents/skills/<name>.
     skill_dst = work_dir / ".agents" / "skills" / skill_dir.name
@@ -841,10 +976,10 @@ def stage_workspace(
         name: sha256_file(work_dir / name) for name in ("task.yaml", "TASK_BRIEF.md")
     }
     for path in sorted(frozen_dir.rglob("*")):
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             frozen_hashes[path.relative_to(work_dir).as_posix()] = sha256_file(path)
     for path in sorted(skill_dst.rglob("*")):
-        if path.is_file():
+        if path.is_file() and not path.is_symlink():
             frozen_hashes[path.relative_to(work_dir).as_posix()] = sha256_file(path)
 
     manifest = {
@@ -861,6 +996,7 @@ def stage_workspace(
         "dev_verify_seeds": list(dev_verify_seeds),
         "confirm_seeds": list(confirm_seeds),
         "has_evaluation": has_evaluation,
+        "has_assets": has_assets,
         "blind_mask": blind_mask,
         "masked_paths": masked_paths,
         "fault_id": fault_spec.get("id") if fault_spec else None,
@@ -1072,8 +1208,13 @@ def audit_submission(output_dir: Path) -> dict[str, Any]:
         (eval_bundle / "editable").mkdir(parents=True, exist_ok=True)
         shutil.copy2(host_meta / "task.yaml", eval_bundle / "task.yaml")
         shutil.copytree(
-            host_meta / "frozen", eval_bundle / "frozen", dirs_exist_ok=True
+            host_meta / "frozen",
+            eval_bundle / "frozen",
+            dirs_exist_ok=True,
+            symlinks=True,
         )
+        if (host_meta / "assets").is_dir():
+            _hardlink_tree(host_meta / "assets", eval_bundle / "assets")
         for filename, content in files.items():
             (eval_bundle / "editable" / filename).write_bytes(content)
         report["eval_bundle"] = str(eval_bundle)

@@ -1649,3 +1649,283 @@ def test_cached_token_discount_and_staged_budget_checkpoints(
             max_sim_calls=1,
         )
     assert stats["token_summary"]["total_tokens"] == 200
+
+
+def test_scene_geometry_prefers_collision_mesh_and_avoids_unsafe_get_vertices() -> None:
+    import numpy as np
+
+    called_get_vertices = False
+
+    def _boom(**_kwargs):
+        nonlocal called_get_vertices
+        called_get_vertices = True
+        raise AssertionError(
+            "unsafe get_vertices must not be called when get_mesh exists"
+        )
+
+    ent_col = SimpleNamespace(
+        get_mesh=lambda kind: (
+            (
+                np.array([[-0.05, 0.0, -0.04], [0.05, 0.15, 0.04]], dtype=np.float32)
+                if kind == "collision"
+                else np.empty((0, 3), dtype=np.float32)
+            ),
+            np.empty((0, 3), dtype=np.int32),
+        )
+    )
+    ent_empty = SimpleNamespace(
+        get_mesh=lambda kind: (
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.int32),
+        )
+    )
+    obj_col = SimpleNamespace(
+        is_non_dynamic=False,
+        _entities=[ent_col],
+        get_vertices=_boom,
+        cfg=SimpleNamespace(shape=None),
+    )
+    obj_empty = SimpleNamespace(
+        is_non_dynamic=False,
+        _entities=[ent_empty],
+        get_vertices=_boom,
+        cfg=SimpleNamespace(shape=SimpleNamespace(size=[0.1, 0.2, 0.3])),
+    )
+    sim = SimpleNamespace(
+        get_rigid_object_uid_list=lambda: ["sign", "box"],
+        get_rigid_object={"sign": obj_col, "box": obj_empty}.get,
+    )
+    robot = SimpleNamespace(control_parts={})
+    geom = diagnosis._snapshot_scene_geometry(sim, robot)
+    assert not called_get_vertices
+    assert geom["rigid_objects"]["sign"]["extents_m"] == [0.1, 0.15, 0.08]
+    assert geom["rigid_objects"]["box"]["extents_m"] == [0.1, 0.2, 0.3]
+
+
+def test_resident_candidate_error_keeps_worker_alive_and_caches_diagnose_and_dev_gate(
+    job: workspace.StagedJob,
+    resources: dict,
+    stock: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(resident, "available", isolate.available)
+    runs = job.output_dir / "runs"
+    runs.mkdir()
+    for seed in (0, 101, 202):
+        _record(runs, seed, start=float(seed))
+        (runs / "traj_env0.pt").rename(runs / f"{seed}.pt")
+
+    worker_src = """
+import json, sys, shutil
+from pathlib import Path
+root = Path(sys.argv[1])
+def host(path):
+    return root / Path(path).relative_to('/runs')
+print(json.dumps({'event':'ready'}), flush=True)
+calls = 0
+for line in sys.stdin:
+    req = json.loads(line)
+    op = req['op']
+    if op == 'shutdown':
+        break
+    calls += 1
+    seed = req['seed']
+    if (root / 'bad_rebind').exists():
+        print(json.dumps(dict(id=req['id'], ok=False, op=op, phase='rebind',
+                              error_type='ValueError', error='invalid timing mode')), flush=True)
+        continue
+    reply = dict(id=req['id'], ok=True, returncode=0, worker_calls=calls)
+    if op == 'stock_run':
+        shutil.copyfile(root / f'{seed}.pt', host(req['trajectory_dir']) / 'traj_env0.pt')
+        host(req['log_path']).write_text('ok\\n')
+    else:
+        report = dict(seed=seed, success=True, completed=True, segments=[])
+        host(req['out_json_path']).write_text(json.dumps(report))
+    print(json.dumps(reply), flush=True)
+"""
+    with evaluator.SimBridge(
+        job,
+        **resources,
+        use_resident_worker=True,
+        per_call_timeout_s=10,
+        resident_boot_timeout_s=10,
+        resident_cmd_builder=lambda: [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            worker_src,
+            str(runs),
+        ],
+    ) as bridge:
+        # 1) Candidate rebind ValueError must NOT kill the worker or trigger cold fallback.
+        (runs / "bad_rebind").touch()
+        out_diag = bridge(["--diagnose"])
+        assert "invalid timing mode" in out_diag
+        assert bridge.stats["resident_boots"] == 1
+        assert bridge.stats.get("resident_fallbacks", 0) == 0
+        assert bridge.stats.get("resident_candidate_errors", 0) == 1
+        assert not stock.launched
+        # Edit YAML slightly so diagnose cache invalidates after clearing bad_rebind.
+        (runs / "bad_rebind").unlink()
+        integ = job.work_dir / "editable/integration.yaml"
+        integ.write_text(integ.read_text() + "\n# valid\n")
+
+        # 2) Identical --diagnose call hits cache (0 extra resident calls).
+        out1 = bridge(["--diagnose"])
+        calls_after_first = bridge.stats["resident_calls"]
+        out2 = bridge(["--diagnose"])
+        assert "(diagnose seed=0 cached)" in out2
+        assert bridge.stats["resident_calls"] == calls_after_first
+        assert bridge.stats["diagnose_cache_hits"] == 1
+        assert "(diagnose seed=0 resident)" in out1
+
+        # 3) Passing stock_single on seed=0 is reused by --verify-dev-seeds on identical hashes.
+        bridge([])
+        calls_before_gate = bridge.stats["resident_calls"]
+        bridge(["--verify-dev-seeds"])
+        # Only seeds 101 and 202 should invoke the resident worker; seed 0 is reused.
+        assert bridge.stats["resident_calls"] == calls_before_gate + 2
+        assert bridge.stats["dev_gate_seed_reuses"] == 1
+        gate = json.loads((runs / "sim-05/dev_gate.json").read_text())
+        assert gate["all_passed"] and gate["results"][0]["reused_from"] == "sim-04"
+        assert bridge.stats["resident_boots"] == 1
+
+
+def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "repo"
+    comp_dir = root / "components"
+    scene_dir = root / "scenes/01"
+    assets = scene_dir / "assets"
+    (assets / "robot/Collision").mkdir(parents=True)
+    (assets / "table").mkdir(parents=True)
+    comp_dir.mkdir(parents=True)
+    (assets / "robot/plan.urdf").write_text("<robot name='r'/>")
+    (assets / "robot/Collision/link.obj").write_text("v 0 0 0\n")
+    (assets / "table/table.obj").write_text("v 0 0 0\n")
+    (assets / "table/table.mtl").write_text("newmtl m\n")
+    (comp_dir / "assets").symlink_to("../scenes/01/assets")
+
+    (comp_dir / "dual.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "embodiment_id": "dual",
+                "simulation": {
+                    "solver_cfg": {"arm": {"urdf_path": "./assets/robot/plan.urdf"}}
+                },
+                "variants": {"special": {"simulation": {"uid": "special_robot"}}},
+            }
+        )
+    )
+    (comp_dir / "policy.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "policy_id": "p",
+                "effect_assurance": "verified",
+                "motion": {"velocity_limit": 2.0, "acceleration_limit": 10.0},
+            }
+        )
+    )
+    (scene_dir / "program.json").write_text(
+        json.dumps(
+            {
+                "program_id": "s01",
+                "program": {
+                    "kind": "sequence",
+                    "items": [
+                        {
+                            "kind": "segment",
+                            "name": "pick_obj",
+                            "steps": {
+                                "kind": "invoke",
+                                "call": {"kind": "pick", "object": "obj"},
+                            },
+                        },
+                        {
+                            "kind": "segment",
+                            "name": "park_arm",
+                            "steps": {
+                                "kind": "invoke",
+                                "call": {
+                                    "kind": "registered",
+                                    "call_id": "simulation.park",
+                                },
+                            },
+                        },
+                    ],
+                },
+            }
+        )
+    )
+    (scene_dir / "integration.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "integration_id": "s01",
+                "program_id": "s01",
+                "scene_binding": {"rigid_objects": []},
+                "profile": {"effect_monitors": {}},
+                "runtime_services": {},
+            }
+        )
+    )
+    selector = scene_dir / "task.yaml"
+    selector.write_text(
+        yaml.safe_dump(
+            {
+                "id": "inline_scene",
+                "physics": "default",
+                "background": [
+                    {
+                        "uid": "table",
+                        "shape": {
+                            "shape_type": "Mesh",
+                            "fpath": "./assets/table/table.obj",
+                        },
+                    }
+                ],
+                "embodiment": {
+                    "component": "../../components/dual.yaml",
+                    "variant": "special",
+                },
+                "task_program": {
+                    "program": "program.json",
+                    "integration": "integration.yaml",
+                    "execution_policy": {"component": "../../components/policy.yaml"},
+                },
+            }
+        )
+    )
+
+    staged = workspace.stage_workspace(
+        selector,
+        tmp_path / "out",
+        repo_root=root,
+        skill_dir=SKILL,
+        blind_mask=True,
+    )
+    assert staged.physics == "default"
+    assert staged.program_segment_count == 2
+    contract = json.loads(
+        (staged.work_dir / "frozen/preflight_contract.json").read_text()
+    )
+    assert [s["calls"] for s in contract["segments"]] == [
+        ["pick"],
+        ["simulation.park"],
+    ]
+    staged_task = yaml.safe_load((staged.work_dir / "task.yaml").read_text())
+    assert staged_task["embodiment"]["variant"] == "special"
+    emb_doc = yaml.safe_load((staged.work_dir / "frozen/embodiment.yaml").read_text())
+    assert (
+        emb_doc["simulation"]["solver_cfg"]["arm"]["urdf_path"]
+        == "./assets/robot/plan.urdf"
+    )
+    assert (staged.work_dir / "frozen/assets/robot/Collision/link.obj").is_file()
+    assert (staged.work_dir / "assets/table/table.mtl").is_file()
+
+    audit = workspace.audit_submission(staged.output_dir)
+    assert audit["passed"]
+    bundle = Path(audit["eval_bundle"])
+    assert (bundle / "assets/table/table.mtl").is_file()
+    assert (bundle / "frozen/assets/robot/Collision/link.obj").is_file()

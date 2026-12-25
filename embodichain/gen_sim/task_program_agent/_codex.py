@@ -281,7 +281,9 @@ def _client(
     ]
 
 
-def _settings(*, model_context_window: int | None = None) -> list[str]:
+def _settings(
+    *, model_context_window: int | None = None, has_assets: bool = False
+) -> list[str]:
     disabled_features = (
         "apps",
         "plugins",
@@ -291,9 +293,16 @@ def _settings(*, model_context_window: int | None = None) -> list[str]:
         "memories",
         "shell_snapshot",
     )
+    profile = (
+        _PROFILE.replace(
+            '"task.yaml"="read"}}', '"task.yaml"="read", "assets"="read"}}'
+        )
+        if has_assets
+        else _PROFILE
+    )
     args = [
         "-c",
-        _PROFILE,
+        profile,
         "-c",
         "permissions.lab.network.enabled=false",
         "-c",
@@ -369,7 +378,10 @@ def run_native(
     logs = output / "runs"
     logs.mkdir(parents=True, exist_ok=True)
     base = _client(work, source, logs, binary, auth, masked_paths=masked_paths)
-    settings = _settings(model_context_window=model_context_window)
+    settings = _settings(
+        model_context_window=model_context_window,
+        has_assets=(work / "assets").is_dir(),
+    )
 
     # Verify sandbox isolation before starting the model session.
     probe = (

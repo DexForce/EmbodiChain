@@ -36,7 +36,9 @@ from typing import Any
 import yaml
 
 from ._diagnose import (
+    SCHEMA_VERSION,
     aggregate_multi_seed_diagnosis,
+    classify_first_failure,
     format_diagnosis_summary,
     format_multi_seed_diagnosis_summary,
     run_diagnosis_sandboxed,
@@ -737,6 +739,8 @@ def run_reset_sanity_probe(
     cmd += _sim_data_overlay_args(data_root, cache_dir)
     for name in ("task.yaml", "frozen", "editable"):
         cmd += ["--ro-bind", str(job.work_dir / name), f"/job/{name}"]
+    if (job.work_dir / "assets").is_dir():
+        cmd += ["--ro-bind", str(job.work_dir / "assets"), "/job/assets"]
     cmd += [
         "--",
         "/opt/py/bin/python",
@@ -1106,6 +1110,53 @@ class SimBridge:
         self.stats = stats if stats is not None else {}
         self.deadline = deadline
         self._counter = 0
+        self._diag_cache: dict[
+            tuple[int, tuple[tuple[str, str], ...]], dict[str, Any]
+        ] = {}
+        self._passed_stock_cache: dict[
+            tuple[int, tuple[tuple[str, str], ...]], dict[str, Any]
+        ] = {}
+
+    @staticmethod
+    def _hashes_key(
+        submitted_hashes: dict[str, str] | None,
+    ) -> tuple[tuple[str, str], ...]:
+        if not submitted_hashes:
+            return ()
+        return tuple(sorted((str(k), str(v)) for k, v in submitted_hashes.items()))
+
+    @staticmethod
+    def _is_resident_candidate_error(
+        reply: dict[str, Any], worker: ResidentSimWorker
+    ) -> bool:
+        """Return True when the resident worker rejected a bad candidate YAML cleanly and stayed alive."""
+        if reply.get("ok") or not worker.is_alive:
+            return False
+        if reply.get("phase") == "rebind":
+            return True
+        return reply.get("error_type") in ("ValueError", "KeyError", "TypeError")
+
+    @staticmethod
+    def _static_decode_diag_report(
+        *, seed: int, renderer: str, err_type: str, err_msg: str, wall_s: float
+    ) -> dict[str, Any]:
+        return {
+            "schema": SCHEMA_VERSION,
+            "deployment": "/job/task.yaml",
+            "seed": int(seed),
+            "renderer": renderer,
+            "wall_s": round(wall_s, 3),
+            "completed": False,
+            "success": False,
+            "terminal_reason": "static_decode_failed",
+            "segments_passed": 0,
+            "segments_total": 0,
+            "first_failure": classify_first_failure(
+                static_error=f"{err_type}: {err_msg}"
+            ),
+            "grasp_coverage": [],
+            "segments": [],
+        }
 
     def _get_resident(self) -> ResidentSimWorker:
         if self._resident is None:
@@ -1254,6 +1305,17 @@ class SimBridge:
                 return None
             report = json.loads(diag_path.read_text(encoding="utf-8"))
             self.stats["preflight_diag_wall_s"] = round(time.monotonic() - started, 3)
+            try:
+                manifest = json.loads(
+                    self.job.manifest_path.read_text(encoding="utf-8")
+                )
+                base_hashes = manifest.get("baseline_hashes") or {}
+                if base_hashes:
+                    self._diag_cache[(self.dev_seed, self._hashes_key(base_hashes))] = (
+                        report
+                    )
+            except Exception:
+                pass
             return report, format_diagnosis_summary(report)
         except (MemoryError, TimeoutError):
             raise
@@ -1399,6 +1461,8 @@ class SimBridge:
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
             cmd += ["--ro-bind", str(self.job.work_dir / name), f"/job/{name}"]
+        if (self.job.work_dir / "assets").is_dir():
+            cmd += ["--ro-bind", str(self.job.work_dir / "assets"), "/job/assets"]
         cmd += ["--ro-bind", str(snapshot), "/job/editable", "--", *inner_cmd]
         return cmd
 
@@ -1509,6 +1573,15 @@ class SimBridge:
         wall = time.monotonic() - started
         self.stats["sim_wall_s"] = round(self.stats.get("sim_wall_s", 0.0) + wall, 3)
         if not reply.get("ok"):
+            if self._is_resident_candidate_error(reply, worker):
+                err_type = str(reply.get("error_type") or "ValueError")
+                err_msg = str(reply.get("error") or "candidate config error")
+                self.stats["resident_candidate_errors"] = (
+                    self.stats.get("resident_candidate_errors", 0) + 1
+                )
+                reply = dict(reply)
+                reply["candidate_error"] = f"{err_type}: {err_msg}"
+                return 1, wall, reply
             raise RuntimeError(
                 f"Resident stock_run error ({reply.get('error_type')}): {reply.get('error')}"
             )
@@ -1521,10 +1594,35 @@ class SimBridge:
         run_dir: Path,
         snapshot: Path,
         seed: int,
+        submitted_hashes: dict[str, str] | None = None,
     ) -> str:
         self.stats["diagnose_calls"] = self.stats.get("diagnose_calls", 0) + 1
         log_path = run_dir / "sim.log"
         diag_path = run_dir / "diagnosis.json"
+        cache_key = (seed, self._hashes_key(submitted_hashes))
+        if submitted_hashes and cache_key in self._diag_cache:
+            report = self._diag_cache[cache_key]
+            diag_path.write_text(
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            log_path.write_text(
+                f"Reused cached diagnosis for seed={seed} (identical candidate YAML hashes).\n",
+                encoding="utf-8",
+            )
+            self.stats["diagnose_cache_hits"] = (
+                self.stats.get("diagnose_cache_hits", 0) + 1
+            )
+            rc = 0 if report.get("success") else 2
+            header = (
+                f"sim_python {call_name} (diagnose seed={seed} cached) "
+                f"exit={rc} wall=0.00s report=/runs/{call_name}/diagnosis.json "
+                f"log=/runs/{call_name}/sim.log"
+            )
+            return "\n".join(
+                [header, "diagnosis_summary:\n" + format_diagnosis_summary(report)]
+            )
+
         used_resident = False
         reply: dict[str, Any] = {}
 
@@ -1549,12 +1647,33 @@ class SimBridge:
                     self.stats.get("sim_wall_s", 0.0) + wall, 3
                 )
                 if not reply.get("ok"):
-                    raise RuntimeError(
-                        f"Resident diagnose error ({reply.get('error_type')}): {reply.get('error')}"
-                    )
-                rc = int(reply.get("returncode", 2))
-                report = json.loads(diag_path.read_text(encoding="utf-8"))
-                used_resident = True
+                    if self._is_resident_candidate_error(reply, worker):
+                        err_type = str(reply.get("error_type") or "ValueError")
+                        err_msg = str(reply.get("error") or "candidate config error")
+                        self.stats["resident_candidate_errors"] = (
+                            self.stats.get("resident_candidate_errors", 0) + 1
+                        )
+                        report = self._static_decode_diag_report(
+                            seed=seed,
+                            renderer=self.renderer,
+                            err_type=err_type,
+                            err_msg=err_msg,
+                            wall_s=wall,
+                        )
+                        diag_path.write_text(
+                            json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                            encoding="utf-8",
+                        )
+                        rc = 2
+                        used_resident = True
+                    else:
+                        raise RuntimeError(
+                            f"Resident diagnose error ({reply.get('error_type')}): {reply.get('error')}"
+                        )
+                else:
+                    rc = int(reply.get("returncode", 2))
+                    report = json.loads(diag_path.read_text(encoding="utf-8"))
+                    used_resident = True
             except (MemoryError, TimeoutError):
                 raise
             except Exception as err:
@@ -1572,6 +1691,8 @@ class SimBridge:
                 (labels, f"/cache/{_LABEL_DIR}"),
                 (labels, f"/tmp/.cache/{_LABEL_DIR}"),
             ]
+            if (self.job.work_dir / "assets").is_dir():
+                extra_ro.append((self.job.work_dir / "assets", "/job/assets"))
             timeout = self.per_call_timeout_s
             if self.deadline is not None:
                 timeout = min(timeout, self.deadline - time.monotonic())
@@ -1602,6 +1723,11 @@ class SimBridge:
             self.stats["sim_wall_s"] = round(
                 self.stats.get("sim_wall_s", 0.0) + wall, 3
             )
+
+        if submitted_hashes and not str(report.get("terminal_reason") or "").startswith(
+            "diagnosis_no_output"
+        ):
+            self._diag_cache[cache_key] = report
 
         mode_tag = "resident" if used_resident else "cold"
         header = (
@@ -1660,6 +1786,25 @@ class SimBridge:
                         self.stats.get("sim_wall_s", 0.0) + wall, 3
                     )
                     if not reply.get("ok"):
+                        if self._is_resident_candidate_error(reply, worker):
+                            err_type = str(reply.get("error_type") or "ValueError")
+                            err_msg = str(
+                                reply.get("error") or "candidate config error"
+                            )
+                            self.stats["resident_candidate_errors"] = (
+                                self.stats.get("resident_candidate_errors", 0) + 1
+                            )
+                            reports = [
+                                self._static_decode_diag_report(
+                                    seed=s,
+                                    renderer=self.renderer,
+                                    err_type=err_type,
+                                    err_msg=err_msg,
+                                    wall_s=wall if s == seed else 0.0,
+                                )
+                                for s in seed_list
+                            ]
+                            break
                         raise RuntimeError(
                             f"Resident diagnose error ({reply.get('error_type')}): {reply.get('error')}"
                         )
@@ -1688,6 +1833,8 @@ class SimBridge:
                 (labels, f"/cache/{_LABEL_DIR}"),
                 (labels, f"/tmp/.cache/{_LABEL_DIR}"),
             ]
+            if (self.job.work_dir / "assets").is_dir():
+                extra_ro.append((self.job.work_dir / "assets", "/job/assets"))
             timeout = self.per_call_timeout_s * max(1, len(seed_list))
             if self.deadline is not None:
                 timeout = min(timeout, self.deadline - time.monotonic())
@@ -1833,6 +1980,7 @@ class SimBridge:
                 run_dir=run_dir,
                 snapshot=snapshot,
                 seed=target_seed,
+                submitted_hashes=review["submitted_hashes"],
             )
         if mode == "diagnose_multi":
             return self._run_diagnose_multi(
@@ -1907,61 +2055,92 @@ class SimBridge:
             )
         if is_stock_run:
             assert target_seed is not None
-            try:
-                summary, passed = self._summarize_stock(
-                    run_dir=run_dir, log_path=log_path, rc=rc, seed=target_seed
-                )
-                if target_seed == self.dev_seed:
-                    self._record_best_primary(
-                        call_name=call_name,
-                        passed=passed,
-                        summary=summary,
-                        submitted_hashes=review["submitted_hashes"],
-                    )
-                    if not self.dev_verify_seeds:
-                        gate_score = (
-                            passed,
-                            int(passed),
-                            int(summary.get("segments_passed", 0)),
-                        )
-                        if gate_score >= tuple(
-                            self.stats.get("best_dev_gate_score", (False, 0, 0))
-                        ):
-                            self.stats["best_dev_gate_score"] = gate_score
-                            self.stats["best_dev_gate_run"] = (
-                                f"/runs/{call_name}/candidate"
-                            )
-                            self.stats["best_dev_gate_hashes"] = review[
-                                "submitted_hashes"
-                            ]
+            if resident_reply.get("candidate_error"):
                 sections.append(
                     "trajectory_summary: "
                     + json.dumps(
                         {
-                            k: summary.get(k)
-                            for k in (
-                                "has_trajectory",
-                                "completed",
-                                "success",
-                                "terminal_reason",
-                                "segments_passed",
-                                "segments_total",
-                                "has_final_acceptance_rules",
-                                "evaluation_replayed_passed",
-                                "segments",
-                            )
+                            "has_trajectory": False,
+                            "completed": False,
+                            "success": False,
+                            "terminal_reason": "static_decode_failed",
+                            "error": resident_reply["candidate_error"],
                         },
                         ensure_ascii=False,
+                        separators=(",", ":"),
                     )
                 )
-                if target_seed == self.dev_seed and passed and self.dev_verify_seeds:
-                    sections.append(
-                        "dev_gate_hint: primary seed passed; run "
-                        "sim_python(args=['--verify-dev-seeds']) to verify all "
-                        f"development seeds {list(self.dev_gate_seeds)} before concluding."
+            else:
+                try:
+                    summary, passed = self._summarize_stock(
+                        run_dir=run_dir, log_path=log_path, rc=rc, seed=target_seed
                     )
-            except Exception as err:
-                sections.append(f"trajectory_parse_error: {type(err).__name__}: {err}")
+                    if passed and summary.get("trajectory_file"):
+                        self._passed_stock_cache[
+                            (target_seed, self._hashes_key(review["submitted_hashes"]))
+                        ] = {
+                            "call_name": call_name,
+                            "traj_file": Path(summary["trajectory_file"]),
+                            "log_path": log_path,
+                        }
+                    if target_seed == self.dev_seed:
+                        self._record_best_primary(
+                            call_name=call_name,
+                            passed=passed,
+                            summary=summary,
+                            submitted_hashes=review["submitted_hashes"],
+                        )
+                        if not self.dev_verify_seeds:
+                            gate_score = (
+                                passed,
+                                int(passed),
+                                int(summary.get("segments_passed", 0)),
+                            )
+                            if gate_score >= tuple(
+                                self.stats.get("best_dev_gate_score", (False, 0, 0))
+                            ):
+                                self.stats["best_dev_gate_score"] = gate_score
+                                self.stats["best_dev_gate_run"] = (
+                                    f"/runs/{call_name}/candidate"
+                                )
+                                self.stats["best_dev_gate_hashes"] = review[
+                                    "submitted_hashes"
+                                ]
+                    sections.append(
+                        "trajectory_summary: "
+                        + json.dumps(
+                            {
+                                k: summary.get(k)
+                                for k in (
+                                    "has_trajectory",
+                                    "completed",
+                                    "success",
+                                    "terminal_reason",
+                                    "segments_passed",
+                                    "segments_total",
+                                    "has_final_acceptance_rules",
+                                    "evaluation_replayed_passed",
+                                    "segments",
+                                )
+                            },
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        )
+                    )
+                    if (
+                        target_seed == self.dev_seed
+                        and passed
+                        and self.dev_verify_seeds
+                    ):
+                        sections.append(
+                            "dev_gate_hint: primary seed passed; run "
+                            "sim_python(args=['--verify-dev-seeds']) to verify all "
+                            f"development seeds {list(self.dev_gate_seeds)} before concluding."
+                        )
+                except Exception as err:
+                    sections.append(
+                        f"trajectory_parse_error: {type(err).__name__}: {err}"
+                    )
 
         raw_tail = _format_concise_log_tail(
             log_path,
@@ -1992,21 +2171,38 @@ class SimBridge:
         peak_workers = 1
 
         def _collect_row(
-            seed: int, seed_dir: Path, log_path: Path, rc: int, wall: float
+            seed: int,
+            seed_dir: Path,
+            log_path: Path,
+            rc: int,
+            wall: float,
+            *,
+            reused_from: str | None = None,
+            candidate_error: str | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any], bool]:
-            try:
-                summary, passed = self._summarize_stock(
-                    run_dir=seed_dir, log_path=log_path, rc=rc, seed=seed
-                )
-            except Exception as err:
-                summary = {
+            if candidate_error:
+                summary: dict[str, Any] = {
                     "has_trajectory": False,
                     "completed": False,
                     "success": False,
-                    "error": f"{type(err).__name__}: {err}",
+                    "terminal_reason": "static_decode_failed",
+                    "error": candidate_error,
                 }
                 passed = False
-            row = {
+            else:
+                try:
+                    summary, passed = self._summarize_stock(
+                        run_dir=seed_dir, log_path=log_path, rc=rc, seed=seed
+                    )
+                except Exception as err:
+                    summary = {
+                        "has_trajectory": False,
+                        "completed": False,
+                        "success": False,
+                        "error": f"{type(err).__name__}: {err}",
+                    }
+                    passed = False
+            row: dict[str, Any] = {
                 "seed": seed,
                 "returncode": rc,
                 "wall_s": round(wall, 3),
@@ -2019,29 +2215,81 @@ class SimBridge:
                 "trajectory_sha256": summary.get("trajectory_sha256"),
                 "log": f"/runs/{call_name}/seed-{seed}/sim.log",
             }
+            if reused_from:
+                row["reused_from"] = reused_from
+            if candidate_error:
+                row["error"] = candidate_error
+            elif not passed:
+                for seg in summary.get("segments") or ():
+                    if isinstance(seg, dict) and not seg.get("success", False):
+                        failed_seg = {
+                            k: seg.get(k)
+                            for k in (
+                                "name",
+                                "outcome_kind",
+                                "failure_reason",
+                                "runtime_failures",
+                                "plan_failures",
+                            )
+                            if seg.get(k)
+                        }
+                        if failed_seg:
+                            row["first_failed_segment"] = failed_seg
+                        break
             return row, summary, passed
 
-        # Step 1: Primary dev_seed serially (fast short-circuit + cache warmup).
+        hashes_key = self._hashes_key(submitted_hashes)
+
+        def _try_reuse_cached_seed(
+            seed: int, seed_dir: Path, seed_log: Path
+        ) -> str | None:
+            cached = self._passed_stock_cache.get((seed, hashes_key))
+            if not cached:
+                return None
+            traj_src = Path(cached["traj_file"])
+            if not traj_src.is_file():
+                return None
+            shutil.copy2(traj_src, seed_dir / traj_src.name)
+            src_log = Path(cached["log_path"])
+            if src_log.is_file():
+                shutil.copy2(src_log, seed_log)
+            else:
+                seed_log.write_text(
+                    f"Reused verified trajectory from {cached['call_name']} (seed={seed}).\n",
+                    encoding="utf-8",
+                )
+            self.stats["dev_gate_seed_reuses"] = (
+                self.stats.get("dev_gate_seed_reuses", 0) + 1
+            )
+            return str(cached["call_name"])
+
+        # Step 1: Primary dev_seed serially (reuse verified receipt if exact hashes just passed).
         primary_seed = self.dev_gate_seeds[0]
         primary_dir = run_dir / f"seed-{primary_seed}"
         primary_dir.mkdir(parents=True, exist_ok=True)
         primary_log = primary_dir / "sim.log"
         last_log = primary_log
         used_resident_primary = False
-        if self.use_resident_worker:
+        reused_primary = _try_reuse_cached_seed(primary_seed, primary_dir, primary_log)
+        primary_cand_err: str | None = None
+        if reused_primary is not None:
+            rc0, wall0 = 0, 0.0
+            used_resident_primary = self.use_resident_worker
+        elif self.use_resident_worker:
             try:
-                rc0, wall0, _ = self._run_stock_via_resident(
+                rc0, wall0, reply0 = self._run_stock_via_resident(
                     call_name=call_name,
                     seed=primary_seed,
                     run_rel_dir=f"{call_name}/seed-{primary_seed}",
                     log_rel_path=f"{call_name}/seed-{primary_seed}/sim.log",
                 )
+                primary_cand_err = reply0.get("candidate_error")
                 used_resident_primary = True
             except (MemoryError, TimeoutError):
                 raise
             except Exception as err:
                 self._handle_resident_fallback(err, primary_log)
-        if not used_resident_primary:
+        if reused_primary is None and not used_resident_primary:
             primary_cmd = _stock_cli_args(
                 "/job/task.yaml",
                 seed=primary_seed,
@@ -2060,8 +2308,20 @@ class SimBridge:
             )
         total_wall = wall0
         row0, summary0, passed0 = _collect_row(
-            primary_seed, primary_dir, primary_log, rc0, wall0
+            primary_seed,
+            primary_dir,
+            primary_log,
+            rc0,
+            wall0,
+            reused_from=reused_primary,
+            candidate_error=primary_cand_err,
         )
+        if passed0 and reused_primary is None and summary0.get("trajectory_file"):
+            self._passed_stock_cache[(primary_seed, hashes_key)] = {
+                "call_name": call_name,
+                "traj_file": Path(summary0["trajectory_file"]),
+                "log_path": primary_log,
+            }
         self._record_best_primary(
             call_name=call_name,
             passed=passed0,
@@ -2073,9 +2333,25 @@ class SimBridge:
         per_seed.append(row0)
 
         # Step 2: If primary passed, run remaining dev_verify_seeds.
-        # When the resident worker is already warm, running remaining seeds in-process
-        # eliminates cold startup + halves RAM/VRAM while still populating checkpoints.
-        remaining = list(self.dev_gate_seeds[1:])
+        # Reuse any already-verified dev seed on identical submitted_hashes; for the rest,
+        # when the resident worker is already warm, run in-process to skip cold startup.
+        remaining_all = list(self.dev_gate_seeds[1:])
+        remaining: list[int] = []
+        if passed0 and remaining_all:
+            for seed in remaining_all:
+                s_dir = run_dir / f"seed-{seed}"
+                s_dir.mkdir(parents=True, exist_ok=True)
+                s_log = s_dir / "sim.log"
+                reused_s = _try_reuse_cached_seed(seed, s_dir, s_log)
+                if reused_s is not None:
+                    row, _, passed = _collect_row(
+                        seed, s_dir, s_log, 0, 0.0, reused_from=reused_s
+                    )
+                    if passed:
+                        per_seed.append(row)
+                        continue
+                remaining.append(seed)
+
         if passed0 and remaining:
             if used_resident_primary and self.use_resident_worker:
                 resident_remaining_ok = True
@@ -2085,7 +2361,7 @@ class SimBridge:
                     s_log = s_dir / "sim.log"
                     last_log = s_log
                     try:
-                        rc, wall, _ = self._run_stock_via_resident(
+                        rc, wall, reply_s = self._run_stock_via_resident(
                             call_name=call_name,
                             seed=seed,
                             run_rel_dir=f"{call_name}/seed-{seed}",
@@ -2099,7 +2375,20 @@ class SimBridge:
                         resident_remaining_ok = False
                         break
                     total_wall += wall
-                    row, _, passed = _collect_row(seed, s_dir, s_log, rc, wall)
+                    row, summary_s, passed = _collect_row(
+                        seed,
+                        s_dir,
+                        s_log,
+                        rc,
+                        wall,
+                        candidate_error=reply_s.get("candidate_error"),
+                    )
+                    if passed and summary_s.get("trajectory_file"):
+                        self._passed_stock_cache[(seed, hashes_key)] = {
+                            "call_name": call_name,
+                            "traj_file": Path(summary_s["trajectory_file"]),
+                            "log_path": s_log,
+                        }
                     if not passed and first_fail_log is None:
                         first_fail_log = s_log
                     per_seed.append(row)
@@ -2210,7 +2499,8 @@ class SimBridge:
         )
         sections = [
             header,
-            "dev_gate_summary: " + json.dumps(gate_receipt, ensure_ascii=False),
+            "dev_gate_summary: "
+            + json.dumps(gate_receipt, ensure_ascii=False, separators=(",", ":")),
         ]
         tail_source = first_fail_log or last_log
         if tail_source is not None and tail_source.is_file():

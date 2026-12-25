@@ -428,6 +428,7 @@ def _worker_main(argv: list[str] | None = None) -> int:
                 or (candidate_dir.parent.name if candidate_dir is not None else op)
             )
 
+            phase = "rebind"
             try:
                 with _CallLogRedirector(log_path):
                     rebind_s = (
@@ -441,6 +442,7 @@ def _worker_main(argv: list[str] | None = None) -> int:
                         if candidate_dir is not None
                         else 0.0
                     )
+                    phase = "exec"
                     captured_indices: list[int] = []
 
                     def _capture_ckpt(
@@ -808,14 +810,23 @@ def _worker_main(argv: list[str] | None = None) -> int:
                 emit(resp)
             except Exception as err:
                 try:
-                    env.reset(options={"save_data": False})
+                    with log_path.open("a", encoding="utf-8") as fp:
+                        fp.write(
+                            f"\nResident {op} error ({phase}, {type(err).__name__}): {err}\n"
+                        )
                 except Exception:
                     pass
+                if phase != "rebind":
+                    try:
+                        env.reset(options={"save_data": False})
+                    except Exception:
+                        pass
                 emit(
                     {
                         "id": req_id,
                         "ok": False,
                         "op": op,
+                        "phase": phase,
                         "error_type": type(err).__name__,
                         "error": str(err)[:600],
                         "wall_s": round(time.monotonic() - call_started, 3),
@@ -940,6 +951,8 @@ class ResidentSimWorker:
             cmd += ["--ro-bind", str(labels), f"{base}/{_LABEL_DIR}"]
         for name in ("task.yaml", "frozen", ".agents"):
             cmd += ["--ro-bind", str(self.job.work_dir / name), f"/job/{name}"]
+        if (self.job.work_dir / "assets").is_dir():
+            cmd += ["--ro-bind", str(self.job.work_dir / "assets"), "/job/assets"]
         cmd += ["--ro-bind", str(boot_editable), "/job/editable"]
         worker_argv = [
             "/opt/py/bin/python",
