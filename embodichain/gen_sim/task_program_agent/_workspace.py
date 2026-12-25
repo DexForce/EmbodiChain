@@ -524,13 +524,12 @@ def stage_workspace(
         )
         dst = frozen_dir / target_name
         _write_yaml(dst, localized)
-        if overrides is not None:
-            container[key] = {
-                "component": f"frozen/{target_name}",
-                "overrides": overrides,
-            }
-        elif isinstance(container[key], Mapping):
-            container[key] = {"component": f"frozen/{target_name}"}
+        if isinstance(container[key], Mapping):
+            rebuilt = dict(container[key])
+            rebuilt["component"] = f"frozen/{target_name}"
+            if overrides is not None:
+                rebuilt["overrides"] = overrides
+            container[key] = rebuilt
         else:
             container[key] = f"frozen/{target_name}"
         return localized

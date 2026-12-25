@@ -62,6 +62,7 @@ from embodichain.gen_sim.task_program_agent._evaluator import (
     inspect_trajectory,
     prune_scratch_caches,
     run_reset_sanity_probe,
+    seed_dexsim_mesh_cache,
 )
 from embodichain.gen_sim.task_program_agent._resident import (
     SegmentCheckpoint,
@@ -1614,6 +1615,23 @@ def test_prune_scratch_caches_multi_seed_aggregation_and_auto_long_horizon_gate(
     assert len(cleanup["removed"]) == 2
     assert not sim_cache.exists() and not eval_cache.exists()
     assert report_file.is_file()
+
+    # 1b. Precomputed CoACD mesh cache hydration + embodiment camera_overrides preservation.
+    host_coacd = tmp_path / "host_coacd"
+    host_coacd.mkdir()
+    (host_coacd / "mesh_coacd_16_64.obj").write_text("v 0 0 0\n", encoding="utf-8")
+    dst_cache = tmp_path / "dst_cache"
+    assert seed_dexsim_mesh_cache(dst_cache, host_cache_root=host_coacd) == 1
+    assert (dst_cache / "dexsim/convex_decomposition/mesh_coacd_16_64.obj").is_file()
+    dexuni_job = stage_workspace(
+        TASKS_DIR / "manipulation/tableware/stack_blocks_two/task.ur5.dexuni.yaml",
+        tmp_path / "dexuni_cam",
+        repo_root=REPO_ROOT,
+        skill_dir=SKILL_DIR,
+    )
+    dexuni_sel = yaml.safe_load((dexuni_job.work_dir / "task.yaml").read_text())
+    assert "camera_overrides" in dexuni_sel["embodiment"]
+    assert "cam_overhead" in dexuni_sel["embodiment"]["camera_overrides"]
 
     # 2. Adaptive long-horizon dev_verify_seeds + static deployment segment counting.
     assert cli._parse_dev_verify_seeds("auto", 0, segment_count=4) == (101, 202)
