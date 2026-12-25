@@ -147,8 +147,14 @@ Use ``--blind-mask`` to hide the deployment directory and resolved source
 configs elsewhere in the checkout. Keep other copies of solutions outside
 the checkout. Inspect ``report.json`` for the submitted configuration's
 development gate and independent results. The latter include the primary
-development seed as well as the confirmation seeds. Diagnosis and checkpoint
-resumes do not qualify a submission.
+development seed as well as the confirmation seeds. Supply at least one
+held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
+Use ``--skip-eval`` for an unverified run. Diagnosis and checkpoint resumes
+do not qualify a submission.
+
+To check the client and sandbox without a robot, use ``smoke --output``
+with a fresh directory. Success requires the Python probe to exit cleanly,
+print ``221`` on stdout and the agent to return that same answer.
 
 Real2Sim and Gen2Sim settings
 -----------------------------

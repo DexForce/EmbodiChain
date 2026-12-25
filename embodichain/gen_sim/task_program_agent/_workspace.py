@@ -169,7 +169,8 @@ def _localize_relative_resources(
                 resources_dir.mkdir(parents=True, exist_ok=True)
                 stem = f"{len(copied):02d}_{candidate.name}"
                 shutil.copy2(candidate, resources_dir / stem)
-                copied[candidate] = f"resources/{stem}"
+                # Gym treats bare paths as dataset keys, not component-local files.
+                copied[candidate] = f"./resources/{stem}"
             return copied[candidate]
     return data
 

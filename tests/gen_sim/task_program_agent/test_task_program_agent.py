@@ -301,6 +301,29 @@ def test_blind_workspace_keeps_private_seeds_and_localizes_resources(
     ).read_bytes()
 
 
+def test_gym_loads_local_collision_meshes_from_each_staged_bundle(
+    tmp_path: Path,
+) -> None:
+    from embodichain.lab.gym.utils._component_composition import _resolve_gym_components
+
+    task = TASKS / "tableware/pour_water"
+    job = _stage(task / "task.cobotmagic.fluid.yaml", tmp_path / "fluid")
+    audit = workspace.audit_submission(job.output_dir)
+    assert audit["passed"]
+    for root in (job.work_dir, Path(audit["eval_bundle"])):
+        selector = yaml.safe_load((root / "task.yaml").read_text())
+        config = _resolve_gym_components(selector, base_dir=root).config
+        objects = {obj["uid"]: obj for obj in config["rigid_object"]}
+        for name in ("cup", "bottle"):
+            obj = objects[name]
+            path = Path(obj["particle_collision_shape"]["fpath"])
+            assert path.parent == root / "frozen/resources"
+            assert (
+                path.read_bytes() == (task / "boundaries" / f"{name}.obj").read_bytes()
+            )
+            assert obj["visual_shape"]["fpath"] == f"PourWaterAssets/{name}.glb"
+
+
 def test_staging_resolves_component_overrides(tmp_path: Path) -> None:
     pour = _stage(
         TASKS / "tableware/pour_water/task.cobotmagic.yaml", tmp_path / "pour"
@@ -463,6 +486,25 @@ def test_automatic_seed_selection_and_confirm_exclusion() -> None:
         cli._parse_seeds("101,999", 0, exclude=(101, 202))
     hidden = cli._parse_seeds(None, 0, exclude=(101, 202))
     assert len(set(hidden)) == 2 and set(hidden).isdisjoint({0, 101, 202})
+
+
+@pytest.mark.parametrize("raw", ["", "  ", ", ,"])
+def test_run_rejects_empty_confirmation_before_staging(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    monkeypatch.setattr(cli, "stage_workspace", lambda *a, **kw: pytest.fail("staged"))
+    with pytest.raises(ValueError, match="confirmation seed"):
+        cli.main(
+            [
+                "run",
+                "--deployment",
+                str(HANDOVER),
+                "--output",
+                str(tmp_path),
+                "--confirm-seeds",
+                raw,
+            ]
+        )
 
 
 def test_staging_rejects_overlapping_seeds_even_without_cli(tmp_path: Path) -> None:
@@ -996,6 +1038,115 @@ def test_prior_disturbance_is_distinct_from_target_motion() -> None:
     )
 
 
+def test_diagnosis_uses_manipulated_objects_not_placement_references(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from embodichain.lab.gym.envs import demo
+
+    binding = SimpleNamespace(
+        entity_id="cup", simulation_uid="obj_01", aliases=("red_cup",)
+    )
+    scene = SimpleNamespace(rigid_objects=[binding])
+    adapter = SimpleNamespace(_registration=SimpleNamespace(scene_binding=scene))
+    env = SimpleNamespace(
+        unwrapped=SimpleNamespace(
+            _task_program_adapter=adapter,
+            cfg=SimpleNamespace(),
+            sim=object(),
+            robot=SimpleNamespace(get_qpos=lambda: torch.zeros(1, 1)),
+        )
+    )
+    origin = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    lifted = [0.0, 0.0, 0.1, 0.0, 0.0, 0.0, 1.0]
+    initial = dict(obj_01=origin, tray=origin, block=origin)
+    snapshots = [
+        initial,
+        dict(initial, obj_01=lifted),
+        dict(initial, obj_01=origin, tray=lifted, block=lifted),
+    ]
+    monkeypatch.setattr(diagnosis, "_snapshot_rigid_poses", Mock(side_effect=snapshots))
+
+    def episode(env, *, on_segment_completed, **kwargs):
+        pick = {"call": {"arguments": {"object": {"entity_id": "red_cup"}}}}
+        place = {
+            "call": {
+                "arguments": {
+                    "object": {"entity_id": "cup"},
+                    "on": {"entity_id": "tray"},
+                }
+            }
+        }
+        move = {"call": {"arguments": {"arguments": {"object": "block"}}}}
+        parallel = {
+            "branches": {"left": {"calls": [place]}, "right": {"calls": [move]}}
+        }
+        for i, runtime in enumerate(({"calls": [pick]}, parallel)):
+            on_segment_completed(
+                SimpleNamespace(
+                    name=f"segment_{i}",
+                    segment_id=i,
+                    target_uid=None,
+                    success=True,
+                    metadata={"runtime": runtime},
+                    failure_reason=None,
+                    start_step=i,
+                    end_step=i + 1,
+                )
+            )
+        return SimpleNamespace(
+            completed=True, all_success=True, terminal_reason="success", length=2
+        )
+
+    monkeypatch.setattr(demo, "execute_demo_episode", episode)
+    report = diagnosis.diagnose_live_env(
+        env, seed=0, selector_path=HANDOVER, skip_reset=True
+    )
+    first, second = report["segments"]
+    assert first["object_displacements"][0]["uid"] == "obj_01"
+    assert first["unintended_disturbances"] == []
+    assert [d["uid"] for d in second["unintended_disturbances"]] == ["tray"]
+
+
+def test_held_motion_is_scoped_to_the_active_hand() -> None:
+    motion = {
+        "skill_id": "move_held_object",
+        "call": {"arguments": {"arguments": {"target": "above_tray"}}},
+        "resolved_core_policy": {
+            "endpoints": [{"resource_id": "arm", "task_state_key": "right"}]
+        },
+    }
+    runtime = {
+        "calls": [motion],
+        "task_state": {
+            "held_objects": [
+                {"resource_id": "right", "object_id": "cup", "active_mask": [True]},
+                {"resource_id": "left", "object_id": "bottle", "active_mask": [True]},
+            ]
+        },
+    }
+    assert diagnosis._manipulated_objects(runtime) == {"cup"}
+
+
+def test_final_failure_lists_only_unsatisfied_rules_for_the_diagnosed_row() -> None:
+    from embodichain.lab.evaluation import EvaluationStatus, RuleResult
+    from embodichain.lab.evaluation.observations import _rule_report
+
+    ok, bad = EvaluationStatus.SATISFIED, EvaluationStatus.FAILED
+    conditions = {
+        "lift": _rule_report(RuleResult(torch.tensor([ok, bad]), {})),
+        "place": _rule_report(RuleResult(torch.tensor([bad, ok]), {})),
+        "scalar": {"status": "satisfied"},
+    }
+    failure = diagnosis.classify_first_failure(
+        final_acceptance={
+            "accepted": False,
+            "physical_satisfied": False,
+            "conditions": conditions,
+        }
+    )
+    assert set(failure["evidence"]["failed_conditions"]) == {"place"}
+
+
 def test_multi_seed_summary_counts_only_attempted_segments() -> None:
     reports = []
     for seed, coverage, passed in [(0, 6, 2), (1, 0, 0), (2, 4, 1)]:
@@ -1045,6 +1196,71 @@ def test_binary_discovery_does_not_require_local_install(
     assert codex.find_codex_binary(binary) == binary
     monkeypatch.setattr(shutil, "which", lambda name: str(binary))
     assert codex.find_codex_binary() == binary
+
+
+def test_custom_binary_name_is_used_inside_sandbox(tmp_path: Path) -> None:
+    binary = tmp_path / "bin/codex-linux-x64"
+    binary.parent.mkdir()
+    binary.touch()
+    cmd = codex._client(
+        tmp_path,
+        ROOT,
+        tmp_path,
+        codex.find_codex_binary(binary),
+        tmp_path / "dummy.json",
+    )
+    assert Path(cmd[-1]).name == binary.name
+    assert Path(cmd[cmd.index(str(Path(cmd[-1]).parent)) - 1]) == binary.parent
+
+
+@pytest.mark.parametrize(
+    ("script", "answer", "expected"),
+    [
+        ("print(17 * 13)", "221", 0),
+        (None, "221", 1),
+        ("print(221); raise SystemExit(1)", "221", 1),
+        ("print(1221)", "221", 1),
+        ("import sys; print(221, file=sys.stderr)", "221", 1),
+        ("print(221)", "wrong", 1),
+    ],
+)
+def test_smoke_requires_successful_probe_stdout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resources: dict,
+    script: str | None,
+    answer: str,
+    expected: int,
+) -> None:
+    # Only run the fixed, local Python snippet; do not start Codex or access credentials.
+    auth = tmp_path / "dummy.json"
+    auth.write_text("{}")
+    output = tmp_path / "smoke"
+
+    def turn(work, source, logs, binary, auth, prompt, simulate, tick, stats, **kwargs):
+        if script is not None:
+            simulate(["scratch/probe.py"])
+        stats.update(completed=True, last_message=answer)
+
+    monkeypatch.setattr(cli, "run_native", turn)
+    monkeypatch.setattr(
+        cli, "sandbox", lambda *a, **kw: [sys.executable, "-I", "-S", "-c", script]
+    )
+    rc = cli.main(
+        [
+            "smoke",
+            "--output",
+            str(output),
+            "--auth-json",
+            str(auth),
+            "--codex-bin",
+            sys.executable,
+        ]
+    )
+    assert rc == expected
+    assert json.loads((output / "stats.json").read_text())["smoke_passed"] is (
+        expected == 0
+    )
 
 
 def test_cli_defaults_and_diagnostic_options() -> None:
