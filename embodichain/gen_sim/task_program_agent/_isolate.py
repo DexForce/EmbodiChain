@@ -53,8 +53,8 @@ def sandbox(
 
     The model client gets network access without GPU/assets; the simulator gets
     offline GPU access (`--unshare-net`) without credentials or home mounts.
-    Optional ``masked_paths`` overlay read-only empty tmpfs mounts to prevent
-    blind-test leakage of ground-truth task directories inside ``/src``.
+    Optional ``masked_paths`` hide task directories and resolved component
+    files inside ``/src`` without masking unrelated SDK files.
     """
     argv = [
         "bwrap",
@@ -159,10 +159,18 @@ def sandbox(
         argv += ["--ro-bind", str(src), dst]
     for src, dst in rw_binds:
         argv += ["--bind", str(src), dst]
+    source = next((src for src, dst in ro_binds if dst == "/src"), None)
     for masked in masked_paths:
         if not masked.startswith("/"):
             raise ValueError(f"Masked sandbox path must be absolute: {masked!r}")
-        argv += ["--tmpfs", masked, "--remount-ro", masked]
+        if (
+            source is not None
+            and masked.startswith("/src/")
+            and (source / masked.removeprefix("/src/")).is_file()
+        ):
+            argv += ["--ro-bind", "/dev/null", masked]
+        else:
+            argv += ["--tmpfs", masked, "--remount-ro", masked]
     for key, value in env.items():
         argv += ["--setenv", key, value]
     return argv

@@ -613,28 +613,28 @@ def stage_workspace(
     )
 
     # A read-only repository must not expose host manifests, previous runs, history, or harness internals.
-    masked_paths = [
-        f"/src/{name}"
+    mask_sources = {
+        repo_root / name
         for name in ("outputs", ".git", HARNESS_REPO_RELPATH)
-        if (repo_root / name).is_dir()
-    ]
-    if output_dir.is_relative_to(repo_root) and not output_dir.is_relative_to(
-        repo_root / "outputs"
-    ):
-        masked_paths.append(f"/src/{output_dir.relative_to(repo_root).as_posix()}")
+        if (repo_root / name).exists()
+    }
+    if output_dir.is_relative_to(repo_root):
+        mask_sources.add(output_dir)
     if blind_mask:
-        try:
-            rel_task_dir = selector_path.parent.relative_to(repo_root)
-            rel_mask = f"/src/{rel_task_dir.as_posix()}"
-            # Never overlay a nested path inside an already-masked read-only tmpfs parent
-            # (e.g. a selector staged under outputs/ when /src/outputs is already masked).
-            if not any(
-                rel_mask == existing or rel_mask.startswith(existing + "/")
-                for existing in masked_paths
-            ):
-                masked_paths.append(rel_mask)
-        except ValueError:
-            pass
+        if (
+            selector_path.is_relative_to(repo_root)
+            and selector_path.parent != repo_root
+        ):
+            mask_sources.add(selector_path.parent)
+        # Generated selectors can refer to pristine answers elsewhere in /src.
+        # Mask only the referenced files in shared component directories.
+        mask_sources.update(map(Path, source_hashes))
+    # A nested mount cannot be created inside an already read-only tmpfs.
+    masked_paths = [
+        f"/src/{path.relative_to(repo_root).as_posix()}"
+        for path in sorted(mask_sources)
+        if path.is_relative_to(repo_root) and mask_sources.isdisjoint(path.parents)
+    ]
 
     frozen_hashes = {
         name: sha256_file(work_dir / name) for name in ("task.yaml", "TASK_BRIEF.md")

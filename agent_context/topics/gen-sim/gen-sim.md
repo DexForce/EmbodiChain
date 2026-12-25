@@ -12,6 +12,7 @@ Paths are relative to `embodichain/gen_sim/` unless qualified.
 | Model service configuration, adapters and ownership | `services/`; [service guide](../../../embodichain/gen_sim/services/README.md) |
 | External scene-provider lifecycle | `scene_providers.py`: request/job/cancellation contracts and selected entry-point loading. [Integration guide](../../../docs/source/guides/scene_providers.md) |
 | Public staged workflow | `workflow.py`: Task Plan loading, provider job operations, generated-scene validation, qualification and deterministic deployment preparation |
+| Diagnose or debug an existing deployment | [Task Program agent](../../../embodichain/gen_sim/task_program_agent/README.md): `task_program_agent/_workspace.py` stages and masks resolved configs; `_diagnose.py` resolves grasp targets via scene bindings; `_evaluator.py` independently checks submissions |
 | Unified command dispatch | `embodichain/cli/gensim.py`: `gensim asset ingest`, `scene generate/edit/expand/preview`, `task plan`, `run`, `ui`; legacy top-level commands remain in `embodichain/cli/main.py` |
 | Remove robot hardware from a dual-arm head-camera frame | `scene_engine/cli/robot_cleanup.py` and `_robot_cleanup.py`: `gensim image clean-robot`, scoped masks, image-to-image edit, RGB audit |
 | Image to native execution | `_workflow.py`, `_run_config.py`, `_run_binding.py`, `_run_execution.py`; [command and run guide](../../../embodichain/gen_sim/README.md) |
