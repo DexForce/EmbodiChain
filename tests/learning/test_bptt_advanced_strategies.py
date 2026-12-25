@@ -459,14 +459,6 @@ def test_advanced_strategies_are_registered_with_aliases() -> None:
     with pytest.raises(ValueError, match="1-D Box"):
         cg.validate_env(dict_obs_env)
 
-    with pytest.raises(ValueError, match="action_adjoint_clip_quantile"):
-        cg.validate_config(
-            DifferentiableTrainerCfg(
-                segment_length=2, action_adjoint_clip_quantile=0.5
-            ),
-            2,
-        )
-
     # Unsupported strategies fail fast when use_cuda_graph=True is requested.
     env = _CheckpointedControlEnv(num_envs=2, dtype=torch.float32)
     policy, algo = _make_policy_and_algo("apg", dtype=torch.float32)
@@ -1844,9 +1836,14 @@ def test_action_adjoint_clip_is_invariant_to_num_envs_return_norm_and_grad_accum
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
-@pytest.mark.parametrize("normalize_return", [True, False])
+@pytest.mark.parametrize(
+    ("normalize_return", "max_norm", "quantile"),
+    [(True, 5.0, 0.0), (False, 5.0, 0.0), (True, 0.0, 0.5), (False, 10.0, 0.5)],
+)
 def test_cuda_graph_tbptt_action_adjoint_clipping_matches_eager_gpu(
     normalize_return: bool,
+    max_norm: float,
+    quantile: float,
 ) -> None:
     """CUDA-Graph segmented TBPTT matches eager row-loss-scaled adjoint clipping and metrics."""
 
@@ -1881,7 +1878,8 @@ def test_cuda_graph_tbptt_action_adjoint_clipping_matches_eager_gpu(
                 use_cuda_graph=use_cuda_graph,
                 segment_length=4,
                 update_horizon=4,
-                action_adjoint_max_norm=5.0,
+                action_adjoint_max_norm=max_norm,
+                action_adjoint_clip_quantile=quantile,
                 deterministic_actions=True,
                 bptt_options={"warmup_steps": 1} if use_cuda_graph else None,
             ),

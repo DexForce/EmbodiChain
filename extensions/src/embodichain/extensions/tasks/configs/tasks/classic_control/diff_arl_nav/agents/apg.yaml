@@ -20,6 +20,9 @@ trainer:
   eval_seed: 777
   save_frequency_updates: 225
   rollout_mode: segmented
+  use_cuda_graph: true
+  bptt_options:
+    track_episode_stats: true
 policy:
   name: actor_critic
   actor_obs_normalization: false

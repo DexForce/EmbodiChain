@@ -152,14 +152,14 @@ adjoint row was discarded and no other actor gradient remains, skip optimizer
 and scheduler steps. AHAC shortens the next segment cap for nonfinite rows,
 including mixed batches. A nonfinite contact metric triggers a cut when
 threshold checking is enabled. APG also has a pre-clip gradient safety limit.
-Eager rollouts can additionally bound each row by a quantile of the batch's
-usable row norms with `action_adjoint_clip_quantile`; the smaller of that and
-the fixed limit applies, and the core CUDA Graph runner rejects the option.
+Eager and CUDA Graph rollouts can additionally bound each row by a quantile of
+the batch's usable row norms with `action_adjoint_clip_quantile`. When both
+limits are active, the smaller one applies.
 `APGActorCritic` can bootstrap the actor and build critic targets from a slowly
 updated critic copy (`target_critic_alpha`, saved with the algorithm state) and
 tie the critic learning rate to the actor scheduler
 (`schedule_critic_learning_rate`); a trainer with `use_cuda_graph` rejects
-these two as well. All three are off by default.
+both critic options. All three are off by default.
 PPO supports adaptive learning rates from Gaussian KL, clipped value loss,
 configurable minibatch counts, and optional action-mean bounds. Adaptive KL
 scheduling cannot be combined with `algorithm.cfg.lr_scheduler`. The actor and

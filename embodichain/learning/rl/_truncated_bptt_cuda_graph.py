@@ -290,12 +290,6 @@ class _TruncatedBPTTCUDAGraphRunner:
                 "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
                 "adversarial_dr; disable use_cuda_graph when running Grad-AdvDR."
             )
-        if cfg.action_adjoint_clip_quantile > 0.0:
-            raise ValueError(
-                "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
-                "action_adjoint_clip_quantile; use an eager rollout or "
-                "action_adjoint_max_norm."
-            )
 
     def validate_env(self, env: DifferentiableEnvProtocol) -> None:
         if torch.device(env.device).type != "cuda":
@@ -369,6 +363,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             bool(trainer.cfg.deterministic_actions),
             bool(trainer.cfg.clip_actions_to_space),
             float(trainer.cfg.action_adjoint_max_norm),
+            float(trainer.cfg.action_adjoint_clip_quantile),
             trainer.observation_normalizer is not None,
             isinstance(trainer.algorithm, APGActorCritic),
             float(trainer.algorithm.cfg.gamma),
@@ -515,6 +510,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._grad_stats = (
             BatchedGradientNormStats(device)
             if trainer.cfg.action_adjoint_max_norm > 0.0
+            or trainer.cfg.action_adjoint_clip_quantile > 0.0
             else None
         )
         self._has_weighted_critic = False
@@ -552,6 +548,7 @@ class _TruncatedBPTTCUDAGraphRunner:
         deterministic = bool(trainer.cfg.deterministic_actions)
         clip_actions = bool(trainer.cfg.clip_actions_to_space)
         adjoint_max_norm = float(trainer.cfg.action_adjoint_max_norm)
+        adjoint_quantile = float(trainer.cfg.action_adjoint_clip_quantile)
         use_separate_critic_obs = bool(
             getattr(policy, "uses_separate_critic_obs", False)
         )
@@ -615,13 +612,14 @@ class _TruncatedBPTTCUDAGraphRunner:
                     torch.minimum(action, self._g_action_high),
                     self._g_action_low,
                 )
-            if adjoint_max_norm > 0.0 and action.requires_grad:
+            if stats is not None and action.requires_grad:
                 action.register_hook(
-                    lambda grad, max_n=adjoint_max_norm, st=stats, rscale=row_loss_scale: clip_batched_gradient_norm(
+                    lambda grad: clip_batched_gradient_norm(
                         grad,
-                        max_n,
-                        st,
-                        row_loss_scale=rscale,
+                        adjoint_max_norm,
+                        stats,
+                        row_loss_scale=row_loss_scale,
+                        quantile=adjoint_quantile,
                     )
                 )
 

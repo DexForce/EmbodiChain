@@ -514,8 +514,10 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
             )
             assert normalize_rollout_mode(diff_cfg.rollout_mode) == mode
             strategy.validate_config(diff_cfg, diff_cfg.update_horizon)
-            if agent_name.split(".")[0] == "shac":
-                assert use_cuda_graph is True
+            if agent_name.split(".")[0] in {"apg", "shac"}:
+                assert diff_cfg.use_cuda_graph is (env_file != "env.camera.yaml")
+                if algo_name == "apg" and diff_cfg.use_cuda_graph:
+                    assert strategy.track_episode_stats is True
             if adv and adv.get("enabled", True):
                 assert len(env_cfg.differentiation.params) > 0
 
