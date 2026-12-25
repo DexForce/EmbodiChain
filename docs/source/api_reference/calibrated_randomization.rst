@@ -1,14 +1,25 @@
-:orphan:
-
 Multi-arm calibration and domain randomization
-=============================================
+==============================================
 
 Start with the two independent robots in
 ``python -m scripts.tutorials.gym.calibrated_arms --device cpu``.
 The tutorial uses a synthetic covariance and two separate instances of
 one asset. The two control parts can also have different joint counts.
-Use ``--distribution nominal`` for the calibrated baseline or
-``--distribution off`` for the asset baseline.
+Use ``--distribution nominal`` for the unshifted baseline or
+``--distribution off`` for the prepared asset geometry.
+
+For an end-to-end example with a published profile, run these commands
+from the repository root with a fresh output directory. The generator
+fits three independent arms, checks the fit and writes the scene binding
+into the generated environment component.
+
+.. code-block:: bash
+
+   work=outputs/three-arm-calibration
+   python scripts/tutorials/gym/fit_calibrated_arms.py --output "$work"
+   python -m embodichain calibration verify "$work"/versions/*/profile.json "$work/capture.json"
+   python -m embodichain run-task --gym-config "$work/task/task.yaml" \
+     --headless --renderer no-render --seed 42 --max_episodes 2
 
 Environment configuration
 -------------------------
@@ -20,6 +31,12 @@ a unique UID. For a single fixed assembly, keep the existing single
 robot configuration. Declare the calibration event in the physical
 environment component.
 
+The following two-arm example uses the tutorial asset with the native
+UIDs ``west`` and ``east`` and the control part ``arm`` on each robot.
+Save the JSON below as ``calibration/workcell.json`` relative to the
+environment component. The keys under ``binding`` match the logical
+``arm_id`` values. The UIDs match the robots listed in ``entity_cfgs``.
+
 .. code-block:: yaml
 
    env:
@@ -30,13 +47,21 @@ environment component.
          params:
            entity_cfgs: [{uid: west}, {uid: east}]
            profile: {fpath: ./calibration/workcell.json}
-           gamma: 1.0
-           distribution: joint_gaussian
+           binding:
+             left: {robot_uid: west, part: arm}
+             right: {robot_uid: east, part: arm}
+           distribution: calibrated
 
-The profile may also be supplied inline. The following minimal JSON
-profile can run with ``distribution: nominal``. To enable Gaussian draws,
-add a ``posterior`` object with ``kind`` set to ``gaussian``, a 14-element
-``shift`` and a symmetric 14-by-14 ``cov_theta`` for this example.
+The ``fit`` and ``import-roboras`` commands publish a portable
+``profile.json``. Set ``profile.fpath`` to that file and provide one
+binding per logical arm. Reuse the mapping printed by the CLI when the
+input includes scene defaults. For wrist cameras add ``camera_uid`` to
+the corresponding binding. For a separate gripper endpoint add
+``eef: {id: left_eef, part: eef}`` to its parent binding. The native
+parts must exist on that robot. Fitted and imported chains require a
+matching URDF at unit scale.
+
+A minimal portable profile without cameras or a posterior follows.
 
 .. code-block:: json
 
@@ -44,14 +69,25 @@ add a ``posterior`` object with ``kind`` set to ``gaussian``, a 14-element
      "schema": "embodichain.calibration/1",
      "units": ["m", "rad"],
      "arms": [
-       {"arm_id":"left","robot_uid":"west","part":"arm","base_link":"base",
-        "base":[[1,0,0,0],[0,1,0,0.4],[0,0,1,0],[0,0,0,1]],
+       {"arm_id":"left","base_link":"arm_base",
+        "base":[[1,0,0,0],[0,1,0,0.4],[0,0,1,0.8],[0,0,0,1]],
         "joint_names":["joint2"],"zero":[0.01]},
-       {"arm_id":"right","robot_uid":"east","part":"arm","base_link":"base",
-        "base":[[1,0,0,0],[0,1,0,-0.4],[0,0,1,0],[0,0,0,1]],
+       {"arm_id":"right","base_link":"arm_base",
+        "base":[[1,0,0,0],[0,1,0,-0.4],[0,0,1,0.8],[0,0,0,1]],
         "joint_names":["joint2"],"zero":[-0.015]}
      ]
    }
+
+Use ``calibrated`` for the deterministic center, including the projected
+shift of a qualified fit. ``nominal`` omits this shift. Both produce
+the same geometry for the minimal profile above. To sample a Gaussian
+posterior, supply ``posterior.kind`` as ``gaussian``, a 14-element
+``shift`` and a symmetric 14-by-14 ``cov_theta`` for this layout, then
+set ``distribution: joint_gaussian``. Use ``joint_uniform`` for a
+Piper G3 import.
+
+Legacy inline profiles with complete scene declarations still work.
+An explicit ``binding`` replaces the entire inline mapping.
 
 Frames and distributions
 ------------------------
@@ -65,8 +101,9 @@ frame into each local arena. The base link must be rigidly connected to
 the root. Specify offsets in the asset's joint directions and include
 only compensation missing from the asset.
 
-A camera object under an arm has a globally unique ``uid``, a robot-local
-``parent``, an optical-frame installation ``mount_cv`` and a 6-by-6 ``cov_b``.
+A camera in the profile has a robot-local ``parent``, an optical-frame
+installation ``mount_cv`` and a 6-by-6 ``cov_b``. Bind it to a unique
+scene camera UID in the event.
 The local mount is right-multiplied by the sampled wrist and camera
 residual transforms before conversion to OpenGL axes. Residuals are
 appended after all geometry blocks. Gamma scales only the random
@@ -104,8 +141,10 @@ declared control part. Use absolute position commands or
 A command adds the episode zero offset exactly once. Feedback subtracts
 it. Access ``env.robots[uid]`` for native physical state. For physical
 planner output use ``env.calibration.to_encoder(packed_physical)`` first.
-The joint view does not implement an end-effector controller or Task
-Program execution.
+Encoder limits subtract the sampled zero offset from each endpoint of the
+current physical interval for that environment. Both direct execution
+and Action Manager execution accept only absolute ``qpos`` commands.
+The following snippets assume two environments with the calibration event.
 
 .. code-block:: python
 
@@ -114,7 +153,9 @@ Program execution.
    env.step(obs["robot", "qpos"].clone())
    env.reset(options={"reset_ids": [1], "calibration_replay": {1: record}})
 
-Replay restores the calibration draw. Restore other scene randomizers
+Replay checks the physical profile digest and the scene binding separately.
+Renaming a native robot keeps the profile version stable, but invalidates
+the original replay binding. Restore other scene randomizers
 and controller state separately for full task reproduction.
 
 API
@@ -142,9 +183,11 @@ Package imports
    CalibrationProfile
    CalibrationSession
 
-After importing G5 geometry, pass ``profile.to_dict()`` as the
-event's ``profile`` parameter or save it as JSON. Use
-``CalibrationProfile.load(path)`` to reload a saved profile.
+Use ``CalibrationProfile.load(path)`` for a versioned profile. In Python,
+``profile.bind(mapping)`` validates the same logical-to-native mapping as
+``params.binding``. Pass the result to ``CalibrationSession(sim, profile,
+binding=binding)`` after preparing the simulation. Access the resolved
+routes on ``session.binding.routes``.
 
 Expert commands and replay
 --------------------------
@@ -188,7 +231,9 @@ Use each profile arm ID as the endpoint control part. The simulation adapter
 selects the native solver for that arm, plans in physical coordinates and
 subtracts the selected joint zeros when emitting the Gym controller action.
 Do not convert those commands again. Recreate a bridge after any of its rows
-resets, including a replay of the same draw.
+resets, including a replay of the same draw. A ``calibrated_workcell``
+validator rechecks the final command after merging rejected-row holds.
+Gripper preset evaluation reads joint names from the bound native part.
 
 The example in ``examples/sim/task_program/calibrated_arms`` combines one
 serial transit and a parallel pair. The opt-in ``calibrated_empty_arena``
@@ -312,7 +357,7 @@ in the profile. Only eligible poses enter workspace selection.
 Layered Piper packages
 ----------------------
 
-Bind the source sides to explicit native joints, links and sensors.
+Map the source sides to explicit joints and links. Bind sensors at deployment.
 The importer reads JSON and does not execute package code.
 
 .. currentmodule:: embodichain.lab.calibration.roboras
@@ -327,7 +372,8 @@ Version storage
 ---------------
 
 Point the reset event's ``profile.fpath`` to the selected version's
-``profile.json``. Retain the adjacent report for reproducibility.
+``profile.json``. Store the scene binding with the deployment and retain
+the adjacent report for reproducibility.
 
 .. currentmodule:: embodichain.lab.calibration.versions
 
