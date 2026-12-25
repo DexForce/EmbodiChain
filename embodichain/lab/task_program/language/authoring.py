@@ -237,19 +237,21 @@ def normalize_task_program(
         elif generated_kind and call_kind in REGISTERED_CALL_SHORTHANDS:
             call_id = REGISTERED_CALL_SHORTHANDS[call_kind]
             result.pop("kind")
-            resources = result.pop("resources", {})
+            has_resources = "resources" in result
+            resources = result.pop("resources", None)
             arguments = result
             locations[(*canonical, "call_id")] = original
             locations[(*canonical, "arguments")] = original
-            locations[(*canonical, "resources")] = (*original, "resources")
             for arg_key in arguments:
                 locations[(*canonical, "arguments", arg_key)] = (*original, arg_key)
             result = {
                 "kind": "registered",
                 "call_id": call_id,
                 "arguments": arguments,
-                "resources": resources,
             }
+            if has_resources:
+                locations[(*canonical, "resources")] = (*original, "resources")
+                result["resources"] = resources
         for name in ("at", "final_target"):
             if name in result:
                 result[name] = reference(

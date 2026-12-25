@@ -6770,3 +6770,41 @@ def test_stateless_park_auto_registers_and_incremental_skill_options_fill_defaul
         dep_concise.integration.integration_fingerprint
         == dep_explicit.integration.integration_fingerprint
     )
+
+
+def test_verified_builtin_move_held_object_preflights_without_skill_options() -> None:
+    """Omitting profile/skill_options still wires built-in move_held_object under verified policies."""
+    path = _config_path("repeated_pick_place")
+    config = _gym_config("repeated_pick_place")
+    physical = _physical_components(path, config)
+    _, original, _ = _resolve_task_program_components(
+        config["task_program"], base_dir=path.parent
+    )
+
+    prog_with_transport = {
+        "program_id": original["program_id"],
+        "targets": {
+            "mid_pose": {"position": [-0.35, 0.0, 0.15]},
+            "drop_pose": {"position": [-0.42, 0.08, 0.05]},
+        },
+        "program": [
+            {"pick": {"object": "cube"}},
+            {"move_held_object": {"object": "cube", "at": "mid_pose"}},
+            {"place": {"object": "cube", "at": "drop_pose"}},
+        ],
+    }
+    minimal_integ = deepcopy(original)
+    minimal_integ.pop("profile", None)
+
+    dep = _load_configured_task_program_deployment(
+        task_program={
+            "program": {"inline": prog_with_transport},
+            "integration": {"inline": minimal_integ},
+            "execution_policy": "verified_motion_gen",
+        },
+        skill_profile=physical.embodiment_skill_profile,
+        base_dir=path.parent,
+    )
+    compiled = dep.integration.registration.catalog.preflight(dep.load_program())
+    calls = [c.call.semantic_id for seg in compiled.iter_segments() for c in seg.calls]
+    assert calls == ["pick", "move_held_object", "place"]

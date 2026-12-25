@@ -215,14 +215,18 @@ def _normalize_profile_defaults(
 
 def _infer_default_skill_options(
     runtime_services: Mapping[str, object],
+    *,
+    program_calls: frozenset[str] = frozenset(),
 ) -> dict[str, dict[str, object]]:
     """Build standard default skill_options when profile.skill_options is omitted."""
     options: dict[str, dict[str, object]] = {
         "pick": {"kind": "pick_up"},
         "place": {"kind": "place"},
     }
-    if runtime_services.get("handover_pose_providers"):
+    if runtime_services.get("handover_pose_providers") or "hand_over" in program_calls:
         options["hand_over"] = {"kind": "hand_over"}
+    if "move_held_object" in program_calls:
+        options["move_held_object"] = {"kind": "move_held_object"}
     lowerers = runtime_services.get("registered_semantic_lowerers", ())
     if isinstance(lowerers, Sequence) and not isinstance(lowerers, (str, bytes)):
         for item in lowerers:
@@ -1242,7 +1246,9 @@ def _compose_integration_payload(
             if cid not in skill_options:
                 skill_options[cid] = {"kind": skind}
     else:
-        skill_options = _infer_default_skill_options(runtime_services)
+        skill_options = _infer_default_skill_options(
+            runtime_services, program_calls=program_calls
+        )
 
     if "defaults" in profile:
         raw_defaults = _owned_mapping(

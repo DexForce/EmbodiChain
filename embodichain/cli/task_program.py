@@ -1106,6 +1106,16 @@ def _starter_env_yaml(task_slug: str, physics: str) -> str:
     )
 
 
+def _relpath_posix(target: Path, base: Path) -> str:
+    """Return a POSIX relative path from ``base`` to ``target`` when possible."""
+    resolved_target = target.resolve()
+    resolved_base = base.resolve()
+    try:
+        return Path(os.path.relpath(resolved_target, resolved_base)).as_posix()
+    except ValueError:
+        return resolved_target.as_posix()
+
+
 def _run_init(args: argparse.Namespace) -> int:
     """Scaffold a minimal, preflight-verified Task Program task directory."""
     import yaml
@@ -1116,6 +1126,7 @@ def _run_init(args: argparse.Namespace) -> int:
     )
     from embodichain.utils._yaml import safe_load_yaml
     from embodichain.utils.config_paths import (
+        list_official_components,
         resolve_component_path,
         resolve_config_path,
     )
@@ -1123,6 +1134,12 @@ def _run_init(args: argparse.Namespace) -> int:
     output_dir = Path(args.output_dir).expanduser().resolve()
     task_slug = _slugify(args.name or output_dir.name)
     embodiment_path = resolve_component_path(args.embodiment, category="embodiments")
+    official_embodiments = set(list_official_components("embodiments"))
+    embodiment_ref = (
+        args.embodiment
+        if args.embodiment in official_embodiments
+        else _relpath_posix(embodiment_path, output_dir)
+    )
     embodiment_data = safe_load_yaml(embodiment_path.read_text(encoding="utf-8")) or {}
     skill_profile = embodiment_data.get("skill_profile")
     if not isinstance(skill_profile, Mapping):
@@ -1131,6 +1148,12 @@ def _run_init(args: argparse.Namespace) -> int:
             "and cannot be used for a Task Program deployment."
         )
     policy_path = resolve_component_path(args.policy, category="execution_policies")
+    official_policies = set(list_official_components("execution_policies"))
+    policy_ref = (
+        args.policy
+        if args.policy in official_policies
+        else _relpath_posix(policy_path, output_dir)
+    )
     policy_data = safe_load_yaml(policy_path.read_text(encoding="utf-8")) or {}
     policy_req = (
         policy_data.get("requires", {}).get("embodiment_contract")
@@ -1281,22 +1304,22 @@ def _run_init(args: argparse.Namespace) -> int:
         deployment_doc: dict[str, object] = {
             "id": gym_id,
             "environment": {"component": env_ref},
-            "embodiment": args.embodiment,
+            "embodiment": embodiment_ref,
             "task_program": {
                 "program": {"inline": program_doc},
                 "integration": {"inline": integration_doc},
-                "execution_policy": args.policy,
+                "execution_policy": policy_ref,
             },
         }
     else:
         deployment_doc = {
             "id": gym_id,
             "environment": {"component": env_ref},
-            "embodiment": args.embodiment,
+            "embodiment": embodiment_ref,
             "task_program": {
                 "program": "task_program/program.yaml",
                 "integration": "task_program/integration.yaml",
-                "execution_policy": args.policy,
+                "execution_policy": policy_ref,
             },
         }
 
@@ -1345,10 +1368,10 @@ def _capture_parity_fingerprint(deployment_path: Path) -> dict[str, object]:
     from embodichain.lab.task_program.integrations._configured_composition import (
         _load_configured_task_program_deployment,
     )
-    from embodichain.utils._yaml import safe_load_yaml
+    from embodichain.utils.utility import load_config
 
     summary = _inspect_deployment(deployment_path, explain=True)
-    payload = safe_load_yaml(deployment_path.read_text(encoding="utf-8"))
+    payload = load_config(deployment_path)
     physical = _resolve_gym_components(payload, base_dir=deployment_path.parent)
     composed = _load_configured_task_program_deployment(
         task_program=physical.config["task_program"],
@@ -1444,41 +1467,102 @@ def _run_split(args: argparse.Namespace) -> int:
         print(f"No inline task_program sections to split in {source_path}.")
         return 0
 
+    out_is_separate = out_task_path.resolve() != source_path.resolve()
     if not args.force:
-        conflicts = [p for p, _ in extracted if p.exists()]
+        conflict_targets = [p for p, _ in extracted]
+        if out_is_separate:
+            conflict_targets.append(out_task_path)
+        conflicts = [p for p in conflict_targets if p.exists()]
         if conflicts:
             raise FileExistsError(
                 f"Refusing to overwrite existing file(s): {[str(p) for p in conflicts]}. "
                 "Pass --force to overwrite."
             )
 
-    if out_dir != source_path.parent and isinstance(doc.get("environment"), dict):
-        env_comp = doc["environment"].get("component")
-        if isinstance(env_comp, str):
-            resolved_env = resolve_config_path(
-                env_comp, base_dir=source_path.parent
-            ).resolve()
-            doc["environment"]["component"] = Path(
-                os.path.relpath(resolved_env, out_dir)
-            ).as_posix()
+    if out_dir != source_path.parent:
+        from embodichain.utils.config_paths import (
+            list_official_components,
+            resolve_component_path,
+        )
 
-    tp_dir.mkdir(parents=True, exist_ok=True)
-    orig_source_text = source_path.read_text(encoding="utf-8")
-    for target_path, text in extracted:
-        target_path.write_text(text, encoding="utf-8")
-    out_task_path.write_text(dump_concise_yaml(doc), encoding="utf-8")
+        official_embodiments = set(list_official_components("embodiments"))
+        official_policies = set(list_official_components("execution_policies"))
 
+        def _rebase_selector(
+            value: object, *, category: str | None = None, official: set[str] = set()
+        ) -> object:
+            if isinstance(value, str):
+                if value in official:
+                    return value
+                resolved = (
+                    resolve_component_path(
+                        value, category=category, base_dir=source_path.parent
+                    )
+                    if category is not None
+                    else resolve_config_path(value, base_dir=source_path.parent)
+                )
+                return _relpath_posix(resolved, out_dir)
+            if isinstance(value, dict) and isinstance(value.get("component"), str):
+                comp = value["component"]
+                if comp not in official:
+                    resolved = (
+                        resolve_component_path(
+                            comp, category=category, base_dir=source_path.parent
+                        )
+                        if category is not None
+                        else resolve_config_path(comp, base_dir=source_path.parent)
+                    )
+                    value["component"] = _relpath_posix(resolved, out_dir)
+            return value
+
+        if isinstance(doc.get("environment"), dict):
+            _rebase_selector(doc["environment"])
+        if "evaluation" in doc:
+            doc["evaluation"] = _rebase_selector(doc["evaluation"])
+        if "embodiment" in doc:
+            doc["embodiment"] = _rebase_selector(
+                doc["embodiment"],
+                category="embodiments",
+                official=official_embodiments,
+            )
+        for tp_key, cat, off in (
+            ("program", None, set()),
+            ("integration", None, set()),
+            ("execution_policy", "execution_policies", official_policies),
+        ):
+            if tp_key in tp and not (
+                isinstance(tp[tp_key], str)
+                and tp[tp_key].startswith("task_program/")
+                and any(
+                    target_path == out_dir / tp[tp_key] for target_path, _ in extracted
+                )
+            ):
+                tp[tp_key] = _rebase_selector(tp[tp_key], category=cat, official=off)
+
+    all_writes: list[tuple[Path, str]] = [
+        *extracted,
+        (out_task_path, dump_concise_yaml(doc)),
+    ]
+    prior_bytes: dict[Path, bytes | None] = {
+        target_path: (target_path.read_bytes() if target_path.exists() else None)
+        for target_path, _ in all_writes
+    }
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        tp_dir.mkdir(parents=True, exist_ok=True)
+        for target_path, text in all_writes:
+            target_path.write_text(text, encoding="utf-8")
         with redirect_stdout(sys.stderr):
             after = _capture_parity_fingerprint(out_task_path)
         if not _parity_matches(before, after):
             raise ValueError("Split changed compiled program or integration identity.")
     except Exception:
-        if out_task_path == source_path:
-            source_path.write_text(orig_source_text, encoding="utf-8")
-        for target_path, _ in extracted:
-            if target_path.exists():
-                target_path.unlink()
+        for target_path, old_bytes in prior_bytes.items():
+            if old_bytes is None:
+                if target_path.exists():
+                    target_path.unlink()
+            else:
+                target_path.write_bytes(old_bytes)
         raise
 
     print(f"Split {source_path} -> {out_task_path}")
@@ -1496,7 +1580,7 @@ def _run_migrate(args: argparse.Namespace) -> int:
         migrate_integration_dict,
         migrate_program_dict,
     )
-    from embodichain.utils._yaml import safe_load_yaml
+    from embodichain.utils._yaml import override_config_files, safe_load_yaml
     from embodichain.utils.config_paths import resolve_config_path
 
     # Collect deployment paths (accepting files or directories containing task*.yaml)
@@ -1520,7 +1604,7 @@ def _run_migrate(args: argparse.Namespace) -> int:
         print("No Task Program deployment files found.", file=sys.stderr)
         return 1
 
-    # Capture baseline parity for every deployment
+    # Capture baseline parity for every requested deployment
     baselines: dict[Path, dict[str, object]] = {}
     prog_users: dict[Path, list[Path]] = {}
     integ_users: dict[Path, list[Path]] = {}
@@ -1536,9 +1620,63 @@ def _run_migrate(args: argparse.Namespace) -> int:
         if i_path != dep:
             integ_users.setdefault(i_path, []).append(dep)
 
+    # Also discover sibling deployments sharing any migrated program or integration
+    # so single-file migrations never drop defaults/fields relied on by siblings.
+    sibling_scan_dirs: set[Path] = {dep.parent for dep in deployments}
+    for shared_path in (*prog_users.keys(), *integ_users.keys()):
+        sibling_scan_dirs.add(shared_path.parent)
+        if shared_path.parent.name == "task_program":
+            sibling_scan_dirs.add(shared_path.parent.parent)
+    for scan_dir in sorted(sibling_scan_dirs):
+        if not scan_dir.is_dir():
+            continue
+        for sib in sorted(scan_dir.glob("task*.yaml")):
+            sib_resolved = sib.resolve()
+            if sib_resolved in baselines or not sib_resolved.is_file():
+                continue
+            try:
+                loaded = safe_load_yaml(sib_resolved.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not (isinstance(loaded, Mapping) and "task_program" in loaded):
+                continue
+            try:
+                with redirect_stdout(sys.stderr):
+                    sib_snap = _capture_parity_fingerprint(sib_resolved)
+            except Exception:
+                continue
+            sib_comps = sib_snap["_components"]
+            sib_prog = Path(sib_comps["program"]).resolve()
+            sib_integ = Path(sib_comps["integration"]).resolve()
+            matched = False
+            if sib_prog in prog_users:
+                prog_users[sib_prog].append(sib_resolved)
+                matched = True
+            if sib_integ in integ_users:
+                integ_users[sib_integ].append(sib_resolved)
+                matched = True
+            if matched:
+                baselines[sib_resolved] = sib_snap
+
     write_mode = bool(args.write)
     changed_files: list[dict[str, object]] = []
     reverted_files: list[dict[str, object]] = []
+    pending_writes: dict[Path, str] = {}
+
+    def _verify_overrides(
+        candidate_overrides: Mapping[Path, str], affected_deps: Sequence[Path]
+    ) -> tuple[bool, str]:
+        merged = {**pending_writes, **candidate_overrides}
+        try:
+            with override_config_files(merged):
+                for dep in affected_deps:
+                    with redirect_stdout(sys.stderr):
+                        after = _capture_parity_fingerprint(dep)
+                    if not _parity_matches(baselines[dep], after):
+                        return False, f"parity mismatch on {dep.name}"
+            return True, ""
+        except Exception as exc:
+            return False, f"{type(exc).__name__}: {exc}"
 
     def _try_update_file(
         file_path: Path, new_text: str, affected_deps: list[Path]
@@ -1546,25 +1684,11 @@ def _run_migrate(args: argparse.Namespace) -> int:
         orig_text = file_path.read_text(encoding="utf-8")
         if new_text == orig_text:
             return False
-        file_path.write_text(new_text, encoding="utf-8")
-        ok = True
-        reason = ""
-        try:
-            for dep in affected_deps:
-                with redirect_stdout(sys.stderr):
-                    after = _capture_parity_fingerprint(dep)
-                if not _parity_matches(baselines[dep], after):
-                    ok = False
-                    reason = f"parity mismatch on {dep.name}"
-                    break
-        except Exception as exc:
-            ok = False
-            reason = f"{type(exc).__name__}: {exc}"
-        if not ok or not write_mode:
-            file_path.write_text(orig_text, encoding="utf-8")
+        ok, reason = _verify_overrides({file_path: new_text}, affected_deps)
         if not ok:
             reverted_files.append({"file": str(file_path), "reason": reason})
             return False
+        pending_writes[file_path] = new_text
         changed_files.append(
             {
                 "file": str(file_path),
@@ -1590,7 +1714,7 @@ def _run_migrate(args: argparse.Namespace) -> int:
         new_doc = migrate_program_dict(doc)
         _try_update_file(prog_path, dump_concise_yaml(new_doc), deps)
 
-    # 3. Integrations (with progressive safe profile-subsection omission)
+    # 3. Integrations (with progressive safe profile-subsection omission, all in memory)
     for integ_path, deps in sorted(integ_users.items()):
         orig_text = integ_path.read_text(encoding="utf-8")
         doc = safe_load_yaml(orig_text)
@@ -1599,27 +1723,15 @@ def _run_migrate(args: argparse.Namespace) -> int:
         )
         cand = migrate_integration_dict(doc, program_calls=shared_calls)
 
-        def _check_deps() -> bool:
-            try:
-                for d in deps:
-                    with redirect_stdout(sys.stderr):
-                        after = _capture_parity_fingerprint(d)
-                    if not _parity_matches(baselines[d], after):
-                        return False
-                return True
-            except Exception:
-                return False
-
         # Test basic + P2 migration first
-        integ_path.write_text(dump_concise_yaml(cand), encoding="utf-8")
-        if not _check_deps():
+        ok, reason = _verify_overrides({integ_path: dump_concise_yaml(cand)}, deps)
+        if not ok:
             # Fall back without program_calls stripping if an override expects explicit keys
             cand = migrate_integration_dict(doc, program_calls=frozenset())
-            integ_path.write_text(dump_concise_yaml(cand), encoding="utf-8")
-            if not _check_deps():
-                integ_path.write_text(orig_text, encoding="utf-8")
+            ok, reason = _verify_overrides({integ_path: dump_concise_yaml(cand)}, deps)
+            if not ok:
                 reverted_files.append(
-                    {"file": str(integ_path), "reason": "parity mismatch"}
+                    {"file": str(integ_path), "reason": reason or "parity mismatch"}
                 )
                 continue
 
@@ -1630,16 +1742,15 @@ def _run_migrate(args: argparse.Namespace) -> int:
                 trial["profile"].pop(subkey)
                 if not trial["profile"]:
                     trial.pop("profile")
-                integ_path.write_text(dump_concise_yaml(trial), encoding="utf-8")
-                if _check_deps():
+                trial_ok, _ = _verify_overrides(
+                    {integ_path: dump_concise_yaml(trial)}, deps
+                )
+                if trial_ok:
                     cand = trial
-                else:
-                    integ_path.write_text(dump_concise_yaml(cand), encoding="utf-8")
 
         final_text = dump_concise_yaml(cand)
-        if not write_mode:
-            integ_path.write_text(orig_text, encoding="utf-8")
         if final_text != orig_text:
+            pending_writes[integ_path] = final_text
             changed_files.append(
                 {
                     "file": str(integ_path),
@@ -1649,6 +1760,18 @@ def _run_migrate(args: argparse.Namespace) -> int:
                     - len(orig_text.splitlines()),
                 }
             )
+
+    if write_mode and pending_writes:
+        prior_bytes = {
+            file_path: file_path.read_bytes() for file_path in pending_writes
+        }
+        try:
+            for file_path, text in pending_writes.items():
+                file_path.write_text(text, encoding="utf-8")
+        except Exception:
+            for file_path, old_bytes in prior_bytes.items():
+                file_path.write_bytes(old_bytes)
+            raise
 
     total_delta = sum(int(item["delta_lines"]) for item in changed_files)
     report = {

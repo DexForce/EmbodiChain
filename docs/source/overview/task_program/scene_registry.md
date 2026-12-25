@@ -86,8 +86,9 @@ the canonical semantic object used by calls such as `Pick(object="cube")`.
 `simulation_uid` selects the physical object declared in the selected
 environment component and may be omitted whenever it equals `entity_id` (this
 applies to `rigid_objects`, `articulations`, `rigidized_articulations`, and
-`cables`). `scene_binding.contract_id` and `scene_binding.registry_id` also
-default to `<program_id>_scene_contract` and `<program_id>_scene` when omitted.
+`cables`). `scene_binding.contract_id` is optional, and `scene_binding.registry_id`
+defaults to `scene_binding.contract_id`, `requires.scene_contract`, or
+`<program_id>_scene` when omitted.
 `cube_grasp` is the globally unique canonical ID of a semantic child that can
 be passed as an explicit grasp or named by `default_grasp_affordance`. The
 child ID remains necessary because one entity may expose multiple affordances

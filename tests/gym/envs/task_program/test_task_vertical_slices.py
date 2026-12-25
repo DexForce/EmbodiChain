@@ -903,7 +903,7 @@ def test_cube_policy_and_skill_parameters_have_single_component_owners() -> None
     policy = _read_payload(_TRAJECTORY_POLICY)
     embodiment = _read_payload(_UR5_COMPONENT)
 
-    assert "motion" not in integration["profile"]
+    assert "motion" not in integration.get("profile", {})
     assert "grasp_pose_generators" not in integration.get("runtime_services", {})
     assert policy["motion"]["sample_count"] == _EXPECTED_TRAJECTORY_SAMPLE_COUNT
     services = embodiment["skill_profile"]["runtime_services"]

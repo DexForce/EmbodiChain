@@ -93,7 +93,7 @@
           "enum": [
             "off",
             "auto",
-            "always"
+            "required"
           ]
         },
         "velocity_targets": {

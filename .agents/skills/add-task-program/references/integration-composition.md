@@ -17,7 +17,7 @@ Required top-level fields:
 Optional top-level fields with deterministic defaults:
 
 - `integration_id` (defaults to `<program_id>_integration`)
-- `requires` (`scene_contract` defaults to `<program_id>_scene_contract`;
+- `requires` (`scene_contract` defaults to `scene_binding.contract_id` or `<program_id>_scene`;
   `embodiment_contract` is optional and accepts any compatible profile when omitted)
 - `profile` (`defaults`, `skill_options`, and `effect_monitors` are each optional
   and inferred from embodiment capabilities, declared lowerers, and execution
@@ -65,8 +65,9 @@ motion/tracking/recovery/runner values in the task integration.
 
 ### 4. Build `scene_binding`
 
-`contract_id` and `registry_id` default to `<program_id>_scene_contract` and
-`<program_id>_scene` when omitted; `simulation_uid` defaults to `entity_id`
+`contract_id` is optional, and `registry_id` defaults to `contract_id`,
+`requires.scene_contract`, or `<program_id>_scene` when omitted; `simulation_uid`
+defaults to `entity_id`
 across `rigid_objects`, `articulations`, `rigidized_articulations`, and
 `cables`. Add only entities the program or runtime services need. Nest
 affordances under their owning rigid object, articulation, or link:

@@ -55,9 +55,8 @@
         },
         "collision_world_mode": {
           "enum": [
-            "none",
-            "static",
-            "full"
+            "shared",
+            "per_env"
           ]
         },
         "rigid_objects": {
@@ -88,19 +87,17 @@
               },
               "dynamics": {
                 "enum": [
-                  "dynamic",
+                  "unknown",
                   "static",
                   "kinematic",
-                  "unknown"
+                  "dynamic"
                 ]
               },
               "collision_role": {
                 "enum": [
                   "none",
-                  "static_obstacle",
-                  "dynamic_obstacle",
-                  "support",
-                  "target"
+                  "static",
+                  "dynamic"
                 ]
               },
               "semantic_type": {
@@ -391,19 +388,17 @@
               },
               "dynamics": {
                 "enum": [
-                  "dynamic",
+                  "unknown",
                   "static",
                   "kinematic",
-                  "unknown"
+                  "dynamic"
                 ]
               },
               "collision_role": {
                 "enum": [
                   "none",
-                  "static_obstacle",
-                  "dynamic_obstacle",
-                  "support",
-                  "target"
+                  "static",
+                  "dynamic"
                 ]
               },
               "semantic_type": {
@@ -696,10 +691,10 @@
               },
               "dynamics": {
                 "enum": [
-                  "dynamic",
+                  "unknown",
                   "static",
                   "kinematic",
-                  "unknown"
+                  "dynamic"
                 ]
               },
               "collision_role": {
@@ -1008,10 +1003,10 @@
               },
               "dynamics": {
                 "enum": [
-                  "dynamic",
+                  "unknown",
                   "static",
                   "kinematic",
-                  "unknown"
+                  "dynamic"
                 ]
               },
               "semantic_type": {

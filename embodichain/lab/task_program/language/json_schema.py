@@ -746,9 +746,16 @@ def _integration_schema() -> dict[str, Any]:
             },
         ]
     }
-    dynamics_enum = {"enum": ["dynamic", "static", "kinematic", "unknown"]}
-    collision_role_enum = {
-        "enum": ["none", "static_obstacle", "dynamic_obstacle", "support", "target"]
+    from embodichain.lab.task_program.semantics.scene import (
+        SceneCollisionRole,
+        SceneCollisionWorldMode,
+        SceneDynamics,
+    )
+
+    dynamics_enum = {"enum": [item.value for item in SceneDynamics]}
+    collision_role_enum = {"enum": [item.value for item in SceneCollisionRole]}
+    collision_world_mode_enum = {
+        "enum": [item.value for item in SceneCollisionWorldMode]
     }
     return {
         "$schema": _DRAFT_2020_12,
@@ -784,7 +791,7 @@ def _integration_schema() -> dict[str, Any]:
                 "properties": {
                     "contract_id": _IDENTIFIER,
                     "registry_id": _IDENTIFIER,
-                    "collision_world_mode": {"enum": ["none", "static", "full"]},
+                    "collision_world_mode": collision_world_mode_enum,
                     "rigid_objects": {
                         "type": "array",
                         "items": {
@@ -987,6 +994,9 @@ def _integration_schema() -> dict[str, Any]:
 
 def _execution_policy_schema() -> dict[str, Any]:
     """Build the JSON Schema for Task Program execution policies."""
+    from embodichain.lab.sim.atomic_skills.policies import DynamicCollisionMode
+
+    dynamic_collision_modes = [item.value for item in DynamicCollisionMode]
     return {
         "$schema": _DRAFT_2020_12,
         "$id": "https://embodichain.dev/schemas/task-program/execution_policy.schema.json",
@@ -1036,7 +1046,7 @@ def _execution_policy_schema() -> dict[str, Any]:
                         "type": ["number", "null"],
                         "exclusiveMinimum": 0,
                     },
-                    "dynamic_collision_mode": {"enum": ["off", "auto", "always"]},
+                    "dynamic_collision_mode": {"enum": dynamic_collision_modes},
                     "velocity_targets": _IDENTIFIER,
                     "interpolation_mode": {"enum": ["adaptive", "fixed_grid"]},
                     "interpolate_position_step": {

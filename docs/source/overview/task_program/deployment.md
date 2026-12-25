@@ -108,10 +108,10 @@ derived value and its owner:
 | Field | Default when omitted |
 |---|---|
 | `integration_id` | `<program_id>_integration` |
-| `requires.scene_contract` | Matches `scene_binding.contract_id` (derived as `<program_id>_scene_contract`) |
+| `requires.scene_contract` | Optional; when omitted, matches `scene_binding.contract_id` (or `<program_id>_scene` if both are omitted) |
 | `requires.embodiment_contract` | Optional; when omitted, accepts any embodiment whose `skill_profile` satisfies the resolved calls |
-| `scene_binding.contract_id` | `<program_id>_scene_contract` (or `requires.scene_contract` if set) |
-| `scene_binding.registry_id` | `<program_id>_scene` |
+| `scene_binding.contract_id` | Optional; defaults to `requires.scene_contract` or `<program_id>_scene` when both are omitted |
+| `scene_binding.registry_id` | `scene_binding.contract_id`, `requires.scene_contract`, or `<program_id>_scene` |
 | `scene_binding.*[].simulation_uid` | Same as `entity_id` (applies to `rigid_objects`, `articulations`, `rigidized_articulations`, and `cables`) |
 | `runtime_services.registered_semantic_lowerers` (`park`) | Auto-registered when the program calls `park:` and the embodiment exposes a `motion` endpoint |
 | `profile.defaults` | Auto-inferred from `embodiment.skill_profile.resources` when a unique compatible resource exists per slot |

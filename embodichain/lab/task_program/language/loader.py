@@ -301,7 +301,10 @@ _UniqueKeySafeLoader.add_constructor(
 
 def _read_task_program_data(program_path: Path) -> object:
     """Read a size-bounded program declaration with unique mapping keys."""
-    if not program_path.is_file():
+    from embodichain.utils._yaml import get_config_text_override
+
+    override_text = get_config_text_override(program_path)
+    if override_text is None and not program_path.is_file():
         raise FileNotFoundError(f"Task Program path is not a file: {program_path}.")
     suffix = program_path.suffix.lower()
     if suffix not in {".json", ".yaml", ".yml"}:
@@ -310,7 +313,11 @@ def _read_task_program_data(program_path: Path) -> object:
             f"got {program_path.name!r}."
         )
 
-    payload = program_path.read_bytes()
+    payload = (
+        override_text.encode("utf-8")
+        if override_text is not None
+        else program_path.read_bytes()
+    )
     if len(payload) > MAX_TASK_PROGRAM_BYTES:
         raise TaskProgramDecodeError(
             "input_too_large",

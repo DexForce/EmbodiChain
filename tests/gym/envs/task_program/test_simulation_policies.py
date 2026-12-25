@@ -1223,6 +1223,7 @@ def test_relative_position_parent_frame_follows_live_reference_rotation(
 
 
 def test_ranking_size_accepts_placements_along_rotated_middle_block() -> None:
+    from embodichain.lab.task_program.language.authoring import normalize_task_program
     from embodichain.utils.utility import load_config
 
     config = load_config(
@@ -1230,9 +1231,10 @@ def test_ranking_size_accepts_placements_along_rotated_middle_block() -> None:
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware"
         / "blocks_ranking_size/task_program/program.dexuni.yaml"
     )
+    normalized = normalize_task_program(config).declaration
     placements = [
         validator
-        for step in config["program"]
+        for step in normalized["program"]["items"]
         for validator in step.get("validators", ())
         if validator["kind"] == "object_relative_position"
     ]
