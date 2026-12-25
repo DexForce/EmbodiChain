@@ -183,17 +183,28 @@ def classify_first_failure(
         reason = str(first_bad.get("failure_reason") or outcome or "segment_failed")
         rt_failures = first_bad.get("runtime_failures") or []
         plan_failures = first_bad.get("plan_failures") or []
+        term_events = first_bad.get("terminal_events") or []
         rt_text = " | ".join(
             f"{f.get('code')}: {f.get('message')}"
             for f in rt_failures
             if isinstance(f, Mapping)
         )
+        ev_text = " | ".join(
+            f"{e.get('failure_code') or e.get('kind')}: {e.get('message')}"
+            for e in term_events
+            if isinstance(e, Mapping) and e.get("message")
+        )
+        # Prefer concrete terminal event details over the generic runner wrapper message.
+        if ev_text and (
+            not rt_text or "inspect its terminal events" in rt_text.lower()
+        ):
+            rt_text = ev_text
         plan_text = " | ".join(
             f"{p.get('failure')}: {' '.join(str(m) for m in (p.get('messages') or []))}"
             for p in plan_failures
             if isinstance(p, Mapping)
         )
-        combined = f"{reason} {rt_text} {plan_text}".lower()
+        combined = f"{reason} {rt_text} {ev_text} {plan_text}".lower()
 
         # Check grasp cache / zero in-cone affordance signatures first.
         missing_caches = [
@@ -240,9 +251,10 @@ def classify_first_failure(
                 "layer": LAYER_PLANNING_IK,
                 "segment_index": first_bad_idx,
                 "segment_name": first_bad.get("name"),
-                "reason": (plan_text or rt_text or reason)[:400],
+                "reason": (ev_text or plan_text or rt_text or reason)[:400],
                 "evidence": {
                     "plan_failures": list(plan_failures)[:3],
+                    "terminal_events": list(term_events)[:4],
                     "joint_continuity": first_bad.get("joint_continuity"),
                 },
             }
@@ -290,6 +302,7 @@ def classify_first_failure(
             "reason": (rt_text or reason)[:400],
             "evidence": {
                 "outcome_kind": outcome,
+                "terminal_events": list(term_events)[:4],
                 "prior_disturbances": prior_disturbances[:4],
                 "segment_displacements": first_bad.get("object_displacements"),
                 "joint_continuity": first_bad.get("joint_continuity"),
@@ -795,6 +808,78 @@ def _manipulated_objects(runtime: Mapping[str, Any]) -> set[str]:
     return objects
 
 
+_TERMINAL_EVENT_TOKENS = (
+    "fail",
+    "lost",
+    "error",
+    "timeout",
+    "exhaust",
+    "abort",
+    "recovery",
+    "tracking",
+    "violat",
+    "reject",
+    "cancel",
+)
+
+
+def extract_terminal_events(
+    runtime: Mapping[str, Any], *, max_events: int = 4
+) -> list[dict[str, Any]]:
+    """Extract compact diagnostic terminal/failure events from a Task Program runtime trace."""
+    raw_events: list[Mapping[str, Any]] = []
+
+    def _collect(node: Mapping[str, Any]) -> None:
+        for branch in (node.get("branches") or {}).values():
+            if isinstance(branch, Mapping):
+                _collect(branch)
+        for ev in node.get("events") or ():
+            if isinstance(ev, Mapping):
+                raw_events.append(ev)
+        for call in node.get("calls") or ():
+            if isinstance(call, Mapping):
+                for ev in call.get("events") or ():
+                    if isinstance(ev, Mapping):
+                        raw_events.append(ev)
+        for rec in node.get("workflow_recoveries") or ():
+            if isinstance(rec, Mapping) and isinstance(rec.get("call"), Mapping):
+                for ev in rec["call"].get("events") or ():
+                    if isinstance(ev, Mapping):
+                        raw_events.append(ev)
+
+    _collect(runtime)
+    selected: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for ev in raw_events:
+        kind = str(ev.get("kind") or "")
+        fcode = ev.get("failure_code")
+        msg = str(ev.get("message") or "").strip()
+        if not fcode and not any(tok in kind.lower() for tok in _TERMINAL_EVENT_TOKENS):
+            continue
+        # Skip boilerplate wrapper when a more specific preceding event exists.
+        if (
+            kind == "session_failed"
+            and msg == "No environment remains eligible for execution."
+            and selected
+        ):
+            continue
+        sig = (kind, str(fcode or ""), msg[:160])
+        if sig in seen:
+            continue
+        seen.add(sig)
+        item: dict[str, Any] = {"kind": kind}
+        if fcode:
+            item["failure_code"] = str(fcode)
+        if ev.get("skill_id"):
+            item["skill_id"] = str(ev["skill_id"])
+        if ev.get("segment_name"):
+            item["segment_name"] = str(ev["segment_name"])
+        if msg:
+            item["message"] = msg[:240]
+        selected.append(item)
+    return selected[-max_events:]
+
+
 def _extract_segment_diag(
     seg_res: Any,
     *,
@@ -817,6 +902,7 @@ def _extract_segment_diag(
         for item in (rt.get("failures") or [])
         if isinstance(item, Mapping)
     ]
+    terminal_events = extract_terminal_events(rt) if not bool(seg_res.success) else []
     plan_failures: list[dict[str, Any]] = []
     for call in rt.get("calls") or []:
         if not isinstance(call, Mapping):
@@ -878,6 +964,7 @@ def _extract_segment_diag(
         "end_step": int(seg_res.end_step),
         "steps": int(seg_res.end_step) - int(seg_res.start_step),
         "runtime_failures": rt_failures,
+        "terminal_events": terminal_events,
         "plan_failures": plan_failures,
         "validators": validators,
         "post_policies": post_policies,
@@ -968,7 +1055,7 @@ def diagnose_live_env(
         if initial_seg_poses is not None
         else dict(current_rigid)
     )
-    prev_qpos = robot.get_qpos()[0].detach().cpu().float()
+    prev_qpos = robot.get_qpos()[0].detach().cpu().float().clone()
     seg_max_jump = 0.0
     seg_max_jump_joint = None
     seg_max_jump_step = None
@@ -983,7 +1070,7 @@ def diagnose_live_env(
         nonlocal seg_max_jump, seg_max_jump_joint, seg_max_jump_step
         nonlocal seg_min_limit_margin, seg_min_limit_joint, seg_nonfinite, prev_qpos
         nonlocal seg_step_counter
-        prev_qpos = robot.get_qpos()[0].detach().cpu().float()
+        prev_qpos = robot.get_qpos()[0].detach().cpu().float().clone()
         seg_max_jump = 0.0
         seg_max_jump_joint = None
         seg_max_jump_step = None
@@ -1009,7 +1096,7 @@ def diagnose_live_env(
                     eef_parts=eef_parts,
                 )
             )
-        q = robot.get_qpos()[0].detach().cpu().float()
+        q = robot.get_qpos()[0].detach().cpu().float().clone()
         if not bool(torch.isfinite(q).all()):
             seg_nonfinite += 1
             return
@@ -1178,6 +1265,8 @@ def diagnose_live_env(
             segment_diags[int(first_failure["segment_index"])]["segment_id"]
         )
 
+    final_rigid = seg_before_poses
+    final_art = _snapshot_articulation_qpos(sim)
     return {
         "schema": SCHEMA_VERSION,
         "deployment": str(selector_path),
@@ -1198,7 +1287,11 @@ def diagnose_live_env(
         "reset_rigid_poses": {
             uid: [round(v, 4) for v in pose] for uid, pose in reset_rigid.items()
         },
+        "final_rigid_poses": {
+            uid: [round(v, 4) for v in pose] for uid, pose in final_rigid.items()
+        },
         "reset_articulation_qpos": reset_art,
+        "final_articulation_qpos": final_art,
         "scene_geometry": scene_geometry,
         "final_acceptance": final_acceptance,
         "segments": segment_diags,
@@ -1652,10 +1745,54 @@ def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 
+def _compact_final_acceptance(fa: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep failed condition details while summarizing passing conditions concisely."""
+    out: dict[str, Any] = {
+        "accepted": fa.get("accepted"),
+        "program_completed": fa.get("program_completed"),
+        "physical_satisfied": fa.get("physical_satisfied"),
+    }
+    if fa.get("error"):
+        out["error"] = fa["error"]
+    conds = fa.get("conditions")
+    if isinstance(conds, Mapping) and conds:
+        failed_conds: dict[str, Any] = {}
+        passed_names: list[str] = []
+        for cname, cval in conds.items():
+            if not isinstance(cval, Mapping):
+                continue
+            st = cval.get("status")
+            if isinstance(st, (list, tuple)):
+                st = st[0] if st else None
+            if st == "satisfied":
+                passed_names.append(str(cname))
+            else:
+                failed_conds[str(cname)] = cval
+        if failed_conds:
+            out["failed_conditions"] = failed_conds
+        if passed_names:
+            out["passed_conditions"] = passed_names
+    return out
+
+
 def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
     """Format a compact high-signal JSON digest for CLI or Codex consumption."""
     ff_raw = report.get("first_failure") or {}
     ff = {k: v for k, v in ff_raw.items() if v is not None and v != {} and v != []}
+    if isinstance(ff.get("evidence"), Mapping):
+        ev = {
+            k: v
+            for k, v in ff["evidence"].items()
+            if v is not None
+            and v != {}
+            and v != []
+            and k not in ("validators", "post_policies")
+        }
+        if ev:
+            ff["evidence"] = ev
+        else:
+            ff.pop("evidence", None)
+
     segments = list(report.get("segments") or [])
     first_failed_trace = None
     for s in segments:
@@ -1684,10 +1821,46 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
             row["min_margin"] = jc.get("min_joint_limit_margin_rad")
         if s.get("unintended_disturbances"):
             row["unintended_disturbances"] = s["unintended_disturbances"]
-        if s.get("runtime_failures"):
+        if s.get("terminal_events"):
+            row["terminal_events"] = s["terminal_events"]
+        elif s.get("runtime_failures"):
             row["runtime_failures"] = s["runtime_failures"]
         if s.get("plan_failures"):
             row["plan_failures"] = s["plan_failures"]
+        if not s.get("success") and s.get("validators"):
+            failed_vals = []
+            for v in s["validators"]:
+                if not isinstance(v, Mapping):
+                    continue
+                rmask = v.get("result_mask")
+                if isinstance(rmask, (list, tuple)) and rmask and not rmask[0]:
+                    res = (
+                        v.get("result") if isinstance(v.get("result"), Mapping) else {}
+                    )
+                    v_item: dict[str, Any] = {
+                        "kind": v.get("kind"),
+                        "ref": res.get("ref"),
+                    }
+                    rules = res.get("rules")
+                    if isinstance(rules, Mapping):
+                        bad_rules = {}
+                        for rname, rval in rules.items():
+                            if not isinstance(rval, Mapping):
+                                continue
+                            rst = rval.get("status")
+                            if isinstance(rst, (list, tuple)):
+                                rst = rst[0] if rst else None
+                            if rst != "satisfied":
+                                bad_rules[str(rname)] = {
+                                    k: rval.get(k)
+                                    for k in ("status", "reasons", "metrics")
+                                    if rval.get(k)
+                                }
+                        if bad_rules:
+                            v_item["failed_rules"] = bad_rules
+                    failed_vals.append(v_item)
+            if failed_vals:
+                row["failed_validators"] = failed_vals
         compact_segments.append(row)
 
     compact: dict[str, Any] = {
@@ -1705,9 +1878,16 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
     }
     if report.get("grasp_coverage"):
         compact["grasp_coverage"] = report["grasp_coverage"]
-    if report.get("final_acceptance") is not None:
-        compact["final_acceptance"] = report["final_acceptance"]
+    if isinstance(report.get("final_acceptance"), Mapping):
+        compact["final_acceptance"] = _compact_final_acceptance(
+            report["final_acceptance"]
+        )
     compact["segments"] = compact_segments
+    if not report.get("success"):
+        if report.get("final_rigid_poses"):
+            compact["final_rigid_poses"] = report["final_rigid_poses"]
+        if report.get("final_articulation_qpos"):
+            compact["final_articulation_qpos"] = report["final_articulation_qpos"]
     scene_geom = report.get("scene_geometry")
     if isinstance(scene_geom, Mapping):
         trimmed_geom = {k: v for k, v in scene_geom.items() if v}

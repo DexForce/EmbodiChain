@@ -623,7 +623,64 @@ def _worker_main(argv: list[str] | None = None) -> int:
                             target.cfg.trajectory_save_dir = traj_dir
                             env.reset(options={"save_data": True})
                         else:
+                            failed_final_acc: dict[str, Any] | None = None
+                            final_rules = getattr(target, "_final_acceptance_rules", ())
+                            if final_rules and not first_failed_idx:
+                                try:
+                                    from embodichain.lab.gym.envs.task_program._final_acceptance import (
+                                        _rule_report,
+                                    )
+
+                                    acc_m, comp_m, meas = (
+                                        target._evaluate_final_task_acceptance()
+                                    )
+                                    bad_conds: dict[str, Any] = {}
+                                    if meas is not None:
+                                        raw_c = getattr(meas, "conditions", None)
+                                        if isinstance(raw_c, Mapping):
+                                            for cn, cr in raw_c.items():
+                                                st = getattr(cr, "status", None)
+                                                if st != "satisfied":
+                                                    bad_conds[str(cn)] = {
+                                                        "status": st,
+                                                        "reason": getattr(
+                                                            cr, "reason", None
+                                                        ),
+                                                    }
+                                        elif isinstance(raw_c, Sequence):
+                                            for idx_r, cr in enumerate(raw_c):
+                                                ref = (
+                                                    str(final_rules[idx_r][0])
+                                                    if idx_r < len(final_rules)
+                                                    else f"rule_{idx_r}"
+                                                )
+                                                try:
+                                                    rep_r = _rule_report(cr)
+                                                    st = rep_r.get("status")
+                                                    if isinstance(st, (list, tuple)):
+                                                        st = st[0] if st else None
+                                                    if st != "satisfied":
+                                                        bad_conds[ref] = rep_r
+                                                except Exception:
+                                                    pass
+                                    failed_final_acc = {
+                                        "accepted": bool(acc_m[0].item()),
+                                        "program_completed": bool(comp_m[0].item()),
+                                        "failed_conditions": bad_conds,
+                                    }
+                                except Exception:
+                                    pass
                             env.reset(options={"save_data": False})
+                            if failed_final_acc is not None:
+                                print(
+                                    "Failed final acceptance: "
+                                    + json.dumps(
+                                        failed_final_acc,
+                                        sort_keys=True,
+                                        separators=(",", ":"),
+                                    ),
+                                    flush=True,
+                                )
                             print(
                                 "Failed demo trace: "
                                 + json.dumps(

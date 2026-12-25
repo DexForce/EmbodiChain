@@ -39,6 +39,7 @@ from ._diagnose import (
     SCHEMA_VERSION,
     aggregate_multi_seed_diagnosis,
     classify_first_failure,
+    extract_terminal_events,
     format_diagnosis_summary,
     format_multi_seed_diagnosis_summary,
     run_diagnosis_sandboxed,
@@ -69,6 +70,7 @@ _COACD_DIR = Path("dexsim/convex_decomposition")
 _HARDLINK_MIN_BYTES = 256 * 1024
 _COPY_ONLY_NAMES = frozenset({"index", ".lock"})
 _CONCISE_LOG_TAIL_BYTES = 1600
+_MAX_INLINE_PROBE_CHARS = 1000
 _NOISY_LOG_SUBSTRINGS = (
     "Generated conventional CPU tangent frames",
     "has degenerate or zero-area triangles",
@@ -827,10 +829,14 @@ def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | Non
     if log_path is None or not log_path.is_file():
         return None
     marker = "Failed demo trace:"
+    acc_marker = "Failed final acceptance:"
     raw_trace: str | None = None
+    raw_acc: str | None = None
     for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
         if marker in line:
             raw_trace = line.split(marker, 1)[1].strip()
+        elif acc_marker in line:
+            raw_acc = line.split(acc_marker, 1)[1].strip()
     if not raw_trace:
         return None
     try:
@@ -855,6 +861,9 @@ def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | Non
             for item in (rt.get("failures") or [])
             if isinstance(item, dict)
         ]
+        term_events = (
+            extract_terminal_events(rt) if not bool(seg.get("success", False)) else []
+        )
         plan_failures: list[dict[str, Any]] = []
         for call in rt.get("calls") or []:
             if not isinstance(call, dict):
@@ -871,20 +880,21 @@ def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | Non
                             "messages": diag.get("messages", [])[:3],
                         }
                     )
-        segments.append(
-            {
-                "name": seg.get("name"),
-                "success": bool(seg.get("success", False)),
-                "outcome_kind": seg.get("outcome_kind"),
-                "failure_reason": seg.get("failure_reason"),
-                "start_step": seg.get("start_step"),
-                "end_step": seg.get("end_step"),
-                "runtime_failures": rt_failures,
-                "plan_failures": plan_failures,
-            }
-        )
+        seg_row: dict[str, Any] = {
+            "name": seg.get("name"),
+            "success": bool(seg.get("success", False)),
+            "outcome_kind": seg.get("outcome_kind"),
+            "failure_reason": seg.get("failure_reason"),
+            "start_step": seg.get("start_step"),
+            "end_step": seg.get("end_step"),
+            "runtime_failures": rt_failures,
+            "plan_failures": plan_failures,
+        }
+        if term_events:
+            seg_row["terminal_events"] = term_events
+        segments.append(seg_row)
 
-    return {
+    out: dict[str, Any] = {
         "has_trajectory": False,
         "completed": bool(trace.get("completed", False)),
         "success": False,
@@ -893,6 +903,12 @@ def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | Non
         "segments_passed": sum(1 for seg in segments if seg["success"]),
         "segments": segments,
     }
+    if raw_acc:
+        try:
+            out["failed_final_acceptance"] = json.loads(raw_acc)
+        except json.JSONDecodeError:
+            pass
+    return out
 
 
 def _physical_hashes(data: dict[str, Any]) -> dict[str, str]:
@@ -1092,6 +1108,7 @@ class SimBridge:
         use_resident_worker: bool = False,
         resident_boot_timeout_s: float = DEFAULT_BOOT_TIMEOUT_S,
         resident_cmd_builder: Callable[[], list[str]] | None = None,
+        cold_parity_check: bool | None = None,
         stats: dict[str, Any] | None = None,
         deadline: float | None = None,
     ) -> None:
@@ -1121,6 +1138,11 @@ class SimBridge:
         self.use_resident_worker = bool(use_resident_worker)
         self.resident_boot_timeout_s = resident_boot_timeout_s
         self._resident_cmd_builder = resident_cmd_builder
+        self.cold_parity_check = (
+            bool(use_resident_worker and resident_cmd_builder is None)
+            if cold_parity_check is None
+            else bool(cold_parity_check)
+        )
         self._resident: ResidentSimWorker | None = None
         self.stats = stats if stats is not None else {}
         self.deadline = deadline
@@ -1131,6 +1153,7 @@ class SimBridge:
         self._passed_stock_cache: dict[
             tuple[int, tuple[tuple[str, str], ...]], dict[str, Any]
         ] = {}
+        self._cold_verified_hashes: set[tuple[tuple[str, str], ...]] = set()
 
     @staticmethod
     def _hashes_key(
@@ -1442,6 +1465,16 @@ class SimBridge:
             return "resume_segment", seed, {"segment": seg_spec}
         if any(arg.startswith(("/private", "/home")) for arg in args):
             raise ValueError("Probe arguments may not reference host-private paths")
+        if (
+            len(args) >= 2
+            and args[0] == "-c"
+            and len(args[1]) > _MAX_INLINE_PROBE_CHARS
+        ):
+            raise ValueError(
+                f"Inline '-c' probe exceeds {_MAX_INLINE_PROBE_CHARS} chars "
+                "(bloats multi-turn context). Write your script to /job/scratch/probe.py "
+                "and call sim_python(args=['scratch/probe.py']) instead."
+            )
         return "probe", None, {}
 
     def _build_sandbox_cmd(
@@ -2123,23 +2156,52 @@ class SimBridge:
                                 self.stats["best_dev_gate_hashes"] = review[
                                     "submitted_hashes"
                                 ]
+                    compact_segs = []
+                    for seg in summary.get("segments") or ():
+                        if not isinstance(seg, dict):
+                            continue
+                        s_row: dict[str, Any] = {
+                            "name": seg.get("name"),
+                            "ok": bool(seg.get("success", False)),
+                        }
+                        if isinstance(seg.get("start_step"), int) and isinstance(
+                            seg.get("end_step"), int
+                        ):
+                            s_row["steps"] = seg["end_step"] - seg["start_step"]
+                        if not s_row["ok"]:
+                            for fk in (
+                                "outcome_kind",
+                                "failure_reason",
+                                "terminal_events",
+                                "plan_failures",
+                            ):
+                                if seg.get(fk):
+                                    s_row[fk] = seg[fk]
+                            if not seg.get("terminal_events") and seg.get(
+                                "runtime_failures"
+                            ):
+                                s_row["runtime_failures"] = seg["runtime_failures"]
+                        compact_segs.append(s_row)
+                    traj_payload: dict[str, Any] = {
+                        k: summary.get(k)
+                        for k in (
+                            "has_trajectory",
+                            "completed",
+                            "success",
+                            "terminal_reason",
+                            "segments_passed",
+                            "segments_total",
+                            "has_final_acceptance_rules",
+                            "evaluation_replayed_passed",
+                            "failed_final_acceptance",
+                        )
+                        if summary.get(k) is not None
+                    }
+                    traj_payload["segments"] = compact_segs
                     sections.append(
                         "trajectory_summary: "
                         + json.dumps(
-                            {
-                                k: summary.get(k)
-                                for k in (
-                                    "has_trajectory",
-                                    "completed",
-                                    "success",
-                                    "terminal_reason",
-                                    "segments_passed",
-                                    "segments_total",
-                                    "has_final_acceptance_rules",
-                                    "evaluation_replayed_passed",
-                                    "segments",
-                                )
-                            },
+                            traj_payload,
                             ensure_ascii=False,
                             separators=(",", ":"),
                         )
@@ -2245,14 +2307,20 @@ class SimBridge:
                                 "name",
                                 "outcome_kind",
                                 "failure_reason",
-                                "runtime_failures",
+                                "terminal_events",
                                 "plan_failures",
                             )
                             if seg.get(k)
                         }
+                        if not failed_seg.get("terminal_events") and seg.get(
+                            "runtime_failures"
+                        ):
+                            failed_seg["runtime_failures"] = seg["runtime_failures"]
                         if failed_seg:
                             row["first_failed_segment"] = failed_seg
                         break
+                if summary.get("failed_final_acceptance"):
+                    row["failed_final_acceptance"] = summary["failed_final_acceptance"]
             return row, summary, passed
 
         hashes_key = self._hashes_key(submitted_hashes)
@@ -2474,6 +2542,66 @@ class SimBridge:
         all_passed = len(per_seed) == len(self.dev_gate_seeds) and passed_count == len(
             self.dev_gate_seeds
         )
+        cold_parity_info: dict[str, Any] | None = None
+        if (
+            all_passed
+            and self.cold_parity_check
+            and used_resident_primary
+            and hashes_key not in self._cold_verified_hashes
+        ):
+            cold_dir = run_dir / f"cold-parity-seed-{primary_seed}"
+            cold_dir.mkdir(parents=True, exist_ok=True)
+            cold_log = cold_dir / "sim.log"
+            cold_cmd = _stock_cli_args(
+                "/job/task.yaml",
+                seed=primary_seed,
+                device=self.device,
+                trajectory_dir=f"/runs/{call_name}/cold-parity-seed-{primary_seed}",
+                renderer=self.renderer,
+                disable_sensor=self.disable_sensor,
+            )
+            rc_cold, wall_cold = self._exec_sandboxed(
+                snapshot=snapshot,
+                log_path=cold_log,
+                inner_cmd=cold_cmd,
+                extra_rw_binds=(
+                    (cold_dir, f"/runs/{call_name}/cold-parity-seed-{primary_seed}"),
+                ),
+            )
+            total_wall += wall_cold
+            cold_row, cold_sum, cold_ok = _collect_row(
+                primary_seed, cold_dir, cold_log, rc_cold, wall_cold
+            )
+            self.stats["cold_parity_checks"] = (
+                self.stats.get("cold_parity_checks", 0) + 1
+            )
+            cold_parity_info = {
+                "seed": primary_seed,
+                "passed": cold_ok,
+                "returncode": rc_cold,
+                "wall_s": round(wall_cold, 3),
+                "terminal_reason": cold_sum.get("terminal_reason"),
+                "segments_passed": cold_sum.get("segments_passed", 0),
+                "segments_total": cold_sum.get("segments_total", 0),
+                "log": f"/runs/{call_name}/cold-parity-seed-{primary_seed}/sim.log",
+            }
+            if cold_row.get("first_failed_segment"):
+                cold_parity_info["first_failed_segment"] = cold_row[
+                    "first_failed_segment"
+                ]
+            if cold_sum.get("failed_final_acceptance"):
+                cold_parity_info["failed_final_acceptance"] = cold_sum[
+                    "failed_final_acceptance"
+                ]
+            if cold_ok:
+                self._cold_verified_hashes.add(hashes_key)
+            else:
+                self.stats["cold_parity_failures"] = (
+                    self.stats.get("cold_parity_failures", 0) + 1
+                )
+                all_passed = False
+                first_fail_log = cold_log
+
         total_segments = sum(int(row.get("segments_passed", 0)) for row in per_seed)
         recorded = [row for row in per_seed if row.get("trajectory_sha256")]
         diversity = {
@@ -2493,7 +2621,7 @@ class SimBridge:
             self.stats["best_dev_gate_run"] = f"/runs/{call_name}/candidate"
             self.stats["best_dev_gate_hashes"] = submitted_hashes
 
-        gate_receipt = {
+        gate_receipt: dict[str, Any] = {
             "all_passed": all_passed,
             "passed_count": passed_count,
             "total_seeds": len(self.dev_gate_seeds),
@@ -2504,10 +2632,22 @@ class SimBridge:
             "diversity": diversity,
             "results": per_seed,
         }
+        if cold_parity_info is not None:
+            gate_receipt["cold_parity_check"] = cold_parity_info
         (run_dir / "dev_gate.json").write_text(
             json.dumps(gate_receipt, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
+
+        # Keep prompt reply concise (short hashes; full 64-char hashes are in dev_gate.json).
+        compact_results = []
+        for r in per_seed:
+            cr = {k: v for k, v in r.items() if v is not None}
+            for hkey in ("initial_state_sha256", "trajectory_sha256"):
+                if isinstance(cr.get(hkey), str) and len(cr[hkey]) > 12:
+                    cr[hkey] = cr[hkey][:12]
+            compact_results.append(cr)
+        compact_receipt = {**gate_receipt, "results": compact_results}
 
         header = (
             f"sim_python {call_name} (dev_gate {passed_count}/{len(self.dev_gate_seeds)}) "
@@ -2517,8 +2657,15 @@ class SimBridge:
         sections = [
             header,
             "dev_gate_summary: "
-            + json.dumps(gate_receipt, ensure_ascii=False, separators=(",", ":")),
+            + json.dumps(compact_receipt, ensure_ascii=False, separators=(",", ":")),
         ]
+        if cold_parity_info is not None and not cold_parity_info["passed"]:
+            sections.append(
+                f"cold_parity_notice: Resident worker passed dev seeds, but a fresh cold stock CLI "
+                f"run on seed={primary_seed} FAILED (reason={cold_parity_info.get('terminal_reason')}). "
+                "Your candidate is sensitive to solver initialization; widen physical clearance/margin "
+                "and re-verify with sim_python(args=['--verify-dev-seeds'])."
+            )
         tail_source = first_fail_log or last_log
         if tail_source is not None and tail_source.is_file():
             raw_tail = _format_concise_log_tail(

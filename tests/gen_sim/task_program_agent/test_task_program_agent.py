@@ -1950,3 +1950,122 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
     bundle = Path(audit["eval_bundle"])
     assert (bundle / "assets/table/table.mtl").is_file()
     assert (bundle / "frozen/assets/robot/Collision/link.obj").is_file()
+
+
+def test_terminal_events_and_compact_diagnosis_replace_generic_wrapper() -> None:
+    runtime = {
+        "events": [
+            {
+                "kind": "trajectory_segment_entered",
+                "message": "Entered trajectory segment 'approach'.",
+            },
+            {
+                "kind": "held_object_lost",
+                "skill_id": "place",
+                "message": "Held-object invariant 'source_attached' failed during segment 'approach'.",
+            },
+            {
+                "kind": "session_failed",
+                "skill_id": "place",
+                "message": "No environment remains eligible for execution.",
+            },
+        ]
+    }
+    events = diagnosis.extract_terminal_events(runtime)
+    assert len(events) == 1
+    assert events[0]["kind"] == "held_object_lost"
+    ff = diagnosis.classify_first_failure(
+        segments=[
+            {
+                "name": "place_blue",
+                "success": False,
+                "outcome_kind": "runtime_failed",
+                "runtime_failures": [
+                    {
+                        "code": "semantic_call_failed",
+                        "message": "Execution session failed; inspect its terminal events for the cause.",
+                    }
+                ],
+                "terminal_events": events,
+            }
+        ]
+    )
+    assert "source_attached" in ff["reason"]
+    assert "inspect its terminal events" not in ff["reason"]
+
+    digest = json.loads(
+        diagnosis.format_diagnosis_summary(
+            {
+                "schema": diagnosis.SCHEMA_VERSION,
+                "seed": 0,
+                "renderer": "no-render",
+                "completed": False,
+                "success": False,
+                "terminal_reason": "task_incomplete",
+                "segments_passed": 1,
+                "segments_total": 1,
+                "total_steps": 100,
+                "wall_s": 2.0,
+                "first_failure": ff,
+                "final_rigid_poses": {"block_001": [0.1, -0.2, 0.77, 0, 0, 0, 1]},
+                "final_acceptance": {
+                    "accepted": False,
+                    "program_completed": True,
+                    "physical_satisfied": False,
+                    "conditions": {
+                        "ok_rule": {"status": ["satisfied"], "parameters": {"big": 1}},
+                        "bad_rule": {"status": ["failed"], "metrics": {"inside": [0]}},
+                    },
+                },
+                "segments": [],
+            }
+        )
+    )
+    assert digest["final_rigid_poses"]["block_001"][:2] == [0.1, -0.2]
+    assert digest["final_acceptance"]["passed_conditions"] == ["ok_rule"]
+    assert "bad_rule" in digest["final_acceptance"]["failed_conditions"]
+
+
+def test_oversized_inline_probe_rejected_and_cold_parity_catches_resident_divergence(
+    job: workspace.StagedJob,
+    resources: dict,
+    stock: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(resident, "available", isolate.available)
+    runs = job.output_dir / "runs"
+    runs.mkdir()
+    for seed in (0, 101, 202):
+        _record(runs, seed, start=float(seed))
+        (runs / "traj_env0.pt").rename(runs / f"{seed}.pt")
+
+    # Resident succeeds on all seeds, while cold stock CLI fails on seed 0.
+    stock.fail.add(0)
+    with evaluator.SimBridge(
+        job,
+        **resources,
+        use_resident_worker=True,
+        cold_parity_check=True,
+        per_call_timeout_s=10,
+        resident_boot_timeout_s=10,
+        resident_cmd_builder=lambda: [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            _WORKER,
+            str(runs),
+        ],
+    ) as bridge:
+        with pytest.raises(ValueError, match="scratch/probe.py"):
+            bridge(["-c", "x = 1\n" * 300])
+        out = bridge(["--verify-dev-seeds"])
+        assert "cold_parity_notice:" in out
+        assert bridge.stats["cold_parity_checks"] == 1
+        assert bridge.stats["cold_parity_failures"] == 1
+        assert bridge.stats["best_dev_gate_score"][0] is False
+        # Once cold stock succeeds on seed 0, dev gate passes cleanly.
+        stock.fail.clear()
+        out_ok = bridge(["--verify-dev-seeds"])
+        assert "all_passed=True" in out_ok
+        assert bridge.stats["best_dev_gate_score"][0] is True
