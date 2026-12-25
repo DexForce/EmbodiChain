@@ -173,6 +173,7 @@ def test_three_carriers_share_one_load_and_exact_joint_target() -> None:
 def test_place_avoidance_scopes_contacts_and_recovery_to_exclusive_rows() -> None:
     """Only an exclusive holder may release. Empty rows still run collision checks."""
     from dataclasses import replace
+    from copy import copy
     from unittest.mock import patch
 
     rows = torch.tensor([2, 0, 1])
@@ -213,6 +214,21 @@ def test_place_avoidance_scopes_contacts_and_recovery_to_exclusive_rows() -> Non
         MotionGenOptions(control_part="arm", sample_count=5, interpolation_dt=0.04),
     )
     assert valid.tolist() == [True, True, False]
+    # Named arm planning narrows a shallow copy after a failed Cartesian
+    # leg. The retained physical rows may be a permutation or a singleton.
+    for selected, expected in (
+        ((2, 0), [True, True]),
+        ((0,), [True]),
+        ((1, 2), [False, True]),
+    ):
+        scoped = copy(planner)
+        scoped._env_ids = selected
+        result, _ = scoped._plan_joint_keyframes(
+            torch.zeros(len(selected), 3, 2),
+            torch.ones(len(selected), dtype=torch.bool),
+            MotionGenOptions(control_part="arm", sample_count=5, interpolation_dt=0.04),
+        )
+        assert result.tolist() == expected
     cmd = SimpleNamespace(
         target=target, payload=SimpleNamespace(positions=torch.zeros(3, 2))
     )

@@ -1741,6 +1741,57 @@ def test_scene_motion_replans_late_bound_goal() -> None:
     assert tick.command is not None
 
 
+def test_cooperative_retry_distinguishes_empty_plans_before_and_after_contact() -> None:
+    """Retry the initial search, but never repeat a grasp after a failed carry replan."""
+    from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
+
+    class Transport(DynamicAction):
+        skill_id = "coordinated_pickment"
+        binding_contract = DynamicAction.binding_contract
+
+        def _plan(
+            self, request: ResolvedSkillRequest, context: PlanningContext
+        ) -> SkillPlan:
+            plan = super()._plan(request, context)
+            if self.plan_count != 2:
+                return self.failed_plan(request, context, message="No route")
+            return self.build_plan(
+                request,
+                context,
+                success=True,
+                trajectory=plan.joint_trajectory,
+                segment_lengths={"move": 2},
+            )
+
+    engine, _ = _engine()
+    action = Transport()
+    engine.register(action)
+    generator = engine.motion_generator
+    generator.__class__ = _CooperativePlanner
+    generator._resume_qpos = None
+    generator._resume_carry.side_effect = (
+        lambda plan, index: _CooperativePlanner._resume_carry(generator, plan, index)
+    )
+    generator._trajectory_conflicts.side_effect = [
+        (torch.tensor([False]), True),
+        (torch.tensor([True]), True),
+    ]
+    generator._grip_frame.side_effect = lambda plan, index, frame: frame
+    initial = _context(0.0, 0.0, 0.1, 0)
+    session = engine.start(
+        (_invocation(engine, skill_id=action.skill_id, max_skill_retries=2),), initial
+    )
+    assert session.active_plan.commands.frame_count == 0
+    first = session.tick(initial)
+    assert any(e.kind is ExecutionEventKind.SKILL_RETRY for e in first.events)
+    assert action.plan_count == 2
+    assert session.tick(_context(0.1, 0.0, 0.1, 0)).command is not None
+    failed = session.tick(_context(0.2, 0.0, 0.1, 0))
+    assert action.plan_count == 3
+    assert any(e.kind is ExecutionEventKind.RECOVERY_EXHAUSTED for e in failed.events)
+    assert all(e.kind is not ExecutionEventKind.SKILL_RETRY for e in failed.events)
+
+
 def test_cooperative_replan_excludes_rows_that_never_grasped() -> None:
     from embodichain.lab.sim.atomic_skills.runtime import _CooperativePlanner
 

@@ -213,8 +213,9 @@ measures their attachments and checks every shape once per pose. Contact
 permissions name specific pads and supports. During single-arm placement
 only exclusive holders receive contact exemptions. Empty hands may execute
 explicit TCP goals with full checks. Shared holders remain attached and are
-ineligible for that placement, independently of their peers. Shared loads require agreement
-across carriers. `simulation/_shared_path.py` projects all carriers onto a
+ineligible for that placement, independently of their peers. Preserve physical
+row IDs when a failed approach narrows the retreat batch. Shared loads
+require agreement across carriers. `simulation/_shared_path.py` projects all carriers onto a
 single object path for [coordinated pickup and delivery](../../../examples/sim/task_program/cooperative_transport/README.md)
 or a single combined joint target for an existing shared grasp. Partial
 groups and inconsistent endpoints fail. A configured `coordinated_transport`
@@ -231,7 +232,9 @@ so a replan cannot compound the requested translation or rotation.
 Check the physical transition after feedback and on ordinary waits and
 post-policy holds. A rejected row brakes at its measured joints if its hold
 becomes unsafe. Recovery can only resume rows that successfully planned
-the original grasp. During cooperative transfer, permit shallow settling
+the original grasp. An empty initial plan may retry within the skill budget.
+Track contact commands across replans. An empty carry replan must not
+restart pickup. During cooperative transfer, permit shallow settling
 only near the original pickup or placement. Release restores the free body.
 The same scene forecasts dynamic twists and consistent kinematic movement
 through `prediction_horizon_s`, including delayed starts. Each live tick

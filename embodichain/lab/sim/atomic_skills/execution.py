@@ -404,6 +404,7 @@ class ExecutionSession:
         self._invocation_index = 0
         self._waypoint_index = 0
         self._last_commanded_plan_sample: tuple[str | None, int] | None = None
+        self._cooperative_contact: torch.Tensor | None = None
         self._plan: SkillPlan | None = None
         self._active_targets: dict[
             tuple[str, str],
@@ -1699,6 +1700,15 @@ class ExecutionSession:
         if self._plan is None:
             return
         previous_routes = self._active_tracking_routes
+        if (
+            event_kind is ExecutionEventKind.REPLANNED
+            and not self._active_targets
+            and not previous_routes
+        ):
+            # A failed initial search installed no commands or tracking.
+            # A retry establishes both for the first time. An empty replan
+            # after execution retains its prior destinations and routes.
+            return
         replacement_routes = self._tracking_routes(plan)
         if (
             event_kind is ExecutionEventKind.REPLANNED
@@ -1909,18 +1919,16 @@ class ExecutionSession:
         self._pending_effect = None
         self._effect_failures &= ~trigger_mask
         allowed = trigger_mask & (self._action_retries < policy.max_skill_retries)
-        # A skill retry would replay approach and close. Only a scoped
-        # in-flight replan may resume an established cooperative grasp.
-        contacted = (
-            isinstance(self._engine.motion_generator, _CooperativePlanner)
-            and self._plan.skill_id == "coordinated_pickment"
-            and not any(
-                s.name == "approach" and s.start <= self._waypoint_index < s.stop
-                for s in self._plan.segments
-            )
-        )
-        if contacted:
-            allowed.fill_(False)
+        # A failed initial search has no segments. A failed carry replan
+        # can look identical, so retain command history across installations.
+        contacted = None
+        if self._cooperative_contact is not None:
+            contacted = self._pending & self._cooperative_contact
+            allowed &= ~contacted
+            # Installing a full retry replaces the plan for every pending
+            # peer. Never restart one that is still carrying the load.
+            if (contacted & ~trigger_mask).any():
+                allowed.fill_(False)
         exhausted = trigger_mask & ~allowed
         if exhausted.any():
             self._eligible &= ~exhausted
@@ -1931,7 +1939,7 @@ class ExecutionSession:
                     exhausted,
                     (
                         "Cannot replay cooperative contact."
-                        if contacted
+                        if contacted is not None and contacted.any()
                         else "Action retry budget exhausted."
                     ),
                 )
@@ -2200,6 +2208,7 @@ class ExecutionSession:
             )
         )
         self._invocation_index += 1
+        self._cooperative_contact = None
         if self._invocation_index >= len(self._requests):
             self._status = (
                 ExecutionStatus.COMPLETED
@@ -2272,6 +2281,11 @@ class ExecutionSession:
                     )
                 )
             frame = adjusted
+            if plan.segment_at(waypoint_index).name != "approach":
+                if self._cooperative_contact is None:
+                    self._cooperative_contact = frame.active_mask.clone()
+                else:
+                    self._cooperative_contact |= frame.active_mask
         self._last_command_mask = frame.active_mask.clone()
         if waypoint_index == plan.commands.frame_count - 1:
             self._terminal_started_at = self._context.robot.timestamp

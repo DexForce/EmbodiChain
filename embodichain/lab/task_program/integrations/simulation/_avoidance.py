@@ -237,7 +237,7 @@ def _place_masks(
 class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
     """Plan free-space and shared-load transitions in the same physical scene."""
 
-    _place_eligible: torch.Tensor | None = None
+    _place_rows: frozenset[int] | None = None
 
     def __init__(
         self,
@@ -267,7 +267,7 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         self, context: PlanningContext, request: ResolvedSkillRequest
     ) -> None:
         self.world.observe_holds(context.task, context.env_ids)
-        self._place_eligible = None
+        self._place_rows = None
         self._cartesian_contact = request.skill_id in {"pick_up", "place"}
         if self._cartesian_contact:
             motion = request.binding.endpoint("primary", "motion")
@@ -289,7 +289,10 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
                 eligible, exclusive = _place_masks(context, request, resource)
                 if context.planning_mask is not None:
                     eligible = eligible & context.planning_mask
-                self._place_eligible = eligible
+                # Cartesian retreat may use a shallow generator copy scoped to
+                # just the successful approaches. Share physical IDs, not a
+                # positional mask belonging to the original request batch.
+                self._place_rows = frozenset(rows[eligible].tolist())
                 self.world.grasp_phase(
                     resource, None, "place", rows[eligible & exclusive], joint_ids
                 )
@@ -598,9 +601,11 @@ class _AvoidanceGenerator(MotionGenerator, _CooperativePlanner):
         starts = _numpy(keyframes)
         # Place also checks ownership after IK. Exclude ineligible rows before
         # searching so a shared grasp cannot enter a single-carrier route.
-        if self._place_eligible is not None:
-            success = success & self._place_eligible
         valid = success.detach().cpu().numpy().copy()
+        if self._place_rows is not None:
+            valid &= np.fromiter(
+                (row in self._place_rows for row in rows), dtype=bool, count=batch
+            )
         paths = []
         shared = {}
         changed = False
