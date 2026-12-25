@@ -16,4 +16,5 @@ Source directory: assets/embodiments/yam_i2rt/
 
 Original robot meshes and generated models are distributed separately from
 this source repository. Their archive retains LICENSE, NOTICE and
-PROVENANCE.json. The MIT license is also reproduced in licenses/YamI2rt-MIT.txt.
+PROVENANCE.json. The MIT license is also reproduced in
+extensions/src/embodichain/extensions/robots/i2rt/yam/LICENSE.YamI2rt.

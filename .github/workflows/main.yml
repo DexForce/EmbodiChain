@@ -73,7 +73,6 @@ jobs:
             packaging:
               - 'LICENSE'
               - 'NOTICE'
-              - 'licenses/**'
               - 'pyproject.toml'
               - 'setup.py'
               - 'MANIFEST.in'
@@ -83,7 +82,6 @@ jobs:
               - 'extensions/VERSION'
               - 'extensions/LICENSE'
               - 'extensions/NOTICE'
-              - 'extensions/licenses/**'
               - 'extensions/README.md'
               - 'extensions/setup.py'
               - 'extensions/requirements.txt'
@@ -922,7 +920,7 @@ jobs:
               "embodichain/extensions/robots/franka/assets.py",
               "embodichain/extensions/robots/dexforce/w1/assets.py",
           }
-          license_paths = [Path("LICENSE"), Path("NOTICE"), *Path("licenses").glob("*.txt")]
+          license_paths = [Path("LICENSE"), Path("NOTICE")]
           notices = {path.as_posix(): path.read_bytes() for path in license_paths}
           for sdist in dist.glob("*.tar.gz"):
               with tarfile.open(sdist) as archive:

@@ -782,7 +782,6 @@ def test_release_guard_validates_core_and_extension_wheels(
     notices = {
         "LICENSE": "Apache text",
         "NOTICE": "Attribution",
-        "licenses/model.txt": "Model terms",
     }
     for path, text in notices.items():
         (tmp_path / path).parent.mkdir(exist_ok=True)
