@@ -267,7 +267,10 @@ generator. FK and IK route to the native robot and part, preserving selected
 arena order. Do not use the encoder-space Gym robot as the planning robot.
 Idle columns come from physical drive targets. The command sink converts the
 assembled command once, including observed holds, and preserves sample IDs
-through decoration and abort. A local reset revision invalidates bridges that
+through decoration and abort. Recheck the final command against live obstacles
+after substituting any rejected-row holds. For preset evaluation, resolve
+the logical endpoint to the native control part and its joint names.
+A local reset revision invalidates bridges that
 own that row even when replay restores the same sample ID.
 
 Expert position control supports TOPPRA and trapezoidal planners. There is

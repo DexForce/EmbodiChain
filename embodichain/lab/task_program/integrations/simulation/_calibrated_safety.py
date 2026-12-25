@@ -152,7 +152,7 @@ class _CalibratedSafety:
             )
             columns = {
                 native.joint_names[j]: col
-                for name, (owner, part) in robot.session.profile.routes.items()
+                for name, (owner, part) in robot.session.binding.routes.items()
                 if owner == uid
                 for j, col in zip(
                     native.get_joint_ids(part, remove_mimic=True),
@@ -225,16 +225,6 @@ class _CalibratedSafety:
             observation_start += len(native.joint_names)
         self._observed_ids = np.concatenate(
             [chain.observation_ids for chain in self._chains]
-        )
-        # Physical bounds include passive followers, which have no command column.
-        native_limits = torch.cat(
-            [c.native.body_data.qpos_limits for c in self._chains], dim=1
-        )
-        self._limits = (
-            native_limits.detach()
-            .cpu()
-            .double()
-            .numpy()[:, self._observed_ids - robot.dof]
         )
         self._command_ids = np.concatenate(
             [chain.command_ids for chain in self._chains]
@@ -314,7 +304,27 @@ class _CalibratedSafety:
         actual = torch.cat(
             [c.native.get_qpos().index_select(0, rows) for c in self._chains], dim=1
         )
-        states = torch.cat((target, actual), dim=1).detach().cpu().double().numpy()
+        # Fetch live bounds with the same row selection as the measured positions,
+        # including passive followers. Transfer all three in one batch.
+        native_limits = torch.cat(
+            [
+                c.native.body_data.qpos_limits.index_select(0, rows)
+                for c in self._chains
+            ],
+            dim=1,
+        )
+        batch = (
+            torch.cat((target, actual, native_limits.flatten(1)), dim=1)
+            .detach()
+            .cpu()
+            .double()
+            .numpy()
+        )
+        width = self._robot.dof + actual.shape[1]
+        states = batch[:, :width]
+        limits = batch[:, width:].reshape(len(row_ids), -1, 2)[
+            :, self._observed_ids - self._robot.dof
+        ]
         endpoints = np.stack(
             (
                 states[:, self._observed_ids],
@@ -323,7 +333,6 @@ class _CalibratedSafety:
         )
         if not np.isfinite(endpoints).all():
             raise ParallelSafetyError("Invalid native joint state")
-        limits = self._limits[row_ids]
         if not ((endpoints >= limits[..., 0]) & (endpoints <= limits[..., 1])).all():
             raise ParallelSafetyError("Positions outside physical joint limits")
         count = max(

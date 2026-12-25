@@ -38,7 +38,8 @@ def load_roboras_package(
     Args:
         directory: Folder containing scene and config subdirectories.
         binding: Hardware ID, nominal-to-arena transform and explicit arm bindings.
-            Each arm maps its six joints in source order and its camera to native names.
+            Each arm lists its six joints in source order. Legacy scene UIDs
+            and control parts may be omitted when binding at deployment.
         group: Main5 variant G1 through G5.
 
     Returns:
@@ -142,21 +143,21 @@ def load_roboras_package(
         arms.append(
             dict(
                 arm_id=key,
-                robot_uid=row["robot_uid"],
-                part=row["part"],
                 base_link=links[0],
                 joint_names=joints[1:5],
                 base=model["candidate_bases"][side],
                 zero=zeros[1:5].tolist(),
                 camera=dict(
-                    uid=row["camera_uid"],
                     parent=links[-1],
                     mount_cv=frozen["T_link_camera"],
                 ),
             )
         )
-        if "eef" in row:
-            arms[-1]["eef"] = row["eef"]
+        for field in ("robot_uid", "part", "eef"):
+            if field in row:
+                arms[-1][field] = row[field]
+        if "camera_uid" in row:
+            arms[-1]["camera"]["uid"] = row["camera_uid"]
         groups[key] = config["groups"][group][side]
     if unsupported:
         raise ValueError(

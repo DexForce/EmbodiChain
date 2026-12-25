@@ -1199,7 +1199,7 @@ class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):
         profile = self._robot_profile_binding.build(self._robot)
         self._registration.validate_robot_profile(profile)
         if isinstance(self._robot, _PlanningRobot):
-            hands = self._robot.session.profile.end_effectors
+            hands = self._robot.session.binding.end_effectors
             for resource in profile.resources.values():
                 endpoints = [
                     e
@@ -1682,18 +1682,18 @@ class SimulationTaskProgramAdapterFactory:
             owner = environment.robot
             native_part = target_id
             if session is not None:
-                if target_id not in session.profile.end_effectors:
+                if target_id not in session.binding.end_effectors:
                     raise ValueError(f"Missing calibrated end effector for {target_id}")
-                uid, native_part = session.profile.routes[target_id]
+                uid, native_part = session.binding.routes[target_id]
                 owner = session.robots[uid]
                 binding = (getattr(owner.cfg, "gripper_bindings", None) or {}).get(
                     target_id
                 )
                 if binding is not None:
-                    arm = session.profile.end_effectors[target_id]
+                    arm = session.binding.end_effectors[target_id]
                     declaration = binding["declaration"]
                     if (
-                        declaration["motion_part"] != session.profile.routes[arm][1]
+                        declaration["motion_part"] != session.binding.routes[arm][1]
                         or declaration["control_part"] != native_part
                     ):
                         raise ValueError(

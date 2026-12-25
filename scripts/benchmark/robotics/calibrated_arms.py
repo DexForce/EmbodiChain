@@ -352,8 +352,7 @@ def run_all_benchmarks() -> None:
         args.output.write_text(report, encoding="utf-8")
         print(f"=== Report saved to {args.output.resolve()} ===")
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

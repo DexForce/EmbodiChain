@@ -224,9 +224,9 @@ class _Capture:
         for k, q in inputs.items():
             arm = self.profile.arms[k]
             mount = (
-                arm.mount_cv.numpy() @ _delta(x[arm.wrist]) if arm.camera_uid else None
+                arm.mount_cv.numpy() @ _delta(x[arm.wrist]) if arm.camera_link else None
             )
-            if arm.camera_uid and len(x) > self.width:
+            if arm.camera_link and len(x) > self.width:
                 # Only the deployed interval calculation includes residuals,
                 # applied in the camera's own frame after the mount perturbation.
                 mount = mount @ _delta(x[residual : residual + 6])
@@ -251,7 +251,7 @@ class _Capture:
                 np.linalg.inv(self.profile.to_world.numpy()) @ bases[k]
             ).tolist()
             item["zero"] = (arm.nominal_zero.numpy() + x[arm.zero]).tolist()
-            if arm.camera_uid:
+            if arm.camera_link:
                 item["camera"]["mount_cv"] = (
                     arm.mount_cv.numpy() @ _delta(x[arm.wrist])
                 ).tolist()

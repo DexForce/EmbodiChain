@@ -352,6 +352,7 @@ def _evaluation_observation_cfgs(
 def _validate_evaluation_observation_bindings(env: _TrajectoryEnv, configs) -> None:
     from embodichain.lab.task_program.integrations.simulation.bindings import (
         _require_control_part_dof,
+        _evaluation_part,
     )
 
     for cfg in configs.values():
@@ -410,7 +411,7 @@ def _validate_evaluation_observation_bindings(env: _TrajectoryEnv, configs) -> N
                     f"Evaluation field {cfg.name!r} has no native robot link."
                 )
         elif parts[0] == "robot":
-            _require_control_part_dof(env.robot, parts[1])
+            _require_control_part_dof(*_evaluation_part(env.robot, parts[1]))
 
 
 def trajectory_observation_cfgs(

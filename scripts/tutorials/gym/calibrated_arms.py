@@ -31,7 +31,6 @@ from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
 from embodichain.lab.gym.envs.types import ControllerAction
 from embodichain.lab.gym.envs.wrapper.replay import ReplayWrapper
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-from embodichain.lab.sim import SimulationManager
 
 
 def build_demo(device: str, distribution: str, *, record: bool = False) -> EmbodiedEnv:
@@ -144,7 +143,6 @@ def main() -> None:
         print(json.dumps(episode, indent=2))
     finally:
         env.close()
-        SimulationManager.flush_cleanup_queue()
 
 
 if __name__ == "__main__":

@@ -50,7 +50,10 @@ def save_version(
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
     target = root / report["profile_digest"]
-    files = {"profile.json": _encode(profile.to_dict()), "report.json": _encode(report)}
+    files = {
+        "profile.json": _encode(profile.to_dict(include_binding=False)),
+        "report.json": _encode(report),
+    }
     with TemporaryDirectory(dir=root) as temp:
         bundle = Path(temp) / "version"
         bundle.mkdir()

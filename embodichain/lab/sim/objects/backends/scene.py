@@ -479,32 +479,63 @@ def _reset_mujoco_articulations(
         return
     first = articulations[0]
     ids = first._resolve_env_ids(env_ids)
-    count = len(ids)
-    reset_rows = count * len(articulations)
-    positions = torch.zeros(
-        (reset_rows, batch.dof_width), device=first.device, dtype=torch.float32
-    )
-    poses = []
-    targets = []
-    for index, obj in enumerate(articulations):
+    states = []
+    for obj in articulations:
         pose, qpos = obj._reset_values(ids)
-        if qpos.shape != (count, obj.dof):
+        if qpos.shape != (len(ids), obj.dof):
             raise ValueError(
                 f"Expected {obj.dof} joint positions for {obj.uid!r}, got {qpos.shape[-1]}."
             )
-        poses.append(obj._pose_vector(pose))
         limits = obj.body_data.qpos_limits[ids]
-        qpos = qpos.clamp(limits[..., 0], limits[..., 1])
-        rows = positions[index * count : (index + 1) * count]
-        view = obj.body_data.articulation_view
-        rows.index_copy_(1, view._joint_dof_columns, qpos)
-        targets.append(qpos)
+        states.append(
+            dict(
+                root_pose=obj._pose_vector(pose),
+                qpos=qpos.clamp(limits[..., 0], limits[..., 1]),
+            )
+        )
+    _write_mujoco_articulations(batch, articulations, ids, states)
 
-    fields = dict(root_pose=_batch_pose(torch.cat(poses)), joint_position=positions)
+
+def _write_mujoco_articulations(
+    batch: ArticulationBatch,
+    articulations: Sequence[Articulation],
+    ids: torch.Tensor,
+    states: Sequence[dict[str, torch.Tensor]],
+) -> None:
+    """Commit one complete solver input, including explicit fields for rollback.
+
+    State tensors are in each articulation's native joint order. Additional
+    batch members retain their state, including their separate drive targets.
+    """
+    count = len(ids)
+    reset_rows = count * len(articulations)
+    if not reset_rows or reset_rows > len(batch) or len(states) != len(articulations):
+        raise ValueError("Invalid complete-world articulation selection")
+    fields = {"root_pose": _batch_pose(torch.cat([s["root_pose"] for s in states]))}
+    if "root_velocity" in states[0]:
+        velocity = torch.cat([s["root_velocity"] for s in states])
+        fields["root_linear_velocity"] = velocity[:, :3].contiguous()
+        fields["root_angular_velocity"] = velocity[:, 3:].contiguous()
+    for key, field in (
+        ("qpos", "joint_position"),
+        ("target_qpos", "joint_target_position"),
+        ("qvel", "joint_velocity"),
+        ("target_qvel", "joint_target_velocity"),
+        ("qf", "joint_force"),
+    ):
+        if key not in states[0]:
+            continue
+        values = fields["root_pose"].new_zeros((reset_rows, batch.dof_width))
+        for index, (obj, state) in enumerate(zip(articulations, states, strict=True)):
+            rows = values[index * count : (index + 1) * count]
+            rows.index_copy_(
+                1, obj.body_data.articulation_view._joint_dof_columns, state[key]
+            )
+        fields[field] = values
     if reset_rows < len(batch):
         # A topology rebuild can add a robot to an already running world.
         # Carry the remapped state and drive commands through the native clear.
-        fields["joint_target_position"] = positions
+        fields.setdefault("joint_target_position", fields["joint_position"])
         for field, width in (
             ("root_pose", 7),
             ("root_linear_velocity", 3),
@@ -515,17 +546,17 @@ def _reset_mujoco_articulations(
             ("joint_target_velocity", batch.dof_width),
             ("joint_force", batch.dof_width),
         ):
-            values = positions.new_empty((len(batch), width))
+            values = fields["joint_position"].new_empty((len(batch), width))
             _checked_batch_call(batch, "fetch_" + field, values)
             values[:reset_rows] = fields.get(field, 0.0)
             fields[field] = values
     _checked_batch_call(batch, "apply_state", clear_dynamics=True, **fields)
-    for obj, qpos in zip(articulations, targets, strict=True):
+    for obj, state in zip(articulations, states, strict=True):
         obj._record_written_targets(
-            {"target_qpos": qpos},
+            {"target_qpos": state.get("target_qpos", state["qpos"])},
             ids,
             obj._resolve_joint_ids(None),
-            clamp_target_qpos=True,
+            clamp_target_qpos="target_qpos" not in state,
         )
 
 

@@ -79,6 +79,11 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     location = save_version(args.output, profile, report)
     return {
         "directory": str(location),
+        **(
+            {"binding": profile.default_binding.to_dict()}
+            if profile.default_binding
+            else {}
+        ),
         **{
             k: report[k]
             for k in ("profile_digest", "status", "passed", "violations", "metrics")

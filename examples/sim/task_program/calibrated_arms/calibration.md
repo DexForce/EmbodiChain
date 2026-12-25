@@ -45,7 +45,7 @@ encoders after settling. Keep separate stops independent across partitions.
 
 An arm's `joint_names` selects the zeros to estimate. Its `zero` is the
 initial correction, with physical position equal to encoder plus zero.
-A profile arm or RoboRAS arm binding can also specify
+A scene binding or a legacy inline arm declaration can also specify
 `"eef": {"id":"feed_jaw","part":"eef"}` for a separate hand endpoint on
 the same robot. Its independent joints follow the arm's command columns.
 They have zero correction and do not change the posterior dimension.
@@ -193,12 +193,39 @@ keeps its own covariance. Use the generic survey path for other robots.
 
 ## Deploy, verify and roll back
 
-Set `env.events.calibration.params.profile` in the physical component to
-`{fpath: ./versions/<digest>/profile.json}` relative to that component.
-Retain the distinct native UIDs in `entity_cfgs`. The Gym session rejects
-failed fits, incompatible geometry and mismatched camera configurations.
-Recorded draw metadata includes the profile digest. Keep the original
-version for replay.
+A published profile contains physical arm IDs, surveyed transforms, joint
+names and uncertainty. Its digest is independent of scene names. Configure
+the reset event in the physical component. This example uses a single arm
+with a calibrated wrist camera and an independently controlled gripper.
+
+~~~yaml
+params:
+  profile: {fpath: ./versions/<digest>/profile.json}
+  binding:
+    feed:
+      robot_uid: native_a
+      part: arm
+      camera_uid: wrist
+      eef: {id: feed_jaw, part: eef}
+  entity_cfgs: [{uid: native_a}]
+  distribution: calibrated
+~~~
+
+Paths are relative to the component. Bind every logical arm once and list
+each distinct robot UID once. Omit the camera UID on arms without a
+calibrated wrist camera. Legacy declarations can still carry inline routes.
+When present, the CLI prints those defaults separately as `binding`.
+In Python, call `profile.bind(mapping)` and pass the result as `binding`
+to `CalibrationSession`. Binding a fitted or imported chain requires unit
+body scale, matching geometry and matching camera intrinsics.
+
+Use `calibrated` to reproduce the projected fit with zero residual noise.
+`nominal` uses the declared baseline without the posterior shift, and
+`off` retains the prepared asset geometry. For sampling, select the
+profile's joint distribution. Motion planning uses physical joint limits.
+Encoder limits subtract the current row's zero offsets from both endpoints.
+Replay checks the profile digest and the scene binding separately. Keep
+both the version and the exact binding used for recording.
 
 The CLI publishes a separate directory containing `profile.json` and
 `report.json`. Repeating identical output is safe. For rollback point

@@ -139,6 +139,7 @@ def main() -> None:
     (output / "check.json").write_text(json.dumps(check, indent=2))
     if not check["passed"]:
         raise RuntimeError(check["violations"])
+    params["binding"] = profile.bind().to_dict()
     params["profile"] = {"fpath": f"../versions/{profile.digest}/profile.json"}
     shutil.copytree(example, output / "task")
     (output / "task/env.yaml").write_text(yaml.safe_dump(env, sort_keys=False))
