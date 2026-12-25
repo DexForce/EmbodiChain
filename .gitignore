@@ -184,6 +184,8 @@ cache
 !/docs/source/_static/robots/eef/*.png
 # Curated Atomic Skills recording posters and comparison overviews.
 !/docs/source/_static/atomic_actions/embodiment_switching/*.png
+# Curated Differentiable Locomotion benchmark report figures.
+!/scripts/benchmark/rl/diff_locomotion/figures/*.png
 *.tiff
 *.npy
 *.pkl
