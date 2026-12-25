@@ -37,8 +37,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from .env import IsaacVelocityDiffEnv
-from .robots import list_tasks
+from ..envs.env import IsaacVelocityDiffEnv
+from ..envs.robots import list_tasks
 
 
 def _scalar_objective(
@@ -626,7 +626,7 @@ def main() -> None:
         help="Also run 4-world per-world mass+friction DR gradient check",
     )
     p.add_argument(
-        "--out", type=str, default="outputs/diff_locomotion/audit/audit_and_grad.json"
+        "--out", type=str, default="outputs/diff_locomotion/audit/gradient_audit.json"
     )
     args = p.parse_args()
 

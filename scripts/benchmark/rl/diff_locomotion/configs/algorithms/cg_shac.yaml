@@ -1,0 +1,37 @@
+name: cg_shac
+runner: dexsim
+method: cg_shac
+provenance: embodichain_upstream
+description: >-
+  Upstream EmbodiChain CUDA-Graph Short-Horizon Actor-Critic
+  (APGActorCritic + TruncatedBPTTStrategy(use_cuda_graph=True,
+  capture_critic_update=True)) over DexSim differentiable Newton/MJWarp physics.
+
+# Fixed architectural settings inside runners/train.py (shared across DexSim stacks)
+architecture:
+  policy: ActorCritic (ELU MLP, hidden sizes from task spec in envs/robots.py)
+  observation_normalization: DifferentiableTrainer running normalizer
+  cuda_graph:
+    use_cuda_graph: true
+    warmup_steps: 2
+    capture_critic_update: true
+  optimizer: Adam with cosine LR decay (actor eta_min=0.08*lr, critic eta_min=0.10*lr)
+  critic_return_normalization: true
+
+# Exact CLI arguments mapped 1:1 to runners/train.py
+train_args:
+  method: cg_shac
+  horizon: 16
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  gae_lambda: 0.95
+  actor_lr: 0.002
+  critic_lr: 0.005
+  cosine_lr: true
+  shac_critic_epochs: 8
+  shac_critic_minibatches: 4
+  shac_ent_coef: 0.0
+  shac_init_std: 0.3
+  action_adjoint_max_norm: 10.0

@@ -202,7 +202,7 @@ class LocoTaskSpec:
     strict_yaw_success_th: float = 0.25
     # Default actor/critic network architecture (matched across all 4 methods)
     policy_hidden: tuple[int, ...] = (128, 128, 128)
-    # Default training step budget for full benchmark runs (B=4096 unified, P0-06 exact grid)
+    # Default training step budget for full benchmark runs (B=4096 unified, exact LCM step grid)
     default_total_steps: int = DEFAULT_TOTAL_STEPS
     default_eval_interval_steps: int = DEFAULT_EVAL_INTERVAL_STEPS
     # Terrain configuration ("flat" | "rough_hfield") — aligned with Isaac Lab v3.0.0 17x11=187 rays

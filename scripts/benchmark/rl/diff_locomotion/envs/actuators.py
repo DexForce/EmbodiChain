@@ -342,7 +342,7 @@ class DelayedPDActuator(IdealPDActuator):
 
     def state_tensors(self) -> tuple[torch.Tensor, ...]:
         # Only return floating-point differentiable tensors so CheckpointedBPTT
-        # `.requires_grad_(True)` never fails on integer delay counters (P0-04).
+        # `.requires_grad_(True)` never fails on integer delay counters.
         return (self._history,)
 
     def restore_state_tensors(self, tensors: Sequence[torch.Tensor]) -> int:

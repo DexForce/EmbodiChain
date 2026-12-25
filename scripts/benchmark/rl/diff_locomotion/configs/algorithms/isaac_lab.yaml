@@ -1,0 +1,20 @@
+name: isaac_lab
+runner: isaaclab
+method: isaac_lab
+provenance: official_isaaclab_v3_0_0_ga
+description: >-
+  External ecosystem anchor: unmodified official Isaac Lab v3.0.0-GA
+  (newton_mjwarp backend + RSL-RL PPO) trained uninterrupted with native
+  rewards, DR, and curriculum, then evaluated in a clean isolated 256-env
+  process using identical physical success thresholds (runners/isaaclab.py).
+
+# Exact CLI arguments mapped 1:1 to runners/isaaclab.py
+cli_args:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_seed: 9999
+  deterministic: false
+  no_early_stop: true
+  phase: both

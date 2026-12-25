@@ -13,10 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Worklog CG-NablaPO strategy built on merged EmbodiChain ``_TruncatedBPTTCUDAGraphRunner``.
+"""Benchmark CG-NablaPO strategy built on EmbodiChain ``_TruncatedBPTTCUDAGraphRunner``.
 
-Explicitly attributed as a local worklog experimental extension inspired by
-Nabla Engine's NablaPO algorithm (NOT part of upstream EmbodiChain PR #1392).
+Local benchmark extension inspired by Nabla Engine's NablaPO algorithm
+(scoped to the locomotion benchmark rather than ``embodichain.learning.rl`` core).
 
 Shares the exact same DexSim MuJoCo differentiable physics + Critic TD(lambda) CUDA Graph
 as native ``cg_shac``, and adds NablaPO's three stabilization pillars:
@@ -48,7 +48,7 @@ from embodichain.learning.rl.bptt import TruncatedBPTTStrategy
 from embodichain.learning.rl.gradients import BatchedGradientNormStats
 from embodichain.utils.cuda_graph import iter_tensor_tree
 
-from .rewards_v2 import annealed_target_step_rms
+from ..envs.rewards import annealed_target_step_rms
 
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer

@@ -1,0 +1,33 @@
+name: apg
+runner: dexsim
+method: apg
+provenance: embodichain_upstream
+description: >-
+  Upstream EmbodiChain Critic-free Analytic Policy Gradient
+  (APG + TruncatedBPTTStrategy(use_cuda_graph=True)) with continuous-state
+  H=16 rollouts, isolating the contribution of the value function as a 1:1
+  ablation against CG-SHAC.
+
+architecture:
+  policy: ActorOnly (ELU MLP, hidden sizes from task spec in envs/robots.py)
+  observation_normalization: DifferentiableTrainer running normalizer
+  cuda_graph:
+    use_cuda_graph: true
+    warmup_steps: 2
+    capture_critic_update: false
+  optimizer: Adam with cosine LR decay (actor eta_min=0.08*lr)
+
+# Exact CLI arguments mapped 1:1 to runners/train.py
+train_args:
+  method: apg
+  apg_mode: truncated
+  horizon: 16
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  actor_lr: 0.002
+  cosine_lr: true
+  shac_ent_coef: 0.0
+  shac_init_std: 0.3
+  action_adjoint_max_norm: 10.0

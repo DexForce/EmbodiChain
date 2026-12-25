@@ -1,0 +1,63 @@
+name: spec_v1_1
+description: >-
+  Benchmark Spec v1.1 (minimal diff_smooth_v2 Charbonnier velocity potential +
+  Spot clearance enabled + CG-NablaPO cosine step-radius annealing): full
+  12-task re-run across all 4 DexSim core stacks x 3 seeds = 144 runs at
+  identical B=4,096, 41,287,680 steps, zero early stopping. External Isaac Lab
+  v3.0.0-GA anchor runs are shared directly from spec_v1_0.
+
+protocol:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_batch_size: 256
+  eval_seed: 9999
+  eval_points: 22
+  reward_mode: diff_smooth_v2
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  no_early_stop: true
+
+seeds: [11, 23, 37]
+
+methods:
+  dexsim_core: [cg_shac, cg_nablapo, ppo, apg]
+  external_anchor:
+    method: isaac_lab
+    reused_from: spec_v1_0
+
+tasks:
+  batch1_implicit_pd:
+    - go2_flat_implicit
+    - go2_rough_implicit
+    - cassie_flat
+    - h1_flat
+    - h1_rough
+    - g1_37dof_flat
+    - g1_37dof_rough
+  batch2_explicit_actuators:
+    - go2_flat
+    - go2_rough
+    - go1_flat_actnet
+    - anymal_d_flat
+    - spot_flat
+
+# Exact per-method CLI overrides recorded in Spec v1.1 runs
+method_overrides:
+  cg_shac:
+    horizon: 16
+  cg_nablapo:
+    horizon: 16
+    actor_lr: 0.002
+    nabla_kappa: 3.0
+    nabla_step_rms: 0.08
+    nabla_step_rms_final: 0.015
+    nabla_anneal_start_frac: 0.30
+    nabla_steps: 6
+    nabla_action_bound: 6.0
+  ppo: {}
+  apg:
+    horizon: 16
+    apg_mode: truncated

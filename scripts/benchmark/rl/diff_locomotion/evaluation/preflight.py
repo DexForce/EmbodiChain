@@ -13,10 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Stage 4A Pre-Flight Unit Tests, Throughput Verification & 7-Task Smoke Test (Spec v1.0)."""
+"""Pre-Flight Unit Tests, Throughput Verification & Batch 1 Smoke Test."""
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
@@ -24,10 +25,10 @@ from typing import Any
 
 import torch
 
-from .actuators import ActuatorNetLSTMActuator
-from .env import IsaacVelocityDiffEnv
+from ..envs.actuators import ActuatorNetLSTMActuator
+from ..envs.env import IsaacVelocityDiffEnv
+from ..runners.train import build_loco_actor_critic
 from .metrics import evaluate_velocity_policy
-from .train_bench import build_loco_actor_critic
 
 
 def test_lstm_truncated_bptt(device: torch.device) -> dict[str, Any]:
@@ -195,12 +196,26 @@ def bench_det_and_hotpath(device: torch.device) -> list[dict[str, Any]]:
     return rows
 
 
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        description="Differentiable Locomotion Pre-Flight Gate & Throughput Smoke Check"
+    )
+    p.add_argument("--device", type=str, default="cuda:0")
+    p.add_argument(
+        "--out",
+        type=str,
+        default="outputs/diff_locomotion/smoke/preflight.json",
+    )
+    return p
+
+
 def main() -> None:
-    dev = torch.device("cuda:0")
+    args = build_parser().parse_args()
+    dev = torch.device(args.device)
     out: dict[str, Any] = {}
     out["lstm_unit_test"] = test_lstm_truncated_bptt(dev)
     out["batch1_smoke_and_det_ab"] = bench_det_and_hotpath(dev)
-    out_path = Path("outputs/diff_locomotion/smoke/preflight.json")
+    out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(f"WROTE {out_path}", flush=True)

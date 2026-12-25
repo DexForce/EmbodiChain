@@ -1,0 +1,1276 @@
+# Declarative task specifications for batch2_explicit_actuators.
+# Synchronized 1:1 with envs/robots.py TASK_REGISTRY and verified by
+# tests/benchmark/test_diff_locomotion.py.
+
+batch: batch2_explicit_actuators
+description: 'Batch 2: 5 core explicit-actuator tasks (DCMotor, ActuatorNet-MLP, ActuatorNet-LSTM, DelayedPD+RemotizedPD)
+  plus 2 actuator ablation controls.'
+source_of_truth: scripts/benchmark/rl/diff_locomotion/envs/robots.py
+tasks:
+  go2_flat:
+    task_id: go2_flat
+    isaac_env_id: Isaac-Velocity-Flat-UnitreeGo2
+    asset_relpath: UnitreeGo2Locomotion/go2.usda
+    embodichain_robot_id: UnitreeGo2
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: pyramidal
+    solver_impratio: 1.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.36
+    default_joint_pos:
+      FL_hip_joint: 0.1
+      RL_hip_joint: 0.1
+      FR_hip_joint: -0.1
+      RR_hip_joint: -0.1
+      F[LR]_thigh_joint: 0.8
+      R[LR]_thigh_joint: 1.0
+      .*_calf_joint: -1.5
+    stiffness:
+      .*_hip_joint: 25.0
+      .*_thigh_joint: 25.0
+      .*_calf_joint: 25.0
+    damping:
+      .*_hip_joint: 0.5
+      .*_thigh_joint: 0.5
+      .*_calf_joint: 0.5
+    armature:
+      .*: 0.02
+    effort_limit:
+      .*_hip_joint: 23.7
+      .*_thigh_joint: 23.7
+      .*_calf_joint: 45.43
+    action_scale: 0.25
+    action_clip: 10.0
+    root_body_pattern: base_link|base
+    termination_body_patterns:
+    - base_link
+    - base
+    termination_min_z: 0.14
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_calf
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - -0.213
+    foot_sole_points_local: []
+    foot_radius_approx: 0.022
+    mass_dr_body_pattern: base_link|base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.5
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.75
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -2.5
+      base_height_l2: -30.0
+      base_height_target: 0.34
+      dof_torques_l2: -0.0002
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.005
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.25
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: 0.0
+      undesired_contacts_bodies: []
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 128
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: dc_motor
+      stiffness: 25.0
+      damping: 0.5
+      effort_limit:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 45.43
+      saturation_effort:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 45.43
+      velocity_limit:
+        .*_hip_joint: 30.1
+        .*_thigh_joint: 30.1
+        .*_calf_joint: 15.7
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.08
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.038
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  go2_rough:
+    task_id: go2_rough
+    isaac_env_id: Isaac-Velocity-Rough-UnitreeGo2
+    asset_relpath: UnitreeGo2Locomotion/go2.usda
+    embodichain_robot_id: UnitreeGo2
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 64
+    njmax: 224
+    solver_iterations: 40
+    solver_cone: pyramidal
+    solver_impratio: 1.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.36
+    default_joint_pos:
+      FL_hip_joint: 0.1
+      RL_hip_joint: 0.1
+      FR_hip_joint: -0.1
+      RR_hip_joint: -0.1
+      F[LR]_thigh_joint: 0.8
+      R[LR]_thigh_joint: 1.0
+      .*_calf_joint: -1.5
+    stiffness:
+      .*_hip_joint: 25.0
+      .*_thigh_joint: 25.0
+      .*_calf_joint: 25.0
+    damping:
+      .*_hip_joint: 0.5
+      .*_thigh_joint: 0.5
+      .*_calf_joint: 0.5
+    armature:
+      .*: 0.02
+    effort_limit:
+      .*_hip_joint: 23.7
+      .*_thigh_joint: 23.7
+      .*_calf_joint: 45.43
+    action_scale: 0.25
+    action_clip: 10.0
+    root_body_pattern: base_link|base
+    termination_body_patterns:
+    - base_link
+    - base
+    termination_min_z: 0.14
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_calf
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - -0.213
+    foot_sole_points_local: []
+    foot_radius_approx: 0.022
+    mass_dr_body_pattern: base_link|base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.5
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.75
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: 0.0
+      base_height_l2: -30.0
+      base_height_target: 0.34
+      dof_torques_l2: -0.0002
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.005
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.01
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: -1.0
+      undesired_contacts_bodies:
+      - .*_thigh
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 256
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: rough_hfield
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: dc_motor
+      stiffness: 25.0
+      damping: 0.5
+      effort_limit:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 45.43
+      saturation_effort:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 45.43
+      velocity_limit:
+        .*_hip_joint: 30.1
+        .*_thigh_joint: 30.1
+        .*_calf_joint: 15.7
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.08
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.038
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  go1_flat_actnet:
+    task_id: go1_flat_actnet
+    isaac_env_id: IsaacContrib-Velocity-Flat-UnitreeGo1
+    asset_relpath: UnitreeGo1Locomotion/go1.usda
+    embodichain_robot_id: UnitreeGo1
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: pyramidal
+    solver_impratio: 1.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.34
+    default_joint_pos:
+      FL_hip_joint: 0.1
+      RL_hip_joint: 0.1
+      FR_hip_joint: -0.1
+      RR_hip_joint: -0.1
+      F[LR]_thigh_joint: 0.8
+      R[LR]_thigh_joint: 1.0
+      .*_calf_joint: -1.5
+    stiffness:
+      .*_hip_joint: 20.0
+      .*_thigh_joint: 20.0
+      .*_calf_joint: 25.0
+    damping:
+      .*_hip_joint: 0.8
+      .*_thigh_joint: 0.8
+      .*_calf_joint: 1.0
+    armature:
+      .*: 0.01
+    effort_limit:
+      .*_hip_joint: 23.7
+      .*_thigh_joint: 23.7
+      .*_calf_joint: 35.55
+    action_scale: 0.25
+    action_clip: 10.0
+    root_body_pattern: trunk|base_link|base
+    termination_body_patterns:
+    - trunk
+    - base_link
+    - base
+    termination_min_z: 0.14
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_foot
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - 0.0
+    foot_sole_points_local: []
+    foot_radius_approx: 0.022
+    mass_dr_body_pattern: trunk|base_link|base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.5
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.75
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -2.5
+      base_height_l2: 0.0
+      base_height_target: 0.0
+      dof_torques_l2: -0.0002
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.01
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.25
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: 0.0
+      undesired_contacts_bodies: []
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 128
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: actuator_net_mlp
+      network_file: IsaacLab/ActuatorNets/Unitree/unitree_go1.pt
+      effort_limit:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 35.55
+      saturation_effort:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 35.55
+      velocity_limit:
+        .*_hip_joint: 30.1
+        .*_thigh_joint: 30.1
+        .*_calf_joint: 20.06
+      pos_scale: -1.0
+      vel_scale: 1.0
+      torque_scale: 1.0
+      input_order: pos_vel
+      input_idx:
+      - 0
+      - 1
+      - 2
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.09
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.04
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  anymal_d_flat:
+    task_id: anymal_d_flat
+    isaac_env_id: Isaac-Velocity-Flat-AnymalD
+    asset_relpath: IsaacLab/Robots/ANYbotics/ANYmal-D/anymal_d.usd
+    embodichain_robot_id: null
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: elliptic
+    solver_impratio: 100.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.65
+    default_joint_pos:
+      .*HAA: 0.0
+      .*F_HFE: 0.4
+      .*H_HFE: -0.4
+      .*F_KFE: -0.8
+      .*H_KFE: 0.8
+    stiffness:
+      .*: 40.0
+    damping:
+      .*: 5.0
+    armature:
+      .*: 0.01
+    effort_limit:
+      .*: 80.0
+    action_scale: 0.5
+    action_clip: 10.0
+    root_body_pattern: base
+    termination_body_patterns:
+    - base
+    termination_min_z: 0.25
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_FOOT
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - 0.0
+    foot_sole_points_local: []
+    foot_radius_approx: 0.032
+    mass_dr_body_pattern: base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.0
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.5
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -5.0
+      base_height_l2: 0.0
+      base_height_target: 0.0
+      dof_torques_l2: -2.5e-05
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.01
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.5
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: -1.0
+      undesired_contacts_bodies:
+      - .*THIGH
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 128
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: actuator_net_lstm
+      network_file: IsaacLab/ActuatorNets/ANYbotics/anydrive_3_lstm_jit.pt
+      effort_limit: 80.0
+      saturation_effort: 120.0
+      velocity_limit: 7.5
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.09
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.04
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  spot_flat:
+    task_id: spot_flat
+    isaac_env_id: IsaacContrib-Velocity-Flat-Spot
+    asset_relpath: Robots/BostonDynamics/spot/spot.usd
+    embodichain_robot_id: null
+    physics_dt: 0.002
+    decimation: 10
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: pyramidal
+    solver_impratio: 1.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.5
+    default_joint_pos:
+      '[fh]l_hx': 0.1
+      '[fh]r_hx': -0.1
+      f[rl]_hy: 0.9
+      h[rl]_hy: 1.1
+      .*_kn: -1.5
+    stiffness:
+      .*: 60.0
+    damping:
+      .*: 1.5
+    armature:
+      .*: 0.01
+    effort_limit:
+      .*_h[xy]: 45.0
+      .*_kn: 115.0
+    action_scale: 0.2
+    action_clip: 10.0
+    root_body_pattern: body
+    termination_body_patterns:
+    - body
+    - .*leg
+    termination_min_z: 0.22
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_foot
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - 0.0
+    foot_sole_points_local: []
+    foot_radius_approx: 0.035
+    mass_dr_body_pattern: body
+    commands:
+      lin_vel_x:
+      - -2.0
+      - 3.0
+      lin_vel_y:
+      - -1.5
+      - 1.5
+      ang_vel_z:
+      - -2.0
+      - 2.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.1
+      rel_heading_envs: 0.0
+      heading_command: false
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 5.0
+      track_lin_vel_xy_std: 1.0
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 5.0
+      track_ang_vel_z_std: 2.0
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -2.5
+      base_height_l2: 0.0
+      base_height_target: 0.0
+      dof_torques_l2: -0.0002
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.01
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.25
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: 0.0
+      undesired_contacts_bodies: []
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.85
+      - 1.15
+      friction_range:
+      - 0.3
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.85
+      - 1.15
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.1
+      noise_gravity: 0.05
+      noise_joint_pos: 0.05
+      noise_joint_vel: 0.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 512
+    - 256
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: composite
+      groups:
+      - type: delayed_pd
+        joint_patterns:
+        - .*_h[xy]
+        stiffness: 60.0
+        damping: 1.5
+        effort_limit: 45.0
+        min_delay: 0
+        max_delay: 4
+      - type: remotized_pd
+        joint_patterns:
+        - .*_kn
+        stiffness: 60.0
+        damping: 1.5
+        joint_parameter_lookup:
+          table_ref: envs.robots._SPOT_KNEE_LOOKUP
+          num_points: 101
+          first_point:
+          - -2.7929
+          - -24.776718
+          - 37.165077
+          last_point:
+          - -0.2471
+          - -20.401667
+          - 30.6025
+        min_delay: 0
+        max_delay: 4
+    reward_preset: spot
+    smooth_lin_vel_pot_weight: 3.0
+    smooth_ang_vel_pot_weight: 1.0
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.1
+    smooth_foot_slide_weight: -0.5
+    smooth_foot_slide_gate_h: 0.045
+    smooth_safe_barrier_weight: 20.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 3.0
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  go2_flat_explicit_pd:
+    task_id: go2_flat_explicit_pd
+    isaac_env_id: Isaac-Velocity-Flat-UnitreeGo2
+    asset_relpath: UnitreeGo2Locomotion/go2.usda
+    embodichain_robot_id: UnitreeGo2
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: pyramidal
+    solver_impratio: 1.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.36
+    default_joint_pos:
+      FL_hip_joint: 0.1
+      RL_hip_joint: 0.1
+      FR_hip_joint: -0.1
+      RR_hip_joint: -0.1
+      F[LR]_thigh_joint: 0.8
+      R[LR]_thigh_joint: 1.0
+      .*_calf_joint: -1.5
+    stiffness:
+      .*_hip_joint: 25.0
+      .*_thigh_joint: 25.0
+      .*_calf_joint: 25.0
+    damping:
+      .*_hip_joint: 0.5
+      .*_thigh_joint: 0.5
+      .*_calf_joint: 0.5
+    armature:
+      .*: 0.02
+    effort_limit:
+      .*_hip_joint: 23.7
+      .*_thigh_joint: 23.7
+      .*_calf_joint: 45.43
+    action_scale: 0.25
+    action_clip: 10.0
+    root_body_pattern: base_link|base
+    termination_body_patterns:
+    - base_link
+    - base
+    termination_min_z: 0.14
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_calf
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - -0.213
+    foot_sole_points_local: []
+    foot_radius_approx: 0.022
+    mass_dr_body_pattern: base_link|base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.5
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.75
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -2.5
+      base_height_l2: -30.0
+      base_height_target: 0.34
+      dof_torques_l2: -0.0002
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.005
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.25
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: 0.0
+      undesired_contacts_bodies: []
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 128
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: ideal_pd
+      stiffness: 25.0
+      damping: 0.5
+      effort_limit:
+        .*_hip_joint: 23.7
+        .*_thigh_joint: 23.7
+        .*_calf_joint: 45.43
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.08
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.038
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25
+  anymal_d_flat_full_bptt:
+    task_id: anymal_d_flat_full_bptt
+    isaac_env_id: Isaac-Velocity-Flat-AnymalD
+    asset_relpath: IsaacLab/Robots/ANYbotics/ANYmal-D/anymal_d.usd
+    embodichain_robot_id: null
+    physics_dt: 0.005
+    decimation: 4
+    max_episode_steps: 1000
+    nconmax: 48
+    njmax: 160
+    solver_iterations: 40
+    solver_cone: elliptic
+    solver_impratio: 100.0
+    init_root_pos:
+    - 0.0
+    - 0.0
+    - 0.65
+    default_joint_pos:
+      .*HAA: 0.0
+      .*F_HFE: 0.4
+      .*H_HFE: -0.4
+      .*F_KFE: -0.8
+      .*H_KFE: 0.8
+    stiffness:
+      .*: 40.0
+    damping:
+      .*: 5.0
+    armature:
+      .*: 0.01
+    effort_limit:
+      .*: 80.0
+    action_scale: 0.5
+    action_clip: 10.0
+    root_body_pattern: base
+    termination_body_patterns:
+    - base
+    termination_min_z: 0.25
+    termination_max_tilt_cos: 0.25
+    foot_body_patterns:
+    - .*_FOOT
+    foot_local_offset:
+    - 0.0
+    - 0.0
+    - 0.0
+    foot_sole_points_local: []
+    foot_radius_approx: 0.032
+    mass_dr_body_pattern: base
+    commands:
+      lin_vel_x:
+      - -1.0
+      - 1.0
+      lin_vel_y:
+      - -1.0
+      - 1.0
+      ang_vel_z:
+      - -1.0
+      - 1.0
+      heading:
+      - -3.14159265
+      - 3.14159265
+      resampling_time_s: 10.0
+      rel_standing_envs: 0.02
+      rel_heading_envs: 1.0
+      heading_command: true
+      heading_stiffness: 0.5
+    rewards:
+      track_lin_vel_xy_weight: 1.0
+      track_lin_vel_xy_std: 0.5
+      track_lin_vel_yaw_frame: false
+      track_ang_vel_z_weight: 0.5
+      track_ang_vel_z_std: 0.5
+      track_ang_vel_world_frame: false
+      lin_vel_z_l2: -2.0
+      ang_vel_xy_l2: -0.05
+      flat_orientation_l2: -5.0
+      base_height_l2: 0.0
+      base_height_target: 0.0
+      dof_torques_l2: -2.5e-05
+      dof_torques_joints:
+      - .*
+      dof_acc_l2: -2.5e-07
+      dof_acc_joints:
+      - .*
+      action_rate_l2: -0.01
+      dof_pos_limits: 0.0
+      dof_pos_limits_joints:
+      - .*
+      soft_joint_pos_limit_factor: 0.9
+      feet_air_time_weight: 0.5
+      feet_air_time_threshold: 0.5
+      feet_air_time_mode: quadruped
+      air_time_variance_weight: 0.0
+      feet_slide_weight: 0.0
+      undesired_contacts_weight: -1.0
+      undesired_contacts_bodies:
+      - .*THIGH
+      termination_penalty: 0.0
+      joint_deviation_groups: []
+    dr:
+      base_mass_scale_range:
+      - 0.8
+      - 1.25
+      friction_range:
+      - 0.6
+      - 1.0
+      reset_pos_xy:
+      - -0.5
+      - 0.5
+      reset_yaw:
+      - -3.14159265
+      - 3.14159265
+      reset_vel_range:
+      - -0.5
+      - 0.5
+      reset_joint_pos_scale:
+      - 0.5
+      - 1.5
+      push_interval_s:
+      - 10.0
+      - 15.0
+      push_vel_xy:
+      - -0.5
+      - 0.5
+      noise_lin_vel: 0.1
+      noise_ang_vel: 0.2
+      noise_gravity: 0.05
+      noise_joint_pos: 0.01
+      noise_joint_vel: 1.5
+    vel_xy_success_th: 0.5
+    vel_yaw_success_th: 0.4
+    strict_xy_success_th: 0.25
+    strict_yaw_success_th: 0.25
+    policy_hidden:
+    - 128
+    - 128
+    - 128
+    default_total_steps: 41287680
+    default_eval_interval_steps: 1966080
+    terrain_mode: flat
+    height_scan_grid:
+    - 17
+    - 11
+    height_scan_extent:
+    - 1.6
+    - 1.0
+    noise_height_scan: 0.1
+    actuator_cfg:
+      type: actuator_net_lstm
+      network_file: IsaacLab/ActuatorNets/ANYbotics/anydrive_3_lstm_jit.pt
+      effort_limit: 80.0
+      saturation_effort: 120.0
+      velocity_limit: 7.5
+      detach_hidden_grad: false
+    reward_preset: standard
+    smooth_lin_vel_pot_weight: 2.5
+    smooth_ang_vel_pot_weight: 0.75
+    smooth_foot_clearance_weight: 0.5
+    smooth_foot_clearance_target: 0.09
+    smooth_foot_slide_weight: -0.15
+    smooth_foot_slide_gate_h: 0.04
+    smooth_safe_barrier_weight: 15.0
+    smooth_safe_root_z: 0.0
+    smooth_safe_tilt_cos: 0.65
+    smooth_undesired_clearance_h: 0.12
+    smooth_v2_alive_bonus: 2.5
+    smooth_v2_lin_vel_weight: 1.5
+    smooth_v2_ang_vel_weight: 1.0
+    smooth_v2_charb_delta: 0.25

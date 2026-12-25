@@ -15,21 +15,20 @@
 # ----------------------------------------------------------------------------
 """Faithful SE(2)-Invariant Residual World Model + Analytic FK/Reward + Imagined APG (SuperMimic).
 
-Aligned strictly with EmbodiChain PR #1392 & PR #1397
-(``examples/learning/diff_mujoco_rl/supermimic/supermimic_algo.py``) for both
-flat-ground and heightfield rough-terrain floating-base velocity locomotion:
+Self-contained implementation for flat-ground and heightfield rough-terrain
+floating-base velocity locomotion:
 1. Fast ``torch.no_grad()`` real DexSim data collection into a GPU ring buffer.
 2. SE(2)-invariant body-frame ``LocomotionResidualWM`` (LayerNorm + SiLU +
    RunningNorm + zero-init head, with local height-scan conditioning on rough
    heightfields) trained with multi-step open-loop rollout consistency loss,
    ``error_floor=5e-3``, reset-boundary state re-anchoring, and WM-only warmup
-   (6% default in ``train_bench.py``, 10% dataclass fallback).
+   (6% default in ``runners/train.py``, 10% dataclass fallback).
 3. Exact analytic observations & Isaac Lab rewards computed via ``env.fk``,
    ``env._compute_obs``, and ``env._compute_reward_and_done`` (zero learned reward head).
 4. Imagined-rollout APG with smooth bounded actions (``action_tanh_bound * tanh``),
    ``clip_grad_value_(actor, 0.5)``, privileged ``(s_feat, obs)`` Critic, strict
    alive-only masking of post-termination imagined steps (preventing post-fall
-   Critic blowup), and PR #1397 ``fit_real_values`` real-rollout TD(lambda) anchoring.
+   Critic blowup), and ``fit_real_values`` real-rollout TD(lambda) anchoring.
 """
 
 from __future__ import annotations
@@ -44,8 +43,8 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from .fk import quat_wxyz_to_mat
-from .env import IsaacVelocityDiffEnv
+from ..envs.env import IsaacVelocityDiffEnv
+from ..envs.fk import quat_wxyz_to_mat
 
 # ---------------------------------------------------------------------------
 # Pure-PyTorch SE(3) quaternion & normalization utilities
@@ -229,7 +228,7 @@ class LocomotionActor(nn.Module):
 
 
 class LocomotionCritic(nn.Module):
-    """Privileged ``(state_features, obs)`` Critic matching PR #1392 ``SuperMimicCritic``."""
+    """Privileged ``(state_features, obs)`` Critic for SuperMimic."""
 
     def __init__(self, in_dim: int, hidden: tuple[int, ...]) -> None:
         super().__init__()
@@ -605,7 +604,7 @@ def train_supermimic_loco(
     t0_wall: float,
     should_stop_fn: Any = None,
 ) -> tuple[LocomotionActor, dict[str, Any]]:
-    """Train faithful SuperMimic (PR #1392 + #1397 parity) and return ``(actor, telemetry)``."""
+    """Train SuperMimic locomotion world-model policy and return ``(actor, telemetry)``."""
     del eval_env, eval_scenes
     device = env.device
     hidden = env.spec.policy_hidden
@@ -769,7 +768,7 @@ def train_supermimic_loco(
                 loss_wm = loss_wm + step_l
                 valid_tot = valid_tot + mk.sum()
                 s_next_pred = wm.integrate(s_pred, pred_d)
-                # PR #1392 reset-boundary re-anchoring so masked rows never drift
+                # Reset-boundary re-anchoring so masked rows never drift
                 s_pred = torch.where(
                     mk.unsqueeze(-1) > 0.5, s_next_pred, win["s"][:, k]
                 )
@@ -850,7 +849,7 @@ def train_supermimic_loco(
                             cfg.imagine_horizon, device=device, dtype=torch.float32
                         )
                     )[:, None]
-                    # Exact PR #1392 objective: detached alive[-1] prevents inverted
+                    # Detached alive[-1] prevents inverted gradients on terminal rows
                     # survival gradients when V(s) < 0 under biped termination penalties.
                     obj = (disc * before_hard * rew_t_stack).sum(0) + (
                         cfg.gamma**cfg.imagine_horizon
@@ -876,8 +875,8 @@ def train_supermimic_loco(
                     skipped_updates += 1
                     nan_count += 1
 
-                # Fit critic STRICTLY on alive pre-termination steps (PR #1392 fix)
-                # + real-rollout TD(lambda) anchoring (PR #1397 fix)
+                # Fit critic STRICTLY on alive pre-termination steps
+                # + real-rollout TD(lambda) anchoring
                 with torch.no_grad():
                     x_all = torch.stack(feat_list, dim=0)  # (H+1, B_img, D)
                     w_flat = before_hard.detach().reshape(-1)

@@ -39,8 +39,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from .env import IsaacVelocityDiffEnv
-from .robots import list_tasks
+from ..envs.env import IsaacVelocityDiffEnv
+from ..envs.robots import list_tasks
 
 
 def _probe_batch_size(
@@ -123,7 +123,7 @@ def _probe_batch_size(
             base_st = settle_st.detach().clone()
             torch.cuda.synchronize(dev)
             torch.cuda.reset_peak_memory_stats(dev)
-            # Re-anchor at settled base_st for apples-to-apples initial state with fwd+bwd (P0-09)
+            # Re-anchor at settled base_st for apples-to-apples initial state with fwd+bwd
             if env._diff_actuator is not None:
                 env._diff_actuator.reset_all(enable_dr=False)
             st = base_st
@@ -364,7 +364,7 @@ def main() -> None:
             cmd = [
                 sys.executable,
                 "-m",
-                "scripts.benchmark.rl.diff_locomotion.bench_throughput_vram",
+                "scripts.benchmark.rl.diff_locomotion.evaluation.throughput_vram",
                 "--single-task",
                 task,
                 "--single-batch",
