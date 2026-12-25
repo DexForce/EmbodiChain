@@ -14,10 +14,19 @@ Read this when the request needs these details. [Topic overview](task-programs.m
 Supported nodes are `SequenceCfg`, `RepeatCfg`, `SegmentCfg`, `InvokeCfg`, and
 `ParallelCfg` with an owned `BarrierCfg`. Built-in call configs include
 `PickCfg`, `PlaceCfg`, `HandOverCfg`, and `MoveHeldObjectCfg`;
-`RegisteredSemanticCallCfg` is the allowlisted extension form. The loader's
-`language/authoring.py` expands list/action shorthand into this same bounded AST
-and keeps a separate source map for authored diagnostics. Canonical locations
-and historical fingerprints remain stable. Demo Skill aliases require the
+`RegisteredSemanticCallCfg` is the allowlisted extension form. The loader uses
+YAML 1.2 boolean semantics (`embodichain/utils/_yaml.py`, keeping unquoted
+`on`/`off`/`yes`/`no` as strings), and `language/authoring.py` expands concise
+shorthands—optional `targets`, inferred target `kind`/`frame`, default identity
+orientation and `yaw_deg`/`euler_xyz_deg` pose shorthands, compact `post` /
+`validators`, and `REGISTERED_CALL_SHORTHANDS` (`slide`, `park`, `pour`,
+`move_end_effector`, `axis_align`, `place_relative`, `push_object`, `press`,
+`twist`, `open_door`, `coordinated_transport` → `simulation.*`)—into the same
+bounded AST with an authored source map. Canonical locations and historical
+fingerprints remain stable. `decoder.py` includes misplaced-field hints pointing
+to the owning config layer. `language/json_schema.py` builds Draft 2020-12 JSON
+Schemas (`program`, `integration`, `execution_policy`, `deployment`) exported
+via `embodichain task-program schema`. Demo Skill aliases require the
 selected deployment catalog; raw asset paths never belong in a program call.
 
 Task-owned targets accept `pose`, repeat-local `cyclic_pose`, and `scene_relative`.
@@ -137,10 +146,25 @@ scene binding supplies native pair UIDs, and the full definition is fingerprinte
 Configured environments use runnable `task.<embodiment>.yaml` deployments with
 three typed selections: `environment.component`,
 `task_program.{program,integration,execution_policy}`, and
-`embodiment.component`. The reusable `env.yaml` owns only
-embodiment-independent Gym values and physical simulation entities. All
-ordinary deployment component paths resolve from `task.<embodiment>.yaml`.
-Official `embodichain/extensions/tasks/configs/` references for program, integration and
+`embodiment` (either a bare official component name string such as
+`franka_panda` or `{component, overrides}`). Official named components for
+`embodiment` and `execution_policy` resolve through
+`config_paths.resolve_component_path()` from `components/embodiments/` and
+`components/execution_policies/` (listed via
+`embodichain task-program list-components`), while explicit relative paths
+continue resolving from `task.<embodiment>.yaml`. Arm-agnostic policies
+(`open_loop`, `verified_ik`, `verified_motion_gen`) omit `requires` or set
+`requires.embodiment_contract: any`. In `integration.yaml`, `integration_id`,
+`requires`, `scene_binding.contract_id`/`registry_id`, `simulation_uid` (across
+rigid objects, articulations, rigidized articulations, and cables), and
+`profile` subsections (`defaults`, `skill_options`, `effect_monitors`) receive
+deterministic smart defaults when omitted; `scene_binding.rigid_objects[].graspable: true`
+expands to `{entity_id: <entity_id>_grasp, kind: antipodal_grasp}`; stateless
+`park` lowerers auto-register when the program invokes `park:`; partial
+`skill_options` incrementally fills missing program-referenced calls; and
+`skill_options` / `effect_monitors` accept `REGISTERED_CALL_SHORTHANDS` keys and
+infer `kind` / built-in composite monitor v1. The reusable `env.yaml` owns only
+embodiment-independent Gym values and physical simulation entities. Official `embodichain/extensions/tasks/configs/` references for program, integration and
 execution policy use the imported SDK's packaged configs. The shared
 [Gym component path contract](../env-framework/configuration.md#reusable-gym-deployment-components)
 defines the owner-directory and CWD-shadow behavior.
@@ -225,11 +249,14 @@ The `blocks_ranking_rgb` and `stack_blocks_two` deployments demonstrate sharing
 a semantic scene while retaining explicitly calibrated robot-specific grasp parameters. Selecting a
 contract still requires the embodiment and execution policy to satisfy it.
 
-Integration transform fields also accept `{position, quaternion_xyzw}` or
-`{position, rotation_matrix}` in addition to their legacy flat matrices.
-`configured.py._pose_matrix` normalizes finite nonzero XYZW quaternions and
-retains explicit matrix coefficients without orthogonalization. Compact forms
-require exactly one orientation; coordinate-frame ownership is unchanged.
+Integration transform fields also accept `{position, quaternion_xyzw}`,
+`{position, rotation_matrix}`, `{position, yaw_deg}`, or
+`{position, euler_xyz_deg}` in addition to their legacy flat matrices.
+`configured.py._pose_matrix` normalizes finite nonzero XYZW quaternions (and
+converts `yaw_deg`/`euler_xyz_deg` through the same XYZ Euler math as
+`authoring.py`) and retains explicit matrix coefficients without
+orthogonalization. Compact forms require exactly one orientation;
+coordinate-frame ownership is unchanged.
 Geometry/TCP declarations retain their existing four-row matrix form as well.
 
 Scene-root `simulation_uid` is optional when it equals `entity_id`. Normal

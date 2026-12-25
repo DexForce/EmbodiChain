@@ -73,27 +73,28 @@ owning entity in the nested `scene_binding`:
 
 ```yaml
 scene_binding:
-  contract_id: repeated_pick_place_scene_v1
-  registry_id: task_program_repeated_pick_place
   rigid_objects:
     - entity_id: cube
-      simulation_uid: cube
       dynamics: dynamic
-      semantic_type: cube
-      affordances:
-        - entity_id: cube_grasp
-          kind: antipodal_grasp
+      graspable: true
 ```
 
-The three identities have distinct roles. The parent `entity_id` (`cube`) is
+For standard single-grasp rigid objects, `graspable: true` expands cleanly to
+`affordances: [{entity_id: <entity_id>_grasp, kind: antipodal_grasp}]` and can
+coexist with additional `support_surface` or `container` entries under
+`affordances`. The three identities have distinct roles. The parent `entity_id` (`cube`) is
 the canonical semantic object used by calls such as `Pick(object="cube")`.
 `simulation_uid` selects the physical object declared in the selected
-environment component. `cube_grasp` is the globally unique canonical ID of a
-semantic child that can be passed as an explicit grasp or named by
-`default_grasp_affordance`. The child ID remains necessary because one entity
-may expose multiple affordances and every affordance remains directly
-addressable in the flat Scene Registry. Deployment composition rejects a
-`simulation_uid` that is absent from the selected physical environment.
+environment component and may be omitted whenever it equals `entity_id` (this
+applies to `rigid_objects`, `articulations`, `rigidized_articulations`, and
+`cables`). `scene_binding.contract_id` and `scene_binding.registry_id` also
+default to `<program_id>_scene_contract` and `<program_id>_scene` when omitted.
+`cube_grasp` is the globally unique canonical ID of a semantic child that can
+be passed as an explicit grasp or named by `default_grasp_affordance`. The
+child ID remains necessary because one entity may expose multiple affordances
+and every affordance remains directly addressable in the flat Scene Registry.
+Deployment composition rejects a `simulation_uid` that is absent from the
+selected physical environment.
 
 The configured affordance kinds are:
 

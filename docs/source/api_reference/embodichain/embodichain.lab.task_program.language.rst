@@ -23,6 +23,13 @@ embodichain.lab.task_program.language
       MoveHeldObjectCfg
       HoldPostCfg
       NormalizedTaskProgram
+      REGISTERED_CALL_SHORTHANDS
+      SCHEMA_KINDS
+      build_task_program_json_schema
+      dump_concise_yaml
+      migrate_deployment_dict
+      migrate_integration_dict
+      migrate_program_dict
       normalize_task_program
       HandOverCfg
       InvokeCfg
@@ -76,6 +83,14 @@ source locations. Deployment catalogs supply Demo Skill aliases and effective
 argument contracts; normalization never constructs a simulator.
 
 .. automodule:: embodichain.lab.task_program.language.authoring
+   :members:
+   :no-index:
+
+.. automodule:: embodichain.lab.task_program.language.json_schema
+   :members:
+   :no-index:
+
+.. automodule:: embodichain.lab.task_program.language.migrate
    :members:
    :no-index:
 

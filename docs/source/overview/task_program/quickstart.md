@@ -222,10 +222,11 @@ TaskProgramValidationError: $.program.repeat.body[0].steps.pick.object: program.
 integration's semantic scene binding.
 
 **Unsupported field:** add `speed: 0.5` beside `count` under the root `program`
-repeat node. The actual error is:
+repeat node. The decoder rejects the unknown field and includes a hint naming
+the owning configuration file:
 
 ```text
-TaskProgramDecodeError: $.program.speed: Unknown field 'speed'; allowed fields are ['body', 'count', 'kind']. [unknown_field]
+TaskProgramDecodeError: $.program.repeat.speed: Unknown field 'speed'; allowed fields are ['body', 'count', 'kind']. Motion speed/timing belongs in execution_policy.yaml (motion.velocity_limit / motion.sample_count), not in program.yaml. [unknown_field]
 ```
 
 Remove `speed`. Motion settings belong to the selected execution policy;
