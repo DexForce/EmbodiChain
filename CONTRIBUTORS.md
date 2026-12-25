@@ -1,49 +1,67 @@
-# EmbodiChain Developers and Contributors
+# EmbodiChain Project Developers and Contributors
 
-This is the official list of EmbodiChain developers and contributors. We sincerely thank everyone who has contributed to the project!
+This file lists the organizations and individuals collectively credited as
+**The EmbodiChain Project Developers** in EmbodiChain source file headers.
+We sincerely thank everyone who has contributed to the project.
 
+## Licensing and Attribution
 
-## Organizations
+Contributions to the EmbodiChain framework and official extensions are made
+available under the [Apache License 2.0](LICENSE) unless otherwise noted in
+individual files or components. Copyright remains with the respective rights
+holders (individuals or their organizations). See [NOTICE](NOTICE) for
+repository-level copyright and third-party attribution notices, and
+[CONTRIBUTING.md](CONTRIBUTING.md#licensing-contributions) for contribution
+licensing guidelines. The separately distributed DexSim simulation runtime is
+governed by its own proprietary terms and is outside the scope of this
+open-source contributors list.
 
-* DexForce Technology co.,Ltd.
-* Chinese University of Hong Kong, Shenzhen
+For the live, complete commit history, see the
+[GitHub Contributors](https://github.com/DexForce/EmbodiChain/graphs/contributors)
+page. New contributors are welcome to add or update their name and GitHub
+handle in a pull request.
 
----
+## Founding Organizations
 
-## Developers
+* DexForce Technology Co., Ltd.
+* The Chinese University of Hong Kong, Shenzhen
 
-**Simulation & Infrastructure**
-* Yueci Deng
-* Jian Chen
-* Jietao Chen
-* Haonan Yuan
+## Core Developers
 
-**Data Pipeline**
-* Ziyan He
-* Sheng Xu
-* YanJun Wei
-* Yunxin Tai 
-
-**Model & Training**
-* Ziyang Zhang
-* Ruixiang Wang
-* Yunxin Tai
-
-**Model Deployment**
-* Jiahao Jiang
-* Yunxin Tai
-
+* Yueci Deng ([@yuecideng](https://github.com/yuecideng))
+* Jian Chen ([@matafela](https://github.com/matafela))
+* Xudong Han ([@han-xudong](https://github.com/han-xudong))
+* Chen Yang ([@yangchen73](https://github.com/yangchen73))
+* Xinyi Yuan ([@Yuan-Xinyi](https://github.com/Yuan-Xinyi))
+* ACRL ([@acrlw](https://github.com/acrlw))
+* Haonan Yuan ([@yhnsu](https://github.com/yhnsu))
+* [@skywhite1024](https://github.com/skywhite1024)
+* Jietao Chen ([@chase6305](https://github.com/chase6305))
 
 ## Contributors
 
-* Runyi Zhao
-* Lihao Zheng
-* Kehuan Zeng
-* GuiLong Li
-* Chen Yang
-* Lizhe Chen
-
-
+* aliouswe ([@alectimison-maker](https://github.com/alectimison-maker))
+* ChenSY ([@CSYSLAM](https://github.com/CSYSLAM))
+* Guilong Li ([@liguilong256](https://github.com/liguilong256))
+* Kehuan Zeng ([@kerwan-zeng](https://github.com/kerwan-zeng))
+* Keqi Ye ([@KeqiYe](https://github.com/KeqiYe))
+* [@kioxli](https://github.com/kioxli)
+* Lihao Zheng ([@LihaoZheng-git](https://github.com/LihaoZheng-git))
+* Lizhe Chen ([@ChenlizheMe](https://github.com/ChenlizheMe))
+* [@lookangela](https://github.com/lookangela)
+* [@MahooX](https://github.com/MahooX)
+* Muzi Wang ([@MuziWong](https://github.com/MuziWong))
+* Ruixin Wu ([@wuxinxin27](https://github.com/wuxinxin27))
+* Runyi Zhao ([@ZhaoRunyi](https://github.com/ZhaoRunyi))
+* Sheng Xu ([@Jasonxu1225](https://github.com/Jasonxu1225))
+* Tai An ([@Anai-Guo](https://github.com/Anai-Guo))
+* [@WaferLi](https://github.com/WaferLi)
+* Xuanchao Peng ([@XuanchaoPENG](https://github.com/XuanchaoPENG))
+* Yanjun Wei ([@yanjunyanjunyanjun](https://github.com/yanjunyanjunyanjun))
+* Yi Li ([@liyifreddy](https://github.com/liyifreddy))
+* Yingying Guo ([@yvvonie](https://github.com/yvvonie))
+* Yulong Wu ([@wu-simulab](https://github.com/wu-simulab))
+* Ziyan He ([@dexscutai](https://github.com/dexscutai))
 
 ## Acknowledgements
 
