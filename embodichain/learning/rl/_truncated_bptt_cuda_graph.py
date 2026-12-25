@@ -67,7 +67,8 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-_LOG_SQRT_2PI_PLUS_HALF = 0.5 + 0.5 * math.log(2.0 * math.pi)
+_HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
+_LOG_SQRT_2PI_PLUS_HALF = 0.5 + _HALF_LOG_2PI
 
 
 # --------------------------------------------------------------------------- #
@@ -124,6 +125,29 @@ def _eval_critic_value(policy: nn.Module, obs: torch.Tensor) -> torch.Tensor:
     return policy.get_value(fields)["value"]
 
 
+def _eval_bootstrap_value(
+    algo: APGActorCritic, policy: nn.Module, obs: torch.Tensor
+) -> torch.Tensor:
+    """Evaluate bootstrap values using the target critic when enabled."""
+    target = algo._target_critic
+    if target is None:
+        return _eval_critic_value(policy, obs)
+    if _uses_standard_critic_value(policy):
+        critic_norm = getattr(policy, "critic_obs_normalizer", None)
+        critic_in = critic_norm(obs) if critic_norm is not None else obs
+        return target(critic_in).squeeze(-1)
+    fields = TensorDict(
+        {"obs": obs, "critic_obs": obs},
+        batch_size=obs.shape[:-1],
+        device=obs.device,
+    )
+    critic_in = policy._critic_observation(fields)
+    critic_norm = getattr(policy, "critic_obs_normalizer", None)
+    if critic_norm is not None:
+        critic_in = critic_norm(critic_in)
+    return target(critic_in).squeeze(-1)
+
+
 def _actor_action_and_entropy(
     policy: nn.Module,
     obs_in: torch.Tensor,
@@ -131,7 +155,14 @@ def _actor_action_and_entropy(
     critic_obs: torch.Tensor | None = None,
     deterministic: bool,
     compute_entropy: bool,
-) -> tuple[torch.Tensor, torch.Tensor | None]:
+    compute_ppo_stats: bool = False,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor | None,
+    torch.Tensor | None,
+    torch.Tensor | None,
+    torch.Tensor | None,
+]:
     """Graph-safe actor forward pass preserving custom policy overrides."""
     if _uses_standard_gaussian_actor(policy):
         actor_norm = getattr(policy, "actor_obs_normalizer", None)
@@ -155,7 +186,18 @@ def _actor_action_and_entropy(
         entropy: torch.Tensor | None = None
         if compute_entropy and std is not None:
             entropy = (_LOG_SQRT_2PI_PLUS_HALF + torch.log(std)).sum(dim=-1)
-        return action, entropy
+
+        log_prob: torch.Tensor | None = None
+        out_mean: torch.Tensor | None = None
+        out_std: torch.Tensor | None = None
+        if compute_ppo_stats and std is not None:
+            out_mean = mean.detach()
+            out_std = std.detach()
+            z = (action.detach() - out_mean) / out_std.clamp_min(1e-8)
+            log_prob = (
+                -0.5 * z.square() - torch.log(out_std.clamp_min(1e-8)) - _HALF_LOG_2PI
+            ).sum(dim=-1)
+        return action, entropy, log_prob, out_mean, out_std
 
     sample_action = getattr(
         policy,
@@ -178,7 +220,33 @@ def _actor_action_and_entropy(
     policy_output = sample_action(policy_input, deterministic=deterministic)
     action = policy_output["action"]
     entropy = policy_output.get("entropy", None) if compute_entropy else None
-    return action, entropy
+    log_prob = None
+    out_mean = None
+    out_std = None
+    if compute_ppo_stats:
+        with torch.no_grad():
+            if callable(getattr(policy, "_distribution", None)):
+                dist = policy._distribution(obs_in.detach())
+                log_prob = dist.log_prob(action.detach()).sum(dim=-1)
+                out_mean = getattr(dist, "mean", None)
+                out_std = getattr(dist, "stddev", None)
+            elif callable(getattr(policy, "evaluate_actions", None)):
+                eval_td = TensorDict(
+                    {
+                        "obs": obs_in.detach(),
+                        "critic_obs": (
+                            obs_in if critic_obs is None else critic_obs
+                        ).detach(),
+                        "action": action.detach(),
+                    },
+                    batch_size=obs_in.shape[:-1],
+                    device=obs_in.device,
+                )
+                evaluated = policy.evaluate_actions(eval_td)
+                log_prob = evaluated["sample_log_prob"].detach()
+                out_mean = evaluated.get("action_mean", None)
+                out_std = evaluated.get("action_std", None)
+    return action, entropy, log_prob, out_mean, out_std
 
 
 def _tensor_split_slices(total: int, chunks: int) -> tuple[slice, ...]:
@@ -250,6 +318,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_cont_buf: torch.Tensor | None = None
         self._g_done_buf: torch.Tensor | None = None
         self._g_critic_w_buf: torch.Tensor | None = None
+        self._g_ppo_obs_buf: torch.Tensor | None = None
+        self._g_ppo_act_buf: torch.Tensor | None = None
+        self._g_ppo_logp_buf: torch.Tensor | None = None
+        self._g_ppo_mean_buf: torch.Tensor | None = None
+        self._g_ppo_std_buf: torch.Tensor | None = None
         self._has_weighted_critic: bool = False
 
         # Static scalar metric buffers (filled inside actor CUDA graph)
@@ -345,6 +418,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._critic_prev_bufs = ()
         self._g_critic_lrs = ()
         self._grad_stats = None
+        self._g_ppo_obs_buf = None
+        self._g_ppo_act_buf = None
+        self._g_ppo_logp_buf = None
+        self._g_ppo_mean_buf = None
+        self._g_ppo_std_buf = None
         self._has_weighted_critic = False
 
     def _resolve_stream(self, env: Any, device: torch.device) -> torch.cuda.Stream:
@@ -371,9 +449,14 @@ class _TruncatedBPTTCUDAGraphRunner:
             float(trainer.cfg.action_adjoint_max_norm),
             trainer.observation_normalizer is not None,
             isinstance(trainer.algorithm, APGActorCritic),
+            isinstance(trainer.algorithm, APGActorCritic)
+            and trainer.algorithm._target_critic is not None,
             float(trainer.algorithm.cfg.gamma),
             float(trainer.algorithm.cfg.ent_coef),
             bool(getattr(trainer.algorithm.cfg, "normalize_return", False)),
+            float(getattr(trainer.algorithm.cfg, "fo_actor_coef", 1.0)),
+            isinstance(trainer.algorithm, APGActorCritic)
+            and float(trainer.algorithm.cfg.ppo_actor_coef) > 0.0,
             bool(self.capture_critic_update),
         )
 
@@ -505,6 +588,35 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_critic_w_buf = torch.empty(
             (horizon, B), dtype=torch.float32, device=device
         )
+        algo = trainer.algorithm
+        use_ppo = (
+            isinstance(algo, APGActorCritic) and float(algo.cfg.ppo_actor_coef) > 0.0
+        )
+        if use_ppo:
+            act_dim = int(env.single_action_space.shape[-1])
+            self._g_ppo_obs_buf = (
+                torch.empty((horizon, B, obs_dim), dtype=torch.float32, device=device)
+                if trainer.observation_normalizer is not None
+                else None
+            )
+            self._g_ppo_act_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+            self._g_ppo_logp_buf = torch.empty(
+                (horizon, B), dtype=torch.float32, device=device
+            )
+            self._g_ppo_mean_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+            self._g_ppo_std_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+        else:
+            self._g_ppo_obs_buf = None
+            self._g_ppo_act_buf = None
+            self._g_ppo_logp_buf = None
+            self._g_ppo_mean_buf = None
+            self._g_ppo_std_buf = None
 
         self._g_loss = torch.zeros((), dtype=torch.float32, device=device)
         self._g_obj = torch.zeros((), dtype=torch.float32, device=device)
@@ -547,6 +659,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         policy = trainer.policy
         algo = trainer.algorithm
         is_ac = isinstance(algo, APGActorCritic)
+        use_ppo = is_ac and float(algo.cfg.ppo_actor_coef) > 0.0
+        fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
         gamma = float(algo.cfg.gamma)
         ent_coef = float(algo.cfg.ent_coef)
         deterministic = bool(trainer.cfg.deterministic_actions)
@@ -600,13 +714,34 @@ class _TruncatedBPTTCUDAGraphRunner:
             self._g_obs_raw_buf[t].copy_(obs_raw.detach())
             self._g_critic_in_buf[t].copy_(critic_in_t.detach())
 
-            action, step_ent = _actor_action_and_entropy(
-                policy,
-                obs_norm,
-                critic_obs=critic_in_t,
-                deterministic=deterministic,
-                compute_entropy=True,
+            action, step_ent, step_logp, step_mean, step_std = (
+                _actor_action_and_entropy(
+                    policy,
+                    obs_norm,
+                    critic_obs=critic_in_t,
+                    deterministic=deterministic,
+                    compute_entropy=True,
+                    compute_ppo_stats=use_ppo,
+                )
             )
+            if use_ppo:
+                if self._g_ppo_obs_buf is not None:
+                    self._g_ppo_obs_buf[t].copy_(obs_norm.detach())
+                assert (
+                    self._g_ppo_act_buf is not None
+                    and self._g_ppo_logp_buf is not None
+                    and step_logp is not None
+                )
+                self._g_ppo_act_buf[t].copy_(action.detach())
+                self._g_ppo_logp_buf[t].copy_(step_logp.detach())
+                if (
+                    step_mean is not None
+                    and step_std is not None
+                    and self._g_ppo_mean_buf is not None
+                    and self._g_ppo_std_buf is not None
+                ):
+                    self._g_ppo_mean_buf[t].copy_(step_mean.detach())
+                    self._g_ppo_std_buf[t].copy_(step_std.detach())
             if clip_actions:
                 assert (
                     self._g_action_low is not None and self._g_action_high is not None
@@ -671,9 +806,10 @@ class _TruncatedBPTTCUDAGraphRunner:
 
         # Evaluate frozen critic values in one batched forward pass (zero dynamic indexing).
         if is_ac:
+            assert isinstance(algo, APGActorCritic)
             succ_stacked = torch.stack(succ_norm_list, dim=0)
-            all_vals = _eval_critic_value(
-                policy, succ_stacked.reshape(horizon * B, -1)
+            all_vals = _eval_bootstrap_value(
+                algo, policy, succ_stacked.reshape(horizon * B, -1)
             ).reshape(horizon, B)
         else:
             all_vals = None
@@ -724,7 +860,9 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_obj.copy_(objective.detach())
         self._g_ent.copy_(entropy_mean.detach())
 
-        loss.backward()
+        if fo_actor_coef != 0.0:
+            backward_loss = loss if fo_actor_coef == 1.0 else loss * fo_actor_coef
+            backward_loss.backward()
 
         end_tensors, end_meta = env.capture_checkpoint_state()
         for dst, src in zip(self._out_state, end_tensors, strict=True):
@@ -748,6 +886,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             and isinstance(algo, APGActorCritic)
             and not self._has_weighted_critic
             and not algo.cfg.update_critic_normalization
+            and float(algo.cfg.ppo_actor_coef) == 0.0
             and isinstance(algo.critic_optimizer, torch.optim.Adam)
         ):
             return
@@ -843,7 +982,9 @@ class _TruncatedBPTTCUDAGraphRunner:
             with torch.no_grad(), algo._frozen_critic():
                 # Frozen-critic target computation (matches APGActorCritic.finish_update):
                 # eval mode freezes BatchNorm running stats and disables Dropout.
-                next_vals = _eval_critic_value(policy, succ_flat).reshape(horizon, B)
+                next_vals = _eval_bootstrap_value(algo, policy, succ_flat).reshape(
+                    horizon, B
+                )
                 targets_flat = differentiable_lambda_returns(
                     rew_hb,
                     next_vals,
@@ -977,6 +1118,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         env: Any = trainer.env
         algo = trainer.algorithm
         device = algo.device
+        if isinstance(algo, APGActorCritic):
+            algo.sync_target_critic()
         stream = self._resolve_stream(env, device)
         self._stream = stream
 
@@ -1095,10 +1238,12 @@ class _TruncatedBPTTCUDAGraphRunner:
         algo = trainer.algorithm
         assert isinstance(algo, APGActorCritic)
 
+        algo.sync_critic_learning_rate()
         if self._critic_graph is not None and self._g_critic_metrics_pack is not None:
             critic_started = time.perf_counter()
             self._ensure_critic_graph_bindings(algo)
             self._critic_graph.replay()
+            algo.update_target_critic()
             loss_sum, norm_sum, upd_cnt, skip_cnt, target_mean = (
                 self._g_critic_metrics_pack.tolist()
             )
@@ -1157,10 +1302,19 @@ class _TruncatedBPTTCUDAGraphRunner:
             if samples.shape[0] > 0:
                 policy.update_critic_normalization(samples)
 
+        use_ppo = (
+            float(algo.cfg.ppo_actor_coef) > 0.0
+            and algo.ppo_actor_optimizer is not None
+        )
         with torch.no_grad(), algo._frozen_critic():
-            next_values = _eval_critic_value(
-                policy, succ_hb.reshape(N, obs_dim)
+            next_values = _eval_bootstrap_value(
+                algo, policy, succ_hb.reshape(N, obs_dim)
             ).reshape(horizon, B)
+            old_values_flat = (
+                _eval_bootstrap_value(algo, policy, inputs_hb.reshape(N, obs_dim))
+                if use_ppo
+                else None
+            )
             targets_flat = differentiable_lambda_returns(
                 rew_hb,
                 next_values,
@@ -1181,6 +1335,46 @@ class _TruncatedBPTTCUDAGraphRunner:
         weights_flat = weights_flat[active]
         n_active = int(inputs_flat.shape[0])
 
+        ppo_metrics: dict[str, float] = {}
+        if use_ppo:
+            assert (
+                old_values_flat is not None
+                and self._g_ppo_act_buf is not None
+                and self._g_ppo_logp_buf is not None
+                and self._g_obs_raw_buf is not None
+            )
+            ppo_obs_src = (
+                self._g_ppo_obs_buf
+                if self._g_ppo_obs_buf is not None
+                else self._g_obs_raw_buf
+            )
+            act_dim = int(self._g_ppo_act_buf.shape[-1])
+            ppo_metrics = algo._run_ppo_actor_update(
+                ppo_obs_src.reshape(N, obs_dim)[active],
+                self._g_ppo_act_buf.reshape(N, act_dim)[active],
+                self._g_ppo_logp_buf.reshape(-1)[active],
+                targets_flat - old_values_flat[active],
+                weights_flat,
+                old_means=(
+                    None
+                    if self._g_ppo_mean_buf is None
+                    else self._g_ppo_mean_buf.reshape(N, act_dim)[active]
+                ),
+                old_stds=(
+                    None
+                    if self._g_ppo_std_buf is None
+                    else self._g_ppo_std_buf.reshape(N, act_dim)[active]
+                ),
+                critic_inputs=inputs_flat,
+            )
+
+        algo.sync_critic_learning_rate()
+        old_vals_active = (
+            old_values_flat[active]
+            if (old_values_flat is not None and algo.cfg.critic_clip_coef is not None)
+            else None
+        )
+        crit_clip = algo.cfg.critic_clip_coef
         totals = inputs_flat.new_zeros(3)
         updates = 0
         critic_params = algo._critic_parameters
@@ -1193,6 +1387,12 @@ class _TruncatedBPTTCUDAGraphRunner:
             for batch in indices.tensor_split(n_mb):
                 preds = _eval_critic_value(policy, inputs_flat[batch])
                 diff_sq = (preds - targets_flat[batch]).square()
+                if crit_clip is not None and old_vals_active is not None:
+                    ov = old_vals_active[batch]
+                    clipped = ov + (preds - ov).clamp(-crit_clip, crit_clip)
+                    diff_sq = torch.maximum(
+                        diff_sq, (clipped - targets_flat[batch]).square()
+                    )
                 wb = weights_flat[batch]
                 loss = (diff_sq * wb).sum() / wb.sum().clamp_min(1.0)
                 algo.critic_optimizer.zero_grad(set_to_none=True)
@@ -1211,10 +1411,12 @@ class _TruncatedBPTTCUDAGraphRunner:
                             "APGActorCritic produced non-finite critic gradients."
                         )
 
+        algo.update_target_critic()
         t_vals = torch.stack(
             (totals[0], totals[1], totals[2], target_mean_t, weight_mean_t)
         ).tolist()
         return {
+            **ppo_metrics,
             "critic_loss": float(t_vals[0]) / max(updates, 1),
             "critic_grad_norm": float(t_vals[1]) / max(updates, 1),
             "critic_updates": float(updates),
@@ -1259,6 +1461,8 @@ class _TruncatedBPTTCUDAGraphRunner:
     ) -> tuple[int, dict[str, float]]:
         if trainer.collector._observation is None:
             trainer.collector.reset(seed=trainer.cfg.rollout_seed)
+            if trainer.cfg.random_initial_episode_progress:
+                trainer._randomize_episode_progress()
 
         env: Any = trainer.env
         algo = trainer.algorithm
@@ -1288,6 +1492,8 @@ class _TruncatedBPTTCUDAGraphRunner:
 
             with torch.cuda.stream(stream):
                 # 1. Refresh static normalizer stats and ensure input state + grad bindings.
+                if isinstance(algo, APGActorCritic):
+                    algo.sync_target_critic()
                 self._refresh_normalizer_buffers(trainer)
                 self._sync_env_into_input_buffers(env)
                 self._ensure_grad_bindings()
@@ -1356,8 +1562,19 @@ class _TruncatedBPTTCUDAGraphRunner:
                     and gs_dropped_rows == gs_rows
                 )
 
+                use_ppo = (
+                    isinstance(algo, APGActorCritic)
+                    and float(algo.cfg.ppo_actor_coef) > 0.0
+                    and algo.ppo_actor_optimizer is not None
+                )
+                run_ppo_first = bool(use_ppo and algo.cfg.ppo_before_fo)
+                fo_enabled = (
+                    not isinstance(algo, APGActorCritic) or algo._fo_step_active()
+                )
                 skipped_update = 0.0
                 skipped_excessive = 0.0
+                fo_only_spike = False
+                fo_step_ready = False
                 if not loss_finite:
                     self._zero_captured_grads_inplace()
                     skipped_update = 1.0
@@ -1365,11 +1582,13 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced a non-finite loss."
                         )
-                elif excessive_grad or dropped_all:
+                elif fo_enabled and (excessive_grad or dropped_all):
                     self._zero_captured_grads_inplace()
                     skipped_update = 1.0
                     skipped_excessive = float(excessive_grad)
-                    if not algo.cfg.skip_nonfinite_updates:
+                    if use_ppo:
+                        fo_only_spike = True
+                    elif not algo.cfg.skip_nonfinite_updates:
                         if dropped_all:
                             raise FloatingPointError(
                                 "TruncatedBPTTStrategy(use_cuda_graph=True) discarded all non-finite action adjoints."
@@ -1377,23 +1596,69 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced non-finite or excessive actor gradients."
                         )
-                else:
+                elif fo_enabled:
                     algo._after_gradient_clip()
-                    algo.optimizer.step()
+                    if run_ppo_first:
+                        fo_step_ready = True
+                    else:
+                        algo.optimizer.step()
+                        algo._step_scheduler()
+                else:
                     algo._step_scheduler()
 
-                # 5. Update observation normalizer on detached raw rollout observations.
-                if trainer.observation_normalizer is not None and skipped_update == 0.0:
+                if self.track_episode_stats:
+                    self._update_episode_trackers(trainer, segment_length)
+
+                # 5. Run PPO+critic updates FIRST when run_ppo_first so PPO sees exact theta_0!
+                crit_metrics: dict[str, float] = {}
+                fo_kl_val: float | None = None
+                if isinstance(algo, APGActorCritic):
+                    if skipped_update == 0.0 or fo_only_spike:
+                        crit_metrics = self._run_critic_update(trainer, segment_length)
+                        if fo_only_spike and crit_metrics.get("ppo_updates", 0.0) > 0.0:
+                            skipped_update = 0.0
+                        algo._hybrid_update_count += 1
+                    else:
+                        crit_metrics["critic_seconds"] = 0.0
+
+                # 6. Apply preserved FO step AFTER PPO (rebind static captured grad buffers).
+                if fo_step_ready:
+                    assert isinstance(algo, APGActorCritic)
+                    ppo_obs_src = (
+                        self._g_ppo_obs_buf
+                        if self._g_ppo_obs_buf is not None
+                        else self._g_obs_raw_buf
+                    )
+                    sample_obs = (
+                        ppo_obs_src.reshape(-1, ppo_obs_src.shape[-1])
+                        if ppo_obs_src is not None
+                        and algo.cfg.fo_desired_kl is not None
+                        else None
+                    )
+                    pre_mean, pre_std = (
+                        algo._sample_actor_mean_std(sample_obs)
+                        if sample_obs is not None
+                        else (None, None)
+                    )
+                    self._ensure_grad_bindings()
+                    algo.optimizer.step()
+                    algo._step_scheduler()
+                    if sample_obs is not None:
+                        fo_kl_val = algo._adapt_fo_learning_rate(
+                            sample_obs, pre_mean, pre_std
+                        )
+
+                # 7. Update observation normalizer on detached raw rollout observations.
+                if trainer.observation_normalizer is not None and (
+                    skipped_update == 0.0 or fo_only_spike
+                ):
                     obs_flat = self._g_obs_raw_buf.reshape(
                         -1, self._g_obs_raw_buf.shape[-1]
                     )
                     if bool(torch.isfinite(obs_flat).all()):
                         trainer.observation_normalizer.update(obs_flat)
 
-                if self.track_episode_stats:
-                    self._update_episode_trackers(trainer, segment_length)
-
-                # 6. Build metrics & run critic regression (for APGActorCritic).
+                # 8. Build metrics dict.
                 metrics: dict[str, float] = {
                     "loss": float(loss_val),
                     "objective": float(obj_val),
@@ -1405,6 +1670,8 @@ class _TruncatedBPTTCUDAGraphRunner:
                     "bptt_current_segment_length": float(segment_length),
                     "cuda_graph_replayed": 1.0,
                 }
+                if fo_kl_val is not None:
+                    metrics["fo_kl"] = float(fo_kl_val)
                 if self._grad_stats is not None:
                     metrics.update(
                         {
@@ -1422,12 +1689,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                             ),
                         }
                     )
-
-                if isinstance(algo, APGActorCritic):
-                    if skipped_update == 0.0:
-                        metrics.update(self._run_critic_update(trainer, segment_length))
-                    else:
-                        metrics["critic_seconds"] = 0.0
+                metrics.update(crit_metrics)
 
             if caller_stream != stream:
                 caller_stream.wait_stream(stream)

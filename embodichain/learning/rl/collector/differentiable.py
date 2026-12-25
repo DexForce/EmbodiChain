@@ -266,6 +266,7 @@ class DifferentiableCollector:
             )
             action = policy_output["action"]
             if self.clip_actions_to_space:
+                policy_output["raw_action"] = action.detach()
                 assert self._action_lower is not None
                 assert self._action_upper is not None
                 action = torch.maximum(

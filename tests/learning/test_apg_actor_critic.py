@@ -612,9 +612,10 @@ def test_target_critic_checkpoint_round_trip_and_legacy_checkpoint(tmp_path):
 @pytest.mark.parametrize(
     "option", [{"target_critic_alpha": 0.9}, {"schedule_critic_learning_rate": True}]
 )
-def test_captured_update_rejects_the_critic_options_it_does_not_run(option):
-    # The captured update bootstraps from the live critic at a fixed learning rate.
-    with pytest.raises(ValueError, match="use_cuda_graph=True does not support"):
+def test_captured_update_accepts_target_critic_and_critic_lr_schedule(option):
+    # LinearEnv is on CPU, so construction reaches the CUDA-device check rather
+    # than rejecting target_critic_alpha or schedule_critic_learning_rate.
+    with pytest.raises(ValueError, match="requires a CUDA environment"):
         _target_trainer(use_cuda_graph=True, **option)
 
 
@@ -622,3 +623,210 @@ def test_captured_update_rejects_the_critic_options_it_does_not_run(option):
 def test_target_critic_alpha_outside_unit_interval_is_rejected(alpha):
     with pytest.raises(ValueError, match="target_critic_alpha"):
         _target_trainer(target_critic_alpha=alpha)
+
+
+class _BatchedToyEnv:
+    def __init__(
+        self,
+        *,
+        num_envs: int = 8,
+        episode_length: int = 8,
+        device: str = "cpu",
+        step_bonus: bool = False,
+    ) -> None:
+        self.num_envs = num_envs
+        self.episode_length = episode_length
+        self.device = torch.device(device)
+        self.step_bonus = step_bonus
+        self.single_observation_space = Box(-10.0, 10.0, (1,))
+        self.single_action_space = Box(-1.0, 1.0, (1,))
+        self.state = torch.ones((num_envs, 1), dtype=torch.float32, device=self.device)
+        self.step_count = torch.zeros(num_envs, dtype=torch.long, device=self.device)
+
+    def reset(self, *, seed=None):
+        del seed
+        self.state = torch.ones(
+            (self.num_envs, 1), dtype=torch.float32, device=self.device
+        )
+        self.step_count = torch.zeros(
+            self.num_envs, dtype=torch.long, device=self.device
+        )
+        return self.state, {}
+
+    def detach_state(self):
+        self.state = self.state.detach()
+        return self.state
+
+    def capture_checkpoint_state(self):
+        return (self.state.detach().clone(), self.step_count.detach().clone()), {}
+
+    def restore_checkpoint_state(self, tensors, meta):
+        del meta
+        self.state = tensors[0]
+        self.step_count = tensors[1]
+        return self.state
+
+    def step(self, action):
+        self.state = self.state + 0.1 * action
+        self.step_count = self.step_count + 1
+        reward = -self.state[:, 0].square()
+        if self.step_bonus:
+            reward = reward + (action.detach().squeeze(-1) > 0.0).to(reward.dtype) * 2.0
+        terminated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
+        truncated = self.step_count >= self.episode_length
+        term_obs = self.state
+        self.state = torch.where(
+            truncated.unsqueeze(-1),
+            torch.ones_like(self.state),
+            self.state,
+        )
+        self.step_count = torch.where(
+            truncated, torch.zeros_like(self.step_count), self.step_count
+        )
+        return (
+            self.state,
+            reward,
+            terminated,
+            truncated,
+            {"terminal_observation": term_obs},
+        )
+
+
+def test_hybrid_fo_zo_ppo_updates_actor_and_round_trips_checkpoint(tmp_path):
+    def _make_trainer():
+        env = _BatchedToyEnv(num_envs=8, episode_length=8, step_bonus=True)
+        policy = ActorCritic(
+            1,
+            1,
+            torch.device("cpu"),
+            torch.nn.Linear(1, 1),
+            torch.nn.Linear(1, 1),
+            initial_action_std=0.5,
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cpu",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+                critic_epochs=2,
+                critic_minibatches=2,
+                target_critic_alpha=0.2,
+                fo_actor_coef=1.0,
+                ppo_actor_coef=1.0,
+                ppo_clip_coef=0.2,
+                ppo_epochs=2,
+                ppo_minibatches=2,
+                ppo_ent_coef=0.01,
+                ppo_actor_lr=2e-3,
+                ppo_desired_kl=0.02,
+            ),
+            policy,
+        )
+        return DifferentiableTrainer(
+            env=env,
+            policy=policy,
+            algorithm=algo,
+            cfg=DifferentiableTrainerCfg(
+                segment_length=4,
+                clip_actions_to_space=True,
+                normalize_observations=True,
+            ),
+        )
+
+    trainer = _make_trainer()
+    metrics = trainer.update_once()
+    assert metrics["ppo_updates"] == 4.0
+    assert metrics["ppo_skipped_updates"] == 0.0
+    assert "ppo_kl" in metrics and metrics["ppo_kl"] >= 0.0
+    assert trainer.algorithm.ppo_actor_optimizer is not None
+
+    saved = trainer.save_checkpoint(tmp_path / "hybrid.pt")
+    restored = _make_trainer()
+    restored.load_checkpoint(saved)
+    assert restored.algorithm.ppo_actor_optimizer is not None
+    assert len(restored.algorithm.ppo_actor_optimizer.state) > 0
+
+
+def test_hybrid_zo_only_skips_fo_step_and_updates_via_ppo():
+    env = _BatchedToyEnv(num_envs=8, episode_length=8)
+    policy = ActorCritic(
+        1,
+        1,
+        torch.device("cpu"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.5,
+    )
+    algo = APGActorCritic(
+        APGActorCriticCfg(
+            device="cpu",
+            optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
+            critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+            critic_epochs=2,
+            critic_minibatches=2,
+            fo_actor_coef=0.0,
+            ppo_actor_coef=1.0,
+            ppo_epochs=2,
+            ppo_minibatches=2,
+        ),
+        policy,
+    )
+    trainer = DifferentiableTrainer(
+        env=env,
+        policy=policy,
+        algorithm=algo,
+        cfg=DifferentiableTrainerCfg(segment_length=4),
+    )
+    before = policy.actor.weight.detach().clone()
+    metrics = trainer.update_once()
+    assert metrics["ppo_updates"] == 4.0
+    assert len(algo.optimizer.state) == 0
+    assert not torch.equal(policy.actor.weight, before)
+
+
+@pytest.mark.gpu
+def test_hybrid_fo_zo_cuda_graph_updates_multiple_steps():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    env = _BatchedToyEnv(num_envs=16, episode_length=8, device="cuda", step_bonus=True)
+    policy = ActorCritic(
+        1,
+        1,
+        torch.device("cuda"),
+        torch.nn.Linear(1, 1),
+        torch.nn.Linear(1, 1),
+        initial_action_std=0.5,
+    )
+    algo = APGActorCritic(
+        APGActorCriticCfg(
+            device="cuda",
+            optimizer=OptimizerCfg(name="adam", learning_rate=1e-3),
+            critic_optimizer=OptimizerCfg(name="adam", learning_rate=5e-3),
+            critic_epochs=2,
+            critic_minibatches=2,
+            target_critic_alpha=0.2,
+            fo_actor_coef=1.0,
+            ppo_actor_coef=1.0,
+            ppo_epochs=2,
+            ppo_minibatches=2,
+            ppo_actor_lr=2e-3,
+            ppo_desired_kl=0.02,
+        ),
+        policy,
+    )
+    trainer = DifferentiableTrainer(
+        env=env,
+        policy=policy,
+        algorithm=algo,
+        cfg=DifferentiableTrainerCfg(
+            segment_length=4,
+            use_cuda_graph=True,
+            clip_actions_to_space=True,
+            normalize_observations=True,
+        ),
+    )
+    for _ in range(3):
+        metrics = trainer.update_once()
+        assert metrics["cuda_graph_replayed"] == 1.0
+        assert metrics["ppo_updates"] == 4.0
+        assert metrics["critic_updates"] == 4.0

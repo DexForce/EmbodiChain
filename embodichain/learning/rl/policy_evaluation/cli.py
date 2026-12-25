@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from embodichain.lab.gym.utils.registration import (
     execute_init_hooks,
 )
 from embodichain.learning.rl.evaluation import evaluate_episodes
+from embodichain.learning.rl.normalization import RunningObservationNormalizer
 from embodichain.learning.rl.runtime import (
     PolicyRuntime,
     build_gym_policy_runtime,
@@ -72,6 +73,7 @@ class NativeRuntime:
     renderer: str
     uses_simulator: bool
     trainer: Mapping[str, Any]
+    observation_transform: Callable[[torch.Tensor], torch.Tensor] | None = None
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -295,8 +297,12 @@ def _run_native_headless(
             num_episodes=episodes,
             device=native.device,
             seed=native.seed,
+            observation_transform=getattr(native, "observation_transform", None),
             episode_allocation=getattr(args, "episode_allocation", "first_completed"),
             on_episode=episode_outcomes.append,
+            clip_actions_to_space=bool(
+                native.trainer.get("clip_actions_to_space", False)
+            ),
         )
     finally:
         native.runtime.close()
@@ -452,7 +458,11 @@ def _build_native_runtime(
             num_envs=num_envs,
         )
     try:
-        runtime.policy.load_state_dict(_load_policy_state_dict(resolved.checkpoint))
+        policy_state, normalizer_state = _load_checkpoint_payload(resolved.checkpoint)
+        runtime.policy.load_state_dict(policy_state)
+        observation_transform = _restore_observation_transform(
+            normalizer_state, device=device
+        )
     except Exception:
         runtime.close()
         _flush_simulator(uses_simulator)
@@ -465,6 +475,7 @@ def _build_native_runtime(
         renderer=renderer,
         uses_simulator=uses_simulator,
         trainer=trainer,
+        observation_transform=observation_transform,
     )
 
 
@@ -516,13 +527,37 @@ def _validate_native_options(args: argparse.Namespace) -> None:
         )
 
 
-def _load_policy_state_dict(checkpoint: Path) -> Mapping[str, Any]:
+def _load_checkpoint_payload(
+    checkpoint: Path,
+) -> tuple[Mapping[str, Any], Mapping[str, Any] | None]:
     payload = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if not isinstance(payload, Mapping) or not isinstance(
         payload.get("policy"), Mapping
     ):
         raise TypeError("Checkpoint must contain a 'policy' state mapping")
-    return payload["policy"]
+    normalizer_state = payload.get("observation_normalizer")
+    if normalizer_state is not None and not isinstance(normalizer_state, Mapping):
+        raise TypeError("Checkpoint 'observation_normalizer' must be a mapping")
+    return payload["policy"], normalizer_state
+
+
+def _load_policy_state_dict(checkpoint: Path) -> Mapping[str, Any]:
+    return _load_checkpoint_payload(checkpoint)[0]
+
+
+def _restore_observation_transform(
+    normalizer_state: Mapping[str, Any] | None,
+    *,
+    device: torch.device,
+) -> Callable[[torch.Tensor], torch.Tensor] | None:
+    if normalizer_state is None:
+        return None
+    mean = torch.as_tensor(normalizer_state["mean"])
+    if mean.ndim != 1 or mean.shape[0] <= 0:
+        raise ValueError("Checkpoint observation_normalizer.mean must be a 1-D vector")
+    normalizer = RunningObservationNormalizer(int(mean.shape[0]), device)
+    normalizer.load_state_dict(normalizer_state)
+    return normalizer.normalize
 
 
 def _torch_device(value: str) -> torch.device:
