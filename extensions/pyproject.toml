@@ -9,7 +9,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 classifiers = ["Private :: Do Not Upload"]
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
+license-files = ["LICENSE", "NOTICE"]
 dynamic = ["version", "dependencies"]
 
 [project.urls]
