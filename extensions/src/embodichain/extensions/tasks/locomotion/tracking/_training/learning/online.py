@@ -41,21 +41,29 @@ from embodichain.learning.rl.differentiable_trainer import (
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
 )
+from embodichain.learning.rl.utils.optimizer import build_optimizer
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
+from ..storage.checkpoint import evaluation_weights
 
 __all__: list[str] = []
+
+
+def _optimizer_config(block: dict, device: torch.device) -> dict:
+    """Convert YAML sequences without changing the saved portable recipe."""
+    cfg = deepcopy(block)
+    kwargs = cfg["kwargs"]
+    kwargs["betas"] = tuple(map(float, kwargs["betas"]))
+    if device.type != "cuda":
+        kwargs.pop("fused", None)
+    return cfg
 
 
 def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
     """Build the registered APG actor-critic from either tracking recipe."""
     cfg = deepcopy(block["cfg"])
     for name in ("optimizer", "critic_optimizer"):
-        kwargs = cfg[name].get("kwargs", {})
-        if "betas" in kwargs:
-            kwargs["betas"] = tuple(kwargs["betas"])
-        if device.type != "cuda":
-            kwargs.pop("fused", None)
+        cfg[name] = _optimizer_config(cfg[name], device)
     return build_algo(block["name"], cfg, policy, device)
 
 
@@ -160,8 +168,11 @@ class OnlineWorld(ABC):
         """Bind the supervised learner, replay and fractional collection schedule."""
         flow = self.workflow
         device = self.env.device
-        use_graph = flow.get("wm_cuda_graph", False) and device.type == "cuda"
-        self.compile_mode = flow.get("compile_mode")
+        execution = flow["execution"]
+        use_graph = execution["fit_cuda_graph"] and device.type == "cuda"
+        self.compile_mode = execution["compile_mode"]
+        wm = flow["method"]["world_model"]
+        self.norm_update_every = wm["norm_update_every"]
         self.phase_times = dict.fromkeys(
             (
                 "collect",
@@ -184,11 +195,8 @@ class OnlineWorld(ABC):
                 error_weights=error_weights,
                 compile_mode=None if use_graph else self.compile_mode,
             ),
-            torch.optim.Adam(
-                self.model.parameters(),
-                lr=flow["wm_learning_rate"],
-                betas=(0.9, 0.95) if flow.get("mimic") else (0.9, 0.999),
-                fused=device.type == "cuda",
+            build_optimizer(
+                self.model.parameters(), _optimizer_config(wm["optimizer"], device)
             ),
             max_grad_norm=1.0,
         )
@@ -210,19 +218,58 @@ class OnlineWorld(ABC):
             )
         )
 
-    def evaluation_actor(self) -> torch.nn.Module:
-        """Use the same actor and normalization buffers for ranking and snapshots."""
-        if self.learning.ema is not None and self.trainer.num_updates:
-            return self.learning.ema.module
-        return self.policy.actor
+    def execution_report(self) -> dict:
+        """Report observed capture status, including short runs that only warmed up."""
+        execution = self.workflow["execution"]
+
+        def path(stage: str, observed: str, fallback: str = "eager") -> str:
+            if not execution[stage + "_cuda_graph"]:
+                return f"{fallback} (graph disabled)"
+            if self.env.device.type != "cuda":
+                return f"{fallback} (requires CUDA)"
+            return observed
+
+        graph = getattr(self.learner, "_graph", None)
+        windows = self.learning._windows
+        fitted = graph is not None and graph.is_captured
+        sampled = (
+            windows is not None
+            and windows.filter.is_captured
+            and windows.fetch.is_captured
+        )
+        pending = "eager (no capture yet)"
+        return dict(
+            compile_mode=self.compile_mode,
+            collection_compile_mode=self.env.motion_cfg.compile_mode,
+            fit=path(
+                "fit",
+                "cuda_graph" if fitted else pending,
+                "torch.compile" if self.compile_mode else "eager",
+            ),
+            replay=path("replay", "cuda_graph" if sampled else pending),
+            actor_optimizer=path(
+                "optimizer",
+                getattr(
+                    self.algorithm.optimizer, "graph_status", "eager (no Muon group)"
+                ),
+            ),
+            world_model_optimizer=path(
+                "optimizer",
+                getattr(
+                    self.learner.optimizer, "graph_status", "eager (no Muon group)"
+                ),
+            ),
+        )
 
     def evaluation_weights(self) -> dict[str, Any]:
-        """Export the averaged actor and buffers without mutating the live policy."""
-        weights = self.policy.state_dict()
-        actor = self.evaluation_actor()
-        if actor is not self.policy.actor:
-            weights.update({"actor." + k: v for k, v in actor.state_dict().items()})
-        return weights
+        """Export the evaluation actor and buffers without mutating the live policy."""
+        ema = self.learning.ema
+        return evaluation_weights(
+            self.policy.state_dict(),
+            self.workflow["method"]["ema"],
+            ema.state_dict() if ema is not None else None,
+            self.trainer.num_updates - self.trainer.num_skipped_updates,
+        )
 
     def bind_imagination(self, cfg: DifferentiableTrainerCfg, imagined: Any) -> None:
         self.imagined = imagined
@@ -256,10 +303,10 @@ class OnlineWorld(ABC):
         windows = self.learning.windows(batch, cfg["wm_horizon"])
         warmup = self.schedule.cfg.warmup_updates
         if self.schedule.warmup_updates < warmup:
-            refresh = self.learner.num_updates % cfg["norm_update_every"] == 0
+            refresh = self.learner.num_updates % self.norm_update_every == 0
         else:
             refresh = (
-                self.schedule.policy_updates % cfg["norm_update_every"] == 0
+                self.schedule.policy_updates % self.norm_update_every == 0
                 and (self.schedule.model_updates - warmup) % cfg["wm_batches"] == 0
             )
         if refresh:

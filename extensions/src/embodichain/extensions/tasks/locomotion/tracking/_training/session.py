@@ -89,7 +89,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output = output
         self.config = config
         self.workflow = config["workflow"]
-        self.method = self.workflow.get("mimic", {}).get("name", "supermimic")
+        self.method = self.workflow["preset"] or "custom"
         self.run_id = uuid4().hex
         self.gym_config = gym
         self.best = None
@@ -109,7 +109,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         torch.backends.cuda.matmul.allow_tf32 = flow.get("tf32", False)
         torch.backends.cudnn.allow_tf32 = flow.get("tf32", False)
         gym["env"]["extensions"]["motion_tracking"].setdefault(
-            "compile_mode", flow.get("compile_mode")
+            "compile_mode", flow["execution"]["compile_mode"]
         )
         cfg = config_to_cfg(gym)
         cfg.episode_context_in_info = flow.get("episode_context_in_info", False)
@@ -173,7 +173,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             num_envs=batch,
             device=e.device,
             horizon=flow["horizon"],
-            compile_mode=flow.get("compile_mode"),
+            compile_mode=flow["execution"]["compile_mode"],
             observation_noise=e.motion_cfg.observation_noise,
             model=self.model,
             motion=e.motion,
@@ -190,9 +190,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.learner,
             self.replay,
         )
-        mode = flow.get("compile_mode")
-        if mode is not None:
-            self.policy.actor.compile(mode=mode, fullgraph=True)
+        if self.compile_mode is not None:
+            self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.deterministic_fraction = flow["deterministic_fraction"]
         self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
@@ -209,9 +208,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         """Bind calibration, replay and learning dimensions from the measured world."""
         e = self.env
         dof = e.task.dof
-        self.model = build_model(
-            e, self.workflow, self.config["policy"]["cfg"]["amp_bfloat16"]
-        )
+        self.model = build_model(e, self.workflow["method"]["world_model"])
         weights = model_error_weights(e.profile.model_weights, e.device)
         extras = dict(
             frame=(None, torch.int64),
@@ -240,7 +237,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         """
         start = time.perf_counter()
         # Physical data are copied into replay before the next learning phase.
-        if self.workflow.get("compile_mode") is not None:
+        if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         before = self.env.capture_transition_start()
         obs = self.env.policy_observation()
@@ -334,7 +331,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.environment_metadata = write_run_metadata(
             self.output,
             invocation_started_at=self.invocation_started_at,
-            config=dict(self.workflow, amp=self.model.cfg.amp_bfloat16),
+            config=dict(self.workflow, amp=self.policy.cfg.amp_bfloat16),
             gym_config=self.gym_config,
             motion=self.identity["motion"],
             motion_path=self.env.path,
@@ -397,6 +394,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             "counters": self.schedule.state_dict(),
             "imagined_transitions": self.trainer.global_step,
             "phase_seconds": self.phase_times,
+            "execution": self.execution_report(),
             "optimizer_steps": {
                 "world_model": _optimizer_steps(self.learner.optimizer),
                 "actor": _optimizer_steps(self.algorithm.optimizer),

@@ -24,15 +24,15 @@ workflow:
   collections: 200
   wm_batches: 2
   wm_batch: 128
-  wm_hidden:
-  - 256
-  - 256
-  - 256
+  method:
+    world_model:
+      hidden_dims: [256, 256, 256]
   eval_every: 200
   checkpoint_every: 200
   snapshot_every: 200
   log_every: 25
-  compile_mode: null
+  execution:
+    compile_mode: null
   preset: supermimic
 algorithm:
   name: apg_actor_critic

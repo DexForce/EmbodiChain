@@ -14,11 +14,11 @@ from .symmetry import Mirror
 __all__: list[str] = []
 
 
-def tilted_frames(motion: Any, lead: int = 50) -> torch.Tensor:
-    """Prefer a reference with Rzz < 0.3 up to one second ahead, within clip."""
+def tilted_frames(motion: Any, lookahead: int, threshold: float) -> torch.Tensor:
+    """Mark frames whose within-clip lookahead contains a tilted reference."""
     frame = torch.arange(motion.num_frames, device=motion.device)
-    tilted = motion.frame(frame)["rot"][:, 2, 2] < 0.3
-    end = torch.minimum(frame + lead + 1, motion.ends[motion.clip_ids(frame)])
+    tilted = motion.frame(frame)["rot"][:, 2, 2] < threshold
+    end = torch.minimum(frame + lookahead + 1, motion.ends[motion.clip_ids(frame)])
     cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
     return cumulative[end] > cumulative[:-1]
 

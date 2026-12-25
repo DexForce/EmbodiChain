@@ -634,6 +634,10 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+        _load_evaluation_state,
+    )
+
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
         load_policy,
     )
@@ -648,14 +652,16 @@ def _train_and_resume(directory: str) -> None:
         cfg = _recipe(name)
         cfg["trainer"]["num_envs"] = 8
         flow = cfg["workflow"]
-        flow.update(learning_batch=8, compile_mode=None)
+        flow["learning_batch"] = 8
+        execution = flow["execution"]
+        execution["compile_mode"] = None
+        flow["method"]["world_model"].update(hidden_dims=[32, 32], amp_bfloat16=False)
         flow["horizon"] = 4
         if name == "blinkmimic":
-            flow["wm_cuda_graph"] = False
+            execution["fit_cuda_graph"] = False
         flow.update(
             wm_horizon=2,
             wm_batch=8,
-            wm_hidden=[32, 32],
             wm_batches=4,
             prefill_steps=16,
             buffer_steps=32,
@@ -687,10 +693,6 @@ def _train_and_resume(directory: str) -> None:
             while run.schedule.policy_updates < 1:
                 first = run.update()
             assert run.policy.cfg.goal_dim == 385
-            if flow.get("wm_cuda_graph"):
-                assert run.learner._graph.is_captured
-            elif flow.get("mimic_cuda_graph"):
-                assert run.learning._windows.filter.is_captured
             assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
             assert (
                 first["physical_steps"]
@@ -699,6 +701,22 @@ def _train_and_resume(directory: str) -> None:
             assert first["imagined_steps"] == 4 * 8
             assert run.snapshot()["identity"]["observation"]["reference_displacement"]
             run.checkpoint(root / "latest.pt")
+            full = _load_evaluation_state(root / "latest.pt")
+            assert ("ema" in full) == (name != "supermimic")
+            run.save_policy(root / "policy.pt")
+            exported = _load_evaluation_state(root / "policy.pt")
+            torch.testing.assert_close(
+                full["policy"], exported["policy"], rtol=0, atol=0
+            )
+            for stage in ("fit", "replay", "world_model_optimizer"):
+                flag = "optimizer" if stage == "world_model_optimizer" else stage
+                assert (full["execution"][stage] == "cuda_graph") == execution[
+                    flag + "_cuda_graph"
+                ]
+            # Graph choices are invocation-local, including a change in the fitting learner.
+            execution["fit_cuda_graph"] = not execution["fit_cuda_graph"]
+            execution["optimizer_cuda_graph"] = False
+            execution["replay_cuda_graph"] = not execution["replay_cuda_graph"]
             e.reset()
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
             run.close()
@@ -720,10 +738,12 @@ def _train_and_resume(directory: str) -> None:
             while resumed.schedule.policy_updates < 2:
                 second = resumed.update()
             assert resumed.learner.num_updates == 8
-            if flow.get("wm_cuda_graph"):
-                assert resumed.learner._graph.is_captured
-            elif flow.get("mimic_cuda_graph"):
-                assert resumed.learning._windows.fetch.is_captured
+            observed = resumed.execution_report()
+            for stage in ("fit", "replay"):
+                assert (observed[stage] == "cuda_graph") == execution[
+                    stage + "_cuda_graph"
+                ]
+            assert observed["world_model_optimizer"] == "eager (graph disabled)"
             assert (
                 resumed.index == math.ceil(2 / flow["updates_per_collect"])
                 and second["physical_steps"] > first["physical_steps"]
@@ -750,6 +770,12 @@ def _train_and_resume(directory: str) -> None:
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
+            group = state["algorithm"]["optimizer"]["param_groups"][0]
+            group["param_names"].reverse()
+            torch.save(state, root / "mismatch.pt")
+            with pytest.raises(ValueError, match="optimizer parameter layout"):
+                resumed.restore(root / "mismatch.pt")
+            group["param_names"].reverse()
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):

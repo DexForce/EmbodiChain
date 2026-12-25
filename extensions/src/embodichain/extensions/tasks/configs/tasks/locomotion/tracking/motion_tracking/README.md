@@ -29,6 +29,11 @@ recipe, set that path and override only the required fields in `workflow`,
 `policy` or `algorithm`. Explicit deployment options take precedence over
 `workflow.task_options`. Use a separate output directory per run.
 
+To change a single component, bind a recipe under `ablations/` the same way
+as an agent template. The [ablation guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md#ablate-one-learning-component)
+shows three examples. Check `configs/train.json` for the resolved
+`workflow.method` and `workflow.execution` blocks.
+
 `model_based.yaml` and `model_based_development.yaml` select smaller
 SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
 `--wm-checkpoint`. The standard Gym PPO smoke test uses `ppo.yaml` and

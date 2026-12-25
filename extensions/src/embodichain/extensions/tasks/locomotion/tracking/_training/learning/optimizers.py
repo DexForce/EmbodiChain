@@ -16,6 +16,18 @@ from .online import _run_graph
 __all__: list[str] = []
 
 
+def bind_parameters(module: nn.Module, optimizer: torch.optim.Optimizer) -> None:
+    """Require exact ownership and persist names in update order for safe resume."""
+    names = {
+        param: name for name, param in module.named_parameters() if param.requires_grad
+    }
+    params = [p for group in optimizer.param_groups for p in group["params"]]
+    if len(params) != len(names) or set(params) != names.keys():
+        raise ValueError("Optimizer must own each trainable parameter exactly once")
+    for group in optimizer.param_groups:
+        group["param_names"] = [names[p] for p in group["params"]]
+
+
 class HiddenMuon(torch.optim.Optimizer):
     """Muon on interior linear matrices, Adam elsewhere, one checkpoint schema.
 
@@ -37,7 +49,11 @@ class HiddenMuon(torch.optim.Optimizer):
                 [m.weight for m in net.modules() if isinstance(m, nn.Linear)][1:-1]
             )
         matrices = set(hidden)
-        if not matrices or not matrices.issubset(group["params"]):
+        if (
+            not matrices
+            or len(matrices) != len(hidden)
+            or not matrices.issubset(group["params"])
+        ):
             raise ValueError(
                 "Muon requires interior matrices in the Adam parameter group"
             )
@@ -145,12 +161,18 @@ def install(opt: Any) -> None:
     try:
         from torch.optim._muon import _zeropower_via_newtonschulz, _adjust_lr
     except ImportError:
+        opt.graph_status = "eager (Muon capture kernels unavailable)"
+        return
+    if not opt.param_groups[1]["fused"]:
+        opt.graph_status = "eager (requires fused Adam)"
         return
     graph = None
+    opt.graph_status = "eager (no optimizer step yet)"
 
     def clear(optimizer: Any) -> None:
         nonlocal graph
         graph = None
+        opt.graph_status = "eager (restored)"
 
     opt.register_load_state_dict_post_hook(clear)
 
@@ -166,10 +188,16 @@ def install(opt: Any) -> None:
                 for p in g["params"]
             )
         ):
+            opt.graph_status = (
+                "eager (missing gradient, uninitialized state or incompatible group)"
+            )
             return False
         if graph is None:
             graph = _Update(opt)
         graph()
+        opt.graph_status = (
+            "cuda_graph" if graph.graph.is_captured else "eager (warming up)"
+        )
         return True
 
     opt._try_graph_step = try_graph_step

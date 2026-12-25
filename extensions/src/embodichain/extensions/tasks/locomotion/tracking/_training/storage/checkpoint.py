@@ -24,6 +24,7 @@ import time
 from typing import Any
 import torch
 
+from ..config import recipe_identity
 from ..loop import save_weights
 
 from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
@@ -31,7 +32,56 @@ from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
 
 __all__: list[str] = []
 
-SCHEMA = 7
+SCHEMA = 8
+
+
+def check_schema(state: dict) -> None:
+    """Reject implicit learning settings before attempting to load any weights."""
+    if state.get("schema") != SCHEMA:
+        raise ValueError(
+            f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
+            "Use the original training revision to evaluate or resume schema 7 artifacts."
+        )
+
+
+def evaluation_weights(
+    policy: dict, cfg: dict, ema: dict | None, successful: int
+) -> dict:
+    """Validate EMA state and select exactly the same actor for exports and full runs."""
+    if successful < 0 or cfg["enabled"] != (ema is not None):
+        raise ValueError("Averaged actor state differs from the training recipe")
+    if ema is None:
+        return policy
+    expected = {
+        "module." + k.removeprefix("actor."): k
+        for k in policy
+        if k.startswith("actor.")
+    }
+    if (
+        not expected
+        or ema.keys() != expected.keys() | {"n_averaged"}
+        or ema["n_averaged"].item() != successful
+    ):
+        raise ValueError(
+            "Averaged actor parameters, buffers or successful update count differ"
+        )
+    weights = policy.copy()
+    for key, live in expected.items():
+        if ema[key].shape != policy[live].shape or ema[key].dtype != policy[live].dtype:
+            raise ValueError(f"Averaged actor tensor mismatch for {live}")
+        if successful and cfg["evaluation"] == "ema":
+            weights[live] = ema[key]
+    return weights
+
+
+def checkpoint_weights(state: dict) -> dict:
+    """A skipped optimizer step never contributes to the averaged actor."""
+    return evaluation_weights(
+        state["policy"],
+        state["config"]["workflow"]["method"]["ema"],
+        state.get("ema"),
+        state["num_updates"] - state["trainer"]["num_skipped_updates"],
+    )
 
 
 def capture_training(session: Any, config: dict) -> dict:
@@ -69,15 +119,26 @@ def validate_training(session: Any, state: dict) -> None:
     t = session.trainer
     saved = state["trainer"]
     count = saved["num_updates"]
-    if (
-        not state.get("run_id")
-        or state["method"] != session.method
-        or count != state["num_updates"]
-    ):
+    if not state.get("run_id") or count != state["num_updates"]:
         raise ValueError("Incompatible tracking checkpoint or update count")
     if state["schedule"]["policy_updates"] != count:
         raise ValueError("Checkpoint policy and world-model counters differ")
     t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
+    if recipe_identity(state["config"]) != session.identity["training"]:
+        raise ValueError("Saved learning configuration and training identity differ")
+    checkpoint_weights(state)
+    for optimizer, saved_opt in (
+        (t.algorithm.optimizer, state["algorithm"]["optimizer"]),
+        (t.algorithm.critic_optimizer, state["algorithm"]["critic_optimizer"]),
+        (session.learner.optimizer, state["model"]["optimizer"]),
+    ):
+        groups = saved_opt["param_groups"]
+        current = optimizer.state_dict()["param_groups"]
+        if len(groups) != len(current) or any(
+            a.get("param_names") != b["param_names"] or a["params"] != b["params"]
+            for a, b in zip(groups, current)
+        ):
+            raise ValueError("Incompatible optimizer parameter layout")
     t.algorithm.validate_state_dict(state["algorithm"])
 
 
@@ -118,6 +179,7 @@ class TrackingCheckpoints:
             schedule=self.schedule.state_dict(),
             policy=self.evaluation_weights(),
             gym_config=self.gym_config,
+            execution=self.execution_report(),
         )
 
     def save_policy(self, path: Path) -> None:
@@ -130,6 +192,7 @@ class TrackingCheckpoints:
         state = capture_training(self, self.config)
         state.update(
             gym_config=self.gym_config,
+            execution=self.execution_report(),
             model=self.learner.state_dict(),
             schedule=self.schedule.state_dict(),
             sampler=self.env.start_sampler.state_dict(),
@@ -152,7 +215,8 @@ class TrackingCheckpoints:
         """Check task and schedule identity before replacing live training state."""
         started = time.perf_counter()
         state = torch.load(path, weights_only=True, map_location="cpu")
-        if state.get("schema") != SCHEMA or state.get("identity") != self.identity:
+        check_schema(state)
+        if state.get("identity") != self.identity:
             raise ValueError("Training checkpoint recipe or task identity differs.")
         if state.get("purpose") != "training":
             raise ValueError("Resume requires a full training checkpoint")

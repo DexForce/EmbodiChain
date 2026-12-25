@@ -27,7 +27,7 @@ from typing import Any
 import torch
 
 from ..._deployment import deployment_options
-from ..storage.checkpoint import SCHEMA
+from ..storage.checkpoint import check_schema, checkpoint_weights
 
 __all__: list[str] = []
 
@@ -37,9 +37,9 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
     # A full checkpoint can contain several GiB of replay data. Inference
     # needs only the policy and its physical deployment.
     state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
+    check_schema(state)
     if (
-        state.get("schema") != SCHEMA
-        or state.get("purpose") not in ("evaluation", "training")
+        state.get("purpose") not in ("evaluation", "training")
         or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
         or not state.get("run_id")
         or type(state.get("schedule", {}).get("iterations")) is not int
@@ -47,31 +47,8 @@ def _load_evaluation_state(checkpoint: Path) -> dict:
         raise ValueError(
             "Expected a self-contained motion checkpoint with config, identity and policy"
         )
-    if state["purpose"] == "training" and state["num_updates"]:
-        if bool(state["config"]["workflow"].get("mimic")) != ("ema" in state):
-            raise ValueError("Averaged actor state differs from the training recipe")
-        if "ema" not in state:
-            return state
-        # AveragedModel owns the actor and its normalization buffers. Keep the live critic.
-        ema = state["ema"]
-        expected = {
-            "module." + k.removeprefix("actor."): k
-            for k in state["policy"]
-            if k.startswith("actor.")
-        }
-        if (
-            not expected
-            or ema.keys() != expected.keys() | {"n_averaged"}
-            or ema["n_averaged"].item() < 1
-        ):
-            raise ValueError("Averaged actor parameters or buffers are incomplete")
-        for key, live in expected.items():
-            if (
-                ema[key].shape != state["policy"][live].shape
-                or ema[key].dtype != state["policy"][live].dtype
-            ):
-                raise ValueError(f"Averaged actor tensor mismatch for {live}")
-            state["policy"][live] = ema[key]
+    if state["purpose"] == "training":
+        state["policy"] = checkpoint_weights(state)
     return state
 
 

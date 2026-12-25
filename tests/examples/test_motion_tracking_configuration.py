@@ -88,8 +88,14 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
         flow["wm_batch"],
         flow["horizon"],
     ) == (64, 4096, 2048, 32)
-    assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
-    assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
+    method = flow["method"]
+    wm = method["world_model"]
+    assert wm["kind"] == "kinematic" and wm["hidden_dims"] == [2048] * 3
+    assert wm["optimizer"]["learning_rate"] == 0.0002
+    assert wm["optimizer"]["kwargs"]["betas"] == [0.9, 0.999]
+    assert method["lr_schedule"]["counter"] == "collections"
+    assert not method["ema"]["enabled"] and not any(method["muon"].values())
+    assert config["policy"]["cfg"]["latent_dim"] == 128
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         resolve_options,
     )
@@ -303,7 +309,8 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         schedule={"iterations": 3},
         identity={},
         gym_config={},
-        config={"workflow": {"mimic": {"name": "blinkmimic"}}},
+        config=compose(_load_recipe("blinkmimic.g1"), tmp_path),
+        trainer={"num_skipped_updates": 0},
         policy={
             "actor.weight": torch.zeros(1, 1),
             "actor.bias": torch.zeros(1),

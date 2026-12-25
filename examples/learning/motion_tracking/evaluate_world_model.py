@@ -63,6 +63,12 @@ def main() -> None:
     if min(args.num_envs, args.batch_size) < 1:
         parser.error("Environment and batch sizes must be positive.")
     saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+        check_schema,
+        checkpoint_weights,
+    )
+
+    check_schema(saved)
     recipe = deepcopy(saved["config"])
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
@@ -77,8 +83,8 @@ def main() -> None:
         kind="test",
         seed=args.seed,
         buffer_steps=args.collect_steps,
-        compile_mode=None,
     )
+    config["execution"]["compile_mode"] = None
     recipe["trainer"]["num_envs"] = args.num_envs
     gym["num_envs"] = args.num_envs
     workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
@@ -86,13 +92,13 @@ def main() -> None:
         model, policy, env = workflow.model, workflow.policy, workflow.env
         verify_deployment(saved, identity(env))
         model.load_state_dict(saved["model"]["model"])
-        policy.load_state_dict(saved["policy"])
+        policy.load_state_dict(checkpoint_weights(saved))
         model.eval()
         policy.eval()
         metadata = write_run_metadata(
             args.output,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
-            config=dict(config, amp=model.cfg.amp_bfloat16),
+            config=dict(config, amp=policy.cfg.amp_bfloat16),
             gym_config=gym,
             motion=workflow.identity["motion"],
             motion_path=Path(get_data_path(env.motion_cfg.motion_path)),

@@ -224,8 +224,48 @@ workflow:
 Task settings come from the expanded deployment. A single owner, either the
 physical component or the deployment, supplies `env`. The robot profile owns
 the reference archive and control calibration. Set `workflow.motion_path`
-or `--motion-path` for an alternate matching archive. Network and optimizer
-overrides live under `policy.cfg` and `algorithm.cfg`.
+or `--motion-path` for an alternate matching archive. The actor and critic live under `policy.cfg` and their base optimizers
+under `algorithm.cfg`.
+
+### Ablate one learning component
+
+Start from a preset and change just the selected component. For example,
+save this as `run.yaml` to remove the actor projection and retain the
+50% mirrored world-model windows in XMimic v2.
+
+```yaml
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  method:
+    symmetry:
+      tie_actor: false
+```
+
+The three runnable examples are in `$task/ablations`. From the checkout
+root, with G1 data prepared, run a short check of each example.
+
+```bash
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+for name in supermimic_ema xmimic_v2_untied blinkmimic_actor_muon; do
+  embodichain train-rl --config "$task/ablations/$name.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/$name" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+| Recipe | Change from the named preset | Kept fixed |
+| --- | --- | --- |
+| `supermimic_ema` | Average the actor and its buffers with decay 0.995 | Kinematic model, Adam betas (0.9, 0.999) for dynamics, collection-based decay |
+| `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
+| `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
+
+For a controlled comparison, run the matching `agents/<preset>.yaml` with
+the same deployment, seed and budgets. Compare `configs/train.json` in
+the two output directories before comparing metrics. Remove the three
+short-run flags for the full schedule. See the
+[resolved learning fields](../../../docs/source/overview/rl/model_based.md#motion-recipe-components).
 
 ## Try the pretrained DexForce H1 policy
 
@@ -287,8 +327,9 @@ orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. For compact
-runs, it selects the EMA actor from `latest.pt` after the first policy update.
+The evaluator reads the observation mode saved during training. The two compact
+presets select the EMA actor from `latest.pt` after the first successful
+policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
 Numbered snapshots and `last.pt` store that actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
@@ -334,9 +375,10 @@ embodichain eval-policy outputs/h1-full --checkpoint latest
 All methods use 4,096 environments, 64 prefill collections and a 32-step
 imagined horizon. SuperMimic uses the baseline APG actor-critic and learned
 kinematic dynamics. The compact methods use structured dynamics, signed
-reflection, hidden-layer Muon, Adam and an averaged actor. They capture
-fixed-shape replay gathers and optimizer updates with `mimic_cuda_graph`.
-`wm_cuda_graph` independently controls the fitting loss and its backward pass.
+reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
+`replay_cuda_graph`, `optimizer_cuda_graph` and `fit_cuda_graph` control
+replay, eligible updates and fitting independently. Inspect `result.json`
+for observed capture and fallback reasons.
 
 ### Compact tracking
 
@@ -427,8 +469,9 @@ valid evaluations can publish or replace `best.pt`. Both compact methods
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 7 binds the resolved deployment and training settings to the policy.
-Use the producing revision for older checkpoints.
+Schema 8 records the resolved components and optimizer parameter names.
+Execution settings may change on resume. Use the producing revision to
+evaluate or resume schema 7 artifacts. They lack the explicit component settings.
 
 #### Add a tracking deployment
 
