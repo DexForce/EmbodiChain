@@ -61,7 +61,7 @@ handle in a pull request.
 * Yi Li ([@liyifreddy](https://github.com/liyifreddy))
 * Yingying Guo ([@yvvonie](https://github.com/yvvonie))
 * Yulong Wu ([@wu-simulab](https://github.com/wu-simulab))
-* Ziyan He ([@dexscutai](https://github.com/dexscutai))
+* Yunxin Tai ([@dexscutai](https://github.com/dexscutai))
 
 ## Acknowledgements
 
