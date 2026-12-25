@@ -370,6 +370,9 @@ class ActionManager(ManagerBase):
 
     def apply_action(self) -> None:
         """Apply every processed term command in configuration order."""
+        if getattr(self._env, "calibration", None) is not None:
+            self._env.calibration.command(self._processed_qpos())
+            return
         for term in self._terms.values():
             term.apply_actions()
 
@@ -541,6 +544,13 @@ class ActionManager(ManagerBase):
 
             implementation_contract = term_cfg.func.contract_id
             if (
+                getattr(self._env, "calibration", None) is not None
+                and implementation_contract != "joint_position.absolute@1"
+            ):
+                raise ValueError(
+                    "Calibrated control requires absolute joint position terms"
+                )
+            if (
                 term_cfg.contract is not None
                 and term_cfg.contract != implementation_contract
             ):
@@ -616,4 +626,8 @@ class ActionManager(ManagerBase):
                         )
                     owners[key] = (term_name, joint_name)
 
+        if getattr(self._env, "calibration", None) is not None and any(
+            ("qpos", int(index)) not in owners for index in self._env.active_joint_ids
+        ):
+            raise ValueError("Calibrated action terms must cover every packed joint")
         self._descriptors = tuple(descriptors)

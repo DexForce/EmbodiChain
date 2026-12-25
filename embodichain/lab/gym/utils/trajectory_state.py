@@ -81,6 +81,22 @@ def _assign_state(
         target[env_ids, step_ids] = source[env_ids]
 
 
+def _robot_states(
+    env: _TrajectoryEnv, states: _TrajectoryState
+) -> list[tuple[Any, _TrajectoryState]]:
+    """Pair each native robot with its complete physical state."""
+    session = getattr(env, "calibration", None)
+    if session is None:
+        if "robots" in states.keys():
+            raise ValueError("Multi-robot recordings require a calibrated scene")
+        return [(env.robot, states["robot"])]
+    if "robots" not in states.keys() or set(states["robots"].keys()) != set(
+        session.robots
+    ):
+        raise ValueError("Recorded robot UIDs do not match calibration")
+    return [(robot, states["robots"][uid]) for uid, robot in session.robots.items()]
+
+
 def capture_trajectory_state(
     env: _TrajectoryEnv,
     states: TensorDictBase,
@@ -98,13 +114,13 @@ def capture_trajectory_state(
         env_ids: Environment rows to capture.
         step_ids: Optional per-environment destination time indices.
     """
-    robot_states = states["robot"]
-    _assign_state(
-        robot_states["root_pose"], env.robot.get_local_pose(), env_ids, step_ids
-    )
-    _assign_state(robot_states["qpos"], env.robot.get_qpos(), env_ids, step_ids)
-    if "qvel" in robot_states.keys():
-        _assign_state(robot_states["qvel"], env.robot.get_qvel(), env_ids, step_ids)
+    for robot, robot_states in _robot_states(env, states):
+        _assign_state(
+            robot_states["root_pose"], robot.get_local_pose(), env_ids, step_ids
+        )
+        _assign_state(robot_states["qpos"], robot.get_qpos(), env_ids, step_ids)
+        if "qvel" in robot_states.keys():
+            _assign_state(robot_states["qvel"], robot.get_qvel(), env_ids, step_ids)
 
     if "articulations" in states.keys():
         articulation_states = states["articulations"]
@@ -189,13 +205,12 @@ def restore_trajectory_state(
             "Recorded cable state is an observation, not a solver-history "
             "checkpoint. Reset the episode and replay its commands instead."
         )
-    robot_states = states["robot"]
-    env.robot.set_local_pose(robot_states["root_pose"])
-    # Restore complete qpos, including mimic joints. Kinematic replay disables
-    # physics, so active-joint writes alone cannot propagate to mimic children.
-    env.robot.set_qpos(robot_states["qpos"], target=False)
-    if "qvel" in robot_states.keys():
-        env.robot.set_qvel(robot_states["qvel"], target=False)
+    for robot, robot_states in _robot_states(env, states):
+        robot.set_local_pose(robot_states["root_pose"])
+        # Include mimic columns because disabled physics cannot propagate targets.
+        robot.set_qpos(robot_states["qpos"], target=False)
+        if "qvel" in robot_states.keys():
+            robot.set_qvel(robot_states["qvel"], target=False)
 
     if "articulations" in states.keys():
         articulation_states = states["articulations"]
@@ -337,6 +352,7 @@ def _evaluation_observation_cfgs(
 def _validate_evaluation_observation_bindings(env: _TrajectoryEnv, configs) -> None:
     from embodichain.lab.task_program.integrations.simulation.bindings import (
         _require_control_part_dof,
+        _evaluation_part,
     )
 
     for cfg in configs.values():
@@ -395,7 +411,7 @@ def _validate_evaluation_observation_bindings(env: _TrajectoryEnv, configs) -> N
                     f"Evaluation field {cfg.name!r} has no native robot link."
                 )
         elif parts[0] == "robot":
-            _require_control_part_dof(env.robot, parts[1])
+            _require_control_part_dof(*_evaluation_part(env.robot, parts[1]))
 
 
 def trajectory_observation_cfgs(
@@ -427,7 +443,12 @@ def trajectory_observation_cfgs(
                 name, uid, quantity
             )
 
-    add("robot", env.robot.uid, ("pose", "qpos", "qvel"))
+    session = getattr(env, "calibration", None)
+    if session is None:
+        add("robot", env.robot.uid, ("pose", "qpos", "qvel"))
+    else:
+        for uid in session.robots:
+            add("robots", uid, ("pose", "qpos", "qvel"))
     for uid in env.sim._articulations:
         if uids is None or uid in uids:
             add("articulations", uid, ("pose", "qpos", "qvel"))

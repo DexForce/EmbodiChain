@@ -158,6 +158,13 @@ Calibration may replace finite, nonnegative `joint_drive_props.stiffness` or
 rules. A declared hand's `grippers.<instance>.commands.open` or `grasp` may be
 replaced with positions for every native hand joint within the hand limits.
 
+For an independent `simulation.robots` list, each `grippers.<instance>`
+declares its own `robot_uid`. The native `motion_part` and `control_part`
+remain local to that robot. The gripper instance key is the calibrated
+logical hand ID and the control part for the grasp endpoint. Use matching
+motion and grasp owners on the resource. See the
+[calibrated pick embodiment](../../../examples/sim/task_program/calibrated_pick/embodiment.yaml).
+
 The separate `camera_overrides` mapping is keyed by camera UID. It selects
 ordinary `Camera` entries explicitly declared in the component's independent
 `sensor` or mounted `simulation.sensors` list. It changes only

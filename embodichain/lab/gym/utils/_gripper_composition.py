@@ -36,6 +36,34 @@ def _expand_grippers(
     """Expand explicitly selected hands without assets, Robot classes or backends."""
     if not isinstance(declarations, Mapping):
         raise TypeError("embodiment.grippers must be a mapping.")
+    if "robots" in simulation:
+        # Mount each hand only on its owner. Two robots may use the same
+        # native group and the same unprefixed URDF joint names.
+        robots = simulation["robots"]
+        if (
+            not isinstance(robots, list)
+            or not all(isinstance(r, dict) and r.get("uid") for r in robots)
+            or len({r["uid"] for r in robots}) != len(robots)
+        ):
+            raise ValueError(
+                "Grippers on independent robots require distinct robot UIDs"
+            )
+        groups = {r["uid"]: {} for r in robots}
+        for instance, decl in declarations.items():
+            if not isinstance(decl, Mapping) or decl.get("robot_uid") not in groups:
+                raise ValueError(f"{instance}: specify the owning robot_uid")
+            groups[decl["robot_uid"]][instance] = {
+                k: v for k, v in decl.items() if k != "robot_uid"
+            }
+        combined = {}
+        for robot in robots:
+            selected = groups[robot["uid"]]
+            if selected:
+                _expand_grippers(robot, None, selected)
+                combined.update(robot["gripper_bindings"])
+        if profile is not None:
+            _bind_endpoints(profile, combined, independent=True)
+        return
     bindings = {}
     urdf = simulation.get("urdf_cfg", {})
     prefixes = NameNormalizer.resolve_component_prefixes(urdf.get("component_prefix"))
@@ -227,8 +255,12 @@ def _expand_grippers(
     if any(x["declaration"]["mode"] == "mounted" for x in bindings.values()):
         simulation.setdefault("urdf_cfg", {})["components"] = components
     simulation["gripper_bindings"] = bindings
-    if profile is None:
-        return
+    if profile is not None:
+        _bind_endpoints(profile, bindings, independent=False)
+
+
+def _bind_endpoints(profile: dict, bindings: dict, *, independent: bool) -> None:
+    """Expose hand presets by logical ID while retaining native installation data."""
     presets = profile.setdefault("command_presets", [])
     services = profile.setdefault("runtime_services", {})
     generators = services.setdefault("grasp_pose_generators", {})
@@ -244,7 +276,7 @@ def _expand_grippers(
             if instance not in bindings:
                 raise ValueError(f"Unknown endpoint gripper {instance!r}.")
             binding = bindings[instance]
-            part = binding["declaration"]["control_part"]
+            part = instance if independent else binding["declaration"]["control_part"]
             if endpoint[
                 "control_part"
             ] != part or "interaction.grasp" not in endpoint.get("capabilities", []):

@@ -126,6 +126,10 @@ task extension so registration can use ordinary `EmbodiedEnv`.
 Construction seeds before scene setup, acquires enabled sensors, prepares
 simulation and initializes dependent managers. Robot joint selections are
 instance-owned and preserve control-part order across repeated setup.
+An opt-in [calibrated joint environment](../randomization/randomization.md#calibrated-joint-sampling)
+can declare a list under the embodiment's `simulation.robots` (resolved
+`robot.robots`). All roots are declared before the same prepare boundary.
+Its joint view exposes absolute encoder positions in profile order only.
 
 Policy steps validate/process/apply actions, advance physics and interval
 observers, capture objective/observations, evaluate rewards/termination, append

@@ -810,9 +810,13 @@ class TaskProgramEnvironmentAdapter:
             include_joint_position = (
                 JointPositionGymTransportEncoder.transport_id in expected_transport_ids
             )
+        action_factory = getattr(
+            observation_provider, "controller_action_factory", None
+        )
         command_encoder = RuntimeCommandFrameEncoder(
             observation_provider,
             hold_qpos_provider=getattr(observation_provider, "hold_qpos", None),
+            retain_joint_targets=action_factory is None,
             transports=self._runtime_transports,
             include_joint_position=include_joint_position,
             joint_command_mode=self._joint_command_mode,
@@ -824,7 +828,11 @@ class TaskProgramEnvironmentAdapter:
                     "registration catalog."
                 )
             command_encoder.freeze()
-        command_sink = BufferedGymCommandSink(command_encoder, clock)
+        command_sink = BufferedGymCommandSink(
+            command_encoder,
+            clock,
+            controller_action_factory=action_factory,
+        )
         selected_runner_cfg = selected_preset.runner_cfg
         if self._registration is None and self._runner_cfg is not None:
             selected_runner_cfg = deepcopy(self._runner_cfg)

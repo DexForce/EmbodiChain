@@ -19,3 +19,7 @@ physical grasp labels. This example uses the SO101 DexUni deployment with
 the cube on the arm's centreline for a vertical approach. It checks that
 the cube is still at least 25 mm
 above its starting height after two more seconds of simulation.
+
+[Independent calibrated arms](calibrated_arms/README.md) runs a UR3 transit and a synchronized UR5 pair with randomized bases and joint zeros.
+
+[Calibrated pick and place](calibrated_pick/README.md) uses independent Franka hands to move two cubes over rails and verifies the stacks after release.

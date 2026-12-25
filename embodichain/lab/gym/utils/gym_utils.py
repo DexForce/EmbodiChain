@@ -502,6 +502,21 @@ def _robot_cfg_from_dict(config: dict) -> RobotCfg:
     return RobotCfg.from_dict(robot_config)
 
 
+def _robot_declarations(declaration: dict) -> list[RobotCfg]:
+    """Use the same robots and mounted sensors for live and shared rollouts."""
+    if "robots" in declaration:
+        if (
+            set(declaration) != {"robots"}
+            or not isinstance(declaration["robots"], list)
+            or not declaration["robots"]
+        ):
+            raise ValueError(
+                "simulation.robots must be a nonempty list without inline robot fields"
+            )
+        return [_robot_cfg_from_dict(row) for row in declaration["robots"]]
+    return [_robot_cfg_from_dict(declaration)]
+
+
 def _collect_sensor_cfgs(
     robot_cfg: RobotCfg | None, sensors: Sequence[SensorCfg]
 ) -> list[SensorCfg]:
@@ -1039,10 +1054,12 @@ def config_to_cfg(
         ),
     )
 
-    env_cfg.robot = _robot_cfg_from_dict(config["robot"])
-    env_cfg.robot.enable_sensor = env_cfg.enable_sensor
-    if env_cfg.robot.source is not None:
-        resolve_asset_paths(env_cfg.robot)
+    robots = _robot_declarations(config["robot"])
+    for robot in robots:
+        robot.enable_sensor = env_cfg.enable_sensor
+        if getattr(robot, "source", None) is not None:
+            resolve_asset_paths(robot)
+    env_cfg.robot, *env_cfg.additional_robots = robots
 
     # Parse source-neutral expert trajectory settings owned by the environment.
     # Keep this under ``env`` so deployment configs do not duplicate runtime
@@ -1056,7 +1073,9 @@ def config_to_cfg(
 
     # parser sensor config
     env_cfg.sensor = [SensorCfg.from_dict(s) for s in config.get("sensor", [])]
-    _collect_sensor_cfgs(env_cfg.robot, env_cfg.sensor)
+    _collect_sensor_cfgs(
+        None, [*env_cfg.sensor, *(s for r in robots for s in getattr(r, "sensors", ()))]
+    )
 
     # parser light config
     if "light" in config:
@@ -2376,12 +2395,16 @@ def init_rollout_buffer_from_config(
     # Parse sensor
     sensor_desc = {}
     if config.get("enable_sensor", True):
-        robot_cfg = _robot_cfg_from_dict(config["robot"]) if "robot" in config else None
+        robots = _robot_declarations(config["robot"]) if "robot" in config else []
+        independent = [
+            SensorCfg.from_dict({"sensor_type": "Camera", **s})
+            for s in config.get("sensor", [])
+        ]
         sensor_cfgs = _collect_sensor_cfgs(
-            robot_cfg,
+            None,
             [
-                SensorCfg.from_dict({"sensor_type": "Camera", **s})
-                for s in config.get("sensor", [])
+                *independent,
+                *(s for robot in robots for s in getattr(robot, "sensors", ())),
             ],
         )
         for sensor_cfg in sensor_cfgs:
@@ -2598,15 +2621,27 @@ def build_trajectory_buffer(
         return torch.zeros(*shape, dtype=torch.float32, device=device)
 
     states: dict = {}
-    states["robot"] = TensorDict(
-        {
-            "root_pose": _zeros(num_envs, max_steps, 7),
-            "qpos": _zeros(num_envs, max_steps, env.robot.dof),
-            "qvel": _zeros(num_envs, max_steps, env.robot.dof),
-        },
-        batch_size=[num_envs, max_steps],
-        device=device,
-    )
+
+    def robot_state(dof: int) -> TensorDict:
+        return TensorDict(
+            {
+                "root_pose": _zeros(num_envs, max_steps, 7),
+                "qpos": _zeros(num_envs, max_steps, dof),
+                "qvel": _zeros(num_envs, max_steps, dof),
+            },
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
+
+    session = getattr(env, "calibration", None)
+    if session is None:
+        states["robot"] = robot_state(env.robot.dof)
+    else:
+        states["robots"] = TensorDict(
+            {uid: robot_state(r.dof) for uid, r in session.robots.items()},
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
 
     art_items = {
         uid: art
