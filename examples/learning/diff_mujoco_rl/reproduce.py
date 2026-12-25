@@ -229,6 +229,23 @@ def _verify(label: str, record: dict, bundle: Path) -> dict[str, int]:
     return counts
 
 
+def _probe_counts(label: str, record: dict, bundle: Path) -> dict[str, int]:
+    """Count one-step comparisons without treating the two origins as independent seeds."""
+    meta = record["probe"]
+    _check(bundle / (label + "_probe.pt"), meta["weight_sha256"])
+    path = bundle / (label + "_probe.npz")
+    _check(path, meta["scores_sha256"])
+    counts = {}
+    with np.load(path, allow_pickle=False) as archive:
+        for key in ("base", "full_match", "direct_match"):
+            conditions = archive[key]
+            if conditions.shape != (4, 768) or conditions.dtype != bool:
+                raise ValueError(f"Unexpected update probe layout for {label}")
+            counts[key] = int(conditions[0].sum())
+            counts[key + "_joint"] = int(conditions.all(0).sum())
+    return counts
+
+
 def main() -> None:
     """Run selected task and controller combinations, each in its own output tree."""
     records = json.loads(_INDEX.read_text())
@@ -300,11 +317,15 @@ def main() -> None:
     if not labels:
         parser.error("No archived run matches this selection")
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    probes = {}
     for label in labels:
         r = records[label]
         expected = _verify(label, r, bundle)
         print(label, "archive", json.dumps(expected), flush=True)
         if args.operation == "verify":
+            if "probe" in r:
+                counts = _probe_counts(label, r, bundle)
+                probes.setdefault(r["control"], []).append(counts)
             continue
         out = args.out.resolve() / args.operation / label
         if not args.dry_run and out.exists():
@@ -329,6 +350,14 @@ def main() -> None:
         print(shlex.join(replay), flush=True)
         if not args.dry_run:
             subprocess.run(replay, check=True)
+    for control, arms in probes.items():
+        totals = {k: sum(v[k] for v in arms) for k in arms[0]}
+        n = len(arms) * 768
+        gain = 100 * (totals["full_match"] - totals["direct_match"]) / n
+        print(
+            f"forge_nut {control} single update n={n} full-direct={gain:+.2f} pp",
+            json.dumps(totals),
+        )
     print(
         f"{len(labels)} records checked for {len({records[k]['task'] for k in labels})} tasks."
     )

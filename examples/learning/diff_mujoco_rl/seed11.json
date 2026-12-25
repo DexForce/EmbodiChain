@@ -268,7 +268,13 @@
     "total": 768,
     "joint": 486,
     "weight_sha256": "a5f43155961423ea01297e63c9b8a2eeb99282c362da9edbb37d63a9c3ff210f",
-    "scores_sha256": "623ede863596307b19145726ddb9073107e63b935b7d80b4692b5b3b096a1910"
+    "scores_sha256": "623ede863596307b19145726ddb9073107e63b935b7d80b4692b5b3b096a1910",
+    "probe": {
+      "validation": 2,
+      "dev": 176,
+      "weight_sha256": "df003b1d3a3d9557f51b7ca98823a123fd6514809fa6f170ae99c53b853a573b",
+      "scores_sha256": "88feb99cee325a57df1caa37ead28db33ae831541e6e0cb62d8b9a0cc8462b51"
+    }
   },
   "forge_nut_c0_ppo": {
     "task": "forge_nut",
@@ -283,7 +289,13 @@
     "total": 768,
     "joint": 0,
     "weight_sha256": "b598fc2b92700ac7d6fceb9e7317f56a93bc9e41e67947b56443ca9b99dd01b9",
-    "scores_sha256": "0cd43fdccc2292062b15f9364407d0bbba1e3fa27aa6e8d6afac6235b321e57e"
+    "scores_sha256": "0cd43fdccc2292062b15f9364407d0bbba1e3fa27aa6e8d6afac6235b321e57e",
+    "probe": {
+      "validation": 3,
+      "dev": 163,
+      "weight_sha256": "a541475180db9b88ced3201f2540fdfd1b415b3973b8ac85e5edc055b9664af6",
+      "scores_sha256": "ea72e677da96a3ec2cb8c28ef916ec9948f383863635d4a0207b047f82a8023b"
+    }
   },
   "forge_nut_c1_apg": {
     "task": "forge_nut",
@@ -298,7 +310,13 @@
     "total": 768,
     "joint": 768,
     "weight_sha256": "d79a753ee1eff13b94eee843d5851f909f441cb79039d6bf9eef47e402e376d9",
-    "scores_sha256": "2770532be372cc143f929681439b351e1731c3f938471dd5a4fac3484124e189"
+    "scores_sha256": "2770532be372cc143f929681439b351e1731c3f938471dd5a4fac3484124e189",
+    "probe": {
+      "validation": 1,
+      "dev": 0,
+      "weight_sha256": "39f194a3459d38336b08d1965500a389959370c992ac31862fbd2d759009b0bc",
+      "scores_sha256": "431cb67831d89b33b946ab35a3fd91c1732ec8e6232838b2bd0801e0a4cd92be"
+    }
   },
   "forge_nut_c1_ppo": {
     "task": "forge_nut",
@@ -313,7 +331,13 @@
     "total": 768,
     "joint": 416,
     "weight_sha256": "273a52de93445ce22c19f5f5cb9c21bda79ed1291235dce523999e05c3b3dce2",
-    "scores_sha256": "8e25c654e1893bd8f68b47aa6b2cb5fbf1dda4680ba431dbee85c4d7a3aa126a"
+    "scores_sha256": "8e25c654e1893bd8f68b47aa6b2cb5fbf1dda4680ba431dbee85c4d7a3aa126a",
+    "probe": {
+      "validation": 6,
+      "dev": 209,
+      "weight_sha256": "866bea3b2b8cc87125bd93a107114afb7947e78da39675cf67772b1f69b662a6",
+      "scores_sha256": "db08b2c1a718bf50b91e3b4955fb353d917d363d6dfa5ef205e42ea32beb9bd6"
+    }
   },
   "automate_apg": {
     "task": "automate",

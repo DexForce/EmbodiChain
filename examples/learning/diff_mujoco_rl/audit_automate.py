@@ -197,7 +197,9 @@ def _sample(s, closed, scene, cloud, nf, rot, origin):
     return out
 
 
-def _search(tris, s, scene, threshold: float, closed: bool):
+def _search(
+    tris, s, scene, threshold: float, closed: bool, *, resolve_parity: bool = False
+):
     """Visit triangle cells until a threshold witness is found or all are ruled out.
 
     Bounding the signed distance at the center plus the covering radius
@@ -224,6 +226,19 @@ def _search(tris, s, scene, threshold: float, closed: bool):
         ctr += len(pts)
         n = 3 if closed else 9
         votes = _parity(scene, pts, n)
+        if resolve_parity:
+            # Follow-up for ambiguous ray parity. Keep the same winding > 1/2
+            # convention as the witness check. Only resolve cells whose center
+            # cannot reach any triangle in the enclosing ball. For open meshes
+            # this remains a diagnostic without topological certification.
+            mixed = (votes > 0) & (votes < n)
+            check = np.flatnonzero(
+                mixed & (dist > radius + GUARD) & (dist + radius + GUARD >= threshold)
+            )
+            for j in check:
+                w = abs(_winding(s.triangles, center[j]))
+                if w < (1e-5 if closed else 0.05):
+                    votes[j] = 0
         signed = np.where(votes > n // 2, dist, -dist)
         candidates = np.flatnonzero(signed >= threshold - GUARD)
         if len(candidates):
@@ -360,7 +375,11 @@ def _part(job):
                 hit, n, left = _search(mesh, s, scene, LIMIT, closed)
                 checks += n
                 if left:
-                    unresolved += 1
+                    hit, n, left = _search(
+                        mesh, s, scene, LIMIT, closed, resolve_parity=True
+                    )
+                    checks += n
+                    unresolved += int(left > 0)
                 if hit is None:
                     continue
                 dist, pt, w, source, target = hit

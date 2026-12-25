@@ -267,6 +267,10 @@ def _mesh_veto(path: Path) -> np.ndarray:
         rows = sorted(csv.DictReader(f), key=lambda v: int(v["scene"]))
     if [int(v["scene"]) for v in rows] != list(range(256)):
         raise RuntimeError("Incomplete mesh audit")
+    if any(int(v["unresolved_frames"]) and not int(v["veto"]) for v in rows):
+        raise RuntimeError(
+            "Unresolved mesh frames after winding check. See mesh/scenes.csv"
+        )
     return np.array([bool(int(v["veto"])) for v in rows])
 
 

@@ -139,3 +139,27 @@ is restored after reproducing the original reset draw within tolerance.
   and `--record` to replay a specific comparison. Training is limited
   to full APG and PPO. A between-algorithm difference alone cannot isolate
   the effect of an individual gradient path.
+
+## FORGE nut single-update diagnostic
+
+The archive contains four additional starting policies. In each controller
+and training method, use the validation checkpoint closest to 128 of 256
+passes, preferring the earlier checkpoint for a tie. The PPO label here
+refers to the origin of the actor. All probes take one gradient step.
+
+```bash
+python seed11/reproduce.py verify forge_nut
+for case in forge_nut_c0_apg forge_nut_c0_ppo forge_nut_c1_apg forge_nut_c1_ppo
+do
+    python -m examples.learning.diff_mujoco_rl.nut_update_probe "$case"
+done
+```
+
+The probe freezes the first 417 control steps for the derivative, backpropagates
+through the next 32, calibrates execution amplitude on a separate stream
+and runs each resulting policy closed loop on the same 768 stress episodes.
+Inspect both the calibration and the actual blind command RMS. Matching is
+approximate. The offline verifier sums the two origins per controller and
+prints the step-449 and joint counts for unchanged, full and direct-only
+directions. These 1,536 trials reuse scenarios across two starting policies.
+They do not represent additional training seeds.
