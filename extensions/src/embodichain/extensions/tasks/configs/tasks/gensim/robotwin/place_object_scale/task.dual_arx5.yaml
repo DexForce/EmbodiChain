@@ -4,7 +4,6 @@ environment:
 task_program:
   program: task_program/program.yaml
   integration: task_program/integration.yaml
-  execution_policy: ../../../../components/execution_policies/dual_arx5_robotwin_motion_gen.yaml
-embodiment:
-  component: ../../../../components/embodiments/dual_arx5_robotwin.yaml
+  execution_policy: dual_arx5_robotwin_motion_gen
+embodiment: dual_arx5_robotwin
 seed: 0

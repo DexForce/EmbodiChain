@@ -1,18 +1,14 @@
 integration_id: real2sim_carton_v1
 program_id: real2sim_carton_stocking
 requires:
-  scene_contract: carton_worktop_v1
   embodiment_contract: single_arm_parallel_gripper
 scene_binding:
-  contract_id: carton_worktop_v1
   registry_id: carton_worktop
   rigid_objects:
   - entity_id: carton
     dynamics: dynamic
     semantic_type: carton
-    affordances:
-    - entity_id: carton_grasp
-      kind: antipodal_grasp
+    graspable: true
   - entity_id: worktop
     dynamics: static
     semantic_type: worktop
@@ -25,16 +21,8 @@ scene_binding:
         position: [0.0, 0.0, 0.062095391004831975]
         quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
 profile:
-  defaults:
-    pick_up:
-      primary: primary_manipulator
-    move_held_object:
-      primary: primary_manipulator
-    place:
-      primary: primary_manipulator
   skill_options:
     pick:
-      kind: pick_up
       lift_height: 0.045
       pre_grasp_distance: 0.1
       hand_interp_steps: 30
@@ -51,24 +39,16 @@ profile:
         - [1.0, -2.220446049250313e-16, 0.0]
         - [-2.220446049250313e-16, -1.0, 0.0]
         - [0.0, 0.0, -1.0]
-    simulation.move_held_object:
-      kind: move_held_object
     place:
-      kind: place
-      # The measured prototype retreats about 3.16 cm above its release anchor.
       lift_height: 0.03
       hand_interp_steps: 30
       release_settle_steps: 60
       preserve_current_object_orientation: false
   effect_monitors:
     pick:
-      monitor_id: builtin.composite_effect
-      revision: '1'
       params:
         consecutive_samples: 5
     place:
-      monitor_id: builtin.composite_effect
-      revision: '1'
       params:
         consecutive_samples: 5
         attached_translation_threshold: 0.01
@@ -83,15 +63,8 @@ runtime_services:
       quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
   control_part_evidence:
     kind: joint_position_constraint
-    control_parts:
-    - eef
-    open_qpos:
-    - 0.0
-    - 0.0
-    - 0.0
-    - 0.0
-    - 0.0
-    - 0.0
+    control_parts: [eef]
+    open_qpos: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     minimum_displacement: 0.02
   nominal_motion_sources:
   - call_index: 0

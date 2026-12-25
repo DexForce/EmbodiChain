@@ -10,10 +10,8 @@ task_program:
   action_owners:
     primary_manipulator: policy
     secondary_manipulator: policy
-  execution_policy:
-    component: ../../../../components/execution_policies/trajectory_open_loop.yaml
-embodiment:
-  component: ../../../../components/embodiments/cobotmagic.yaml
+  execution_policy: trajectory_open_loop
+embodiment: cobotmagic
 rl_task:
   success:
     stages:

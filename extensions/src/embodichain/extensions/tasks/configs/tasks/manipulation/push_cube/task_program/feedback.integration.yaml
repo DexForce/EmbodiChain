@@ -1,14 +1,11 @@
 integration_id: visual_push_cube_feedback_v1
 program_id: visual_push_cube_feedback_v1
 requires:
-  scene_contract: push_cube_visual_scene_v1
   embodiment_contract: single_arm_parallel_gripper
 scene_binding:
-  contract_id: push_cube_visual_scene_v1
   registry_id: visual_push_cube_feedback
   rigid_objects:
   - entity_id: cube
-    simulation_uid: cube
     dynamics: dynamic
     semantic_type: cube
 profile:
@@ -18,7 +15,6 @@ profile:
   skill_options:
     simulation.push_cube_feedback:
       kind: observed_cartesian_control
-  effect_monitors: {}
 runtime_services:
   registered_semantic_lowerers:
   - kind: push_cube_feedback

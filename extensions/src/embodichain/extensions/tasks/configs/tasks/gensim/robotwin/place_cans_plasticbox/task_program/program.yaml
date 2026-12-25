@@ -1,10 +1,6 @@
 program_id: robotwin_place_cans_plasticbox
-instruction: There is a light blue plastic box in the middle of the table, close to the robot, a brown can standing
-  on the table to the left of the box and a white can with red print and a gold top standing on the table to the
-  right of the box. Use the left arm to pick up the brown can, place it in the far half of the box and release it.
-  Then use the right arm to pick up the white can, place it in the near half of the box and release it. At the end
-  both cans stand in the box and both grippers are open.
-targets: {}
+instruction: There is a light blue plastic box in the middle of the table, close to the robot, a brown can standing on the table to the left of the box and a white can with red print and a gold top standing on the table to the right of the box. Use the left arm to pick up the brown can, place it in the far half of the box
+  and release it. Then use the right arm to pick up the white can, place it in the near half of the box and release it. At the end both cans stand in the box and both grippers are open.
 program:
 - segment: pick_brown_can
   steps:
@@ -23,9 +19,7 @@ program:
       inside: inside__far_half_of_box__brown_can
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
@@ -54,9 +48,7 @@ program:
       inside: inside__near_half_of_box__white_can
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:

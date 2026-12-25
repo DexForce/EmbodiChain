@@ -1,8 +1,5 @@
 program_id: robotwin_place_a2b_left
-instruction: Use the left arm only. Pick up the golden-brown coffee box on the left side of the table and place
-  it on the table to the left of the dark grey computer mouse that lies in the middle of the table, close to the
-  robot. Then release it.
-targets: {}
+instruction: Use the left arm only. Pick up the golden-brown coffee box on the left side of the table and place it on the table to the left of the dark grey computer mouse that lies in the middle of the table, close to the robot. Then release it.
 program:
 - segment: pick_coffee_box
   steps:

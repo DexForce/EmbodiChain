@@ -1,9 +1,6 @@
 program_id: robotwin_move_can_pot
-instruction: There is a grey pot with a lid in the middle of the table and a can of sauce with a red lid and a red
-  label at the right edge of the table, farther from the robot than the pot. Use the right arm only. Pick up the
-  can and place it on the table to the right of the pot, next to the pot. Then release the can, so that it stands
-  beside the pot at the end.
-targets: {}
+instruction: There is a grey pot with a lid in the middle of the table and a can of sauce with a red lid and a red label at the right edge of the table, farther from the robot than the pot. Use the right arm only. Pick up the can and place it on the table to the right of the pot, next to the pot. Then release the can, so
+  that it stands beside the pot at the end.
 program:
 - segment: pick_can
   steps:

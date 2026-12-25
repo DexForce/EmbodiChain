@@ -1,8 +1,5 @@
 program_id: robotwin_place_can_basket
-instruction: A red soda can stands on the right side of the table and a yellow basket with a black handle stands
-  in the middle of the table. Use the right arm to pick up the soda can, place it inside the basket and release
-  it, then move the arm away. The basket stays on the table.
-targets: {}
+instruction: A red soda can stands on the right side of the table and a yellow basket with a black handle stands in the middle of the table. Use the right arm to pick up the soda can, place it inside the basket and release it, then move the arm away. The basket stays on the table.
 program:
 - segment: pick_can
   steps:
@@ -21,9 +18,7 @@ program:
       inside: inside__basket__soda_can
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:

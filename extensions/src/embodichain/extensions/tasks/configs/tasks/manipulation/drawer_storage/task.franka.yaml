@@ -8,10 +8,9 @@ task_program:
   integration: task_program/integration.franka.yaml
   execution_policy: task_program/execution_policy.franka.yaml
 embodiment:
-  component: ../../../components/embodiments/franka_panda.yaml
+  component: franka_panda
   overrides:
-    init_pos: [-0.08, -0.10, 0.2]
-    # Face the drawer so the initial swing clears the cube on the side table.
+    init_pos: [-0.08, -0.1, 0.2]
     init_rot: [0.0, 0.0, 135.0]
 collection:
   max_attempts: 1

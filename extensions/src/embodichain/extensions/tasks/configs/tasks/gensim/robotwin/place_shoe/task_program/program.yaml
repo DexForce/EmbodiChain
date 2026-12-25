@@ -1,8 +1,5 @@
 program_id: robotwin_place_shoe
-instruction: There is a blue mat in the middle of the table and a red sneaker with a white sole on the table to
-  the left of the mat, with its toe pointing away from the robot. Use the left arm only. Pick up the sneaker and
-  place it on the blue mat. Then release it, so that the sneaker lies on the mat at the end.
-targets: {}
+instruction: There is a blue mat in the middle of the table and a red sneaker with a white sole on the table to the left of the mat, with its toe pointing away from the robot. Use the left arm only. Pick up the sneaker and place it on the blue mat. Then release it, so that the sneaker lies on the mat at the end.
 program:
 - segment: pick_shoe
   steps:

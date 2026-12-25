@@ -32,15 +32,14 @@ task_program:
             hand_interp_steps: 20
             preserve_current_object_orientation: false
   execution_policy:
-    component: ../../../../components/execution_policies/motion_gen_projected_manipulation.yaml
+    component: motion_gen_projected_manipulation
     overrides:
       motion:
         velocity_limit: 0.5
         acceleration_limit: 0.5
       recovery:
         skill_timeout: 120.0
-embodiment:
-  component: ../../../../components/embodiments/dexforce_w1_030_pika.yaml
+embodiment: dexforce_w1_030_pika
 collection:
   target_episodes: 5
 device: cpu

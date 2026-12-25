@@ -1,33 +1,21 @@
 program_id: visual_push_cube_feedback_v1
-instruction: Push the cube into the green target and retain the physical goal through
-  the control horizon.
-targets: {}
+instruction: Push the cube into the green target and retain the physical goal through the control horizon.
 program:
-  kind: sequence
-  items:
-  - kind: segment
-    name: feedback_first_half
-    instruction: Use current measured cube and tool state to push, recover contact
-      and clear the completed goal.
-    steps:
-      kind: invoke
-      call:
-        kind: registered
-        call_id: simulation.push_cube_feedback
-        arguments:
-          controls: 150
-        resources:
-          primary: primary_manipulator
-  - kind: segment
-    name: feedback_second_half
-    instruction: Use current measured cube and tool state to push, recover contact
-      and clear the completed goal.
-    steps:
-      kind: invoke
-      call:
-        kind: registered
-        call_id: simulation.push_cube_feedback
-        arguments:
-          controls: 150
-        resources:
-          primary: primary_manipulator
+- segment: feedback_first_half
+  instruction: Use current measured cube and tool state to push, recover contact and clear the completed goal.
+  steps:
+    registered:
+      call_id: simulation.push_cube_feedback
+      arguments:
+        controls: 150
+      resources:
+        primary: primary_manipulator
+- segment: feedback_second_half
+  instruction: Use current measured cube and tool state to push, recover contact and clear the completed goal.
+  steps:
+    registered:
+      call_id: simulation.push_cube_feedback
+      arguments:
+        controls: 150
+      resources:
+        primary: primary_manipulator

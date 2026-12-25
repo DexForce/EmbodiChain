@@ -1,10 +1,6 @@
 program_id: robotwin_stack_bowls_three
-instruction: 'There are three blue bowls on the table: one on the left side, and two on the right side, one closer
-  to the robot and one farther away. First, use the right arm to pick up the closer right bowl and place it on the
-  middle of the table. Next, use the left arm to pick up the left bowl and place it inside the first bowl. Finally,
-  use the right arm to pick up the farther right bowl and place it inside the second bowl. Release each bowl after
-  placing it, so that the three bowls form one stack with all openings facing up.'
-targets: {}
+instruction: 'There are three blue bowls on the table: one on the left side, and two on the right side, one closer to the robot and one farther away. First, use the right arm to pick up the closer right bowl and place it on the middle of the table. Next, use the left arm to pick up the left bowl and place it inside the first
+  bowl. Finally, use the right arm to pick up the farther right bowl and place it inside the second bowl. Release each bowl after placing it, so that the three bowls form one stack with all openings facing up.'
 program:
 - segment: pick_closer_right_bowl
   steps:
@@ -23,9 +19,7 @@ program:
       'on': on__table_middle_location
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   validators:
@@ -51,9 +45,7 @@ program:
       inside: inside__bowl_closer_right
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   validators:
@@ -79,9 +71,7 @@ program:
       inside: inside__bowl_left
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:

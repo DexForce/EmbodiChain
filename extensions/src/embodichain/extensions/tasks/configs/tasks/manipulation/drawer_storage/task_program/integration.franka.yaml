@@ -1,10 +1,8 @@
 integration_id: drawer_storage_franka_v1
 program_id: drawer_storage
 requires:
-  scene_contract: drawer_storage_scene_v1
   embodiment_contract: single_arm_parallel_gripper
 scene_binding:
-  contract_id: drawer_storage_scene_v1
   registry_id: task_program_drawer_storage
   articulations:
   - entity_id: drawer
@@ -34,53 +32,37 @@ scene_binding:
   rigid_objects:
   - entity_id: cube
     dynamics: dynamic
-    affordances:
-    - entity_id: cube_grasp
-      kind: antipodal_grasp
+    graspable: true
 profile:
-  defaults:
-    slide:
-      primary: primary_manipulator
-    pick_up:
-      primary: primary_manipulator
-    place:
-      primary: primary_manipulator
   skill_options:
-    simulation.articulation_link_slide:
-      kind: slide
+    slide:
       direction: pull
       hand_interp_steps: 6
       approach_distance: 0.05
       translation_distance: 0.26
       release_retreat_distance: 0.05
-      push_approach_offset: [0.02, 0.0, 0.20]
+      push_approach_offset: [0.02, 0.0, 0.2]
     pick:
-      kind: pick_up
       lift_height: 0.18
       grasp_settle_steps: 30
-      pre_grasp_distance: 0.20
-      # Clear the open drawer front while rotating toward the pickup table.
+      pre_grasp_distance: 0.2
       initial_lift_height: 0.26
       fixed_object_to_eef:
         position: [0.0, 0.0, 0.015]
         quaternion_xyzw: [1.0, 0.0, 0.0, 0.0]
     place:
-      kind: place
       lift_height: 0.16
       cartesian_waypoint_count: 4
       hand_interp_steps: 12
-  effect_monitors: {}
 runtime_services:
   grasp_pose_generator_overrides:
     eef:
       approach_direction_samples: 1
-      # Include front-facing grasps for the horizontal handle.
       validation_approach_directions:
       - [-0.47, -0.72, -0.51]
       - [-0.43, -0.66, -0.61]
-      - [-0.40, -0.60, -0.70]
+      - [-0.4, -0.6, -0.7]
       - [-0.36, -0.55, -0.75]
-      # The suspended handle has no support plane at its lower edge.
       filter_ground_collision: false
   registered_semantic_lowerers:
   - kind: articulation_link_slide

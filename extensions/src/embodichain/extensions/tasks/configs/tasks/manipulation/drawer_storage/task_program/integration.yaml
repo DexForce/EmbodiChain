@@ -1,10 +1,8 @@
 integration_id: drawer_storage_v1
 program_id: drawer_storage
 requires:
-  scene_contract: drawer_storage_scene_v1
   embodiment_contract: single_arm_parallel_gripper
 scene_binding:
-  contract_id: drawer_storage_scene_v1
   registry_id: task_program_drawer_storage
   articulations:
   - entity_id: drawer
@@ -31,27 +29,16 @@ scene_binding:
   rigid_objects:
   - entity_id: cube
     dynamics: dynamic
-    affordances:
-    - entity_id: cube_grasp
-      kind: antipodal_grasp
+    graspable: true
 profile:
-  defaults:
-    slide:
-      primary: primary_manipulator
-    pick_up:
-      primary: primary_manipulator
-    place:
-      primary: primary_manipulator
   skill_options:
-    simulation.articulation_link_slide:
-      kind: slide
+    slide:
       direction: pull
       hand_interp_steps: 12
       approach_distance: 0.05
       translation_distance: 0.26
       release_retreat_distance: 0.1
     pick:
-      kind: pick_up
       lift_height: 0.18
       grasp_settle_steps: 30
       fixed_object_to_eef:
@@ -61,11 +48,9 @@ profile:
         - [1.0, 0.0, 0.0]
         - [0.0, 0.0, -1.0]
     place:
-      kind: place
       lift_height: 0.16
       cartesian_waypoint_count: 4
       hand_interp_steps: 12
-  effect_monitors: {}
 runtime_services:
   grasp_pose_generator_overrides:
     eef:

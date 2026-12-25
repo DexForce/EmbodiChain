@@ -1,8 +1,5 @@
 program_id: robotwin_place_fan
-instruction: There is a white fan in the middle of the table, close to the robot, and a turquoise mat on the left
-  side of the table. Use the left arm only. Pick up the white fan and place it on the turquoise mat. Then release
-  the white fan, so that it stands on the turquoise mat at the end.
-targets: {}
+instruction: There is a white fan in the middle of the table, close to the robot, and a turquoise mat on the left side of the table. Use the left arm only. Pick up the white fan and place it on the turquoise mat. Then release the white fan, so that it stands on the turquoise mat at the end.
 program:
 - segment: pick_fan
   steps:

@@ -1,8 +1,6 @@
 program_id: robotwin_stamp_seal
-instruction: There is a reddish-brown stamp standing to the left of the middle of the table and a lime green mat
-  on the left side of the table, to the left of the stamp. Use the left arm only. Pick up the stamp, move it above
-  the lime green mat and press its base down onto the mat. Then release the stamp, leaving it standing on the mat.
-targets: {}
+instruction: There is a reddish-brown stamp standing to the left of the middle of the table and a lime green mat on the left side of the table, to the left of the stamp. Use the left arm only. Pick up the stamp, move it above the lime green mat and press its base down onto the mat. Then release the stamp, leaving it standing
+  on the mat.
 program:
 - segment: pick_stamp
   steps:

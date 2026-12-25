@@ -1,8 +1,6 @@
 program_id: robotwin_place_empty_cup
-instruction: There is a round grey coaster on the table left of the middle and an empty blue cup on the far left
-  side of the table, to the left of the coaster and closer to the robot. Use the left arm only. Pick up the cup
-  and place it upright on the coaster. Then release it, so that the cup stands on the coaster at the end.
-targets: {}
+instruction: There is a round grey coaster on the table left of the middle and an empty blue cup on the far left side of the table, to the left of the coaster and closer to the robot. Use the left arm only. Pick up the cup and place it upright on the coaster. Then release it, so that the cup stands on the coaster at the
+  end.
 program:
 - segment: pick_cup
   steps:

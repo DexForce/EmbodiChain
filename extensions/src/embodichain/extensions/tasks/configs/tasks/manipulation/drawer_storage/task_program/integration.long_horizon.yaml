@@ -1,43 +1,28 @@
 integration_id: drawer_storage_long_horizon_v1
 program_id: drawer_storage_long_horizon
 requires:
-  scene_contract: drawer_storage_long_horizon_scene_v1
   embodiment_contract: single_arm_parallel_gripper
 scene_binding:
-  contract_id: drawer_storage_long_horizon_scene_v1
   registry_id: task_program_drawer_storage_long_horizon
   rigid_objects:
   - entity_id: drink_can
-    simulation_uid: drink_can
     dynamics: dynamic
     semantic_type: drink_can
-    affordances:
-    - entity_id: drink_can_grasp
-      kind: antipodal_grasp
+    graspable: true
   - entity_id: water_bottle
-    simulation_uid: water_bottle
     dynamics: dynamic
     semantic_type: water_bottle
-    affordances:
-    - entity_id: water_bottle_grasp
-      kind: antipodal_grasp
+    graspable: true
   - entity_id: coffee_cup
-    simulation_uid: coffee_cup
     dynamics: dynamic
     semantic_type: coffee_cup
-    affordances:
-    - entity_id: coffee_cup_grasp
-      kind: antipodal_grasp
+    graspable: true
   - entity_id: paper_cup
-    simulation_uid: paper_cup
     dynamics: dynamic
     semantic_type: paper_cup
-    affordances:
-    - entity_id: paper_cup_grasp
-      kind: antipodal_grasp
+    graspable: true
   articulations:
   - entity_id: drawer
-    simulation_uid: drawer
     dynamics: dynamic
     semantic_type: drawer
   links:
@@ -54,82 +39,53 @@ scene_binding:
     affordances:
     - entity_id: drink_can_slot
       kind: container
-      object_target_pose: [0.0, 1.0, 0.0, -0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.026654031999999994, 0.0,
-        0.0, 0.0, 1.0]
+      object_target_pose: [0.0, 1.0, 0.0, -0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.026654031999999994, 0.0, 0.0, 0.0, 1.0]
       native_name: drink_can_slot
     - entity_id: water_bottle_slot
       kind: container
-      object_target_pose: [0.0, 1.0, 0.0, -0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03910540237426757, 0.0,
-        0.0, 0.0, 1.0]
+      object_target_pose: [0.0, 1.0, 0.0, -0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03910540237426757, 0.0, 0.0, 0.0, 1.0]
       native_name: water_bottle_slot
     - entity_id: coffee_cup_slot
       kind: container
-      object_target_pose: [0.0, 1.0, 0.0, 0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.025648928874731067, 0.0,
-        0.0, 0.0, 1.0]
+      object_target_pose: [0.0, 1.0, 0.0, 0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.025648928874731067, 0.0, 0.0, 0.0, 1.0]
       native_name: coffee_cup_slot
     - entity_id: paper_cup_slot
       kind: container
-      object_target_pose: [0.0, 1.0, 0.0, 0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03711463499999999, 0.0,
-        0.0, 0.0, 1.0]
+      object_target_pose: [0.0, 1.0, 0.0, 0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03711463499999999, 0.0, 0.0, 0.0, 1.0]
       native_name: paper_cup_slot
 profile:
-  defaults:
-    pick_up:
-      primary: primary_manipulator
-    place:
-      primary: primary_manipulator
-    slide:
-      primary: primary_manipulator
-    move_end_effector:
-      primary: primary_manipulator
-    move_held_object:
-      primary: primary_manipulator
-  action_options:
+  effect_monitors:
     pick:
-      kind: pick_up
+      params:
+        consecutive_samples: 1
+    place:
+      params:
+        consecutive_samples: 1
+    simulation.move_held_object:
+      params:
+        consecutive_samples: 1
+  skill_options:
+    pick:
       hand_interp_steps: 16
       grasp_settle_steps: 30
       pre_grasp_distance: 0.1
       lift_height: 0.44
       fixed_object_to_eef: [1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.005, 0.0, 0.0, 0.0, 1.0]
     place:
-      kind: place
       hand_interp_steps: 16
       release_settle_steps: 30
       lift_height: 0.07
       approach_lift_height: 0.0
       preserve_current_object_orientation: true
       cartesian_waypoint_count: 8
-    simulation.articulation_link_slide:
-      kind: slide
+    slide:
       hand_interp_steps: 12
       approach_distance: 0.1
       translation_distance: 0.224
       release_retreat_distance: 0.0
-    simulation.move_end_effector:
-      kind: move_end_effector
-    simulation.move_held_object:
-      kind: move_held_object
-  effect_monitors:
-    pick:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-      params:
-        consecutive_samples: 1
-    place:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-      params:
-        consecutive_samples: 1
-    simulation.move_held_object:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-      params:
-        consecutive_samples: 1
 runtime_services:
   grasp_pose_generator_overrides:
     eef:
-      # One canonical approach keeps the handle grasp identical across seeds.
       approach_direction_samples: 1
   registered_semantic_lowerers:
   - kind: articulation_link_slide
@@ -141,18 +97,10 @@ runtime_services:
     routes:
     - target_id: clear_open_handle
       poses:
-      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565,
-        0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.457, 0.0, 0.0,
-        0.0, 1.0]
-      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565,
-        0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.5, 0.0, 0.0,
-        0.0, 1.0]
-      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565,
-        0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.55, 0.0, 0.0,
-        0.0, 1.0]
-      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565,
-        0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.63, 0.0, 0.0,
-        0.0, 1.0]
+      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565, 0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.457, 0.0, 0.0, 0.0, 1.0]
+      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565, 0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.5, 0.0, 0.0, 0.0, 1.0]
+      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565, 0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.55, 0.0, 0.0, 0.0, 1.0]
+      - [-0.049065377563238144, 0.2339440882205963, -0.971011221408844, -0.35, 3.6013957469549496e-06, 0.9721821546554565, 0.2342260330915451, -0.02, 0.9987956285476685, 0.011488891206681728, -0.04770132526755333, 0.63, 0.0, 0.0, 0.0, 1.0]
       - [1.0, 0.0, 0.0, -0.3, 0.0, -1.0, 0.0, -0.3, 0.0, 0.0, -1.0, 0.72, 0.0, 0.0, 0.0, 1.0]
     - target_id: clear_loaded_drawer
       poses:
@@ -188,32 +136,28 @@ runtime_services:
       pose:
         kind: scene_entity
         entity_id: drawer_floor
-        relative_pose: [0.0, 1.0, 0.0, -0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.026654031999999994, 0.0, 0.0,
-          0.0, 1.0]
+        relative_pose: [0.0, 1.0, 0.0, -0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.026654031999999994, 0.0, 0.0, 0.0, 1.0]
       preserve_current_object_orientation: true
     - object_id: water_bottle
       target_id: support_water_bottle
       pose:
         kind: scene_entity
         entity_id: drawer_floor
-        relative_pose: [0.0, 1.0, 0.0, -0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03910540237426757, 0.0, 0.0,
-          0.0, 1.0]
+        relative_pose: [0.0, 1.0, 0.0, -0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03910540237426757, 0.0, 0.0, 0.0, 1.0]
       preserve_current_object_orientation: true
     - object_id: coffee_cup
       target_id: support_coffee_cup
       pose:
         kind: scene_entity
         entity_id: drawer_floor
-        relative_pose: [0.0, 1.0, 0.0, 0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.025648928874731067, 0.0, 0.0,
-          0.0, 1.0]
+        relative_pose: [0.0, 1.0, 0.0, 0.03, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.025648928874731067, 0.0, 0.0, 0.0, 1.0]
       preserve_current_object_orientation: true
     - object_id: paper_cup
       target_id: support_paper_cup
       pose:
         kind: scene_entity
         entity_id: drawer_floor
-        relative_pose: [0.0, 1.0, 0.0, 0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03711463499999999, 0.0, 0.0,
-          0.0, 1.0]
+        relative_pose: [0.0, 1.0, 0.0, 0.09, -1.0, 0.0, 0.0, -0.04, 0.0, 0.0, 1.0, 0.03711463499999999, 0.0, 0.0, 0.0, 1.0]
       preserve_current_object_orientation: true
     - object_id: drink_can
       target_id: transport_drink_can
@@ -489,7 +433,6 @@ runtime_services:
       preserve_current_object_orientation: true
   control_part_evidence:
     kind: joint_position_constraint
-    control_parts:
-    - eef
+    control_parts: [eef]
     open_qpos: [0.0]
     minimum_displacement: 0.005

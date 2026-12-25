@@ -1,8 +1,6 @@
 program_id: robotwin_place_mouse_pad
-instruction: There is a dark grey computer mouse to the right of the middle of the table and a green mat on the
-  right side of the table, close to the robot, at the lower right corner of the picture. Use the right arm only.
-  Pick up the mouse and place it on the green mat. Then release it, so that the mouse lies on the mat at the end.
-targets: {}
+instruction: There is a dark grey computer mouse to the right of the middle of the table and a green mat on the right side of the table, close to the robot, at the lower right corner of the picture. Use the right arm only. Pick up the mouse and place it on the green mat. Then release it, so that the mouse lies on the mat
+  at the end.
 program:
 - segment: pick_mouse
   steps:

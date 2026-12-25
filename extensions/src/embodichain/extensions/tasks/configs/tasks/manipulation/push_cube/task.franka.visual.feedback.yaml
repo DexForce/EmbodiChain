@@ -5,13 +5,10 @@ renderer: hybrid
 environment:
   component: env.visual.yaml
 embodiment:
-  component: ../../../components/embodiments/franka_panda_rgb_224_feedback.yaml
+  component: franka_panda_rgb_224_feedback
   overrides:
-    init_rot:
-    - 0.0
-    - 0.0
-    - 180.0
+    init_rot: [0.0, 0.0, 180.0]
 task_program:
   program: task_program/feedback.program.yaml
   integration: task_program/feedback.integration.yaml
-  execution_policy: ../../../components/execution_policies/single_arm_cartesian_feedback.yaml
+  execution_policy: single_arm_cartesian_feedback
