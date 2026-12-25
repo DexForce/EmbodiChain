@@ -1205,6 +1205,15 @@ def diagnose_live_env(
     }
 
 
+def _close_env_safely(env: Any) -> None:
+    """Close an ``EmbodiedEnv`` without letting ``SimulationManager.destroy`` call ``os._exit``."""
+    target = getattr(env, "unwrapped", env)
+    try:
+        target.close(exit_process=False)
+    except TypeError:
+        env.close()
+
+
 def run_diagnosis_in_process(
     selector_path: Path,
     *,
@@ -1317,7 +1326,7 @@ def run_diagnosis_in_process(
         }
     finally:
         if env is not None:
-            env.close()
+            _close_env_safely(env)
 
 
 def run_multi_seed_diagnosis_in_process(
@@ -1453,7 +1462,7 @@ def run_multi_seed_diagnosis_in_process(
         )
     finally:
         if env is not None:
-            env.close()
+            _close_env_safely(env)
     return aggregate_multi_seed_diagnosis(reports)
 
 

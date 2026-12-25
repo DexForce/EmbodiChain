@@ -848,12 +848,16 @@ def _worker_main(argv: list[str] | None = None) -> int:
         )
         return 1
     finally:
+        rpc_out.flush()
         if env is not None:
             try:
-                env.close()
+                target = getattr(env, "unwrapped", env)
+                try:
+                    target.close(exit_process=False)
+                except TypeError:
+                    env.close()
             except Exception:
                 pass
-        rpc_out.flush()
 
 
 class ResidentSimWorker:

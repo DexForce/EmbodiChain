@@ -686,9 +686,13 @@ except Exception as err:
     result["error"] = f"{type(err).__name__}: {err}"
     result["anomalies"].append(f"reset_exception: {result['error']}")
 finally:
-    if env is not None:
-        env.close()
     Path(out_path).write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    if env is not None:
+        target = getattr(env, "unwrapped", env)
+        try:
+            target.close(exit_process=False)
+        except TypeError:
+            env.close()
 sys.exit(0 if result["passed"] else 1)
 """
 
@@ -2725,15 +2729,19 @@ except Exception as boot_err:
             "error": f"boot_error: {type(boot_err).__name__}: {boot_err}",
         })
 finally:
-    if env is not None:
-        try:
-            env.close()
-        except Exception:
-            pass
     (out_root / "single_boot_results.json").write_text(
         json.dumps({"boot_wall_s": boot_wall_s, "results": results}, indent=2, ensure_ascii=False) + "\\n",
         encoding="utf-8",
     )
+    if env is not None:
+        try:
+            target = getattr(env, "unwrapped", env)
+            try:
+                target.close(exit_process=False)
+            except TypeError:
+                env.close()
+        except Exception:
+            pass
 sys.exit(0 if results and all(r["returncode"] == 0 for r in results) else 1)
 """
 
