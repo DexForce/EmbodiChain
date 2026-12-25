@@ -33,7 +33,7 @@ handle in a pull request.
 * Xudong Han ([@han-xudong](https://github.com/han-xudong))
 * Chen Yang ([@yangchen73](https://github.com/yangchen73))
 * Xinyi Yuan ([@Yuan-Xinyi](https://github.com/Yuan-Xinyi))
-* ACRL ([@acrlw](https://github.com/acrlw))
+* Chunhui Wen ([@acrlw](https://github.com/acrlw))
 * Haonan Yuan ([@yhnsu](https://github.com/yhnsu))
 * [@skywhite1024](https://github.com/skywhite1024)
 * Jietao Chen ([@chase6305](https://github.com/chase6305))
