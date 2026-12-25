@@ -1,0 +1,13 @@
+embodiment_id: motion_tracking_h1
+simulation:
+  uid: robot
+  fpath: DexforceH1/h1.urdf
+  build_pk_chain: false
+  root_props:
+    fixed_base: false
+    self_collision_enabled: true
+  init_pos:
+  - 0.0
+  - 0.0
+  - 1.065
+sensor: []

@@ -1,0 +1,179 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Shared update-boundary state for motion training."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from pathlib import Path
+import time
+from typing import Any
+import torch
+
+from ..loop import save_weights
+
+from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
+from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
+
+__all__: list[str] = []
+
+SCHEMA = 7
+
+
+def capture_training(session: Any, config: dict) -> dict:
+    """Capture common trainer state once. Backends add replay or physical rows."""
+    t: DifferentiableTrainer = session.trainer
+    return dict(
+        schema=SCHEMA,
+        purpose="training",
+        method=session.method,
+        run_id=session.run_id,
+        identity=session.identity,
+        config=config,
+        num_updates=t.num_updates,
+        policy=t.policy.state_dict(),
+        algorithm=t.algorithm.state_dict(),
+        best=session.best,
+        training_s=session.training_s,
+        rng=_capture_rng(t.env.device),
+        trainer=dict(
+            global_step=t.global_step,
+            num_updates=t.num_updates,
+            rollout_index=t._rollout_index,
+            num_skipped_updates=t.num_skipped_updates,
+            bptt_state=t.bptt_strategy.state_dict(),
+            episode_return=t._episode_return,
+            episode_length=t._episode_length,
+            returns=list(t.ret_window),
+            lengths=list(t.len_window),
+        ),
+    )
+
+
+def validate_training(session: Any, state: dict) -> None:
+    """Validate before mutating policy, optimizer or environment state."""
+    t = session.trainer
+    saved = state["trainer"]
+    count = saved["num_updates"]
+    if (
+        not state.get("run_id")
+        or state["method"] != session.method
+        or count != state["num_updates"]
+    ):
+        raise ValueError("Incompatible tracking checkpoint or update count")
+    if state["schedule"]["policy_updates"] != count:
+        raise ValueError("Checkpoint policy and world-model counters differ")
+    t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
+    t.algorithm.validate_state_dict(state["algorithm"])
+
+
+def restore_training(session: Any, state: dict) -> None:
+    """Restore the validated trainer state."""
+    t = session.trainer
+    t.policy.load_state_dict(state["policy"])
+    t.algorithm.load_state_dict(state["algorithm"])
+    session.training_s = state["training_s"]
+    session.run_id = state["run_id"]
+    session.best = state["best"]
+    saved = state["trainer"]
+    t.global_step = saved["global_step"]
+    t.num_updates = saved["num_updates"]
+    t._rollout_index = saved["rollout_index"]
+    t.num_skipped_updates = saved["num_skipped_updates"]
+    t.bptt_strategy.load_state_dict(saved["bptt_state"], t.cfg)
+    t._episode_return.copy_(saved["episode_return"])
+    t._episode_length.copy_(saved["episode_length"])
+    for window, key in ((t.ret_window, "returns"), (t.len_window, "lengths")):
+        window.clear()
+        window.extend(saved[key])
+    _restore_rng(state["rng"], t.env.device)
+
+
+class TrackingCheckpoints:
+    """Restore the learner and random streams, then refill measured replay."""
+
+    def snapshot(self) -> dict:
+        return dict(
+            schema=SCHEMA,
+            purpose="evaluation",
+            method=self.method,
+            run_id=self.run_id,
+            num_updates=self.trainer.num_updates,
+            identity=self.identity,
+            config=self.config,
+            schedule=self.schedule.state_dict(),
+            policy=self.evaluation_weights(),
+            gym_config=self.gym_config,
+        )
+
+    def save_policy(self, path: Path) -> None:
+        started = time.perf_counter()
+        save_weights(path, self.snapshot())
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def checkpoint(self, path: Path) -> None:
+        started = time.perf_counter()
+        state = capture_training(self, self.config)
+        state.update(
+            gym_config=self.gym_config,
+            model=self.learner.state_dict(),
+            schedule=self.schedule.state_dict(),
+            sampler=self.env.start_sampler.state_dict(),
+            simulation=dict(
+                replay_rng=self.replay.generator.get_state(),
+                imagination_rng=self.imagined._generator.get_state(),
+                environment_rng={
+                    name: gen.get_state()
+                    for name, gen in self.env._component_generators.items()
+                },
+            ),
+            invalid_transitions=self.invalid_transitions,
+        )
+        if self.learning.ema is not None:
+            state["ema"] = self.learning.ema.state_dict()
+        save_weights(path, state)
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def restore(self, path: Path) -> None:
+        """Check task and schedule identity before replacing live training state."""
+        started = time.perf_counter()
+        state = torch.load(path, weights_only=True, map_location="cpu")
+        if state.get("schema") != SCHEMA or state.get("identity") != self.identity:
+            raise ValueError("Training checkpoint recipe or task identity differs.")
+        if state.get("purpose") != "training":
+            raise ValueError("Resume requires a full training checkpoint")
+        sampler = self.env.start_sampler
+        self.schedule.validate_state_dict(state["schedule"])
+        sampler.validate_state_dict(state["sampler"])
+        validate_training(self, state)
+        for module, key in ((self.policy, "policy"), (self.learner, "model")):
+            deepcopy(module).load_state_dict(state[key])
+        if self.learning.ema is not None:
+            self.learning.ema.load_state_dict(state["ema"])
+        self.learner.load_state_dict(state["model"])
+        restore_training(self, state)
+        self.schedule.load_state_dict(state["schedule"])
+        sampler.load_state_dict(state["sampler"])
+        self.invalid_transitions = state["invalid_transitions"]
+        streams = state["simulation"]
+        self.replay.generator.set_state(streams["replay_rng"].cpu())
+        self.imagined._generator.set_state(streams["imagination_rng"].cpu())
+        for name, rng in streams["environment_rng"].items():
+            self.env.get_generator(name).set_state(rng.cpu())
+        self.env.reset()
+        self.restore_seconds = time.perf_counter() - started
+        self.resume_checkpoint = path.resolve()

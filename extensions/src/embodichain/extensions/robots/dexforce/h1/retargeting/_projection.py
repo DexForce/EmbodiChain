@@ -23,7 +23,7 @@ from typing import NamedTuple
 import mujoco as mj
 import numpy as np
 
-from .._tracking import DOF, ROOT_Q, ROOT_V, foot_pads
+from ._layout import DOF, ROOT_Q, ROOT_V, foot_pads
 from ._model import HEAD, SIDES, WAIST
 
 __all__: list[str] = []

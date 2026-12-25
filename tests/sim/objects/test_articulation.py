@@ -1011,6 +1011,12 @@ class BaseArticulationTest:
         ):
             self.art.set_qpos_limits(self._defaults["qpos_limits"].clone())
             if self.physics == "newton":
+                # These setters also edit retained effort limits. Rebuilding
+                # before restoring them splits replicas into mesh templates.
+                if not torch.equal(
+                    self.art.body_data.qf_limits, self._defaults["max_effort"]
+                ):
+                    self.art.set_qf_limits(self._defaults["max_effort"])
                 self.sim.prepare()
         elif self.physics == "newton":
             backend = getattr(self.sim.spawn_result, "_functional_newton_backend", None)

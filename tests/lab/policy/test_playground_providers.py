@@ -242,8 +242,15 @@ def test_microduck_motion_lab_covers_releases_and_frames_the_prop() -> None:
     assert np.all(eyes[:, 2] > targets[:, 2]) and focal > 0
 
 
+@pytest.mark.parametrize(
+    "override, cached", [(False, True), (False, False), (True, True)]
+)
 def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
-    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    official_registries: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: bool,
+    cached: bool,
 ) -> None:
     """A step cap on motion evaluation must not select the velocity controller."""
     from embodichain.learning.rl.policy_evaluation import cli as eval_cli
@@ -253,6 +260,10 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
 
     def evaluate(args: Any) -> Path:
         assert args.control_steps == 250 and args.command is None
+        assert args.expected_robot == composed.robot_id
+        assert args.reference_policy == (
+            None if override else composed.policy_spec.policy_id
+        )
         report = tmp_path / "evaluation.json"
         report.write_text(json.dumps({"clips": clips, "metrics": {"coverage": 0.04}}))
         return report
@@ -260,8 +271,16 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
     monkeypatch.setattr(eval_cli, "run", evaluate)
     session = RLBundleProvider().create_playground_session(
         composed,
-        artifacts=PreparedArtifacts(cache_dir=tmp_path, paths={"run_dir": tmp_path}),
-        options=PlaygroundRunOptions(headless=True, control_steps=250),
+        artifacts=PreparedArtifacts(
+            cache_dir=tmp_path,
+            paths={"run_dir": tmp_path},
+            metadata={} if cached else {"model_id": composed.policy_spec.policy_id},
+        ),
+        options=PlaygroundRunOptions(
+            headless=True,
+            control_steps=250,
+            checkpoint_override=tmp_path / "local.pt" if override else None,
+        ),
     )
     with session:
         result = session.run()
@@ -274,15 +293,27 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
     official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The G1 export has no run manifest and must reach the per-clip evaluator."""
-    from embodichain.extensions.tasks.locomotion.tracking._training import evaluate_g1
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+        runner,
+    )
 
     composed = _fake_composed("g1-supermimic", tmp_path)
     provider = resolve_policy_provider(composed.policy_spec)
     weights = tmp_path / "weights.pt"
     clips = [{"clip": "walk1_subject1", "steps": 250}]
 
-    def evaluate(checkpoint: Path, output: Path, *, max_steps: int) -> dict[str, Any]:
+    def evaluate(
+        checkpoint: Path,
+        output: Path,
+        *,
+        max_steps: int,
+        num_envs: int | None,
+        reference_policy: str,
+        expected_robot: str,
+    ) -> dict[str, Any]:
+        assert expected_robot == composed.robot_id
         assert checkpoint == weights and max_steps == 250
+        assert num_envs is None and reference_policy == "g1-supermimic"
         metadata = output.with_name("metadata.json")
         metadata.write_text("{}")
         return {
@@ -291,7 +322,7 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
             "metrics": {"invalid": 0},
         }
 
-    monkeypatch.setattr(evaluate_g1, "evaluate", evaluate)
+    monkeypatch.setattr(runner, "evaluate", evaluate)
     with provider.create_playground_session(
         composed,
         artifacts=PreparedArtifacts(cache_dir=tmp_path, paths={"checkpoint": weights}),

@@ -23,8 +23,8 @@ from embodichain.lab.gym.envs.managers.actions import DefaultJointPositionAction
 
 if TYPE_CHECKING:
     from embodichain.lab.gym.envs.managers.cfg import ActionTermCfg
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 __all__ = ["ReferenceJointPositionAction"]
 
@@ -36,7 +36,7 @@ class ReferenceJointPositionAction(DefaultJointPositionAction):
     representation = "reference_joint_position"
     normalization = "none"
 
-    def __init__(self, cfg: ActionTermCfg, env: UnitreeG1MotionEnv) -> None:
+    def __init__(self, cfg: ActionTermCfg, env: MotionTrackingEnv) -> None:
         super().__init__(cfg, env)
         self.setpoint_actions = torch.zeros_like(self.raw_actions)
         self._reference_offset = torch.ones(1, dtype=torch.long, device=env.device)

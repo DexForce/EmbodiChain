@@ -1,0 +1,9 @@
+# Inclusive collection ranges: first, last, interval, independent replays.
+ranges:
+  - [500, 9500, 500, 8]
+  - [10000, 15000, 500, 4]
+  - [16000, 30000, 1000, 4]
+  - [32500, 60000, 2500, 4]
+clips: 40
+frames: 441140
+threshold: 0.82

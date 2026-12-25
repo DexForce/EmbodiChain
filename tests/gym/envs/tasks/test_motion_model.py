@@ -155,7 +155,14 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     with frozen_world_model(wm):
         rewards = []
         valid = []
-        for action in actions:
+        for index, action in enumerate(actions, start=1):
+            # Each captured FK input must be dense, including clip-end holds.
+            reference = env.motion.future(env._start.frame, torch.tensor([index]))
+            expected = env.task.links({k: v[:, 0] for k, v in reference.items()})
+            for key, value in vars(expected).items():
+                frame = env._reference_links[key][index]
+                assert frame.is_contiguous()
+                torch.testing.assert_close(frame, value)
             _, reward, terminated, truncated, info = env.step(action)
             rewards.append(reward)
             valid.append(info["next_valid"])
@@ -169,6 +176,30 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     assert all(p.grad is None for p in wm.parameters())
     with pytest.raises(RuntimeError, match="Reset"):
         env.step(actions[0])
+
+
+def test_last_reference_frame_keeps_reward_without_bootstrapping() -> None:
+    from embodichain.learning.rl.algo.apg_actor_critic import (
+        differentiable_lambda_returns,
+    )
+
+    torch.manual_seed(14)
+    env, _ = make_env()
+    env._start.frame[1] = 4
+    env.reset()
+    for _ in range(3):
+        _, reward, done, _, info = env.step(torch.full((2, 1), 0.02))
+    assert info["next_valid"].all() and not info["hard_failure"].any()
+    target = differentiable_lambda_returns(
+        reward[None],
+        torch.ones_like(reward[None]),
+        info["continuation"][None],
+        done[None],
+        gamma=0.99,
+        gae_lambda=0.95,
+    )[0]
+    assert target[0] > reward[0]
+    assert target[1] == reward[1] > 0
 
 
 def test_detach_preserves_noisy_observation_and_reference_progress():
@@ -289,11 +320,12 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
 
 
 @pytest.mark.parametrize("compiled", [False, True])
-def test_physical_transition_excludes_nonfinite_rows(compiled):
+@pytest.mark.parametrize("solver_failure", [False, True])
+def test_physical_transition_excludes_invalid_rows(compiled, solver_failure):
     """Divergent state rows terminate with finite features and zero return."""
     from types import SimpleNamespace
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     env, _ = make_env()
@@ -301,7 +333,8 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     reference = env.motion.frame(frame)
     state = {key: value.clone() for key, value in reference.items()}
     state["q"][0] += 0.17
-    state["q"][1] = float("nan")
+    if not solver_failure:
+        state["q"][1] = float("nan")
     state["q"].requires_grad_()
     future = env.motion.future(frame, env.task.future_offsets)
     action = torch.full((2, 1), 0.08)
@@ -309,11 +342,12 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     owner = SimpleNamespace(task=env.task)
 
     def evaluate(*args):
-        return UnitreeG1MotionEnv._compute_transition(owner, *args)
+        return MotionTrackingEnv._compute_transition(owner, *args)
 
     if compiled:
         evaluate = torch.compile(evaluate, backend="aot_eager", fullgraph=True)
-    result = evaluate(state, reference, future, action, zero, zero)
+    invalid = torch.tensor([0, int(solver_failure)], dtype=torch.int32)
+    result = evaluate(state, reference, future, action, zero, zero, invalid)
     assert result["valid"].tolist() == [True, False]
     assert result["failed"][1]
     assert result["reward"][1] == 0
@@ -329,16 +363,68 @@ def test_physical_transition_excludes_nonfinite_rows(compiled):
     torch.testing.assert_close(gradient[1], torch.zeros_like(gradient[1]))
 
 
+def test_solver_faults_latch_only_for_the_current_control_interval(monkeypatch) -> None:
+    """A healthy fourth substep must not erase a bad second substep."""
+    from types import SimpleNamespace
+    import warp as wp
+    from embodichain.lab.gym.envs import EmbodiedEnv
+    from embodichain.lab.sim.physics import _mujoco_validity as validity
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    contact = SimpleNamespace(
+        worldid=wp.array([0, 1, 2, 3], dtype=int, device="cpu"),
+        dist=wp.zeros(4, dtype=float, device="cpu"),
+        pos=wp.zeros(4, dtype=wp.vec3, device="cpu"),
+        frame=wp.zeros(4, dtype=wp.mat33, device="cpu"),
+    )
+    data = SimpleNamespace(
+        nworld=5,
+        naconmax=4,
+        nacon=wp.array([3], dtype=int, device="cpu"),
+        contact=contact,
+        overflow=wp.zeros(5, dtype=int, device="cpu"),
+    )
+    ctx = SimpleNamespace(result=SimpleNamespace(world=object()), device="cpu")
+    backend = SimpleNamespace(mujoco_solver=SimpleNamespace(mjw_data=data))
+    monkeypatch.setattr(validity, "get_newton_backend", lambda world: backend)
+    env = object.__new__(MotionTrackingEnv)
+    env._diagnostics = validity._MuJoCoValidity()
+    env._diagnostics.initialize(ctx)
+    inject = True
+
+    def simulate(self):
+        for index in range(4):
+            if inject and index == 1:
+                wp.to_torch(data.overflow)[4] = 4
+                wp.to_torch(contact.dist)[0] = float("nan")
+                wp.to_torch(contact.pos)[1, 1] = float("inf")
+                wp.to_torch(contact.frame)[2, 1, 1] = float("nan")
+            else:
+                for buf in (data.overflow, contact.dist, contact.pos, contact.frame):
+                    buf.zero_()
+            wp.to_torch(contact.dist)[3] = float("nan")  # Inactive capacity.
+            self._diagnostics(ctx, index, 4, 0.005)
+
+    monkeypatch.setattr(EmbodiedEnv, "_advance_physics", simulate)
+    env._advance_physics()
+    assert env._diagnostics.invalid.tolist() == [1, 1, 1, 0, 1]
+    inject = False
+    env._advance_physics()
+    assert not env._diagnostics.invalid.any()
+
+
 def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatch):
     """Reset metrics remain writable when a compiled producer reuses its output."""
     from types import SimpleNamespace
     from embodichain.lab.gym.envs.embodied_env import EmbodiedEnv
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     model_env, _ = make_env()
-    env = object.__new__(UnitreeG1MotionEnv)
+    env = object.__new__(MotionTrackingEnv)
     env.motion, env.task = model_env.motion, model_env.task
     env.motion_cfg = SimpleNamespace(gamma=0.99)
     env.motion_frame = torch.tensor([1, 3])
@@ -360,6 +446,7 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
         outputs.update(env._compute_transition(*args))
         return outputs
 
+    env._diagnostics = SimpleNamespace(invalid=torch.zeros(2, dtype=torch.int32))
     env._task_analytics = evaluate
     monkeypatch.setattr(EmbodiedEnv, "_update_sim_state", lambda *args, **kw: None)
     env._update_sim_state()
@@ -388,7 +475,15 @@ def test_configured_model_policy_update_shares_workflow_resources():
     source, model = make_env()
     with pytest.raises(ValueError, match="dimensions differ"):
         build_policy(
-            {"name": "motion_tracking", "cfg": {"action_dim": 29}},
+            {
+                "name": "motion_tracking",
+                "cfg": {
+                    "history_dim": 18,
+                    "goal_dim": 34,
+                    "critic_dim": 57,
+                    "action_dim": 29,
+                },
+            },
             source.single_observation_space,
             source.single_action_space,
             torch.device("cpu"),
@@ -658,14 +753,17 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
         assert metrics["skipped_update"] == 0 and trainer.global_step == 6
         if mode == "complete":
             path = trainer.save_checkpoint(tmp_path / "motion.pt")
+            trainer.global_step = 0
+            trainer.load_checkpoint(path)
+            assert trainer.global_step == 6
             payload = torch.load(path, weights_only=True)
             del payload["metadata"]["trainer_config"]["differentiation"]
             del payload["bptt_state"], payload["num_skipped_updates"]
             torch.save(payload, path)
             trainer.global_step = 0
-            with pytest.warns(UserWarning, match="legacy v2 differentiation"):
+            with pytest.raises(ValueError, match="differentiation"):
                 trainer.load_checkpoint(path)
-            assert trainer.global_step == 6
+            assert trainer.global_step == 0
         return metrics, obs, following, tuple(policy.parameters()), policy
 
     full = update("complete")
@@ -834,3 +932,101 @@ def test_checkpointed_motion_model_compile_reduce_overhead_stays_bounded():
     finally:
         cudagraph_trees.reset_cudagraph_trees()
         torch._dynamo.reset()
+
+
+def test_orientation_history_uses_the_corresponding_reference_without_translation() -> (
+    None
+):
+    env, _ = make_env()
+    base = env.task
+    task = MotionTrackingTask(
+        base.kinematics,
+        base.resting_position,
+        base.action_scale,
+        base.soft_limits,
+        base.reference_weight,
+        ["base", "tip"],
+        base.cfg,
+        reference_orientation_history=True,
+    )
+    state = env.motion.frame(torch.tensor([0, 1]))
+    reference = env.motion.frame(torch.tensor([0, 1]))
+    reference["rot"][0] = torch.tensor([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])
+    obs = task.observation(state, state["q"], state["q"], reference)
+    torch.testing.assert_close(obs[0, -6:], torch.tensor([0.0, 1, 0, -1, 0, 0]))
+    assert obs.shape[1] == task.noise_scale.numel() == task.observation_dim
+    state["pos"].add_(100)
+    state["v"].add_(23)
+    torch.testing.assert_close(
+        task.observation(state, state["q"], state["q"], reference), obs
+    )
+
+
+def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import torch
+    from embodichain.extensions.tasks.locomotion.managers.events import (
+        randomize_motion_context,
+    )
+
+    generator = torch.Generator().manual_seed(12)
+    env = SimpleNamespace(
+        num_envs=3,
+        profile=SimpleNamespace(root="pelvis", torso="torso_link"),
+        _root_com=torch.zeros(3, 3),
+        _torso_com_initialized=False,
+        robot=Mock(),
+        sim=Mock(),
+        device="cpu",
+        get_generator=lambda name: generator,
+        motion_cfg=SimpleNamespace(randomize_com_once=True),
+        episode_context=SimpleNamespace(_ids=lambda x: x),
+        _default_torso_com=torch.zeros(3, 1, 7),
+        _com_offset=torch.zeros(3, 3),
+        _friction=torch.zeros(3, 1),
+        task=SimpleNamespace(dof=29),
+        position_action=SimpleNamespace(position_bias=torch.zeros(3, 29)),
+    )
+    randomize_motion_context(env, torch.tensor([2]))
+    initial = env._com_offset.clone()
+    assert not torch.equal(initial[0], initial[1])
+    torch.testing.assert_close(
+        env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
+    )
+    randomize_motion_context(env, torch.arange(3))
+    biases = env.position_action.position_bias.clone()
+    friction = env._friction.clone()
+    randomize_motion_context(env, torch.tensor([1]))
+    assert env.robot.set_com_pose.call_count == 1
+    assert torch.equal(initial, env._com_offset)
+    for old, new in (
+        (biases, env.position_action.position_bias),
+        (friction, env._friction),
+    ):
+        assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
+    assert not env._root_com.any()
+    env.motion_cfg.randomize_com_once = False
+    env.profile.root = env.profile.torso
+    randomize_motion_context(env, torch.tensor([0]))
+    assert not torch.equal(initial[0], env._com_offset[0])
+    assert torch.equal(initial[1:], env._com_offset[1:])
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
+    )
+
+    # A stationary origin rotates about Z. Its COM translates at (-2y, 2x, 0).
+    x, y, _ = env.robot.set_com_pose.call_args.args[0][0, 0, :3]
+    velocity = torch.zeros(3, 3)
+    velocity[0, :2] = torch.stack((-2 * y, 2 * x))
+    env.policy_joint_ids = torch.arange(29)
+    env.robot.body_data.fetch_state.return_value = dict(
+        root_pose=torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).expand(3, -1),
+        root_ang_vel=torch.tensor([[0.0, 0.0, 2.0]]).expand(3, -1),
+        root_lin_vel=velocity,
+        qpos=torch.zeros(3, 29),
+        qvel=torch.zeros(3, 29),
+    )
+    torch.testing.assert_close(
+        MotionTrackingEnv.read_state(env)["v"], torch.zeros(3, 3)
+    )

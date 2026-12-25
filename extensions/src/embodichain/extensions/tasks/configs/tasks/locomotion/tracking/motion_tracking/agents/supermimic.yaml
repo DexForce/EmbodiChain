@@ -1,0 +1,4 @@
+trainer:
+  gym_config: null
+workflow:
+  preset: supermimic

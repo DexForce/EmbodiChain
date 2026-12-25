@@ -526,12 +526,21 @@ def _load_catalog(
                         (".json", ".yaml", ".yml")
                     ):
                         continue
-                    trainer = _load_mapping(agent).get("trainer")
+                    recipe = _load_mapping(agent)
+                    trainer = recipe.get("trainer")
                     if not isinstance(trainer, Mapping):
                         continue
                     agent_ref = _reference(package, task_path, f"agents/{agent.name}")
+                    unbound = (
+                        trainer.get("gym_config", False) is None
+                        and "learning_env" not in trainer
+                    )
                     for deployment in deployments:
-                        if _agent_matches(trainer.get("gym_config"), deployment, agent):
+                        if (
+                            unbound and deployment.config_ref is not None
+                        ) or _agent_matches(
+                            trainer.get("gym_config"), deployment, agent
+                        ):
                             deployment.capabilities.add(_RL)
                             deployment.agent_refs += (agent_ref,)
                     learning = trainer.get("learning_env")

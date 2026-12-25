@@ -65,8 +65,8 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     import yaml
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import (
-        UnitreeG1MotionEnv,
+    from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+        MotionTrackingEnv,
     )
 
     data_root = os.environ.get("EMBODICHAIN_DATA_ROOT")
@@ -76,9 +76,13 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     root = Path(__file__).resolve().parents[4]
     config_path = (
         root
-        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/env.newton.yaml"
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml"
     )
-    gym = yaml.safe_load(config_path.read_text())
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    gym = resolve_gym_components(
+        yaml.safe_load(config_path.read_text()), base_dir=config_path.parent
+    ).config
     gym["num_envs"] = 2
     gym["max_episode_steps"] = 2
     gym["physics_config"]["solver_cfg"]["update_data_interval"] = update_data_interval
@@ -90,8 +94,9 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
     )
     cfg = config_to_cfg(gym)
     cfg.init_rollout_buffer = False
-    env = UnitreeG1MotionEnv(cfg)
+    env = MotionTrackingEnv(cfg)
     try:
+        assert type(env) is MotionTrackingEnv
         env.reset(seed=10000)
         env.sim.update(step=1, render_final_step=False)
         assert env.sim.physics.cuda_graph_status == "captured"
@@ -192,24 +197,33 @@ def task_and_state():
     return task, state
 
 
-def test_g1_untagged_ppo_and_strided_preview() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking.g1_motion import G1MotionCfg
+def test_g1_robot_relative_goals_and_strided_preview() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+        resolve_options,
+    )
 
     task, state = task_and_state()
-    legacy = G1MotionCfg._from_options({"observation_noise": False})
-    task.reference_displacement = legacy.reference_displacement
+    _, options = resolve_options({"profile": "unitree/g1", "observation_noise": False})
+    assert options.motion_path == "LAFAN1G1/motion.npz"
+    task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
     preview = {key: value[:, None] for key, value in state.items()}
     actor, critic = task.goals(shifted, state, preview)
-    torch.testing.assert_close(actor, critic)
-    torch.testing.assert_close(actor[:, :3], -torch.ones_like(state["pos"]))
+    torch.testing.assert_close(actor[:, :3], torch.zeros_like(state["pos"]))
+    torch.testing.assert_close(critic[:, :3], -torch.ones_like(state["pos"]))
+    torch.testing.assert_close(actor[:, 3:], critic[:, 3:])
+    task.reference_displacement = TrackingOptions(
+        reference_displacement=False
+    ).reference_displacement
+    explicit, _ = task.goals(shifted, state, preview)
+    torch.testing.assert_close(explicit, critic)
 
     offsets = list(range(0, 50, 5))
-    cfg = G1MotionCfg._from_options(
+    _, cfg = resolve_options(
         dict(
-            future_offsets=offsets,
-            align_body_velocity_heading=True,
-            reference_displacement=True,
+            profile="unitree/g1",
+            task=dict(future_offsets=offsets, align_body_velocity_heading=True),
         )
     )
     assert cfg.task.future_offsets == tuple(offsets)
