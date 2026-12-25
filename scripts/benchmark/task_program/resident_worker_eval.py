@@ -33,6 +33,7 @@ from pathlib import Path
 import platform
 import shutil
 import statistics
+import subprocess
 import time
 from typing import Any
 
@@ -56,6 +57,7 @@ SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
 TASKS_DIR = (
     REPO_ROOT / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
 )
+MIN_GPU_FREE_MIB = 2048
 DEFAULT_DEPLOYMENTS = (
     (
         "stack_blocks_two (2-seg)",
@@ -159,6 +161,7 @@ def _benchmark_one_task(
         lock_paths=(lock_path,),
         admit_gib=DEFAULT_ADMIT_GIB,
         stop_gib=DEFAULT_STOP_GIB,
+        min_gpu_free_mib=MIN_GPU_FREE_MIB,
         stats=cold_stats,
     )
     # Warmup call (populates assembled URDF / DexSim cache)
@@ -215,6 +218,7 @@ def _benchmark_one_task(
         lock_paths=(lock_path,),
         admit_gib=DEFAULT_ADMIT_GIB,
         stop_gib=DEFAULT_STOP_GIB,
+        min_gpu_free_mib=MIN_GPU_FREE_MIB,
         stats=res_stats,
     )
     try:
@@ -313,7 +317,49 @@ def _benchmark_one_task(
     }
 
 
+def _unavailable_reason(data_root: Path) -> str | None:
+    """Check launch prerequisites before replacing a task's work directory."""
+    if not data_root.is_dir():
+        return f"missing data root: {data_root}"
+    for _, deployment, _ in DEFAULT_DEPLOYMENTS:
+        if not deployment.is_file():
+            return f"missing deployment: {deployment}"
+    if shutil.which("bwrap") is None:
+        return "bubblewrap (bwrap) is not installed"
+    try:
+        probe = subprocess.run(
+            [
+                "bwrap",
+                "--unshare-user",
+                "--unshare-net",
+                "--ro-bind",
+                "/",
+                "/",
+                "--",
+                "/bin/true",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"bwrap probe failed: {exc}"
+    if probe.returncode:
+        return f"bwrap namespaces unavailable: {probe.stderr.strip()}"
+    if available() <= DEFAULT_ADMIT_GIB * 1024**2:
+        return f"requires more than {DEFAULT_ADMIT_GIB:g} GiB of available RAM"
+    free_mib = gpu_free_mib()
+    if free_mib is not None and free_mib < MIN_GPU_FREE_MIB:
+        return f"requires at least {MIN_GPU_FREE_MIB} MiB of free VRAM"
+    return None
+
+
 def main() -> int:
+    """Compare cold and resident execution for the default deployments.
+
+    Returns:
+        Zero after writing the report or skipping unavailable prerequisites.
+    """
     parser = argparse.ArgumentParser(
         description="Benchmark P1-Phase2 resident worker, segment checkpoint resume, and diagnosis CLI."
     )
@@ -329,6 +375,11 @@ def main() -> int:
 
     work_root = Path(args.work_root).resolve()
     data_root = Path(args.data_root).expanduser().resolve()
+    reason = _unavailable_reason(data_root)
+    if reason:
+        print(f"[benchmark] Skipped -- {reason}", flush=True)
+        return 0
+
     results: list[dict[str, Any]] = []
     perf_rows: list[dict[str, Any]] = []
     metric_rows: list[dict[str, Any]] = []
