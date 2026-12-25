@@ -283,39 +283,65 @@ def _pose_matrix(value: object, *, path: str) -> tuple[float, ...]:
     """Decode a legacy flat transform or an explicit position/orientation pair.
 
     Matrix rotations retain the authored numbers without orthogonalization.
-    Compact quaternions use the same XYZW convention as program pose targets.
-    Legacy tuples and explicit matrix coefficients retain the exact numerical
-    values used by registration identity.
+    Compact quaternions, ``yaw_deg``, and ``euler_xyz_deg`` use the same XYZW
+    and XYZ-Euler convention as program pose targets. Legacy tuples and
+    explicit matrix coefficients retain the exact numerical values used by
+    registration identity.
     """
     if not isinstance(value, Mapping):
         return _finite_tuple(value, path=path, expected_length=16)
+    orientation_fields = (
+        "quaternion_xyzw",
+        "rotation_matrix",
+        "yaw_deg",
+        "euler_xyz_deg",
+    )
     config = _mapping(
         value,
         path=path,
         required=frozenset({"position"}),
-        optional=frozenset({"quaternion_xyzw", "rotation_matrix"}),
+        optional=frozenset(orientation_fields),
     )
-    if ("quaternion_xyzw" in config) == ("rotation_matrix" in config):
+    selected_orientations = [k for k in orientation_fields if k in config]
+    if len(selected_orientations) != 1:
         raise ValueError(
-            f"{path} must select exactly one of quaternion_xyzw or rotation_matrix."
+            f"{path} must select exactly one of quaternion_xyzw, rotation_matrix, "
+            "yaw_deg, or euler_xyz_deg."
         )
     position = _finite_tuple(
         config["position"], path=f"{path}.position", expected_length=3
     )
-    if "quaternion_xyzw" in config:
+    selected = selected_orientations[0]
+    if selected in ("quaternion_xyzw", "yaw_deg", "euler_xyz_deg"):
         import torch
 
+        from embodichain.lab.task_program.language.authoring import (
+            _euler_xyz_deg_to_quat_xyzw,
+        )
         from embodichain.utils.math import xyz_quat_to_4x4_matrix
 
-        quaternion = _finite_tuple(
-            config["quaternion_xyzw"],
-            path=f"{path}.quaternion_xyzw",
-            expected_length=4,
-        )
-        norm = math.hypot(*quaternion)
-        if not math.isfinite(norm) or norm == 0.0:
-            raise ValueError(f"{path}.quaternion_xyzw must have a finite nonzero norm.")
-        normalized = tuple(component / norm for component in quaternion)
+        if selected == "quaternion_xyzw":
+            quaternion = _finite_tuple(
+                config["quaternion_xyzw"],
+                path=f"{path}.quaternion_xyzw",
+                expected_length=4,
+            )
+            norm = math.hypot(*quaternion)
+            if not math.isfinite(norm) or norm == 0.0:
+                raise ValueError(
+                    f"{path}.quaternion_xyzw must have a finite nonzero norm."
+                )
+            normalized = tuple(component / norm for component in quaternion)
+        elif selected == "yaw_deg":
+            yaw = _real(config["yaw_deg"], path=f"{path}.yaw_deg")
+            normalized = tuple(_euler_xyz_deg_to_quat_xyzw(0.0, 0.0, yaw))
+        else:
+            rx, ry, rz = _finite_tuple(
+                config["euler_xyz_deg"],
+                path=f"{path}.euler_xyz_deg",
+                expected_length=3,
+            )
+            normalized = tuple(_euler_xyz_deg_to_quat_xyzw(rx, ry, rz))
         matrix = xyz_quat_to_4x4_matrix(
             torch.tensor([position + normalized], dtype=torch.float64, device="cpu")
         )[0].tolist()
@@ -423,10 +449,13 @@ def _decode_rigid_object(value: object, *, path: str) -> SimulationRigidObjectBi
                 "collision_role",
                 "semantic_type",
                 "default_grasp_affordance",
+                "graspable",
                 "affordances",
             }
         ),
     )
+    if "graspable" in config:
+        _boolean(config["graspable"], path=f"{path}.graspable")
     return SimulationRigidObjectBinding(
         **_decode_scene_entity_common(config, path=path),
         default_grasp_affordance=_optional_identifier(
@@ -862,7 +891,7 @@ def _decode_entity_affordances(
     """Decode all affordances nested under one validated scene entity."""
     if not isinstance(value, Mapping):
         raise TypeError(f"{path} must be a mapping.")
-    return tuple(
+    explicit = [
         _decode_entity_affordance(
             affordance_value,
             parent_id=parent_id,
@@ -875,7 +904,23 @@ def _decode_entity_affordances(
                 path=f"{path}.affordances",
             )
         )
-    )
+    ]
+    if parent_category == "rigid_objects" and value.get("graspable") is True:
+        implicit_id = f"{parent_id}_grasp"
+        if any(aff.entity_id == implicit_id for aff in explicit):
+            raise ValueError(
+                f"{path}.graspable conflicts with explicit affordance {implicit_id!r}."
+            )
+        explicit.insert(
+            0,
+            _decode_entity_affordance(
+                {"entity_id": implicit_id, "kind": "antipodal_grasp"},
+                parent_id=parent_id,
+                parent_category=parent_category,
+                path=f"{path}.graspable",
+            ),
+        )
+    return tuple(explicit)
 
 
 def _decode_scene(value: object) -> SimulationSceneBinding:
@@ -906,12 +951,14 @@ def _decode_scene(value: object) -> SimulationSceneBinding:
         item = _mapping(
             value,
             path=f"{path}.cables[{index}]",
-            required=frozenset({"entity_id", "simulation_uid"}),
+            required=frozenset({"entity_id"}),
+            optional=frozenset({"simulation_uid"}),
         )
+        entity_id = _identifier(item["entity_id"], path=path)
         cables.append(
             _SimulationCableBinding(
-                _identifier(item["entity_id"], path=path),
-                _identifier(item["simulation_uid"], path=path),
+                entity_id,
+                _identifier(item.get("simulation_uid", entity_id), path=path),
             )
         )
     antipodal_grasps: list[AntipodalGraspAffordanceBinding] = []

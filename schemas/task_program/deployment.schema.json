@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embodichain.dev/schemas/task-program/deployment.schema.json",
+  "title": "EmbodiChain Task Program Deployment",
+  "description": "Runnable Gym deployment binding an environment, embodiment, and Task Program (task.<embodiment>.yaml).",
+  "type": "object",
+  "required": [
+    "id",
+    "task_program"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Unique Gym environment ID (e.g. MyPickPlace-Franka-v1)."
+    },
+    "environment": {
+      "description": "Reusable physical environment component or default/newton variant map.",
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "component"
+          ],
+          "properties": {
+            "component": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "newton": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "variants"
+          ],
+          "properties": {
+            "variants": {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "newton": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "embodiment": {
+      "description": "Official embodiment name (e.g. franka_panda), component path, or {component, overrides, camera_overrides}.",
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        {
+          "type": "object",
+          "required": [
+            "component"
+          ],
+          "properties": {
+            "component": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "overrides": {
+              "type": "object"
+            },
+            "camera_overrides": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "task_program": {
+      "type": "object",
+      "required": [
+        "program",
+        "integration",
+        "execution_policy"
+      ],
+      "properties": {
+        "program": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Short official component name or relative/package YAML path."
+            },
+            {
+              "type": "object",
+              "required": [
+                "component"
+              ],
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "overrides": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "inline"
+              ],
+              "properties": {
+                "inline": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "integration": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Short official component name or relative/package YAML path."
+            },
+            {
+              "type": "object",
+              "required": [
+                "component"
+              ],
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "overrides": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "inline"
+              ],
+              "properties": {
+                "inline": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "execution_policy": {
+          "description": "Official policy name (e.g. open_loop, trajectory_open_loop, verified_motion_gen), YAML path, or {component, overrides}.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$",
+              "description": "Short official component name or relative/package YAML path."
+            },
+            {
+              "type": "object",
+              "required": [
+                "component"
+              ],
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "overrides": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": [
+                "inline"
+              ],
+              "properties": {
+                "inline": {
+                  "type": "object"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "execution": {
+          "enum": [
+            "expert",
+            "policy"
+          ]
+        },
+        "action_owners": {
+          "type": "object",
+          "additionalProperties": {
+            "const": "policy"
+          }
+        },
+        "tcp_symmetry": {
+          "enum": [
+            "z_roll_180",
+            "none"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "evaluation": {
+      "type": "object",
+      "required": [
+        "component"
+      ],
+      "properties": {
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "objective": {
+      "type": "object",
+      "required": [
+        "component"
+      ],
+      "properties": {
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "expansion": {
+      "type": "object"
+    },
+    "real2sim": {
+      "type": "object"
+    },
+    "rl_task": {
+      "type": "object"
+    },
+    "ground_plane_visible": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    }
+  },
+  "additionalProperties": true
+}

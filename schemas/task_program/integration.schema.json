@@ -1,0 +1,1428 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embodichain.dev/schemas/task-program/integration.schema.json",
+  "title": "EmbodiChain Task Program Integration",
+  "description": "Semantic scene binding, task profile defaults, skill options, and allowlisted runtime services (integration.yaml).",
+  "type": "object",
+  "required": [
+    "program_id",
+    "scene_binding"
+  ],
+  "properties": {
+    "integration_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Optional stable integration ID (defaults to '<program_id>_integration')."
+    },
+    "program_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$",
+      "description": "Program identifier that must match program.yaml.program_id."
+    },
+    "requires": {
+      "type": "object",
+      "description": "Optional scene and embodiment compatibility contracts.",
+      "properties": {
+        "scene_contract": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "embodiment_contract": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$",
+          "description": "Required embodiment skill_profile contract_id, or 'any'."
+        }
+      },
+      "additionalProperties": false
+    },
+    "scene_binding": {
+      "type": "object",
+      "description": "Logical scene entities mapped to native physical UIDs.",
+      "properties": {
+        "contract_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "registry_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "collision_world_mode": {
+          "enum": [
+            "none",
+            "static",
+            "full"
+          ]
+        },
+        "rigid_objects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_id"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "simulation_uid": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                }
+              },
+              "dynamics": {
+                "enum": [
+                  "dynamic",
+                  "static",
+                  "kinematic",
+                  "unknown"
+                ]
+              },
+              "collision_role": {
+                "enum": [
+                  "none",
+                  "static_obstacle",
+                  "dynamic_obstacle",
+                  "support",
+                  "target"
+                ]
+              },
+              "semantic_type": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "default_grasp_affordance": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "graspable": {
+                "type": "boolean",
+                "description": "Shorthand for adding {entity_id: '<entity_id>_grasp', kind: antipodal_grasp}."
+              },
+              "affordances": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "const": "antipodal_grasp"
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "relative_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "mesh_env_id": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "internal_axis": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "grasp_link": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "support_surface",
+                            "container"
+                          ]
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "is_default": {
+                          "type": "boolean"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "object_target_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "object_target_frame": {
+                          "enum": [
+                            "parent",
+                            "world_axes"
+                          ]
+                        },
+                        "release_clearance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "articulations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_id"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "simulation_uid": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                }
+              },
+              "dynamics": {
+                "enum": [
+                  "dynamic",
+                  "static",
+                  "kinematic",
+                  "unknown"
+                ]
+              },
+              "collision_role": {
+                "enum": [
+                  "none",
+                  "static_obstacle",
+                  "dynamic_obstacle",
+                  "support",
+                  "target"
+                ]
+              },
+              "semantic_type": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "affordances": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "const": "antipodal_grasp"
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "relative_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "mesh_env_id": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "internal_axis": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "grasp_link": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "support_surface",
+                            "container"
+                          ]
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "is_default": {
+                          "type": "boolean"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "object_target_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "object_target_frame": {
+                          "enum": [
+                            "parent",
+                            "world_axes"
+                          ]
+                        },
+                        "release_clearance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "rigidized_articulations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "locked_qpos"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "simulation_uid": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "locked_qpos": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                }
+              },
+              "dynamics": {
+                "enum": [
+                  "dynamic",
+                  "static",
+                  "kinematic",
+                  "unknown"
+                ]
+              },
+              "collision_role": {
+                "const": "none"
+              },
+              "semantic_type": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "default_grasp_affordance": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "joint_position_tolerance": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "link_transform_tolerance": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "affordances": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "const": "antipodal_grasp"
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "relative_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "mesh_env_id": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "internal_axis": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "grasp_link": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "support_surface",
+                            "container"
+                          ]
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "is_default": {
+                          "type": "boolean"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "object_target_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "object_target_frame": {
+                          "enum": [
+                            "parent",
+                            "world_axes"
+                          ]
+                        },
+                        "release_clearance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "entity_id",
+              "articulation_id",
+              "native_link_name"
+            ],
+            "properties": {
+              "entity_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "articulation_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "native_link_name": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^\\S(.*\\S)?$"
+                }
+              },
+              "dynamics": {
+                "enum": [
+                  "dynamic",
+                  "static",
+                  "kinematic",
+                  "unknown"
+                ]
+              },
+              "semantic_type": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "affordances": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "const": "antipodal_grasp"
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "relative_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "mesh_env_id": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "internal_axis": {
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          },
+                          "minItems": 3,
+                          "maxItems": 3
+                        },
+                        "grasp_link": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        }
+                      },
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "entity_id",
+                        "kind"
+                      ],
+                      "properties": {
+                        "entity_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "kind": {
+                          "enum": [
+                            "support_surface",
+                            "container"
+                          ]
+                        },
+                        "native_name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "is_default": {
+                          "type": "boolean"
+                        },
+                        "revision": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "^\\S(.*\\S)?$"
+                        },
+                        "aliases": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "^\\S(.*\\S)?$"
+                          }
+                        },
+                        "object_target_pose": {
+                          "description": "Pose transform as 16-element flat 4x4 matrix or {position, quaternion_xyzw|rotation_matrix|yaw_deg|euler_xyz_deg}.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "number"
+                              },
+                              "minItems": 16,
+                              "maxItems": 16
+                            },
+                            {
+                              "type": "object",
+                              "required": [
+                                "position"
+                              ],
+                              "properties": {
+                                "position": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Translation [x, y, z] in metres."
+                                },
+                                "quaternion_xyzw": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 4,
+                                  "maxItems": 4,
+                                  "description": "Unit quaternion in [x, y, z, w] order. Identity is [0, 0, 0, 1]."
+                                },
+                                "rotation_matrix": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "number"
+                                    },
+                                    "minItems": 3,
+                                    "maxItems": 3
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "3x3 rotation matrix rows."
+                                },
+                                "yaw_deg": {
+                                  "type": "number",
+                                  "description": "Yaw rotation around +Z in degrees."
+                                },
+                                "euler_xyz_deg": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "number"
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 3,
+                                  "description": "Intrinsic XYZ Euler angles [rx, ry, rz] in degrees."
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "object_target_frame": {
+                          "enum": [
+                            "parent",
+                            "world_axes"
+                          ]
+                        },
+                        "release_clearance": {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "cables": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "description": "Optional task-level defaults, skill options, and effect monitors. Omitted subsections use deterministic defaults.",
+      "properties": {
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S(.*\\S)?$"
+            },
+            "description": "Optional slot-to-resource overrides (e.g. {primary: right})."
+          },
+          "description": "Optional per-skill resource slot defaults."
+        },
+        "skill_options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pick_up",
+                  "place",
+                  "hand_over",
+                  "move_held_object",
+                  "move_end_effector",
+                  "move_joints",
+                  "slide",
+                  "pour",
+                  "axis_align",
+                  "coordinated_pickment",
+                  "push_object",
+                  "press",
+                  "twist",
+                  "open_door",
+                  "execute_demo_skill",
+                  "observed_cartesian_control"
+                ]
+              }
+            }
+          },
+          "description": "Per-call Atomic Skill option templates (kind is inferred for known call keys)."
+        },
+        "action_options": {
+          "type": "object",
+          "description": "Deprecated alias for skill_options."
+        },
+        "effect_monitors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "monitor_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
+              },
+              "params": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "Effect monitors for verified policies (omission auto-populates builtin.composite_effect rev 1)."
+        },
+        "skill_presets": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$"
+          }
+        },
+        "grounding_providers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "runtime_services": {
+      "type": "object",
+      "description": "Optional allowlisted task-specific runtime services.",
+      "properties": {
+        "grasp_pose_generators": {
+          "type": "object"
+        },
+        "grasp_pose_generator_overrides": {
+          "type": "object"
+        },
+        "hand_geometries": {
+          "type": "object"
+        },
+        "handover_pose_providers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "registered_semantic_lowerers": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "control_part_evidence": {
+          "type": "object"
+        },
+        "settle_presets": {
+          "type": "object"
+        },
+        "cable_material": {
+          "type": "object"
+        },
+        "nominal_motion_sources": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "demo_skills": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "asset_requirements": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

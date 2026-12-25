@@ -187,22 +187,47 @@ def plan_preview(
         deployment = resolve_gym_components(
             raw, base_dir=Path(cfg.deployment).parent
         ).config
+        from embodichain.utils.config_paths import (
+            resolve_component_path,
+            resolve_config_path,
+        )
+
         for key in ("program", "integration", "execution_policy"):
             value = deployment.get("task_program", {}).get(key)
+            resolver = (
+                (
+                    lambda ref: resolve_component_path(
+                        ref,
+                        category="execution_policies",
+                        base_dir=Path(cfg.deployment).parent,
+                    )
+                )
+                if key == "execution_policy"
+                else (
+                    lambda ref: resolve_config_path(
+                        ref, base_dir=Path(cfg.deployment).parent
+                    )
+                )
+            )
             if isinstance(value, str):
-                deployment["task_program"][key] = str(
-                    (Path(cfg.deployment).parent / value).resolve()
-                )
+                deployment["task_program"][key] = str(resolver(value).resolve())
             elif isinstance(value, dict) and isinstance(value.get("component"), str):
-                value["component"] = str(
-                    (Path(cfg.deployment).parent / value["component"]).resolve()
-                )
+                value["component"] = str(resolver(value["component"]).resolve())
         if "embodiment" in raw:
             deployment.pop("robot", None)
             deployment.pop("sensor", None)
-            embodiment = deepcopy(raw["embodiment"])
+            raw_embodiment = raw["embodiment"]
+            embodiment = (
+                {"component": raw_embodiment}
+                if isinstance(raw_embodiment, str)
+                else deepcopy(raw_embodiment)
+            )
             embodiment["component"] = str(
-                (Path(cfg.deployment).parent / embodiment["component"]).resolve()
+                resolve_component_path(
+                    embodiment["component"],
+                    category="embodiments",
+                    base_dir=Path(cfg.deployment).parent,
+                ).resolve()
             )
             deployment["embodiment"] = embodiment
     points, roles = boundary_samples(len(axes), interior, cfg.seed)

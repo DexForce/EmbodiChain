@@ -153,6 +153,8 @@ def test_hand_over_registers_plain_embodied_env_from_config() -> None:
 
 def test_hand_over_gym_config_selects_packaged_program_without_contact_sensor() -> None:
     """Normal startup selects the semantic program and needs no contact sensor."""
+    from embodichain.utils.config_paths import resolve_component_path
+
     payload = _gym_payload()
     environment = load_config(_gym_config_path().parent / "env.yaml")
 
@@ -160,20 +162,20 @@ def test_hand_over_gym_config_selects_packaged_program_without_contact_sensor() 
     assert payload["task_program"] == {
         "program": "task_program/program.yaml",
         "integration": "task_program/integration.yaml",
-        "execution_policy": (
-            "../../../components/execution_policies/sequential_ik_verified.yaml"
-        ),
+        "execution_policy": "sequential_ik_verified",
     }
     assert payload["environment"] == {"component": "env.yaml"}
-    assert payload["embodiment"]["component"] == (
-        "../../../components/embodiments/dual_ur5_dh_pgi_140_80.yaml"
-    )
+    assert payload["embodiment"]["component"] == "dual_ur5_dh_pgi_140_80"
     assert set(payload["embodiment"]["overrides"]) == {"init_qpos"}
     assert list(_configured_env_cfg().robot.init_qpos) == (
         payload["embodiment"]["overrides"]["init_qpos"]
     )
     embodiment = load_config(
-        _gym_config_path().parent / payload["embodiment"]["component"]
+        resolve_component_path(
+            payload["embodiment"]["component"],
+            category="embodiments",
+            base_dir=_gym_config_path().parent,
+        )
     )
     evidence = embodiment["skill_profile"]["runtime_services"]["control_part_evidence"]
     assert embodiment["embodiment_id"] == _PROFILE_ID

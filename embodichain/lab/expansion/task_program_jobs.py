@@ -357,8 +357,15 @@ def derive_grasp_expansion_deployment(
     snapshot["task_program"]["integration"] = str(integration_path.resolve())
     generator_overrides = settings.get("grasp_generators", {})
     if generator_overrides:
-        embodiment_path = resolve_config_path(
-            snapshot["embodiment"]["component"], base_dir=deployment.parent
+        from embodichain.utils.config_paths import resolve_component_path
+
+        raw_embodiment = snapshot["embodiment"]
+        if isinstance(raw_embodiment, str):
+            snapshot["embodiment"] = {"component": raw_embodiment}
+        embodiment_path = resolve_component_path(
+            snapshot["embodiment"]["component"],
+            category="embodiments",
+            base_dir=deployment.parent,
         )
         embodiment = load_mapping(embodiment_path)
         generators = (

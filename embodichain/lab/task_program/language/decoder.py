@@ -329,6 +329,49 @@ def _expect_list(value: object, *, path: ConfigPath) -> list[object]:
     return value
 
 
+_MISPLACED_FIELD_HINTS: dict[str, str] = {
+    "speed": (
+        " Motion timing and speed belong in execution_policy "
+        "(e.g. execution_policy.overrides.motion.velocity_limit or sample_count)."
+    ),
+    "velocity": (
+        " Motion speed belongs in execution_policy "
+        "(e.g. execution_policy.overrides.motion.velocity_limit)."
+    ),
+    "velocity_limit": (" Motion limits belong in execution_policy.overrides.motion."),
+    "acceleration_limit": (
+        " Motion limits belong in execution_policy.overrides.motion."
+    ),
+    "sample_count": (
+        " Trajectory sampling count belongs in execution_policy.overrides.motion."
+    ),
+    "planner": " Planner selection belongs in execution_policy.planner.",
+    "timeout": (
+        " Skill timeouts belong in execution_policy.overrides.recovery.skill_timeout."
+    ),
+    "skill_timeout": (
+        " Skill timeouts belong in execution_policy.overrides.recovery.skill_timeout."
+    ),
+    "robot": (" Robot and sensor definitions belong in embodiment, not program.yaml."),
+    "embodiment": (
+        " Embodiment selection belongs in the runnable deployment YAML, not program.yaml."
+    ),
+    "physics": (
+        " Physics backend selection belongs in the physical environment component, "
+        "not program.yaml."
+    ),
+    "pre_grasp_distance": (
+        " Grasp/placement tuning belongs in integration.yaml under profile.skill_options."
+    ),
+    "lift_height": (
+        " Grasp/placement tuning belongs in integration.yaml under profile.skill_options."
+    ),
+    "hand_interp_steps": (
+        " Gripper interpolation tuning belongs in integration.yaml under profile.skill_options."
+    ),
+}
+
+
 def _validate_fields(
     value: dict[str, object],
     *,
@@ -340,10 +383,11 @@ def _validate_fields(
     unknown = sorted(set(value).difference(allowed))
     if unknown:
         field_name = unknown[0]
+        hint = _MISPLACED_FIELD_HINTS.get(field_name, "")
         raise _error(
             "unknown_field",
             (*path, field_name),
-            f"Unknown field {field_name!r}; allowed fields are {sorted(allowed)}.",
+            f"Unknown field {field_name!r}; allowed fields are {sorted(allowed)}.{hint}",
         )
     missing = sorted(required.difference(value))
     if missing:

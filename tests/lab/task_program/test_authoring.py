@@ -252,3 +252,121 @@ def test_unknown_shorthand_action_points_to_the_authored_action_name():
     with pytest.raises(TaskProgramDecodeError) as error:
         decode_task_program(data)
     assert error.value.path == ("program", 0, "unsupported_action")
+
+
+def test_optional_targets_and_pose_orientation_shorthands_match_canonical_identity():
+    import math
+    from embodichain.utils.math import quat_from_euler_xyz
+
+    minimal = {
+        "program_id": "minimal",
+        "integration": _integration().to_dict(),
+        "program": [{"pick": {"object": "cube"}}],
+    }
+    explicit = {**minimal, "targets": {}}
+    registry, _ = _scene_registry()
+    compiler = TaskProgramCompiler(SceneManifest.from_registry(registry))
+    assert task_program_fingerprint(
+        compiler.compile(decode_task_program(minimal))
+    ) == task_program_fingerprint(compiler.compile(decode_task_program(explicit)))
+
+    euler_deg = [15.0, -20.0, 90.0]
+    expected_quat = quat_from_euler_xyz(
+        torch.tensor([math.radians(euler_deg[0])]),
+        torch.tensor([math.radians(euler_deg[1])]),
+        torch.tensor([math.radians(euler_deg[2])]),
+    )[0].tolist()
+    shorthand_targets = {
+        "program_id": "targets_ergonomics",
+        "integration": _integration().to_dict(),
+        "targets": {
+            "identity_pose": {"position": [0.1, 0.2, 0.3]},
+            "yaw_pose": {"position": [0.1, 0.2, 0.3], "yaw_deg": 90},
+            "euler_pose": {"position": [0.1, 0.2, 0.3], "euler_xyz_deg": euler_deg},
+            "rel_pose": {"entity": "cube", "position": [0.0, 0.0, 0.1]},
+            "cycle": {"values": [{"position": [0.0, 0.0, 0.1]}]},
+        },
+        "program": [{"place": {"object": "cube", "at": "identity_pose"}}],
+    }
+    decoded = decode_task_program(shorthand_targets)
+    assert decoded.targets["identity_pose"].quaternion_xyzw == (0.0, 0.0, 0.0, 1.0)
+    assert decoded.targets["rel_pose"].frame == "parent"
+    assert decoded.targets["rel_pose"].quaternion_xyzw == (0.0, 0.0, 0.0, 1.0)
+    assert decoded.targets["cycle"].values[0].quaternion_xyzw == (0.0, 0.0, 0.0, 1.0)
+    assert decoded.targets["yaw_pose"].quaternion_xyzw == pytest.approx(
+        (0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4))
+    )
+    assert decoded.targets["euler_pose"].quaternion_xyzw == pytest.approx(
+        expected_quat, abs=1e-6
+    )
+
+    ambiguous = deepcopy(shorthand_targets)
+    ambiguous["targets"]["bad"] = {
+        "position": [0.0, 0.0, 0.1],
+        "yaw_deg": 90,
+        "quaternion_xyzw": [0.0, 0.0, 0.0, 1.0],
+    }
+    with pytest.raises(TaskProgramDecodeError) as error:
+        decode_task_program(ambiguous)
+    assert error.value.code == "ambiguous_orientation"
+    assert error.value.path == ("targets", "bad")
+
+
+def test_registered_call_shorthands_expand_identically_and_preserve_error_paths():
+    shorthand = {
+        "program_id": "shorthand_registered",
+        "integration": _integration().to_dict(),
+        "program": [
+            {"slide": {"handle": "drawer_handle", "resources": {"primary": "arm"}}},
+            {"park": {}},
+            {"pour": {"object": "cube"}},
+        ],
+    }
+    explicit = {
+        "program_id": "shorthand_registered",
+        "integration": _integration().to_dict(),
+        "targets": {},
+        "program": [
+            {
+                "registered": {
+                    "call_id": "simulation.articulation_link_slide",
+                    "arguments": {"handle": "drawer_handle"},
+                    "resources": {"primary": "arm"},
+                }
+            },
+            {
+                "registered": {
+                    "call_id": "simulation.park",
+                    "arguments": {},
+                }
+            },
+            {
+                "registered": {
+                    "call_id": "simulation.pour",
+                    "arguments": {"object": "cube"},
+                }
+            },
+        ],
+    }
+    assert (
+        decode_task_program(shorthand).to_dict()
+        == decode_task_program(explicit).to_dict()
+    )
+
+    bad = deepcopy(shorthand)
+    bad["program"][0]["slide"]["handle"] = "eval(1+1)"
+    with pytest.raises(TaskProgramDecodeError) as error:
+        decode_task_program(bad)
+    assert error.value.code == "executable_expression"
+    assert error.value.path == ("program", 0, "slide", "handle")
+
+
+def test_misplaced_field_error_includes_owner_hint():
+    data = _data()
+    data["program"] = {
+        "repeat": {"count": 2, "speed": 0.5, "body": [{"pick": {"object": "cube"}}]}
+    }
+    with pytest.raises(TaskProgramDecodeError, match="execution_policy") as error:
+        decode_task_program(data)
+    assert error.value.code == "unknown_field"
+    assert error.value.path == ("program", "repeat", "speed")

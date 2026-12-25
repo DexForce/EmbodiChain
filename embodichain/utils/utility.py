@@ -370,10 +370,10 @@ def load_config(path: str | Path) -> Dict[str, Any]:
     if config_format == "json":
         return load_json(str(path))
 
-    import yaml
+    from embodichain.utils._yaml import safe_load_yaml
 
     with path.open("r", encoding="utf-8") as file:
-        config = yaml.safe_load(file) or {}
+        config = safe_load_yaml(file) or {}
 
     if not isinstance(config, dict):
         raise TypeError(

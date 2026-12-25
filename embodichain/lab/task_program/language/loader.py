@@ -25,6 +25,8 @@ from pathlib import Path
 
 import yaml
 
+from embodichain.utils._yaml import Yaml12SafeLoader
+
 from .schema import TaskProgramCfg, TaskProgramIntegrationCfg
 from .decoder import (
     TaskProgramDecodeError,
@@ -257,8 +259,8 @@ def _bind_task_program_integration(
     return bound
 
 
-class _UniqueKeySafeLoader(yaml.SafeLoader):
-    """YAML safe loader that also rejects ambiguous duplicate keys."""
+class _UniqueKeySafeLoader(Yaml12SafeLoader):
+    """YAML safe loader using YAML 1.2 booleans and rejecting duplicate keys."""
 
 
 def _construct_unique_yaml_mapping(

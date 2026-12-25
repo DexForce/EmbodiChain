@@ -21,10 +21,60 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+import math
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["NormalizedTaskProgram", "normalize_task_program"]
+__all__ = [
+    "NormalizedTaskProgram",
+    "REGISTERED_CALL_SHORTHANDS",
+    "normalize_task_program",
+]
+
+REGISTERED_CALL_SHORTHANDS: Mapping[str, str] = MappingProxyType(
+    {
+        "slide": "simulation.articulation_link_slide",
+        "park": "simulation.park",
+        "pour": "simulation.pour",
+        "move_end_effector": "simulation.move_end_effector",
+        "axis_align": "simulation.axis_align",
+        "place_relative": "simulation.place_relative",
+        "push_object": "simulation.push_object",
+        "press": "simulation.press",
+        "twist": "simulation.twist",
+        "open_door": "simulation.open_door",
+        "coordinated_transport": "simulation.coordinated_transport",
+    }
+)
+"""Closed shorthand action aliases expanding to allowlisted registered calls."""
+
+_IDENTITY_QUATERNION_XYZW = (0.0, 0.0, 0.0, 1.0)
+
+
+def _clean_zero(value: float) -> float:
+    """Normalize negative zero so equivalent poses produce identical floats."""
+    return 0.0 if value == 0.0 else value
+
+
+def _euler_xyz_deg_to_quat_xyzw(
+    roll_deg: float, pitch_deg: float, yaw_deg: float
+) -> list[float]:
+    """Convert XYZ Euler angles in degrees to a unit XYZW quaternion.
+
+    Matches :func:`embodichain.utils.math.quat_from_euler_xyz` without
+    importing ``torch``.
+    """
+    half_r = math.radians(roll_deg) * 0.5
+    half_p = math.radians(pitch_deg) * 0.5
+    half_y = math.radians(yaw_deg) * 0.5
+    cr, sr = math.cos(half_r), math.sin(half_r)
+    cp, sp = math.cos(half_p), math.sin(half_p)
+    cy, sy = math.cos(half_y), math.sin(half_y)
+    qw = cy * cr * cp + sy * sr * sp
+    qx = cy * sr * cp - sy * cr * sp
+    qy = cy * cr * sp + sy * sr * cp
+    qz = sy * cr * cp - cy * sr * sp
+    return [_clean_zero(qx), _clean_zero(qy), _clean_zero(qz), _clean_zero(qw)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +116,92 @@ def normalize_task_program(
     )
     locations = {(): ()}
 
-    def fail(path, message):
-        raise TaskProgramDecodeError("invalid_shorthand", path, message)
+    def fail(path, message, *, code: str = "invalid_shorthand"):
+        raise TaskProgramDecodeError(code, path, message)
+
+    def pose_orientation(value: dict[str, Any], original, canonical) -> dict[str, Any]:
+        result = dict(value)
+        orientation_keys = [
+            key
+            for key in ("quaternion_xyzw", "yaw_deg", "euler_xyz_deg")
+            if key in result
+        ]
+        if len(orientation_keys) > 1:
+            fail(
+                original,
+                "Specify at most one of 'quaternion_xyzw', 'yaw_deg', or "
+                "'euler_xyz_deg'.",
+                code="ambiguous_orientation",
+            )
+        if not orientation_keys:
+            if "position" in result:
+                result["quaternion_xyzw"] = list(_IDENTITY_QUATERNION_XYZW)
+                locations[(*canonical, "quaternion_xyzw")] = original
+            return result
+        key = orientation_keys[0]
+        if key == "yaw_deg":
+            yaw = result.pop("yaw_deg")
+            if type(yaw) not in (int, float) or not math.isfinite(float(yaw)):
+                fail(
+                    (*original, "yaw_deg"),
+                    "yaw_deg must be a finite number.",
+                    code="invalid_number",
+                )
+            result["quaternion_xyzw"] = _euler_xyz_deg_to_quat_xyzw(
+                0.0, 0.0, float(yaw)
+            )
+            locations[(*canonical, "quaternion_xyzw")] = (*original, "yaw_deg")
+        elif key == "euler_xyz_deg":
+            angles = result.pop("euler_xyz_deg")
+            if type(angles) is not list or len(angles) != 3:
+                fail(
+                    (*original, "euler_xyz_deg"),
+                    "euler_xyz_deg must contain exactly three numbers [rx, ry, rz].",
+                    code="invalid_pose_shape",
+                )
+            for idx, angle in enumerate(angles):
+                if type(angle) not in (int, float) or not math.isfinite(float(angle)):
+                    fail(
+                        (*original, "euler_xyz_deg", idx),
+                        "euler_xyz_deg components must be finite numbers.",
+                        code="invalid_number",
+                    )
+            result["quaternion_xyzw"] = _euler_xyz_deg_to_quat_xyzw(
+                float(angles[0]), float(angles[1]), float(angles[2])
+            )
+            locations[(*canonical, "quaternion_xyzw")] = (*original, "euler_xyz_deg")
+        return result
+
+    def target_entry(value, original, canonical):
+        locations[canonical] = original
+        if type(value) is not dict:
+            return value
+        result = dict(value)
+        if "kind" not in result:
+            if "values" in result:
+                result["kind"] = "cyclic_pose"
+                locations[(*canonical, "kind")] = original
+            elif "entity" in result:
+                result["kind"] = "scene_relative"
+                locations[(*canonical, "kind")] = original
+            elif "position" in result:
+                result["kind"] = "pose"
+                locations[(*canonical, "kind")] = original
+        kind = result.get("kind")
+        if kind in ("pose", "scene_relative"):
+            return pose_orientation(result, original, canonical)
+        if kind == "cyclic_pose" and type(result.get("values")) is list:
+            result["values"] = [
+                (
+                    pose_orientation(
+                        item, (*original, "values", idx), (*canonical, "values", idx)
+                    )
+                    if type(item) is dict
+                    else item
+                )
+                for idx, item in enumerate(result["values"])
+            ]
+        return result
 
     def reference(value, original, canonical):
         if type(value) is str:
@@ -83,7 +217,8 @@ def normalize_task_program(
         result = dict(value)
         if generated_kind:
             locations[(*canonical, "kind")] = original
-        if result.get("kind") == "demo_skill":
+        call_kind = result.get("kind")
+        if call_kind == "demo_skill":
             if set(result) - {"kind", "skill", "roles", "resources"}:
                 fail(original, "Demo Skill accepts only skill, roles and resources.")
             alias = result.get("skill")
@@ -99,6 +234,22 @@ def normalize_task_program(
                 "resources": result.get("resources", {}),
             }
             locations[(*canonical, "arguments")] = (*original, "roles")
+        elif generated_kind and call_kind in REGISTERED_CALL_SHORTHANDS:
+            call_id = REGISTERED_CALL_SHORTHANDS[call_kind]
+            result.pop("kind")
+            resources = result.pop("resources", {})
+            arguments = result
+            locations[(*canonical, "call_id")] = original
+            locations[(*canonical, "arguments")] = original
+            locations[(*canonical, "resources")] = (*original, "resources")
+            for arg_key in arguments:
+                locations[(*canonical, "arguments", arg_key)] = (*original, arg_key)
+            result = {
+                "kind": "registered",
+                "call_id": call_id,
+                "arguments": arguments,
+                "resources": resources,
+            }
         for name in ("at", "final_target"):
             if name in result:
                 result[name] = reference(
@@ -215,6 +366,17 @@ def normalize_task_program(
             )
         return value
 
-    if type(owned) is dict and "program" in owned:
-        owned["program"] = node(owned["program"], ("program",), ("program",))
+    if type(owned) is dict:
+        if "program" in owned and "targets" not in owned:
+            owned["targets"] = {}
+            locations[("targets",)] = ()
+        if type(owned.get("targets")) is dict:
+            owned["targets"] = {
+                target_id: target_entry(
+                    entry, ("targets", target_id), ("targets", target_id)
+                )
+                for target_id, entry in owned["targets"].items()
+            }
+        if "program" in owned:
+            owned["program"] = node(owned["program"], ("program",), ("program",))
     return NormalizedTaskProgram(owned, MappingProxyType(locations))

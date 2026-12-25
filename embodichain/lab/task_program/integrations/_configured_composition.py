@@ -28,9 +28,15 @@ if TYPE_CHECKING:
     from embodichain.lab.task_program.language.schema import TaskProgramCfg
     from .catalog import TaskProgramIntegrationCatalog
 
-from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
+from embodichain.lab.task_program.language.authoring import (
+    NormalizedTaskProgram,
+    REGISTERED_CALL_SHORTHANDS,
+)
 from embodichain.lab.task_program.language.schema import TaskProgramIntegrationCfg
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.config_paths import (
+    resolve_component_path,
+    resolve_config_path,
+)
 from embodichain.planner_registry import planner_type_names
 from embodichain.utils.utility import load_config
 
@@ -96,6 +102,225 @@ _EXECUTION_POLICY_OVERRIDE_FIELDS = {
     ),
     "recovery": frozenset({"skill_timeout", "goal_rotation_threshold"}),
 }
+_CALL_TO_SKILL_KIND: dict[str, str] = {
+    "pick": "pick_up",
+    "place": "place",
+    "hand_over": "hand_over",
+    "move_held_object": "move_held_object",
+    "simulation.move_held_object": "move_held_object",
+    "simulation.articulation_link_slide": "slide",
+    "simulation.park": "move_joints",
+    "simulation.move_end_effector": "move_end_effector",
+    "simulation.pour": "pour",
+    "simulation.axis_align": "axis_align",
+    "simulation.coordinated_transport": "coordinated_pickment",
+    "simulation.push_object": "push_object",
+    "simulation.press": "press",
+    "simulation.twist": "twist",
+    "simulation.open_door": "open_door",
+    "simulation.place_relative": "place",
+    "simulation.kinematic_joint_replay": "move_joints",
+    "simulation.joint_trajectory_phase": "move_joints",
+    "simulation.cable_pickup": "pick_up",
+    "simulation.cable_place": "place",
+    "simulation.material_slice": "move_end_effector",
+}
+_LOWERER_KIND_TO_CALL_AND_SKILL: dict[str, tuple[str, str]] = {
+    "articulation_link_slide": ("simulation.articulation_link_slide", "slide"),
+    "park": ("simulation.park", "move_joints"),
+    "move_end_effector": ("simulation.move_end_effector", "move_end_effector"),
+    "move_held_object": ("simulation.move_held_object", "move_held_object"),
+    "pour": ("simulation.pour", "pour"),
+    "axis_align": ("simulation.axis_align", "axis_align"),
+    "coordinated_transport": (
+        "simulation.coordinated_transport",
+        "coordinated_pickment",
+    ),
+    "push_object": ("simulation.push_object", "push_object"),
+    "press": ("simulation.press", "press"),
+    "twist": ("simulation.twist", "twist"),
+    "open_door": ("simulation.open_door", "open_door"),
+    "place_relative": ("simulation.place_relative", "place"),
+    "kinematic_joint_replay": ("simulation.kinematic_joint_replay", "move_joints"),
+    "joint_trajectory_phase": ("simulation.joint_trajectory_phase", "move_joints"),
+    "material_slice": ("simulation.material_slice", "move_end_effector"),
+}
+_SINGLE_SLOT_SKILL_KINDS = frozenset(
+    {
+        "pick_up",
+        "place",
+        "move_held_object",
+        "slide",
+        "move_joints",
+        "move_end_effector",
+        "pour",
+        "axis_align",
+        "push_object",
+        "press",
+        "twist",
+        "open_door",
+        "execute_demo_skill",
+    }
+)
+_GRASP_REQUIRED_SKILL_KINDS = frozenset(
+    {"pick_up", "place", "slide", "pour", "axis_align"}
+)
+_VERIFIED_MONITOR_BUILTIN_CALLS = frozenset(
+    {"pick", "place", "hand_over", "move_held_object"}
+)
+_DEFAULT_EFFECT_MONITOR = {
+    "monitor_id": "builtin.composite_effect",
+    "revision": "1",
+}
+
+
+def _canonical_call_key(key: str) -> str:
+    """Expand a registered-call shorthand key to its canonical semantic call ID."""
+    return REGISTERED_CALL_SHORTHANDS.get(key, key)
+
+
+def _normalize_call_keyed_mapping(
+    raw: Mapping[str, object], *, path: str
+) -> dict[str, object]:
+    """Normalize shorthand call keys while rejecting duplicate canonical collisions."""
+    result: dict[str, object] = {}
+    for key, value in raw.items():
+        name = _identifier(key, path=f"{path} keys")
+        canonical = _canonical_call_key(name)
+        if canonical in result:
+            raise ValueError(
+                f"{path} declares duplicate call key {canonical!r} "
+                f"(conflicts with shorthand {name!r})."
+            )
+        result[canonical] = deepcopy(value)
+    return result
+
+
+def _normalize_profile_defaults(
+    raw: Mapping[str, object], *, path: str
+) -> dict[str, object]:
+    """Normalize semantic-call aliases in profile.defaults to atomic skill IDs."""
+    result: dict[str, object] = {}
+    for key, value in raw.items():
+        name = _identifier(key, path=f"{path} keys")
+        canonical_call = _canonical_call_key(name)
+        skill_key = _CALL_TO_SKILL_KIND.get(canonical_call, name)
+        if skill_key in result:
+            raise ValueError(
+                f"{path} declares duplicate skill default {skill_key!r} "
+                f"(conflicts with alias {name!r})."
+            )
+        result[skill_key] = deepcopy(value)
+    return result
+
+
+def _infer_default_skill_options(
+    runtime_services: Mapping[str, object],
+) -> dict[str, dict[str, object]]:
+    """Build standard default skill_options when profile.skill_options is omitted."""
+    options: dict[str, dict[str, object]] = {
+        "pick": {"kind": "pick_up"},
+        "place": {"kind": "place"},
+    }
+    if runtime_services.get("handover_pose_providers"):
+        options["hand_over"] = {"kind": "hand_over"}
+    lowerers = runtime_services.get("registered_semantic_lowerers", ())
+    if isinstance(lowerers, Sequence) and not isinstance(lowerers, (str, bytes)):
+        for item in lowerers:
+            if isinstance(item, Mapping):
+                kind = item.get("kind")
+                if isinstance(kind, str) and kind in _LOWERER_KIND_TO_CALL_AND_SKILL:
+                    call_id, skill_kind = _LOWERER_KIND_TO_CALL_AND_SKILL[kind]
+                    options.setdefault(call_id, {"kind": skill_kind})
+    return options
+
+
+def _infer_profile_defaults(
+    *,
+    skill_profile: Mapping[str, object],
+    skill_options: Mapping[str, object],
+) -> dict[str, dict[str, str]]:
+    """Infer unambiguous resource defaults from the selected embodiment profile."""
+    resources = skill_profile.get("resources", ())
+    if not isinstance(resources, Sequence) or isinstance(resources, (str, bytes)):
+        return {}
+    by_id: dict[str, Mapping[str, object]] = {}
+    for resource in resources:
+        if isinstance(resource, Mapping) and isinstance(
+            resource.get("resource_id"), str
+        ):
+            by_id[resource["resource_id"]] = resource
+    default_primary: str | None = None
+    if "primary_manipulator" in by_id:
+        default_primary = "primary_manipulator"
+    elif len(by_id) == 1:
+        default_primary = next(iter(by_id))
+
+    def _endpoint_ids(resource_id: str) -> set[str]:
+        resource = by_id.get(resource_id, {})
+        endpoints = resource.get("endpoints", ())
+        if not isinstance(endpoints, Sequence) or isinstance(endpoints, (str, bytes)):
+            return set()
+        return {
+            ep["endpoint_id"]
+            for ep in endpoints
+            if isinstance(ep, Mapping) and isinstance(ep.get("endpoint_id"), str)
+        }
+
+    defaults: dict[str, dict[str, str]] = {}
+    primary_endpoints = (
+        _endpoint_ids(default_primary) if default_primary is not None else set()
+    )
+    for entry in skill_options.values():
+        if not isinstance(entry, Mapping):
+            continue
+        skill_kind = entry.get("kind")
+        if not isinstance(skill_kind, str):
+            continue
+        if skill_kind in _SINGLE_SLOT_SKILL_KINDS and default_primary is not None:
+            if "motion" not in primary_endpoints:
+                continue
+            if (
+                skill_kind in _GRASP_REQUIRED_SKILL_KINDS
+                and "grasp" not in primary_endpoints
+            ):
+                continue
+            defaults.setdefault(skill_kind, {"primary": default_primary})
+        elif skill_kind == "hand_over" and {"left", "right"} <= set(by_id):
+            left_eps = _endpoint_ids("left")
+            right_eps = _endpoint_ids("right")
+            if {"motion", "grasp"} <= left_eps and {"motion", "grasp"} <= right_eps:
+                defaults.setdefault(
+                    "hand_over", {"source": "left", "destination": "right"}
+                )
+    return defaults
+
+
+def _infer_effect_monitors(
+    *,
+    effect_assurance: object,
+    skill_options: Mapping[str, object],
+    runtime_services: Mapping[str, object],
+) -> dict[str, dict[str, object]]:
+    """Derive standard effect monitors when profile.effect_monitors is omitted."""
+    if effect_assurance != "verified":
+        return {}
+    has_routed_transport = False
+    lowerers = runtime_services.get("registered_semantic_lowerers", ())
+    if isinstance(lowerers, Sequence) and not isinstance(lowerers, (str, bytes)):
+        has_routed_transport = any(
+            isinstance(item, Mapping)
+            and item.get("kind") == "move_held_object"
+            and "routes" in item
+            for item in lowerers
+        )
+    monitors: dict[str, dict[str, object]] = {}
+    for call_id in skill_options:
+        if call_id in _VERIFIED_MONITOR_BUILTIN_CALLS or (
+            call_id == "simulation.move_held_object" and has_routed_transport
+        ):
+            monitors[call_id] = deepcopy(_DEFAULT_EFFECT_MONITOR)
+    return monitors
 
 
 def _component_path(
@@ -104,10 +329,15 @@ def _component_path(
     base_dir: Path,
     path: str,
     suffixes: frozenset[str],
+    category: str | None = None,
 ) -> Path:
-    """Resolve one packaged or owner-relative Task Program component path."""
+    """Resolve one packaged, named, or owner-relative Task Program component path."""
     selected = _identifier(value, path=path)
-    component_path = resolve_config_path(selected, base_dir=base_dir).resolve()
+    component_path = (
+        resolve_component_path(selected, category=category, base_dir=base_dir).resolve()
+        if category is not None
+        else resolve_config_path(selected, base_dir=base_dir).resolve()
+    )
     if component_path.suffix.lower() not in suffixes:
         rendered = sorted(suffixes)
         raise ValueError(f"{path} must use one of {rendered}: {component_path}.")
@@ -341,6 +571,7 @@ def _resolve_execution_policy(
             base_dir=base_dir,
             path=component_field,
             suffixes=frozenset({".yaml", ".yml"}),
+            category="execution_policies",
         )
     )
     raw_policy = (
@@ -356,7 +587,6 @@ def _resolve_execution_policy(
                 {
                     "policy_id",
                     "preset_id",
-                    "requires",
                     "motion",
                     "tracking",
                     "recovery",
@@ -365,9 +595,21 @@ def _resolve_execution_policy(
                     "effect_assurance",
                 }
             ),
-            optional=frozenset({"required_planner", "planner"}),
+            optional=frozenset({"requires", "required_planner", "planner"}),
         )
     )
+    if "requires" in policy:
+        policy_req = _mapping(
+            policy["requires"],
+            path="execution policy.requires",
+            required=frozenset(),
+            optional=frozenset({"embodiment_contract"}),
+        )
+        if "embodiment_contract" in policy_req:
+            _identifier(
+                policy_req["embodiment_contract"],
+                path="execution policy.requires.embodiment_contract",
+            )
     _identifier(policy["policy_id"], path="execution policy.policy_id")
     policy["recovery"] = _normalize_recovery_policy_keys(
         policy["recovery"], path="execution policy.recovery"
@@ -429,11 +671,15 @@ def _apply_integration_overrides(
             required=frozenset(),
             optional=frozenset({"embodiment_contract"}),
         )
+        result.setdefault("requires", {})
+        result["requires"] = _owned_mapping(
+            result["requires"], path="task integration.requires"
+        )
         result["requires"].update(deepcopy(dict(requirements)))
     if "profile" in patch:
         result["profile"] = _owned_mapping(
             _normalize_skill_options_key(
-                result["profile"], path="task integration.profile"
+                result.get("profile", {}), path="task integration.profile"
             ),
             path="task integration.profile",
         )
@@ -447,8 +693,11 @@ def _apply_integration_overrides(
             profile.get("defaults", {}), path="integration.overrides.profile.defaults"
         )
         for name, value in defaults.items():
-            existing = result["profile"]["defaults"]
-            if name not in existing:
+            existing = result["profile"].get("defaults", {})
+            canonical_name = _canonical_call_key(name)
+            existing_by_canonical = {_canonical_call_key(k): k for k in existing}
+            target_key = existing_by_canonical.get(canonical_name)
+            if target_key is None:
                 raise ValueError(
                     f"Integration override names undeclared resource default {name!r}."
                 )
@@ -456,11 +705,11 @@ def _apply_integration_overrides(
                 value,
                 path=f"integration.overrides.profile.defaults.{name}",
                 required=frozenset(),
-                optional=frozenset(existing[name]),
+                optional=frozenset(existing[target_key]),
             )
-            existing[name] = deepcopy(dict(existing[name]))
+            existing[target_key] = deepcopy(dict(existing[target_key]))
             for slot, resource in resources.items():
-                existing[name][slot] = _identifier(
+                existing[target_key][slot] = _identifier(
                     resource,
                     path=f"integration.overrides.profile.defaults.{name}.{slot}",
                 )
@@ -483,8 +732,16 @@ def _apply_integration_overrides(
                 "preserve_current_object_orientation",
             }
         )
+        if options and "skill_options" not in result["profile"]:
+            result["profile"]["skill_options"] = _infer_default_skill_options(
+                result.get("runtime_services", {})
+            )
         for name, value in options.items():
-            if name not in result["profile"]["skill_options"]:
+            existing = result["profile"].get("skill_options", {})
+            canonical_name = _canonical_call_key(name)
+            existing_by_canonical = {_canonical_call_key(k): k for k in existing}
+            target_key = existing_by_canonical.get(canonical_name)
+            if target_key is None:
                 raise ValueError(
                     f"Integration override names undeclared skill {name!r}."
                 )
@@ -494,9 +751,11 @@ def _apply_integration_overrides(
                 required=frozenset(),
                 optional=allowed,
             )
-            existing = result["profile"]["skill_options"]
-            existing[name] = {
-                **deepcopy(dict(existing[name])),
+            base_entry = deepcopy(dict(existing[target_key]))
+            if "kind" not in base_entry and canonical_name in _CALL_TO_SKILL_KIND:
+                base_entry["kind"] = _CALL_TO_SKILL_KIND[canonical_name]
+            existing[target_key] = {
+                **base_entry,
                 **deepcopy(dict(fields)),
             }
     return result
@@ -543,18 +802,22 @@ def _select_integration(
     integration = _mapping(
         integration_source,
         path="task integration",
-        required=frozenset(
+        required=frozenset({"program_id", "scene_binding"}),
+        optional=frozenset(
             {
                 "integration_id",
-                "program_id",
                 "requires",
-                "scene_binding",
                 "profile",
+                "runtime_services",
+                "asset_requirements",
             }
         ),
-        optional=frozenset({"runtime_services", "asset_requirements"}),
     )
     integration = deepcopy(dict(integration))
+    program_id = _identifier(
+        integration["program_id"], path="task integration.program_id"
+    )
+    integration.setdefault("integration_id", f"{program_id}_integration")
     if "asset_requirements" in integration:
         from embodichain.lab.task_program.semantics.asset_requirements import (
             AssetRequirements,
@@ -704,76 +967,332 @@ def _resolve_task_program_components(
     return program_source, integration, policy
 
 
+def _collect_program_semantic_calls(program_source: object) -> frozenset[str]:
+    """Best-effort offline scan of semantic call IDs referenced by a program source.
+
+    Used strictly for ergonomic defaults (auto-enabling stateless ``park`` and
+    filling omitted default ``skill_options``). Syntax or schema validation is
+    left entirely to the strict program loader so authored errors stay intact.
+    """
+    from embodichain.lab.task_program.language.authoring import NormalizedTaskProgram
+    from embodichain.lab.task_program.language.loader import _read_task_program_data
+
+    declaration: object = None
+    try:
+        if isinstance(program_source, NormalizedTaskProgram):
+            declaration = program_source.declaration
+        elif isinstance(program_source, _ProgramComponentOverrides):
+            declaration = _read_task_program_data(program_source.path)
+        elif isinstance(program_source, Path):
+            declaration = _read_task_program_data(program_source)
+        elif isinstance(program_source, Mapping):
+            declaration = program_source
+    except Exception:
+        return frozenset()
+    if not isinstance(declaration, Mapping):
+        return frozenset()
+
+    calls: set[str] = set()
+    builtin_calls = frozenset({"pick", "place", "hand_over", "move_held_object"})
+
+    def walk(node: object, depth: int) -> None:
+        if depth > 48:
+            return
+        if isinstance(node, list):
+            for item in node:
+                walk(item, depth + 1)
+            return
+        if not isinstance(node, Mapping):
+            return
+        kind = node.get("kind")
+        if kind == "invoke":
+            call = node.get("call")
+            if isinstance(call, Mapping):
+                ckind = call.get("kind")
+                if isinstance(ckind, str) and ckind in builtin_calls:
+                    calls.add(ckind)
+                elif ckind == "registered" and isinstance(call.get("call_id"), str):
+                    calls.add(call["call_id"])
+            return
+        if kind == "sequence":
+            walk(node.get("items"), depth + 1)
+            return
+        if kind == "repeat":
+            walk(node.get("body"), depth + 1)
+            return
+        if kind == "segment":
+            walk(node.get("steps"), depth + 1)
+            return
+        if kind == "parallel":
+            walk(node.get("branches"), depth + 1)
+            return
+        if "segment" in node and "steps" in node:
+            walk(node.get("steps"), depth + 1)
+            return
+        if len(node) == 1:
+            key, val = next(iter(node.items()))
+            if not isinstance(key, str):
+                return
+            if key == "repeat" and isinstance(val, Mapping):
+                walk(val.get("body"), depth + 1)
+            elif key == "sequence" and isinstance(val, Mapping):
+                walk(val.get("items"), depth + 1)
+            elif key == "parallel" and isinstance(val, Mapping):
+                walk(val.get("branches"), depth + 1)
+            elif key in builtin_calls:
+                calls.add(key)
+            elif key in REGISTERED_CALL_SHORTHANDS:
+                calls.add(REGISTERED_CALL_SHORTHANDS[key])
+            elif key == "registered" and isinstance(val, Mapping):
+                cid = val.get("call_id")
+                if isinstance(cid, str):
+                    calls.add(cid)
+
+    walk(declaration.get("program"), 0)
+    return frozenset(calls)
+
+
+def _skill_profile_has_motion_endpoint(skill_profile: Mapping[str, object]) -> bool:
+    """Return True when the embodiment exposes at least one motion endpoint."""
+    resources = skill_profile.get("resources", ())
+    if not isinstance(resources, Sequence) or isinstance(resources, (str, bytes)):
+        return False
+    for resource in resources:
+        if not isinstance(resource, Mapping):
+            continue
+        endpoints = resource.get("endpoints", ())
+        if isinstance(endpoints, Sequence) and not isinstance(endpoints, (str, bytes)):
+            for ep in endpoints:
+                if isinstance(ep, Mapping) and ep.get("endpoint_id") == "motion":
+                    return True
+    return False
+
+
 def _compose_integration_payload(
     *,
     task: Mapping[str, object],
     policy: Mapping[str, object],
     skill_profile: Mapping[str, object],
     scene: Mapping[str, object],
+    program_calls: frozenset[str] = frozenset(),
 ) -> dict[str, object]:
     """Compose the existing strict integration payload from typed owners."""
+    program_id = (
+        _identifier(task["program_id"], path="task integration.program_id")
+        if "program_id" in task
+        else None
+    )
     requirements = _mapping(
-        task["requires"],
+        task.get("requires", {}),
         path="task integration.requires",
-        required=frozenset({"scene_contract", "embodiment_contract"}),
+        required=frozenset(),
+        optional=frozenset({"scene_contract", "embodiment_contract"}),
     )
-    required_scene = _identifier(
-        requirements["scene_contract"],
-        path="task integration.requires.scene_contract",
+    required_scene = (
+        _identifier(
+            requirements["scene_contract"],
+            path="task integration.requires.scene_contract",
+        )
+        if "scene_contract" in requirements
+        else None
     )
-    required_embodiment = _identifier(
-        requirements["embodiment_contract"],
-        path="task integration.requires.embodiment_contract",
+    required_embodiment = (
+        _identifier(
+            requirements["embodiment_contract"],
+            path="task integration.requires.embodiment_contract",
+        )
+        if "embodiment_contract" in requirements
+        else None
     )
-    scene_contract = _identifier(
-        scene["contract_id"],
-        path="scene binding.contract_id",
+    if required_embodiment == "any":
+        required_embodiment = None
+
+    scene_contract = (
+        _identifier(scene["contract_id"], path="scene binding.contract_id")
+        if "contract_id" in scene
+        else None
+    )
+    if (
+        required_scene is not None
+        and scene_contract is not None
+        and scene_contract != required_scene
+    ):
+        raise ValueError(
+            f"Scene contract {scene_contract!r} does not satisfy required "
+            f"contract {required_scene!r}."
+        )
+    effective_scene_contract = (
+        scene_contract
+        or required_scene
+        or (f"{program_id}_scene" if program_id is not None else "default_scene")
     )
     embodiment_contract = _identifier(
         skill_profile["contract_id"],
         path="embodiment component.skill_profile.contract_id",
     )
     policy_requirements = _mapping(
-        policy["requires"],
+        policy.get("requires", {}),
         path="execution policy.requires",
-        required=frozenset({"embodiment_contract"}),
+        required=frozenset(),
+        optional=frozenset({"embodiment_contract"}),
     )
-    policy_embodiment_contract = _identifier(
-        policy_requirements["embodiment_contract"],
-        path="execution policy.requires.embodiment_contract",
-    )
-    if scene_contract != required_scene:
-        raise ValueError(
-            f"Scene contract {scene_contract!r} does not satisfy required "
-            f"contract {required_scene!r}."
+    policy_embodiment_contract = (
+        _identifier(
+            policy_requirements["embodiment_contract"],
+            path="execution policy.requires.embodiment_contract",
         )
-    if embodiment_contract != required_embodiment:
+        if "embodiment_contract" in policy_requirements
+        else None
+    )
+    if policy_embodiment_contract == "any":
+        policy_embodiment_contract = None
+
+    if required_embodiment is not None and embodiment_contract != required_embodiment:
         raise ValueError(
             f"Embodiment contract {embodiment_contract!r} does not satisfy "
             f"required contract {required_embodiment!r}."
         )
-    if policy_embodiment_contract != required_embodiment:
-        raise ValueError(
-            "Execution policy requires embodiment contract "
-            f"{policy_embodiment_contract!r}, not {required_embodiment!r}."
+    if policy_embodiment_contract is not None:
+        if (
+            required_embodiment is not None
+            and policy_embodiment_contract != required_embodiment
+        ):
+            raise ValueError(
+                "Execution policy requires embodiment contract "
+                f"{policy_embodiment_contract!r}, not {required_embodiment!r}."
+            )
+        if embodiment_contract != policy_embodiment_contract:
+            raise ValueError(
+                f"Embodiment contract {embodiment_contract!r} does not satisfy "
+                f"execution policy contract {policy_embodiment_contract!r}."
+            )
+
+    runtime_services = _merge_runtime_services(
+        skill_profile.get("runtime_services", {}),
+        task.get("runtime_services", {}),
+    )
+    if "simulation.park" in program_calls and _skill_profile_has_motion_endpoint(
+        skill_profile
+    ):
+        existing_lowerers = runtime_services.get("registered_semantic_lowerers")
+        has_park = isinstance(existing_lowerers, Sequence) and any(
+            isinstance(item, Mapping) and item.get("kind") == "park"
+            for item in existing_lowerers
+        )
+        if not has_park:
+            updated_lowerers = (
+                list(existing_lowerers)
+                if isinstance(existing_lowerers, Sequence)
+                else []
+            )
+            updated_lowerers.append({"kind": "park"})
+            runtime_services["registered_semantic_lowerers"] = updated_lowerers
+    profile = _mapping(
+        _normalize_skill_options_key(
+            task.get("profile", {}), path="task integration.profile"
+        ),
+        path="task integration.profile",
+        required=frozenset(),
+        optional=frozenset(
+            {
+                "defaults",
+                "skill_options",
+                "effect_monitors",
+                "skill_presets",
+                "grounding_providers",
+            }
+        ),
+    )
+
+    declared_lowerer_calls: dict[str, str] = {}
+    for item in runtime_services.get("registered_semantic_lowerers", ()):
+        if isinstance(item, Mapping):
+            lkind = item.get("kind")
+            if isinstance(lkind, str) and lkind in _LOWERER_KIND_TO_CALL_AND_SKILL:
+                cid, skind = _LOWERER_KIND_TO_CALL_AND_SKILL[lkind]
+                declared_lowerer_calls[cid] = skind
+
+    if "skill_options" in profile:
+        raw_skill_options = _owned_mapping(
+            profile["skill_options"], path="task integration.profile.skill_options"
+        )
+        skill_options = _normalize_call_keyed_mapping(
+            raw_skill_options, path="task integration.profile.skill_options"
+        )
+        for call_key, entry in list(skill_options.items()):
+            if (
+                isinstance(entry, Mapping)
+                and "kind" not in entry
+                and call_key in _CALL_TO_SKILL_KIND
+            ):
+                skill_options[call_key] = {
+                    "kind": _CALL_TO_SKILL_KIND[call_key],
+                    **entry,
+                }
+        # Incrementally fill default skill_options for calls referenced by the
+        # program (built-in or declared registered lowerers) so authors only
+        # need to write entries with non-default tuning parameters.
+        for call_id in sorted(program_calls):
+            if call_id in skill_options:
+                continue
+            if call_id in ("pick", "place", "hand_over", "move_held_object"):
+                skill_options[call_id] = {"kind": _CALL_TO_SKILL_KIND[call_id]}
+            elif call_id in declared_lowerer_calls:
+                skill_options[call_id] = {"kind": declared_lowerer_calls[call_id]}
+        for cid, skind in declared_lowerer_calls.items():
+            if cid not in skill_options:
+                skill_options[cid] = {"kind": skind}
+    else:
+        skill_options = _infer_default_skill_options(runtime_services)
+
+    if "defaults" in profile:
+        raw_defaults = _owned_mapping(
+            profile["defaults"], path="task integration.profile.defaults"
+        )
+        defaults = _normalize_profile_defaults(
+            raw_defaults, path="task integration.profile.defaults"
+        )
+    else:
+        defaults = _infer_profile_defaults(
+            skill_profile=skill_profile,
+            skill_options=skill_options,
         )
 
-    profile = _mapping(
-        _normalize_skill_options_key(task["profile"], path="task integration.profile"),
-        path="task integration.profile",
-        required=frozenset({"defaults", "skill_options", "effect_monitors"}),
-        optional=frozenset({"skill_presets", "grounding_providers"}),
-    )
+    if "effect_monitors" in profile:
+        raw_monitors = _owned_mapping(
+            profile["effect_monitors"], path="task integration.profile.effect_monitors"
+        )
+        effect_monitors = _normalize_call_keyed_mapping(
+            raw_monitors, path="task integration.profile.effect_monitors"
+        )
+        for call_key, entry in list(effect_monitors.items()):
+            if (
+                isinstance(entry, Mapping)
+                and "monitor_id" not in entry
+                and "revision" not in entry
+                and set(entry).issubset({"params"})
+            ):
+                effect_monitors[call_key] = {
+                    **_DEFAULT_EFFECT_MONITOR,
+                    **entry,
+                }
+    else:
+        effect_monitors = _infer_effect_monitors(
+            effect_assurance=policy["effect_assurance"],
+            skill_options=skill_options,
+            runtime_services=runtime_services,
+        )
+
     preset = {
         "preset_id": deepcopy(policy["preset_id"]),
-        "skill_options": deepcopy(profile["skill_options"]),
+        "skill_options": deepcopy(skill_options),
         "motion": deepcopy(policy["motion"]),
         "tracking": deepcopy(policy["tracking"]),
         "recovery": deepcopy(policy["recovery"]),
         "workflow_recovery": deepcopy(policy["workflow_recovery"]),
         "runner": deepcopy(policy["runner"]),
         "effect_assurance": deepcopy(policy["effect_assurance"]),
-        "effect_monitors": deepcopy(profile["effect_monitors"]),
+        "effect_monitors": deepcopy(effect_monitors),
     }
     if "planner" in policy:
         preset["required_planner"] = deepcopy(policy["planner"]["type"])
@@ -783,20 +1302,35 @@ def _compose_integration_payload(
     scene_payload = {
         key: deepcopy(value) for key, value in scene.items() if key != "contract_id"
     }
+    scene_payload.setdefault("registry_id", effective_scene_contract)
+    for rigid_obj in scene_payload.get("rigid_objects", ()):
+        if isinstance(rigid_obj, dict) and rigid_obj.get("graspable") is True:
+            entity_id = rigid_obj.get("entity_id")
+            if isinstance(entity_id, str):
+                implicit_id = f"{entity_id}_grasp"
+                explicit_affs = rigid_obj.get("affordances")
+                if isinstance(explicit_affs, list) and any(
+                    isinstance(a, Mapping) and a.get("entity_id") == implicit_id
+                    for a in explicit_affs
+                ):
+                    raise ValueError(
+                        f"task integration.scene_binding.rigid_objects.{entity_id}.graspable "
+                        f"conflicts with explicit affordance {implicit_id!r}."
+                    )
+                affs = list(explicit_affs) if isinstance(explicit_affs, list) else []
+                affs.insert(0, {"entity_id": implicit_id, "kind": "antipodal_grasp"})
+                rigid_obj.pop("graspable", None)
+                rigid_obj["affordances"] = affs
     robot_profile = {
         "profile_id": deepcopy(skill_profile["profile_id"]),
         "resources": deepcopy(skill_profile["resources"]),
         "command_presets": deepcopy(skill_profile["command_presets"]),
-        "defaults": deepcopy(profile["defaults"]),
+        "defaults": deepcopy(defaults),
         "presets": [preset],
         "default_preset": None,
         "skill_presets": deepcopy(profile.get("skill_presets", {})),
         "grounding_providers": deepcopy(profile.get("grounding_providers", {})),
     }
-    runtime_services = _merge_runtime_services(
-        skill_profile.get("runtime_services", {}),
-        task.get("runtime_services", {}),
-    )
     payload: dict[str, object] = {
         "scene": scene_payload,
         "robot_profile": robot_profile,
@@ -834,9 +1368,11 @@ def _load_configured_task_program_deployment(
     scene_binding = _mapping(
         task["scene_binding"],
         path="task integration.scene_binding",
-        required=frozenset({"contract_id", "registry_id"}),
+        required=frozenset(),
         optional=frozenset(
             {
+                "contract_id",
+                "registry_id",
                 "rigid_objects",
                 "cables",
                 "rigidized_articulations",
@@ -846,11 +1382,13 @@ def _load_configured_task_program_deployment(
             }
         ),
     )
+    program_calls = _collect_program_semantic_calls(program_source)
     payload = _compose_integration_payload(
         task=task,
         policy=policy,
         skill_profile=selected_skill_profile,
         scene=scene_binding,
+        program_calls=program_calls,
     )
     if "tcp_symmetry" in task_program:
         generators = payload.get("runtime_services", {}).get(
@@ -953,6 +1491,33 @@ def _load_configured_task_program_deployment(
         program_declaration = program_source.declaration
     elif isinstance(program_source, Mapping):
         program_declaration = deepcopy(dict(program_source))
+    composed_integration = deepcopy(dict(task))
+    composed_integration["requires"] = deepcopy(dict(task.get("requires", {})))
+    composed_integration["profile"] = {
+        "defaults": deepcopy(payload["robot_profile"]["defaults"]),
+        "skill_options": deepcopy(
+            payload["robot_profile"]["presets"][0]["skill_options"]
+        ),
+        "effect_monitors": deepcopy(
+            payload["robot_profile"]["presets"][0]["effect_monitors"]
+        ),
+        **(
+            {"skill_presets": deepcopy(payload["robot_profile"]["skill_presets"])}
+            if payload["robot_profile"].get("skill_presets")
+            else {}
+        ),
+        **(
+            {
+                "grounding_providers": deepcopy(
+                    payload["robot_profile"]["grounding_providers"]
+                )
+            }
+            if payload["robot_profile"].get("grounding_providers")
+            else {}
+        ),
+    }
+    resolved_scene_binding = deepcopy(dict(scene_binding))
+    resolved_scene_binding.setdefault("registry_id", payload["scene"]["registry_id"])
     return _ConfiguredTaskProgramDeployment(
         integration_id=integration_id,
         program_id=program_id,
@@ -960,11 +1525,11 @@ def _load_configured_task_program_deployment(
         program_declaration=program_declaration,
         selection=selection,
         integration=integration,
-        scene_binding=deepcopy(dict(scene_binding)),
+        scene_binding=resolved_scene_binding,
         planner_config=planner_config,
         _normalized_program=normalized_program,
         _composed_declarations={
-            "integration": deepcopy(task),
+            "integration": composed_integration,
             "execution_policy": deepcopy(policy),
             "runtime_services": deepcopy(payload.get("runtime_services", {})),
         },

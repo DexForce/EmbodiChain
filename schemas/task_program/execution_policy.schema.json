@@ -1,0 +1,371 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embodichain.dev/schemas/task-program/execution_policy.schema.json",
+  "title": "EmbodiChain Task Program Execution Policy",
+  "description": "Motion, tracking, recovery, runner, and effect-assurance settings for Task Program execution.",
+  "type": "object",
+  "required": [
+    "policy_id",
+    "preset_id",
+    "motion",
+    "tracking",
+    "recovery",
+    "workflow_recovery",
+    "runner",
+    "effect_assurance"
+  ],
+  "properties": {
+    "policy_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "preset_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "requires": {
+      "type": "object",
+      "description": "Optional embodiment contract requirement. Omit or set 'any' for an arm-agnostic policy.",
+      "properties": {
+        "embodiment_contract": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "required_planner": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^\\S(.*\\S)?$"
+    },
+    "planner": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "config": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    },
+    "motion": {
+      "type": "object",
+      "required": [
+        "sample_count"
+      ],
+      "properties": {
+        "strategy": {
+          "enum": [
+            "ik_interp",
+            "motion_gen"
+          ]
+        },
+        "sample_count": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "velocity_limit": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "acceleration_limit": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "dynamic_collision_mode": {
+          "enum": [
+            "off",
+            "auto",
+            "always"
+          ]
+        },
+        "velocity_targets": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        },
+        "interpolation_mode": {
+          "enum": [
+            "adaptive",
+            "fixed_grid"
+          ]
+        },
+        "interpolate_position_step": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0
+        },
+        "ik_seed_mode": {
+          "enum": [
+            "batched",
+            "sequential"
+          ]
+        },
+        "plan_opts": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "trapezoidal"
+            },
+            "stop_at_waypoints": {
+              "type": "boolean"
+            },
+            "blend_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "collinearity_tolerance": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        "phase_paths": {
+          "type": "object"
+        },
+        "sample_count_retries": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2
+          }
+        },
+        "segment_sample_count_retries": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 2
+          }
+        },
+        "segment_continuous_ik_recovery": {
+          "type": "boolean"
+        },
+        "require_final_velocity": {
+          "type": "boolean"
+        },
+        "final_velocity_rejection": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^\\S(.*\\S)?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "tracking": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "const": "timed"
+            },
+            "settle_duration": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_reference_bridge": {
+              "type": "boolean"
+            },
+            "boundary_stop": {
+              "type": "boolean"
+            },
+            "boundary_position_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_velocity_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_timeout": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "in_flight_max_abs_error",
+            "terminal_max_abs_error"
+          ],
+          "properties": {
+            "kind": {
+              "const": "joint_position"
+            },
+            "in_flight_max_abs_error": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "terminal_max_abs_error": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "terminal_settle_timeout": {
+              "type": "number",
+              "minimum": 0
+            },
+            "consecutive_violations": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "consecutive_acceptances": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "grace_period": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_reference_bridge": {
+              "type": "boolean"
+            },
+            "boundary_stop": {
+              "type": "boolean"
+            },
+            "boundary_position_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_velocity_tolerance": {
+              "type": "number",
+              "minimum": 0
+            },
+            "boundary_timeout": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "recovery": {
+      "type": "object",
+      "properties": {
+        "max_replans": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_skill_retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_action_retries": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skill_timeout": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "action_timeout": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "goal_translation_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "goal_rotation_threshold": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "retry_all_failed_plans": {
+          "type": "boolean"
+        },
+        "planning_budget": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "planning_recovery": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "workflow_recovery": {
+      "type": "object",
+      "required": [
+        "max_recovery_attempts"
+      ],
+      "properties": {
+        "max_recovery_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "runner": {
+      "type": "object",
+      "required": [
+        "hold_on_completion",
+        "hold_during_effect_verification"
+      ],
+      "properties": {
+        "hold_on_completion": {
+          "type": "boolean"
+        },
+        "hold_during_effect_verification": {
+          "type": "boolean"
+        },
+        "minimum_cycle_time": {
+          "type": "number",
+          "minimum": 0
+        },
+        "command_timeout": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "safe_stop_timeout": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "effect_assurance": {
+      "enum": [
+        "projected",
+        "verified"
+      ],
+      "description": "'projected' advances semantic state after command completion; 'verified' requires measured effect evidence."
+    }
+  },
+  "additionalProperties": false
+}

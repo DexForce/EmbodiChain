@@ -23,7 +23,7 @@ from pathlib import Path
 
 import yaml
 
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.config_paths import resolve_component_path, resolve_config_path
 
 __all__: list[str] = []
 
@@ -43,13 +43,21 @@ def prepare(output: Path, *, duration_s: float = 2.0) -> Path:
     integration = yaml.safe_load(
         (base / task["task_program"]["integration"]).read_text()
     )
-    policy = yaml.safe_load(
-        (base / task["task_program"]["execution_policy"]).read_text()
+    policy_path = resolve_component_path(
+        task["task_program"]["execution_policy"],
+        category="execution_policies",
+        base_dir=base,
     )
+    policy = yaml.safe_load(policy_path.read_text())
     physical = _resolve_gym_components(task, base_dir=base)
+    from embodichain.lab.task_program.language.authoring import (
+        normalize_task_program,
+    )
     from embodichain.lab.task_program.language.decoder import _decode_target
 
-    template = yaml.safe_load((base / task["task_program"]["program"]).read_text())
+    template = normalize_task_program(
+        yaml.safe_load((base / task["task_program"]["program"]).read_text())
+    ).declaration
     target = _decode_target(
         template["targets"]["above_worktop"], path=("targets", "above_worktop")
     )
@@ -60,10 +68,12 @@ def prepare(output: Path, *, duration_s: float = 2.0) -> Path:
     services = integration["runtime_services"]
     services.pop("nominal_motion_sources", None)
     services.pop("registered_semantic_lowerers", None)
-    profile = integration["profile"]
-    profile["skill_options"].pop("simulation.move_held_object", None)
-    profile["skill_options"]["move_held_object"] = {"kind": "move_held_object"}
-    profile["effect_monitors"]["move_held_object"] = {
+    profile = integration.setdefault("profile", {})
+    skill_options = profile.setdefault("skill_options", {})
+    skill_options.pop("simulation.move_held_object", None)
+    skill_options["move_held_object"] = {"kind": "move_held_object"}
+    effect_monitors = profile.setdefault("effect_monitors", {})
+    effect_monitors["move_held_object"] = {
         "monitor_id": "builtin.composite_effect",
         "revision": "1",
         "params": {},
@@ -100,8 +110,19 @@ def prepare(output: Path, *, duration_s: float = 2.0) -> Path:
     task.pop("real2sim", None)
     task.pop("collection", None)
     task["id"] = "CartonPresentPanda-v1"
-    for name in ("environment", "embodiment"):
-        task[name]["component"] = str((base / task[name]["component"]).resolve())
+    task["environment"]["component"] = str(
+        resolve_config_path(task["environment"]["component"], base_dir=base).resolve()
+    )
+    emb = task["embodiment"]
+    emb_ref = emb if isinstance(emb, str) else emb["component"]
+    emb_resolved = str(
+        resolve_component_path(emb_ref, category="embodiments", base_dir=base).resolve()
+    )
+    task["embodiment"] = (
+        {"component": emb_resolved}
+        if isinstance(emb, str)
+        else {**emb, "component": emb_resolved}
+    )
     task["task_program"] = {
         "program": "program.yaml",
         "integration": "integration.yaml",

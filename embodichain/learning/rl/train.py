@@ -897,14 +897,21 @@ def _freeze_gym_config(gym_data: dict, source_path: str | Path) -> dict:
     from embodichain.lab.task_program.integrations._configured_composition import (
         _resolve_task_program_components,
     )
+    from embodichain.utils.config_paths import resolve_component_path
 
-    def owned_selector(value: str | dict) -> str | dict:
+    def owned_selector(value: str | dict, *, category: str | None = None) -> str | dict:
         if isinstance(value, str):
+            if category is not None:
+                return str(
+                    resolve_component_path(
+                        value, category=category, base_dir=base_dir
+                    ).resolve()
+                )
             return str(resolve_config_path(value, base_dir=base_dir).resolve())
         selected = deepcopy(value)
         for name in ("component", "default", "newton", "variants"):
             if name in selected:
-                selected[name] = owned_selector(selected[name])
+                selected[name] = owned_selector(selected[name], category=category)
         return selected
 
     # Embodiment selectors also own semantic skill metadata. Retain them while
@@ -914,7 +921,10 @@ def _freeze_gym_config(gym_data: dict, source_path: str | Path) -> dict:
         frozen[name] = resolved[name]
     for name in ("environment", "embodiment", "scene", "evaluation", "objective"):
         if name in frozen:
-            frozen[name] = owned_selector(frozen[name])
+            frozen[name] = owned_selector(
+                frozen[name],
+                category="embodiments" if name == "embodiment" else None,
+            )
     _, integration, policy = _resolve_task_program_components(
         gym_data["task_program"], base_dir=base_dir
     )

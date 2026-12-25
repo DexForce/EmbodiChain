@@ -25,7 +25,10 @@ from numbers import Real
 import os
 from pathlib import Path
 
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.config_paths import (
+    resolve_component_path,
+    resolve_config_path,
+)
 from embodichain.utils.utility import load_config
 
 from .composition import ResolvedGymComponents as _ResolvedGymComponents
@@ -125,13 +128,18 @@ def _component_path(
     base_dir: Path,
     path: str,
     sources: Mapping[Path, Mapping[str, object]] | None = None,
+    category: str | None = None,
 ) -> Path:
-    """Resolve one packaged or owner-relative YAML component path."""
+    """Resolve one packaged, named, or owner-relative YAML component path."""
     selected = _identifier(value, path=path)
     if sources is not None:
         component_path = Path(os.path.abspath(base_dir / selected))
         if component_path not in sources:
             raise ValueError(f"{path} is absent from the supplied component snapshot.")
+    elif category is not None:
+        component_path = resolve_component_path(
+            selected, category=category, base_dir=base_dir
+        ).absolute()
     else:
         component_path = resolve_config_path(selected, base_dir=base_dir).absolute()
     if component_path.suffix.lower() not in {".yaml", ".yml"}:
@@ -420,17 +428,23 @@ def _resolve_embodiment_component(
     sources: Mapping[Path, Mapping[str, object]] | None = None,
 ) -> tuple[dict[str, object], list[object], dict[str, object] | None]:
     """Resolve robot, sensors, and an optional Task Program skill profile."""
-    declaration = _mapping(
-        value,
-        path="embodiment",
-        required=frozenset({"component"}),
-        optional=frozenset({"overrides", "camera_overrides"}),
-    )
+    if isinstance(value, str):
+        declaration: Mapping[str, object] = {"component": value}
+        component_field = "embodiment"
+    else:
+        declaration = _mapping(
+            value,
+            path="embodiment",
+            required=frozenset({"component"}),
+            optional=frozenset({"overrides", "camera_overrides"}),
+        )
+        component_field = "embodiment.component"
     component_path = _component_path(
         declaration["component"],
         base_dir=base_dir,
-        path="embodiment.component",
+        path=component_field,
         sources=sources,
+        category="embodiments",
     )
     component = _mapping(
         _load_yaml_component(
