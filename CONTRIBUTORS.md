@@ -34,8 +34,6 @@ handle in a pull request.
 * Chen Yang ([@yangchen73](https://github.com/yangchen73))
 * Xinyi Yuan ([@Yuan-Xinyi](https://github.com/Yuan-Xinyi))
 * Chunhui Wen ([@acrlw](https://github.com/acrlw))
-* Haonan Yuan ([@yhnsu](https://github.com/yhnsu))
-* [@skywhite1024](https://github.com/skywhite1024)
 * Jietao Chen ([@chase6305](https://github.com/chase6305))
 
 ## Contributors
@@ -43,6 +41,7 @@ handle in a pull request.
 * aliouswe ([@alectimison-maker](https://github.com/alectimison-maker))
 * ChenSY ([@CSYSLAM](https://github.com/CSYSLAM))
 * Guilong Li ([@liguilong256](https://github.com/liguilong256))
+* Haonan Yuan ([@yhnsu](https://github.com/yhnsu))
 * Kehuan Zeng ([@kerwan-zeng](https://github.com/kerwan-zeng))
 * Keqi Ye ([@KeqiYe](https://github.com/KeqiYe))
 * [@kioxli](https://github.com/kioxli)
@@ -54,6 +53,7 @@ handle in a pull request.
 * Ruixin Wu ([@wuxinxin27](https://github.com/wuxinxin27))
 * Runyi Zhao ([@ZhaoRunyi](https://github.com/ZhaoRunyi))
 * Sheng Xu ([@Jasonxu1225](https://github.com/Jasonxu1225))
+* [@skywhite1024](https://github.com/skywhite1024)
 * Tai An ([@Anai-Guo](https://github.com/Anai-Guo))
 * [@WaferLi](https://github.com/WaferLi)
 * Xuanchao Peng ([@XuanchaoPENG](https://github.com/XuanchaoPENG))
