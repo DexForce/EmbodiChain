@@ -1,0 +1,38 @@
+name: b_scaling
+description: >-
+  Parallelism (batch size B) sample-efficiency and wall-clock scaling study.
+  Holds total budget fixed at 41,287,680 steps (H=16, exact integer multiple
+  of B*H for every B) to quantify how gradient-step count (10,080 updates at
+  B=256 down to 630 updates at B=4,096) impacts CG-SHAC vs CG-NablaPO*.
+
+protocol:
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_batch_size: 256
+  eval_seed: 9999
+  eval_points: 22
+  reward_mode: diff_smooth
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  no_early_stop: true
+
+seeds: [11]
+batch_sizes: [256, 512, 1024, 2048, 4096]
+tasks:
+  - go2_flat_implicit
+  - go2_rough_implicit
+methods: [cg_shac, cg_nablapo]
+
+method_overrides:
+  cg_shac:
+    horizon: 16
+  cg_nablapo:
+    horizon: 16
+    actor_lr: 0.001
+    nabla_kappa: 3.0
+    nabla_step_rms: 0.08
+    nabla_step_rms_final: null
+    nabla_steps: 6
+    nabla_action_bound: 6.0

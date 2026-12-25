@@ -1,108 +1,164 @@
-# Differentiable Locomotion Benchmark Suite (`Spec v1.0` + `v1.1`)
+# Differentiable Locomotion Benchmark (`DexSim × EmbodiChain`)
 
-Self-contained benchmark suite comparing differentiable physics RL (`CG-SHAC`,
-`CG-NablaPO*`, `APG`, `SHAC`) and world-model RL (`SuperMimic`) against
-gradient-free `PPO` on the DexSim + EmbodiChain Newton/MJWarp backend, with
-official `Isaac Lab v3.0.0-GA` (`newton_mjwarp` + RSL-RL PPO) as the external
-reference anchor.
+Unified benchmark suite comparing model-free RL (`PPO`), analytical differentiable
+physics RL (`CG-SHAC`, `CG-NablaPO*`, `APG`, `SHAC`), and world-model RL (`SuperMimic`)
+on DexSim Newton/MJWarp against official `Isaac Lab v3.0.0-GA` (`newton_mjwarp` + RSL-RL PPO)
+across 12 locomotion tasks (7 `ImplicitPD` + 5 explicit actuator models) at unified
+$B = 4{,}096$ parallel environments and $41{,}287{,}680$ control steps.
 
-All 12 tasks (Batch 1: 7 `ImplicitPD` tasks; Batch 2: 5 explicit actuator tasks)
-share a unified concurrency budget ($B = 4{,}096$ parallel environments,
-$T_{\max} = 41{,}287{,}680$ control steps, 22 aligned evaluation checkpoints, zero
-early stopping) and identical 256-scenario physical evaluation criteria.
+- **Specification & Protocol**: [SPEC.md](SPEC.md)
+- **Full Benchmark Report (`Spec v1.0` + `v1.1`)**: [REPORT.md](REPORT.md)
 
-- Methodology and formula specification: [SPEC.md](SPEC.md)
-- Full benchmark report (`Spec v1.0` + `v1.1`): [REPORT.md](REPORT.md)
+## Package Layout
 
-## Module Map
+```text
+scripts/benchmark/rl/diff_locomotion/
+├── README.md                              # Entry points and reproduction guide
+├── SPEC.md                                # Experimental protocol, rewards, alignment disclosures
+├── REPORT.md                              # Full benchmark results and analysis (Spec v1.0 + v1.1)
+├── config.py                              # Pure-CPU YAML config loader & CLI default resolver
+├── configs/
+│   ├── algorithms/                        # Exact per-stack hyperparameters
+│   │   ├── cg_shac.yaml                   # Upstream EmbodiChain CUDA-Graph SHAC (H=16)
+│   │   ├── cg_nablapo.yaml                # Local NablaPO-inspired CUDA-Graph strategy
+│   │   ├── ppo.yaml                       # Upstream EmbodiChain PPO (H=24, 5ep x 4MB)
+│   │   ├── apg.yaml                       # Critic-free truncated CUDA-Graph APG (H=16)
+│   │   ├── supermimic.yaml                # SE(2) residual world model + imagined H=16 APG
+│   │   └── isaac_lab.yaml                 # Official Isaac Lab v3.0.0-GA anchor protocol
+│   ├── suites/                            # Exact experiment matrices & suite-level overrides
+│   │   ├── spec_v1_0.yaml                 # Spec v1.0 (diff_smooth): 12 tasks x 3 seeds
+│   │   ├── spec_v1_1.yaml                 # Spec v1.1 (diff_smooth_v2 + annealing): 12 tasks x 3 seeds
+│   │   ├── b_scaling.yaml                 # Parallelism ablation: B in {256, 512, 1024, 2048, 4096}
+│   │   └── ablations.yaml                 # Mechanistic ablations (reward, actuator, LSTM, CG, H=32, foot)
+│   └── tasks/                             # 1:1 declarative task snapshots verified against envs/robots.py
+│       ├── batch1_implicit_pd.yaml        # 7 ImplicitPD tasks (Go2, Cassie, H1, G1-37DoF)
+│       └── batch2_explicit_actuators.yaml # 5 Explicit-actuator tasks + 2 actuator ablations
+├── envs/
+│   ├── robots.py                          # Authoritative task registry (PD gains, commands, rewards, DR)
+│   ├── rewards.py                         # Pure-PyTorch diff_smooth_v2 potential & cosine RMS annealing
+│   ├── actuators.py                       # Differentiable actuators (IdealPD, DCMotor, Delayed/RemotizedPD, MLP/LSTM)
+│   ├── terrain.py                         # Procedural 5-level rough heightfield & bilinear height query
+│   ├── fk.py                              # Batched differentiable MuJoCo forward kinematics
+│   └── env.py                             # IsaacVelocityDiffEnv on DexSim Newton/MJWarp adjoint backend
+├── runners/
+│   ├── train.py                           # Unified DexSim+EmbodiChain training CLI (supports YAML configs)
+│   ├── nablapo.py                         # CUDAGraphNablaPOStrategy built on EmbodiChain's CG runner
+│   ├── supermimic.py                      # Self-contained SE(2) world-model SuperMimic trainer
+│   └── isaaclab.py                        # Standalone 2-phase official Isaac Lab v3.0.0-GA runner
+└── evaluation/
+    ├── metrics.py                         # Unified 256-scene physical evaluator & AUC/summary aggregation
+    ├── gradient_audit.py                  # Central-difference FD-VJP gradient cosine & norm-ratio audit
+    ├── throughput_vram.py                 # Batch x horizon pure-physics throughput & peak VRAM sweep
+    ├── robustness.py                      # Zero-shot +/-20% mass & friction perturbation evaluator
+    ├── isaac_fidelity.py                  # Cross-engine Isaac Lab v3.0.0 transfer & 0.5 s open-loop drift
+    ├── preflight.py                       # Pre-flight gate: deterministic A/B, throughput, LSTM detach test
+    ├── record_videos.py                   # Studio FastRT rollout video recorder (rollout + render phases)
+    └── markers.py                         # Velocity command and actual-velocity arrow overlay markers
+```
 
-| File | Responsibility |
-|---|---|
-| `robots.py` | 12-task Batch 1 + Batch 2 (and Tier-2) robot registry: asset paths, PD gains, actuator configs, termination bodies, v1.0/v1.1 reward parameters |
-| `actuators.py` | Differentiable, CUDA-Graph-safe actuator models (`IdealPD`, `DCMotor`, `DelayedPD`, `RemotizedPD`, `ActuatorNet-MLP`, `ActuatorNet-LSTM`, `CompositeDiffActuator`) |
-| `env.py` | Unified differentiable locomotion environment (`IsaacVelocityDiffEnv`): physics stepping, contacts, height scan, `isaac_raw` / `diff_smooth` (v1.0) / `diff_smooth_v2` (v1.1) |
-| `rewards_v2.py` | Stateless Spec v1.1 Charbonnier velocity potential and cosine RMS action-step annealing (`annealed_target_step_rms`) |
-| `terrain.py` | Deterministic 5-level curriculum rough heightfield (`mjGEOM_HFIELD`) generator and 187-point height scan |
-| `fk.py` | Differentiable forward kinematics helper for foot/body height and velocity terms |
-| `nablapo.py` | `CG-NablaPO*` policy optimizer (median-relative gradient clipping $\kappa = 3$, RMS action step target with optional cosine annealing, $K = 6$ critic updates) |
-| `supermimic_loco.py` | Self-contained SE(2) world-model `SuperMimic` locomotion baseline |
-| `train_bench.py` | Main training CLI (`cg_shac`, `cg_nablapo`, `ppo`, `apg`, `shac`, `supermimic`) |
-| `run_isaaclab_v3.py` | External baseline runner for official Isaac Lab v3.0.0-GA (`newton_mjwarp` + RSL-RL PPO) with 2-phase isolated clean evaluation |
-| `metrics.py` | Shared 256-scenario physical evaluation (`evaluate_velocity_policy`), primary/strict success, slip, mechanical cost of transport, normalized AUC |
-| `audit_and_grad.py` | Central-difference FD-VJP gradient cosine & norm-ratio audit across airborne, sustained-contact, and transition regimes |
-| `bench_throughput_vram.py` | Batch $\times$ horizon pure-physics forward/backward throughput and peak VRAM scaling sweep |
-| `bench_robustness.py` | Zero-shot $\pm 20\%$ body mass and ground friction perturbation evaluator |
-| `bench_isaac_fidelity.py` | Cross-engine zero-shot transfer and 0.5 s open-loop drift evaluator in official Isaac Lab v3.0.0-GA |
-| `smoke_v5_preflight.py` | Preflight gate: `deterministic=False` alignment A/B, throughput/VRAM check, LSTM hidden-state detach unit verification |
-| `record_v5_videos.py`, `dexsim_markers.py` | Studio FastRT rollout video recording and velocity command/actual arrow overlay |
-
-Unit tests for the pure-PyTorch v1.1 reward terms and cosine annealing live at
-`tests/benchmark/test_diff_locomotion_rewards_v2.py`.
+Pure-CPU unit and config-parity tests live in `tests/benchmark/test_diff_locomotion.py`.
 
 ## Environment Variables
 
+Asset paths resolve dynamically without machine-specific paths:
+
 | Variable | Purpose |
 |---|---|
-| `DIFF_LOCO_ASSET_DIR` | Directory containing cached Isaac Lab USD assets and ActuatorNet checkpoints (`unitree_go1.pt`, `anydrive_3_lstm_jit.pt`) |
-| `EMBODICHAIN_DATA_DIR` | EmbodiChain asset cache root (defaults to `~/.cache/embodichain_data`) |
+| `DIFF_LOCO_ASSET_DIR` | Root containing robot USDs (`IsaacLab/...`, `Robots/...`) and `ActuatorNets` (falls back to `EMBODICHAIN_DATA_DIR` and `~/.cache/embodichain_data`) |
 | `DIFF_LOCO_TERRAIN_DIR` | Cache directory for generated heightfield `.png` / `.obj` terrain meshes (defaults to `outputs/diff_locomotion/terrains`) |
-| `DIFF_LOCO_STUDIO_DIR` | Optional studio lighting assets directory for `record_v5_videos.py` |
+| `DIFF_LOCO_STUDIO_DIR` | Optional studio lighting assets directory for `evaluation/record_videos.py` |
 
-## Quick Commands
+## Quickstart
 
-### 1. Pure-PyTorch CPU Unit Tests (No GPU Required)
+### 1. Pure-CPU Unit & Config-Parity Tests (No GPU / DexSim Required)
 
 ```bash
-pytest tests/benchmark/test_diff_locomotion_rewards_v2.py -v
+pytest tests/benchmark/test_diff_locomotion.py -v
 ```
 
-### 2. Preflight, Gradient Audit, and Throughput Scaling
+### 2. Pre-Flight Gate, Gradient Audit & Throughput Sweep (DexSim GPU Environment)
 
 ```bash
-python -m scripts.benchmark.rl.diff_locomotion.smoke_v5_preflight
-python -m scripts.benchmark.rl.diff_locomotion.audit_and_grad \
-  --tasks go2_flat_implicit h1_flat g1_37dof_flat cassie_flat \
-          go2_rough_implicit h1_rough g1_37dof_rough \
-          go2_flat go2_rough go1_flat_actnet anymal_d_flat spot_flat \
-  --out outputs/diff_locomotion/audit/audit_and_grad.json
-python -m scripts.benchmark.rl.diff_locomotion.bench_throughput_vram \
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.preflight \
+  --out outputs/diff_locomotion/smoke/preflight.json
+
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.gradient_audit \
+  --tasks go2_flat_implicit go2_rough_implicit h1_flat h1_rough g1_37dof_flat g1_37dof_rough cassie_flat \
+  --precisions fp32_refined --horizon 16 --num-samples 8 \
+  --out outputs/diff_locomotion/audit/gradient_audit.json
+
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.throughput_vram \
   --out outputs/diff_locomotion/throughput_vram/scaling.json
 ```
 
-### 3. Training Runs (Spec v1.0 vs Spec v1.1)
+### 3. Training Runs (Config-Driven or Direct CLI Flags)
 
-Spec v1.0 (`diff_smooth`):
+`runners/train.py` loads exact benchmark settings directly from `configs/suites/` and
+`configs/algorithms/` while preserving 100% compatibility with explicit CLI flags:
 
 ```bash
-python -m scripts.benchmark.rl.diff_locomotion.train_bench \
-  --task go2_flat_implicit --method cg_nablapo --seed 11 \
-  --num-envs 4096 --horizon 16 --total-steps 41287680 \
-  --eval-interval 1966080 --no-early-stop \
-  --reward-mode diff_smooth \
-  --out-dir outputs/diff_locomotion/v1.0
+# Spec v1.0 (diff_smooth, B=4096, 41.29M steps, cg_nablapo actor_lr=1e-3, constant rms=0.08)
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_0 --algo-config cg_nablapo \
+  --task go2_flat_implicit --seed 11 \
+  --out-dir outputs/diff_locomotion/spec_v1_0/tier1
+
+# Spec v1.1 (diff_smooth_v2 + cosine step-radius annealing 0.08 -> 0.015, actor_lr=2e-3)
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_1 --algo-config cg_nablapo \
+  --task h1_flat --seed 11 \
+  --out-dir outputs/diff_locomotion/spec_v1_1/tier1
+
+# Equivalent explicit CLI invocation (no YAML required)
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --task h1_flat --method cg_nablapo --seed 11 \
+  --num-envs 4096 --horizon 16 --total-steps 41287680 --eval-interval 1966080 \
+  --reward-mode diff_smooth_v2 --nabla-step-rms-final 0.015 --nabla-anneal-start-frac 0.30 \
+  --no-early-stop --out-dir outputs/diff_locomotion/spec_v1_1/tier1
+
+# Same-engine PPO / CG-SHAC / Pure APG / SuperMimic controls
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_1 --algo-config ppo --task h1_flat --seed 11
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_1 --algo-config cg_shac --task h1_flat --seed 11
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_1 --algo-config apg --task h1_flat --seed 11
+python -m scripts.benchmark.rl.diff_locomotion.runners.train \
+  --suite-config spec_v1_0 --algo-config supermimic --task go2_flat_implicit --seed 11
 ```
 
-Spec v1.1 (`diff_smooth_v2` + cosine RMS step annealing for `cg_nablapo`):
+### 4. Official Isaac Lab v3.0.0-GA Anchor (Inside Isaac Lab Python Environment)
+
+Run directly as a script so it does not import `dexsim`:
 
 ```bash
-python -m scripts.benchmark.rl.diff_locomotion.train_bench \
-  --task go2_flat_implicit --method cg_nablapo --seed 11 \
-  --num-envs 4096 --horizon 16 --total-steps 41287680 \
-  --eval-interval 1966080 --no-early-stop \
-  --reward-mode diff_smooth_v2 --nablapo-rms-final 0.015 \
-  --out-dir outputs/diff_locomotion/v1.1
+python scripts/benchmark/rl/diff_locomotion/runners/isaaclab.py \
+  --task h1_flat --seed 11 \
+  --num-envs 4096 --total-steps 41287680 --eval-interval 1966080 \
+  --eval-scenes 256 --no-early-stop \
+  --out-dir outputs/diff_locomotion/isaac_lab
 ```
 
-### 4. Zero-Shot Robustness & Cross-Engine Fidelity
+### 5. Post-Training Robustness & Cross-Engine Fidelity Evaluation
 
 ```bash
-python -m scripts.benchmark.rl.diff_locomotion.bench_robustness \
-  --checkpoint outputs/diff_locomotion/v1.1/go2_flat_implicit/cg_nablapo_seed11/latest.pt \
-  --task go2_flat_implicit --method cg_nablapo \
-  --out outputs/diff_locomotion/v1.1/robustness/go2_flat_implicit_cg_nablapo_s11.json
+# Zero-shot +/-20% mass & friction perturbation (DexSim environment)
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.robustness \
+  --checkpoints outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
+  --num-scenes 256 --batch-size 256 --eval-seed 9999 \
+  --out outputs/diff_locomotion/robustness/h1_flat_cg_nablapo_s11.json
 
-# Run inside an Isaac Lab v3.0.0-GA environment (direct script invocation avoids importing DexSim):
-python scripts/benchmark/rl/diff_locomotion/bench_isaac_fidelity.py \
-  --checkpoint outputs/diff_locomotion/v1.1/go2_flat_implicit/cg_nablapo_seed11/latest.pt \
-  --out outputs/diff_locomotion/v1.1/fidelity/go2_flat_implicit_cg_nablapo_s11.json
+# Cross-engine transfer Stage 1 (DexSim environment) -> Stage 2 (Isaac Lab environment)
+python -m scripts.benchmark.rl.diff_locomotion.evaluation.isaac_fidelity \
+  --stage dexsim \
+  --checkpoint outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
+  --bundle outputs/diff_locomotion/fidelity/h1_bundle.pt \
+  --num-scenes 256 --batch-size 256 --eval-seed 9999
+
+python scripts/benchmark/rl/diff_locomotion/evaluation/isaac_fidelity.py \
+  --stage isaaclab \
+  --bundle outputs/diff_locomotion/fidelity/h1_bundle.pt \
+  --isaac-env-id Isaac-Velocity-Flat-H1 \
+  --local-usd "$DIFF_LOCO_ASSET_DIR/IsaacLab/Robots/Unitree/H1/h1_minimal.usd" \
+  --out outputs/diff_locomotion/fidelity/h1_flat_cg_nablapo_s11.json
 ```

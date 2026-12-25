@@ -15,7 +15,7 @@
 # ----------------------------------------------------------------------------
 """Official Isaac Lab v3.0.0-GA (newton_mjwarp + RSL-RL PPO) Benchmark Runner.
 
-Two-phase architecture inside a single CLI invocation (fixes P0-01/02/06/08):
+Two-phase architecture inside a single CLI invocation:
   - Phase 1 (``--phase train``): Runs 100% unmodified official Isaac Lab v3.0.0
     4,096-env RSL-RL PPO uninterrupted (ZERO mid-training env resets, native
     curriculum/DR/pushes/obs-noise intact), saving exact step-aligned checkpoints
@@ -43,7 +43,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-# Exact Spec v1.0 step-aligned budget at B=4,096 (P0-06)
+# Exact Spec v1.0/v1.1 step-aligned budget at B=4,096
 DEFAULT_TOTAL_STEPS: int = 41_287_680
 DEFAULT_EVAL_INTERVAL_STEPS: int = 1_966_080
 
@@ -315,7 +315,7 @@ def _build_env_and_agent_cfgs(
     orig_max_ep_steps = int(round(orig_ep_len_s / step_dt_est))
 
     if clean_eval:
-        # Clean held-out eval protocol (fixes P0-01 & P0-02):
+        # Clean held-out eval protocol:
         # 1. Disable obs noise corruption
         if hasattr(env_cfg, "observations") and hasattr(env_cfg.observations, "policy"):
             env_cfg.observations.policy.enable_corruption = False
@@ -483,7 +483,7 @@ def run_phase_train(args: argparse.Namespace) -> None:
                     loss_dict = orig_update(*u_args, **u_kwargs)
                     completed_iters += 1
 
-                    # Real NaN/Inf audit on RSL-RL losses & policy params (P0-08)
+                    # Real NaN/Inf audit on RSL-RL losses & policy params
                     loss_ok = True
                     if isinstance(loss_dict, dict):
                         for v in loss_dict.values():
@@ -673,7 +673,7 @@ def _eval_single_checkpoint(
 
     with torch.no_grad():
         for step_i in range(H):
-            # Capture active command BEFORE vec_env.step() mutates/resets commands (P0-02)
+            # Capture active command BEFORE vec_env.step() mutates/resets commands
             cmd_pre = raw_env.command_manager.get_command("base_velocity")[:N].clone()
             actions = policy(obs)
             obs, rewards, dones, extras = vec_env.step(actions)

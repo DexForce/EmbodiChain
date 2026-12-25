@@ -28,14 +28,15 @@ proposal aligned with Isaac Lab v3.0.0:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 import torch.nn as nn
 from tensordict import TensorDict
 
-from .env import IsaacVelocityDiffEnv
+if TYPE_CHECKING:
+    from ..envs.env import IsaacVelocityDiffEnv
 
 
 @torch.no_grad()
@@ -77,7 +78,7 @@ def evaluate_velocity_policy(
     def _safe_add(
         acc: torch.Tensor, val: torch.Tensor, mask: torch.Tensor
     ) -> torch.Tensor:
-        # Guard against NaN * 0.0 == NaN in IEEE-754 on dead/diverged rows (P0-02).
+        # Guard against NaN * 0.0 == NaN in IEEE-754 on dead/diverged rows.
         clean = torch.nan_to_num(val, nan=0.0, posinf=0.0, neginf=0.0)
         return acc + torch.where(mask, clean, torch.zeros_like(clean))
 

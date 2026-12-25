@@ -189,7 +189,7 @@ class MuJoCoHeightfieldMap:
     def query_height(self, xy: torch.Tensor) -> torch.Tensor:
         """Bilinear differentiable terrain elevation ``z(x, y)`` for shape ``(..., 2)``."""
         # Sanitize NaN/Inf before clamp/indexing so diverging rows never trigger
-        # out-of-bounds CUDA device-side asserts in flat_heights lookup (P0-08).
+        # out-of-bounds CUDA device-side asserts in flat_heights lookup.
         x = torch.nan_to_num(
             xy[..., 0], nan=self.ox, posinf=self.ox + self.rx, neginf=self.ox - self.rx
         )

@@ -34,9 +34,9 @@ from typing import Any
 import torch
 import torch.nn as nn
 
-from .env import IsaacVelocityDiffEnv
+from ..envs.env import IsaacVelocityDiffEnv
+from ..runners.train import build_loco_actor_critic, build_loco_actor_only
 from .metrics import evaluate_velocity_policy
-from .train_bench import build_loco_actor_critic, build_loco_actor_only
 
 
 class _PortableObsNorm:
@@ -84,7 +84,7 @@ def load_portable_policy(
 
     external_norm: Any = None
     if cls_name == "LocomotionActor":
-        from .supermimic_loco import LocomotionActor
+        from ..runners.supermimic import LocomotionActor
 
         policy: nn.Module = LocomotionActor(
             obs_dim,

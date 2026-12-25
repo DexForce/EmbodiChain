@@ -51,10 +51,10 @@ from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RobotCfg
 
 from .fk import BatchedMuJoCoFK
 
-# Always use scripts.benchmark.rl.diff_locomotion.actuators so P0-04 state_meta() / float32-only state_tensors()
-# fixes are guaranteed active regardless of upstream EmbodiChain actuator module versions.
+# Always use envs.actuators so state_meta() / float32-only state_tensors()
+# keep integer delay counters off the autograd tensor path.
 from .actuators import DiffActuator, build_diff_actuator
-from .rewards_v2 import compute_diff_smooth_v2_terms, resolve_quad_diagonal_pairs
+from .rewards import compute_diff_smooth_v2_terms, resolve_quad_diagonal_pairs
 
 from .robots import (
     LocoTaskSpec,
@@ -742,7 +742,7 @@ class IsaacVelocityDiffEnv:
         # Rough-terrain distance curriculum trackers (training only; eval stays fixed uniform L0..L4)
         self._ep_start_xy = torch.zeros((B, 2), dtype=torch.float32, device=dev)
         self._ep_cmd_dist = torch.zeros((B,), dtype=torch.float32, device=dev)
-        # Exact additive noise tensor cached for bit-exact CheckpointedBPTT Pass-2 replay (P0-03)
+        # Exact additive noise tensor cached for bit-exact CheckpointedBPTT Pass-2 replay
         self._last_obs_noise = torch.zeros(
             (B, self.obs_dim), dtype=torch.float32, device=dev
         )
@@ -1102,7 +1102,7 @@ class IsaacVelocityDiffEnv:
         torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None
     ]:
         """Return ``(foot_in_contact (B,F), term_body_contact (B,), undesired_count (B,), stumbling (B,), foot_match (B,F,C)|None)``."""
-        del term_only  # Unified nearest-geom attribution across all training & eval modes (P0-05)
+        del term_only  # Unified nearest-geom attribution across all training & eval modes
         B = xpos.shape[0]
         if con_out is None:
             # Kinematic fallback for SuperMimic imagined rollouts (no MuJoCo contact buffer)
@@ -1267,7 +1267,7 @@ class IsaacVelocityDiffEnv:
             )
         qacc = (qd_j - prev_qd_j) / self.step_dt
 
-        # 4. Contacts, gait air time, foot kinematics, termination (unified across all modes, P0-05)
+        # 4. Contacts, gait air time, foot kinematics, termination (unified across all modes)
         need_gait_buffers = self.eval_mode or (self.reward_mode == "isaac_raw")
         foot_in_contact, term_body_contact, undesired_cnt, stumbling, foot_match = (
             self._attribute_contacts(xpos, xmat, con_out)
@@ -1355,7 +1355,7 @@ class IsaacVelocityDiffEnv:
             ang_err = torch.sqrt(ang_err_sq + 1e-8)
             r_spot_ang = 5.0 * torch.exp(-ang_err / 2.0)
 
-            # Exact Spot standing check: avoid +1e-8 inside sqrt making (cmd_mag > 0.0) always True (P0-04)
+            # Exact Spot standing check: avoid +1e-8 inside sqrt making (cmd_mag > 0.0) always True
             cmd_all_sq = torch.sum(torch.square(cmd), dim=-1)
             body_xy_mag = torch.sqrt(
                 torch.sum(torch.square(v_lin_b[:, :2]), dim=-1) + 1e-8
@@ -1980,7 +1980,7 @@ class IsaacVelocityDiffEnv:
                 done, lvl_next, self._terrain_level
             ).detach()
 
-        # Update velocity command (uses dedicated _cmd_rng decoupled from reset fall counts, P0-02/P0-03)
+        # Update velocity command (uses dedicated _cmd_rng decoupled from reset fall counts)
         eager_nograd = (
             (not self.graph_capture_mode)
             and (not self.force_branchless_step)

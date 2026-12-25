@@ -54,9 +54,10 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 from embodichain.learning.rl.utils import OptimizerCfg
 
-from .env import IsaacVelocityDiffEnv
-from .metrics import evaluate_velocity_policy, summarize_learning_curve
-from .robots import get_task_spec, list_tasks
+from ..config import resolve_train_defaults
+from ..envs.env import IsaacVelocityDiffEnv
+from ..envs.robots import get_task_spec, list_tasks
+from ..evaluation.metrics import evaluate_velocity_policy, summarize_learning_curve
 
 
 def build_loco_mlp(
@@ -506,7 +507,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                         break
 
         elif args.method == "supermimic":
-            from .supermimic_loco import SuperMimicLocoCfg, train_supermimic_loco
+            from .supermimic import SuperMimicLocoCfg, train_supermimic_loco
 
             sm_cfg = SuperMimicLocoCfg(
                 wm_hidden=(512, 512, 512),
@@ -547,7 +548,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         else:
             # Differentiable physics RL: apg | shac | cg_shac | ahac
             if args.method == "apg":
-                # P0-03: Default pure APG uses continuous-state TruncatedBPTTStrategy (CUDA Graph)
+                # Default pure APG uses continuous-state TruncatedBPTTStrategy (CUDA Graph)
                 # matching CG-SHAC (H=16, init_std=0.3, stochastic exploration) so the ONLY variable
                 # isolated is removal of the Critic; --apg-mode checkpointed preserves episodic replay.
                 is_ckpt_apg = args.apg_mode == "checkpointed"
@@ -631,7 +632,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     rollout_mode = "segmented"
                     use_cg = False
                 elif args.method == "cg_shac":
-                    # Native EmbodiChain main TruncatedBPTTStrategy CUDA Graph mode (PR #1392 + #1415)
+                    # Upstream EmbodiChain TruncatedBPTTStrategy CUDA Graph mode
                     strategy = TruncatedBPTTStrategy(
                         use_cuda_graph=True,
                         warmup_steps=2,
@@ -640,7 +641,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                     rollout_mode = "segmented"
                     use_cg = True
                 elif args.method == "cg_nablapo":
-                    # Worklog experimental extension inspired by Nabla Engine's NablaPO
+                    # Local benchmark NablaPO-inspired strategy built on EmbodiChain's CUDA Graph runner
                     # (median-relative adjoint clip + RMS action targets [optionally cosine-annealed] + K-step MSE)
                     from .nablapo import CUDAGraphNablaPOStrategy
 
@@ -805,9 +806,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 "task": args.task,
                 "method": args.method,
                 "provenance": (
-                    "worklog_nablapo_extension_on_embodichain"
+                    "benchmark_nablapo_extension"
                     if args.method == "cg_nablapo"
-                    else "embodichain_main_pr1392"
+                    else "embodichain_upstream"
                 ),
                 "apg_mode": args.apg_mode if args.method == "apg" else None,
                 "seed": args.seed,
@@ -854,11 +855,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Differentiable Locomotion Benchmark Runner"
     )
+    p.add_argument(
+        "--algo-config",
+        type=str,
+        default=None,
+        help="Optional algorithm YAML config name (under configs/algorithms/) or path.",
+    )
+    p.add_argument(
+        "--suite-config",
+        type=str,
+        default=None,
+        help="Optional benchmark suite YAML config name (under configs/suites/) or path.",
+    )
     p.add_argument("--task", choices=list_tasks(), required=True)
     p.add_argument(
         "--method",
         choices=["ppo", "apg", "shac", "cg_shac", "cg_nablapo", "ahac", "supermimic"],
-        required=True,
+        default=None,
     )
     p.add_argument("--seed", type=int, default=11)
     p.add_argument("--device", type=str, default="cuda:0")
@@ -957,8 +970,31 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments with optional YAML algorithm/suite defaults."""
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--algo-config", type=str, default=None)
+    pre.add_argument("--suite-config", type=str, default=None)
+    pre.add_argument("--method", type=str, default=None)
+    pre_args, _ = pre.parse_known_args(argv)
+
+    p = build_parser()
+    if pre_args.algo_config is not None or pre_args.suite_config is not None:
+        yaml_defaults = resolve_train_defaults(
+            algo_config=pre_args.algo_config,
+            suite_config=pre_args.suite_config,
+            method=pre_args.method,
+        )
+        p.set_defaults(**yaml_defaults)
+
+    args = p.parse_args(argv)
+    if not args.method:
+        p.error("--method is required unless specified by --algo-config.")
+    return args
+
+
 def main() -> None:
-    args = build_parser().parse_args()
+    args = parse_args()
     summary = run_training(args)
     print("SUMMARY:", json.dumps(summary, indent=2), flush=True)
 

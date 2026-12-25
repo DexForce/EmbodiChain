@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -165,9 +166,9 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
     import torch
     from tensordict import TensorDict
 
-    from .bench_robustness import load_portable_policy
-    from .env import IsaacVelocityDiffEnv
-    from .robots import get_task_spec
+    from ..envs.env import IsaacVelocityDiffEnv
+    from ..envs.robots import get_task_spec
+    from .robustness import load_portable_policy
 
     device = torch.device("cuda:0")
     ckpt_path = Path(args.checkpoint)
@@ -460,7 +461,7 @@ def render_npz_list(args: argparse.Namespace) -> None:
     from dexsim import spawn
     from dexsim.engine.newton_physics import MJWarpSolverCfg, NewtonCfg
 
-    from .dexsim_markers import DexSimVelocityMarkers
+    from .markers import DexSimVelocityMarkers
 
     npz_paths = [Path(p) for p in args.npz]
     first_data = np.load(str(npz_paths[0]), allow_pickle=False)

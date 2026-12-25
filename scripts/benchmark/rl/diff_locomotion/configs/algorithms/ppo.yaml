@@ -1,0 +1,35 @@
+name: ppo
+runner: dexsim
+method: ppo
+provenance: embodichain_upstream
+description: >-
+  Upstream EmbodiChain model-free PPO (PPO + SyncCollector + RolloutBuffer) on
+  the exact same DexSim environments, observations, and differentiable rewards
+  as CG-SHAC / CG-NablaPO / APG, matching Isaac Lab v3.0.0 RSL-RL PPO defaults.
+
+architecture:
+  policy: ActorCritic (ELU MLP, hidden sizes from task spec in envs/robots.py)
+  initial_action_std: 1.0
+  actor_obs_normalization: true
+  critic_obs_normalization: true
+  clip_coef: 0.2
+  vf_coef: 1.0
+  max_grad_norm: 1.0
+  use_clipped_value_loss: true
+  lr_schedule: adaptive (desired_kl=0.01, bounds=[1e-5, 1e-2])
+  bootstrap_timeouts: true
+
+# Exact CLI arguments mapped 1:1 to runners/train.py
+train_args:
+  method: ppo
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  gae_lambda: 0.95
+  ppo_horizon: 24
+  ppo_epochs: 5
+  ppo_minibatches: 4
+  ppo_lr: 0.001
+  ppo_ent_coef: 0.01
+  ppo_desired_kl: 0.01

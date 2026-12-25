@@ -99,9 +99,9 @@ def _build_pure_actor(
 
 
 def run_stage_dexsim(args: argparse.Namespace) -> None:
-    from .bench_robustness import load_portable_policy
-    from .env import IsaacVelocityDiffEnv
+    from ..envs.env import IsaacVelocityDiffEnv
     from .metrics import evaluate_velocity_policy
+    from .robustness import load_portable_policy
 
     dev = torch.device(args.device)
     ckpt_path = Path(args.checkpoint)
@@ -635,7 +635,7 @@ def _run_isaaclab_body(
 
         env_ids = torch.arange(n_ol, dtype=torch.long, device=dev)
         # Set root state & joint state in Isaac Lab 3.0.0 Newton:
-        # CRITICAL (P0-07): Newton expects quaternion in (x, y, z, w) whereas MuJoCo stores (w, x, y, z)!
+        # CRITICAL: Newton expects quaternion in (x, y, z, w) whereas MuJoCo stores (w, x, y, z)!
         root_pos = init_st[:, rq : rq + 3] + unwrapped.scene.env_origins[:n_ol]
         root_quat_wxyz = init_st[:, rq + 3 : rq + 7]
         root_quat_xyzw = torch.cat(

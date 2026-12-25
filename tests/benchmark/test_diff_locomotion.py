@@ -1,0 +1,485 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+"""Pure-CPU unit tests for the differentiable locomotion benchmark package.
+
+Covers:
+  1. Spec v1.1 ``diff_smooth_v2`` Charbonnier velocity potential autograd & gradcheck.
+  2. CG-NablaPO cosine RMS action-step annealing schedule.
+  3. Algorithm & suite YAML configs and 1:1 parity with ``runners/train.py`` CLI args.
+  4. Declarative task YAML configs 1:1 parity with ``envs/robots.py`` ``TASK_REGISTRY``.
+  5. Static AST import resolution across ``scripts/benchmark/rl/diff_locomotion/``.
+"""
+
+from __future__ import annotations
+
+import ast
+import dataclasses
+import importlib.util
+import math
+import sys
+from pathlib import Path
+from typing import Any
+
+import torch
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_PKG_ROOT = _REPO_ROOT / "scripts" / "benchmark" / "rl" / "diff_locomotion"
+
+
+def _load_isolated_module(module_name: str, file_path: Path):
+    """Load a pure-CPU module without triggering scripts.benchmark.rl.__init__ (dexsim)."""
+    spec = importlib.util.spec_from_file_location(module_name, file_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_rewards = _load_isolated_module(
+    "_diff_loco_rewards_isolated", _PKG_ROOT / "envs" / "rewards.py"
+)
+_robots = _load_isolated_module(
+    "_diff_loco_robots_isolated", _PKG_ROOT / "envs" / "robots.py"
+)
+_config = _load_isolated_module("_diff_loco_config_isolated", _PKG_ROOT / "config.py")
+
+annealed_target_step_rms = _rewards.annealed_target_step_rms
+compute_diff_smooth_v2_terms = _rewards.compute_diff_smooth_v2_terms
+resolve_quad_diagonal_pairs = _rewards.resolve_quad_diagonal_pairs
+
+
+# ---------------------------------------------------------------------------
+# 1. Differentiable Reward & Annealing Tests
+# ---------------------------------------------------------------------------
+
+
+def test_charbonnier_potential_no_far_field_decay_and_near_zero_smooth() -> None:
+    """Verify v1.1 Charbonnier potential has zero gradient at e=0 and constant far-field slope."""
+    errs = torch.tensor([0.0, 0.25, 0.5, 1.0, 2.0, 4.0], dtype=torch.float64)
+    errs.requires_grad_(True)
+    r = compute_diff_smooth_v2_terms(
+        r_cont_base=torch.zeros_like(errs),
+        lin_err_sq=errs**2,
+        ang_err_sq=torch.zeros_like(errs),
+        cmd_xy=torch.zeros((len(errs), 2), dtype=torch.float64),
+        foot_z_rel=torch.zeros((len(errs), 4), dtype=torch.float64),
+        foot_swing_speed_xy=torch.zeros((len(errs), 4), dtype=torch.float64),
+        foot_contact_speed_xy=torch.zeros((len(errs), 4), dtype=torch.float64),
+        root_clearance=torch.full_like(errs, 0.5),
+        proj_grav_z=torch.full_like(errs, -1.0),
+        alive_bonus=2.5,
+        w_lin_pot=1.5,
+        w_ang_pot=1.0,
+        charb_delta=0.25,
+        w_clearance=0.0,
+        z_tgt=0.08,
+        h_gate=0.04,
+        w_slide=0.0,
+        w_safe_barrier=0.0,
+        z_safe=0.25,
+        tilt_safe_cos=0.65,
+        is_biped=False,
+    )
+    assert torch.isclose(r[0], torch.tensor(2.5, dtype=torch.float64), atol=1e-12)
+    r.sum().backward()
+    g = errs.grad
+    assert g is not None and torch.isfinite(g).all()
+    assert abs(float(g[0])) < 1e-12, f"Expected 0 slope at e=0, got {g[0]}"
+    assert abs(float(g[1]) - (-1.5 / math.sqrt(2.0))) < 1e-6
+    assert abs(float(g[-1]) - (-1.5 * 4.0 / math.sqrt(16.0 + 0.0625))) < 1e-6
+    assert float(g[-1]) < -1.49, f"Far-field slope decayed unexpectedly: {g[-1]}"
+
+
+def test_finite_diff_gradcheck() -> None:
+    """Autograd gradcheck across all 5 terms of compute_diff_smooth_v2_terms."""
+    torch.manual_seed(7)
+    B, F, U = 3, 2, 2
+    r_cont = torch.randn(B, dtype=torch.float64, requires_grad=True)
+    lin_sq = torch.rand(B, dtype=torch.float64, requires_grad=True) + 0.05
+    ang_sq = torch.rand(B, dtype=torch.float64, requires_grad=True) + 0.05
+    fz = torch.rand(B, F, dtype=torch.float64, requires_grad=True) * 0.15
+    fsw = torch.rand(B, F, dtype=torch.float64, requires_grad=True) * 1.0
+    fcon = torch.rand(B, F, dtype=torch.float64, requires_grad=True) * 0.8
+    rc = torch.rand(B, dtype=torch.float64, requires_grad=True) * 0.8 + 0.2
+    pgz = -torch.rand(B, dtype=torch.float64, requires_grad=True) * 0.5 - 0.45
+    uz = torch.rand(B, U, dtype=torch.float64, requires_grad=True) * 0.25
+    cmd_xy = torch.tensor([[0.6, 0.1], [0.0, 0.0], [0.8, -0.3]], dtype=torch.float64)
+
+    def fn(a, b, c, d, e, f, g, h, u):
+        return compute_diff_smooth_v2_terms(
+            r_cont_base=a,
+            lin_err_sq=b,
+            ang_err_sq=c,
+            cmd_xy=cmd_xy,
+            foot_z_rel=d,
+            foot_swing_speed_xy=e,
+            foot_contact_speed_xy=f,
+            root_clearance=g,
+            proj_grav_z=h,
+            alive_bonus=2.5,
+            w_lin_pot=1.5,
+            w_ang_pot=1.0,
+            charb_delta=0.25,
+            w_clearance=0.75,
+            z_tgt=0.08,
+            h_gate=0.03,
+            w_slide=-0.25,
+            w_safe_barrier=20.0,
+            z_safe=0.75,
+            tilt_safe_cos=0.65,
+            is_biped=True,
+            undesired_z_rel=u,
+            w_undesired_raw=-1.0,
+            h_undesired=0.12,
+        )
+
+    assert torch.autograd.gradcheck(
+        fn,
+        (r_cont, lin_sq, ang_sq, fz, fsw, fcon, rc, pgz, uz),
+        eps=1e-6,
+        atol=1e-5,
+    )
+
+
+def test_spot_clearance_enabled_and_biped_single_stance() -> None:
+    """Verify Spot clearance is active in diff_smooth_v2 and biped requires opposite stance."""
+    cmd_xy = torch.tensor([[1.0, 0.0]])
+    r_spot_swing = compute_diff_smooth_v2_terms(
+        r_cont_base=torch.zeros(1),
+        lin_err_sq=torch.zeros(1),
+        ang_err_sq=torch.zeros(1),
+        cmd_xy=cmd_xy,
+        foot_z_rel=torch.tensor([[0.10, 0.0, 0.0, 0.10]]),
+        foot_swing_speed_xy=torch.tensor([[0.8, 0.0, 0.0, 0.8]]),
+        foot_contact_speed_xy=torch.zeros((1, 4)),
+        root_clearance=torch.tensor([0.50]),
+        proj_grav_z=torch.tensor([-1.0]),
+        alive_bonus=3.0,
+        w_lin_pot=1.5,
+        w_ang_pot=1.0,
+        charb_delta=0.25,
+        w_clearance=0.5,
+        z_tgt=0.10,
+        h_gate=0.045,
+        w_slide=0.0,
+        w_safe_barrier=0.0,
+        z_safe=0.36,
+        tilt_safe_cos=0.65,
+        is_biped=False,
+    )
+    assert float(r_spot_swing) > 3.15, f"Spot clearance not active: {r_spot_swing}"
+
+    r_single = compute_diff_smooth_v2_terms(
+        r_cont_base=torch.zeros(1),
+        lin_err_sq=torch.zeros(1),
+        ang_err_sq=torch.zeros(1),
+        cmd_xy=cmd_xy,
+        foot_z_rel=torch.tensor([[0.08, 0.0]]),
+        foot_swing_speed_xy=torch.tensor([[1.0, 0.0]]),
+        foot_contact_speed_xy=torch.zeros((1, 2)),
+        root_clearance=torch.tensor([1.0]),
+        proj_grav_z=torch.tensor([-1.0]),
+        alive_bonus=2.5,
+        w_lin_pot=1.5,
+        w_ang_pot=1.0,
+        charb_delta=0.25,
+        w_clearance=0.75,
+        z_tgt=0.08,
+        h_gate=0.03,
+        w_slide=0.0,
+        w_safe_barrier=0.0,
+        z_safe=0.75,
+        tilt_safe_cos=0.65,
+        is_biped=True,
+    )
+    r_hop = compute_diff_smooth_v2_terms(
+        r_cont_base=torch.zeros(1),
+        lin_err_sq=torch.zeros(1),
+        ang_err_sq=torch.zeros(1),
+        cmd_xy=cmd_xy,
+        foot_z_rel=torch.tensor([[0.08, 0.08]]),
+        foot_swing_speed_xy=torch.tensor([[1.0, 1.0]]),
+        foot_contact_speed_xy=torch.zeros((1, 2)),
+        root_clearance=torch.tensor([1.0]),
+        proj_grav_z=torch.tensor([-1.0]),
+        alive_bonus=2.5,
+        w_lin_pot=1.5,
+        w_ang_pot=1.0,
+        charb_delta=0.25,
+        w_clearance=0.75,
+        z_tgt=0.08,
+        h_gate=0.03,
+        w_slide=0.0,
+        w_safe_barrier=0.0,
+        z_safe=0.75,
+        tilt_safe_cos=0.65,
+        is_biped=True,
+    )
+    assert float(r_single) > float(r_hop) + 0.25
+
+
+def test_annealing_schedule_monotonic_and_noop_when_none() -> None:
+    """Verify cosine annealing plateau, monotonicity, endpoints, and None no-op."""
+    for u in (0, 100, 629):
+        assert (
+            annealed_target_step_rms(
+                u, initial_rms=0.08, final_rms=None, total_updates=630
+            )
+            == 0.08
+        )
+    vals = [
+        annealed_target_step_rms(
+            u,
+            initial_rms=0.08,
+            final_rms=0.015,
+            total_updates=630,
+            anneal_start_frac=0.30,
+        )
+        for u in range(630)
+    ]
+    assert abs(vals[0] - 0.08) < 1e-12
+    assert abs(vals[180] - 0.08) < 1e-12
+    assert abs(vals[-1] - 0.015) < 1e-12
+    assert all(vals[i] >= vals[i + 1] - 1e-12 for i in range(len(vals) - 1))
+
+
+def test_diagonal_pair_name_resolution() -> None:
+    """Verify quadruped diagonal foot-pair resolution across robot naming conventions."""
+    assert resolve_quad_diagonal_pairs(
+        ["FL_calf", "FR_calf", "RL_calf", "RR_calf"]
+    ) == ((0, 3), (1, 2))
+    assert resolve_quad_diagonal_pairs(
+        ["LF_FOOT", "LH_FOOT", "RF_FOOT", "RH_FOOT"]
+    ) == (
+        (0, 3),
+        (2, 1),
+    )
+    assert resolve_quad_diagonal_pairs(
+        ["fl_foot", "fr_foot", "hl_foot", "hr_foot"]
+    ) == (
+        (0, 3),
+        (1, 2),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 2. YAML Config & runners/train.py CLI Parity Tests
+# ---------------------------------------------------------------------------
+
+
+def _extract_train_parser_dests() -> set[str]:
+    """Parse runners/train.py build_parser() via AST to extract all argparse dests."""
+    tree = ast.parse((_PKG_ROOT / "runners" / "train.py").read_text(encoding="utf-8"))
+    dests: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name == "build_parser":
+            for call in ast.walk(node):
+                if (
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "add_argument"
+                    and call.args
+                    and isinstance(call.args[0], ast.Constant)
+                    and isinstance(call.args[0].value, str)
+                ):
+                    flag = call.args[0].value
+                    dest = None
+                    for kw in call.keywords:
+                        if kw.arg == "dest" and isinstance(kw.value, ast.Constant):
+                            dest = str(kw.value.value)
+                    if dest is None and flag.startswith("--"):
+                        dest = flag[2:].replace("-", "_")
+                    if dest is not None:
+                        dests.add(dest)
+    return dests
+
+
+def test_train_parser_keys_match_valid_config_keys() -> None:
+    """Ensure config.VALID_TRAIN_ARG_KEYS stays 1:1 with runners/train.py build_parser()."""
+    parser_dests = _extract_train_parser_dests() - {"algo_config", "suite_config"}
+    assert parser_dests == set(_config.VALID_TRAIN_ARG_KEYS), (
+        f"Mismatch between train.py parser and config.VALID_TRAIN_ARG_KEYS: "
+        f"only_in_parser={sorted(parser_dests - _config.VALID_TRAIN_ARG_KEYS)}, "
+        f"only_in_config={sorted(_config.VALID_TRAIN_ARG_KEYS - parser_dests)}"
+    )
+
+
+def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
+    """Verify all YAML configs load cleanly and reproduce exact Spec v1.0 & v1.1 settings."""
+    expected_algos = {"apg", "cg_nablapo", "cg_shac", "isaac_lab", "ppo", "supermimic"}
+    assert set(_config.list_algorithm_configs()) == expected_algos
+    assert set(_config.list_suite_configs()) == {
+        "ablations",
+        "b_scaling",
+        "spec_v1_0",
+        "spec_v1_1",
+    }
+
+    # Verify every DexSim algorithm YAML validates cleanly under spec_v1_0 and spec_v1_1
+    for suite_name in ("spec_v1_0", "spec_v1_1"):
+        suite = _config.load_suite_config(suite_name)
+        all_tasks = (
+            suite["tasks"]["batch1_implicit_pd"]
+            + suite["tasks"]["batch2_explicit_actuators"]
+        )
+        assert len(all_tasks) == 12
+        for tid in all_tasks:
+            assert tid in _robots.TASK_REGISTRY, f"Unknown task in {suite_name}: {tid}"
+        for method in ("cg_shac", "cg_nablapo", "ppo", "apg"):
+            resolved = _config.resolve_train_defaults(
+                algo_config=method, suite_config=suite_name
+            )
+            assert resolved["method"] == method
+            assert resolved["num_envs"] == 4096
+            assert resolved["total_steps"] == 41_287_680
+            assert resolved["eval_interval"] == 1_966_080
+            assert resolved["no_early_stop"] is True
+            assert resolved["deterministic"] is False
+            assert resolved["enable_physics_dr"] is False
+            assert resolved["precision"] == "fp32_refined"
+
+    # Exact recorded Spec v1.0 vs Spec v1.1 CG-NablaPO parity checks
+    v10_nabla = _config.resolve_train_defaults(
+        algo_config="cg_nablapo", suite_config="spec_v1_0"
+    )
+    assert v10_nabla["reward_mode"] == "diff_smooth"
+    assert v10_nabla["actor_lr"] == 1e-3
+    assert v10_nabla["nabla_step_rms"] == 0.08
+    assert v10_nabla["nabla_step_rms_final"] is None
+    assert v10_nabla["nabla_kappa"] == 3.0
+    assert v10_nabla["nabla_steps"] == 6
+    assert v10_nabla["nabla_action_bound"] == 6.0
+
+    v11_nabla = _config.resolve_train_defaults(
+        algo_config="cg_nablapo", suite_config="spec_v1_1"
+    )
+    assert v11_nabla["reward_mode"] == "diff_smooth_v2"
+    assert v11_nabla["actor_lr"] == 2e-3
+    assert v11_nabla["nabla_step_rms"] == 0.08
+    assert v11_nabla["nabla_step_rms_final"] == 0.015
+    assert v11_nabla["nabla_anneal_start_frac"] == 0.30
+
+    # Auto-resolution via method + suite_config (without explicit algo_config)
+    v11_auto = _config.resolve_train_defaults(
+        suite_config="spec_v1_1", method="cg_nablapo"
+    )
+    assert v11_auto == v11_nabla
+
+    # Validate ablations & b_scaling suite references
+    ab = _config.load_suite_config("ablations")
+    for case in ab["cases"]:
+        assert case["task"] in _robots.TASK_REGISTRY
+        unknown = set(case["overrides"]) - _config.VALID_TRAIN_ARG_KEYS
+        assert (
+            not unknown
+        ), f"Invalid override keys in ablations[{case['id']}]: {unknown}"
+
+    bs = _config.load_suite_config("b_scaling")
+    assert bs["batch_sizes"] == [256, 512, 1024, 2048, 4096]
+    for tid in bs["tasks"]:
+        assert tid in _robots.TASK_REGISTRY
+
+
+# ---------------------------------------------------------------------------
+# 3. Task YAML <-> envs/robots.py 1:1 Parity Test
+# ---------------------------------------------------------------------------
+
+
+def _normalize_spec(obj: Any) -> Any:
+    if dataclasses.is_dataclass(obj):
+        return {k: _normalize_spec(v) for k, v in dataclasses.asdict(obj).items()}
+    if isinstance(obj, (tuple, list)):
+        return [_normalize_spec(x) for x in obj]
+    if isinstance(obj, dict):
+        out: dict[str, Any] = {}
+        for k, v in obj.items():
+            if (
+                k == "joint_parameter_lookup"
+                and isinstance(v, (list, tuple))
+                and len(v) > 10
+            ):
+                out[k] = {
+                    "table_ref": "envs.robots._SPOT_KNEE_LOOKUP",
+                    "num_points": len(v),
+                    "first_point": list(v[0]),
+                    "last_point": list(v[-1]),
+                }
+            else:
+                out[k] = _normalize_spec(v)
+        return out
+    return obj
+
+
+def test_task_yamls_match_robots_registry_exactly() -> None:
+    """Verify every declarative task YAML matches envs/robots.py TASK_REGISTRY 1:1."""
+    for batch_name in ("batch1_implicit_pd", "batch2_explicit_actuators"):
+        doc = _config.load_task_configs(batch_name)
+        tasks = doc["tasks"]
+        assert len(tasks) == 7
+        for tid, yaml_spec in tasks.items():
+            py_spec = _normalize_spec(_robots.get_task_spec(tid))
+            assert (
+                yaml_spec == py_spec
+            ), f"Task YAML {batch_name}.yaml[{tid}] drifted from envs/robots.py"
+
+
+# ---------------------------------------------------------------------------
+# 4. Static Package Import & Header Hygiene Check
+# ---------------------------------------------------------------------------
+
+
+def test_package_imports_and_headers_valid() -> None:
+    """Verify every .py module under diff_locomotion has valid relative imports and header."""
+    py_files = sorted(_PKG_ROOT.rglob("*.py"))
+    assert len(py_files) >= 20
+    for py_path in py_files:
+        src = py_path.read_text(encoding="utf-8")
+        assert src.startswith(
+            "# ----------------------------------------------------------------------------"
+        ), f"Missing Apache 2.0 header in {py_path.relative_to(_REPO_ROOT)}"
+        assert (
+            "from __future__ import annotations" in src
+        ), f"Missing future annotations in {py_path.relative_to(_REPO_ROOT)}"
+        tree = ast.parse(src, filename=str(py_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level > 0:
+                base = py_path.parent
+                for _ in range(node.level - 1):
+                    base = base.parent
+                if node.module:
+                    target = base.joinpath(*node.module.split("."))
+                    exists = (
+                        target.with_suffix(".py").exists()
+                        or (target / "__init__.py").exists()
+                    )
+                    assert exists, (
+                        f"Broken relative import in {py_path.relative_to(_REPO_ROOT)}: "
+                        f"level={node.level} module={node.module!r}"
+                    )
+
+
+if __name__ == "__main__":
+    test_charbonnier_potential_no_far_field_decay_and_near_zero_smooth()
+    test_finite_diff_gradcheck()
+    test_spot_clearance_enabled_and_biped_single_stance()
+    test_annealing_schedule_monotonic_and_noop_when_none()
+    test_diagonal_pair_name_resolution()
+    test_train_parser_keys_match_valid_config_keys()
+    test_algorithm_and_suite_configs_resolve_faithfully()
+    test_task_yamls_match_robots_registry_exactly()
+    test_package_imports_and_headers_valid()
+    print("ALL 9 differentiable locomotion benchmark unit & parity tests PASSED!")

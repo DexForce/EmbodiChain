@@ -13,20 +13,33 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Unified Differentiable Physics Locomotion Benchmark Suite.
-
-Evaluates APG, SHAC (eager & CUDA-Graph), AHAC, PPO, and SuperMimic on
-Isaac Lab v3.0.0-aligned velocity tracking tasks backed by DexSim's native
-C++/CUDA ``pure_mujoco`` analytic adjoint.
-"""
+"""Differentiable locomotion benchmark package for DexSim + EmbodiChain."""
 
 from __future__ import annotations
 
-from .robots import TASK_REGISTRY, LocoTaskSpec, get_task_spec, list_tasks
+from .config import (
+    CONFIGS_ROOT,
+    DIFF_LOCO_ROOT,
+    list_algorithm_configs,
+    list_suite_configs,
+    load_algorithm_config,
+    load_suite_config,
+    load_task_configs,
+    resolve_train_defaults,
+)
+from .envs.robots import TASK_REGISTRY, LocoTaskSpec, get_task_spec, list_tasks
 
 __all__ = [
+    "CONFIGS_ROOT",
+    "DIFF_LOCO_ROOT",
     "LocoTaskSpec",
     "TASK_REGISTRY",
     "get_task_spec",
+    "list_algorithm_configs",
+    "list_suite_configs",
     "list_tasks",
+    "load_algorithm_config",
+    "load_suite_config",
+    "load_task_configs",
+    "resolve_train_defaults",
 ]
