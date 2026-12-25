@@ -1,14 +1,15 @@
 (feature-policy-playground)=
-# Policy Playground
+# Policy & Scene Playground
 
-Discover which integrated robots ship with runnable policies, prepare cached
-weights, and launch interactive desktop, WebRTC, or headless rollouts from a
-single CLI (`embodichain playground`) without writing training or environment
-glue code.
+Discover which integrated robots ship with runnable policies, browse and
+validate reusable SimReady scenes, launch saved demo presets, prepare cached
+weights or scene assets, and run interactive desktop, Viser, WebRTC, or
+headless sessions from a single CLI (`embodichain playground`) without writing
+training or environment glue code.
 
-For Python composition (`ComposedRobotPolicy`), declarative YAML configs,
-DexPilot MCP integration, and registering custom policies or providers, see
-{doc}`/guides/policy_playground`.
+For Python composition (`ComposedRobotPolicy`, `DirectSceneSession`),
+declarative YAML configs, DexPilot MCP integration, and registering custom
+policies, scenes, demos, or providers, see {doc}`/guides/policy_playground`.
 
 ## Discover policies for a robot
 
@@ -229,13 +230,75 @@ can shorten the release horizon. To generate a cinematic Motion Lab replay,
 use the example's trace and rendering workflow. Playground rejects
 `--record-video` for these scenes.
 
+## Reusable scenes and demo presets
+
+Installing `embodichain-extensions` also registers official reusable scenes via
+`embodichain.scenes` (`embodichain.extensions.scenes`) and curated Playground
+demo presets via `embodichain.playground_demos`
+(`embodichain.extensions.playground`). Cold scene and demo listing reads pure
+catalog metadata without importing PyTorch, DexSim, or simulation modules.
+
+```bash
+# List reusable scenes (alias: embodichain list-scene)
+embodichain playground scene list
+embodichain list-scene --interactive
+embodichain list-scene --visual-only --json
+
+# Inspect anchors, entities, joints, and 5-axis capability evidence
+embodichain playground scene info kitchen-appliance-workcell --no-cache-check
+
+# Prepare cached assets and run static + live runtime validation
+embodichain playground scene prepare kitchen-appliance-workcell
+embodichain playground scene validate kitchen-appliance-workcell --runtime --offline
+
+# Preview or step a scene directly in Playground
+embodichain playground run --scene kitchen-appliance-workcell --headless --simulate --steps 60 --check-reset
+embodichain playground run --scene tabletop-four-bases --seed 11 --headless --simulate --steps 40
+embodichain playground run --scene demo-studio --viser
+
+# Discover and launch curated demo presets
+embodichain playground demo list
+embodichain playground demo info rp1-carry-step
+embodichain playground run --demo kitchen-workcell-preview --headless --offline
+```
+
+### Official reusable scenes
+
+| Scene ID | Kind | Interactive / Visual | Physics Backends | Description |
+|---|---|---|---|---|
+| `kitchen-appliance-workcell` | `hybrid` | Interactive (`5` joints) | `default`, `newton`* | Articulated microwave, sliding cabinet drawer, tabletop props, optional presentation shell |
+| `cabinet-storage-workcell` | `fragment` | Interactive (`1` joint) | `default`*, `newton` | Articulated sliding drawer workcell aligned with `drawer_storage/env.yaml` |
+| `tabletop-four-bases` | `procedural` | Interactive (`SceneRecipe`) | `default`, `newton`* | Seeded procedural tabletop layout with 4 support-base groups and manipulable props |
+| `demo-studio`, `wood-lab`, `industrial-workshop`, `clean-lab` | `usd` | Static floor + visual room | `default`, `newton`* | SimReady room USD bundles (Z-up metres, static USD floor collider, GLB visuals) |
+| `g1-rough-terrains` | `usd` | Static terrain | `newton`* | Locomotion rough terrain bundle for uneven-terrain experiments |
+| `robosplatter-office-gs`, `discoverse-lab3-gs`, `robosimgs-tabletop-gs` | `usd` | Visual-only (3DGS) | `default`*, `newton` | Visual-only 3D Gaussian Splatting scans with no colliders |
+
+`*` marks the scene's default physics backend.
+
+Every `SceneSpec` reports five **independent** capability-evidence axes:
+`rendering`, `physical_stepping`, `robot_interaction`, `task_execution`, and
+`rl_readiness` (each `verified`, `unverified`, `failed`, or `unsupported`).
+Passing rendering or stepping never implies robot interaction, task success, or
+RL readiness. Visual-only scenes mark physical dimensions `unsupported`, and
+`--headless` automatically skips optional presentation layers (such as the
+`DemoStudio` room shell on `kitchen-appliance-workcell`) unless
+`--screenshot` is requested.
+
+Saved demo presets (`embodichain playground demo list`) pair a scene or
+robot-policy scenario with explicit physical assumptions (for example, the
+`0.48 m` step height on `rp1-carry-step`). Overriding a tracked parameter
+through `--scene-params` or `--policy-params` fails closed before launching a
+World unless the demo explicitly accepts that change.
+
 ## Export launch commands and first-run requirements
 
 `embodichain playground list --json` includes a `playground` object on each
 record. To inspect one policy without probing the cache, run
 `embodichain playground info microduck-basketball --no-cache-check --json`.
 The same object is available from
-`embodichain.cli.playground_export.playground_launch(spec)`.
+`embodichain.cli.playground_export.playground_launch(spec)`; scene and demo
+records expose matching launch metadata via `scene_launch(spec)` and
+`demo_launch(spec)`.
 
 Schema version 1 reports `sdk_version`, `auto_prepare`, `extras` and
 `requires_checkpoint`. Each entry in `launches` describes one supported

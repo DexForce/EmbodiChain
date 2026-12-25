@@ -387,4 +387,83 @@ For repository contributions to `_catalog.py`, also run
 `pytest tests/cli/test_list_robot.py tests/test_policy_registry.py` to verify
 catalog schema validation and cold-start import isolation.
 
+## Reusable Scenes and Demo Presets in Python
+
+Discover, check compatibility, validate, and step reusable scenes directly
+through `embodichain.scene_registry`, `embodichain.demo_registry`, and
+`embodichain.lab.policy` without creating a parallel simulator runtime:
+
+```python
+from embodichain.scene_registry import check_scene_compatibility, list_scene_specs
+from embodichain.lab.policy import (
+    DirectSceneSession,
+    SceneRunOptions,
+    validate_scene_spec,
+)
+
+# 1. Pure-metadata discovery and compatibility filtering
+interactive_scenes = list_scene_specs(interactive=True)
+compat = check_scene_compatibility(
+    "kitchen-appliance-workcell",
+    physics_backend="newton",
+    require_physical=True,
+    require_articulated=True,
+)
+assert compat.compatible
+
+# 2. Static + live physics/reset validation
+report = validate_scene_spec(
+    "kitchen-appliance-workcell",
+    offline=True,
+    runtime=True,
+    options=SceneRunOptions(headless=True, steps=40, check_reset=True),
+)
+assert report.passed
+
+# 3. Direct interactive or headless scene session
+with DirectSceneSession(
+    "tabletop-four-bases",
+    options=SceneRunOptions(headless=True, simulate=True, steps=40, seed=11),
+) as session:
+    result = session.run()
+    print(result.to_dict())
+```
+
+Curated demo presets validate referenced scenes, policies, and physical
+assumptions before creating a World:
+
+```python
+from embodichain.demo_registry import validate_demo_preset
+from embodichain.lab.policy import SceneRunOptions, run_demo_playground
+
+check = validate_demo_preset(
+    "rp1-carry-step",
+    scene_overrides={"platform_height_m": 0.60},
+)
+assert not check.valid  # Fails closed when tracked physical assumptions change
+
+result = run_demo_playground(
+    "kitchen-workcell-preview",
+    scene_options=SceneRunOptions(headless=True, offline=True),
+)
+```
+
+### Register a Scene or Demo Preset
+
+1. **Official or third-party entry points**: Expose pure-metadata mappings via
+   `embodichain.scenes` (`dict[str, dict | SceneSpec]`) and
+   `embodichain.playground_demos` (`dict[str, dict | DemoPresetSpec]`).
+   Catalog modules must stay free of `torch`, `dexsim`, `open3d`,
+   `embodichain.data`, and `embodichain.lab` imports at import time.
+2. **Standalone YAML manifests (`schema_version: 1`)**: Pass
+   `--manifest ./my_scene.yaml` to `embodichain playground scene {info,prepare,validate}`
+   or `embodichain playground run --scene-manifest ./my_scene.yaml` (and
+   `--demo-manifest` for demo presets), or load them in Python via
+   `load_scene_manifest()` and `load_demo_manifest()`.
+3. **Custom `SceneProvider`**: Implement `artifact_status`, `prepare`, and
+   `build_scene` returning a `SceneBuildResult` (`usd_cfg`, `fragment`,
+   `presentation_fragment`, `recipe`, `lights`, `camera_eye_target`).
+   Optional visual shells belong in `presentation_fragment` so headless physics
+   skips them cleanly.
+
 See {doc}`/api_reference/policy_composition` for the complete Python API.

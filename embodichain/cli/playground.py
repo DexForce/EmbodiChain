@@ -32,7 +32,18 @@ from typing import Any
 from prettytable import PrettyTable, TableStyle
 
 from embodichain.cli._visualization import add_viewer_args_to_parser
-from embodichain.cli.playground_export import playground_launch
+from embodichain.cli.playground_export import (
+    demo_launch,
+    playground_launch,
+    scene_launch,
+)
+from embodichain.demo_registry import (
+    DemoPresetSpec,
+    get_demo_spec,
+    list_demo_specs,
+    load_demo_manifest,
+    validate_demo_preset,
+)
 from embodichain.policy_registry import (
     VALID_POLICY_FAMILIES,
     PolicySpec,
@@ -40,6 +51,13 @@ from embodichain.policy_registry import (
     get_policy_spec,
     list_policy_specs,
     load_policy_manifest,
+)
+from embodichain.scene_registry import (
+    VALID_SCENE_KINDS,
+    SceneSpec,
+    get_scene_spec,
+    list_scene_specs,
+    load_scene_manifest,
 )
 
 __all__: list[str] = []
@@ -746,15 +764,882 @@ def _parse_json_mapping(
     return parsed
 
 
+def _probe_scene_artifact_status(
+    spec: SceneSpec, *, data_root: Path | None = None
+) -> dict[str, Any]:
+    """Lazily query a scene provider for local asset cache readiness."""
+    try:
+        from embodichain.lab.policy.scene_session import resolve_scene_provider
+
+        provider = resolve_scene_provider(spec)
+        status = provider.artifact_status(spec, data_root=data_root)
+        return status.to_dict()
+    except Exception as exc:  # pragma: no cover - defensive fallback
+        return {
+            "ready": False,
+            "data_root": str(data_root) if data_root is not None else None,
+            "missing": [],
+            "paths": {},
+            "error": str(exc),
+        }
+
+
+def _collect_filtered_scenes(
+    args: argparse.Namespace,
+) -> tuple[list[SceneSpec], dict[str, Path]]:
+    """Collect reusable scenes from the registry and optional local manifests."""
+    interactive_filter = True if getattr(args, "interactive", False) else None
+    visual_filter = True if getattr(args, "visual_only", False) else None
+    specs = list(
+        list_scene_specs(
+            kind=args.kind,
+            physics_backend=args.physics,
+            interactive=interactive_filter,
+            visual_only=visual_filter,
+            tags=args.tag or None,
+        )
+    )
+    manifests: dict[str, Path] = {}
+    existing_ids = {spec.scene_id for spec in specs}
+    for manifest_path in args.manifest or ():
+        manifest_spec = load_scene_manifest(manifest_path)
+        if manifest_spec.scene_id in existing_ids:
+            continue
+        if args.kind is not None and manifest_spec.kind != args.kind:
+            continue
+        if (
+            args.physics is not None
+            and args.physics not in manifest_spec.runtime.physics_backends
+        ):
+            continue
+        if interactive_filter is not None and not manifest_spec.is_interactive():
+            continue
+        if visual_filter is not None and not manifest_spec.runtime.visual_only:
+            continue
+        if args.tag and not set(args.tag).issubset(manifest_spec.tags):
+            continue
+        manifests[manifest_spec.scene_id] = manifest_path
+        specs.append(manifest_spec)
+        existing_ids.add(manifest_spec.scene_id)
+    specs.sort(key=lambda item: (item.kind, item.scene_id.casefold()))
+    return specs, manifests
+
+
+def _format_scene_table(
+    specs: Sequence[SceneSpec],
+    *,
+    readiness: Mapping[str, Mapping[str, Any]] | None = None,
+    color: bool | None = None,
+    width: int | None = None,
+) -> str:
+    """Format registered reusable scenes as a bounded terminal table."""
+    use_color = _use_color(color)
+    bounded_width = _terminal_width(width)
+    include_ready = readiness is not None
+
+    table = PrettyTable()
+    table.set_style(TableStyle.SINGLE_BORDER)
+    label = "scene" if len(specs) == 1 else "scenes"
+    table.title = f"EmbodiChain · Scene Catalog · {len(specs)} {label}"
+
+    headers = [
+        "Scene ID",
+        "Kind",
+        "Physics",
+        "Interactive",
+        "Anchors",
+        "Summary",
+    ]
+    if include_ready:
+        headers.append("Ready")
+    table.field_names = headers
+    table.align = "l"
+
+    num_cols = len(headers)
+    overhead = 3 * num_cols + 1
+    available_width = bounded_width - overhead
+    scene_w = min(28, max(16, int(available_width * 0.28)))
+    kind_w = 10
+    physics_w = 14
+    inter_w = 11
+    anchors_w = 7
+    ready_w = 5 if include_ready else 0
+    summary_w = max(
+        10,
+        available_width
+        - (scene_w + kind_w + physics_w + inter_w + anchors_w + ready_w),
+    )
+    max_width: dict[str, int] = {
+        "Scene ID": scene_w,
+        "Kind": kind_w,
+        "Physics": physics_w,
+        "Interactive": inter_w,
+        "Anchors": anchors_w,
+        "Summary": summary_w,
+    }
+    if include_ready:
+        max_width["Ready"] = ready_w
+    table.max_width = max_width
+    table.header = False
+    table.add_row(table.field_names, divider=True)
+
+    for index, spec in enumerate(specs):
+        interactive_label = (
+            "visual-only"
+            if spec.runtime.visual_only
+            else ("yes" if spec.is_interactive() else "static")
+        )
+        row = [
+            spec.scene_id,
+            spec.kind,
+            ",".join(spec.runtime.physics_backends),
+            interactive_label,
+            str(len(spec.anchors)),
+            spec.title,
+        ]
+        if include_ready and readiness is not None:
+            status = readiness.get(spec.scene_id, {})
+            row.append("yes" if status.get("ready") else "prep")
+        table.add_row(row)
+        if index < len(specs) - 1:
+            table.add_divider()
+
+    lines = table.get_string().splitlines()
+    if lines:
+        lines[0] = f"╭{lines[0][1:-1]}╮"
+        lines[-1] = f"╰{lines[-1][1:-1]}╯"
+    if use_color:
+        expected_cells = num_cols + 2
+        for idx, line in enumerate(lines):
+            cells = line.split("│")
+            if len(cells) == expected_cells:
+                for col, code in ((1, "1;36"), (2, "1;33"), (4, "1;32")):
+                    if cells[col].strip():
+                        cells[col] = f"\033[{code}m{cells[col]}\033[0m"
+                lines[idx] = "│".join(cells)
+            elif "EmbodiChain ·" in line:
+                lines[idx] = f"\033[1;36m{line}\033[0m"
+    return "\n".join(lines)
+
+
+def _format_scene_info(
+    spec: SceneSpec,
+    *,
+    artifact_status: Mapping[str, Any] | None = None,
+    manifest: Path | None = None,
+) -> str:
+    """Format detailed inspection output for one reusable scene."""
+    lines: list[str] = [
+        f"Scene: {spec.scene_id}",
+        f"Title: {spec.title}",
+        f"Kind: {spec.kind}  |  Source: {spec.source}  |  Status: {spec.status}",
+        f"Description: {spec.description}",
+    ]
+    if spec.tags:
+        lines.append(f"Tags: {', '.join(spec.tags)}")
+
+    lines.extend(
+        [
+            "",
+            "Runtime & Coordinates:",
+            (
+                f"  Frame: {spec.runtime.coordinate_frame} ({spec.runtime.units})  |  "
+                f"Visual Only: {spec.runtime.visual_only}  |  "
+                f"Ground Plane: {spec.runtime.enable_ground_plane}"
+            ),
+            (
+                f"  Physics Backends: {', '.join(spec.runtime.physics_backends)} "
+                f"(default: {spec.runtime.default_physics_backend}, dt={spec.runtime.default_physics_dt}s)"
+            ),
+            (
+                f"  Modes: viewer={spec.runtime.supports_viewer}, "
+                f"viser={spec.runtime.supports_viser}, "
+                f"web={spec.runtime.supports_web}, "
+                f"headless={spec.runtime.supports_headless}"
+            ),
+            f"  Deterministic Reset: {spec.runtime.deterministic_reset}",
+        ]
+    )
+
+    lines.append("")
+    lines.append(f"Anchors ({len(spec.anchors)}):")
+    if spec.anchors:
+        for anchor in spec.anchors:
+            pos_str = ", ".join(f"{v:.3f}" for v in anchor.pos)
+            lines.append(
+                f"  - {anchor.name} [{anchor.role}] pos=({pos_str})"
+                + (f" — {anchor.description}" if anchor.description else "")
+            )
+    else:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append(f"Declared Entities ({len(spec.entities)}):")
+    for entity in spec.entities:
+        parts = [f"kind={entity.kind}"]
+        if entity.body_type:
+            parts.append(f"body={entity.body_type}")
+        parts.append(f"collider={entity.has_collider}")
+        if entity.mass_kg is not None:
+            parts.append(f"mass={entity.mass_kg}kg")
+        if entity.joints:
+            joint_list = ", ".join(j.name for j in entity.joints)
+            parts.append(f"joints=[{joint_list}]")
+        lines.append(f"  - {entity.uid}: {', '.join(parts)}")
+
+    ev = spec.evidence
+    lines.extend(
+        [
+            "",
+            "Independent Capability Evidence:",
+            (
+                f"  rendering={ev.rendering}  |  physical_stepping={ev.physical_stepping}  |  "
+                f"robot_interaction={ev.robot_interaction}"
+            ),
+            f"  task_execution={ev.task_execution}  |  rl_readiness={ev.rl_readiness}",
+            "",
+            "Artifacts & Provenance:",
+            f"  Data Assets: {', '.join(spec.artifacts.data_assets) or '(none)'}",
+            f"  Source: {spec.artifacts.source or '(unspecified)'}  |  License: {spec.artifacts.license or 'undeclared'}",
+        ]
+    )
+    if spec.artifacts.attribution:
+        lines.append(f"  Attribution: {spec.artifacts.attribution}")
+    if artifact_status is not None:
+        ready_label = "yes" if artifact_status.get("ready") else "no (needs prepare)"
+        lines.append(f"  Local Cache Ready: {ready_label}")
+        if artifact_status.get("missing"):
+            lines.append(
+                f"  Missing Assets: {', '.join(str(m) for m in artifact_status['missing'])}"
+            )
+
+    launch = scene_launch(spec, manifest=manifest)
+    lines.extend(["", "Quickstart:"])
+    if launch["launches"]:
+        lines.append(f"  {launch['launches'][0]['run']}")
+    lines.append(f"  Validate: {launch['validate']}")
+    return "\n".join(lines)
+
+
+def _format_demo_table(
+    specs: Sequence[DemoPresetSpec],
+    *,
+    color: bool | None = None,
+    width: int | None = None,
+) -> str:
+    """Format registered demo presets as a bounded terminal table."""
+    use_color = _use_color(color)
+    bounded_width = _terminal_width(width)
+    table = PrettyTable()
+    table.set_style(TableStyle.SINGLE_BORDER)
+    label = "demo" if len(specs) == 1 else "demos"
+    table.title = f"EmbodiChain · Playground Demos · {len(specs)} {label}"
+    headers = ["Demo ID", "Scene", "Robot", "Policy", "Scenario", "Summary"]
+    table.field_names = headers
+    table.align = "l"
+    num_cols = len(headers)
+    overhead = 3 * num_cols + 1
+    available_width = bounded_width - overhead
+    demo_w = min(24, max(14, int(available_width * 0.22)))
+    scene_w = min(20, max(10, int(available_width * 0.18)))
+    robot_w = 13
+    policy_w = min(22, max(12, int(available_width * 0.20)))
+    scenario_w = 10
+    summary_w = max(
+        8, available_width - (demo_w + scene_w + robot_w + policy_w + scenario_w)
+    )
+    table.max_width = {
+        "Demo ID": demo_w,
+        "Scene": scene_w,
+        "Robot": robot_w,
+        "Policy": policy_w,
+        "Scenario": scenario_w,
+        "Summary": summary_w,
+    }
+    table.header = False
+    table.add_row(table.field_names, divider=True)
+    for index, spec in enumerate(specs):
+        table.add_row(
+            [
+                spec.demo_id,
+                spec.scene_id or "-",
+                spec.robot_id or "-",
+                spec.policy_id or "-",
+                spec.scenario or "-",
+                spec.title,
+            ]
+        )
+        if index < len(specs) - 1:
+            table.add_divider()
+    lines = table.get_string().splitlines()
+    if lines:
+        lines[0] = f"╭{lines[0][1:-1]}╮"
+        lines[-1] = f"╰{lines[-1][1:-1]}╯"
+    if use_color:
+        expected_cells = num_cols + 2
+        for idx, line in enumerate(lines):
+            cells = line.split("│")
+            if len(cells) == expected_cells:
+                for col, code in ((1, "1;36"), (2, "1;33"), (3, "1;32")):
+                    if cells[col].strip():
+                        cells[col] = f"\033[{code}m{cells[col]}\033[0m"
+                lines[idx] = "│".join(cells)
+            elif "EmbodiChain ·" in line:
+                lines[idx] = f"\033[1;36m{line}\033[0m"
+    return "\n".join(lines)
+
+
+def _add_scene_list_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--kind",
+        default=None,
+        choices=VALID_SCENE_KINDS,
+        help="Filter by scene kind.",
+    )
+    parser.add_argument(
+        "--physics",
+        default=None,
+        choices=("default", "newton"),
+        help="Filter by supported physics backend.",
+    )
+    parser.add_argument(
+        "--interactive",
+        action="store_true",
+        help="Only show scenes with dynamic rigid or articulated physical entities.",
+    )
+    parser.add_argument(
+        "--visual-only",
+        action="store_true",
+        help="Only show visual-only scenes without colliders.",
+    )
+    parser.add_argument(
+        "--tag",
+        action="append",
+        default=None,
+        help="Require one or more scene tags (repeatable).",
+    )
+    parser.add_argument(
+        "--ready",
+        action="store_true",
+        help="Inspect local asset cache readiness for each listed scene.",
+    )
+    parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root when checking --ready.",
+    )
+    parser.add_argument(
+        "--manifest",
+        action="append",
+        type=Path,
+        default=None,
+        help="Include one or more local scene manifest YAML files.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit machine-readable JSON instead of a table.",
+    )
+
+
+def _handle_scene_list(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    try:
+        specs, manifests = _collect_filtered_scenes(args)
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    readiness: dict[str, dict[str, Any]] | None = None
+    if args.ready:
+        readiness = {
+            spec.scene_id: _probe_scene_artifact_status(spec, data_root=args.data_root)
+            for spec in specs
+        }
+
+    if args.as_json:
+        payload: list[dict[str, Any]] = []
+        for spec in specs:
+            entry = spec.to_dict()
+            entry["playground"] = scene_launch(
+                spec, manifest=manifests.get(spec.scene_id)
+            )
+            if readiness is not None:
+                entry["artifact_status"] = readiness[spec.scene_id]
+            payload.append(entry)
+        print(json.dumps(payload, indent=2))
+        return
+
+    if not specs:
+        print("No matching scenes found.")
+        return
+
+    print(_format_scene_table(specs, readiness=readiness))
+    print(
+        "Run 'embodichain playground scene info <SCENE_ID>' or "
+        "'embodichain playground run --scene <SCENE_ID>'."
+    )
+
+
+def _handle_scene_info(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    if args.scene_id and args.manifest is not None:
+        parser.error("Pass either a scene_id or --manifest, not both.")
+    if not args.scene_id and args.manifest is None:
+        parser.error("Specify a scene_id or --manifest to inspect.")
+
+    try:
+        spec = (
+            load_scene_manifest(args.manifest)
+            if args.manifest is not None
+            else get_scene_spec(args.scene_id)
+        )
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    artifact_status = (
+        _probe_scene_artifact_status(spec, data_root=args.data_root)
+        if not args.no_cache_check
+        else None
+    )
+    if args.as_json:
+        payload = {
+            "scene": spec.to_dict(),
+            "playground": scene_launch(spec, manifest=args.manifest),
+            "artifact_status": artifact_status,
+        }
+        print(json.dumps(payload, indent=2))
+        return
+
+    print(
+        _format_scene_info(
+            spec, artifact_status=artifact_status, manifest=args.manifest
+        )
+    )
+
+
+def _handle_scene_prepare(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    if not (args.scene_ids or args.manifest or args.all):
+        parser.error("Specify at least one scene_id, --manifest, or --all.")
+
+    specs: list[SceneSpec] = []
+    seen: set[str] = set()
+    try:
+        if args.all:
+            for spec in list_scene_specs():
+                if spec.scene_id not in seen:
+                    specs.append(spec)
+                    seen.add(spec.scene_id)
+        for scene_id in args.scene_ids or ():
+            spec = get_scene_spec(scene_id)
+            if spec.scene_id not in seen:
+                specs.append(spec)
+                seen.add(spec.scene_id)
+        for manifest_path in args.manifest or ():
+            spec = load_scene_manifest(manifest_path)
+            if spec.scene_id not in seen:
+                specs.append(spec)
+                seen.add(spec.scene_id)
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    from embodichain.lab.policy.scene_session import resolve_scene_provider
+
+    results: list[dict[str, Any]] = []
+    for spec in specs:
+        provider = resolve_scene_provider(spec)
+        with _progress_output(args.as_json):
+            prepared = provider.prepare(
+                spec, data_root=args.data_root, offline=args.offline
+            )
+        results.append({"scene_id": spec.scene_id, "artifacts": prepared.to_dict()})
+
+    if args.as_json:
+        print(json.dumps(results, indent=2))
+        return
+    for item in results:
+        print(f"Prepared scene {item['scene_id']}:")
+        print(f"  data_root: {item['artifacts']['data_root']}")
+        for key, path in sorted(item["artifacts"]["paths"].items()):
+            print(f"  {key}: {path}")
+
+
+def _handle_scene_validate(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    if args.scene_id and args.manifest is not None:
+        parser.error("Pass either a scene_id or --manifest, not both.")
+    if not args.scene_id and args.manifest is None:
+        parser.error("Specify a scene_id or --manifest to validate.")
+
+    try:
+        spec = (
+            load_scene_manifest(args.manifest)
+            if args.manifest is not None
+            else get_scene_spec(args.scene_id)
+        )
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    from embodichain.lab.policy.scene_session import (
+        SceneRunOptions,
+        validate_scene_spec,
+    )
+
+    opts = SceneRunOptions(
+        headless=True,
+        viewer=False,
+        simulate=not spec.runtime.visual_only,
+        steps=args.steps,
+        seed=args.seed,
+        physics_backend=args.physics,
+        sim_device=args.sim_device,
+        gpu_id=0 if args.gpu_id is None else args.gpu_id,
+        renderer=args.renderer,
+        check_reset=not args.no_check_reset,
+        screenshot_path=args.screenshot,
+        report_path=args.report,
+        data_root=args.data_root,
+        offline=args.offline,
+        auto_prepare=not args.offline,
+    )
+    try:
+        with _progress_output(args.as_json):
+            report = validate_scene_spec(
+                spec,
+                data_root=args.data_root,
+                offline=args.offline,
+                runtime=args.runtime,
+                options=opts,
+            )
+    except (ValueError, TypeError, FileNotFoundError) as error:
+        parser.error(str(error))
+
+    if args.as_json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        status_label = "PASSED" if report.passed else "FAILED"
+        print(f"Scene validation [{status_label}]: {report.scene_id}")
+        for check in report.checks:
+            print(f"  [{check['status']}] {check['name']}: {check['message']}")
+        for warn in report.warnings:
+            print(f"  [warning] {warn}")
+    if not report.passed:
+        raise SystemExit(1)
+
+
+def _handle_demo_list(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    try:
+        specs = list(
+            list_demo_specs(
+                scene_id=args.scene,
+                robot_id=args.robot,
+                policy_id=args.policy,
+                tags=args.tag or None,
+            )
+        )
+        manifests: dict[str, Path] = {}
+        existing_ids = {spec.demo_id for spec in specs}
+        for manifest_path in args.manifest or ():
+            manifest_spec = load_demo_manifest(manifest_path)
+            if manifest_spec.demo_id in existing_ids:
+                continue
+            manifests[manifest_spec.demo_id] = manifest_path
+            specs.append(manifest_spec)
+            existing_ids.add(manifest_spec.demo_id)
+        specs.sort(key=lambda item: item.demo_id.casefold())
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    if args.as_json:
+        payload = []
+        for spec in specs:
+            entry = spec.to_dict()
+            entry["playground"] = demo_launch(
+                spec, manifest=manifests.get(spec.demo_id)
+            )
+            payload.append(entry)
+        print(json.dumps(payload, indent=2))
+        return
+
+    if not specs:
+        print("No matching demos found.")
+        return
+
+    print(_format_demo_table(specs))
+    print(
+        "Run 'embodichain playground demo info <DEMO_ID>' or "
+        "'embodichain playground run --demo <DEMO_ID>'."
+    )
+
+
+def _handle_demo_info(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    if args.demo_id and args.manifest is not None:
+        parser.error("Pass either a demo_id or --manifest, not both.")
+    if not args.demo_id and args.manifest is None:
+        parser.error("Specify a demo_id or --manifest to inspect.")
+
+    try:
+        spec = (
+            load_demo_manifest(args.manifest)
+            if args.manifest is not None
+            else get_demo_spec(args.demo_id)
+        )
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    policy_overrides = _parse_json_mapping(
+        args.policy_params, flag_name="--policy-params", parser=parser
+    )
+    scene_overrides = _parse_json_mapping(
+        args.scene_params, flag_name="--scene-params", parser=parser
+    )
+    validation = validate_demo_preset(
+        spec,
+        physics_backend=args.physics,
+        policy_overrides=policy_overrides,
+        scene_overrides=scene_overrides,
+    )
+
+    if args.as_json:
+        payload = {
+            "demo": spec.to_dict(),
+            "validation": validation.to_dict(),
+            "playground": demo_launch(spec, manifest=args.manifest),
+        }
+        print(json.dumps(payload, indent=2))
+        return
+
+    lines = [
+        f"Demo: {spec.demo_id}",
+        f"Title: {spec.title}",
+        f"Source: {spec.source}  |  Status: {spec.status}",
+        f"Description: {spec.description}",
+        "",
+        "Bound Components:",
+        f"  Scene: {spec.scene_id or '-'}",
+        f"  Robot: {spec.robot_id or '-'}"
+        + (f" ({spec.variant})" if spec.variant else ""),
+        f"  Policy: {spec.policy_id or '-'}",
+        f"  Scenario: {spec.scenario or '-'}  |  Presentation: {spec.presentation or '-'}",
+        f"  Physics Backend: {spec.physics_backend or '-'}  |  Seed: {spec.seed if spec.seed is not None else '-'}",
+        "",
+        f"Validation: {'valid' if validation.valid else 'INVALID'}",
+    ]
+    for reason in validation.reasons:
+        lines.append(f"  [error] {reason}")
+    for warn in validation.warnings:
+        lines.append(f"  [warning] {warn}")
+    if spec.assumptions:
+        lines.append("")
+        lines.append("Guarded Assumptions:")
+        for item in spec.assumptions:
+            lines.append(
+                f"  - {item.name} == {item.expected!r}: {item.invalidation_reason}"
+            )
+    launch = demo_launch(spec, manifest=args.manifest)
+    lines.extend(["", "Quickstart:", f"  {launch['run']}", f"  {launch['headless']}"])
+    print("\n".join(lines))
+
+
 def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.policy_id and args.policy and args.policy_id != args.policy:
         parser.error(
             f"Conflicting policy selectors: positional {args.policy_id!r} vs --policy {args.policy!r}."
         )
     selected_policy = args.policy or args.policy_id
+    selected_scene = getattr(args, "scene", None)
+    selected_demo = getattr(args, "demo", None)
 
+    if selected_scene is not None and selected_demo is not None:
+        parser.error("Specify either --scene or --demo, not both.")
+    if selected_demo is not None and (
+        selected_policy is not None or args.config is not None or args.run is not None
+    ):
+        parser.error(
+            "--demo cannot be combined with a policy selector, --config, or --run."
+        )
+    if selected_scene is not None and (
+        selected_policy is not None or args.config is not None or args.run is not None
+    ):
+        parser.error(
+            "--scene independent launch cannot be combined with --policy, --config, or --run yet."
+        )
+
+    is_viser = bool(getattr(args, "viser", False))
     if args.headless and (args.viewer or args.web):
         parser.error("--headless cannot be combined with --viewer or --web.")
+
+    if selected_scene is not None:
+        scene_overrides = _parse_json_mapping(
+            getattr(args, "scene_params", None),
+            flag_name="--scene-params",
+            parser=parser,
+        )
+        from embodichain.lab.policy.scene_session import (
+            SceneRunOptions,
+            run_scene_playground,
+        )
+
+        scene_opts = SceneRunOptions(
+            viewer=not args.headless and not is_viser,
+            viser=is_viser,
+            web=bool(args.web),
+            headless=bool(args.headless) or is_viser,
+            simulate=bool(getattr(args, "simulate", False)),
+            steps=getattr(args, "steps", None),
+            seed=args.seed,
+            physics_backend=args.physics,
+            sim_device=args.sim_device,
+            gpu_id=0 if args.gpu_id is None else args.gpu_id,
+            renderer=args.renderer,
+            presentation=False if getattr(args, "no_presentation", False) else None,
+            check_reset=bool(getattr(args, "check_reset", False)),
+            report_path=getattr(args, "report", None),
+            screenshot_path=getattr(args, "screenshot", None),
+            output_dir=args.output,
+            data_root=getattr(args, "data_root", None),
+            offline=args.offline,
+            auto_prepare=not args.no_auto_prepare,
+            viser_host=getattr(args, "viser_host", "127.0.0.1"),
+            viser_port=getattr(args, "viser_port", 8080),
+            web_port=getattr(args, "web_port", None),
+            web_fps=getattr(args, "web_fps", None),
+            scene_overrides=scene_overrides or {},
+        )
+        try:
+            with _progress_output(args.as_json):
+                scene_result = run_scene_playground(selected_scene, options=scene_opts)
+        except (ValueError, TypeError, FileNotFoundError) as error:
+            parser.error(str(error))
+
+        if args.as_json:
+            print(json.dumps(scene_result.to_dict(), indent=2))
+            return
+        print(
+            f"Playground scene finished: scene={scene_result.scene_id}, "
+            f"kind={scene_result.kind}, mode={scene_result.mode}, "
+            f"physics={scene_result.physics_backend}, reason={scene_result.reason}, "
+            f"physics_steps={scene_result.physics_steps}, resets={scene_result.resets}"
+        )
+        if scene_result.report_path is not None:
+            print(f"  report: {scene_result.report_path}")
+        if scene_result.screenshot_path is not None:
+            print(f"  screenshot: {scene_result.screenshot_path}")
+        return
+
+    if selected_demo is not None:
+        policy_overrides = _parse_json_mapping(
+            args.policy_params, flag_name="--policy-params", parser=parser
+        )
+        scene_overrides = _parse_json_mapping(
+            getattr(args, "scene_params", None),
+            flag_name="--scene-params",
+            parser=parser,
+        )
+        from embodichain.lab.policy.provider import PlaygroundRunOptions
+        from embodichain.lab.policy.scene_session import (
+            SceneRunOptions,
+            run_demo_playground,
+        )
+
+        demo_policy_opts = PlaygroundRunOptions(
+            viewer=not args.headless,
+            web=bool(args.web),
+            headless=bool(args.headless),
+            renderer=args.renderer,
+            device=args.device,
+            sim_device=args.sim_device,
+            gpu_id=0 if args.gpu_id is None else args.gpu_id,
+            physics_backend=args.physics,
+            seed=args.seed,
+            episodes=args.episodes,
+            num_envs=args.num_envs,
+            control_steps=args.control_steps,
+            duration=args.duration,
+            command=tuple(args.command) if args.command is not None else None,
+            scenario=args.scenario,
+            keymap="wasd" if args.keymap is None else args.keymap,
+            termination_behavior=args.termination_behavior,
+            output_dir=args.output,
+            record_video=args.record_video,
+            checkpoint_override=args.checkpoint,
+            cache_dir=args.cache_dir,
+            revision=args.revision,
+            offline=args.offline,
+            auto_prepare=not args.no_auto_prepare,
+            web_port=getattr(args, "web_port", None),
+        )
+        demo_scene_opts = SceneRunOptions(
+            viewer=not args.headless and not is_viser,
+            viser=is_viser,
+            web=bool(args.web),
+            headless=bool(args.headless) or is_viser,
+            simulate=bool(getattr(args, "simulate", False)),
+            steps=getattr(args, "steps", None),
+            seed=args.seed,
+            physics_backend=args.physics,
+            sim_device=args.sim_device,
+            gpu_id=0 if args.gpu_id is None else args.gpu_id,
+            renderer=args.renderer,
+            presentation=False if getattr(args, "no_presentation", False) else None,
+            check_reset=bool(getattr(args, "check_reset", False)),
+            report_path=getattr(args, "report", None),
+            screenshot_path=getattr(args, "screenshot", None),
+            output_dir=args.output,
+            data_root=getattr(args, "data_root", None),
+            offline=args.offline,
+            auto_prepare=not args.no_auto_prepare,
+            viser_host=getattr(args, "viser_host", "127.0.0.1"),
+            viser_port=getattr(args, "viser_port", 8080),
+            web_port=getattr(args, "web_port", None),
+            web_fps=getattr(args, "web_fps", None),
+        )
+        try:
+            with _progress_output(args.as_json):
+                demo_result = run_demo_playground(
+                    selected_demo,
+                    physics_backend=args.physics,
+                    policy_overrides=policy_overrides,
+                    scene_overrides=scene_overrides,
+                    policy_options=demo_policy_opts,
+                    scene_options=demo_scene_opts,
+                )
+        except (ValueError, TypeError, FileNotFoundError) as error:
+            parser.error(str(error))
+
+        if args.as_json:
+            print(json.dumps(demo_result.to_dict(), indent=2))
+            return
+        if hasattr(demo_result, "scene_id"):
+            print(
+                f"Playground demo finished: demo={selected_demo}, "
+                f"scene={demo_result.scene_id}, mode={demo_result.mode}, "
+                f"physics={demo_result.physics_backend}, reason={demo_result.reason}"
+            )
+        else:
+            print(
+                f"Playground demo finished: demo={selected_demo}, "
+                f"policy={demo_result.policy_id}, robot={demo_result.robot_id}, "
+                f"mode={demo_result.mode}, physics={demo_result.physics_backend}, "
+                f"reason={demo_result.reason}"
+            )
+        return
+
+    if is_viser:
+        parser.error(
+            "--viser is supported for --scene and scene-based --demo launches; "
+            "use --viewer, --web, or --headless for policy runs."
+        )
 
     explicit_fields: list[str] = []
     if args.web:
@@ -1015,6 +1900,254 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit machine-readable JSON.",
     )
 
+    scene_parser = subparsers.add_parser(
+        "scene",
+        help="Discover, inspect, prepare, and validate reusable SimReady scenes.",
+        description="Discover, inspect, prepare, and validate reusable scenes.",
+    )
+    scene_subparsers = scene_parser.add_subparsers(
+        dest="scene_subcommand",
+        metavar="SCENE_CMD",
+        title="scene subcommands",
+    )
+    scene_list_parser = scene_subparsers.add_parser(
+        "list",
+        help="List registered reusable scenes without importing simulation runtimes.",
+    )
+    _add_scene_list_arguments(scene_list_parser)
+
+    scene_info_parser = scene_subparsers.add_parser(
+        "info",
+        help="Inspect one scene's anchors, entities, colliders, joints, and evidence.",
+    )
+    scene_info_parser.add_argument(
+        "scene_id", nargs="?", default=None, help="Registered scene ID to inspect."
+    )
+    scene_info_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Inspect a local scene manifest YAML instead of a registered ID.",
+    )
+    scene_info_parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root.",
+    )
+    scene_info_parser.add_argument(
+        "--no-cache-check",
+        action="store_true",
+        help="Skip probing local asset cache status (zero runtime imports).",
+    )
+    scene_info_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit machine-readable JSON.",
+    )
+
+    scene_prepare_parser = scene_subparsers.add_parser(
+        "prepare",
+        help="Download and verify local data assets for one or more scenes.",
+    )
+    scene_prepare_parser.add_argument(
+        "scene_ids", nargs="*", help="Registered scene IDs to prepare."
+    )
+    scene_prepare_parser.add_argument(
+        "--all", action="store_true", help="Prepare all registered scenes."
+    )
+    scene_prepare_parser.add_argument(
+        "--manifest",
+        action="append",
+        type=Path,
+        default=None,
+        help="Prepare one or more local scene manifest YAML files.",
+    )
+    scene_prepare_parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root.",
+    )
+    scene_prepare_parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Verify cached files only without network downloads.",
+    )
+    scene_prepare_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit machine-readable JSON.",
+    )
+
+    scene_validate_parser = scene_subparsers.add_parser(
+        "validate",
+        help="Validate static dependencies/metadata and optional physics stepping and reset.",
+    )
+    scene_validate_parser.add_argument(
+        "scene_id", nargs="?", default=None, help="Registered scene ID to validate."
+    )
+    scene_validate_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Validate a local scene manifest YAML file.",
+    )
+    scene_validate_parser.add_argument(
+        "--runtime",
+        action="store_true",
+        help="Also load the scene in SimulationManager to test stepping and deterministic reset.",
+    )
+    scene_validate_parser.add_argument(
+        "--physics",
+        default=None,
+        choices=("default", "newton"),
+        help="Physics backend for --runtime validation.",
+    )
+    scene_validate_parser.add_argument(
+        "--steps",
+        type=int,
+        default=40,
+        help="Physics step count for --runtime validation (default: 40).",
+    )
+    scene_validate_parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed for procedural SceneRecipe scenes.",
+    )
+    scene_validate_parser.add_argument(
+        "--sim-device",
+        default=None,
+        help="Simulation device override (for example cpu, cuda:0).",
+    )
+    scene_validate_parser.add_argument(
+        "--gpu-id",
+        type=int,
+        default=None,
+        help="GPU index for simulation and rendering (default: 0).",
+    )
+    scene_validate_parser.add_argument(
+        "--renderer",
+        default=None,
+        help="Renderer override when capturing a screenshot.",
+    )
+    scene_validate_parser.add_argument(
+        "--no-check-reset",
+        action="store_true",
+        help="Skip deterministic reset round-trip verification during --runtime.",
+    )
+    scene_validate_parser.add_argument(
+        "--screenshot",
+        type=Path,
+        default=None,
+        help="Optional offscreen PNG screenshot path during --runtime validation.",
+    )
+    scene_validate_parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="Write structured validation report JSON to this path.",
+    )
+    scene_validate_parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root.",
+    )
+    scene_validate_parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Require assets to already exist locally without downloads.",
+    )
+    scene_validate_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit validation report as JSON.",
+    )
+
+    demo_parser = subparsers.add_parser(
+        "demo",
+        help="Discover and inspect saved reproducible Playground demo presets.",
+        description="Discover and inspect saved Playground demo presets.",
+    )
+    demo_subparsers = demo_parser.add_subparsers(
+        dest="demo_subcommand",
+        metavar="DEMO_CMD",
+        title="demo subcommands",
+    )
+    demo_list_parser = demo_subparsers.add_parser(
+        "list",
+        help="List registered saved demo presets without importing runtimes.",
+    )
+    demo_list_parser.add_argument(
+        "--scene", default=None, help="Filter demos referencing this scene ID."
+    )
+    demo_list_parser.add_argument(
+        "--robot", default=None, help="Filter demos referencing this robot ID."
+    )
+    demo_list_parser.add_argument(
+        "--policy", default=None, help="Filter demos referencing this policy ID."
+    )
+    demo_list_parser.add_argument(
+        "--tag",
+        action="append",
+        default=None,
+        help="Require one or more demo tags (repeatable).",
+    )
+    demo_list_parser.add_argument(
+        "--manifest",
+        action="append",
+        type=Path,
+        default=None,
+        help="Include one or more local demo manifest YAML files.",
+    )
+    demo_list_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit machine-readable JSON.",
+    )
+
+    demo_info_parser = demo_subparsers.add_parser(
+        "info",
+        help="Inspect one demo preset, its bindings, and assumption validation.",
+    )
+    demo_info_parser.add_argument(
+        "demo_id", nargs="?", default=None, help="Registered demo ID to inspect."
+    )
+    demo_info_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Inspect a local demo manifest YAML file.",
+    )
+    demo_info_parser.add_argument(
+        "--physics",
+        default=None,
+        choices=("default", "newton"),
+        help="Validate compatibility against this physics backend.",
+    )
+    demo_info_parser.add_argument(
+        "--policy-params",
+        default=None,
+        help="JSON object of candidate policy overrides to check against assumptions.",
+    )
+    demo_info_parser.add_argument(
+        "--scene-params",
+        default=None,
+        help="JSON object of candidate scene overrides to check against assumptions.",
+    )
+    demo_info_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit machine-readable JSON.",
+    )
+
     run_parser = subparsers.add_parser(
         "run",
         help="Launch a robot and policy in the interactive or headless Playground.",
@@ -1033,6 +2166,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--policy",
         default=None,
         help="Explicit registered policy ID selector.",
+    )
+    run_parser.add_argument(
+        "--scene",
+        default=None,
+        help="Registered reusable scene ID to open independently.",
+    )
+    run_parser.add_argument(
+        "--demo",
+        default=None,
+        help="Registered saved Playground demo preset ID to validate and run.",
     )
     run_parser.add_argument(
         "--robot",
@@ -1105,7 +2248,51 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run without opening a viewer window.",
     )
-    add_viewer_args_to_parser(run_parser, allow_viser=False)
+    add_viewer_args_to_parser(run_parser, allow_viser=True)
+    run_parser.add_argument(
+        "--simulate",
+        action="store_true",
+        help="Advance physics immediately when launching a --scene session.",
+    )
+    run_parser.add_argument(
+        "--steps",
+        type=int,
+        default=None,
+        help="Finite physics step limit for --scene launches (requires --simulate).",
+    )
+    run_parser.add_argument(
+        "--no-presentation",
+        action="store_true",
+        help="Skip optional render-only presentation assets for --scene launches.",
+    )
+    run_parser.add_argument(
+        "--check-reset",
+        action="store_true",
+        help="Run a deterministic reset verification during headless --scene launches.",
+    )
+    run_parser.add_argument(
+        "--scene-params",
+        default=None,
+        help="JSON object of scene overrides (checked against guarded --demo assumptions).",
+    )
+    run_parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root for --scene launches.",
+    )
+    run_parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="Optional JSON report path for --scene launches.",
+    )
+    run_parser.add_argument(
+        "--screenshot",
+        type=Path,
+        default=None,
+        help="Optional offscreen PNG screenshot path for --scene launches.",
+    )
     run_parser.add_argument(
         "--command",
         type=float,
@@ -1226,10 +2413,44 @@ def main(argv: Sequence[str] | None = None) -> None:
         _handle_info(args, parser)
     elif args.subcommand == "prepare":
         _handle_prepare(args, parser)
+    elif args.subcommand == "scene":
+        sub = getattr(args, "scene_subcommand", None)
+        if sub == "list":
+            _handle_scene_list(args, parser)
+        elif sub == "info":
+            _handle_scene_info(args, parser)
+        elif sub == "prepare":
+            _handle_scene_prepare(args, parser)
+        elif sub == "validate":
+            _handle_scene_validate(args, parser)
+        else:
+            parser.parse_args(["scene", "--help"])
+    elif args.subcommand == "demo":
+        sub = getattr(args, "demo_subcommand", None)
+        if sub == "list":
+            _handle_demo_list(args, parser)
+        elif sub == "info":
+            _handle_demo_info(args, parser)
+        else:
+            parser.parse_args(["demo", "--help"])
     elif args.subcommand == "run":
         _handle_run(args, parser)
     else:  # pragma: no cover
         parser.print_help()
+
+
+def list_scenes_main(argv: Sequence[str] | None = None) -> None:
+    """Alias entry point for ``embodichain list-scene``."""
+    parser = argparse.ArgumentParser(
+        prog="embodichain list-scene",
+        description=(
+            "List registered reusable scenes with capability filters "
+            "(alias for 'embodichain playground scene list')."
+        ),
+    )
+    _add_scene_list_arguments(parser)
+    args = parser.parse_args(argv)
+    _handle_scene_list(args, parser)
 
 
 def list_main(argv: Sequence[str] | None = None) -> None:

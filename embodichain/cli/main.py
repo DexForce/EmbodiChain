@@ -148,9 +148,14 @@ COMMANDS = (
         help="List registered runnable policies (alias for 'playground list').",
     ),
     Command(
+        name="list-scene",
+        target="embodichain.cli.playground:list_scenes_main",
+        help="List registered reusable scenes (alias for 'playground scene list').",
+    ),
+    Command(
         name="playground",
         target="embodichain.cli.playground:main",
-        help="Discover, inspect, prepare, and run robot policies in the Playground.",
+        help="Discover, inspect, prepare, and run scenes, demos, and robot policies in the Playground.",
     ),
     Command(
         name="show-task",

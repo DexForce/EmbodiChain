@@ -65,8 +65,11 @@ establish collision freedom, support, stability, reachability or task success.
   unsupported members. Unrelated entities do not enter explicit selections.
 - Snapshots own poses, velocities, joints, targets and efforts. Restore checks
   original ownership, backend, topology and all selected rows before mutation,
-  leaving peers untouched. It is not a solver checkpoint or task-state reset.
-  Joint targets stay strict; explicit position tolerance permits bounded
+  leaving peers untouched. On `newton` with multiple articulations, a full-world
+  snapshot coordinates `sim.clear_articulation_dynamics(env_ids=...)` once and
+  writes per-articulation states with `clear_dynamics=False` to satisfy Newton's
+  world-wide solver clear rule. It is not a solver checkpoint or task-state
+  reset. Joint targets stay strict; explicit position tolerance permits bounded
   clipping followed by host round-trip checks. Pure visuals have no physical
   snapshot rows; their render state is not restored by physical snapshots.
 - `restore_render_state` publishes complete measured states without physics,
