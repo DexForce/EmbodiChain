@@ -118,6 +118,34 @@ def test_corner_containment_in_object_measures_the_directional_front() -> None:
     assert result["front_aligned"].status.tolist() == [Status.SATISFIED, Status.FAILED]
 
 
+def test_axial_insertion_requires_directed_alignment_even_with_a_centered_tip() -> None:
+    fit = PredicateSpec(
+        "axial_insertion",
+        {"pose": "plug", "reference": "socket"},
+        {
+            "tip": [0, 0, 0],
+            "mouth": [0.01, 0, 0],
+            "minimum_depth": 0.006,
+            "maximum_depth": 0.0142,
+            "maximum_radial_error": 0.003,
+            "maximum_angle_degrees": 7,
+        },
+    )
+    graph = builtin_predicates().compile(EvaluationSpec({"fit": fit}, ("fit",)))
+    socket = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).repeat(4, 1)
+    plug = socket.clone()
+    yaw = torch.deg2rad(torch.tensor([6.0, 8.0, 180.0])) / 2
+    plug[:3, 5:] = torch.stack((yaw.sin(), yaw.cos()), dim=-1)
+    plug[3, 6] = 0  # Missing orientation
+    result = graph.evaluate({"plug": plug, "socket": socket}, batch_size=4)
+    assert result["fit"].status.tolist() == [
+        Status.SATISFIED,
+        Status.FAILED,
+        Status.FAILED,
+        Status.UNAVAILABLE,
+    ]
+
+
 def test_shared_segment_sessions_preserve_selection_qualification_and_names():
     from embodichain.lab.evaluation.observations import _combine_selections
 

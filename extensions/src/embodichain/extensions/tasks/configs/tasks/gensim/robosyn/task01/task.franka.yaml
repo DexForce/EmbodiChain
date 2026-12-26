@@ -1,0 +1,14 @@
+id: RoboSynClickBellGeneratedFrankaStockCLI-v0
+seed: 0
+environment:
+  component: envs/default.yaml
+embodiment:
+  component: embodiments/franka.yaml
+task_program:
+  program: task_program/program.franka.yaml
+  integration: task_program/integration.franka.yaml
+  execution_policy: execution_policies/franka.yaml
+collection:
+  max_attempts: 1
+evaluation:
+  component: task_program/evaluation.yaml

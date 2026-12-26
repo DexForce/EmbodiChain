@@ -1,0 +1,48 @@
+integration_id: robosyn_manipulate_pipette_tianji
+program_id: robosyn_manipulate_pipette
+requires:
+  scene_contract: robosyn_pipette_root_projection_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_pipette_root_projection_scene
+  registry_id: robosyn_pipette_registry
+  rigid_objects:
+  - entity_id: table
+    dynamics: static
+  - entity_id: beaker
+    simulation_uid: beaker1
+    dynamics: dynamic
+    semantic_type: beaker
+  articulations:
+  - entity_id: pipette
+    dynamics: dynamic
+  links:
+  - entity_id: pipette_plunger
+    articulation_id: pipette
+    native_link_name: pipette_button_link
+    dynamics: dynamic
+    semantic_type: prismatic_plunger
+  - entity_id: tool_root
+    articulation_id: pipette
+    native_link_name: root
+    dynamics: dynamic
+    semantic_type: floating_mechanical_body
+profile:
+  defaults: {}
+  effect_monitors: {}
+  skill_options:
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  settle_presets:
+    plunger_recovered:
+      kind: joint_position_and_stability
+      entity: pipette
+      joint: PrismaticJoint
+      target: 0.01401
+      tolerance: 0.0025
+      duration: 0.2
+      timeout: 4.5
+      position_drift: 0.0006

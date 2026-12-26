@@ -1,0 +1,172 @@
+integration_id: robosyn_drawer_open_place_franka
+program_id: robosyn_drawer_open_place
+requires:
+  scene_contract: robosyn_drawer_open_place_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_drawer_open_place_scene
+  registry_id: robosyn_drawer_open_place_registry
+  articulations:
+  - entity_id: drawer
+    dynamics: dynamic
+  links:
+  - entity_id: drawer_handle
+    articulation_id: drawer
+    native_link_name: inner_box
+    dynamics: dynamic
+    semantic_type: drawer_tray_with_handle
+    affordances:
+    - entity_id: inside__drawer__tomato
+      kind: container
+      native_name: interior
+      object_target_pose:
+        position:
+        - -0.042
+        - 0.0
+        - 0.0360722868684591
+        rotation_matrix:
+        - - -6.123233995736766e-17
+          - 1.0
+          - 0.0
+        - - -1.0
+          - -6.123233995736766e-17
+          - 0.0
+        - - 0.0
+          - 0.0
+          - 1.0
+  rigid_objects:
+  - entity_id: tomato
+    simulation_uid: duck
+    dynamics: dynamic
+    affordances:
+    - entity_id: tomato_grasp
+      kind: antipodal_grasp
+profile:
+  defaults: {}
+  effect_monitors:
+    pick:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    place:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+    simulation.move_held_object:
+      monitor_id: builtin.composite_effect
+      revision: '1'
+      params:
+        consecutive_samples: 4
+  skill_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+    simulation.park:
+      kind: move_joints
+    simulation.move_held_object:
+      kind: move_held_object
+    pick:
+      kind: pick_up
+      fixed_object_to_eef:
+        position: [0.0, 0.0, 0.026]
+        rotation_matrix:
+        - [1.0, 0.0, 0.0]
+        - [0.0, -1.0, 0.0]
+        - [0.0, 0.0, -1.0]
+      approach_along_grasp_axis: true
+      pre_grasp_distance: 0.073
+      lift_height: 0.105
+      hand_interp_steps: 14
+      grasp_settle_steps: 9
+      grasp_commit_fraction: 0.84
+    place:
+      kind: place
+      lift_height: 0.095
+      approach_lift_height: 0.0
+      cartesian_waypoint_count: 1
+      hand_interp_steps: 14
+      release_settle_steps: 14
+runtime_services:
+  registered_semantic_lowerers:
+  # The archived link-to-TCP calibration is projected from the closed drawer
+  # pose. These are geometric keyframes, not samples of a recorded episode.
+  - kind: move_end_effector
+    routes:
+    - target_id: drawer_pregrasp
+      poses:
+      - [0, 0, 1, 0.5694905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+    - target_id: drawer_reach
+      poses:
+      - [0, 0, 1, 0.5969905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+      - [0, 0, 1, 0.6244905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+    - target_id: drawer_pull
+      poses:
+      - [0, 0, 1, 0.5749905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+      - [0, 0, 1, 0.5254905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+      - [0, 0, 1, 0.4759905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+      # Compensate the measured 5.1 mm shortfall against the passive rail stop.
+      - [0, 0, 1, 0.4194905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+    - target_id: drawer_withdraw
+      poses:
+      - [0, 0, 1, 0.3779905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+      - [0, 0, 1, 0.3364905321293776, 0, -1, 0, -0.07990170548853932, 1, 0, 0, 0.92, 0, 0, 0, 1]
+  - kind: park
+  - kind: move_held_object
+    routes:
+    - object_id: tomato
+      target_id: drawer_entry_clearance
+      waypoints:
+      - kind: scene_entity
+        entity_id: drawer_handle
+        relative_pose:
+          position:
+          - 0.031
+          - 0.0
+          - 0.15
+          rotation_matrix:
+          - - -6.123233995736766e-17
+            - 1.0
+            - 0.0
+          - - -1.0
+            - -6.123233995736766e-17
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+      pose:
+        kind: scene_entity
+        entity_id: drawer_handle
+        relative_pose:
+          position:
+          - 0.031
+          - 0.0
+          - 0.0370722868684591
+          rotation_matrix:
+          - - -6.123233995736766e-17
+            - 1.0
+            - 0.0
+          - - -1.0
+            - -6.123233995736766e-17
+            - 0.0
+          - - 0.0
+            - 0.0
+            - 1.0
+  settle_presets:
+    open_rail:
+      kind: joint_position_and_stability
+      entity: drawer
+      joint: slide_rails
+      target: 0.198
+      tolerance: 0.004
+      duration: 0.24
+      timeout: 2.5
+      position_drift: 0.002
+    tomato_settled:
+      min_steps: 12
+      max_steps: 70
+      check_interval_steps: 1
+      required_stable_checks: 6
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.2

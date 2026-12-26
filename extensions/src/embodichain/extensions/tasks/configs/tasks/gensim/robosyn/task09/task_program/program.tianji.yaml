@@ -1,0 +1,490 @@
+program_id: robosyn_manipulate_pipette
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: open_right_hand
+    instruction: Open right hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_open_right_hand_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_approach
+    instruction: Pick approach.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_pick_approach_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_contact
+    instruction: Pick contact.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_pick_contact_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: close_right_hand
+    instruction: Close right hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_close_right_hand_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: pick_lift
+    instruction: Pick lift.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_pick_lift_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: hold_upright_over_beaker
+    instruction: Hold upright over beaker.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_0
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_1
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_2
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_3
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_4
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_5
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_6
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_7
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_hold_upright_over_beaker_8
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: call_effect
+        ref: 2
+        assurance: projected
+      - kind: call_effect
+        ref: 3
+        assurance: projected
+      - kind: call_effect
+        ref: 4
+        assurance: projected
+      - kind: call_effect
+        ref: 5
+        assurance: projected
+      - kind: call_effect
+        ref: 6
+        assurance: projected
+      - kind: call_effect
+        ref: 7
+        assurance: projected
+      - kind: call_effect
+        ref: 8
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tool_above_vessel
+    - kind: condition
+      ref: vessel_upright
+  - kind: segment
+    name: close_left_hand
+    instruction: Close left hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_close_left_hand_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: press_approach
+    instruction: Press approach.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_press_approach_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: reach_plunger
+    instruction: Reach plunger.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_reach_plunger_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: depress_plunger
+    instruction: Depress plunger.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_depress_plunger_0
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_depress_plunger_1
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: articulation_joint_position
+      articulation: pipette
+      joint: PrismaticJoint
+      minimum_position: -0.00601
+      maximum_position: -0.00386
+    - kind: condition
+      ref: tool_above_vessel
+  - kind: segment
+    name: retract_plunger
+    instruction: Retract plunger.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_retract_plunger_0
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_retract_plunger_1
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: post_policy
+        ref: 0
+    validators:
+    - kind: condition
+      ref: tool_above_vessel
+    - kind: condition
+      ref: plunger_released
+    post:
+    - kind: wait_stable
+      entity: pipette
+      preset: plunger_recovered
+  - kind: segment
+    name: open_left_hand
+    instruction: Open left hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_open_left_hand_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: park_left_before_tool_recovery
+    instruction: Park left before tool recovery.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_park_left_before_tool_recovery_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: withdraw_tool_up_and_outboard
+    instruction: Withdraw tool up and outboard.
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_withdraw_tool_up_and_outboard_0
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_withdraw_tool_up_and_outboard_1
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_withdraw_tool_up_and_outboard_2
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: dry_pose_withdraw_tool_up_and_outboard_3
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: call_effect
+        ref: 2
+        assurance: projected
+      - kind: call_effect
+        ref: 3
+        assurance: projected
+  - kind: segment
+    name: lower_tool_to_table
+    instruction: Lower tool to table.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_lower_tool_to_table_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: condition
+      ref: tool_set_down
+  - kind: segment
+    name: release_tool
+    instruction: Release tool.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_release_tool_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: retreat_right_hand
+    instruction: Retreat right hand.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_retreat_right_hand_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tool_set_down
+    - kind: condition
+      ref: plunger_released
+  - kind: segment
+    name: return_right
+    instruction: Return right.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: dry_pose_return_right_0
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: tool_set_down
+    - kind: condition
+      ref: plunger_released

@@ -1,0 +1,10 @@
+task_key: robosyn_mixer_operating
+title: RoboSyn Operate Mixer Switch
+summary: Place the beaker on the mixer, then press and release its switch.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

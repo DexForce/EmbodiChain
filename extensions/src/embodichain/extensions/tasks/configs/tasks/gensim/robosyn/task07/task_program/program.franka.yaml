@@ -1,0 +1,244 @@
+program_id: robosyn_mixer_operating
+targets: {}
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: pick_beaker
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: beaker
+        resources:
+          primary: right
+    validators:
+    - kind: object_lifted
+      object: beaker
+      minimum_lift: 0.07
+    instruction: Pick beaker.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: place_on_mixer
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: beaker
+        'on': on__mixer__beaker
+        resources:
+          primary: right
+    post:
+    - kind: wait_stable
+      entity: beaker
+      preset: beaker_still
+    instruction: Place on mixer.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: beaker
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+    validators:
+    - kind: condition
+      ref: beaker_centered
+    - kind: condition
+      ref: beaker_upright
+  - kind: segment
+    name: park_right_before_switch
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Park right before switch.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: close_pressing_hand
+    instruction: Close the free left hand for the physical toggle.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: switch_jaw_close
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: approach_toggle
+    instruction: Approach the calibrated switch contact.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: switch_approach
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: reach_toggle
+    instruction: Reach the archived standoff position.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: switch_reach
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: contact_toggle_zone
+    instruction: Depress the movable cap through its physical travel.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: switch_press
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: articulation_joint_position
+      articulation: mixer_toggle
+      joint: toggle_press
+      minimum_position: -0.00451
+      maximum_position: -0.0036
+  - kind: segment
+    name: withdraw_toggle
+    instruction: Withdraw the hand and wait for the spring release.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_end_effector
+        arguments:
+          target: switch_withdraw
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+      - kind: post_policy
+        ref: 0
+    validators:
+    - &id001
+      kind: condition
+      ref: beaker_centered
+    - &id002
+      kind: condition
+      ref: beaker_upright
+    - &id003
+      kind: condition
+      ref: switch_released
+    post:
+    - kind: wait_stable
+      entity: mixer_toggle
+      preset: switch_released
+  - kind: segment
+    name: return_left
+    instruction: Return the left arm to its initial posture.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+    validators:
+    - *id001
+    - *id002
+    - *id003
+  - kind: segment
+    name: return_right
+    instruction: Confirm both arms returned and the beaker remains on the plate.
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+    validators:
+    - *id001
+    - *id002
+    - *id003
+instruction: Place the beaker on the mixer, actuate and release its physical switch,
+  and return both arms.

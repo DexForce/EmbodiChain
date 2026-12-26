@@ -1,0 +1,10 @@
+task_key: robosyn_table_rearrangement
+title: RoboSyn Table Rearrangement
+summary: Move a fork and spoon to opposite sides of a plate using both arms.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

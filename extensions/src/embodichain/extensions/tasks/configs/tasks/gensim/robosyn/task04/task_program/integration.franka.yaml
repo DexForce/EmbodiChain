@@ -1,0 +1,45 @@
+integration_id: robosyn_table_rearrangement_franka
+program_id: robosyn_table_rearrangement
+requires:
+  scene_contract: robosyn_table_rearrangement_scene
+  embodiment_contract: dual_arm_parallel_gripper
+scene_binding:
+  contract_id: robosyn_table_rearrangement_scene
+  registry_id: robosyn_table_rearrangement_registry
+  rigid_objects:
+  - entity_id: fork
+    simulation_uid: fork
+    dynamics: dynamic
+    semantic_type: fork
+    affordances:
+    - entity_id: fork_grasp
+      kind: antipodal_grasp
+  - entity_id: spoon
+    simulation_uid: spoon
+    dynamics: dynamic
+    semantic_type: spoon
+    affordances:
+    - entity_id: spoon_grasp
+      kind: antipodal_grasp
+  - entity_id: plate
+    simulation_uid: plate
+    dynamics: dynamic
+    semantic_type: plate
+profile:
+  defaults: {}
+  effect_monitors: {}
+  skill_options:
+    simulation.park:
+      kind: move_joints
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: park
+  settle_presets:
+    utensil_still:
+      min_steps: 6
+      max_steps: 32
+      check_interval_steps: 1
+      required_stable_checks: 4
+      measurement: pose_delta
+      linear_velocity_threshold: 0.02
+      angular_velocity_threshold: 0.2
