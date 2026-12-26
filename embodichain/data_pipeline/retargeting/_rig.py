@@ -29,6 +29,8 @@ from embodichain.compute.kinematics.tree import TreeKinematics
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat
 
+from ._support import Feet
+
 __all__ = ["RetargetRig"]
 
 SIDES = ("left", "right")
@@ -53,7 +55,9 @@ class RetargetRig:
 
     Each ``ik_weights`` entry overrides the position and rotation weights of
     one body part on both sides. ``hip_anchor_weight`` blends foot and hip
-    translation targets. Set both ``foot_gap`` (meters) and ``max_abduction``
+    translation targets before soft stance stabilization. ``support_radius``
+    bounds this extra translation in meters relative to the blended anchor.
+    Set both ``foot_gap`` (meters) and ``max_abduction``
     (radians) to enable lateral clearance proposals with signed hip rolls.
     """
 
@@ -67,7 +71,8 @@ class RetargetRig:
     speed_limit: float | None = None
     capsule_length: str = "segment"
     ik_weights: dict[str, tuple[float, float]] = {}
-    hip_anchor_weight: float = 0.0
+    hip_anchor_weight: float = 1.0
+    support_radius: float = 0.008
     foot_gap: float = 0.0
     max_abduction: float = 0.0
 
@@ -87,6 +92,10 @@ class RetargetRig:
             raise ValueError("Joint seeds must name distinct robot joints")
         if not 0 <= self.hip_anchor_weight <= 1:
             raise ValueError("Hip anchor weight must lie in [0, 1]")
+        if not math.isfinite(self.support_radius) or self.support_radius <= 0:
+            raise ValueError(
+                "The support correction radius must be positive and finite"
+            )
         parts = {name.split("_")[-1] for name in FRAMES}
         for part, pair in self.ik_weights.items():
             if (
@@ -216,6 +225,31 @@ class Skeleton:
             half > 0, (1 - tilt.square()).clamp_min(0).sqrt(), 1.0
         )
         return (axis @ pads[:, :3].T - extent).amin(1)
+
+    def feet(self, p: torch.Tensor, r: torch.Tensor) -> Feet:
+        """Resolve toe and heel support from the calibrated sphere/cylinder pads."""
+        local, heights = [], []
+        for i, pads in self.soles:
+            down = -r[:, i, None, 2, :]
+            axis = pads[:, 3:6]
+            half = pads[:, 7:8]
+            axial = (down * axis).sum(-1, keepdim=True)
+            radial = torch.where(half > 0, down - axial * axis, down)
+            points = (
+                pads[:, :3]
+                + half * axial.sign() * axis
+                + pads[:, 6:7] * torch.nn.functional.normalize(radial, dim=-1, eps=1e-6)
+            )
+            z = p[:, i, 2:3] - (down * points).sum(-1)
+            low = z.amin(1)
+            # Share nearly coplanar heel and forefoot pads in a flat stance.
+            mask = (z < low[:, None] + 0.001).unsqueeze(-1)
+            local.append((points * mask).sum(1) / mask.sum(1))
+            heights.append(low)
+        feet = [i for i, _ in self.soles]
+        return Feet(
+            p[:, feet], r[:, feet], torch.stack(local, 1), torch.stack(heights, 1)
+        )
 
     def clearance(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
         """Lowest point of either foot, including cylinder tilt."""

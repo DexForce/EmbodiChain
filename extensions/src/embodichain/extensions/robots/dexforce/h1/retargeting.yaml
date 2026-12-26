@@ -4,7 +4,8 @@ ik_weights:
   chest: [1.2, 1.8]
 capsule_length: total
 speed_limit: 20.0
-hip_anchor_weight: 0.8
+hip_anchor_weight: 1.0
+support_radius: 0.008
 foot_gap: 0.02
 max_abduction: 0.38
 frames:

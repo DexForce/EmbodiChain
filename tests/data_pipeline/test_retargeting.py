@@ -211,7 +211,9 @@ def test_bidirectional_ik_keeps_separate_stances_and_physical_axes(
     root = tmp_path / "source"
     root.mkdir()
     q = np.zeros((10, 7 + len(a.joints)), np.float32)
-    q[:, 6] = 1
+    # Exercise the first strided quaternion batch and the repeated stance
+    # with a non-identity rotation as well as a nonzero root displacement.
+    q[:, 5:7] = [np.sin(0.31), np.cos(0.31)]
     q[:, 2] = 1.2
     q[5:, 0] = 5
     name = a.seeds["left_elbow"]
@@ -256,6 +258,35 @@ def test_bvh_to_tracking_archive(tmp_path: Path) -> None:
     report = json.loads((dest / "quality.json").read_text())
     assert report["content_digest"] == lib.content_digest
     assert report["clips"]["take"]["self_penetration_m"] <= 0.0001
+
+
+def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
+    """A toe pivot can have a moving ankle without sliding on the floor."""
+    from embodichain.data_pipeline.retargeting._support import Feet, stabilize
+
+    n = 24
+    angle = torch.linspace(0.0, 0.6, n)
+    c, s = angle.cos(), angle.sin()
+    rot = torch.eye(3).expand(n, 2, 3, 3).clone()
+    rot[:, :, 0, 0] = rot[:, :, 2, 2] = c[:, None]
+    rot[:, :, 0, 2] = s[:, None]
+    rot[:, :, 2, 0] = -s[:, None]
+    toe = torch.tensor([0.1, 0.0, -0.04]).expand(n, 2, 3)
+    origin = -(rot @ toe.unsqueeze(-1)).squeeze(-1)
+    foot = Feet(origin, rot, toe, torch.zeros(n, 2))
+    travel = torch.zeros(n, 2)
+    travel[9:15, 0] = 0.012
+    zero = torch.zeros_like(travel)
+    shift, info = stabilize(foot, foot, travel, zero, 0.008)
+    assert 0 < info["peak_support_shift_m"] <= 0.008
+    assert np.abs(np.diff(travel.numpy()[:, 0] + shift[:, 0])).max() < 0.012
+    static, _ = stabilize(foot, foot, zero, zero, 0.008)
+    np.testing.assert_allclose(static, 0, atol=1e-6)
+    high = foot._replace(height=torch.full_like(foot.height, 0.1))
+    for src, dst in [(foot, high), (high, foot)]:
+        free, stats = stabilize(src, dst, travel, zero, 0.008)
+        assert stats["support_weight"] == 0
+        np.testing.assert_array_equal(free, 0)
 
 
 def test_project_swept_contact_between_clear_keyframes() -> None:
@@ -351,7 +382,9 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     [
         ("roboparty/rp1", "fallAndGetUp1_subject1", 6458, 0.20),
         ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15),
-        ("dexforce/h1", "fallAndGetUp1_subject4", 6005, 0.26),
+        ("dexforce/h1", "fallAndGetUp1_subject4", 6004, 0.21),
+        ("roboparty/rp1", "fallAndGetUp1_subject4", 6004, 0.19),
+        ("dexforce/h1", "fightAndSports1_subject4", 11522, 0.055),
         ("roboparty/rp1", "sprint1_subject4", 8802, 0.12),
         ("dexforce/h1", "run1_subject5", 9741, 0.05),
         ("roboparty/rp1", "dance2_subject3", 6425, 0.07),
@@ -418,6 +451,11 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
     assert max(floor.max(), self_depth.max()) <= 1e-4
     source_z, source_reach = hip_height(a, x)
     target_z, target_reach = hip_height(b, fit.poses)
+    if clip == "fallAndGetUp1_subject4":
+        assert fit.quality["source_peak_floor_m"] > 0.15
+        assert 0 < fit.quality["peak_tilt_rad"] <= np.deg2rad(5) + 1e-7
+    if clip == "fightAndSports1_subject4":
+        assert fit.quality["floor_lift_m"] < 0.02
     assert np.max(abs(target_z - source_z * (target_reach / source_reach))) < peak
     assert fit.corrections[:, 0].max() == pytest.approx(
         fit.quality["floor_lift_m"], abs=2e-5

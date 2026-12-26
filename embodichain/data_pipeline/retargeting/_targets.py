@@ -21,6 +21,7 @@ from __future__ import annotations
 from typing import NamedTuple
 import torch
 from embodichain.utils.math import quat_from_matrix
+from ._support import Feet
 from ._rig import FRAMES, SIDES, Skeleton
 
 __all__: list[str] = []
@@ -33,7 +34,7 @@ class Motion(NamedTuple):
     rotations: torch.Tensor
     reference: torch.Tensor
     coordinates: dict[str, torch.Tensor]
-    clearance: torch.Tensor
+    feet: Feet
 
 
 def weights(
@@ -65,14 +66,14 @@ def robot_motion(rig: Skeleton, x: torch.Tensor) -> Motion:
     """Recover calibrated world frames independent of root and joint ordering."""
     p, r = rig.forward(x)
     angles = {key: x[:, 7 + i] * sign for key, (i, sign) in rig.seeds.items()}
-    return Motion(p, r @ rig.r.mT, rig.p, angles, rig.clearance(p, r))
+    return Motion(p, r @ rig.r.mT, rig.p, angles, rig.feet(p, r))
 
 
 def targets(
     motion: Motion, target: Skeleton, human: bool
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Preserve heading and travel while fitting limb proportions in local frames."""
-    p, r, ref, coordinates, clearance = motion
+    p, r, ref, coordinates, feet = motion
     dst = target.p
 
     def leg(points: torch.Tensor) -> torch.Tensor:
@@ -124,7 +125,7 @@ def targets(
                 )
             goals[:, i] = goals[:, j] + mapped
     world = r @ target.r
-    height = clearance.clamp_min(0.0) * scale
+    height = feet.height.amin(1).clamp_min(0.0) * scale
     # A common vertical translation preserves swing and relative foot separation.
     goals[:, :, 2] += (height - target.clearance(goals, world))[:, None]
     if not human:

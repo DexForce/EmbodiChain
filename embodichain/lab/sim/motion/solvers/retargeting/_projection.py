@@ -83,6 +83,18 @@ def swept(x: np.ndarray, index: np.ndarray | None = None) -> np.ndarray:
     return block
 
 
+def lift_endpoints(poses: np.ndarray, floors: np.ndarray) -> None:
+    """Clear every sampled floor conflict without pulling down aerial frames."""
+    lift = maximum_filter1d(floors, 7, mode="nearest")[::4]
+    if lift.max() > 0:
+        lift = np.maximum(lift, gaussian_filter1d(lift, 1.2))
+        poses[:, 2] += np.where(lift > 0, lift + 0.00001, 0.0)
+
+
+class _Infeasible(ValueError):
+    """The complete sweep still has an unresolved collision."""
+
+
 class Projector:
     """Resolve contacts in the stored motion with joint and vertical root slack."""
 
@@ -93,9 +105,11 @@ class Projector:
         limits: tuple[float, ...],
         escape: dict[int, tuple[int, int]],
         hips: tuple[int, ...] = (),
+        frames: dict[str, str] | None = None,
     ) -> None:
         self.model = model
         self.escape = escape
+        self.frames = {k: model.body(v).id for k, v in (frames or {}).items()}
         self.data = mj.MjData(model)
         self.order = np.array([int(model.joint(n).qposadr[0]) for n in joints])
         if sorted(self.order) != list(range(7, model.nq)):
@@ -306,8 +320,32 @@ class Projector:
         q[:] /= np.linalg.norm(q, axis=1, keepdims=True)
         joints = x[:, 7:]
         joints[:] = limit_rate(joints.clip(*self.bounds), self.rates)
+        from ._recovery import refine_windows
+
+        stored, depths, opening, retry, passes = self._solve(x.copy(), spread, 0.42)
+        diagnostics = refine_windows(self, x, spread, stored, depths, opening, retry)
+        return stored, dict(
+            projection_passes=passes,
+            abduction_frames=int(opening.sum()),
+            max_joint_correction_rad=float(abs(stored[:, 7:] - joints).max()),
+            self_penetration_m=float(depths.max()),
+            floor_lift_m=float((stored[:, 2] - x[:, 2].astype(np.float32)).max()),
+            peak_joint_speed=float(abs(np.diff(stored[:, 7:], axis=0)).max() * 50),
+            **diagnostics,
+        )
+
+    def _solve(
+        self,
+        x: np.ndarray,
+        spread: np.ndarray | None,
+        shoulder_roll: float,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
+        """Project one independent trajectory or retry a padded conflict window."""
+        joints = x[:, 7:]
         reference = joints.copy()
-        opened = 0
+        opening = np.zeros(len(x), bool)
+        retry = np.zeros(len(x), bool)
+        initial = None
         # Only recheck intervals adjacent to modified joints.
         index = np.arange(len(x) * 4 - 3)
         floors = np.zeros(len(index))
@@ -355,9 +393,9 @@ class Projector:
                     x, reference, floors, depths, [spread, -spread], limit_lift=True
                 )
                 take = (chosen != 0).any(1)
-                opened = int(take.sum())
+                opening = take
                 shift[take] = chosen[take]
-            if attempt == 0 and self.escape:
+            if attempt == 0 and self.escape and shoulder_roll:
                 # A deeply trapped forearm may need to cross the waist surface.
                 # Check both axes so a shoulder-only contact stays local.
                 # Leave deep ground contact to the coupled solver.
@@ -374,11 +412,15 @@ class Projector:
                         13,
                     )
                     roll[:, axis] = (
-                        sign * 0.42 * gaussian_filter1d(mask.astype(float), 2)
+                        sign * shoulder_roll * gaussian_filter1d(mask.astype(float), 2)
                     )
                 chosen = self._choose(x, reference, floors, depths, [roll])
                 take = (chosen != 0).any(1)
                 shift[take] = chosen[take]
+                # Revisit only lift introduced by repair, not penetration
+                # that was already present in the original source fit.
+                initial = maximum_filter1d(floors, 7, mode="nearest")[::4]
+                retry = maximum_filter1d(take, 41)
             if attempt % 8 == 6:
                 options = self._alternatives(joints, shift, spread, attempt)
                 chosen = self._choose(x, reference, floors, depths, options)
@@ -392,20 +434,10 @@ class Projector:
                 np.r_[np.repeat(touch, 4), changed[-1]] | (depths > _SELF_TOLERANCE)
             )
         if depths.max() > _SELF_TOLERANCE:
-            raise ValueError(
+            raise _Infeasible(
                 f"Residual swept self penetration {depths.max()*1000:.3f} mm"
             )
-        # Raise both endpoints of every penetrating interval. Never pull down
-        # aerial frames, including hands and knees during floor routines.
-        lift = maximum_filter1d(floors, 7, mode="nearest")[::4]
-        if lift.max() > 0:
-            lift = np.maximum(lift, gaussian_filter1d(lift, 1.2))
-            stored[:, 2] += np.where(lift > 0, lift + 0.00001, 0.0)
-        return stored, dict(
-            projection_passes=attempt,
-            abduction_frames=opened,
-            max_joint_correction_rad=float(abs(joints - reference).max()),
-            self_penetration_m=float(depths.max()),
-            floor_lift_m=float(lift.max()),
-            peak_joint_speed=float(abs(np.diff(stored[:, 7:], axis=0)).max() * 50),
-        )
+        lift_endpoints(stored, floors)
+        if initial is not None and retry.any():
+            retry &= stored[:, 2] - x[:, 2] - initial > 0.035
+        return stored, depths, opening, retry, attempt

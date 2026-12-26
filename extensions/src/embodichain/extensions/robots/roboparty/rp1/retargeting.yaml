@@ -1,7 +1,8 @@
 # Semantic frames in the zero calibration pose. Joint seeds use signed local axes.
 ik_weights:
   chest: [1.2, 2.0]
-hip_anchor_weight: 0.8
+hip_anchor_weight: 1.0
+support_radius: 0.008
 foot_gap: 0.02
 max_abduction: 0.20
 frames:

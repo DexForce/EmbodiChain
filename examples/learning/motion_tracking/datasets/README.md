@@ -223,11 +223,14 @@ The following calibration fields belong to the **target** rig.
 | Field | Meaning |
 |---|---|
 | `ik_weights` | Optional `[position, rotation]` weights by semantic part, e.g. `pelvis` or `chest`. One limb entry applies on both sides. BVH limb directions still omit intermediate joint rotations. |
-| `hip_anchor_weight` | Horizontal alignment between the supporting ankle path (0) and the measured hip midpoint (1). The midpoint follows articulating joints even if the floating body is the chest. |
+| `hip_anchor_weight` | Blend the measured support ankle (0) and bilateral hip midpoint (1) **after** collision repair. The supplied rigs start at the hip anchor. |
+| `support_radius` | Positive soft limit in meters for the additional horizontal adjustment from that anchor (0.008 for the supplied rigs). Reduce it to prioritize the hip path over foot stability. |
 | `foot_gap`, `max_abduction` | Desired inner sole gap in meters and hip opening proposal limit in radians. Set both to zero to disable this candidate. Positive values require signed `left_hip_roll` and `right_hip_roll` seeds. |
 
 CUDA uses one Newton workspace and replays a 12-iteration IK graph for
 each block of independent frames. `--batch-frames` bounds the IK batch.
+The converter warms the batched quaternion transform during setup. Keep
+the device, precision and batch size fixed when comparing cached outputs.
 Robot targets combine 90% scaled hip-relative landmarks with 10% mapped
 segment geometry. BVH uses the target segment lengths. The 50 Hz filter,
 joint rates and velocity estimates restart at every clip boundary.
@@ -237,23 +240,48 @@ inspired the opening candidate. This implementation projects collision
 pads and ankles onto the moving pelvis lateral axis. A narrow gap alone
 does not invalidate a crossover or a seated pose. Only a measured contact
 between the two hip roll subtrees enables opening in a local time window.
-The initial proposal may add at most the larger of 20 mm or the local peak
-self penetration to the floor depth. Later attempts can still escape a
-trapped limb when a smaller correction fails. The CPU solver compares
-local alternatives against the current trajectory using self penetration,
-floor lift and distance to the filtered pose. It projects ground and
-self contacts with a common vertical root allowance, enforces joint
-limits and speeds, and raises interval endpoints by the residual floor
-depth. It checks three subframes per 20 ms interval. Residual self
-penetration over 0.1 mm aborts the conversion.
+The initial opening limits extra lift to the larger of 20 mm or the local
+peak self penetration. The CPU solver projects ground and self contacts
+together. If an initial shoulder escape leads to excessive extra lift,
+it compares the resulting window with smaller and zero first-roll
+proposals. Where other body parts support the robot during a deep ground
+conflict, a second proposal shares the correction across the contact
+Jacobian, a tilt of at most five degrees around the hips and a vertical
+shift. It keeps the feasible original unless a complete window with fixed
+seams improves the cost of lift, articulation, landmark drift and acceleration.
+The solver checks joint rates and three interpolated poses per 20 ms
+interval. Residual self penetration above 0.1 mm fails conversion.
 
-Inspect `quality.json` beside each archive for distances to the fitted
-goals, projection passes, accepted initial opening frames, peak lift and
-joint correction. `corrections.npz` uses the same digest and frame order
-as `motion.npz`. Slice `floor_lift_m` and `max_joint_correction_rad` with
-the archive's `starts` and `lengths` to find large changes from the
-filtered, foot-aligned poses. The checks sample discrete poses. Evaluate
-replay and policy tracking separately.
+The final FK identifies the lowest sphere or cylinder pads on each foot.
+During heel-to-toe transitions it tracks the same material point across
+one interval, even when a different pad becomes the lowest. A banded
+solve balances horizontal stance motion, anchor deviation and acceleration.
+Low source speed and low clearance at both ends of an interval increase
+the weight. An airborne foot contributes no contact penalty. This offline
+step assumes level ground and does not require contact forces.
+
+Inspect these products beside `motion.npz` in each split.
+
+* `quality.json` records peak input penetration and counts of frames
+  deeper than 1 cm for ground and self contacts under the source robot
+  geometry at 50 Hz. BVH has no robot collision shapes, so only its foot
+  excursion below the estimated plane is available. The input is never
+  lifted to improve its score.
+* Per-clip results include the main projection pass count, opening frames,
+  escape trials and improvements, peak tilt in radians, and the maximum
+  extra horizontal shift in meters. `support_speed_m_s` uses the solver's
+  soft weights. Ignore this field when `support_weight` is zero.
+* `corrections.npz` has the same digest and frame order as the archive.
+  Slice `floor_lift_m` and `max_joint_correction_rad` with the archive's
+  `starts` and `lengths` to find large changes from the filtered,
+  foot-aligned poses.
+
+The benchmark recomputes FK and geometry. It scores target ankle motion
+on fixed source intervals below 120 mm with less than 2 mm of motion in
+20 ms. Always read the speed together with near-ground coverage. Rolling
+can move an ankle without sliding, and a hovering foot can be stationary.
+Review peak hip height errors for recovery and combat clips as well as
+mean body error. Sampled geometry cannot establish dynamic feasibility.
 
 Choose a fresh output. An invalid clip fails the build with its name.
 Retry the same command with `--cache` to reuse completed clips. Keep
@@ -290,7 +318,8 @@ done
 
 Check all six `fallAndGetUp` clips, especially zero-based frames 6458 of
 `fallAndGetUp1_subject1` and 331 of `fallAndGetUp2_subject2`. Inspect
-`fallAndGetUp1_subject4` for rolling contact and `sprint1_subject4` for
+frame 6004 of `fallAndGetUp1_subject4` for rolling contact, frame 11522 of
+`fightAndSports1_subject4` for an arm escape affecting the hips, and `sprint1_subject4` for
 wrist clearance. Check frame 9741 of `run1_subject5` for an exaggerated
 lift after a brief leg crossing, and 6425 of `dance2_subject3` for a
 wrist touching the hip. Use `--per-clip` to locate new peaks. The regression

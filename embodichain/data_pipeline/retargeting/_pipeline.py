@@ -290,7 +290,7 @@ def retarget(
     )
     converter = Converter(source_profile, target_profile, device, batch_frames)
     meta = dict(
-        version=6,
+        version=7,
         source=_fingerprint(source_profile),
         target=_fingerprint(target_profile),
         device=str(converter.device),

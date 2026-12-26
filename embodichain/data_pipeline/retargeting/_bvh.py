@@ -28,6 +28,7 @@ import yaml
 
 from ._rig import FRAMES, SIDES
 from ._targets import Motion
+from ._support import Feet
 
 __all__: list[str] = []
 
@@ -172,7 +173,7 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
     pelvis, chest = body("hip"), body("shoulder")
     rotations = np.repeat(pelvis[:, None], len(FRAMES), axis=1)
     rotations[:, 1] = chest
-    lows = []
+    lows, local = [], []
     reference = p[0].copy()
     for side in SIDES:
         hip, knee, ankle, toe = [
@@ -188,7 +189,11 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
         )
         reference[index] = reference[FRAMES.index(side + "_hip")] - [0.0, 0.0, length]
         lows.append(np.minimum(ankle[:, 2], toe[:, 2]))
-    low = np.minimum(*lows)
+        # Track the lower of the declared ankle and toe in the moving foot frame.
+        offset = np.where((toe[:, 2] < ankle[:, 2])[:, None], toe - ankle, 0.0)
+        local.append(np.einsum("nji,nj->ni", foot, offset))
+    low = np.stack(lows, 1)
+    feet = [FRAMES.index(s + "_ankle") for s in SIDES]
 
     def tensor(x: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(x, dtype=torch.float32, device=device)
@@ -198,5 +203,10 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
         tensor(rotations),
         tensor(reference),
         {},
-        tensor(low - np.quantile(low, 0.02)),
+        Feet(
+            tensor(p[:, feet]),
+            tensor(rotations[:, feet]),
+            tensor(np.stack(local, 1)),
+            tensor(low - np.quantile(low.min(1), 0.02)),
+        ),
     )

@@ -65,6 +65,7 @@ def _landmarks(
         height=center[:, 2],
         travel=center[:, :2] - np.repeat(center[starts, :2], lengths, axis=0),
         chest=chest,
+        ankles=positions[:, _ANKLES],
     )
 
 
@@ -103,14 +104,20 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
     chest = np.empty((len(states), 4))
     floor = penetration = 0.0
     ends = set(library.ends.tolist())
+    if check:
+        # Reconstruct deployment geometry from MuJoCo. Do not consume the
+        # solver's support probabilities or use them to choose scored frames.
+        pads = [np.flatnonzero(model.geom_bodyid == links[k]) for k in _ANKLES]
+        ids = np.concatenate(pads)
+        sole = np.empty((len(states), len(ids), 2))
+        radius, half = model.geom_size[ids, :2].T
+        split = len(pads[0])
     for i, x in enumerate(states):
         data.qpos[:] = x
         mj.mj_kinematics(model, data)
         pos[i] = data.xpos[links]
         chest[i] = data.xquat[links[FRAMES.index("chest")]]
-        if not check:
-            continue
-        for sub in range(1 if i + 1 in ends else 4):
+        for sub in range(1 if not check or i + 1 in ends else 4):
             if sub:
                 y = states[i + 1].copy()
                 if x[3:7] @ y[3:7] < 0:
@@ -118,6 +125,9 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
                 data.qpos[:] = x + sub * 0.25 * (y - x)
                 mj.mj_normalizeQuat(model, data.qpos)
             mj.mj_fwdPosition(model, data)
+            if check and not sub:
+                sole[i, :, 0] = data.geom_xpos[ids, 2]
+                sole[i, :, 1] = data.geom_xmat[ids, 8]
             for contact in data.contact:
                 if 0 in model.geom_bodyid[contact.geom]:
                     floor = max(floor, -contact.dist)
@@ -130,7 +140,29 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
         Rotation.from_quat(chest[:, [1, 2, 3, 0]]),
         rest[None],
     )
+    if check:
+        cosine = np.abs(sole[:, :, 1])
+        radial = np.sqrt(np.maximum(0, 1 - cosine**2))
+        z = sole[:, :, 0] - half * cosine - radius * np.where(half > 0, radial, 1)
+        metrics["clearance"] = np.column_stack(
+            [z[:, :split].min(1), z[:, split:].min(1)]
+        )
     return dict(metrics, floor=floor, self_depth=penetration)
+
+
+def _stance(source: dict, candidate: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Measure only within clips and include airborne target feet in coverage."""
+    ankle = source["ankles"]
+    stance = (ankle[:-1, :, 2] < 0.12) & (
+        np.linalg.norm(np.diff(ankle, axis=0), axis=2) < 0.002
+    )
+    stance[np.cumsum(source["lengths"])[:-1] - 1] = False
+    speed = (
+        np.linalg.norm(np.diff(candidate["ankles"][:, :, :2], axis=0), axis=2) * 50000
+    )
+    height = abs(candidate["clearance"])
+    near = np.maximum(height[:-1], height[1:]) <= 0.01
+    return stance, speed, near
 
 
 def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[str]]:
@@ -150,6 +182,14 @@ def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[s
     travel = np.linalg.norm(candidate["travel"] - scale * source["travel"], axis=-1)
     angle = np.rad2deg((candidate["chest"] * source["chest"].inv()).magnitude())
     z = abs(candidate["height"] - source["height"] * scale[:, 0]) * 1000
+    stance, speed, near = _stance(source, candidate)
+
+    def contact(span: slice) -> str:
+        mask = stance[span]
+        if not mask.any():
+            return "n/a | n/a"
+        return f"{speed[span][mask].mean():.2f} | {near[span][mask].mean()*100:.2f}"
+
     details = []
     if per_clip:
         start = 0
@@ -157,13 +197,13 @@ def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[s
             span = slice(start, start + length)
             details.append(
                 f"{name} | {length} | {error[span].mean():.2f} | {travel[span].mean()*1000:.2f} | "
-                f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()}"
+                f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()} | {contact(span)}"
             )
             start += length
     summary = (
         f"{error.mean():.2f} | {np.percentile(error,95):.2f} | {travel.mean()*1000:.2f} | "
         f"{angle.mean():.2f} | {z.mean():.2f} | {np.percentile(z,95):.2f} | {z.max():.2f} | "
-        f"{candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f}"
+        f"{candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f} | {contact(slice(None))}"
     )
     return summary, details
 
@@ -218,6 +258,10 @@ def main() -> None:
         "",
         f"{len(source['names'])} clips, {n} reference frames at 50 Hz. Torch {torch.__version__}, MuJoCo {mj.__version__}, {torch.get_num_threads()} Torch threads.",
     ]
+    if "floor" in source:
+        lines.append(
+            f"Source geometry at 50 Hz. Peak floor penetration {1000*source['floor']:.3f} mm, self penetration {1000*source['self_depth']:.3f} mm."
+        )
     with TemporaryDirectory() as tmp:
         candidates = [(folder.name, folder) for folder in args.candidate]
         if args.repeats:
@@ -248,8 +292,10 @@ def main() -> None:
             "",
             "Hip-centered 12-point error after scaling by neutral leg reach. XY measures travel from each clip start. Z measures absolute world hip height error at the same scale. Contact maxima include 200 Hz interpolated poses.",
             "",
-            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "Stance intervals start with the source ankle below 120 mm and move less than 2 mm in 20 ms. Report target ankle horizontal speed in mm/s and the percentage with the sole within 10 mm of ground at both ends. No contact forces are inferred.",
+            "",
+            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm | Stance mm/s | Near % |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         details = []
         for name, folder in candidates:
@@ -260,8 +306,8 @@ def main() -> None:
         if details:
             lines += [
                 "",
-                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame |",
-                "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame | Stance mm/s | Near % |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                 *details,
             ]
     args.output.write_text("\n".join(lines) + "\n")

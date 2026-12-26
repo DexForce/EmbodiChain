@@ -26,10 +26,12 @@ from scipy.ndimage import gaussian_filter1d
 import torch
 from embodichain.compute.trajectory.floating import resample_floating_trajectory
 from embodichain.compute.trajectory._constraints import limit_rate
+from embodichain.utils.math import matrix_from_quat
 
 from ._rig import RetargetRig, Skeleton, FRAMES
 from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
+from ._support import Feet, stabilize
 
 __all__: list[str] = []
 
@@ -92,7 +94,23 @@ class Converter:
             target.limits,
             escape,
             tuple(self.hips),
+            target.frames,
         )
+        self.source_check = None
+        if isinstance(source, RetargetRig):
+            self.source_check = Projector(
+                collision_model(source.asset, source.root, source.capsule_length),
+                source.joints,
+                source.limits,
+                {},
+            )
+            if self.device.type == "cuda":
+                # Neutral FK uses a single contiguous quaternion. Warm the strided
+                # batch path after both rigs are calibrated, so first-call rounding
+                # cannot change the first block of IK in a fresh process.
+                poses = torch.zeros((2, 7 + len(source.joints)), device=self.device)
+                poses[:, 6] = 1
+                matrix_from_quat(poses[:, 3:7])
         self.batch = batch_frames
 
     def _fit(
@@ -107,8 +125,10 @@ class Converter:
         # Remove horizontal translation before FK and IK. Otherwise even two
         # identical stances can take different solver steps far from the origin.
         blocks = []
+        footprints = []
         if isinstance(source, Path):
             human = load_bvh(source, self.mapping, self.device)
+            source_feet = human.feet
             for i in range(0, len(human.positions), self.batch):
                 span = slice(i, i + self.batch)
                 points = human.positions[span]
@@ -119,7 +139,7 @@ class Converter:
                     human.rotations[span],
                     human.reference,
                     {},
-                    human.clearance[span],
+                    Feet(*(a[span] for a in human.feet)),
                 )
                 blocks.append(self._fit(motion, origin))
         else:
@@ -134,7 +154,11 @@ class Converter:
                 )
                 origin = x[:, :2].clone()
                 x[:, :2] = 0
-                blocks.append(self._fit(robot_motion(self.source, x), origin))
+                motion = robot_motion(self.source, x)
+                blocks.append(self._fit(motion, origin))
+                motion.feet.position[:, :, :2] += origin[:, None]
+                footprints.append(motion.feet)
+            source_feet = Feet(*(torch.cat(parts) for parts in zip(*footprints)))
         q, goals, height, travel = (torch.cat(parts) for parts in zip(*blocks))
         poses = q.cpu().numpy().astype(np.float64)
         poses[:, 7:] = limit_rate(
@@ -143,16 +167,10 @@ class Converter:
             ),
             self.projection.rates,
         )
-        # Estimate the support-foot contribution to horizontal alignment.
-        # Do not pin an airborne foot or a hand during a floor routine.
+        # The first FK only seeds the height and the opening proposal.
         filtered = q.new_tensor(poses)
         chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
         p, r = (torch.cat(parts) for parts in zip(*chunks))
-        feet = [FRAMES.index(side + "_ankle") for side in ("left", "right")]
-        low = goals[:, feet, 2]
-        support = (low - low.amin(1, keepdim=True) < 0.025) & (height[:, None] < 0.025)
-        error = (goals[:, feet, :2] - p[:, feet, :2]) * support[:, :, None]
-        offset = error.sum(1) / support.sum(1, keepdim=True).clamp_min(1)
         spread = None
         if self.hips:
             angle = self.target.abduction(p, r).cpu().numpy()
@@ -169,17 +187,46 @@ class Converter:
         ).astype(np.float32)
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)
-        actual = torch.cat([self.target.forward(x)[0] for x in final.split(self.batch)])
+        actual, rotation = (
+            torch.cat(parts)
+            for parts in zip(*(self.target.forward(x) for x in final.split(self.batch)))
+        )
+        target_feet = self.target.feet(actual, rotation)
         # A hip roll joint can move with pitch. Anchor the actual bilateral
         # midpoint after contact repair so the anchor follows articulation.
         hips = [FRAMES.index(side + "_hip") for side in ("left", "right")]
         hip_error = (goals[:, hips, :2] - actual[:, hips, :2]).mean(1)
-        correction = torch.lerp(offset, hip_error, self.target.rig.hip_anchor_weight)
-        fixed[:, :2] += gaussian_filter1d(
-            correction.cpu().numpy(), 1.5, axis=0, mode="nearest"
+        rig = self.target.rig
+        anchor = hip_error
+        if rig.hip_anchor_weight < 1:
+            feet = [FRAMES.index(side + "_ankle") for side in ("left", "right")]
+            support = (target_feet.height < 0.025) & (source_feet.height < 0.025)
+            offset = (goals[:, feet, :2] - target_feet.position[:, :, :2]) * support[
+                :, :, None
+            ]
+            ankle_error = offset.sum(1) / support.sum(1, keepdim=True).clamp_min(1)
+            anchor = torch.lerp(ankle_error, hip_error, rig.hip_anchor_weight)
+        correction, stats = stabilize(
+            source_feet, target_feet, travel, anchor, rig.support_radius
         )
+        fixed[:, :2] += correction
+        quality.update(stats)
+        if self.source_check is not None:
+            floor, depth, _ = self.source_check.inspect(source)
+            quality.update(
+                source_peak_floor_m=float(floor.max()),
+                source_peak_self_m=float(depth.max()),
+                source_floor_frames_1cm=int((floor > 0.01).sum()),
+                source_self_frames_1cm=int((depth > 0.01).sum()),
+            )
+        else:
+            quality.update(
+                source_peak_foot_below_plane_m=float(
+                    (-source_feet.height.min()).clamp_min(0)
+                )
+            )
         actual[:, :, :2] += torch.as_tensor(
-            fixed[:, :2] - poses[:, :2], dtype=actual.dtype, device=self.device
+            correction, dtype=actual.dtype, device=self.device
         )[:, None]
         errors = (actual - goals).norm(dim=-1).cpu().numpy()
         quality.update(

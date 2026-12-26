@@ -91,7 +91,11 @@ single archive or BVH clips. `retargeting/_rig.py` binds the semantic frames
 to the tracking joint order. `extensions/src/embodichain/extensions/robots/_motion.py`
 loads each robot's `retargeting.yaml` and calibrated collision asset.
 `lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
-projection. The target rig owns IK weights, hip anchoring and opening limits.
+projection, including local retries and bounded non-foot contact repair.
+The target rig owns IK weights, hip anchoring, stance correction radius
+and opening limits. `retargeting/_support.py` stabilizes horizontal
+travel after projection. Score fixed source intervals independently of its
+soft contact weights.
 Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
 projection deltas and the motion retargeting benchmark for independent
 paired FK errors. Keep learning and reset logic independent of the source rig.
