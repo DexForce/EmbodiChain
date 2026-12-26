@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -31,6 +32,15 @@ from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
 
 __all__: list[str] = []
+
+
+class FittedClip(NamedTuple):
+    """Tracking states, scalar checks and per-frame projection diagnostics."""
+
+    poses: np.ndarray
+    velocities: np.ndarray
+    quality: dict[str, float]
+    corrections: np.ndarray
 
 
 class Converter:
@@ -61,16 +71,21 @@ class Converter:
             self.target.xml,
             target.joints,
             self.target.links,
-            weights(self.source is None),
+            weights(self.source is None, target.ik_weights),
             batch_frames,
             self.device,
         )
         escape = {}
+        self.hips = {}
         for side, direction in (("left", 1), ("right", -1)):
+            if target.foot_gap:
+                axis, sign = self.target.seeds[side + "_hip_roll"]
+                self.hips[axis] = direction * sign
             seed = self.target.seeds.get(side + "_shoulder_roll")
-            if seed:
+            elbow = self.target.seeds.get(side + "_elbow")
+            if seed and elbow:
                 axis, sign = seed
-                escape[axis] = direction * sign
+                escape[axis] = (direction * sign, elbow[0])
         self.projection = Projector(
             collision_model(target.asset, target.root, target.capsule_length),
             target.joints,
@@ -86,9 +101,7 @@ class Converter:
         solution = self.fitter.solve(seed, goals)
         return solution, goals[:, :, :3], height, origin * scale
 
-    def clip(
-        self, source: np.ndarray | Path
-    ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    def clip(self, source: np.ndarray | Path) -> FittedClip:
         """Fit a complete clip. No smoothing or derivative spans a clip boundary."""
         # Remove horizontal translation before FK and IK. Otherwise even two
         # identical stances can take different solver steps far from the origin.
@@ -129,7 +142,7 @@ class Converter:
             ),
             self.projection.rates,
         )
-        # Lock the supporting foot to the mapped horizontal path after filtering.
+        # Estimate the support-foot contribution to horizontal alignment.
         # Do not pin an airborne foot or a hand during a floor routine.
         filtered = q.new_tensor(poses)
         chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
@@ -139,14 +152,34 @@ class Converter:
         support = (low - low.amin(1, keepdim=True) < 0.025) & (height[:, None] < 0.025)
         error = (goals[:, feet, :2] - p[:, feet, :2]) * support[:, :, None]
         offset = error.sum(1) / support.sum(1, keepdim=True).clamp_min(1)
-        poses[:, :2] += gaussian_filter1d(
-            offset.cpu().numpy(), 1.5, axis=0, mode="nearest"
-        )
+        spread = None
+        if self.hips:
+            angle = self.target.abduction(p, r).cpu().numpy()
+            spread = np.zeros_like(poses[:, 7:])
+            for axis, sign in self.hips.items():
+                spread[:, axis] = sign * angle
         poses[:, 2] += (height - self.target.clearance(p, r)).cpu().numpy()
-        fixed, quality = self.projection.refine(poses)
+        fixed, quality = self.projection.refine(poses, spread)
+        corrections = np.column_stack(
+            (
+                fixed[:, 2] - poses[:, 2].astype(np.float32),
+                np.abs(fixed[:, 7:] - poses[:, 7:].astype(np.float32)).max(1),
+            )
+        ).astype(np.float32)
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)
         actual = torch.cat([self.target.forward(x)[0] for x in final.split(self.batch)])
+        # A hip roll joint can move with pitch. Anchor the actual bilateral
+        # midpoint after contact repair so the anchor follows articulation.
+        hips = [FRAMES.index(side + "_hip") for side in ("left", "right")]
+        hip_error = (goals[:, hips, :2] - actual[:, hips, :2]).mean(1)
+        correction = torch.lerp(offset, hip_error, self.target.rig.hip_anchor_weight)
+        fixed[:, :2] += gaussian_filter1d(
+            correction.cpu().numpy(), 1.5, axis=0, mode="nearest"
+        )
+        actual[:, :, :2] += torch.as_tensor(
+            fixed[:, :2] - poses[:, :2], dtype=actual.dtype, device=self.device
+        )[:, None]
         errors = (actual - goals).norm(dim=-1).cpu().numpy()
         quality.update(
             mean_landmark_m=float(errors.mean()),
@@ -156,4 +189,4 @@ class Converter:
         # once, before taking derivatives in world coordinates.
         fixed[:, :2] += travel.cpu().numpy()
         _, v = resample_floating_trajectory(torch.from_numpy(fixed), 50, 50)
-        return fixed, v.numpy(), quality
+        return FittedClip(fixed, v.numpy(), quality, corrections)

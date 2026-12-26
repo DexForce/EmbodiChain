@@ -35,7 +35,7 @@ from embodichain.data_pipeline.datasets._motion_corpus import (
     verify_split,
 )
 from embodichain.data_pipeline.datasets.motion import _motion_columns, _motion_digest
-from ._converter import Converter
+from ._converter import Converter, FittedClip
 from ._rig import RetargetRig
 
 __all__ = ["retarget"]
@@ -133,19 +133,30 @@ def _clips(
 
 def _cached(
     item: np.ndarray | Path, converter: Converter, cache: Path | None, key: str
-) -> tuple[np.ndarray, np.ndarray, dict]:
+) -> FittedClip:
     if cache is None:
         return converter.clip(item)
     path = cache / f"{key}.npz"
     if path.exists():
         with np.load(path, allow_pickle=False) as data:
-            return data["qpos"], data["qvel"], json.loads(str(data["quality"]))
-    p, v, quality = converter.clip(item)
+            return FittedClip(
+                data["qpos"],
+                data["qvel"],
+                json.loads(str(data["quality"])),
+                data["corrections"],
+            )
+    result = converter.clip(item)
     with TemporaryDirectory(dir=cache) as tmp:
         stage = Path(tmp) / "clip.npz"
-        np.savez(stage, qpos=p, qvel=v, quality=json.dumps(quality, allow_nan=False))
+        np.savez(
+            stage,
+            qpos=result.poses,
+            qvel=result.velocities,
+            quality=json.dumps(result.quality, allow_nan=False),
+            corrections=result.corrections,
+        )
         stage.replace(path)
-    return p, v, quality
+    return result
 
 
 def _convert_split(
@@ -165,6 +176,7 @@ def _convert_split(
     with (
         (work / "pos").open("wb") as positions,
         (work / "vel").open("wb") as velocities,
+        (work / "corrections").open("wb") as diagnostics,
     ):
         for name, item in _clips(root, profile, work, split):
             source_hash = hashlib.sha256(
@@ -174,20 +186,23 @@ def _convert_split(
             ).hexdigest()
             key = hashlib.sha256((identity + source_hash).encode()).hexdigest()
             try:
-                p, v, metrics = _cached(item, converter, cache, key)
+                p, v, metrics, corrections = _cached(item, converter, cache, key)
             except (ValueError, RuntimeError) as exc:
                 raise ValueError(f"Failed retargeting {name}: {exc}") from exc
             if (
                 p.shape != (len(p), len(joints) + 7)
                 or v.shape != (len(p), len(joints) + 6)
+                or corrections.shape != (len(p), 2)
                 or len(p) < 2
                 or any(
-                    a.dtype != np.float32 or not np.isfinite(a).all() for a in (p, v)
+                    a.dtype != np.float32 or not np.isfinite(a).all()
+                    for a in (p, v, corrections)
                 )
                 or (not isinstance(item, Path) and len(item) != len(p))
             ):
                 raise ValueError(f"Invalid conversion result for {name}")
             quality[name] = dict(metrics, source_sha256=source_hash)
+            corrections.tofile(diagnostics)
             p.tofile(positions)
             v.tofile(velocities)
             if split is not None:
@@ -215,6 +230,13 @@ def _convert_split(
         joint_names=joints,
         quaternion_order="xyzw",
         fps=50.0,
+    )
+    trace = np.memmap(work / "corrections", mode="r", dtype="f4", shape=(len(pos), 2))
+    np.savez_compressed(
+        dest / "corrections.npz",
+        content_digest=digest,
+        floor_lift_m=trace[:, 0],
+        max_joint_correction_rad=trace[:, 1],
     )
     (dest / "quality.json").write_text(
         json.dumps(
@@ -268,7 +290,7 @@ def retarget(
     )
     converter = Converter(source_profile, target_profile, device, batch_frames)
     meta = dict(
-        version=4,
+        version=5,
         source=_fingerprint(source_profile),
         target=_fingerprint(target_profile),
         device=str(converter.device),

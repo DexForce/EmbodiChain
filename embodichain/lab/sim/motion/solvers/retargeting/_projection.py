@@ -29,6 +29,9 @@ from embodichain.compute.trajectory._constraints import limit_rate
 
 __all__: list[str] = []
 
+_SELF_TOLERANCE = 1e-4  # meters
+_FLOOR_STEP = 0.02  # Maximum linearized ground correction in one pass.
+
 
 def collision_model(path: Path, root: str, capsule_length: str) -> mj.MjModel:
     """Compile the collision-only URDF with a free joint, preserving link names."""
@@ -63,25 +66,32 @@ def collision_model(path: Path, root: str, capsule_length: str) -> mj.MjModel:
     return spec.compile()
 
 
-def swept(x: np.ndarray) -> np.ndarray:
+def swept(x: np.ndarray, index: np.ndarray | None = None) -> np.ndarray:
     """Insert the three 200 Hz subframes between consecutive 50 Hz poses."""
-    block = np.empty((4 * len(x) - 3, x.shape[1]), np.float64)
-    block[::4] = x
-    for j in (1, 2, 3):
-        block[j::4] = x[:-1] + (j / 4) * (x[1:] - x[:-1])
+    if index is None:
+        block = np.empty((4 * len(x) - 3, x.shape[1]), np.float64)
+        block[::4] = x
+        for j in (1, 2, 3):
+            block[j::4] = x[:-1] + (j / 4) * (x[1:] - x[:-1])
+    else:
+        # After the initial scan only the intervals touched by an edit are dirty.
+        left, sub = np.divmod(index, 4)
+        a = x[left]
+        b = x[np.minimum(left + 1, len(x) - 1)]
+        block = (a + (sub.astype(x.dtype)[:, None] / 4) * (b - a)).astype(np.float64)
     block[:, 3:7] /= np.linalg.norm(block[:, 3:7], axis=1, keepdims=True)
     return block
 
 
 class Projector:
-    """Project self contacts along relative point Jacobians, retaining root travel."""
+    """Resolve contacts in the stored motion with joint and vertical root slack."""
 
     def __init__(
         self,
         model: mj.MjModel,
         joints: tuple[str, ...],
         limits: tuple[float, ...],
-        escape: dict[int, int],
+        escape: dict[int, tuple[int, int]],
     ) -> None:
         self.model = model
         self.escape = escape
@@ -95,8 +105,38 @@ class Projector:
         self.columns = np.r_[0, 1, 2, 4, 5, 6, 3, self.order]
         self.velocity_indices = self.order - 1
 
+    def _step(self, contacts: list[tuple[mj.MjContact, int, int]]) -> np.ndarray:
+        """Jointly project contact planes with a shared vertical root displacement.
+
+        A self-contact row cancels root translation. A plane row can instead
+        spend part of its correction lifting the root. Multiple pads share
+        that slack so the solver need not straighten a folded leg to escape.
+        """
+        m, d = self.model, self.data
+        rows = np.empty((len(contacts), len(self.order) + 1))
+        rhs = np.empty(len(rows))
+        # Joint steps are in radians. One unit of vertical slack represents
+        # 0.5 m. Limit the linearized floor proposal to 20 mm per sweep.
+        for i, (c, b0, b1) in enumerate(contacts):
+            mj.mj_jac(m, d, self.jac[0], None, c.pos, b0)
+            mj.mj_jac(m, d, self.jac[1], None, c.pos, b1)
+            normal = c.frame[:3] @ (self.jac[1] - self.jac[0])
+            rows[i, :-1] = normal[self.velocity_indices]
+            rows[i, -1] = 0.5 * normal[2]
+            rhs[i] = 0.0006 - c.dist if b0 and b1 else min(-c.dist, _FLOOR_STEP)
+        step = np.zeros(rows.shape[1])
+        norm = np.einsum("ij,ij->i", rows, rows) + 1e-6
+        for _ in range(3 if len(rows) > 1 and rows[:, -1].any() else 1):
+            for row, gap, scale in zip(rows, rhs, norm):
+                residual = gap - row @ step
+                if residual > 0:
+                    step += row * (residual / scale)
+        # Exact minimum root slack is recovered over both interval endpoints
+        # after joint bounds, rate limits and nonlinear re-evaluation.
+        return step[:-1]
+
     def inspect(
-        self, x: np.ndarray, repair: bool = False
+        self, x: np.ndarray, repair: bool = False, relieve_floor: bool = False
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return floor depth, self penetration and a correction for each sample."""
         m, d = self.model, self.data
@@ -108,26 +148,127 @@ class Projector:
         for i, pose in enumerate(states):
             d.qpos[:] = pose
             mj.mj_fwdPosition(m, d)
+            if not d.ncon:
+                continue
+            contacts = []
             for c in d.contact:
                 if c.dist >= 0:
                     continue
                 b0, b1 = m.geom_bodyid[c.geom]
                 if not b0 or not b1:
                     floor[i] = max(floor[i], -c.dist)
-                    continue
-                depth[i] = max(depth[i], -c.dist)
+                else:
+                    depth[i] = max(depth[i], -c.dist)
                 if repair:
-                    mj.mj_jac(m, d, self.jac[0], None, c.pos, b0)
-                    mj.mj_jac(m, d, self.jac[1], None, c.pos, b1)
-                    row = (c.frame[:3] @ (self.jac[1] - self.jac[0]))[
-                        self.velocity_indices
-                    ]
-                    residual = 0.0006 - c.dist - row @ correction[i]
-                    if residual > 0:
-                        correction[i] += row * (residual / (row @ row + 1e-6))
+                    contacts.append((c, b0, b1))
+            if repair and (
+                depth[i] > (_SELF_TOLERANCE / 2)
+                or (relieve_floor and floor[i] > _FLOOR_STEP)
+            ):
+                # Process floor normals last so the final joint update
+                # accounts for support as well as separation.
+                contacts.reverse()
+                if floor[i] > 0:
+                    contacts.sort(key=lambda entry: not (entry[1] and entry[2]))
+                correction[i] = self._step(contacts)
         return floor, depth, correction
 
-    def refine(self, poses: np.ndarray) -> tuple[np.ndarray, dict[str, float]]:
+    @staticmethod
+    def _bridge(joints: np.ndarray, active: np.ndarray, radius: int) -> np.ndarray:
+        """Bridge the affected coordinates between two nearby feasible poses."""
+        edit = np.zeros_like(joints)
+        mask = maximum_filter1d(active.any(1), 2 * radius + 1)
+        edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
+        for start, end in edges.reshape(-1, 2):
+            if end - start > 3 * radius:
+                continue
+            axes = active[start:end].any(0)
+            path = joints[start:end, axes]
+            edit[start:end, axes] = np.linspace(path[0], path[-1], len(path)) - path
+        return edit
+
+    def _choose(
+        self,
+        x: np.ndarray,
+        reference: np.ndarray,
+        floors: np.ndarray,
+        depths: np.ndarray,
+        options: list[np.ndarray],
+    ) -> np.ndarray:
+        """Select a repair per conflict window, keeping clear crossings intact."""
+        joints = x[:, 7:]
+        best = joints.copy()
+        # Treat adjacent edits as a unit to avoid alternating between poses
+        # on opposite sides of an obstacle at consecutive frames.
+        edited = np.logical_or.reduce([(change != 0).any(1) for change in options])
+        edges = np.flatnonzero(np.diff(np.r_[False, edited, False]))
+        for start, end in edges.reshape(-1, 2):
+            lo, hi = max(0, start - 1), min(len(x), end + 1)
+            interval = slice(4 * lo, 4 * hi - 3)
+
+            def cost(
+                floor: np.ndarray, depth: np.ndarray, pose: np.ndarray
+            ) -> tuple[bool, float]:
+                # First prefer a feasible sweep. Among alternatives, penalize
+                # persistent and peak overlap, required lift and pose change.
+                deviation = np.linalg.norm(pose - reference[lo:hi], axis=1)
+                return (
+                    bool(depth.max() > _SELF_TOLERANCE),
+                    depth.mean()
+                    + 0.2 * depth.max()
+                    + 0.1 * floor.mean()
+                    + 0.004 * deviation.mean(),
+                )
+
+            score = cost(floors[interval], depths[interval], joints[lo:hi])
+            trial = x[lo:hi].copy()
+            for change in options:
+                if not change[lo:hi].any():
+                    continue
+                trial[:, 7:] = limit_rate(
+                    (joints[lo:hi] + change[lo:hi]).clip(*self.bounds), self.rates
+                )
+                f, d, _ = self.inspect(swept(trial.astype(np.float32)))
+                value = cost(f, d, trial[:, 7:])
+                if value < score:
+                    score = value
+                    best[start:end] = trial[start - lo : end - lo, 7:]
+        return best - joints
+
+    def _alternatives(
+        self,
+        joints: np.ndarray,
+        shift: np.ndarray,
+        spread: np.ndarray | None,
+        attempt: int,
+    ) -> list[np.ndarray]:
+        """Try nearby poses when opposing normals trap a limb on the wrong side."""
+        radius = min(12, 3 + attempt // 4)
+        axes = abs(shift) > 1e-6
+        active_joints = maximum_filter1d(axes, 2 * radius + 1, axis=0)
+        taper = gaussian_filter1d(active_joints.astype(float), radius / 3, axis=0)
+        ids = np.arange(len(joints))
+        before = joints[np.maximum(0, ids - radius)]
+        after = joints[np.minimum(len(joints) - 1, ids + radius)]
+        roll = np.zeros_like(joints)
+        for axis, (sign, _) in self.escape.items():
+            roll[:, axis] = sign * 0.65 * taper[:, axis]
+        options = [
+            (0.5 * (before + after) - joints) * taper,
+            roll * 0.08,
+            roll * 0.28,
+            roll,
+        ]
+        if spread is not None:
+            options.append(spread * taper)
+        if attempt >= 14:
+            options.extend([self._bridge(joints, axes, k) for k in (3, 7)])
+            options.extend([0.015 * np.sign(shift), -0.015 * np.sign(shift)])
+        return options
+
+    def refine(
+        self, poses: np.ndarray, spread: np.ndarray | None = None
+    ) -> tuple[np.ndarray, dict[str, float]]:
         """Check every swept sample; repair local conflicts without altering timing."""
         x = np.asarray(poses, dtype=np.float64).copy()
         if not np.isfinite(x).all() or (np.linalg.norm(x[:, 3:7], axis=1) < 1e-6).any():
@@ -137,6 +278,8 @@ class Projector:
         q[:] /= np.linalg.norm(q, axis=1, keepdims=True)
         joints = x[:, 7:]
         joints[:] = limit_rate(joints.clip(*self.bounds), self.rates)
+        reference = joints.copy()
+        opened = 0
         # Only recheck intervals adjacent to modified joints.
         index = np.arange(len(x) * 4 - 3)
         floors = np.zeros(len(index))
@@ -144,17 +287,22 @@ class Projector:
         weight = (index % 4) / 4
         for attempt in range(130):
             stored = x.astype(np.float32)
-            block = swept(stored)
-            floor, depth, delta = self.inspect(block[index], True)
+            block = swept(stored, index if attempt else None)
+            relieve = attempt < 2
+            floor, depth, delta = self.inspect(block, True, relieve)
             floors[index], depths[index] = floor, depth
-            if depths.max() <= 0.0001:
+            # Give a deep plane-only violation two joint steps before using
+            # exact vertical slack. Shallow stance contacts need no limb edits.
+            deep = (floor > _FLOOR_STEP) & relieve
+            if depths.max() <= _SELF_TOLERANCE and not deep.any():
                 break
-            active = index[depth > 0.00005]
+            solve = (depth > (_SELF_TOLERANCE / 2)) | deep
+            active = index[solve]
             left = active // 4
             right = np.minimum(left + 1, len(x) - 1)
             w = weight[active, None]
             shift = np.zeros_like(joints)
-            step = delta[depth > 0.00005].clip(-0.15, 0.15)
+            step = delta[solve].clip(-0.15, 0.15)
             np.add.at(shift, left, (1 - w) * step)
             np.add.at(shift, right, w * step)
             count = np.zeros(len(x))
@@ -162,34 +310,51 @@ class Projector:
             np.add.at(count, right, w[:, 0])
             shift /= np.maximum(1.0, count[:, None])
             shift += 0.30 * gaussian_filter1d(shift, 1.0, axis=0, mode="nearest")
-            if attempt in (6, 12, 19, 27):
-                # Opposing contact normals can trap a limb on the wrong side of
-                # a collider. Retry from both neighbours of a widening window.
-                radius = (attempt // 3) + 1
-                ids = np.flatnonzero(maximum_filter1d(count, 2 * radius + 1) > 0)
-                before = joints[np.maximum(0, ids - radius)]
-                after = joints[np.minimum(len(x) - 1, ids + radius)]
-                shift[ids] = 0.65 * ((before + after) * 0.5 - joints[ids])
             shift = shift.clip(-0.16, 0.16)
-            if attempt >= 32 and attempt % 8 == 0:
-                # A swept crossing may have feasible endpoints on opposite
-                # sides. Retract only coordinates with a contact Jacobian in
-                # this interval toward their common zero calibration.
-                mask = maximum_filter1d(abs(shift) > 1e-6, 21, axis=0)
-                taper = gaussian_filter1d(mask.astype(float), 4, axis=0)
-                shift = (-joints * taper * 0.4).clip(-0.16, 0.16)
-                # Rotate a trapped shoulder away from the sagittal plane.
-                # The rig supplies the sign; a leg-only conflict has zero mask.
-                for axis, sign in self.escape.items():
-                    shift[:, axis] = sign * 0.65 * taper[:, axis]
+            if attempt == 0 and spread is not None:
+                # The gap alone is not a collision. Limit candidates to the
+                # neighborhood of a swept conflict and compare both directions.
+                window = maximum_filter1d(depths, 37)[::4] > (_SELF_TOLERANCE / 2)
+                opening = spread * gaussian_filter1d(window.astype(float), 1)[:, None]
+                chosen = self._choose(x, reference, floors, depths, [opening, -opening])
+                take = (chosen != 0).any(1)
+                opened = int(take.sum())
+                shift[take] = chosen[take]
+            if attempt == 0 and self.escape:
+                # A deeply trapped forearm may need to cross the waist surface.
+                # Check both axes so a shoulder-only contact stays local.
+                # Leave deep ground contact to the coupled solver.
+                roll = np.zeros_like(joints)
+                severe = (
+                    maximum_filter1d(np.where(floors <= _FLOOR_STEP, depths, 0), 7)[::4]
+                    > 0.065
+                )
+                for axis, (sign, elbow) in self.escape.items():
+                    mask = maximum_filter1d(
+                        severe
+                        & (abs(shift[:, elbow]) > 1e-6)
+                        & (abs(shift[:, axis]) > 1e-6),
+                        13,
+                    )
+                    roll[:, axis] = (
+                        sign * 0.42 * gaussian_filter1d(mask.astype(float), 2)
+                    )
+                chosen = self._choose(x, reference, floors, depths, [roll])
+                take = (chosen != 0).any(1)
+                shift[take] = chosen[take]
+            if attempt % 8 == 6:
+                options = self._alternatives(joints, shift, spread, attempt)
+                chosen = self._choose(x, reference, floors, depths, options)
+                take = (chosen != 0).any(1)
+                shift[take] = chosen[take]
             update = limit_rate((joints + shift).clip(*self.bounds), self.rates)
             changed = (update.astype(np.float32) != stored[:, 7:]).any(axis=1)
             joints[:] = update
             touch = changed[:-1] | changed[1:]
             index = np.flatnonzero(
-                np.r_[np.repeat(touch, 4), changed[-1]] | (depths > 0.0001)
+                np.r_[np.repeat(touch, 4), changed[-1]] | (depths > _SELF_TOLERANCE)
             )
-        if depths.max() > 0.0001:
+        if depths.max() > _SELF_TOLERANCE:
             raise ValueError(
                 f"Residual swept self penetration {depths.max()*1000:.3f} mm"
             )
@@ -201,6 +366,8 @@ class Projector:
             stored[:, 2] += np.where(lift > 0, lift + 0.00001, 0.0)
         return stored, dict(
             projection_passes=attempt,
+            abduction_frames=opened,
+            max_joint_correction_rad=float(abs(joints - reference).max()),
             self_penetration_m=float(depths.max()),
             floor_lift_m=float(lift.max()),
             peak_joint_speed=float(abs(np.diff(stored[:, 7:], axis=0)).max() * 50),

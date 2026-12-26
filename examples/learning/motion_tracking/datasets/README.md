@@ -218,14 +218,38 @@ or cylindrical collision pads. H1 uses the tracking profile's sphere
 conversion and tip-to-tip capsule lengths. Validate a new asset with
 a neutral stance, turning, jumping and floor contact before building a bank.
 
-The converter runs source FK and full-body Newton IK in bounded frame
-blocks. The 50 Hz filter and velocity estimates restart at each clip.
-The CPU projects joint limits, speeds, ground and self contacts, including
-three subframes per 20 ms interval. Inspect `quality.json` beside each
-archive for landmark distances to the fitted goals, residual self contact,
-floor lift and speed. A large floor lift or a projected joint trajectory
-can still distort a move. Check replay and evaluate the policy separately.
-No controller or physics step runs during fitting.
+The following calibration fields belong to the **target** rig.
+
+| Field | Meaning |
+|---|---|
+| `ik_weights` | Optional `[position, rotation]` weights by semantic part, e.g. `pelvis` or `chest`. One limb entry applies on both sides. BVH limb directions still omit intermediate joint rotations. |
+| `hip_anchor_weight` | Horizontal alignment between the supporting ankle path (0) and the measured hip midpoint (1). The midpoint follows articulating joints even if the floating body is the chest. |
+| `foot_gap`, `max_abduction` | Desired inner sole gap in meters and hip opening proposal limit in radians. Set both to zero to disable this candidate. Positive values require signed `left_hip_roll` and `right_hip_roll` seeds. |
+
+CUDA uses one Newton workspace and replays a 12-iteration IK graph for
+each block of independent frames. `--batch-frames` bounds the IK batch.
+Robot targets combine 90% scaled hip-relative landmarks with 10% mapped
+segment geometry. BVH uses the target segment lengths. The 50 Hz filter,
+joint rates and velocity estimates restart at every clip boundary.
+
+The [HHT lateral foot rule](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/robot/foot_geometry.py)
+inspired the opening candidate. This implementation projects collision
+pads and ankles onto the moving pelvis lateral axis. A narrow gap alone
+does not invalidate a crossover or a seated pose. The CPU solver compares
+local alternatives against the current trajectory using self penetration,
+floor lift and distance to the filtered pose. It projects ground and
+self contacts with a common vertical root allowance, enforces joint
+limits and speeds, and raises interval endpoints by the residual floor
+depth. It checks three subframes per 20 ms interval. Residual self
+penetration over 0.1 mm aborts the conversion.
+
+Inspect `quality.json` beside each archive for distances to the fitted
+goals, projection passes, accepted initial opening frames, peak lift and
+joint correction. `corrections.npz` uses the same digest and frame order
+as `motion.npz`. Slice `floor_lift_m` and `max_joint_correction_rad` with
+the archive's `starts` and `lengths` to find large changes from the
+filtered, foot-aligned poses. The checks sample discrete poses. Evaluate
+replay and policy tracking separately.
 
 Choose a fresh output. An invalid clip fails the build with its name.
 Retry the same command with `--cache` to reuse completed clips. Keep
@@ -246,11 +270,33 @@ python -m scripts.benchmark.robotics.motion_retargeting \
   --target-profile unitree/g1 --output human-benchmark.md
 ```
 
-The benchmark times three full conversions after one warm-up. It recomputes
+For a full regression, run the 40-clip G1 archive through both targets.
+Use the earlier converted target archive as a paired candidate. For
+scoring only, pass `--repeats 0` and one or more `--candidate` directories.
+Keep the same target URDF, frame map and clip origins for every result.
+
+```bash
+for robot in dexforce/h1 roboparty/rp1; do
+  python -m scripts.benchmark.robotics.motion_retargeting \
+    --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" --source-profile unitree/g1 \
+    --target-profile "$robot" --candidate "before/${robot##*/}" \
+    --repeats 1 --per-clip --output "${robot##*/}-lafan1.md"
+done
+```
+
+Check all six `fallAndGetUp` clips, especially zero-based frames 6458 of
+`fallAndGetUp1_subject1` and 331 of `fallAndGetUp2_subject2`. Inspect
+`fallAndGetUp1_subject4` for rolling contact and `sprint1_subject4` for
+wrist clearance. Use `--per-clip` to locate new peaks. The regression
+tests use local assets and can run with
+`python -m pytest --run-gpu -m gpu tests/data_pipeline/test_retargeting.py`.
+
+By default the benchmark times three full conversions after one warm-up. It recomputes
 FK from the output archive with MuJoCo. For each frame, compare the twelve
 bilateral landmarks relative to the hip midpoint, scaling the source by
 the neutral hip-to-ankle reach ratio. Travel compares horizontal hip
-displacement from the start of each clip. Chest angle uses the original
+displacement from the start of each clip. Z compares absolute world
+hip heights without subtracting the initial offset. Chest angle uses the original
 world heading. For BVH the source is the decoded human skeleton before
 fitting. These geometric errors measure different quantities from the
 solver residuals in `quality.json` and the policy tracking scores.

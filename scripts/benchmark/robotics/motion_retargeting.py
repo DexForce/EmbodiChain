@@ -62,6 +62,7 @@ def _landmarks(
         lengths=lengths,
         reach=np.repeat(np.broadcast_to(reach, len(names)), lengths)[:, None],
         relative=positions - center[:, None],
+        height=center[:, 2],
         travel=center[:, :2] - np.repeat(center[starts, :2], lengths, axis=0),
         chest=chest,
     )
@@ -132,7 +133,7 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
     return dict(metrics, floor=floor, self_depth=penetration)
 
 
-def _compare(source: dict, candidate: dict) -> str:
+def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[str]]:
     """Compare hip-centered landmarks at source time without phase alignment."""
     if any(candidate[k] != source[k] for k in ("names", "lengths")):
         raise ValueError("Mismatched clip names, order or lengths")
@@ -148,7 +149,23 @@ def _compare(source: dict, candidate: dict) -> str:
     )
     travel = np.linalg.norm(candidate["travel"] - scale * source["travel"], axis=-1)
     angle = np.rad2deg((candidate["chest"] * source["chest"].inv()).magnitude())
-    return f"{error.mean():.2f} | {np.percentile(error,95):.2f} | {travel.mean()*1000:.2f} | {angle.mean():.2f} | {candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f}"
+    z = abs(candidate["height"] - source["height"] * scale[:, 0]) * 1000
+    details = []
+    if per_clip:
+        start = 0
+        for name, length in zip(source["names"], source["lengths"], strict=True):
+            span = slice(start, start + length)
+            details.append(
+                f"{name} | {length} | {error[span].mean():.2f} | {travel[span].mean()*1000:.2f} | "
+                f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()}"
+            )
+            start += length
+    summary = (
+        f"{error.mean():.2f} | {np.percentile(error,95):.2f} | {travel.mean()*1000:.2f} | "
+        f"{angle.mean():.2f} | {z.mean():.2f} | {np.percentile(z,95):.2f} | {z.max():.2f} | "
+        f"{candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f}"
+    )
+    return summary, details
 
 
 def main() -> None:
@@ -158,7 +175,7 @@ def main() -> None:
         "--source",
         type=Path,
         required=True,
-        help="Small motion.npz directory or BVH source",
+        help="Directory with motion.npz or BVH source",
     )
     origin = p.add_mutually_exclusive_group(required=True)
     origin.add_argument("--source-profile")
@@ -172,11 +189,21 @@ def main() -> None:
         help="Extra directory containing a paired motion.npz",
     )
     p.add_argument("--device", default="cuda:0")
-    p.add_argument("--repeats", type=int, default=3)
+    p.add_argument(
+        "--per-clip",
+        action="store_true",
+        help="Include clip-local height peaks and zero-based frame indices",
+    )
+    p.add_argument(
+        "--repeats",
+        type=int,
+        default=3,
+        help="Timed conversions after warmup. Use 0 to score candidates only.",
+    )
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
-    if args.repeats < 1:
-        p.error("Expected positive repeats")
+    if args.repeats < 0 or (args.repeats == 0 and not args.candidate):
+        p.error("Expected positive repeats or at least one candidate with --repeats 0")
     dev = torch.device(args.device)
     a = args.bvh_map or load_retarget_rig(args.source_profile)
     b = load_retarget_rig(args.target_profile)
@@ -186,42 +213,57 @@ def main() -> None:
         else _measure(a, args.source / "motion.npz", False)
     )
     n = sum(source["lengths"])
-    times = []
+    lines = [
+        f"# {args.source_profile or 'BVH'} to {args.target_profile}",
+        "",
+        f"{len(source['names'])} clips, {n} reference frames at 50 Hz. Torch {torch.__version__}, MuJoCo {mj.__version__}, {torch.get_num_threads()} Torch threads.",
+    ]
     with TemporaryDirectory() as tmp:
-        for i in range(args.repeats + 1):
-            output = Path(tmp) / str(i)
-            if dev.type == "cuda":
-                torch.cuda.synchronize(dev)
-            start = time.perf_counter()
-            retarget(
-                args.source,
-                output,
-                source_profile=a,
-                target_profile=b,
-                device=args.device,
-            )
-            if dev.type == "cuda":
-                torch.cuda.synchronize(dev)
-            times.append(time.perf_counter() - start)
-        name = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "CPU"
-        elapsed = statistics.median(times[1:])
-        lines = [
-            f"# {args.source_profile or 'BVH'} to {args.target_profile}",
+        candidates = [(folder.name, folder) for folder in args.candidate]
+        if args.repeats:
+            times = []
+            for i in range(args.repeats + 1):
+                output = Path(tmp) / str(i)
+                if dev.type == "cuda":
+                    torch.cuda.synchronize(dev)
+                start = time.perf_counter()
+                retarget(
+                    args.source,
+                    output,
+                    source_profile=a,
+                    target_profile=b,
+                    device=args.device,
+                )
+                if dev.type == "cuda":
+                    torch.cuda.synchronize(dev)
+                times.append(time.perf_counter() - start)
+            name = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "CPU"
+            elapsed = statistics.median(times[1:])
+            lines += [
+                f"{name}. Warmup {times[0]:.3f} s. Calls {', '.join(f'{t:.3f}' for t in times[1:])} s. Median {elapsed:.3f} s ({n/elapsed:.1f} frames/s).",
+                "Each call includes model setup, data loading, IK, swept projection and archive writing. External conversion times and process memory are unmeasured by this script.",
+            ]
+            candidates.insert(0, ("EmbodiChain", output))
+        lines += [
             "",
-            f"{len(source['names'])} clips, {n} reference frames at 50 Hz. {name}, Torch {torch.__version__}, MuJoCo {mj.__version__}, {torch.get_num_threads()} Torch threads.",
-            f"Warmup {times[0]:.3f} s. Calls {', '.join(f'{t:.3f}' for t in times[1:])} s. Median {elapsed:.3f} s ({n/elapsed:.1f} frames/s).",
-            "Each call includes model setup, data loading, IK, swept projection and archive writing. External conversion times and process memory are unmeasured by this script.",
+            "Hip-centered 12-point error after scaling by neutral leg reach. XY measures travel from each clip start. Z measures absolute world hip height error at the same scale. Contact maxima include 200 Hz interpolated poses.",
             "",
-            "Hip-centered 12-point error after scaling by neutral leg reach. Travel measures mean horizontal hip displacement error from each clip start at the same scale. Contact maxima include 200 Hz interpolated poses. Failed or incomplete conversions abort the comparison.",
-            "",
-            "| Archive | Mean mm | P95 mm | Travel XY mm | Chest deg | Floor mm | Self mm |",
-            "|---|---:|---:|---:|---:|---:|---:|",
+            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
-        for folder in [output, *args.candidate]:
+        details = []
+        for name, folder in candidates:
             metrics = _measure(b, folder / "motion.npz", True)
-            lines.append(
-                f"| {'EmbodiChain' if folder==output else folder.name} | {_compare(source,metrics)} |"
-            )
+            summary, rows = _compare(source, metrics, args.per_clip)
+            lines.append(f"| {name} | {summary} |")
+            details.extend(f"| {name} | {row} |" for row in rows)
+        if details:
+            lines += [
+                "",
+                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+                *details,
+            ]
     args.output.write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

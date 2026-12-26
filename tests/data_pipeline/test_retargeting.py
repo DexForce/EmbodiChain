@@ -107,6 +107,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
 ) -> None:
     """A failed clip must not publish a partial corpus or change candidate groups."""
     from embodichain.data_pipeline.retargeting import _pipeline
+    from embodichain.data_pipeline.retargeting._converter import FittedClip
 
     asset = tmp_path / "r.urdf"
     asset.write_text("<robot/>")
@@ -119,6 +120,10 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         speed_limit=1.0,
     )
     rig.check()
+    with pytest.raises(ValueError, match="hip roll"):
+        rig.replace(foot_gap=0.02, max_abduction=0.2).check()
+    with pytest.raises(ValueError, match="rotation weights"):
+        rig.replace(ik_weights={"chest": (1.0, -1.0)}).check()
     calls = []
 
     class Convert:
@@ -133,7 +138,12 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
                 raise ValueError("collision")
             p = x.copy()
             p[:, 2] += 0.1
-            return p, np.zeros((len(x), 7), np.float32), {}
+            return FittedClip(
+                p,
+                np.zeros((len(x), 7), np.float32),
+                {},
+                np.full((len(x), 2), x[0, 0], dtype=np.float32),
+            )
 
     monkeypatch.setattr(_pipeline, "Converter", Convert)
     config = {}
@@ -161,6 +171,11 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
             out / split / "motion.npz", rig.joints, quaternion_order="xyzw"
         )
         verify_split(item, lib.content_digest, lib.names)
+        with np.load(out / split / "corrections.npz") as trace:
+            assert str(trace["content_digest"]) == lib.content_digest
+            np.testing.assert_array_equal(
+                trace["floor_lift_m"], np.full(3, split == "heldout")
+            )
         assert item["source_digest"] != item["content_digest"]
         assert item["clips"][0]["group"] == split
         assert lib.names == ("moves/" + split,)
@@ -277,6 +292,8 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
     aligned = x.copy()
     aligned[:, 6] = 1
     assert projector.inspect(swept(aligned))[1][2] == pytest.approx(0.02)
+    dirty = np.array([0, 2, 3, 4])
+    np.testing.assert_array_equal(swept(aligned, dirty), swept(aligned)[dirty])
     result, stats = projector.refine(x)
     floor, depth, _ = projector.inspect(swept(result))
     assert stats["projection_passes"] > 0
@@ -284,3 +301,123 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
     assert floor.max() == 0
     assert (result[:, 6] == 1).all()
     np.testing.assert_allclose(result[:, 8], x[:, 8])
+
+
+def test_ground_and_self_contact_share_the_vertical_correction() -> None:
+    """A trapped lower sphere can slide sideways instead of lifting the whole body."""
+    import mujoco as mj
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+        Projector,
+        swept,
+    )
+
+    model = mj.MjModel.from_xml_string("""
+    <mujoco>
+      <option><flag filterparent="disable"/></option>
+      <worldbody>
+        <geom type="plane" size="0 0 0.01"/>
+        <body>
+          <freejoint/>
+          <geom type="sphere" size="0.1"/>
+          <body>
+            <joint name="y" type="slide" axis="0 1 0" range="-1 1"/>
+            <joint name="z" type="slide" axis="0 0 1" range="-1 1"/>
+            <geom type="sphere" size="0.1"/>
+          </body>
+        </body>
+      </worldbody>
+    </mujoco>""")
+    solver = Projector(model, ("y", "z"), (3.0, 3.0), {})
+    x = np.zeros((3, 9))
+    x[:, 2] = 0.18
+    x[:, 6] = 1
+    x[:, 7:] = [0.09, -0.1]
+    fixed, _ = solver.refine(x)
+    floor, self_depth, _ = solver.inspect(swept(fixed))
+    assert not floor.any() and self_depth.max() <= 1e-4
+    assert fixed[:, 7].min() > 0.16
+    assert (fixed[:, 2] - x[:, 2]).max() < 0.04
+
+    # A legitimate reversed stance with clearance has no reason to open.
+    x[:, 7:] = [-0.25, 0.0]
+    result, _ = solver.refine(x, np.full((3, 2), 0.2))
+    np.testing.assert_array_equal(result, x.astype(np.float32))
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    "target,clip,frame,peak",
+    [
+        ("roboparty/rp1", "fallAndGetUp1_subject1", 6458, 0.20),
+        ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15),
+        ("dexforce/h1", "fallAndGetUp1_subject4", 6005, 0.26),
+        ("roboparty/rp1", "sprint1_subject4", 8802, 0.12),
+    ],
+)
+def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
+    target: str, clip: str, frame: int, peak: float
+) -> None:
+    """Cover folded legs, a side roll and wrists passing close to the hips."""
+    import mujoco as mj
+    from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+    from embodichain.data_pipeline.retargeting._converter import Converter
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+        collision_model,
+        swept,
+    )
+
+    root = Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
+    source = root / "LAFAN1G1/motion.npz"
+    if not source.is_file():
+        pytest.skip("Requires the prepared LAFAN1G1 archive")
+    a, b = load_retarget_rig("unitree/g1"), load_retarget_rig(target)
+    with np.load(source) as data:
+        center = data["starts"][data["names"].tolist().index(clip)] + frame
+        assert data["joint_names"].tolist() == list(a.joints)
+        x = data["qpos"][center - 100 : center + 101]
+
+    def hip_height(rig: RetargetRig, poses: np.ndarray) -> tuple[np.ndarray, float]:
+        # Independently score both hips in the URDF's world frame, including
+        # robots whose floating body is attached to the chest.
+        m = collision_model(rig.asset, rig.root, rig.capsule_length)
+        d = mj.MjData(m)
+        hips, feet = [
+            [m.body(rig.frames[s + "_" + label]).id for s in ("left", "right")]
+            for label in ("hip", "ankle")
+        ]
+        mj.mj_kinematics(m, d)
+        reach = np.linalg.norm(d.xpos[hips] - d.xpos[feet], axis=1).mean()
+        columns = [
+            0,
+            1,
+            2,
+            6,
+            3,
+            4,
+            5,
+            *(7 + rig.joints.index(m.joint(i).name) for i in range(1, m.njnt)),
+        ]
+        height = []
+        for row in poses[:, columns]:
+            d.qpos[:] = row
+            mj.mj_kinematics(m, d)
+            height.append(d.xpos[hips, 2].mean())
+        return np.asarray(height), reach
+
+    converter = Converter(a, b, "cuda:0", 128)
+    fit = converter.clip(x)
+    if clip in ("fallAndGetUp1_subject1", "fallAndGetUp2_subject2"):
+        assert fit.quality["abduction_frames"] > 0
+    floor, self_depth, _ = converter.projection.inspect(swept(fit.poses))
+    assert max(floor.max(), self_depth.max()) <= 1e-4
+    source_z, source_reach = hip_height(a, x)
+    target_z, target_reach = hip_height(b, fit.poses)
+    assert np.max(abs(target_z - source_z * (target_reach / source_reach))) < peak
+    assert fit.corrections[:, 0].max() == pytest.approx(
+        fit.quality["floor_lift_m"], abs=2e-5
+    )
+    assert fit.corrections[:, 1].max() == pytest.approx(
+        fit.quality["max_joint_correction_rad"], abs=1e-6
+    )
+    assert np.all(abs(np.diff(fit.poses[:, 7:], axis=0)) * 50 <= np.asarray(b.limits))

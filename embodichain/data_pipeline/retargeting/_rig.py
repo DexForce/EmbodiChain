@@ -50,6 +50,11 @@ class RetargetRig:
     The reference is the URDF zero pose. Each optional seed maps a common axis
     label to a signed joint name. Missing coordinates start at the rest posture.
     The semantically identified pelvis need not be the floating link.
+
+    Each ``ik_weights`` entry overrides the position and rotation weights of
+    one body part on both sides. ``hip_anchor_weight`` blends foot and hip
+    translation targets. Set both ``foot_gap`` (meters) and ``max_abduction``
+    (radians) to enable lateral clearance proposals with signed hip rolls.
     """
 
     asset: Path = MISSING
@@ -61,6 +66,10 @@ class RetargetRig:
     rates: tuple[float, ...] = ()
     speed_limit: float | None = None
     capsule_length: str = "segment"
+    ik_weights: dict[str, tuple[float, float]] = {}
+    hip_anchor_weight: float = 0.0
+    foot_gap: float = 0.0
+    max_abduction: float = 0.0
 
     def check(self) -> None:
         """Reject ambiguous or incomplete mappings before reading a dataset."""
@@ -76,6 +85,34 @@ class RetargetRig:
         names = [v.removeprefix("-") for v in self.seeds.values()]
         if len(set(names)) != len(names) or not set(names) <= set(self.joints):
             raise ValueError("Joint seeds must name distinct robot joints")
+        if not 0 <= self.hip_anchor_weight <= 1:
+            raise ValueError("Hip anchor weight must lie in [0, 1]")
+        parts = {name.split("_")[-1] for name in FRAMES}
+        for part, pair in self.ik_weights.items():
+            if (
+                part not in parts
+                or not isinstance(pair, (list, tuple))
+                or len(pair) != 2
+                or not all(
+                    isinstance(w, (int, float)) and math.isfinite(w) and w >= 0
+                    for w in pair
+                )
+            ):
+                raise ValueError(
+                    "Expected position and rotation weights per semantic body part"
+                )
+        for value in (self.foot_gap, self.max_abduction):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(
+                    "Expected finite nonnegative weights and foot constraints"
+                )
+        if self.foot_gap or self.max_abduction:
+            if not (self.foot_gap and self.max_abduction) or not all(
+                side + "_hip_roll" in self.seeds for side in SIDES
+            ):
+                raise ValueError(
+                    "Foot separation needs a gap, an angle cap and both hip roll axes"
+                )
         if self.capsule_length not in ("total", "segment"):
             raise ValueError("Invalid capsule length convention")
         if (
@@ -170,15 +207,35 @@ class Skeleton:
             1, self.indices
         )
 
+    @staticmethod
+    def _pad_minimum(pads: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
+        """Minimum projection of local sphere and cylinder pads onto a unit axis."""
+        tilt = (axis @ pads[:, 3:6].T).abs()
+        radius, half = pads[:, 6], pads[:, 7]
+        extent = half * tilt + radius * torch.where(
+            half > 0, (1 - tilt.square()).clamp_min(0).sqrt(), 1.0
+        )
+        return (axis @ pads[:, :3].T - extent).amin(1)
+
     def clearance(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
         """Lowest point of either foot, including cylinder tilt."""
-        lows = []
-        for index, pads in self.soles:
-            up = r[:, index, 2]
-            tilt = (up @ pads[:, 3:6].T).abs()
-            radius, half = pads[:, 6], pads[:, 7]
-            extent = half * tilt + radius * torch.where(
-                half > 0, (1 - tilt.square()).clamp_min(0).sqrt(), 1.0
-            )
-            lows.append(p[:, index, 2] + (up @ pads[:, :3].T - extent).amin(1))
-        return torch.stack(lows).amin(0)
+        return torch.stack(
+            [p[:, i, 2] + self._pad_minimum(pads, r[:, i, 2]) for i, pads in self.soles]
+        ).amin(0)
+
+    def abduction(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
+        """Estimate a bounded hip opening from signed ankle and inner pad gaps."""
+        # Follow the pelvis, even on its side. The neutral hips define left.
+        hips = [FRAMES.index(side + "_hip") for side in SIDES]
+        left = self.p[hips[0]] - self.p[hips[1]]
+        lateral = r[:, 0] @ (self.r[0].mT @ torch.nn.functional.normalize(left, dim=0))
+        ankle = (p[:, self.soles[0][0]] - p[:, self.soles[1][0]]) * lateral
+        gap = ankle.sum(-1)
+        inner = gap
+        reach = 0
+        for sign, hip, (i, pads) in zip((1, -1), hips, self.soles):
+            axis = (r[:, i].mT @ (sign * lateral).unsqueeze(-1)).squeeze(-1)
+            inner = inner + self._pad_minimum(pads, axis)
+            reach = reach + (p[:, hip] - p[:, i]).norm(dim=1)
+        deficit = self.rig.foot_gap - torch.minimum(inner, gap)
+        return (deficit / reach.clamp_min(1e-6)).clamp(0, self.rig.max_abduction)

@@ -36,7 +36,9 @@ class Motion(NamedTuple):
     clearance: torch.Tensor
 
 
-def weights(human: bool) -> list[tuple[float, float]]:
+def weights(
+    human: bool, overrides: dict[str, tuple[float, float]]
+) -> list[tuple[float, float]]:
     """Use end-point orientation for robots, bone direction for human limbs."""
     values = {
         "pelvis": (3.0, 0.7),
@@ -48,6 +50,7 @@ def weights(human: bool) -> list[tuple[float, float]]:
         "elbow": (1.0, 0.11),
         "wrist": (1.25, 0.18),
     }
+    values.update(overrides)
     result = []
     for name in FRAMES:
         part = name.split("_")[-1]
@@ -125,12 +128,12 @@ def targets(
     # A common vertical translation preserves swing and relative foot separation.
     goals[:, :, 2] += (height - target.clearance(goals, world))[:, None]
     if not human:
-        # Two parts hip-relative source motion to one part segment-calibrated
-        # pose. Pure length matching accumulates shoulder and hip offsets down
-        # the chain. Keep the root constraints and the source support height.
+        # Favor the scaled hip-relative path. A small contribution from
+        # segment geometry retains target proportions without accumulating
+        # the full shoulder and hip offsets down the chain.
         relative = (p - center[:, None]) * scale
         aligned = relative + goals[:, hips].mean(1, keepdim=True)
-        goals[:, 2:] = torch.lerp(goals[:, 2:], aligned[:, 2:], 2 / 3)
+        goals[:, 2:] = torch.lerp(goals[:, 2:], aligned[:, 2:], 0.9)
     goal = torch.cat([goals, quat_from_matrix(world)], dim=-1)
     q = target.rest.expand(len(p), -1).clone()
     for name, (i, sign) in target.seeds.items():
