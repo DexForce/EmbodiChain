@@ -860,6 +860,66 @@ def _trial_subprocess_spec(
     return cmd, None, sub_env
 
 
+_INITIAL_PID_NS_INODE = 0xEFFFFFFC
+
+
+def _host_nvidia_smi_pid() -> int | None:
+    """Resolve worker PID only when procfs exposes NVIDIA's host PID namespace."""
+    try:
+        if Path("/proc/self/ns/pid").stat().st_ino == _INITIAL_PID_NS_INODE:
+            return os.getpid()
+        if Path("/proc/1/ns/pid").stat().st_ino != _INITIAL_PID_NS_INODE:
+            return None
+        return int(Path("/proc/self").readlink().name)
+    except (OSError, ValueError):
+        return None
+
+
+def _parse_process_gpu_mib(output: str, pid: int | None, gpu_uuid: str) -> float | None:
+    """Extract exact GPU/PID process memory in MiB from nvidia-smi CSV output."""
+    if pid is None:
+        return None
+    target_uuid = gpu_uuid.lower().removeprefix("gpu-")
+    values: list[float] = []
+    for line in output.splitlines():
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) != 3:
+            continue
+        process_pid, memory, uuid = parts
+        if uuid.lower().removeprefix("gpu-") != target_uuid:
+            continue
+        try:
+            if int(process_pid) == pid:
+                value = float(memory)
+                if 0.0 <= value < float("inf"):
+                    values.append(value)
+        except ValueError:
+            continue
+    return max(values) if values else None
+
+
+def _sample_process_gpu_mib(gpu_uuid: str, pid: int | None = None) -> float | None:
+    """Sample process-wide CUDA VRAM (including DexSim/Newton/Warp) via nvidia-smi."""
+    resolved_pid = _host_nvidia_smi_pid() if pid is None else pid
+    if resolved_pid is None:
+        return None
+    try:
+        query = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_gpu_memory,gpu_uuid",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _parse_process_gpu_mib(query.stdout, resolved_pid, gpu_uuid)
+
+
 def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
     """Execute one isolated PPO benchmark trial using only installed SDK APIs."""
     from embodichain.lab.gym.utils.profiler import EnvProfiler, EnvProfilerCfg
@@ -899,6 +959,14 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
         raise ValueError("Rollout size must be divisible by num_mini_batches")
     cfg["algorithm"]["cfg"]["batch_size"] = args.envs * args.steps // mini_batches
 
+    gpu_uuid = str(torch.cuda.get_device_properties(device).uuid)
+    gpu_pid = _host_nvidia_smi_pid()
+    gpu_samples: list[float | None] = []
+
+    def _record_vram_sample() -> None:
+        torch.cuda.synchronize(device)
+        gpu_samples.append(_sample_process_gpu_mib(gpu_uuid, pid=gpu_pid))
+
     runtime = build_gym_policy_runtime(
         cfg,
         device=device,
@@ -909,7 +977,7 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
         seed=args.seed,
     )
     updates_log: list[dict[str, Any]] = []
-    peak_mib: float | None = None
+    torch_peak_mib: float | None = None
     try:
         algorithm = build_algo(
             "ppo", cfg["algorithm"]["cfg"], runtime.policy, runtime.device
@@ -927,19 +995,22 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
             use_wandb=False,
         )
         trainer.algorithm.bind_schedule(total_updates=args.warmup + args.updates)
+        _record_vram_sample()
         torch.cuda.reset_peak_memory_stats(device)
         for index in range(args.warmup + args.updates):
             warming = index < args.warmup
-            if index == args.warmup and args.profile:
-                env = runtime.env.unwrapped
-                env._profiler = env.sim.profiler = EnvProfiler(
-                    EnvProfilerCfg(
-                        sync_cuda=True,
-                        warmup_steps=0,
-                        output_path=str(args.output / "profile.json"),
-                    ),
-                    device,
-                )
+            if index == args.warmup:
+                _record_vram_sample()
+                if args.profile:
+                    env = runtime.env.unwrapped
+                    env._profiler = env.sim.profiler = EnvProfiler(
+                        EnvProfilerCfg(
+                            sync_cuda=True,
+                            warmup_steps=0,
+                            output_path=str(args.output / "profile.json"),
+                        ),
+                        device,
+                    )
             torch.cuda.synchronize(device)
             t0 = time.perf_counter()
             trainer._collect_rollout()
@@ -966,7 +1037,9 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
                 entry["done_rows"] = done_rows
                 entry["done_frames"] = done_frames
             updates_log.append(entry)
-        peak_mib = torch.cuda.max_memory_allocated(device) / float(2**20)
+            if not warming:
+                _record_vram_sample()
+        torch_peak_mib = torch.cuda.max_memory_allocated(device) / float(2**20)
     finally:
         runtime.close()
 
@@ -974,6 +1047,9 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
     rollout_total = sum(u["rollout"]["wall_s"] for u in measured)
     update_total = sum(u["ppo_update"]["wall_s"] for u in measured)
     transitions = args.envs * args.steps * len(measured)
+    process_vram_peak_mib = (
+        max(gpu_samples) if gpu_samples and None not in gpu_samples else None
+    )
     result = {
         "backend": args.backend,
         "status": "passed",
@@ -987,7 +1063,8 @@ def _run_standalone_trial(argv: Sequence[str] | None = None) -> None:
             "ppo_sps": transitions / (rollout_total + update_total),
             "rollout_ms": rollout_total * 1000.0 / len(measured),
             "update_ms": update_total * 1000.0 / len(measured),
-            "gpu_process_sampled_peak_mib": peak_mib,
+            "gpu_process_sampled_peak_mib": process_vram_peak_mib,
+            "torch_peak_allocated_mib": torch_peak_mib,
         },
     }
     write_report(args.output / "result.json", result)

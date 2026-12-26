@@ -255,6 +255,24 @@ def test_anymal_trial_subprocess_spec_works_without_source_checkout(tmp_path):
     )
 
 
+@pytest.mark.no_sim
+def test_standalone_trial_process_vram_sampler_matches_pid_and_uuid(monkeypatch):
+    from examples.learning.newton_neural import _anymal_bench as bench
+
+    sample_csv = "101, 7336, GPU-abc\n101, 512, GPU-def\n202, 9999, GPU-abc\n"
+    assert bench._parse_process_gpu_mib(sample_csv, 101, "abc") == 7336.0
+    assert bench._parse_process_gpu_mib(sample_csv, 101, "GPU-def") == 512.0
+    assert bench._parse_process_gpu_mib(sample_csv, 999, "abc") is None
+    assert bench._parse_process_gpu_mib(sample_csv, None, "abc") is None
+
+    monkeypatch.setattr(
+        bench.subprocess,
+        "run",
+        lambda *args, **kwargs: (_ for _ in ()).throw(FileNotFoundError("nvidia-smi")),
+    )
+    assert bench._sample_process_gpu_mib("abc", pid=101) is None
+
+
 @contextmanager
 def _scene(
     device: str,
