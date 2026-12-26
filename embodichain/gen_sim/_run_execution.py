@@ -20,7 +20,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from ._placement_capture import _PlacementCapture
 
 __all__: list[str] = []
 
@@ -114,6 +117,7 @@ def _execute_deployment(
     reset_observer: Callable[[Any], None] | None = None,
     step_observer: Callable[[Any, Any, Any], None] | None = None,
     recording: Path | None = None,
+    placement_capture: _PlacementCapture | None = None,
 ) -> dict[str, Any]:
     from embodichain.lab.gym.envs.demo import execute_demo_episode
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -136,15 +140,23 @@ def _execute_deployment(
     try:
         env = get_env_spec(data["id"]).make(cfg=cfg)
         reset_result = env.reset(options={"save_data": False})
+        if placement_capture is not None:
+            placement_capture.start(env)
         if recording is not None:
             recorder = _EpisodeRecording(env, recording)
             recorder.observe(reset_result[0])
         if reset_observer is not None:
             reset_observer(reset_result[0])
         kwargs = {"episode_index": 0}
-        if step_observer is not None or recorder is not None:
+        if (
+            step_observer is not None
+            or recorder is not None
+            or placement_capture is not None
+        ):
 
             def observe(active: Any, action: Any, observation: Any) -> None:
+                if placement_capture is not None:
+                    placement_capture.sample()
                 if recorder is not None:
                     recorder.observe(observation)
                 if step_observer is not None:
@@ -166,8 +178,33 @@ def _execute_deployment(
             all_success=result.all_success,
             effect_assurance="verified",
         )
-        env.reset(options={"save_data": result.completed and result.all_success})
+        if (
+            placement_capture is not None
+            and report["all_success"]
+            and report["completed"]
+        ):
+            try:
+                report["placement_evidence"] = placement_capture.finish(report)
+            except (ValueError, KeyError, IndexError, TypeError, RuntimeError) as exc:
+                report["placement_error"] = str(exc)
+        env.reset(
+            options={
+                "save_data": result.completed
+                and result.all_success
+                and (
+                    placement_capture is None
+                    or report.get("placement_evidence", {})
+                    .get("evaluation", {})
+                    .get("certificate_ready")
+                    is True
+                )
+            }
+        )
         return report
     finally:
-        if env is not None:
-            env.close()
+        try:
+            if placement_capture is not None:
+                placement_capture.close()
+        finally:
+            if env is not None:
+                env.close()

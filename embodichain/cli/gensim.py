@@ -40,6 +40,10 @@ _DOMAINS = {
         ),
     },
     "asset": {
+        "from-blender": (
+            "embodichain.gen_sim.asset_engine.cli.blender:main",
+            "Convert a Blender or GLB selection to a SimReady USD asset.",
+        ),
         "ingest": (
             "embodichain.gen_sim.asset_engine.cli.start:_ingest_main",
             "Convert an existing asset directory into a SimReady asset.",
