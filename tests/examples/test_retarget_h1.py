@@ -160,3 +160,45 @@ def test_h1_archive_converts_angular_frame_and_preserves_signed_turn(
     # Evaluation accepts full state rows and must preserve the winding direction.
     assert signed_turn_windows(cache[:111][::-1])[0] == pytest.approx([0, 110, 360])
     assert (tmp_path / "SOURCES.md").read_bytes() == (src / "SOURCES.md").read_bytes()
+
+
+def test_swept_retry_keeps_original_thresholds_and_only_runs_on_failure(monkeypatch):
+    from types import SimpleNamespace
+    from embodichain.extensions.robots.dexforce.h1.retargeting import _trajectory as tr
+
+    poses = np.zeros((3, 38))
+    poses[:, 3] = 1
+    goals = SimpleNamespace(poses=poses, clearance=None)
+
+    def correct(x, gaps, solver, profile):
+        x[:, 7] = tr._PROFILES.index(profile) + 1
+
+    monkeypatch.setattr(tr, "_correct", correct)
+    monkeypatch.setattr(tr, "_ground", lambda *args: None)
+    solver = SimpleNamespace(project=lambda *args: None)
+
+    def score(x, goals, solver):
+        return dict(
+            penetration_m=x[0, 7] * tr.MAX_PENETRATION * 2,
+            clearance_m=0.0,
+            peak_speed_rad_s=0.0,
+            peak_stance_speed_m_s=0.0,
+            cost=0.0,
+        )
+
+    monkeypatch.setattr(tr, "_score", score)
+
+    def repair(x, solver, profile):
+        assert profile == tr._PROFILES[0]
+        x[:, 7] = 0.0
+
+    monkeypatch.setattr(tr, "_swept", repair)
+    repaired, stats = tr.refine(goals, solver)
+    assert stats["penetration_m"] == 0
+    monkeypatch.setattr(tr, "_swept", lambda *args: None)
+    with pytest.raises(ValueError, match="No feasible"):
+        tr.refine(goals, solver)
+    monkeypatch.setattr(tr, "_swept", lambda *args: pytest.fail("unexpected retry"))
+    monkeypatch.setattr(tr, "_correct", lambda *args: None)
+    ordinary, stats = tr.refine(goals, solver)
+    np.testing.assert_array_equal(ordinary, repaired)

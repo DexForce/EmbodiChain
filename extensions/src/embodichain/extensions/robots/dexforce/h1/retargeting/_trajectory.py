@@ -301,16 +301,29 @@ def refine(goals: Targets, solver: Projector) -> tuple[np.ndarray, dict[str, flo
     best_cost = np.inf
     expand = False
     attempts = []
-    for i, profile in enumerate(_PROFILES):
+    retry = None
+    for i in range(len(_PROFILES) + 1):
         if i >= 2 and not expand:
             break
-        x = seed.copy()
-        _correct(x, goals.clearance, solver, profile)
+        if i < len(_PROFILES):
+            x = seed.copy()
+            _correct(x, goals.clearance, solver, _PROFILES[i])
+        elif best is None and retry is not None:
+            # Valid control poses can still cross between samples. Restart the
+            # swept projection with rate slack on the least penetrating path.
+            _, x, profile = retry
+            x[:, ROOT_Q:] = limit_rate(x[:, ROOT_Q:], 0.38)
+            solver.project(x, 20)
+            _swept(x, solver, profile)
+        else:
+            break
         _ground(x, goals.clearance, solver)
         if not np.isfinite(x).all():
             raise ValueError("Non-finite H1 pose after contact projection")
         stats = _score(x, goals, solver)
         attempts.append(stats)
+        if i < len(_PROFILES) and (retry is None or stats["penetration_m"] < retry[0]):
+            retry = (stats["penetration_m"], x, _PROFILES[i])
         # Try gentler escape directions for unresolved contacts or simultaneous
         # near-limit joint rates and sliding during nominal stance.
         feasible = (
