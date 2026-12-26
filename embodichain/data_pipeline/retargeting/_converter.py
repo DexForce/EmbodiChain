@@ -91,6 +91,7 @@ class Converter:
             target.joints,
             target.limits,
             escape,
+            tuple(self.hips),
         )
         self.batch = batch_frames
 

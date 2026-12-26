@@ -353,12 +353,14 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
         ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15),
         ("dexforce/h1", "fallAndGetUp1_subject4", 6005, 0.26),
         ("roboparty/rp1", "sprint1_subject4", 8802, 0.12),
+        ("dexforce/h1", "run1_subject5", 9741, 0.05),
+        ("roboparty/rp1", "dance2_subject3", 6425, 0.07),
     ],
 )
 def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
     target: str, clip: str, frame: int, peak: float
 ) -> None:
-    """Cover folded legs, a side roll and wrists passing close to the hips."""
+    """Cover folded legs, a side roll, hip contacts and shallow running crossovers."""
     import mujoco as mj
     from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
     from embodichain.data_pipeline.retargeting._converter import Converter
@@ -409,6 +411,9 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
     fit = converter.clip(x)
     if clip in ("fallAndGetUp1_subject1", "fallAndGetUp2_subject2"):
         assert fit.quality["abduction_frames"] > 0
+    if clip == "dance2_subject3":
+        # A wrist brushing the hip must not spread the legs.
+        assert fit.quality["abduction_frames"] == 0
     floor, self_depth, _ = converter.projection.inspect(swept(fit.poses))
     assert max(floor.max(), self_depth.max()) <= 1e-4
     source_z, source_reach = hip_height(a, x)

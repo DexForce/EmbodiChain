@@ -92,6 +92,7 @@ class Projector:
         joints: tuple[str, ...],
         limits: tuple[float, ...],
         escape: dict[int, tuple[int, int]],
+        hips: tuple[int, ...] = (),
     ) -> None:
         self.model = model
         self.escape = escape
@@ -104,6 +105,14 @@ class Projector:
         self.jac = np.empty((2, 3, model.nv))
         self.columns = np.r_[0, 1, 2, 4, 5, 6, 3, self.order]
         self.velocity_indices = self.order - 1
+        # Label the subtrees of the configured hip roll joints. A wrist
+        # touching a thigh or a hip touching the waist is not a leg crossing.
+        self.leg = np.zeros(model.nbody, dtype=np.int8)
+        if hips:
+            self.leg[model.jnt_bodyid[self.order[list(hips)] - 6]] = (1, -1)
+            for body, parent in enumerate(model.body_parentid):
+                if not self.leg[body]:
+                    self.leg[body] = self.leg[parent]
 
     def _step(self, contacts: list[tuple[mj.MjContact, int, int]]) -> np.ndarray:
         """Jointly project contact planes with a shared vertical root displacement.
@@ -136,9 +145,14 @@ class Projector:
         return step[:-1]
 
     def inspect(
-        self, x: np.ndarray, repair: bool = False, relieve_floor: bool = False
+        self,
+        x: np.ndarray,
+        repair: bool = False,
+        relieve_floor: bool = False,
+        *,
+        leg_contacts: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Return floor depth, self penetration and a correction for each sample."""
+        """Return floor depth, self penetration and correction, optionally marking leg clashes."""
         m, d = self.model, self.data
         floor = np.zeros(len(x))
         depth = np.zeros(len(x))
@@ -159,6 +173,12 @@ class Projector:
                     floor[i] = max(floor[i], -c.dist)
                 else:
                     depth[i] = max(depth[i], -c.dist)
+                    if (
+                        leg_contacts is not None
+                        and c.dist < -_SELF_TOLERANCE / 2
+                        and self.leg[b0] * self.leg[b1] < 0
+                    ):
+                        leg_contacts[i] = True
                 if repair:
                     contacts.append((c, b0, b1))
             if repair and (
@@ -194,6 +214,8 @@ class Projector:
         floors: np.ndarray,
         depths: np.ndarray,
         options: list[np.ndarray],
+        *,
+        limit_lift: bool = False,
     ) -> np.ndarray:
         """Select a repair per conflict window, keeping clear crossings intact."""
         joints = x[:, 7:]
@@ -229,6 +251,12 @@ class Projector:
                     (joints[lo:hi] + change[lo:hi]).clip(*self.bounds), self.rates
                 )
                 f, d, _ = self.inspect(swept(trial.astype(np.float32)))
+                # Prefer a local correction over a wide stance that drives a
+                # foot into the ground. Keep the escape route for trapped legs.
+                if limit_lift and (f - floors[interval]).max() > max(
+                    _FLOOR_STEP, depths[interval].max()
+                ):
+                    continue
                 value = cost(f, d, trial[:, 7:])
                 if value < score:
                     score = value
@@ -289,7 +317,14 @@ class Projector:
             stored = x.astype(np.float32)
             block = swept(stored, index if attempt else None)
             relieve = attempt < 2
-            floor, depth, delta = self.inspect(block, True, relieve)
+            crossings = (
+                np.zeros(len(block), bool)
+                if attempt == 0 and spread is not None
+                else None
+            )
+            floor, depth, delta = self.inspect(
+                block, True, relieve, leg_contacts=crossings
+            )
             floors[index], depths[index] = floor, depth
             # Give a deep plane-only violation two joint steps before using
             # exact vertical slack. Shallow stance contacts need no limb edits.
@@ -311,12 +346,14 @@ class Projector:
             shift /= np.maximum(1.0, count[:, None])
             shift += 0.30 * gaussian_filter1d(shift, 1.0, axis=0, mode="nearest")
             shift = shift.clip(-0.16, 0.16)
-            if attempt == 0 and spread is not None:
-                # The gap alone is not a collision. Limit candidates to the
-                # neighborhood of a swept conflict and compare both directions.
-                window = maximum_filter1d(depths, 37)[::4] > (_SELF_TOLERANCE / 2)
-                opening = spread * gaussian_filter1d(window.astype(float), 1)[:, None]
-                chosen = self._choose(x, reference, floors, depths, [opening, -opening])
+            if crossings is not None and spread is not None:
+                # Restrict both the initial and later proposals to a short
+                # neighborhood of a measured left-right leg collision.
+                window = maximum_filter1d(crossings, 37)[::4]
+                spread = spread * gaussian_filter1d(window.astype(float), 1)[:, None]
+                chosen = self._choose(
+                    x, reference, floors, depths, [spread, -spread], limit_lift=True
+                )
                 take = (chosen != 0).any(1)
                 opened = int(take.sum())
                 shift[take] = chosen[take]

@@ -235,7 +235,11 @@ joint rates and velocity estimates restart at every clip boundary.
 The [HHT lateral foot rule](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/robot/foot_geometry.py)
 inspired the opening candidate. This implementation projects collision
 pads and ankles onto the moving pelvis lateral axis. A narrow gap alone
-does not invalidate a crossover or a seated pose. The CPU solver compares
+does not invalidate a crossover or a seated pose. Only a measured contact
+between the two hip roll subtrees enables opening in a local time window.
+The initial proposal may add at most the larger of 20 mm or the local peak
+self penetration to the floor depth. Later attempts can still escape a
+trapped limb when a smaller correction fails. The CPU solver compares
 local alternatives against the current trajectory using self penetration,
 floor lift and distance to the filtered pose. It projects ground and
 self contacts with a common vertical root allowance, enforces joint
@@ -287,11 +291,17 @@ done
 Check all six `fallAndGetUp` clips, especially zero-based frames 6458 of
 `fallAndGetUp1_subject1` and 331 of `fallAndGetUp2_subject2`. Inspect
 `fallAndGetUp1_subject4` for rolling contact and `sprint1_subject4` for
-wrist clearance. Use `--per-clip` to locate new peaks. The regression
+wrist clearance. Check frame 9741 of `run1_subject5` for an exaggerated
+lift after a brief leg crossing, and 6425 of `dance2_subject3` for a
+wrist touching the hip. Use `--per-clip` to locate new peaks. The regression
 tests use local assets and can run with
 `python -m pytest --run-gpu -m gpu tests/data_pipeline/test_retargeting.py`.
 
-By default the benchmark times three full conversions after one warm-up. It recomputes
+By default the benchmark times three full single-process conversions after
+one warm-up. The timer includes model construction and archive writing.
+When comparing per-clip throughput across tools, report the worker count,
+warm-up, input format and timed stages alongside the results.
+The benchmark recomputes
 FK from the output archive with MuJoCo. For each frame, compare the twelve
 bilateral landmarks relative to the hip midpoint, scaling the source by
 the neutral hip-to-ankle reach ratio. Travel compares horizontal hip
