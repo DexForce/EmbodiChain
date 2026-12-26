@@ -1,0 +1,102 @@
+name: ablations
+description: >-
+  Mechanistic ablation suite backing the benchmark report (seed=11, B=4,096,
+  41,287,680 steps, zero early stopping):
+    A. Reward smoothing (isaac_raw vs diff_smooth on Go2 & H1 for CG-SHAC & PPO)
+    B. Same-robot actuator isolation (Go2 ImplicitPD vs DCMotor vs Explicit IdealPD)
+    C. ActuatorNet-LSTM hidden-state grad detach vs full 64-substep BPTT (ANYmal-D)
+    D. CUDA Graph acceleration (Eager SHAC vs CG-SHAC)
+    E. Critic removal (Pure APG) and horizon length (CG-SHAC H=32 vs H=16)
+    F. Multi-capsule foot collision on G1-29DoF rough heightfield (default vs MultiCCD)
+
+protocol:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_batch_size: 256
+  eval_seed: 9999
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  no_early_stop: true
+
+cases:
+  - id: a_raw_go2_cg_shac
+    group: reward_smoothing
+    task: go2_flat_implicit
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: isaac_raw, horizon: 16}
+  - id: a_raw_go2_ppo
+    group: reward_smoothing
+    task: go2_flat_implicit
+    method: ppo
+    seed: 11
+    overrides: {reward_mode: isaac_raw}
+  - id: a_raw_h1_cg_shac
+    group: reward_smoothing
+    task: h1_flat
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: isaac_raw, horizon: 16}
+  - id: a_raw_h1_ppo
+    group: reward_smoothing
+    task: h1_flat
+    method: ppo
+    seed: 11
+    overrides: {reward_mode: isaac_raw}
+  - id: b_act_go2_dcmotor
+    group: actuator_isolation
+    task: go2_flat
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: b_act_go2_explicit_pd
+    group: actuator_isolation
+    task: go2_flat_explicit_pd
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: c_lstm_detached
+    group: lstm_bptt
+    task: anymal_d_flat
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: c_lstm_full_bptt
+    group: lstm_bptt
+    task: anymal_d_flat_full_bptt
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: d_eager_shac
+    group: cuda_graph
+    task: go2_flat_implicit
+    method: shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: e_horizon_32
+    group: horizon_and_critic
+    task: go2_flat_implicit
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 32}
+  - id: e_pure_apg
+    group: horizon_and_critic
+    task: go2_flat_implicit
+    method: apg
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16, apg_mode: truncated}
+  - id: f_g1_29dof_default
+    group: foot_geometry
+    task: g1_29dof_rough
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16, enable_multiccd: false}
+  - id: f_g1_29dof_multiccd
+    group: foot_geometry
+    task: g1_29dof_rough
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16, enable_multiccd: true}

@@ -1,0 +1,69 @@
+name: spec_v1_0
+description: >-
+  Benchmark Spec v1.0 (diff_smooth reward): full 12-task comparison at unified
+  B=4,096, 41,287,680 steps (22 strictly aligned evaluation points, zero early
+  stopping) across 3 seeds [11, 23, 37]. Includes 144 DexSim core runs
+  (12 tasks x 4 stacks x 3 seeds), 7 Batch-1 SuperMimic seed-11 runs, and
+  30 unique official Isaac Lab v3.0.0-GA anchor runs (official Go2 already
+  uses DCMotor and is shared between Batch 1 and Batch 2 without duplication).
+
+protocol:
+  num_envs: 4096
+  total_steps: 41287680
+  eval_interval: 1966080
+  eval_scenes: 256
+  eval_batch_size: 256
+  eval_seed: 9999
+  eval_points: 22
+  reward_mode: diff_smooth
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  no_early_stop: true
+
+seeds: [11, 23, 37]
+
+methods:
+  dexsim_core: [cg_shac, cg_nablapo, ppo, apg]
+  dexsim_world_model:
+    method: supermimic
+    batches: [batch1_implicit_pd]
+    seeds: [11]
+  external_anchor:
+    method: isaac_lab
+    dedup_skip_tasks: [go2_flat, go2_rough]
+
+tasks:
+  batch1_implicit_pd:
+    - go2_flat_implicit
+    - go2_rough_implicit
+    - cassie_flat
+    - h1_flat
+    - h1_rough
+    - g1_37dof_flat
+    - g1_37dof_rough
+  batch2_explicit_actuators:
+    - go2_flat
+    - go2_rough
+    - go1_flat_actnet
+    - anymal_d_flat
+    - spot_flat
+
+# Exact per-method CLI overrides recorded in Spec v1.0 runs
+method_overrides:
+  cg_shac:
+    horizon: 16
+  cg_nablapo:
+    horizon: 16
+    actor_lr: 0.001
+    nabla_kappa: 3.0
+    nabla_step_rms: 0.08
+    nabla_step_rms_final: null
+    nabla_steps: 6
+    nabla_action_bound: 6.0
+  ppo: {}
+  apg:
+    horizon: 16
+    apg_mode: truncated
+  supermimic:
+    horizon: 16

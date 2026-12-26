@@ -1,0 +1,40 @@
+name: supermimic
+runner: dexsim
+method: supermimic
+provenance: embodichain_upstream
+description: >-
+  Learned SE(2)-invariant residual world model + analytical FK/reward +
+  imagined H=16 APG with privileged (state_features, obs) Critic and
+  real-rollout TD(lambda) value anchoring (runners/supermimic.py).
+
+architecture:
+  world_model: LocomotionResidualWM (hidden=[512, 512, 512], LayerNorm + SiLU + RunningNorm)
+  actor: LocomotionActor (ELU MLP, smooth tanh action bound=3.0)
+  critic: Privileged Critic (critic_epochs=5, critic_minibatches=4, fit_real_values=true)
+  policy_grad_value_clip: 0.5
+  explore_std_schedule: 0.30 -> 0.05
+
+# Exact CLI arguments mapped 1:1 to runners/train.py
+train_args:
+  method: supermimic
+  horizon: 16
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  gae_lambda: 0.95
+  sm_buffer_steps: 256
+  sm_collect_steps: 16
+  sm_warmup_steps: 32
+  sm_wm_warmup_frac: 0.06
+  sm_wm_window: 4
+  sm_wm_batch: 2048
+  sm_wm_updates: 24
+  sm_wm_lr: 0.0004
+  sm_error_floor: 0.005
+  sm_actor_lr: 0.0003
+  sm_critic_lr: 0.001
+  sm_action_bound: 3.0
+  sm_no_fit_real_values: false
+  sm_imagine_batch: 2048
+  sm_policy_updates: 8

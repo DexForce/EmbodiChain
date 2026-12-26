@@ -1,0 +1,46 @@
+name: cg_nablapo
+runner: dexsim
+method: cg_nablapo
+provenance: benchmark_nablapo_extension
+description: >-
+  Benchmark-local NablaPO-inspired strategy (runners/nablapo.py) built on
+  EmbodiChain's _TruncatedBPTTCUDAGraphRunner. Shares identical DexSim physics
+  and TD(lambda) Critic CUDA Graph with cg_shac, replacing fixed adjoint
+  clipping and single-step updates with graph-safe per-sample median-relative
+  clipping (kappa=3), RMS-normalized fixed-radius action targets, and K=6
+  multi-step actor MSE regression updates per rollout.
+
+architecture:
+  policy: ActorCritic (ELU MLP, hidden sizes from task spec in envs/robots.py)
+  observation_normalization: DifferentiableTrainer running normalizer
+  cuda_graph:
+    use_cuda_graph: true
+    warmup_steps: 2
+    capture_critic_update: true
+  optimizer: Adam with cosine LR decay (actor eta_min=0.08*lr, critic eta_min=0.10*lr)
+  critic_return_normalization: true
+
+# Baseline defaults match Spec v1.1 (diff_smooth_v2 + cosine step-radius annealing).
+# Spec v1.0 overrides actor_lr=0.001 and nabla_step_rms_final=null (see suites/spec_v1_0.yaml).
+train_args:
+  method: cg_nablapo
+  horizon: 16
+  precision: fp32_refined
+  deterministic: false
+  enable_physics_dr: false
+  gamma: 0.99
+  gae_lambda: 0.95
+  actor_lr: 0.002
+  critic_lr: 0.005
+  cosine_lr: true
+  shac_critic_epochs: 8
+  shac_critic_minibatches: 4
+  shac_ent_coef: 0.0
+  shac_init_std: 0.3
+  nabla_kappa: 3.0
+  nabla_step_rms: 0.08
+  nabla_step_rms_final: 0.015
+  nabla_anneal_start_frac: 0.30
+  nabla_steps: 6
+  nabla_minibatch_size: 0
+  nabla_action_bound: 6.0
