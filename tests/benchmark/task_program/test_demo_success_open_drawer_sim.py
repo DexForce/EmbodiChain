@@ -73,22 +73,49 @@ def _write_headless_cpu_gym_config(tmp_path: Path) -> Path:
     env_config["observations"] = {}
     env_config["dataset"] = {}
     payload.update(renderer="no-render", enable_sensor=False)
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
+
     task_program = payload["task_program"]
     assert type(task_program) is dict
     for field_name in ("program", "integration", "execution_policy"):
-        task_program[field_name] = str(
-            (_OPEN_DRAWER_GYM_CONFIG.parent / task_program[field_name]).resolve()
+        resolved = (
+            resolve_component_path(
+                task_program[field_name],
+                category="execution_policies",
+                base_dir=_OPEN_DRAWER_GYM_CONFIG.parent,
+            )
+            if field_name == "execution_policy"
+            else resolve_config_path(
+                task_program[field_name], base_dir=_OPEN_DRAWER_GYM_CONFIG.parent
+            )
         )
+        task_program[field_name] = str(resolved.resolve())
     expansion = payload["expansion"]
     assert type(expansion) is dict
     expansion["config"] = str(
         (_OPEN_DRAWER_GYM_CONFIG.parent / expansion["config"]).resolve()
     )
     embodiment = payload["embodiment"]
-    assert type(embodiment) is dict
-    embodiment["component"] = str(
-        (_OPEN_DRAWER_GYM_CONFIG.parent / embodiment["component"]).resolve()
-    )
+    if isinstance(embodiment, str):
+        payload["embodiment"] = str(
+            resolve_component_path(
+                embodiment,
+                category="embodiments",
+                base_dir=_OPEN_DRAWER_GYM_CONFIG.parent,
+            ).resolve()
+        )
+    else:
+        assert type(embodiment) is dict
+        embodiment["component"] = str(
+            resolve_component_path(
+                embodiment["component"],
+                category="embodiments",
+                base_dir=_OPEN_DRAWER_GYM_CONFIG.parent,
+            ).resolve()
+        )
 
     output = tmp_path / "open_drawer_headless_cpu.yaml"
     save_config(output, payload)
