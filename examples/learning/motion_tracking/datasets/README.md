@@ -153,6 +153,20 @@ and termination rules. Keep the held-out set out of model selection.
 
 ## Other robots and custom data
 
+The shared input is a prepared G1 library plus its URDF. For LAFAN1,
+`prepare_lafan1.py` resamples the published G1 retargets. The BONES-SEED
+importer and the other G1 sources supply their own G1 joint trajectories.
+These tools do not estimate a human skeleton from video.
+
+| Target | Offline solver | Checks and corrections |
+| --- | --- | --- |
+| [DexForce H1](../../../../extensions/src/embodichain/extensions/robots/dexforce/h1/retargeting/) | Map the pelvis to the torso, reverse the waist chain and fit both arms and legs by IK | Joint limits and rates, floor clearance and swept self-collisions at 200 Hz |
+| [RoboParty RP1](../../../../extensions/src/embodichain/extensions/robots/roboparty/rp1/retargeting.py) | Align shared axes, scale by sole reach and fit both ankle poses with damped IK | Joint and speed limits, source sole clearance and root height |
+
+RP1 has no full-body swept collision pass. For a new robot, supply a
+matching retargeter or an already retargeted archive. The learning methods
+share one loader and sampler.
+
 Use the target robot's joint order, assets and dynamics for each retarget.
 Keep all original names, lengths and recording IDs. A failed IK or collision
 check invalidates the build. Never drop hard clips from one robot's evaluation.

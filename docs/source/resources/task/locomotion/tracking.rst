@@ -43,7 +43,7 @@ The PPO smoke test uses ``agents/ppo.yaml``.
 .. _tracking-mixed-corpus:
 
 Select a dataset and evaluate unseen motions
--------------------------------------------
+--------------------------------------------
 
 Choose a dataset independently of the robot, learning preset and physics
 backend. The default deployment uses LAFAN1. Use the following build options
@@ -76,6 +76,14 @@ The standard recipes verify clip counts, frame totals and name digests.
 The custom example combines LAFAN1 and selected kneeling motions and
 reserves all crawls for testing. Its source directories are ``lafan``,
 ``kneel`` and ``crawl``, each containing ``motion.npz``.
+
+The two offline retargeters consume G1 joint trajectories and a G1 URDF.
+H1 changes the root from pelvis to torso, solves arm and leg inverse
+kinematics and checks collisions between control samples. RP1 maps joint
+axes, scales the stride and refits ankle poses while preserving sole
+clearance. Use ``--batch-frames`` to convert large sources in whole-clip
+batches. The two tools share the archive format and batch handling.
+Adding a new target morphology requires its own kinematic mapping.
 
 Use one reference robot for diversity selection. Pass its corpus directory
 to ``--selection`` for every other robot so that differences in retargeting
