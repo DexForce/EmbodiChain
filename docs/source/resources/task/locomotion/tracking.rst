@@ -40,6 +40,48 @@ with any deployment. The full presets use 60,000 physical collections.
 For the packaged templates, pair ``train-rl --config`` with ``--gym-config``.
 The PPO smoke test uses ``agents/ppo.yaml``.
 
+.. _tracking-ablations:
+
+Change one learning component
+-----------------------------
+
+Start with a preset and override only the component under ``workflow.method``.
+For example, the packaged ``ablations/supermimic_ema.yaml`` enables an
+averaged actor and preserves SuperMimic's world model and learning rates.
+
+.. code-block:: yaml
+
+   trainer:
+     gym_config: null
+   workflow:
+     preset: supermimic
+     method:
+       ema: {enabled: true, decay: 0.995, use_buffers: true}
+
+Run from the checkout root after preparing G1. The other examples disable
+actor tying in XMimic v2 and restrict BlinkMimic's Muon to the actor.
+
+.. code-block:: bash
+
+   task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+   for name in supermimic_ema xmimic_v2_untied blinkmimic_actor_muon; do
+     embodichain train-rl --config "$task/ablations/$name.yaml" \
+       --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/$name" \
+       --num-envs 32 --updates 2 --eval-cap 16
+   done
+
+Compare ``configs/train.json`` with a run of the original agent under the
+same launch settings. To isolate a change in model type or window sampling,
+set ``workflow.paired_ablation: true`` in both recipes and use the same seed.
+This keeps the initial policy independent of model construction and gives
+the policy its own start and exploration draws. The saved configuration
+records the resolved ``workflow.method`` and ``workflow.execution`` before
+the first online update. In this file, ``workflow.source_preset`` only
+identifies the starting preset. Reuse the file to resume with the same
+settings. Use ``workflow.preset`` in a new recipe to apply defaults. See
+:ref:`the component settings <motion-recipe-components>` for the individual
+options and checkpoint requirements.
+
 Adding a robot
 --------------
 

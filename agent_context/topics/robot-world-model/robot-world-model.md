@@ -112,7 +112,7 @@ applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
 residuals are enabled. `storage/identity.py` binds controls to the robot.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 7 artifacts and records the training identity for curve comparisons.
+loads schema 8 artifacts and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
@@ -124,7 +124,7 @@ the physical evaluator and PPO instantiate the task. The converter and evaluator
 `embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
-`DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects
+`DifferentiableTrainer.update_once()`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects
 `_GraphWorldLearner` in `learning/online.py`. It captures the complete-window loss
 and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
@@ -147,7 +147,7 @@ selected by the deployment. `checkpoint_every: 0` retains final checkpoints only
 weights, while `--no-evaluate-final` separates successful training from evaluation.
 Use `embodichain train-rl --config <recipe> --gym-config <deployment>`.
 
-The full recipe enables `compile_mode: reduce-overhead` for the actor, complete
+The full recipe enables `workflow.execution.compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
 remain outside compiled regions. `compute/kinematics/matrix.py` shares fused compiled FP32/FP64 small-matrix
 products across FK, model integration and task features; eager calls retain Torch
@@ -159,18 +159,31 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-Both compact methods store their algorithm settings under `workflow.mimic`.
+`components.py` owns the typed `workflow.method` and `workflow.execution`
+defaults and component checks. `config.py` merges preset and recipe overrides.
+Nested task defaults fill only missing deployment leaves. The input selector
+`workflow.preset` becomes `workflow.source_preset` in the resolved configuration.
+`storage/identity.py` owns the effective learning settings and curve digest.
+Resume checks these settings, the LR counter and ordered optimizer groups.
+Execution switches are invocation-local. Positive priority and mirroring
+fractions must round to at least one window each.
 The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
 `optimizers.py` owns Muon and Adam, and `sampling.py` captures replay sampling.
 Both sampling paths use the same transition validity and gather operations.
-`mimic_cuda_graph` is independent of the model fitting switch.
+`replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
+`execution.py` owns capture boundaries and fallback reporting.
+`ema.py` selects the evaluation actor and buffers. Both evaluators use
+`storage/checkpoint.py:load_evaluation_state`. EMA follows successful
+projected actor updates. Collection uses live weights. For paired ablations,
+`session.py` isolates policy initialization, replay starts and exploration.
+Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.
-Policy snapshots export the EMA actor. Full checkpoints include both actors.
+Full checkpoints include EMA state when enabled.
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
@@ -192,7 +205,11 @@ marks the result as a partial-horizon evaluation. Evaluation records its own
 hardware, software, precision and data provenance.
 
 `evaluate_world_model.py` loads a frozen online checkpoint and collects fresh
-physical episodes under policy or reference-PD control. It compares open-loop
+physical episodes under policy or reference-PD control. `_training/world.py`
+shares model construction, physical stepping and replay storage with training.
+`evaluation/rollout.py:load_prediction` restores the frozen networks and
+allocates only the requested evaluation buffer. It requires no training
+sampler, optimizer or imagined environment. The example compares open-loop
 predictions and a state-hold diagnostic at 1/8/16/32 steps, respecting episode
 boundaries and retaining model/normalizer values. State, reward and termination
 errors measure each prediction endpoint; the supervised training loss aggregates

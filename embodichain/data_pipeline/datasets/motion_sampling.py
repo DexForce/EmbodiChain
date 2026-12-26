@@ -69,17 +69,16 @@ class MotionStartSampler:
         starts = motion.starts.cpu().tolist()
         lo = []
         hi = []
-        clip = []
         base = []
-        for i, (start, length) in enumerate(zip(starts, lengths)):
+        for start, length in zip(starts, lengths, strict=True):
             base.append(len(lo))
-            for offset in range(0, length, self.width):
+            # Only frames with a successor can start an episode.
+            stop = length - 1
+            for offset in range(0, stop, self.width):
                 lo.append(start + offset)
-                hi.append(min(start + offset + self.width, start + length))
-                clip.append(i)
+                hi.append(start + min(offset + self.width, stop))
         self.lower = torch.tensor(lo, device=motion.device)
         self.upper = torch.tensor(hi, device=motion.device)
-        self.clips = torch.tensor(clip, device=motion.device)
         self.base = torch.tensor(base, device=motion.device)
         self.scores = torch.zeros(len(lo), device=motion.device)
         self.visits = torch.zeros(len(lo), device=motion.device)
@@ -88,7 +87,9 @@ class MotionStartSampler:
     def bins(self, frames: torch.Tensor) -> torch.Tensor:
         """Map reference frames to their clip-local time bins."""
         clips = self.motion.clip_ids(frames)
-        return self.base[clips] + (frames - self.motion.starts[clips]) // self.width
+        # A terminal frame belongs to its own clip's final transition.
+        starts = torch.minimum(frames, self.motion.ends[clips] - 2)
+        return self.base[clips] + (starts - self.motion.starts[clips]) // self.width
 
     @torch.no_grad()
     def probabilities(self) -> torch.Tensor:
@@ -114,19 +115,9 @@ class MotionStartSampler:
         bins = torch.multinomial(
             self.probabilities(), count, replacement=True, generator=generator
         )
-        last = self.motion.ends[self.clips[bins]] - 1
         lower = self.lower[bins]
-        upper = torch.minimum(self.upper[bins], last).clamp_min(lower + 1)
-        frames = (
-            lower
-            + (
-                torch.rand(count, device=self.motion.device, generator=generator)
-                * (upper - lower)
-            ).long()
-        )
-        return torch.minimum(frames, last - 1).clamp_min(
-            self.motion.starts[self.clips[bins]]
-        )
+        offset = torch.rand(count, device=self.motion.device, generator=generator)
+        return lower + (offset * (self.upper[bins] - lower)).long()
 
     @torch.no_grad()
     def update(self, frames: torch.Tensor, normalized_returns: torch.Tensor) -> None:

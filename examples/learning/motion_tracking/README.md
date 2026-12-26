@@ -224,8 +224,90 @@ workflow:
 Task settings come from the expanded deployment. A single owner, either the
 physical component or the deployment, supplies `env`. The robot profile owns
 the reference archive and control calibration. Set `workflow.motion_path`
-or `--motion-path` for an alternate matching archive. Network and optimizer
-overrides live under `policy.cfg` and `algorithm.cfg`.
+or `--motion-path` for an alternate matching archive. The actor and critic live under `policy.cfg` and their base optimizers
+under `algorithm.cfg`.
+
+### Ablate one learning component
+
+Start from a preset and change just the selected component. For example,
+save this as `run.yaml` to remove the actor projection and retain the
+50% mirrored world-model windows in XMimic v2.
+
+```yaml
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  method:
+    symmetry:
+      tie_actor: false
+```
+
+The three runnable examples are in `$task/ablations`. From the checkout
+root, with G1 data prepared, run a short check of each example.
+
+```bash
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+for name in supermimic_ema xmimic_v2_untied blinkmimic_actor_muon; do
+  embodichain train-rl --config "$task/ablations/$name.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/$name" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+| Recipe | Change from the named preset | Kept fixed |
+| --- | --- | --- |
+| `supermimic_ema` | Average the actor and its buffers with decay 0.995 | Kinematic model, Adam betas (0.9, 0.999) for dynamics, collection-based decay |
+| `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
+| `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
+
+Use `workflow.preset` to select defaults in a new YAML file. The resolved
+`configs/train.json` stores the name as `workflow.source_preset` and includes
+the full policy, algorithm and workflow. Reusing this file reads the saved
+settings directly. Editing the label alone leaves the deployment unchanged.
+Supplying both fields is an error.
+
+Priority and mirror fractions each reserve `round(workflow.wm_batch * fraction)`
+windows. Increase `wm_batch` if a positive fraction rounds to zero. For
+example, a priority fraction of 0.25 needs at least three windows per batch.
+
+### Pair the random draws
+
+Set `workflow.paired_ablation: true` **in both runs** when changing model
+widths, model kind or window sampling. The default is false so the three
+official recipes preserve their published initialization and draw order.
+With pairing enabled, world-model initialization has its own CPU random stream.
+Policy rollout starts and exploration noise use separate device generators.
+The same seed then gives identical initial policy parameters for the same
+policy architecture and identical start draws on the same measured replay.
+Learned trajectories and valid replay rows can diverge after updates.
+
+For example, compare priority and uniform windows while keeping the
+XMimic v2 actor, augmentation and update schedule fixed.
+
+```bash
+for kind in tilted_reference uniform; do
+  cat > "paired-$kind.yaml" <<EOF
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  seed: 0
+  paired_ablation: true
+  method:
+    sampling:
+      kind: $kind
+EOF
+  embodichain train-rl --config "paired-$kind.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/paired-$kind" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+Check that the two `configs/train.json` files differ only in
+`workflow.method.sampling`. Remove the three short-run flags for the full
+schedule. See the
+[resolved learning fields](../../../docs/source/overview/rl/model_based.md#motion-recipe-components).
 
 ## Try the pretrained DexForce H1 policy
 
@@ -287,8 +369,9 @@ orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. For compact
-runs, it selects the EMA actor from `latest.pt` after the first policy update.
+The evaluator reads the observation mode saved during training. The two compact
+presets select the EMA actor from `latest.pt` after the first successful
+policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
 Numbered snapshots and `last.pt` store that actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
@@ -334,9 +417,11 @@ embodichain eval-policy outputs/h1-full --checkpoint latest
 All methods use 4,096 environments, 64 prefill collections and a 32-step
 imagined horizon. SuperMimic uses the baseline APG actor-critic and learned
 kinematic dynamics. The compact methods use structured dynamics, signed
-reflection, hidden-layer Muon, Adam and an averaged actor. They capture
-fixed-shape replay gathers and optimizer updates with `mimic_cuda_graph`.
-`wm_cuda_graph` independently controls the fitting loss and its backward pass.
+reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
+`replay_cuda_graph`, `optimizer_cuda_graph` and `fit_cuda_graph` control
+replay, eligible updates and fitting independently. Inspect `result.json`
+for observed capture and fallback reasons. A stage marked `not_run` has
+not executed in the current process, even if its graph was enabled.
 
 ### Compact tracking
 
@@ -427,8 +512,9 @@ valid evaluations can publish or replace `best.pt`. Both compact methods
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 7 binds the resolved deployment and training settings to the policy.
-Use the producing revision for older checkpoints.
+Schema 8 records the resolved components and optimizer parameter names.
+Execution settings may change on resume. Use the producing revision to
+evaluate or resume schema 7 artifacts. They lack the explicit component settings.
 
 #### Add a tracking deployment
 
@@ -544,7 +630,13 @@ CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate
 ```
 
 Read `outputs/full-seed0/world-model-eval/result.json` for the per-horizon
-prediction metrics.
+prediction metrics. The evaluator loads the selected policy and world
+model at their saved precision. It creates a fresh replay buffer without
+constructing optimizers, a training sampler or an imagined environment.
+Set `--collect-steps` to at least 64 and cover the longest requested
+horizon. For example, `--collect-steps 64 --horizons 1 8` also works with
+a checkpoint trained on longer windows. Increase collection if too few
+complete episodes contribute windows.
 
 The evaluator collects fresh physical episodes, samples windows within each
 episode, and supplies measured actions to open-loop model rollouts. It reports
@@ -565,6 +657,21 @@ embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/
 The trainer restores the networks, optimizers, schedule, normalization,
 sampler and random streams, then refills measured replay. An interrupted
 run can therefore diverge from an uninterrupted trajectory.
+Keep the learning settings and pairing mode fixed. Resume preserves the
+original run label. The recipe digest treats Adam betas written as `0` and
+`0.0` alike and ignores the start and length of a constant actor multiplier
+with `final_fraction: 1`. Resume and evaluation reject a checkpoint whose
+learning settings disagree with its recorded identity.
+
+Execution settings under `workflow.execution` may change. Check `result.json`
+for per-stage graph capture and fallback reasons. `torch.compile requested`
+records a request without certifying kernel generation. A global compiler
+disable reports eager execution for the uncaptured loss. Configure physical
+collection overrides in the deployment. Nested `workflow.task_options`
+supply missing defaults and preserve each explicit deployment field.
+Both policy and frozen world-model evaluation use the selected actor
+and its normalization buffers. An unhealthy update stops the CLI before
+the next checkpoint. Resume from the last healthy boundary.
 
 ## Download and evaluate the pretrained model
 

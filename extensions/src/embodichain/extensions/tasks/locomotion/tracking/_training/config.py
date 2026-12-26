@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import asdict
 import math
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,8 @@ from typing import Any
 from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .._deployment import deployment_options
+from .._deployment import TrackingOptions, deployment_options
+from .components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
 from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
@@ -40,68 +42,107 @@ def preset_names() -> tuple[str, ...]:
     return tuple(load_config(f"{_ROOT}/presets.yaml")["methods"])
 
 
-_WORKFLOW_KEYS = frozenset(
-    {
-        "kind",
-        "seed",
-        "buffer_steps",
-        "prefill_steps",
-        "wm_batches",
-        "wm_batch",
-        "wm_horizon",
-        "wm_hidden",
-        "norm_update_every",
-        "action_noise",
-        "eval_every",
-        "wm_cuda_graph",
-        "mimic_cuda_graph",
-        "collections",
-        "snapshot_every",
-        "checkpoint_every",
-        "learning_batch",
-        "horizon",
-        "lr_final_fraction",
-        "lr_decay_steps",
-        "deterministic_fraction",
-        "updates_per_collect",
-        "wm_learning_rate",
-        "mimic",
-        "warmup_updates",
-        "log_every",
-        "compile_mode",
-        "episode_context_in_info",
-        "task_options",
-        "clips",
-        "motion_path",
-        "quaternion_order",
-        "evaluate_final",
-        "action_adjoint_max_norm",
-        "tf32",
-        "learning_mode",
-        "wm_checkpoint",
-        "first_eval",
-        "eval_cap",
-    }
-)
+# Optional launch fields have no value until supplied by a recipe or the CLI.
+_OPTIONAL = {
+    "clips": [],
+    "motion_path": "",
+    "quaternion_order": "",
+    "action_adjoint_max_norm": 0.0,
+    "learning_mode": "online",
+    "wm_checkpoint": "",
+    "first_eval": 0,
+    "eval_cap": 0,
+}
+
+
+def _merge_defaults(target: dict, defaults: dict) -> None:
+    """Fill missing leaves without replacing explicit deployment values."""
+    for key, value in defaults.items():
+        if key not in target:
+            target[key] = deepcopy(value)
+        elif isinstance(target[key], dict) and isinstance(value, dict):
+            _merge_defaults(target[key], value)
+
+
+def _select_variant(base: dict, values: dict, path: str) -> None:
+    """Change variant defaults before applying explicit siblings, regardless of key order."""
+    if (
+        path == "workflow.method.sampling"
+        and values.get("kind", base["kind"]) != base["kind"]
+    ):
+        kind = values["kind"]
+        base.clear()
+        base.update(asdict(sampling_defaults(kind)))
+    elif (
+        path == "workflow.method.world_model"
+        and values.get("kind", base["kind"]) != base["kind"]
+    ):
+        base["hidden_norm"] = "layer" if values["kind"] == "structured" else None
+    elif (
+        path == "workflow.method.ema"
+        and values.get("enabled", base["enabled"]) != base["enabled"]
+    ):
+        base["evaluation"] = "ema" if values["enabled"] else "live"
 
 
 def _override(
-    base: dict,
-    values: dict,
-    *,
-    strict: bool = True,
-    allowed: frozenset[str] = frozenset(),
+    base: dict, values: dict, path: str = "", *, schema: dict | None = None
 ) -> None:
-    """Merge a partial block without dropping siblings or accepting typos."""
+    """Merge a partial block against the typed defaults, reporting the full YAML path."""
+    if not isinstance(values, dict):
+        raise ValueError(f"Expected a mapping for {path}")
+    _select_variant(base, values, path)
+    if path == "workflow.task_options":
+        # Keep these defaults sparse. Deployment files independently own their leaves.
+        schema = asdict(TrackingOptions())
+        for name in (
+            "motion_path",
+            "quaternion_order",
+            "clips",
+            "compile_mode",
+            "gamma",
+        ):
+            del schema[name]
+    fields = base if schema is None else schema
     for key, value in values.items():
-        if strict and key not in base and key not in allowed:
-            raise ValueError(f"Unknown motion preset override {key!r}")
-        if isinstance(base.get(key), dict):
-            if not isinstance(value, dict):
-                raise ValueError(f"Expected a mapping for {key}")
-            _override(base[key], value, strict=strict)
+        field = f"{path}.{key}" if path else str(key)
+        if key in fields:
+            default = fields[key]
+        elif path == "workflow" and key in _OPTIONAL:
+            default = _OPTIONAL[key]
         else:
-            base[key] = value
+            raise ValueError(f"Unknown motion recipe field {field}")
+        if isinstance(default, dict):
+            _override(
+                base.setdefault(key, {}),
+                value,
+                field,
+                schema=default if schema is not None else None,
+            )
+            continue
+        if field in (
+            "workflow.execution.compile_mode",
+            "workflow.method.world_model.hidden_norm",
+        ):
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f"{field} must be a string or null")
+        elif isinstance(default, float):
+            if type(value) not in (float, int) or not math.isfinite(value):
+                raise ValueError(f"{field} must be a finite number")
+            value = float(value)
+        elif isinstance(default, (tuple, list)):
+            if not isinstance(value, (list, tuple)):
+                raise ValueError(f"{field} must be a sequence")
+            value = list(value)
+            if field.endswith(".kwargs.betas"):
+                if len(value) != 2 or any(
+                    type(v) not in (float, int) or not 0 <= v < 1 for v in value
+                ):
+                    raise ValueError(f"{field} must contain two values in [0, 1)")
+                value = list(map(float, value))
+        elif default is not None and type(value) is not type(default):
+            raise ValueError(f"{field} must be {type(default).__name__}")
+        base[key] = value
 
 
 def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
@@ -114,7 +155,6 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     if (
         not isinstance(trainer, dict)
         or not isinstance(data.get("workflow"), dict)
-        or set(trainer) - {"num_envs", "gym_config"}
         or "gym_config" not in trainer
     ):
         raise ValueError(
@@ -131,30 +171,33 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
         path = (
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
-    preset = data["workflow"].pop("preset", None)
+    workflow = data["workflow"]
+    if "preset" in workflow and "source_preset" in workflow:
+        raise ValueError(
+            "workflow.preset and workflow.source_preset are mutually exclusive"
+        )
+    preset = workflow.pop("preset", None)
     if preset is None and not {"policy", "algorithm"} <= data.keys():
         raise ValueError("Full recipes require policy and algorithm")
+    presets = load_config(f"{_ROOT}/presets.yaml")
+    defaults = presets["defaults"]
+    defaults["workflow"].update(
+        method=asdict(MethodCfg()), execution=asdict(ExecutionCfg())
+    )
     if preset is not None:
-        presets = load_config(f"{_ROOT}/presets.yaml")
-        if (
-            not isinstance(preset, str)
-            or preset not in presets["methods"]
-            or "mimic" in data["workflow"]
-        ):
-            raise ValueError(
-                "Choose a single known motion tracking preset for this deployment"
-            )
-        defaults = presets["defaults"]
-        _override(defaults, presets["methods"][preset], strict=False)
-        if "mimic" in defaults["workflow"]:
-            defaults["workflow"]["mimic"]["name"] = preset
-        # Optional workflow fields need not have defaults. Nested blocks still
-        # reject misspelled settings against the selected preset.
-        _override(defaults["workflow"], data.pop("workflow"), allowed=_WORKFLOW_KEYS)
-        _override(defaults, data)
-        data = defaults
-    data["trainer"]["gym_config"] = path
-    return data
+        if not isinstance(preset, str) or preset not in presets["methods"]:
+            raise ValueError("workflow.preset must name a known motion tracking preset")
+        _override(defaults, presets["methods"][preset])
+    source = workflow.pop("source_preset", preset)
+    if source is not None and (not isinstance(source, str) or not source.strip()):
+        raise ValueError("workflow.source_preset must be a nonempty name or null")
+    _override(defaults, data)
+    flow = defaults["workflow"]
+    flow["method"] = asdict(MethodCfg.resolve(flow["method"]))
+    flow["execution"] = asdict(ExecutionCfg(**flow["execution"]))
+    flow["source_preset"] = source
+    defaults["trainer"]["gym_config"] = path
+    return defaults
 
 
 def deployment(recipe: dict) -> dict:
@@ -167,10 +210,7 @@ def deployment(recipe: dict) -> dict:
     options = deployment_options(gym)
     resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
     flow = recipe["workflow"]
-    for key, value in flow.get("task_options", {}).items():
-        if key == "profile":
-            raise ValueError("Select profile in the physical deployment")
-        options.setdefault(key, value)
+    _merge_defaults(options, flow["task_options"])
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]
@@ -178,50 +218,64 @@ def deployment(recipe: dict) -> dict:
     return gym
 
 
-def _validate_switches(workflow: dict[str, Any]) -> None:
-    """Reject ambiguous learning switches before creating the physical scene."""
-    for key in (
-        "wm_cuda_graph",
-        "mimic_cuda_graph",
+def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
+    name = block["name"].lower()
+    if name not in ("adam", "adamw") or (muon and name != "adam"):
+        raise ValueError(
+            f"{path}.name requires Adam with Muon, otherwise Adam or AdamW"
+        )
+    kwargs = block["kwargs"]
+    if block["learning_rate"] <= 0 or kwargs["eps"] <= 0 or kwargs["weight_decay"] < 0:
+        raise ValueError(
+            f"{path} needs positive learning_rate and eps and nonnegative weight_decay"
+        )
+
+
+def _validate_components(config: dict) -> None:
+    flow = config["workflow"]
+    method = flow["method"]
+    wm = method["world_model"]
+    policy = config["policy"]["cfg"]
+    algorithm = config["algorithm"]["cfg"]
+    muon = method["muon"]
+    _validate_optimizer(
+        wm["optimizer"],
+        "workflow.method.world_model.optimizer",
+        muon=muon["world_model"],
+    )
+    _validate_optimizer(
+        algorithm["optimizer"],
+        "algorithm.cfg.optimizer",
+        muon=muon["actor_encoder"] or muon["actor_decoder"],
+    )
+    _validate_optimizer(algorithm["critic_optimizer"], "algorithm.cfg.critic_optimizer")
+    for component, path, widths in (
+        ("world_model", "workflow.method.world_model.hidden_dims", wm["hidden_dims"]),
+        ("actor_encoder", "policy.cfg.encoder_hidden", policy["encoder_hidden"]),
+        ("actor_decoder", "policy.cfg.decoder_hidden", policy["decoder_hidden"]),
+        (None, "policy.cfg.critic_hidden", policy["critic_hidden"]),
     ):
-        if not isinstance(workflow.get(key, False), bool):
-            raise ValueError(f"{key} must be a boolean")
-
-
-def validate_mimic(workflow: dict[str, Any], algorithm: dict[str, Any]) -> None:
-    """Check both tracking presets before building a simulator."""
-    mimic = workflow.get("mimic")
-    if mimic is not None:
-        methods = load_config(f"{_ROOT}/presets.yaml")["methods"]
-        name = mimic.get("name") if isinstance(mimic, dict) else None
-        if not isinstance(name, str) or "mimic" not in methods.get(name, {}).get(
-            "workflow", {}
-        ):
-            raise ValueError("Invalid tracking preset")
-        spec = methods[name]["workflow"]["mimic"]
-        if (
-            set(mimic) - {"name"} != set(spec)
-            or mimic.get("hidden_norm") != spec["hidden_norm"]
-            or mimic.get("tie_actor") is not spec["tie_actor"]
-            or not 0 <= mimic.get("ema", -1) < 1
-            or not 0 <= mimic.get("mirror_fraction", -1) <= 1
-            or not 0 <= mimic.get("hard_fraction", 0.0) <= 1
-            or not 0 < mimic.get("actor_final_fraction", -1) <= 1
-            or mimic.get("actor_decay_start", -1) < 0
-            or mimic.get("actor_decay_length", 0) <= 0
-        ):
-            raise ValueError("Invalid tracking preset")
-        optimizer = algorithm["cfg"].get("optimizer", {})
-        if str(optimizer.get("name", "adam")).lower() != "adam" or set(
-            optimizer.get("kwargs", {})
-        ) - {"betas", "eps", "weight_decay", "fused"}:
+        if not widths or any(type(n) is not int or n <= 0 for n in widths):
+            raise ValueError(f"{path} requires positive integer widths")
+        if muon.get(component) and len(widths) < 2:
             raise ValueError(
-                "Tracking actor requires Adam with betas, eps, weight_decay or fused"
+                f"workflow.method.muon.{component} requires an interior weight in {path}"
             )
-        if algorithm["cfg"].get("lr_scheduler") is not None:
-            raise ValueError(
-                "The tracking workflow schedules hidden Muon and Adam together"
-            )
+    if policy["latent_dim"] < 1 or policy["normalization_epsilon"] <= 0:
+        raise ValueError(
+            "policy.cfg.latent_dim and normalization_epsilon must be positive"
+        )
+    if method["symmetry"]["tie_actor"] and any(
+        width % 2
+        for width in [
+            policy["latent_dim"],
+            *policy["encoder_hidden"],
+            *policy["decoder_hidden"],
+        ]
+    ):
+        raise ValueError(
+            "workflow.method.symmetry.tie_actor requires even latent_dim and actor widths"
+        )
 
 
 def validate_recipe(config: dict, gym: dict) -> None:
@@ -239,13 +293,8 @@ def validate_recipe(config: dict, gym: dict) -> None:
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
-    unknown = set(w) - _WORKFLOW_KEYS
-    if unknown:
-        raise ValueError(f"Unknown workflow options: {sorted(unknown)}")
-    _validate_switches(w)
-    if w.get("mimic_cuda_graph") and not w.get("mimic"):
-        raise ValueError("mimic_cuda_graph requires a tracking preset")
-    validate_mimic(w, config["algorithm"])
+    _validate_components(config)
+    window_counts(w["method"], w["wm_batch"])
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
@@ -274,34 +323,8 @@ def validate_recipe(config: dict, gym: dict) -> None:
             w["horizon"],
             w["wm_horizon"],
             w["wm_batch"],
-            w["norm_update_every"],
-            w["lr_decay_steps"],
             w["log_every"],
         )
         < 1
     ):
         raise ValueError("Invalid training budget or replay window")
-
-
-def recipe_identity(config: dict[str, Any]) -> dict[str, Any]:
-    """Exclude paths, reporting and runtime switches from the learning identity."""
-    result = deepcopy(config)
-    for key in (
-        "collections",
-        "snapshot_every",
-        "checkpoint_every",
-        "eval_every",
-        "first_eval",
-        "evaluate_final",
-        "log_every",
-        "compile_mode",
-        "wm_cuda_graph",
-        "mimic_cuda_graph",
-        "episode_context_in_info",
-        "wm_checkpoint",
-        "motion_path",
-    ):
-        result["workflow"].pop(key, None)
-    result["trainer"].pop("gym_config")
-    result.pop("policy")
-    return result

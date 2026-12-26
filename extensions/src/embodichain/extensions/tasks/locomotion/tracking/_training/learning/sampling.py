@@ -14,11 +14,11 @@ from .symmetry import Mirror
 __all__: list[str] = []
 
 
-def tilted_frames(motion: Any, lead: int = 50) -> torch.Tensor:
-    """Prefer a reference with Rzz < 0.3 up to one second ahead, within clip."""
+def tilted_frames(motion: Any, lookahead: int, threshold: float) -> torch.Tensor:
+    """Mark frames whose within-clip lookahead contains a tilted reference."""
     frame = torch.arange(motion.num_frames, device=motion.device)
-    tilted = motion.frame(frame)["rot"][:, 2, 2] < 0.3
-    end = torch.minimum(frame + lead + 1, motion.ends[motion.clip_ids(frame)])
+    tilted = motion.frame(frame)["rot"][:, 2, 2] < threshold
+    end = torch.minimum(frame + lookahead + 1, motion.ends[motion.clip_ids(frame)])
     cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
     return cumulative[end] > cumulative[:-1]
 
@@ -58,6 +58,13 @@ class WindowGraph:
             clone_outputs=False,
         )
 
+    @property
+    def graph_status(self) -> str:
+        """Require capture of both selection and data gathering."""
+        if self.filter.is_captured and self.fetch.is_captured:
+            return "cuda_graph"
+        return "eager (warming up)"
+
     def _fetch(
         self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
     ) -> dict[str, torch.Tensor]:
@@ -66,7 +73,5 @@ class WindowGraph:
             self.mirror.augment(data, self.flip)
         return data
 
-    def __call__(self, batch: int, horizon: int) -> dict[str, torch.Tensor]:
-        if (batch, horizon) != (self.sampler.batch, self.sampler.horizon):
-            raise ValueError("Expected fixed complete replay windows")
+    def __call__(self) -> dict[str, torch.Tensor]:
         return self.sampler.sample(self.filter, self.fetch)

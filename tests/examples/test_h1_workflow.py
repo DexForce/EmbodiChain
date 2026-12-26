@@ -295,7 +295,7 @@ def test_curve_rejects_inconsistent_checkpoints(
             report[change] = {
                 "iteration": 500,
                 "identity": {"motion": "second"},
-                "training": {"method": "xmimic_v2", "run_id": "b"},
+                "training": {"method": "blinkmimic", "run_id": "b"},
                 "protocol": {"protocol": "contact"},
             }[change]
         return [report] * repeat
@@ -634,6 +634,10 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+        load_evaluation_state,
+    )
+
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
         load_policy,
     )
@@ -646,16 +650,29 @@ def _train_and_resume(directory: str) -> None:
     root = Path(directory)
     for name in ("supermimic", "blinkmimic", "xmimic_v2"):
         cfg = _recipe(name)
-        cfg["trainer"]["num_envs"] = 8
+        # The fixed single-clip deployment never needs an environment RNG.
+        fixed = name == "supermimic"
+        cfg["trainer"]["num_envs"] = 1 if fixed else 8
         flow = cfg["workflow"]
-        flow.update(learning_batch=8, compile_mode=None)
+        if fixed:
+            flow["task_options"].update(
+                fixed_clip_assignment=True,
+                adaptive_sampling=False,
+                random_start=False,
+                reset_noise=False,
+                domain_randomization=False,
+            )
+        flow["learning_batch"] = 8
+        flow["paired_ablation"] = name == "xmimic_v2"
+        execution = flow["execution"]
+        execution["compile_mode"] = None
+        flow["method"]["world_model"].update(hidden_dims=[32, 32], amp_bfloat16=False)
         flow["horizon"] = 4
         if name == "blinkmimic":
-            flow["wm_cuda_graph"] = False
+            execution["fit_cuda_graph"] = False
         flow.update(
             wm_horizon=2,
             wm_batch=8,
-            wm_hidden=[32, 32],
             wm_batches=4,
             prefill_steps=16,
             buffer_steps=32,
@@ -681,60 +698,119 @@ def _train_and_resume(directory: str) -> None:
         assert not run.env.motion_cfg.observation_noise
         assert not run.imagined.cfg.observation_noise
         run.initialize_world()
+        assert all(
+            run.execution_report()[stage] == "not_run"
+            for stage in ("fit", "replay", "actor_optimizer", "world_model_optimizer")
+        )
         e = run.env
         try:
             before = run.policy.actor.decoder[-1].weight.detach().clone()
             while run.schedule.policy_updates < 1:
                 first = run.update()
             assert run.policy.cfg.goal_dim == 385
-            if flow.get("wm_cuda_graph"):
-                assert run.learner._graph.is_captured
-            elif flow.get("mimic_cuda_graph"):
-                assert run.learning._windows.filter.is_captured
             assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
             assert (
                 first["physical_steps"]
-                == (16 + math.ceil(1 / flow["updates_per_collect"])) * 8
+                == (16 + math.ceil(1 / flow["updates_per_collect"])) * e.num_envs
             )
             assert first["imagined_steps"] == 4 * 8
             assert run.snapshot()["identity"]["observation"]["reference_displacement"]
+            if flow["paired_ablation"]:
+                # Trigger a real APG rejection at the session boundary. The CLI
+                # deliberately aborts unhealthy runs before writing a checkpoint.
+                hook = run.policy.actor.decoder[-1].weight.register_hook(
+                    lambda grad: torch.full_like(grad, float("nan"))
+                )
+                try:
+                    while run.schedule.policy_updates < 2:
+                        run.update()
+                finally:
+                    hook.remove()
+                assert run.trainer.num_skipped_updates == 1
+                assert run.learning.ema.n_averaged.item() == 1
+            boundary = run.schedule.policy_updates
             run.checkpoint(root / "latest.pt")
+            full = load_evaluation_state(root / "latest.pt")
+            if fixed:
+                assert full["simulation"]["environment_rng"] == {}
+            assert ("ema" in full) == (name != "supermimic")
+            run.save_policy(root / "policy.pt")
+            exported = load_evaluation_state(root / "policy.pt")
+            torch.testing.assert_close(
+                full["policy"], exported["policy"], rtol=0, atol=0
+            )
+            for stage in ("fit", "replay", "world_model_optimizer"):
+                flag = "optimizer" if stage == "world_model_optimizer" else stage
+                assert (full["execution"][stage] == "cuda_graph") == execution[
+                    flag + "_cuda_graph"
+                ]
+            # Graph choices are invocation-local, including a change in the fitting learner.
+            execution["fit_cuda_graph"] = not execution["fit_cuda_graph"]
+            execution["optimizer_cuda_graph"] = False
+            execution["replay_cuda_graph"] = not execution["replay_cuda_graph"]
             e.reset()
             saved = run.policy.actor.decoder[-1].weight.detach().clone()
             run.close()
+            cfg = json.loads(json.dumps(cfg))
+            cfg["workflow"]["source_preset"] = "independent-run"
+            cfg = compose(cfg, root)
             resumed = MotionTraining(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
             )
             e = resumed.env
-            assert resumed.index == math.ceil(1 / flow["updates_per_collect"])
+            assert resumed.index == math.ceil(boundary / flow["updates_per_collect"])
+            assert resumed.snapshot()["method"] == name
+            assert resumed.workflow["source_preset"] == name
+            assert resumed.trainer.num_skipped_updates == boundary - 1
+            for stream, gen in resumed.paired_generators.items():
+                assert torch.equal(
+                    gen.get_state(), run.paired_generators[stream].get_state()
+                )
             torch.testing.assert_close(saved, resumed.policy.actor.decoder[-1].weight)
             assert (
                 resumed.run_id == run.run_id
                 and resumed.snapshot()["run_id"] == run.run_id
             )
-            assert resumed.schedule.policy_updates == 1
+            assert resumed.schedule.policy_updates == boundary
             assert resumed.replay.size == 0
             resumed.initialize_world()
             assert resumed.replay.size == 16
-            assert resumed.learner.num_updates == 4
-            while resumed.schedule.policy_updates < 2:
+            assert resumed.learner.num_updates == boundary * 4
+            while resumed.schedule.policy_updates <= boundary:
                 second = resumed.update()
-            assert resumed.learner.num_updates == 8
-            if flow.get("wm_cuda_graph"):
-                assert resumed.learner._graph.is_captured
-            elif flow.get("mimic_cuda_graph"):
-                assert resumed.learning._windows.fetch.is_captured
+            assert resumed.learner.num_updates == (boundary + 1) * 4
+            observed = resumed.execution_report()
+            for stage in ("fit", "replay"):
+                assert (observed[stage] == "cuda_graph") == execution[
+                    stage + "_cuda_graph"
+                ]
+            assert observed["world_model_optimizer"] == "eager (graph disabled)"
             assert (
-                resumed.index == math.ceil(2 / flow["updates_per_collect"])
+                resumed.index
+                == math.ceil((boundary + 1) / flow["updates_per_collect"] - 1e-12)
                 and second["physical_steps"] > first["physical_steps"]
             )
             assert all(np.isfinite(v) for v in second.values())
-            snapshot = resumed.snapshot()
+            resumed.checkpoint(root / "after.pt")
+            resumed.save_policy(root / "policy.pt")
+            after = load_evaluation_state(root / "after.pt")
+            snapshot = load_evaluation_state(root / "policy.pt")
+            torch.testing.assert_close(
+                after["policy"], snapshot["policy"], rtol=0, atol=0
+            )
+            if "ema" in after:
+                assert after["ema"]["n_averaged"].item() == 2
+                assert any(
+                    not torch.equal(
+                        snapshot["policy"]["actor." + key], value.detach().cpu()
+                    )
+                    for key, value in resumed.policy.actor.named_parameters()
+                )
             assert snapshot["identity"]["observation"]["future_offsets"] == tuple(
                 offsets
             )
             policy = load_policy(e, snapshot["policy"])
-            assert policy.actor(e.get_obs()["policy"]).shape == (8, 31)
+            assert policy.actor(e.get_obs()["policy"]).shape == (e.num_envs, 31)
             if name == "supermimic":
                 contact = physical.score(e, policy, max_steps=3)
                 assert contact["protocol"]["protocol"] == "task"
@@ -750,6 +826,19 @@ def _train_and_resume(directory: str) -> None:
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
+            group = state["algorithm"]["optimizer"]["param_groups"][0]
+            group["param_names"].reverse()
+            torch.save(state, root / "mismatch.pt")
+            with pytest.raises(ValueError, match="optimizer parameter layout"):
+                resumed.restore(root / "mismatch.pt")
+            group["param_names"].reverse()
+            adam = state["algorithm"]["optimizer"]["param_groups"][-1]
+            original = adam["betas"]
+            adam["betas"] = (0.5, 0.8)
+            torch.save(state, root / "mismatch.pt")
+            with pytest.raises(ValueError, match="betas"):
+                resumed.restore(root / "mismatch.pt")
+            adam["betas"] = original
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):

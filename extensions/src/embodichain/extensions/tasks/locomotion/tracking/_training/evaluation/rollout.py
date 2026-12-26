@@ -20,10 +20,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 import torch
+
+if TYPE_CHECKING:
+    from embodichain.extensions.models.dynamics.rwm import (
+        KinematicWorldModel,
+        TransitionReplay,
+    )
+    from ...motion_tracking import MotionTrackingEnv
 
 __all__: list[str] = []
 
@@ -90,5 +97,19 @@ def load_policy(env: Any, weights: dict) -> torch.nn.Module:
         )
     net = MotionTrackingPolicy(cfg, device=env.device)
     net.load_state_dict(weights, strict=True)
-    net.actor.cfg.amp_bfloat16 = False
     return net.eval()
+
+
+def load_prediction(
+    env: MotionTrackingEnv, saved: dict, *, collect_steps: int, seed: int
+) -> tuple[KinematicWorldModel, torch.nn.Module, TransitionReplay]:
+    """Restore the frozen networks with a fresh, evaluation-sized measurement buffer."""
+    from ..world import build_model, build_replay
+
+    model = build_model(env, saved["config"]["workflow"]["method"]["world_model"])
+    model.load_state_dict(saved["model"]["model"])
+    policy = load_policy(env, saved["policy"])
+    replay = build_replay(
+        env, model, capacity=collect_steps, seed=seed, record_actions=True
+    )
+    return model.eval(), policy, replay
