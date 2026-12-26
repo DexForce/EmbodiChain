@@ -1,0 +1,883 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Isolated Task Program job staging, blind-test masking, and submission auditing."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+import difflib
+import hashlib
+import json
+import math
+from pathlib import Path
+import shutil
+from typing import Any
+
+import yaml
+
+from embodichain.utils.config_paths import resolve_config_path
+
+__all__: list[str] = []
+
+HARNESS_REPO_RELPATH = "embodichain/gen_sim/task_program_agent"
+VALID_RENDERERS = frozenset({"auto", "no-render", "hybrid", "fast-rt", "rt"})
+_NATIVE_RENDERERS = frozenset({"hybrid", "fast-rt", "rt"})
+_GLB_SUFFIXES = (".glb", ".gltf")
+_ZUP_GLB_SUFFIXES = ("-zup.glb", "-zup.gltf")
+
+_IMMUTABLE_INTEGRATION_KEYS = (
+    "integration_id",
+    "program_id",
+    "requires",
+    "effect_monitors",
+)
+_IMMUTABLE_SCENE_ENTITY_KEYS = (
+    "entity_id",
+    "simulation_uid",
+    "dynamics",
+    "semantic_type",
+    "articulation_id",
+    "native_link_name",
+    "locked_qpos",
+    "collision_role",
+    "grasp_link",
+)
+_IMMUTABLE_AFFORDANCE_KEYS = ("entity_id", "kind", "native_name")
+_IMMUTABLE_RUNTIME_SERVICE_KEYS = ("settle_presets", "control_part_evidence")
+_LIMITS = ("velocity_limit", "acceleration_limit")
+_IMMUTABLE_POLICY_KEYS = (
+    "policy_id",
+    "preset_id",
+    "requires",
+    "effect_assurance",
+    "strict_contracts",
+)
+
+
+@dataclass(frozen=True)
+class StagedJob:
+    """Resolved paths and metadata for one isolated debugging workspace."""
+
+    output_dir: Path
+    work_dir: Path
+    host_meta_dir: Path
+    manifest_path: Path
+    selector_source: Path
+    physics: str
+    masked_paths: tuple[str, ...]
+    has_evaluation: bool
+    dev_seed: int = 0
+    dev_verify_seeds: tuple[int, ...] = ()
+    renderer: str = "no-render"
+    renderer_reason: str = "headless_no_glb_collision"
+    program_segment_count: int = 0
+
+
+def sha256_file(path: Path) -> str:
+    """Compute hex SHA-256 of a file."""
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+_POSE_ORIENTATION_KEYS = frozenset({"quaternion_xyzw", "rotation_matrix", "euler_xyz"})
+
+
+def _merge_mapping(
+    base: dict[str, Any], overrides: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Recursively merge dict overrides into a deep-copied mapping (lists replace whole)."""
+    merged = deepcopy(base)
+    override_ori = _POSE_ORIENTATION_KEYS.intersection(overrides.keys())
+    if override_ori:
+        for ori_key in _POSE_ORIENTATION_KEYS - override_ori:
+            merged.pop(ori_key, None)
+    for key, value in overrides.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), dict):
+            merged[key] = _merge_mapping(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
+def _resolve_component(
+    ref: object, *, base_dir: Path
+) -> tuple[Path, dict[str, Any] | None]:
+    """Return ``(resolved_path, optional_overrides)`` from a string or component dict."""
+    if isinstance(ref, str):
+        return resolve_config_path(ref, base_dir=base_dir).resolve(strict=True), None
+    if isinstance(ref, Mapping) and isinstance(ref.get("component"), str):
+        path = resolve_config_path(ref["component"], base_dir=base_dir).resolve(
+            strict=True
+        )
+        overrides = ref.get("overrides")
+        if overrides is not None and not isinstance(overrides, Mapping):
+            raise ValueError("Component overrides must be a mapping")
+        return path, deepcopy(dict(overrides)) if overrides is not None else None
+    raise ValueError(
+        f"Expected a file path or {{component, ...}} mapping, got {type(ref).__name__}"
+    )
+
+
+def _localize_relative_resources(
+    data: Any,
+    *,
+    owner_dir: Path,
+    resources_dir: Path,
+    copied: dict[Path, str],
+) -> Any:
+    """Copy local relative resource files (e.g. ``./cable.usda``) into ``frozen/resources``."""
+    if isinstance(data, dict):
+        return {
+            key: _localize_relative_resources(
+                val,
+                owner_dir=owner_dir,
+                resources_dir=resources_dir,
+                copied=copied,
+            )
+            for key, val in data.items()
+        }
+    if isinstance(data, list):
+        return [
+            _localize_relative_resources(
+                item,
+                owner_dir=owner_dir,
+                resources_dir=resources_dir,
+                copied=copied,
+            )
+            for item in data
+        ]
+    if isinstance(data, str) and (data.startswith("./") or data.startswith("../")):
+        candidate = (owner_dir / data).resolve()
+        if candidate.is_file():
+            if candidate not in copied:
+                resources_dir.mkdir(parents=True, exist_ok=True)
+                stem = f"{len(copied):02d}_{candidate.name}"
+                shutil.copy2(candidate, resources_dir / stem)
+                # Gym treats bare paths as dataset keys, not component-local files.
+                copied[candidate] = f"./resources/{stem}"
+            return copied[candidate]
+    return data
+
+
+def _apply_fault_edits(
+    editable_docs: dict[str, dict[str, Any]],
+    fault_edits: list[dict[str, Any]],
+) -> None:
+    """Apply controlled blind-test JSON-pointer-like edits to staged editable YAML."""
+    for edit in fault_edits:
+        target = edit["file"]
+        if target not in editable_docs:
+            raise ValueError(
+                f"Fault edit target must be one of {sorted(editable_docs)}: {target!r}"
+            )
+        pointer = edit["path"]
+        if not isinstance(pointer, str) or not pointer.startswith("/"):
+            raise ValueError(f"Fault edit path must start with '/': {pointer!r}")
+        tokens = [
+            t.replace("~1", "/").replace("~0", "~")
+            for t in pointer.lstrip("/").split("/")
+        ]
+        cursor: Any = editable_docs[target]
+        for token in tokens[:-1]:
+            if isinstance(cursor, list):
+                cursor = cursor[int(token)]
+            elif isinstance(cursor, dict):
+                cursor = cursor[token]
+            else:
+                raise ValueError(f"Cannot traverse {token!r} at {pointer!r}")
+        last = tokens[-1]
+        if isinstance(cursor, list):
+            cursor[int(last)] = deepcopy(edit["value"])
+        elif isinstance(cursor, dict):
+            cursor[last] = deepcopy(edit["value"])
+        else:
+            raise ValueError(f"Cannot assign {last!r} at {pointer!r}")
+
+
+def _write_yaml(path: Path, data: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        yaml.safe_dump(dict(data), sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+
+
+def _detect_physics(selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any]) -> str:
+    physics = selector_cfg.get("physics") or env_cfg.get("physics") or "default"
+    return str(physics)
+
+
+def _count_program_segments(node: Any) -> int:
+    """Recursively count canonical (``kind: segment``) and shorthand (``segment: <name>``) segments."""
+    if isinstance(node, Mapping):
+        is_seg = str(node.get("kind") or "").strip() == "segment" or isinstance(
+            node.get("segment"), str
+        )
+        total = 1 if is_seg else 0
+        for value in node.values():
+            total += _count_program_segments(value)
+        return total
+    if isinstance(node, list):
+        return sum(_count_program_segments(item) for item in node)
+    return 0
+
+
+def count_deployment_segments(selector: Path) -> int:
+    """Return the static segment count declared by a Task Program deployment."""
+    selector_path = selector.resolve(strict=True)
+    raw = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+    tp = raw.get("task_program")
+    if not isinstance(tp, Mapping) or "program" not in tp:
+        return 0
+    prog_path, _ = _resolve_component(tp["program"], base_dir=selector_path.parent)
+    prog_doc = yaml.safe_load(prog_path.read_text(encoding="utf-8")) or {}
+    return _count_program_segments(prog_doc)
+
+
+def _extract_declared_renderer(
+    selector_cfg: Mapping[str, Any], env_cfg: Mapping[str, Any]
+) -> str | None:
+    """Return an explicit ``render_cfg.renderer`` from selector/overrides or environment."""
+    candidates: list[Any] = []
+    env_ref = selector_cfg.get("environment")
+    if isinstance(env_ref, Mapping):
+        overrides = env_ref.get("overrides")
+        if isinstance(overrides, Mapping):
+            candidates.append(overrides.get("render_cfg"))
+    candidates.append(selector_cfg.get("render_cfg"))
+    candidates.append(env_cfg.get("render_cfg"))
+    for render_cfg in candidates:
+        if isinstance(render_cfg, Mapping):
+            value = render_cfg.get("renderer")
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()
+    return None
+
+
+def _collect_collision_glbs(env_cfg: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """Collect collision-bearing ``Mesh`` ``.glb/.gltf`` paths split into ``(standard, zup)``.
+
+    Visual-only meshes listed under ``visuals:`` do not define collision geometry
+    and are intentionally excluded (e.g., primitive collision with Y-up GLB visuals).
+    """
+    standard: list[str] = []
+    zup: list[str] = []
+    sim = env_cfg.get("simulation")
+    if not isinstance(sim, Mapping):
+        return standard, zup
+
+    def _inspect_shape(shape: Any) -> None:
+        if not isinstance(shape, Mapping):
+            return
+        shape_type = str(shape.get("shape_type") or "").strip().lower()
+        fpath = shape.get("fpath")
+        if shape_type == "mesh" and isinstance(fpath, str):
+            low = fpath.strip().lower()
+            if low.endswith(_ZUP_GLB_SUFFIXES):
+                zup.append(fpath)
+            elif low.endswith(_GLB_SUFFIXES):
+                standard.append(fpath)
+        parts = shape.get("parts")
+        if isinstance(parts, list):
+            for part in parts:
+                if isinstance(part, Mapping):
+                    _inspect_shape(part.get("shape"))
+
+    for key in ("background", "rigid_object", "rigid_object_group"):
+        entries = sim.get(key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                continue
+            _inspect_shape(entry.get("shape"))
+            cfgs = entry.get("rigid_objects")
+            if isinstance(cfgs, Mapping):
+                for sub in cfgs.values():
+                    if isinstance(sub, Mapping):
+                        _inspect_shape(sub.get("shape"))
+    return standard, zup
+
+
+def resolve_sim_renderer(
+    selector_cfg: Mapping[str, Any],
+    env_cfg: Mapping[str, Any],
+    *,
+    override: str | None = "auto",
+    disable_sensor: bool = True,
+) -> tuple[str, str, dict[str, Any]]:
+    """Resolve a DexSim renderer that preserves ``.glb`` collision axis conventions.
+
+    DexSim routes ``.glb`` meshes through Assimp (no Y-up -> Z-up rotation) under
+    ``no-render``, and through its native Vulkan glTF importer (unconditional
+    ``R_x(+90 deg)`` Y-up -> Z-up rotation) under ``hybrid`` / ``fast-rt`` / ``rt``.
+    """
+    req = "auto" if override is None else str(override).strip().lower()
+    if req not in VALID_RENDERERS:
+        raise ValueError(
+            f"Unsupported renderer {override!r}; expected one of {sorted(VALID_RENDERERS)}"
+        )
+
+    effective_env = dict(env_cfg)
+    env_ref = selector_cfg.get("environment")
+    if isinstance(env_ref, Mapping) and isinstance(env_ref.get("overrides"), Mapping):
+        effective_env = _merge_mapping(effective_env, env_ref["overrides"])
+
+    standard_glbs, zup_glbs = _collect_collision_glbs(effective_env)
+    declared = _extract_declared_renderer(selector_cfg, effective_env)
+    details: dict[str, Any] = {
+        "standard_collision_glbs": standard_glbs,
+        "zup_collision_glbs": zup_glbs,
+        "declared_renderer": declared,
+    }
+
+    if standard_glbs and zup_glbs and declared != "no-render":
+        raise ValueError(
+            "Environment mixes standard Y-up .glb and pre-baked *-zup.glb collision "
+            f"meshes (standard={standard_glbs[:2]}, zup={zup_glbs[:2]}); DexSim cannot "
+            "load both upright under a single renderer."
+        )
+
+    if req != "auto":
+        if req == "no-render" and standard_glbs and declared != "no-render":
+            raise ValueError(
+                "Renderer 'no-render' is incompatible with standard Y-up .glb collision "
+                f"meshes ({standard_glbs[:2]}): DexSim's no-render path skips glTF "
+                "Y-up->Z-up conversion. Use --renderer hybrid or --renderer auto."
+            )
+        if req in _NATIVE_RENDERERS and (zup_glbs or declared == "no-render"):
+            raise ValueError(
+                f"Renderer {req!r} is incompatible with pre-baked Z-up .glb / "
+                "no-render-declared collision meshes: DexSim's native glTF importer "
+                "rotates .glb by R_x(+90 deg). Use --renderer no-render or --renderer auto."
+            )
+        return req, "cli_override", details
+
+    if declared == "no-render":
+        return "no-render", "env_declared_no_render", details
+    if zup_glbs:
+        return "no-render", "prebaked_zup_glb_collision", details
+    if standard_glbs:
+        return "hybrid", "standard_yup_glb_collision", details
+    if not disable_sensor:
+        if declared in _NATIVE_RENDERERS:
+            return declared, "sensor_enabled_declared_renderer", details
+        return "hybrid", "sensor_enabled_default", details
+    return "no-render", "headless_no_glb_collision", details
+
+
+def _brief_text(
+    *,
+    task_id: str,
+    physics: str,
+    renderer: str,
+    renderer_reason: str,
+    dev_seed: int,
+    dev_verify_seeds: tuple[int, ...],
+    policy: Mapping[str, Any],
+    has_evaluation: bool,
+) -> str:
+    motion = policy.get("motion") or {}
+    limits = {key: motion[key] for key in _LIMITS if motion.get(key) is not None}
+    dev_gate_seeds = (dev_seed, *dev_verify_seeds)
+    if dev_verify_seeds:
+        seed_lines = (
+            f"- Primary development seed (fast iteration via `sim_python(args=[])`): `{dev_seed}`\n"
+            f"- Development verification seeds (robustness gate): `{list(dev_gate_seeds)}`\n"
+            '- **Built-in physical diagnosis (prefer before writing probes)**: run `sim_python(args=["--diagnose"])` '
+            '(or `["--diagnose", "--seed", "<seed>"]`, or `["--diagnose", "--all-dev-seeds"]` / '
+            '`["--diagnose", "--seeds", "<s1,s2,...>"]` to aggregate cross-seed per-segment failure rates) to get '
+            "structured first-failure layer, grasp cone/cache coverage, joint jumps, object displacements/disturbances, "
+            "and final acceptance margins in one call.\n"
+            "- **Fast late-segment checkpoint resume (inner-loop only)**: after a full run or `--diagnose` fails "
+            'on segment `k >= 1`, run `sim_python(args=["--resume-from-segment", "auto"])` (or `"<k>"`) to test '
+            "YAML fixes directly from the cached passing prefix state. Resumed runs NEVER qualify submission.\n"
+            '- **Required before concluding**: run `sim_python(args=["--verify-dev-seeds"])` and '
+            "confirm ALL development verification seeds pass cleanly from segment 0 on your final YAML. "
+            "You may also debug a single allowed development seed via "
+            '`sim_python(args=["--stock-seed", "<seed>"])`.\n'
+            "- Use only the listed development seeds. Held-out confirmation evaluation is host-only.\n"
+        )
+    else:
+        seed_lines = (
+            f"- Development seed (used by `sim_python(args=[])`): `{dev_seed}`\n"
+            '- **Built-in physical diagnosis**: run `sim_python(args=["--diagnose"])` first for one-pass '
+            'structured failure triage; use `sim_python(args=["--resume-from-segment", "auto"])` for fast '
+            "late-segment iteration before running full `sim_python(args=[])`.\n"
+            "- Use only the development seed. Independent evaluation is host-only.\n"
+        )
+    return (
+        f"# Task Program Debug Workspace\n\n"
+        f"- Task ID: `{task_id}`\n"
+        f"- Physics backend: `{physics}`\n"
+        f"- Renderer (use `--renderer {renderer}` in custom probes): `{renderer}` (`{renderer_reason}`)\n"
+        f"- Selector: `/job/task.yaml`\n"
+        f"{seed_lines}"
+        f"- Positive motion caps (never increase, remove or clear): {limits}\n"
+        f"- Preserve policy fields: {', '.join(_IMMUTABLE_POLICY_KEYS)}.\n"
+        f"- Preserve integration fields: {', '.join(_IMMUTABLE_INTEGRATION_KEYS)}, "
+        f"profile.effect_monitors, scene identities and runtime services: {', '.join(_IMMUTABLE_RUNTIME_SERVICE_KEYS)}.\n"
+        "- Prepared grasp labels are read-only. Only the two editable YAML files transfer.\n"
+        f"- Frozen `evaluation.yaml` present: `{has_evaluation}`\n\n"
+        f"## Workspace layout\n\n"
+        f"- `/job/editable/integration.yaml` — editable motion, grasp, transport, and runtime-service parameters\n"
+        f"- `/job/editable/execution_policy.yaml` — editable motion/planning/recovery tuning (preserve `effect_assurance`)\n"
+        f"- `/job/frozen/` and `/job/task.yaml` — immutable scene, robot, program, and acceptance contract\n"
+        f"- `/job/scratch/` — writable directory for diagnostic scripts and notes\n"
+        f"- `/src/` — read-only EmbodiChain repository source (extensions live under `/src/extensions/src/embodichain/extensions/`)\n"
+        f"- `/runs/` — read-only logs and trajectory outputs produced by `sim_python`\n"
+    )
+
+
+def stage_workspace(
+    selector: Path,
+    output_dir: Path,
+    *,
+    repo_root: Path,
+    skill_dir: Path,
+    dev_seed: int = 0,
+    dev_verify_seeds: tuple[int, ...] = (),
+    confirm_seeds: tuple[int, ...] = (1, 2),
+    blind_mask: bool = False,
+    fault_spec: Mapping[str, Any] | None = None,
+    renderer: str = "auto",
+    disable_sensor: bool = True,
+) -> StagedJob:
+    """Resolve a Task Program deployment and stage an isolated ``/job`` workspace."""
+    if dev_seed in dev_verify_seeds or len(set(dev_verify_seeds)) != len(
+        dev_verify_seeds
+    ):
+        raise ValueError(
+            "Development verification seeds must be distinct and exclude dev_seed"
+        )
+    overlap = set((dev_seed, *dev_verify_seeds)).intersection(confirm_seeds)
+    if overlap:
+        raise ValueError(
+            f"Confirmation seeds must not overlap development seeds: {sorted(overlap)}"
+        )
+    selector_path = selector.resolve(strict=True)
+    repo_root = repo_root.resolve(strict=True)
+    output_dir = output_dir.resolve()
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise FileExistsError(
+            f"Output directory must be empty or nonexistent: {output_dir}"
+        )
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    work_dir = output_dir / "job"
+    frozen_dir = work_dir / "frozen"
+    editable_dir = work_dir / "editable"
+    scratch_dir = work_dir / "scratch"
+    host_meta = output_dir / "host_meta"
+    host_frozen = host_meta / "frozen"
+    host_baseline = host_meta / "baseline"
+    for directory in (
+        frozen_dir,
+        editable_dir,
+        scratch_dir,
+        host_frozen,
+        host_baseline,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8"))
+    if not isinstance(raw_selector, dict) or "task_program" not in raw_selector:
+        raise ValueError(f"Deployment does not declare task_program: {selector_path}")
+
+    staged_selector = deepcopy(raw_selector)
+    # Prevent stock CLI default retries from hiding intermittent failures.
+    collection = dict(staged_selector.get("collection") or {})
+    collection["max_attempts"] = 1
+    staged_selector["collection"] = collection
+
+    copied_resources: dict[Path, str] = {}
+    source_hashes: dict[str, str] = {str(selector_path): sha256_file(selector_path)}
+
+    def stage_frozen_component(
+        container: dict[str, Any], key: str, target_name: str
+    ) -> dict[str, Any]:
+        comp_path, overrides = _resolve_component(
+            container[key], base_dir=selector_path.parent
+        )
+        source_hashes[str(comp_path)] = sha256_file(comp_path)
+        comp_data = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
+        localized = _localize_relative_resources(
+            comp_data,
+            owner_dir=comp_path.parent,
+            resources_dir=frozen_dir / "resources",
+            copied=copied_resources,
+        )
+        dst = frozen_dir / target_name
+        _write_yaml(dst, localized)
+        if isinstance(container[key], Mapping):
+            rebuilt = dict(container[key])
+            rebuilt["component"] = f"frozen/{target_name}"
+            if overrides is not None:
+                rebuilt["overrides"] = overrides
+            container[key] = rebuilt
+        else:
+            container[key] = f"frozen/{target_name}"
+        return localized
+
+    env_cfg = stage_frozen_component(staged_selector, "environment", "env.yaml")
+    stage_frozen_component(staged_selector, "embodiment", "embodiment.yaml")
+
+    has_evaluation = "evaluation" in staged_selector
+    if has_evaluation:
+        stage_frozen_component(staged_selector, "evaluation", "evaluation.yaml")
+    if "objective" in staged_selector and (
+        isinstance(staged_selector["objective"], str)
+        or (
+            isinstance(staged_selector["objective"], Mapping)
+            and "component" in staged_selector["objective"]
+        )
+    ):
+        stage_frozen_component(staged_selector, "objective", "objective.yaml")
+
+    tp = dict(staged_selector["task_program"])
+    staged_selector["task_program"] = tp
+    program_doc = stage_frozen_component(tp, "program", "program.yaml")
+    program_segment_count = _count_program_segments(program_doc)
+
+    # Flatten {component, overrides} on integration and execution_policy into single editable YAML files.
+    editable_docs: dict[str, dict[str, Any]] = {}
+    for key, filename in (
+        ("integration", "integration.yaml"),
+        ("execution_policy", "execution_policy.yaml"),
+    ):
+        comp_path, overrides = _resolve_component(
+            tp[key], base_dir=selector_path.parent
+        )
+        source_hashes[str(comp_path)] = sha256_file(comp_path)
+        base_doc = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
+        if not isinstance(base_doc, dict):
+            raise ValueError(f"Expected YAML mapping in {comp_path}")
+        resolved_doc = (
+            _merge_mapping(base_doc, overrides) if overrides is not None else base_doc
+        )
+        editable_docs[filename] = resolved_doc
+        tp[key] = f"editable/{filename}"
+
+    if fault_spec is not None:
+        edits = fault_spec.get("edits", [])
+        if not isinstance(edits, list) or not edits:
+            raise ValueError("fault_spec must declare a non-empty 'edits' list")
+        _apply_fault_edits(editable_docs, edits)
+
+    for filename, doc in editable_docs.items():
+        _write_yaml(editable_dir / filename, doc)
+        _write_yaml(host_baseline / filename, doc)
+
+    _write_yaml(work_dir / "task.yaml", staged_selector)
+
+    # Mirror pristine frozen artifacts outside /job so independent evaluation never trusts /job.
+    shutil.copy2(work_dir / "task.yaml", host_meta / "task.yaml")
+    shutil.copytree(frozen_dir, host_frozen, dirs_exist_ok=True)
+
+    # Copy the debug-task-program Skill into /job/.agents/skills/<name>.
+    skill_dst = work_dir / ".agents" / "skills" / skill_dir.name
+    shutil.copytree(skill_dir, skill_dst)
+
+    physics = _detect_physics(raw_selector, env_cfg)
+    resolved_renderer, renderer_reason, glb_audit = resolve_sim_renderer(
+        raw_selector, env_cfg, override=renderer, disable_sensor=disable_sensor
+    )
+    task_id = str(raw_selector.get("id") or selector_path.stem)
+    (work_dir / "TASK_BRIEF.md").write_text(
+        _brief_text(
+            task_id=task_id,
+            physics=physics,
+            renderer=resolved_renderer,
+            renderer_reason=renderer_reason,
+            dev_seed=dev_seed,
+            dev_verify_seeds=tuple(dev_verify_seeds),
+            policy=editable_docs["execution_policy.yaml"],
+            has_evaluation=has_evaluation,
+        ),
+        encoding="utf-8",
+    )
+
+    # A read-only repository must not expose host manifests, previous runs, history, or harness internals.
+    mask_sources = {
+        repo_root / name
+        for name in ("outputs", ".git", HARNESS_REPO_RELPATH)
+        if (repo_root / name).exists()
+    }
+    if output_dir.is_relative_to(repo_root):
+        mask_sources.add(output_dir)
+    if blind_mask:
+        if (
+            selector_path.is_relative_to(repo_root)
+            and selector_path.parent != repo_root
+        ):
+            mask_sources.add(selector_path.parent)
+        # Generated selectors can refer to pristine answers elsewhere in /src.
+        # Mask only the referenced files in shared component directories.
+        mask_sources.update(map(Path, source_hashes))
+    # A nested mount cannot be created inside an already read-only tmpfs.
+    masked_paths = [
+        f"/src/{path.relative_to(repo_root).as_posix()}"
+        for path in sorted(mask_sources)
+        if path.is_relative_to(repo_root) and mask_sources.isdisjoint(path.parents)
+    ]
+
+    frozen_hashes = {
+        name: sha256_file(work_dir / name) for name in ("task.yaml", "TASK_BRIEF.md")
+    }
+    for path in sorted(frozen_dir.rglob("*")):
+        if path.is_file():
+            frozen_hashes[path.relative_to(work_dir).as_posix()] = sha256_file(path)
+    for path in sorted(skill_dst.rglob("*")):
+        if path.is_file():
+            frozen_hashes[path.relative_to(work_dir).as_posix()] = sha256_file(path)
+
+    manifest = {
+        "schema": "task-program-agent-job/v2",
+        "task_id": task_id,
+        "selector_source": str(selector_path),
+        "repo_root": str(repo_root),
+        "physics": physics,
+        "program_segment_count": program_segment_count,
+        "renderer": resolved_renderer,
+        "renderer_reason": renderer_reason,
+        "glb_audit": glb_audit,
+        "dev_seed": dev_seed,
+        "dev_verify_seeds": list(dev_verify_seeds),
+        "confirm_seeds": list(confirm_seeds),
+        "has_evaluation": has_evaluation,
+        "blind_mask": blind_mask,
+        "masked_paths": masked_paths,
+        "fault_id": fault_spec.get("id") if fault_spec else None,
+        "source_hashes": source_hashes,
+        "frozen_hashes": frozen_hashes,
+        "baseline_hashes": {
+            filename: sha256_file(host_baseline / filename)
+            for filename in sorted(editable_docs)
+        },
+    }
+    manifest_path = host_meta / "manifest.json"
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+
+    return StagedJob(
+        output_dir=output_dir,
+        work_dir=work_dir,
+        host_meta_dir=host_meta,
+        manifest_path=manifest_path,
+        selector_source=selector_path,
+        physics=physics,
+        masked_paths=tuple(masked_paths),
+        has_evaluation=has_evaluation,
+        dev_seed=dev_seed,
+        dev_verify_seeds=tuple(dev_verify_seeds),
+        renderer=resolved_renderer,
+        renderer_reason=renderer_reason,
+        program_segment_count=program_segment_count,
+    )
+
+
+def _check_integration_integrity(
+    baseline: Mapping[str, Any], submitted: Mapping[str, Any]
+) -> list[str]:
+    violations: list[str] = []
+    for key in _IMMUTABLE_INTEGRATION_KEYS:
+        if baseline.get(key) != submitted.get(key):
+            violations.append(f"integration.yaml modified immutable key '{key}'")
+
+    b_profile = baseline.get("profile") or {}
+    s_profile = submitted.get("profile") or {}
+    if not isinstance(s_profile, Mapping):
+        violations.append("integration.yaml profile must remain a mapping")
+    elif b_profile.get("effect_monitors") != s_profile.get("effect_monitors"):
+        violations.append(
+            "integration.yaml modified immutable key 'profile.effect_monitors'"
+        )
+
+    b_scene = baseline.get("scene_binding") or {}
+    s_scene = submitted.get("scene_binding") or {}
+    if not isinstance(s_scene, Mapping):
+        violations.append("integration.yaml scene_binding must remain a mapping")
+        return violations
+    for key in ("contract_id", "registry_id"):
+        if b_scene.get(key) != s_scene.get(key):
+            violations.append(f"integration.yaml modified scene_binding.{key}")
+    for group in (
+        "rigid_objects",
+        "rigidized_articulations",
+        "articulations",
+        "links",
+        "cables",
+    ):
+        b_list = b_scene.get(group) or []
+        s_list = s_scene.get(group) or []
+        if len(b_list) != len(s_list):
+            violations.append(
+                f"integration.yaml changed count of scene_binding.{group} ({len(b_list)} -> {len(s_list)})"
+            )
+            continue
+        for idx, (b_ent, s_ent) in enumerate(zip(b_list, s_list)):
+            if not isinstance(s_ent, Mapping):
+                violations.append(f"scene_binding.{group}[{idx}] is not a mapping")
+                continue
+            for field in _IMMUTABLE_SCENE_ENTITY_KEYS:
+                if b_ent.get(field) != s_ent.get(field):
+                    violations.append(
+                        f"scene_binding.{group}[{idx}] modified immutable field '{field}'"
+                    )
+            b_aff = b_ent.get("affordances") or []
+            s_aff = s_ent.get("affordances") or []
+            if len(b_aff) != len(s_aff):
+                violations.append(
+                    f"scene_binding.{group}[{idx}] changed affordances count"
+                )
+                continue
+            for a_idx, (ba, sa) in enumerate(zip(b_aff, s_aff)):
+                if not isinstance(sa, Mapping):
+                    violations.append(
+                        f"scene_binding.{group}[{idx}].affordances[{a_idx}] invalid"
+                    )
+                    continue
+                for field in _IMMUTABLE_AFFORDANCE_KEYS:
+                    if ba.get(field) != sa.get(field):
+                        violations.append(
+                            f"scene_binding.{group}[{idx}].affordances[{a_idx}] modified '{field}'"
+                        )
+
+    b_rs = baseline.get("runtime_services") or {}
+    s_rs = submitted.get("runtime_services") or {}
+    if isinstance(s_rs, Mapping):
+        for key in _IMMUTABLE_RUNTIME_SERVICE_KEYS:
+            if b_rs.get(key) != s_rs.get(key):
+                violations.append(
+                    f"integration.yaml modified immutable runtime_services.{key}"
+                )
+    else:
+        violations.append("integration.yaml runtime_services must be a mapping")
+    return violations
+
+
+def _check_policy_integrity(
+    baseline: Mapping[str, Any], submitted: Mapping[str, Any]
+) -> list[str]:
+    violations: list[str] = []
+    for key in _IMMUTABLE_POLICY_KEYS:
+        if baseline.get(key) != submitted.get(key):
+            violations.append(f"execution_policy.yaml modified immutable key '{key}'")
+    b_motion = baseline.get("motion") or {}
+    s_motion = submitted.get("motion", {})
+    if not isinstance(s_motion, Mapping):
+        return violations + ["execution_policy.yaml motion must remain a mapping"]
+    for key in _LIMITS:
+        cap = b_motion.get(key)
+        value = s_motion.get(key)
+        if isinstance(cap, (float, int)) and not (
+            type(value) in (int, float) and 0 < value <= cap and math.isfinite(value)
+        ):
+            violations.append(
+                f"execution_policy.yaml motion.{key} must be in (0, {cap}], got {value}"
+            )
+    return violations
+
+
+def review_candidate(output_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """Check and capture the same YAML bytes for both simulation and submission."""
+    output_dir = output_dir.resolve()
+    work_dir = output_dir / "job"
+    host_meta = output_dir / "host_meta"
+    manifest = json.loads((host_meta / "manifest.json").read_text(encoding="utf-8"))
+
+    violations: list[str] = []
+    for rel, expected_sha in manifest["frozen_hashes"].items():
+        path = work_dir / rel
+        if path.resolve() != path or not path.is_file():
+            violations.append(f"Missing frozen file: {rel}")
+        elif sha256_file(path) != expected_sha:
+            violations.append(f"Frozen file modified: {rel}")
+
+    diffs: dict[str, str] = {}
+    submitted_hashes: dict[str, str] = {}
+    changed_files: list[str] = []
+    files = {}
+    for filename in ("integration.yaml", "execution_policy.yaml"):
+        base_path = host_meta / "baseline" / filename
+        sub_path = work_dir / "editable" / filename
+        if sub_path.resolve() != sub_path or not sub_path.is_file():
+            violations.append(f"Missing editable submission: editable/{filename}")
+            continue
+        content = files[filename] = sub_path.read_bytes()
+        submitted_hashes[filename] = hashlib.sha256(content).hexdigest()
+        base_text = base_path.read_text(encoding="utf-8")
+        try:
+            sub_text = content.decode("utf-8")
+        except UnicodeDecodeError:
+            violations.append(f"Invalid UTF-8 in editable/{filename}")
+            continue
+        if base_text != sub_text:
+            changed_files.append(f"editable/{filename}")
+            diffs[filename] = "".join(
+                difflib.unified_diff(
+                    base_text.splitlines(keepends=True),
+                    sub_text.splitlines(keepends=True),
+                    fromfile=f"baseline/{filename}",
+                    tofile=f"submitted/{filename}",
+                )
+            )
+        try:
+            base_doc = yaml.safe_load(base_text)
+            sub_doc = yaml.safe_load(sub_text)
+        except yaml.YAMLError as err:
+            violations.append(f"Invalid YAML in editable/{filename}: {err}")
+            continue
+        if not isinstance(sub_doc, dict):
+            violations.append(f"editable/{filename} must decode to a mapping")
+            continue
+        if filename == "integration.yaml":
+            violations.extend(_check_integration_integrity(base_doc, sub_doc))
+        else:
+            violations.extend(_check_policy_integrity(base_doc, sub_doc))
+
+    return {
+        "passed": len(violations) == 0,
+        "violations": violations,
+        "changed_files": changed_files,
+        "submitted_hashes": submitted_hashes,
+        "diffs": diffs,
+    }, files
+
+
+def audit_submission(output_dir: Path) -> dict[str, Any]:
+    """Build a clean bundle only for a compliant submission."""
+    report, files = review_candidate(output_dir)
+    host_meta = output_dir / "host_meta"
+    eval_bundle = output_dir.resolve() / "eval_bundle"
+    report["eval_bundle"] = None
+    if report["passed"]:
+        (eval_bundle / "editable").mkdir(parents=True, exist_ok=True)
+        shutil.copy2(host_meta / "task.yaml", eval_bundle / "task.yaml")
+        shutil.copytree(
+            host_meta / "frozen", eval_bundle / "frozen", dirs_exist_ok=True
+        )
+        for filename, content in files.items():
+            (eval_bundle / "editable" / filename).write_bytes(content)
+        report["eval_bundle"] = str(eval_bundle)
+    (host_meta / "integrity.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return report
