@@ -14,192 +14,197 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""IK plus TOPPRA time-parameterization diagnostic adapter."""
+"""Zero-simulator Masked-IK + TOPPRA classical offline baseline for all 5+ robots."""
 
 from __future__ import annotations
 
-import math
+import time
 
 import torch
 
 from embodichain.compute.kinematics._masked_ik import _solve_masked_ik
-
-from embodichain.lab.sim.motion.motion_generator import (
-    MotionGenCfg,
-    MotionGenOptions,
-    MotionGenerator,
+from embodichain.compute.trajectory.toppra import (
+    retime_joint_paths,
+    retime_joint_paths_at_arrivals,
 )
-from embodichain.lab.sim.motion.planners import (
-    MoveType,
-    PlanResult,
-    PlanState,
-    ToppraPlannerCfg,
-    ToppraPlanOptions,
-)
-from embodichain.lab.sim.motion.planners.utils import TrajectorySampleMethod
 
-from ..config import PlannerSpecCfg
-from ..models import BenchmarkCase
-from ..registry import register_planner_adapter
-from .base import PlannerAdapter, PlannerContext
-from ._constraints import _case_modalities, _case_targets
+from ..contracts import MotionCase, OfflinePlanOutput
+from ..robots import quat_to_rotmat
+from .base import OfflinePlanner
 
-__all__ = ["ToppraAdapter"]
+__all__ = ["ToppraOfflinePlanner"]
 
 
-class ToppraAdapter(PlannerAdapter):
-    """Pre-interpolate EEF targets through IK, then run TOPPRA.
+class ToppraOfflinePlanner(OfflinePlanner):
+    """Sequential masked DLS IK + joint interpolation + differentiable Warp TOPPRA."""
 
-    The optional masked-constraint route solves each requested component from
-    the preceding public joint state, then times the resulting joint path.
-    Unused target components and Cartesian reference solutions are never inputs.
-    """
+    def plan(self, case: MotionCase) -> OfflinePlanOutput:
+        dev = self.context.device
+        kin = self.context.kinematics
+        c = case.to(device=dev, dtype=torch.float32)
 
-    configuration_features = frozenset({"masked_constraints"})
-
-    capabilities = frozenset(
-        {"eef_waypoint", "joint_waypoint", "batched", "empty_world", "atomic_skill"}
-    )
-    timing_is_solved = True
-    """TOPPRA solves the time parameterization under velocity and acceleration
-    limits."""
-
-    def __init__(self, spec: PlannerSpecCfg, context: PlannerContext) -> None:
-        super().__init__(spec, context)
-        self.motion_generator: MotionGenerator | None = None
-        if spec.config.get("masked_constraints", False):
-            self.capabilities = self.capabilities | {"masked_constraints"}
-
-    def availability(self) -> tuple[bool, str | None]:
-        """The in-tree TOPPRA implementation needs no optional external package."""
-        return True, None
-
-    def build(self) -> None:
-        """Construct the TOPPRA MotionGenerator."""
-        self.resolve_motion_limits(require_timing=True)
-        self.motion_generator = MotionGenerator(
-            MotionGenCfg(planner_cfg=ToppraPlannerCfg(robot_uid=self.context.robot.uid))
+        sample_dt = float(self.spec.params.get("sample_dt", 0.01))
+        interp_steps = max(2, int(self.spec.params.get("interp_steps_per_segment", 8)))
+        ik_iters = int(self.spec.params.get("ik_iterations", 96))
+        ik_restarts = int(self.spec.params.get("ik_restarts", 6))
+        pos_tol = float(
+            self.spec.params.get(
+                "position_tolerance_m", min(0.005, c.tolerances.position_m * 0.5)
+            )
+        )
+        rot_tol = float(
+            self.spec.params.get(
+                "rotation_tolerance_rad", min(0.05, c.tolerances.orientation_rad * 0.5)
+            )
         )
 
-    def _plan_options(self) -> ToppraPlanOptions:
-        """Return the suite-configured TOPPRA limits and sample count."""
-        limits = self.resolve_motion_limits(require_timing=True)
-        return ToppraPlanOptions(
-            constraints={
-                "velocity": limits["velocity"],
-                "acceleration": limits["acceleration"],
-            },
-            sample_method=TrajectorySampleMethod.QUANTITY,
-            sample_interval=self.context.sample_interval,
-        )
+        if dev.type == "cuda":
+            torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
 
-    def atomic_plan_options(
-        self, *, control_dt: float | None = None
-    ) -> ToppraPlanOptions:
-        """Sample Atomic motion on the host's control clock under suite limits.
+        lower = kin.lower
+        upper = kin.upper
+        current = c.start_qpos.clone()
+        alive = torch.ones((c.batch_size,), dtype=torch.bool, device=dev)
+        waypoint_qs: list[torch.Tensor] = [current.clone()]
 
-        Rest boundaries preserve timing when Atomic Skills insert hand holds.
-        Each stopped segment uses the exact destination period after conservative
-        duration rounding. Direct callers without a host period retain the suite
-        quantity default.
-        """
-        options = self._plan_options()
-        if control_dt is not None:
-            if (
-                isinstance(control_dt, bool)
-                or not math.isfinite(control_dt)
-                or control_dt <= 0
-            ):
-                raise ValueError("control_dt must be positive and finite.")
-            options.sample_method = TrajectorySampleMethod.TIME
-            options.sample_interval = float(control_dt)
-            options.stop_at_waypoints = True
-        return options
+        def _batched_fk_mat(q_bnd: torch.Tensor) -> torch.Tensor:
+            return kin.forward_tcp_matrix(q_bnd)
 
-    def plan(self, case: BenchmarkCase) -> PlanResult:
-        """Plan ordered EEF or joint waypoints through the IK-to-TOPPRA pipeline."""
-        if self.motion_generator is None:
-            raise RuntimeError("TOPPRA adapter must be built before plan().")
-        validity = case.case_parameters.get(
-            "motion_validity", "ordered_cartesian_waypoints"
-        )
-        if validity == "ordered_joint_waypoints":
-            targets = [
-                PlanState.from_qpos(
-                    case.reference_qpos[:, index], move_type=MoveType.JOINT_MOVE
-                )
-                for index in range(case.num_waypoints)
-            ]
-        elif validity == "ordered_cartesian_waypoints":
-            targets = [
-                PlanState.from_xpos(case.target_waypoints[:, index])
-                for index in range(case.num_waypoints)
-            ]
-        elif validity == "ordered_constraint_waypoints":
-            if "masked_constraints" not in self.capabilities:
-                raise ValueError("Enable config.masked_constraints for masked cases.")
-            return self._plan_constraints(case)
-        else:
-            raise ValueError(f"Unsupported motion_validity mode {validity!r}.")
-        return self.motion_generator.generate(
-            targets,
-            MotionGenOptions(
-                start_qpos=case.start_qpos,
-                control_part=self.context.control_part,
-                is_interpolate=True,
-                is_linear=validity == "ordered_cartesian_waypoints",
-                plan_opts=self._plan_options(),
-            ),
-        )
-
-    def _plan_constraints(self, case: BenchmarkCase) -> PlanResult:
-        """Solve sequential component IK and retain failed rows as failures."""
-        assert self.motion_generator is not None
-        robot, part = self.context.robot, self.context.control_part
-        lower, upper = robot.get_qpos_limits(name=part).to(case.start_qpos).unbind(-1)
-        current = case.start_qpos.clone()
-        alive = torch.ones(case.batch_size, dtype=torch.bool, device=current.device)
-        targets = []
-        settings = dict(self.spec.config.get("masked_ik", {}))
-        for modality, target in zip(_case_modalities(case), _case_targets(case)):
-            if modality == "joint":
-                solved = target.qpos
-                valid = torch.isfinite(solved).all(-1) & (
-                    (solved >= lower) & (solved <= upper)
-                ).all(-1)
+        for k, mod in enumerate(c.goal_modalities):
+            if mod == "joint":
+                gq = c.goal_qpos[:, k]
+                ok = torch.isfinite(gq).all(dim=-1) & (
+                    (gq >= lower - 1e-5) & (gq <= upper + 1e-5)
+                ).all(dim=-1)
+                solved = torch.where(ok.unsqueeze(-1), gq, current)
             else:
-                valid, solved = _solve_masked_ik(
-                    target.xpos,
+                target_mat = (
+                    torch.eye(4, dtype=torch.float32, device=dev)
+                    .unsqueeze(0)
+                    .expand(c.batch_size, 4, 4)
+                    .clone()
+                )
+                target_mat[:, :3, 3] = c.goal_position[:, k]
+                target_mat[:, :3, :3] = quat_to_rotmat(c.goal_quaternion[:, k])
+                ok, solved = _solve_masked_ik(
+                    target_mat,
                     current,
                     lower,
                     upper,
-                    lambda q: robot.compute_batch_fk(qpos=q, name=part, to_matrix=True),
-                    modality,
-                    **settings,
+                    _batched_fk_mat,
+                    mod,
+                    iterations=ik_iters,
+                    restarts=ik_restarts,
+                    position_tolerance=pos_tol,
+                    rotation_tolerance=rot_tol,
                 )
-            alive &= valid
-            current = torch.where(alive[:, None], solved, current)
-            targets.append(PlanState.from_qpos(current.clone()))
-        # Match MotionGenerator's failed-row contract even when an earlier
-        # component was solved: a failed request is a stationary start hold.
-        for target in targets:
-            target.qpos = torch.where(alive[:, None], target.qpos, case.start_qpos)
-        result = self.motion_generator.generate(
-            targets,
-            MotionGenOptions(
-                start_qpos=case.start_qpos,
-                control_part=part,
-                is_interpolate=True,
-                is_linear=False,
-                plan_opts=self._plan_options(),
-            ),
+            alive &= ok
+            current = torch.where(alive.unsqueeze(-1), solved, current)
+            waypoint_qs.append(current.clone())
+
+        ok_indices = alive.nonzero(as_tuple=False).squeeze(-1)
+        if ok_indices.numel() == 0:
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+            wall_ms = (time.perf_counter() - t0) * 1e3
+            hold_pos = c.start_qpos.unsqueeze(1)
+            return OfflinePlanOutput(
+                positions=hold_pos,
+                velocities=torch.zeros_like(hold_pos),
+                time_deltas=torch.zeros(
+                    (c.batch_size, 1), dtype=torch.float32, device=dev
+                ),
+                valid_steps=torch.ones((c.batch_size,), dtype=torch.int64, device=dev),
+                reported_success=torch.zeros(
+                    (c.batch_size,), dtype=torch.bool, device=dev
+                ),
+                plan_wall_time_ms=wall_ms,
+                timing_is_solved=True,
+            )
+
+        # Build piecewise-linear joint knot array (B_ok, 1 + K * interp_steps, D)
+        segments: list[torch.Tensor] = [
+            waypoint_qs[0].index_select(0, ok_indices).unsqueeze(1)
+        ]
+        visit_knots: list[int] = []
+        knot_cursor = 0
+        alphas = torch.linspace(
+            0.0, 1.0, interp_steps + 1, dtype=torch.float32, device=dev
+        )[1:].view(1, interp_steps, 1)
+        for k in range(c.num_goals):
+            q0 = waypoint_qs[k].index_select(0, ok_indices).unsqueeze(1)
+            q1 = waypoint_qs[k + 1].index_select(0, ok_indices).unsqueeze(1)
+            seg = q0 + alphas * (q1 - q0)
+            segments.append(seg)
+            knot_cursor += interp_steps
+            if c.goal_stop_required[k]:
+                visit_knots.append(knot_cursor)
+
+        dense_path = torch.cat(segments, dim=1)
+        v_lim = torch.tensor(c.limits.velocity_rad_s, dtype=torch.float32, device=dev)
+        a_lim = torch.tensor(
+            c.limits.acceleration_rad_s2, dtype=torch.float32, device=dev
         )
-        result.success &= alive.to(result.success.device)
-        return result
 
-    def close(self) -> None:
-        """Drop the motion generator through the common planner lifecycle."""
-        self._close_motion_generator()
+        if visit_knots:
+            arrivals = (
+                torch.tensor(visit_knots, dtype=torch.int64, device=dev)
+                .unsqueeze(0)
+                .expand(ok_indices.numel(), len(visit_knots))
+                .contiguous()
+            )
+            q_rt, qd_rt, qdd_rt, dt_rt, top_ok, len_rt, _ = (
+                retime_joint_paths_at_arrivals(
+                    dense_path,
+                    v_lim,
+                    a_lim,
+                    arrivals,
+                    sample_dt=sample_dt,
+                    output_dtype=torch.float32,
+                )
+            )
+        else:
+            q_rt, qd_rt, qdd_rt, dt_rt, top_ok, len_rt = retime_joint_paths(
+                dense_path,
+                v_lim,
+                a_lim,
+                sample_dt=sample_dt,
+                output_dtype=torch.float32,
+            )
 
+        if dev.type == "cuda":
+            torch.cuda.synchronize(dev)
+        wall_ms = (time.perf_counter() - t0) * 1e3
 
-register_planner_adapter("toppra", ToppraAdapter)
+        m_max = max(int(q_rt.shape[1]), 1)
+        out_pos = c.start_qpos.unsqueeze(1).expand(c.batch_size, m_max, c.dof).clone()
+        out_vel = torch.zeros_like(out_pos)
+        out_acc = torch.zeros_like(out_pos)
+        out_dt = torch.zeros((c.batch_size, m_max), dtype=torch.float32, device=dev)
+        out_len = torch.ones((c.batch_size,), dtype=torch.int64, device=dev)
+        out_ok = torch.zeros((c.batch_size,), dtype=torch.bool, device=dev)
+
+        ok_rows = [int(v) for v in ok_indices.detach().cpu().tolist()]
+        top_ok_list = [bool(v) for v in top_ok.detach().cpu().tolist()]
+        len_rt_list = [int(v) for v in len_rt.detach().cpu().tolist()]
+        for local_i, r in enumerate(ok_rows):
+            ln = len_rt_list[local_i]
+            if top_ok_list[local_i] and ln >= 1:
+                out_pos[r, :ln] = q_rt[local_i, :ln]
+                out_vel[r, :ln] = qd_rt[local_i, :ln]
+                out_acc[r, :ln] = qdd_rt[local_i, :ln]
+                out_dt[r, :ln] = dt_rt[local_i, :ln]
+                out_len[r] = ln
+                out_ok[r] = True
+
+        return OfflinePlanOutput(
+            positions=out_pos,
+            velocities=out_vel,
+            accelerations=out_acc,
+            time_deltas=out_dt,
+            valid_steps=out_len,
+            reported_success=out_ok,
+            plan_wall_time_ms=wall_ms,
+            timing_is_solved=True,
+        )

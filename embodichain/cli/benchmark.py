@@ -21,8 +21,8 @@ Usage examples::
     embodichain benchmark rl --tasks push_cube --algorithms ppo --suite default
     embodichain benchmark rl --rebuild-report-only
     embodichain benchmark robotics-kinematic-solver -s pytorch
-    embodichain benchmark motion-generation --suite motion_panda_free_space_smoke
-    embodichain benchmark motion-generation --suite atomic_franka_robotiq_smoke
+    embodichain benchmark motion-generation --suite franka_smoke
+    embodichain benchmark motion-generation --suite franka_standard
     embodichain benchmark atomic-skill-profile --smoke
     embodichain benchmark grasp-pose-generator --device cuda
     embodichain benchmark workspace-analyzer
@@ -253,9 +253,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     # -- motion-generation ---------------------------------------------------
     motion_generation_parser = subparsers.add_parser(
         "motion-generation",
-        help="Compare planners with Motion Planning or Atomic Skills suites.",
+        help="Compare Offline Planners and Online Reactive Controllers on Motion Generation suites.",
         description=(
-            "Compare planners with Motion Planning or Atomic Skills suites. "
+            "Compare Offline Planners and Online Reactive Controllers on Motion Generation suites. "
             "Use --suite to select the cases and robot."
         ),
     )

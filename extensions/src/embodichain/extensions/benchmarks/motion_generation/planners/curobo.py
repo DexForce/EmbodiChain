@@ -14,283 +14,449 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""cuRobo primary-baseline adapter for an empty collision world."""
+"""GPU cuRobo V2 offline planner adapter with per-case limits, SceneSpec obstacles, and headless lifecycle."""
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
+import time
+from typing import Any
 
 import torch
 
-from embodichain.lab.sim.motion.motion_generator import (
-    MotionGenCfg,
-    MotionGenOptions,
-    MotionGenerator,
+from embodichain.compute.kinematics._masked_ik import _solve_masked_ik
+
+from ..contracts import (
+    MeshObstacle,
+    MotionCase,
+    OfflinePlanOutput,
+    PrimitiveObstacle,
+    SceneSpec,
 )
-from embodichain.lab.sim.motion.planners import (
-    CuroboAutoGenCfg,
-    CuroboPlanOptions,
-    CuroboPlannerCfg,
-    CuroboWorldCfg,
-    MoveType,
-    PlanResult,
-)
+from ..robots import build_sim_robot_cfg, quat_to_rotmat
+from .base import OfflinePlanner
 
-from ..config import PlannerSpecCfg
-from ..models import BenchmarkCase
-from ..limits import resolve_dynamic_limit, resolve_robot_velocity_limits
-from ..registry import register_planner_adapter
-from .base import PlannerAdapter, PlannerContext
-from ._constraints import _case_modalities, _case_targets
-
-__all__ = ["CuroboAdapter"]
+__all__ = ["CuroboOfflinePlanner"]
 
 
-class CuroboAdapter(PlannerAdapter):
-    """Run cuRobo with a frozen, empty-world operational configuration."""
+def _scene_cache_digest(scene: SceneSpec | None) -> str:
+    """Return a canonical digest identifying static obstacle geometry in ``scene``."""
+    if scene is None or (
+        not scene.primitives and not scene.meshes and scene.esdf_path is None
+    ):
+        return "empty"
+    if scene.esdf_path is not None and not scene.primitives and not scene.meshes:
+        raise ValueError(
+            "CuroboOfflinePlanner does not support external esdf_path without primitive/mesh obstacles."
+        )
+    payload = {
+        "scene_id": scene.scene_id,
+        "primitives": [
+            {
+                "id": p.id,
+                "kind": p.kind,
+                "position_m": [round(float(v), 7) for v in p.position_m],
+                "quaternion_xyzw": [round(float(v), 7) for v in p.quaternion_xyzw],
+                "dimensions_m": [round(float(v), 7) for v in p.dimensions_m],
+            }
+            for p in scene.primitives
+        ],
+        "meshes": [
+            {
+                "id": m.id,
+                "mesh_path": m.mesh_path,
+                "position_m": [round(float(v), 7) for v in m.position_m],
+                "quaternion_xyzw": [round(float(v), 7) for v in m.quaternion_xyzw],
+                "scale": [round(float(v), 7) for v in m.scale],
+            }
+            for m in scene.meshes
+        ],
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 
-    configuration_features = frozenset({"masked_constraints"})
 
-    capabilities = frozenset(
-        {
-            "eef_waypoint",
-            "joint_waypoint",
-            "batched",
-            "empty_world",
-            "atomic_skill",
-        }
+def _pose_matrix_b1(
+    position_m: tuple[float, float, float],
+    quaternion_xyzw: tuple[float, float, float, float],
+    ref_to_curobo_base: torch.Tensor,
+) -> torch.Tensor:
+    pose = torch.eye(4, dtype=torch.float32)
+    pose[:3, :3] = quat_to_rotmat(torch.tensor(quaternion_xyzw, dtype=torch.float32))
+    pose[:3, 3] = torch.tensor(position_m, dtype=torch.float32)
+    projected = ref_to_curobo_base @ pose
+    return projected.unsqueeze(0).contiguous()
+
+
+def _primitive_to_shape_desc(prim: PrimitiveObstacle) -> Any:
+    from embodichain.lab.sim.objects.rigid_object import (
+        CollisionShapeDesc,
+        RigidBodyShape,
     )
-    model_revision = "curobo-v2-fast"
-    separate_prepare = True
-    timing_is_solved = True
-    """cuRobo optimizes the trajectory's timing under its own dynamic limits."""
 
-    def __init__(self, spec: PlannerSpecCfg, context: PlannerContext) -> None:
+    identity = torch.eye(4, dtype=torch.float32)
+    if prim.kind == "box":
+        half = torch.tensor(
+            [0.5 * float(d) for d in prim.dimensions_m], dtype=torch.float32
+        )
+        return CollisionShapeDesc(
+            name=prim.id,
+            shape_type=RigidBodyShape.BOX,
+            local_pose=identity,
+            half_extents=half,
+        )
+    if prim.kind == "sphere":
+        return CollisionShapeDesc(
+            name=prim.id,
+            shape_type=RigidBodyShape.SPHERE,
+            local_pose=identity,
+            radius=float(prim.dimensions_m[0]),
+        )
+    if prim.kind == "cylinder":
+        import trimesh
+
+        radius = float(prim.dimensions_m[0])
+        height = float(prim.dimensions_m[1])
+        cyl = trimesh.creation.cylinder(radius=radius, height=height, sections=64)
+        return CollisionShapeDesc(
+            name=prim.id,
+            shape_type=RigidBodyShape.CONVEX,
+            local_pose=identity,
+            vertices=torch.as_tensor(cyl.vertices, dtype=torch.float32),
+            triangles=torch.as_tensor(cyl.faces, dtype=torch.int32),
+        )
+    raise ValueError(f"Unsupported PrimitiveObstacle kind {prim.kind!r}")
+
+
+def _mesh_to_shape_desc(mesh_obs: MeshObstacle) -> Any:
+    import trimesh
+    from embodichain.lab.sim.objects.rigid_object import (
+        CollisionShapeDesc,
+        RigidBodyShape,
+    )
+
+    loaded = trimesh.load(mesh_obs.mesh_path, force="mesh")
+    scale = torch.tensor(mesh_obs.scale, dtype=torch.float32).unsqueeze(0)
+    verts = torch.as_tensor(loaded.vertices, dtype=torch.float32) * scale
+    tris = torch.as_tensor(loaded.faces, dtype=torch.int32)
+    return CollisionShapeDesc(
+        name=mesh_obs.id,
+        shape_type=RigidBodyShape.MESH,
+        local_pose=torch.eye(4, dtype=torch.float32),
+        vertices=verts,
+        triangles=tris,
+    )
+
+
+def _build_curobo_scene_snapshots(
+    scene: SceneSpec | None,
+    *,
+    ref_to_curobo_base: torch.Tensor,
+) -> dict[str, Any] | None:
+    """Convert ``SceneSpec`` obstacles into ``CollisionObjectSnapshot`` providers."""
+    if scene is None or (not scene.primitives and not scene.meshes):
+        return None
+
+    from embodichain.lab.sim.scene.collision_sources import CollisionObjectSnapshot
+
+    snapshots: dict[str, Any] = {}
+    for prim in scene.primitives:
+        shape = _primitive_to_shape_desc(prim)
+        pose_b1 = _pose_matrix_b1(
+            prim.position_m, prim.quaternion_xyzw, ref_to_curobo_base
+        )
+        snapshots[prim.id] = CollisionObjectSnapshot(
+            shapes=(shape,),
+            pose=pose_b1,
+            provenance="benchmark_scene_spec_primitive",
+        )
+    for mesh_obs in scene.meshes:
+        shape = _mesh_to_shape_desc(mesh_obs)
+        pose_b1 = _pose_matrix_b1(
+            mesh_obs.position_m, mesh_obs.quaternion_xyzw, ref_to_curobo_base
+        )
+        snapshots[mesh_obs.id] = CollisionObjectSnapshot(
+            shapes=(shape,),
+            pose=pose_b1,
+            provenance="benchmark_scene_spec_mesh",
+        )
+    return snapshots or None
+
+
+class CuroboOfflinePlanner(OfflinePlanner):
+    """GPU cuRobo V2 offline planner via EmbodiChain headless SimulationManager."""
+
+    def __init__(self, spec: Any, context: Any) -> None:
         super().__init__(spec, context)
-        self.motion_generator: MotionGenerator | None = None
-        if spec.config.get("masked_constraints", False):
-            self.capabilities = self.capabilities | {"masked_constraints"}
+        self._sim: Any = None
+        self._sim_robot: Any = None
+        self._sim_batch_size: int | None = None
+        self._generators: dict[tuple[Any, ...], Any] = {}
 
     def availability(self) -> tuple[bool, str | None]:
-        """Require both CUDA and the optional cuRobo runtime."""
-        if not torch.cuda.is_available():
-            return False, "cuRobo requires CUDA, but CUDA is unavailable."
+        if self.context.device.type != "cuda" or not torch.cuda.is_available():
+            return False, "cuRobo requires a CUDA device."
         if importlib.util.find_spec("curobo") is None:
-            return False, "cuRobo is not installed; install one of the cuRobo extras."
+            return False, "curobo package is not installed."
         return True, None
 
-    def _backend_motion_limits(self) -> dict[str, list[float]]:
-        """Map common control-part budgets into cuRobo's active-joint order."""
-        limits = self.resolve_motion_limits(require_timing=True)
-        robot = self.context.robot
-        active_ids = list(robot.active_joint_ids)
+    def _destroy_sim(self) -> None:
+        from embodichain.lab.sim import SimulationManager
+
+        for gen in self._generators.values():
+            if hasattr(gen, "close"):
+                gen.close()
+        self._generators.clear()
+        if self._sim is not None:
+            try:
+                self._sim.destroy(exit_process=False)
+            finally:
+                SimulationManager.flush_cleanup_queue()
+        self._sim = None
+        self._sim_robot = None
+        self._sim_batch_size = None
+
+    def _ensure_sim(self, batch_size: int) -> Any:
+        if self._sim is not None and self._sim_batch_size == batch_size:
+            return self._sim_robot
+        self._destroy_sim()
+
+        from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+        from embodichain.lab.sim.cfg import DefaultPhysicsCfg
+
+        self._sim = SimulationManager(
+            SimulationManagerCfg(
+                headless=True,
+                sim_device=str(self.context.device),
+                num_envs=batch_size,
+                arena_space=2.0,
+                physics_cfg=DefaultPhysicsCfg(),
+            ),
+            requires_native_renderer=False,
+        )
+        robot_cfg = build_sim_robot_cfg(self.context.robot)
+        self._sim_robot = self._sim.add_robot(cfg=robot_cfg)
+        self._sim.init_gpu_physics()
+        self._sim_batch_size = batch_size
+        return self._sim_robot
+
+    def _policy_ref_to_curobo_base(self, robot: Any) -> torch.Tensor:
+        """Transform from benchmark policy reference frame to cuRobo's URDF root frame."""
+        sim_base = (
+            robot.get_local_pose(to_matrix=True)[0].detach().to("cpu", torch.float32)
+        )
+        part_base = (
+            robot.get_control_part_base_pose("arm", to_matrix=True)[0]
+            .detach()
+            .to("cpu", torch.float32)
+        )
+        off = self.context.robot.policy_reference_offset
+        ref_offset = torch.eye(4, dtype=torch.float32)
+        ref_offset[:3, :3] = quat_to_rotmat(torch.tensor(off[3:7], dtype=torch.float32))
+        ref_offset[:3, 3] = torch.tensor(off[:3], dtype=torch.float32)
+        return torch.linalg.inv(sim_base) @ part_base @ ref_offset
+
+    def _get_generator(
+        self,
+        batch_size: int,
+        vel_rad_s: tuple[float, ...],
+        acc_rad_s2: tuple[float, ...],
+        scene: SceneSpec | None,
+    ) -> Any:
+        robot = self._ensure_sim(batch_size)
+        scene_digest = _scene_cache_digest(scene)
+        key = (batch_size, scene_digest, *vel_rad_s, *acc_rad_s2)
+        if key in self._generators:
+            return self._generators[key]
+
+        from embodichain.lab.sim.motion.motion_generator import (
+            MotionGenCfg,
+            MotionGenerator,
+        )
+        from embodichain.lab.sim.motion.planners import (
+            CuroboAutoGenCfg,
+            CuroboPlannerCfg,
+            CuroboWorldCfg,
+        )
         from embodichain.lab.sim.motion.planners.curobo.curobo_yaml import (
             _curobo_joint_limits,
         )
 
         defaults = _curobo_joint_limits(robot)
-        # Explicit requests are positive; the production exporter intersects
-        # these with Robot caps again, retaining zero caps on locked joints.
-        velocity = [value if value > 0 else 0.2 for value in defaults["max_velocity"]]
-        acceleration = defaults["max_acceleration"]
-        # Atomic dual-arm calls share one generator but switch motion parts.
-        # Apply the suite budget to every configured kinematic chain, retaining
-        # each chain's own effective Robot speed caps.
-        solver_parts = getattr(getattr(robot, "cfg", None), "solver_cfg", {}) or {}
-        parts = list(dict.fromkeys([self.context.control_part, *solver_parts]))
-        for part in parts:
-            controlled_ids = list(robot.get_joint_ids(part))
-            if any(index not in active_ids for index in controlled_ids):
-                raise ValueError(
-                    "cuRobo control parts must contain only active joints."
-                )
-            if part == self.context.control_part:
-                part_limits = limits
-            else:
-                reference = torch.empty(0, dtype=torch.float64)
-                speed = resolve_robot_velocity_limits(
-                    robot,
-                    part,
-                    self.context.joint_velocity_limit_rad_s,
-                    reference,
-                    dof=len(controlled_ids),
-                )
-                accel = resolve_dynamic_limit(
-                    self.context.joint_acceleration_limit_rad_s2,
-                    len(controlled_ids),
-                    reference,
-                )
-                if speed is None or accel is None:
-                    raise ValueError(
-                        f"Timed planning requires motion limits for {part!r}."
-                    )
-                part_limits = {
-                    "velocity": speed.tolist(),
-                    "acceleration": accel.tolist(),
-                }
-            for column, joint_id in enumerate(controlled_ids):
-                speed = part_limits["velocity"][column]
-                if speed <= 0:
-                    raise ValueError(
-                        "cuRobo cannot plan a joint with a zero velocity limit."
-                    )
-                index = active_ids.index(joint_id)
-                velocity[index] = speed
-                acceleration[index] = part_limits["acceleration"][column]
-        for key, actual in (
-            ("max_velocity", velocity),
-            ("max_acceleration", acceleration),
-        ):
-            if key in self.spec.config:
-                requested = torch.as_tensor(self.spec.config[key], dtype=torch.float64)
-                if not torch.allclose(
-                    requested, torch.tensor(actual, dtype=torch.float64)
-                ):
-                    raise ValueError(
-                        f"Planner config.{key} differs from the suite motion budget."
-                    )
-        return {"max_velocity": velocity, "max_acceleration": acceleration}
+        active_ids = list(robot.active_joint_ids)
+        controlled_ids = list(robot.get_joint_ids("arm"))
 
-    def build(self) -> None:
-        """Construct MotionGenerator without materializing its lazy backend."""
-        limits = self._backend_motion_limits()
-        values = self.spec.config
-        world_values = dict(values.get("world", {}))
-        auto_values = dict(values.get("auto_gen", {}))
-        if bool(world_values.get("multi_env", False)):
-            raise ValueError(
-                "The current cuRobo benchmark adapter requires one shared empty world "
-                "with world.multi_env=false."
-            )
+        max_v = [v if v > 0 else 0.2 for v in defaults["max_velocity"]]
+        max_a = list(defaults["max_acceleration"])
+        for col, j_id in enumerate(controlled_ids):
+            idx = active_ids.index(j_id)
+            max_v[idx] = float(vel_rad_s[col])
+            max_a[idx] = float(acc_rad_s2[col])
+
+        ref_to_base = self._policy_ref_to_curobo_base(robot)
+        rigid_objects = _build_curobo_scene_snapshots(
+            scene, ref_to_curobo_base=ref_to_base
+        )
+
+        params = self.spec.params
         world = CuroboWorldCfg(
-            rigid_objects=None,
-            voxel_size=float(world_values.get("voxel_size", 0.01)),
-            voxel_padding=float(world_values.get("voxel_padding", 0.1)),
+            rigid_objects=rigid_objects,
+            voxel_size=float(params.get("voxel_size", 0.01)),
+            voxel_padding=float(params.get("voxel_padding", 0.1)),
             dynamic_obstacle_names=[],
             multi_env=False,
         )
         planner_cfg = CuroboPlannerCfg(
-            robot_uid=self.context.robot.uid,
-            max_velocity=limits["max_velocity"],
-            max_acceleration=limits["max_acceleration"],
+            robot_uid=robot.uid,
+            max_velocity=max_v,
+            max_acceleration=max_a,
             world=world,
-            auto_gen=CuroboAutoGenCfg(**auto_values),
-            collision_activation_distance=float(
-                values.get("collision_activation_distance", 0.01)
+            auto_gen=CuroboAutoGenCfg(
+                sphere_density=float(params.get("sphere_density", 0.1)),
+                iterations=int(params.get("auto_gen_iterations", 100)),
             ),
-            position_tolerance=values.get("position_tolerance", 0.005),
-            orientation_tolerance=values.get("orientation_tolerance", 0.05),
-            use_runtime_tcp=values.get("use_runtime_tcp", False),
-            max_attempts=int(values.get("max_attempts", 5)),
-            max_planning_time=values.get("max_planning_time"),
-            cuda_device=values.get("cuda_device"),
-            use_cuda_graph=bool(values.get("use_cuda_graph", True)),
-            cuda_graph_fallback=bool(values.get("cuda_graph_fallback", True)),
-            interpolation_dt=float(values.get("interpolation_dt", 0.025)),
-            graph_planner_algorithm=values.get("graph_planner_algorithm", "rrt"),
-            enable_timeopt=values.get("enable_timeopt", True),
-            preserve_plan_samples=bool(values.get("preserve_plan_samples", True)),
-            warmup_iterations=int(values.get("warmup_iterations", 1)),
+            collision_activation_distance=float(
+                params.get("collision_activation_distance", 0.03)
+            ),
+            position_tolerance=float(params.get("position_tolerance", 0.005)),
+            orientation_tolerance=float(params.get("orientation_tolerance", 0.05)),
+            max_attempts=int(params.get("max_attempts", 4)),
+            max_planning_time=float(params.get("max_planning_time", 3.0)),
+            use_cuda_graph=bool(params.get("use_cuda_graph", True)),
+            cuda_graph_fallback=bool(params.get("cuda_graph_fallback", True)),
+            interpolation_dt=float(params.get("sample_dt", 0.01)),
+            enable_timeopt=True,
+            preserve_plan_samples=True,
+            warmup_iterations=int(params.get("warmup_iterations", 1)),
         )
-        self.motion_generator = MotionGenerator(MotionGenCfg(planner_cfg=planner_cfg))
+        gen = MotionGenerator(MotionGenCfg(planner_cfg=planner_cfg))
+        self._generators[key] = gen
+        return gen
 
-    def _case_move_types(self, case: BenchmarkCase) -> list[MoveType]:
-        """Return every backend needed by an ordered, possibly mixed request."""
-        if (
-            case.case_parameters.get("motion_validity")
-            == "ordered_constraint_waypoints"
-            and "masked_constraints" not in self.capabilities
-        ):
-            raise ValueError("Enable config.masked_constraints for masked cases.")
-        return list(
-            dict.fromkeys(
-                MoveType.JOINT_MOVE if value == "joint" else MoveType.EEF_MOVE
-                for value in _case_modalities(case)
-            )
+    def plan(self, case: MotionCase) -> OfflinePlanOutput:
+        from embodichain.lab.sim.motion.motion_generator import MotionGenOptions
+        from embodichain.lab.sim.motion.planners import (
+            CuroboPlanOptions,
+            MoveType,
+            PlanState,
         )
 
-    def atomic_plan_options(
-        self, *, control_dt: float | None = None
-    ) -> CuroboPlanOptions:
-        """Use the same configured suite limits for preparation and Atomic calls.
+        dev = self.context.device
+        kin = self.context.kinematics
+        c = case.to(device=dev, dtype=torch.float32)
+        gen = self._get_generator(
+            c.batch_size,
+            c.limits.velocity_rad_s,
+            c.limits.acceleration_rad_s2,
+            c.scene,
+        )
+        all_pure_pose = all(m == "pose" for m in c.goal_modalities)
+        move_type = MoveType.EEF_MOVE if all_pure_pose else MoveType.JOINT_MOVE
+        gen.planner.prepare_backend(
+            control_part="arm",
+            batch_size=c.batch_size,
+            move_type=move_type,
+        )
 
-        Args:
-            control_dt: Host command clock; cuRobo retains native solved timing.
+        torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
 
-        Returns:
-            Options retaining the generator's full active-joint budget vectors.
-        """
-        return CuroboPlanOptions()
+        all_pure_joint = all(m == "joint" for m in c.goal_modalities)
+        alive = torch.ones((c.batch_size,), dtype=torch.bool, device=dev)
 
-    def _case_control_parts(self, case: BenchmarkCase) -> list[str]:
-        parts = case.case_parameters.get("control_parts", {})
-        return list(
-            dict.fromkeys(
-                values["motion"]
-                for values in parts.values()
-                if isinstance(values, dict) and "motion" in values
-            )
-        ) or [self.context.control_part]
-
-    def prepare(self, case: BenchmarkCase) -> dict[str, object]:
-        """Materialize and warm the backend required by the benchmark case."""
-        if self.motion_generator is None:
-            raise RuntimeError("cuRobo adapter must be built before prepare().")
-        planner = self.motion_generator.planner
-        prepared = [
-            planner.prepare_backend(
-                control_part=part,
-                batch_size=case.batch_size,
-                move_type=move_type,
-            )
-            for part in self._case_control_parts(case)
-            for move_type in self._case_move_types(case)
-        ]
-        return prepared[0] if len(prepared) == 1 else {"backends": prepared}
-
-    def prepare_cases(self, cases: list[BenchmarkCase]) -> dict[str, object]:
-        """Prepare every distinct batch-size and planning-mode backend."""
-        if not cases:
-            raise ValueError("prepare_cases requires at least one supported case.")
-        if self.motion_generator is None:
-            raise RuntimeError("cuRobo adapter must be built before prepare_cases().")
-        prepared = []
-        seen = set()
-        for case in cases:
-            for part in self._case_control_parts(case):
-                for move_type in self._case_move_types(case):
-                    key = (case.batch_size, part, move_type)
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    prepared.append(
-                        self.motion_generator.planner.prepare_backend(
-                            control_part=part,
-                            batch_size=case.batch_size,
-                            move_type=move_type,
-                        )
+        if all_pure_pose:
+            targets = []
+            for k in range(c.num_goals):
+                mat = (
+                    torch.eye(4, dtype=torch.float32, device=dev)
+                    .unsqueeze(0)
+                    .expand(c.batch_size, 4, 4)
+                    .clone()
+                )
+                mat[:, :3, 3] = c.goal_position[:, k]
+                mat[:, :3, :3] = quat_to_rotmat(c.goal_quaternion[:, k])
+                targets.append(PlanState(xpos=mat, move_type=MoveType.EEF_MOVE))
+        elif all_pure_joint:
+            targets = [
+                PlanState(qpos=c.goal_qpos[:, k], move_type=MoveType.JOINT_MOVE)
+                for k in range(c.num_goals)
+            ]
+        else:
+            current = c.start_qpos.clone()
+            targets = []
+            for k, mod in enumerate(c.goal_modalities):
+                if mod == "joint":
+                    solved = c.goal_qpos[:, k]
+                    ok = torch.isfinite(solved).all(dim=-1)
+                else:
+                    mat = (
+                        torch.eye(4, dtype=torch.float32, device=dev)
+                        .unsqueeze(0)
+                        .expand(c.batch_size, 4, 4)
+                        .clone()
                     )
-        return {"backends": prepared}
+                    mat[:, :3, 3] = c.goal_position[:, k]
+                    mat[:, :3, :3] = quat_to_rotmat(c.goal_quaternion[:, k])
+                    ok, solved = _solve_masked_ik(
+                        mat,
+                        current,
+                        kin.lower,
+                        kin.upper,
+                        kin.forward_tcp_matrix,
+                        mod,
+                    )
+                alive &= ok
+                current = torch.where(alive.unsqueeze(-1), solved, c.start_qpos)
+                targets.append(
+                    PlanState(qpos=current.clone(), move_type=MoveType.JOINT_MOVE)
+                )
 
-    def plan(self, case: BenchmarkCase) -> PlanResult:
-        """Plan all ordered Cartesian or joint waypoints in one call."""
-        if self.motion_generator is None:
-            raise RuntimeError("cuRobo adapter must be built before plan().")
-        self._case_move_types(case)
-        targets = _case_targets(case)
-        modalities = _case_modalities(case)
-        return self.motion_generator.generate(
+        res = gen.generate(
             targets,
             MotionGenOptions(
-                start_qpos=case.start_qpos,
-                control_part=self.context.control_part,
-                plan_opts=CuroboPlanOptions(waypoint_modalities=modalities),
+                start_qpos=c.start_qpos,
+                control_part="arm",
+                plan_opts=CuroboPlanOptions(),
             ),
+        )
+        torch.cuda.synchronize(dev)
+        wall_ms = (time.perf_counter() - t0) * 1e3
+
+        pos = res.positions.to(device=dev, dtype=torch.float32)
+        vel = (
+            res.velocities.to(device=dev, dtype=torch.float32)
+            if getattr(res, "velocities", None) is not None
+            else None
+        )
+        dt = res.dt.to(device=dev, dtype=torch.float32)
+        if dt.ndim == 1:
+            dt = dt.unsqueeze(0).expand(c.batch_size, -1).clone()
+        if dt.shape[1] > 0:
+            dt = dt.clone()
+            dt[:, 0] = 0.0
+
+        rep_ok = res.success.to(device=dev, dtype=torch.bool) & alive
+        if dt.shape[1] <= 1:
+            valid_steps = torch.ones((c.batch_size,), dtype=torch.int64, device=dev)
+        else:
+            step_idx = torch.arange(
+                2, dt.shape[1] + 1, dtype=torch.int64, device=dev
+            ).unsqueeze(0)
+            valid_steps = torch.where(
+                dt[:, 1:] > 0.0, step_idx, torch.ones_like(step_idx)
+            ).amax(dim=-1)
+
+        return OfflinePlanOutput(
+            positions=pos,
+            velocities=vel,
+            time_deltas=dt,
+            valid_steps=valid_steps,
+            reported_success=rep_ok,
+            plan_wall_time_ms=wall_ms,
+            timing_is_solved=True,
         )
 
     def close(self) -> None:
-        """Destroy cached cuRobo graph and planner resources."""
-        self._close_motion_generator()
-
-
-register_planner_adapter("curobo", CuroboAdapter)
+        self._destroy_sim()

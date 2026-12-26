@@ -1,0 +1,6 @@
+suites:
+- franka_standard
+- piper_standard
+- ur5_standard
+- tianji_left_standard
+- w1_standard

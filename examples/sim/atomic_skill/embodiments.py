@@ -276,8 +276,8 @@ def create_embodiment(args: argparse.Namespace) -> EmbodimentCfg:
     if args.robot in ("ur5", "w1_030"):
         _mount_grippers(args, cfg)
     elif args.robot == "franka":
-        from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
-            _create_franka_native_hand_cfg,
+        from embodichain.extensions.robots.franka.panda import (
+            create_franka_native_hand_cfg as _create_franka_native_hand_cfg,
         )
 
         cfg.robot_cfg = _create_franka_native_hand_cfg({"init_rot": (0, 0, 180)})

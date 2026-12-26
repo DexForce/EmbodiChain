@@ -604,7 +604,10 @@ def test_benchmark_help_distinguishes_benchmark_domains(
 
     output = " ".join(capsys.readouterr().out.split())
     assert "motion-generation" in output
-    assert "Motion Planning or Atomic Skills suites" in output
+    assert (
+        "Compare Offline Planners and Online Reactive Controllers on Motion Generation suites."
+        in output
+    )
     assert "atomic-skill-profile" in output
     assert not re.search(r"\batomic-action\b(?!-profile)", output)
     assert "Profile individual atomic skills" in output
@@ -613,35 +616,44 @@ def test_benchmark_help_distinguishes_benchmark_domains(
 
 
 @pytest.mark.parametrize(
-    ("suite_args", "expected_suite"),
+    ("suite_args", "expected_suites"),
     [
-        ([], "motion_panda_free_space_smoke"),
-        (
-            ["--suite", "motion_ur5_free_space_coverage"],
-            "motion_ur5_free_space_coverage",
-        ),
-        (["--suite", "atomic_franka_robotiq_smoke"], "atomic_franka_robotiq_smoke"),
+        ([], ["franka_smoke"]),
+        (["--suite", "ur5_standard"], ["ur5_standard"]),
+        (["--suite", "all_robots_smoke"], ["all_robots_smoke"]),
     ],
 )
 def test_motion_generation_dispatch_selects_suite(
     monkeypatch: pytest.MonkeyPatch,
     suite_args: list[str],
-    expected_suite: str,
+    expected_suites: list[str],
 ) -> None:
-    """The domain command forwards either family and its canonical default."""
-    from embodichain.extensions.benchmarks.motion_generation import cli as run_benchmark
+    """The domain command forwards suite selection and method filters to run_from_args."""
+    from embodichain.extensions.benchmarks.motion_generation import cli as mg_cli
 
     received: dict[str, object] = {}
 
-    def fake_run_all_benchmarks(**kwargs: object) -> None:
-        received.update(kwargs)
+    def fake_run_from_args(args: object) -> None:
+        received["suite"] = getattr(args, "suite")
+        received["methods"] = getattr(args, "methods")
+        received["compile"] = getattr(args, "compile")
 
-    monkeypatch.setattr(run_benchmark, "run_all_benchmarks", fake_run_all_benchmarks)
+    monkeypatch.setattr(mg_cli, "run_from_args", fake_run_from_args)
 
-    cli.main(["benchmark", "motion-generation", *suite_args, "--algorithms", "toppra"])
+    cli.main(
+        [
+            "benchmark",
+            "motion-generation",
+            *suite_args,
+            "--methods",
+            "toppra",
+            "--compile",
+        ]
+    )
 
-    assert received["suite_name"] == expected_suite
-    assert received["algorithms"] == ["toppra"]
+    assert received["suite"] == expected_suites
+    assert received["methods"] == ["toppra"]
+    assert received["compile"] is True
 
 
 def test_atomic_skill_profile_help_uses_complete_parser(

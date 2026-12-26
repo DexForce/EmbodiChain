@@ -1,0 +1,6 @@
+suites:
+- franka_full
+- piper_full
+- ur5_full
+- tianji_left_full
+- w1_full

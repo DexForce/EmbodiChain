@@ -89,3 +89,20 @@ if __name__ == "__main__":
     from IPython import embed
 
     embed()  # noqa: F401
+
+
+def create_franka_native_hand_cfg(overrides: dict[str, object] | None = None):
+    """Resolve the official explicit FR3/hand assembly without creating a Gym."""
+    from pathlib import Path
+    from embodichain.extensions.tasks.configs import get_config_path
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = get_config_path("components/embodiments/franka_panda.yaml")
+    physical = resolve_gym_components(
+        {"embodiment": {"component": str(path)}}, base_dir=Path(path).parent
+    )
+    values = dict(physical.config["robot"])
+    cfg = resolve_robot_cfg(values.pop("class_type"), values)
+    return merge_robot_cfg(cfg, dict(overrides or {}))

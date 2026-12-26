@@ -1,0 +1,618 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Unified NMG Offline Planning and Online Reactive benchmark adapters."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import time
+from typing import Any
+
+import torch
+
+from embodichain.compute.trajectory.toppra import (
+    retime_joint_paths,
+    retime_joint_paths_at_arrivals,
+)
+from embodichain.extensions.models.policy.nmg import (
+    ModelBundle as EcModelBundle,
+    NeuralMotionGenerator as EcNeuralMotionGenerator,
+    TaskConfig as EcTaskConfig,
+)
+from embodichain.extensions.models.policy.nmg.pretrained import (
+    PRETRAINED_BUNDLES,
+    get_cached_bundle_path,
+)
+
+from ..contracts import (
+    MotionCase,
+    MotionLimitSpec,
+    OfflinePlanOutput,
+    OnlineStepCommand,
+    OnlineTarget,
+)
+from .base import OfflinePlanner, OnlineController
+
+__all__ = [
+    "NmgOfflinePlanner",
+    "NmgOnlineController",
+]
+
+
+def _check_nmg_availability(params: dict[str, Any]) -> tuple[bool, str | None]:
+    bundle_path = params.get("bundle_path")
+    pretrained = params.get("pretrained")
+    if not bundle_path and not pretrained:
+        return (
+            False,
+            "No pretrained NMG bundle or --bundle-path configured for this robot.",
+        )
+    if pretrained and not bundle_path and str(pretrained) not in PRETRAINED_BUNDLES:
+        return (
+            False,
+            f"Robot {pretrained!r} has no published entry in PRETRAINED_BUNDLES.",
+        )
+    fmt = params.get("format")
+    use_compile = bool(params.get("compile", False))
+    if fmt in (None, "onnx") and not use_compile and not bundle_path:
+        if importlib.util.find_spec("onnxruntime") is None:
+            return False, "onnxruntime is not installed."
+    return True, None
+
+
+def _needs_nmg_research_runtime(params: dict[str, Any]) -> bool:
+    """Use NMG's research runtime when format='weights' or external self-shield is needed."""
+    if params.get("format") == "weights":
+        return True
+    if bool(params.get("use_research_runtime", False)):
+        return True
+    bundle_path = params.get("bundle_path")
+    if bundle_path and importlib.util.find_spec("nmg") is not None:
+        if bool(params.get("compile", False)) and params.get("format") is None:
+            b_dir = Path(str(bundle_path))
+            if (b_dir / "policy.pt").is_file() or (b_dir / "weights.pt").is_file():
+                return True
+        from nmg.integrations.embodichain.planner import (
+            provider_requires_research_adapter,
+        )
+
+        probe: dict[str, Any] = {"bundle_path": str(bundle_path)}
+        if params.get("format") is not None:
+            probe["format"] = params["format"]
+        return provider_requires_research_adapter(probe)
+    return False
+
+
+def _resolve_compiled_format_and_flag(
+    params: dict[str, Any], *, use_compile: bool, is_research: bool
+) -> tuple[str | None, bool]:
+    """Select a compilable format ('weights'/'pt2') when compile=True, or fall back cleanly if single-format ONNX."""
+    fmt = params.get("format")
+    if not use_compile:
+        return fmt, False
+    if fmt == "onnx":
+        raise ValueError("torch.compile requires format='pt2' or 'weights', not 'onnx'")
+    bundle_path = params.get("bundle_path")
+    pretrained = params.get("pretrained")
+    local_only = bool(params.get("local_files_only", False))
+
+    if bundle_path:
+        b_root = Path(str(bundle_path))
+        if is_research:
+            from nmg.deployment import ModelBundle as NmgModelBundle
+
+            loaded = NmgModelBundle.load(b_root)
+            candidates = (fmt,) if fmt is not None else ("weights", "pt2")
+            for cand in candidates:
+                if (
+                    cand in loaded.artifacts
+                    and (loaded.root / loaded.artifacts[cand].file).is_file()
+                ):
+                    return cand, True
+            if fmt is None and "onnx" in loaded.artifacts:
+                return "onnx", False
+        else:
+            ec_loaded = EcModelBundle.load(b_root)
+            if (
+                "pt2" in ec_loaded.artifacts
+                and (ec_loaded.root / ec_loaded.artifacts["pt2"][0]).is_file()
+            ):
+                return "pt2", True
+            if fmt is None and "onnx" in ec_loaded.artifacts:
+                return "onnx", False
+    elif pretrained:
+        name = str(pretrained)
+        if local_only and get_cached_bundle_path(name, format="pt2") is None:
+            if fmt is None and get_cached_bundle_path(name, format="onnx") is not None:
+                return "onnx", False
+        return (fmt or "pt2"), True
+
+    return fmt, True
+
+
+def _warmup_compiled_model(
+    model: Any,
+    *,
+    dof: int,
+    device: torch.device,
+    sample_dt: float | None,
+) -> None:
+    """Pre-warm TorchInductor kernels during build() so compile latency never pollutes trial metrics."""
+    b_range = getattr(
+        getattr(model, "bundle", None), "batch_size_range", None
+    ) or getattr(model, "batch_size_range", None)
+    b_low = int(b_range[0]) if b_range is not None and b_range[0] is not None else 1
+    b_high = int(b_range[1]) if b_range is not None and b_range[1] is not None else 64
+    warm_batches = sorted({min(max(b, b_low), b_high) for b in (4, 16)})
+    with torch.no_grad():
+        for b_warm in warm_batches:
+            q = torch.zeros((b_warm, dof), dtype=torch.float32, device=device)
+            quat = (
+                torch.tensor([[0.0, 0.0, 0.0, 1.0]], dtype=torch.float32, device=device)
+                .expand(b_warm, 4)
+                .clone()
+            )
+            st = model.init_state(q)
+            obs = {
+                "joint_position": q,
+                "joint_velocity": torch.zeros_like(q),
+                "tcp_position": torch.zeros(
+                    (b_warm, 3), dtype=torch.float32, device=device
+                ),
+                "tcp_quaternion": quat,
+            }
+            tgt = {
+                "target_position": torch.zeros(
+                    (b_warm, 3), dtype=torch.float32, device=device
+                ),
+                "target_quaternion": quat,
+                "target_joint_position": q,
+                "position_required": torch.ones(
+                    (b_warm,), dtype=torch.bool, device=device
+                ),
+                "orientation_required": torch.ones(
+                    (b_warm,), dtype=torch.bool, device=device
+                ),
+                "joint_required": torch.zeros(
+                    (b_warm,), dtype=torch.bool, device=device
+                ),
+                "stop_required": torch.ones((b_warm,), dtype=torch.bool, device=device),
+                "valid": torch.ones((b_warm,), dtype=torch.bool, device=device),
+            }
+            _ = model.step(obs, tgt, st, sample_dt=sample_dt)
+    if device.type == "cuda":
+        torch.cuda.synchronize(device)
+
+
+def _load_nmg_runtime(
+    params: dict[str, Any],
+    *,
+    device: torch.device,
+    dof: int,
+    use_compile: bool = False,
+    sample_dt: float | None = None,
+    steps_per_goal: int = 75,
+    goal_capacity: int = 12,
+) -> tuple[Any, bool]:
+    """Instantiate ``(NeuralMotionGenerator, is_research_runtime)`` cleanly in-process."""
+    bundle_path = params.get("bundle_path")
+    pretrained = params.get("pretrained")
+    local_only = bool(params.get("local_files_only", False))
+    probe_params = {**params, "compile": use_compile}
+    is_research = _needs_nmg_research_runtime(probe_params)
+    fmt, do_compile = _resolve_compiled_format_and_flag(
+        probe_params, use_compile=use_compile, is_research=is_research
+    )
+
+    if is_research:
+        from nmg.configuration import TaskConfig as NmgTaskConfig
+        from nmg.deployment import NeuralMotionGenerator as ResearchNMG
+
+        task = NmgTaskConfig(
+            goal_capacity=max(goal_capacity, 8),
+            steps_per_goal=steps_per_goal,
+        )
+        if bundle_path:
+            model = ResearchNMG.from_bundle(
+                Path(str(bundle_path)),
+                format=fmt,  # type: ignore[arg-type]
+                device=device,
+                compile=do_compile,
+                task_config=task,
+            )
+        else:
+            model = ResearchNMG.from_pretrained(
+                str(pretrained),
+                format=fmt,  # type: ignore[arg-type]
+                device=device,
+                compile=do_compile,
+                task_config=task,
+                local_files_only=local_only,
+            )
+        if do_compile:
+            _warmup_compiled_model(model, dof=dof, device=device, sample_dt=sample_dt)
+        return model, True
+
+    ec_task = EcTaskConfig(
+        goal_capacity=max(goal_capacity, 8),
+        steps_per_goal=steps_per_goal,
+    )
+    if bundle_path:
+        model = EcNeuralMotionGenerator.from_bundle(
+            Path(str(bundle_path)),
+            format=fmt,
+            device=device,
+            compile=do_compile,
+            task_config=ec_task,
+        )
+    else:
+        model = EcNeuralMotionGenerator.from_pretrained(
+            str(pretrained),
+            format=fmt,
+            device=device,
+            compile=do_compile,
+            task_config=ec_task,
+            local_files_only=local_only,
+        )
+    if do_compile:
+        _warmup_compiled_model(model, dof=dof, device=device, sample_dt=sample_dt)
+    return model, False
+
+
+def _goal_mask_for_case(case: MotionCase, device: torch.device) -> torch.Tensor:
+    """Build ``(B, K, 3)`` boolean ``[position_req, orientation_req, joint_req]`` mask."""
+    mask = torch.zeros(
+        (case.batch_size, case.num_goals, 3), dtype=torch.bool, device=device
+    )
+    for k, mod in enumerate(case.goal_modalities):
+        if mod in ("position", "pose"):
+            mask[:, k, 0] = True
+        if mod in ("orientation", "pose"):
+            mask[:, k, 1] = True
+        if mod == "joint":
+            mask[:, k, 2] = True
+    return mask
+
+
+class NmgOfflinePlanner(OfflinePlanner):
+    """Offline Planning branch: NMG rollout + arrival-preserving differentiable TOPPRA."""
+
+    def __init__(self, spec: Any, context: Any) -> None:
+        super().__init__(spec, context)
+        self._model: Any = None
+        self._is_research = False
+
+    def availability(self) -> tuple[bool, str | None]:
+        return _check_nmg_availability(self.spec.params)
+
+    def build(self) -> None:
+        steps_per_goal = int(self.spec.params.get("steps_per_goal", 75))
+        use_compile = bool(
+            self.spec.params.get("compile", False) or self.context.compile
+        )
+        self._model, self._is_research = _load_nmg_runtime(
+            self.spec.params,
+            device=self.context.device,
+            dof=self.context.robot.dof,
+            use_compile=use_compile,
+            sample_dt=None,
+            steps_per_goal=steps_per_goal,
+        )
+
+    def plan(self, case: MotionCase) -> OfflinePlanOutput:
+        if self._model is None:
+            raise RuntimeError("NmgOfflinePlanner.build() must be called before plan()")
+        dev = self.context.device
+        kin = self.context.kinematics
+        c = case.to(device=dev, dtype=torch.float32)
+
+        retime_mode = str(self.spec.params.get("retime", "diff_toppra"))
+        sample_dt = float(self.spec.params.get("sample_dt", 0.01))
+        condition_limits = bool(
+            self.spec.params.get("condition_rollout_on_limits", False)
+        )
+
+        v_lim = torch.tensor(c.limits.velocity_rad_s, dtype=torch.float32, device=dev)
+        a_lim = torch.tensor(
+            c.limits.acceleration_rad_s2, dtype=torch.float32, device=dev
+        )
+        roll_v = v_lim if (condition_limits or retime_mode == "none") else None
+        roll_a = a_lim if (condition_limits or retime_mode == "none") else None
+
+        goal_mask = _goal_mask_for_case(c, dev)
+        goal_count = torch.full(
+            (c.batch_size,), c.num_goals, dtype=torch.int64, device=dev
+        )
+        safe_goal_q = torch.nan_to_num(c.goal_qpos, nan=0.0)
+
+        if dev.type == "cuda":
+            torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
+
+        if self._is_research:
+            ro = self._model.rollout(
+                c.start_qpos,
+                goal_position=c.goal_position,
+                goal_quaternion=c.goal_quaternion,
+                goal_joint_position=safe_goal_q,
+                goal_mask=goal_mask,
+                goal_count=goal_count,
+                forward_kinematics=kin.forward_tcp_matrix,
+                velocity_limit=roll_v,
+                acceleration_limit=roll_a,
+                retime="none",
+            )
+        else:
+            ro = self._model.rollout(
+                c.start_qpos,
+                goal_position=c.goal_position,
+                goal_quaternion=c.goal_quaternion,
+                goal_joint_position=safe_goal_q,
+                goal_mask=goal_mask,
+                goal_count=goal_count,
+                forward_kinematics=kin.forward_tcp_matrix,
+                velocity_limit=roll_v,
+                acceleration_limit=roll_a,
+            )
+        raw_pos = ro.positions
+        raw_len = ro.lengths
+        raw_arr = ro.arrival_indices
+        raw_ok = ro.success
+
+        if retime_mode == "none":
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+            wall_ms = (time.perf_counter() - t0) * 1e3
+            b, t_max, _ = raw_pos.shape
+            dt = torch.zeros((b, t_max), dtype=torch.float32, device=dev)
+            step_cols = torch.arange(t_max, dtype=torch.int64, device=dev).unsqueeze(0)
+            dt.masked_fill_(
+                (step_cols >= 1) & (step_cols < raw_len.to(torch.int64).unsqueeze(1)),
+                float(self.context.control_dt_s),
+            )
+            return OfflinePlanOutput(
+                positions=raw_pos,
+                time_deltas=dt,
+                valid_steps=raw_len.to(torch.int64),
+                reported_success=raw_ok.to(torch.bool),
+                plan_wall_time_ms=wall_ms,
+                timing_is_solved=False,
+            )
+
+        ok_indices = raw_ok.nonzero(as_tuple=False).squeeze(-1)
+        if ok_indices.numel() == 0:
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+            wall_ms = (time.perf_counter() - t0) * 1e3
+            hold_pos = c.start_qpos.unsqueeze(1)
+            hold_dt = torch.zeros((c.batch_size, 1), dtype=torch.float32, device=dev)
+            hold_vel = torch.zeros_like(hold_pos)
+            return OfflinePlanOutput(
+                positions=hold_pos,
+                velocities=hold_vel,
+                time_deltas=hold_dt,
+                valid_steps=torch.ones((c.batch_size,), dtype=torch.int64, device=dev),
+                reported_success=torch.zeros(
+                    (c.batch_size,), dtype=torch.bool, device=dev
+                ),
+                plan_wall_time_ms=wall_ms,
+                timing_is_solved=True,
+            )
+
+        sub_pos = raw_pos.index_select(0, ok_indices)
+        sub_len = raw_len.index_select(0, ok_indices).clamp_min(2)
+        sub_arr = raw_arr.index_select(0, ok_indices)
+
+        stop_cols = [k for k, req in enumerate(c.goal_stop_required) if req] or [
+            c.num_goals - 1
+        ]
+        rest_visits = sub_arr[:, stop_cols]
+        use_arrival_retime = bool((rest_visits >= 0).all().item())
+        if use_arrival_retime and rest_visits.shape[1] > 1:
+            use_arrival_retime = bool((rest_visits.diff(dim=1) > 0).all().item())
+
+        if use_arrival_retime:
+            q_rt, qd_rt, qdd_rt, dt_rt, top_ok, len_rt, _ = (
+                retime_joint_paths_at_arrivals(
+                    sub_pos,
+                    v_lim,
+                    a_lim,
+                    rest_visits,
+                    sample_dt=sample_dt,
+                    path_lengths=sub_len,
+                    output_dtype=torch.float32,
+                )
+            )
+        else:
+            q_rt, qd_rt, qdd_rt, dt_rt, top_ok, len_rt = retime_joint_paths(
+                sub_pos,
+                v_lim,
+                a_lim,
+                path_lengths=sub_len,
+                sample_dt=sample_dt,
+                output_dtype=torch.float32,
+            )
+
+        if dev.type == "cuda":
+            torch.cuda.synchronize(dev)
+        wall_ms = (time.perf_counter() - t0) * 1e3
+
+        m_max = max(int(q_rt.shape[1]), 1)
+        out_pos = c.start_qpos.unsqueeze(1).expand(c.batch_size, m_max, c.dof).clone()
+        out_vel = torch.zeros_like(out_pos)
+        out_acc = torch.zeros_like(out_pos)
+        out_dt = torch.zeros((c.batch_size, m_max), dtype=torch.float32, device=dev)
+        out_len = torch.ones((c.batch_size,), dtype=torch.int64, device=dev)
+        out_ok = torch.zeros((c.batch_size,), dtype=torch.bool, device=dev)
+
+        ok_rows = [int(v) for v in ok_indices.detach().cpu().tolist()]
+        top_ok_list = [bool(v) for v in top_ok.detach().cpu().tolist()]
+        len_rt_list = [int(v) for v in len_rt.detach().cpu().tolist()]
+        for local_i, r in enumerate(ok_rows):
+            ln = len_rt_list[local_i]
+            if top_ok_list[local_i] and ln >= 1:
+                out_pos[r, :ln] = q_rt[local_i, :ln]
+                out_vel[r, :ln] = qd_rt[local_i, :ln]
+                out_acc[r, :ln] = qdd_rt[local_i, :ln]
+                out_dt[r, :ln] = dt_rt[local_i, :ln]
+                out_len[r] = ln
+                out_ok[r] = True
+
+        return OfflinePlanOutput(
+            positions=out_pos,
+            velocities=out_vel,
+            accelerations=out_acc,
+            time_deltas=out_dt,
+            valid_steps=out_len,
+            reported_success=out_ok,
+            plan_wall_time_ms=wall_ms,
+            timing_is_solved=True,
+        )
+
+    def close(self) -> None:
+        if self._model is not None and hasattr(self._model, "close"):
+            self._model.close()
+        self._model = None
+
+
+class NmgOnlineController(OnlineController):
+    """Online Reactive branch: closed-loop streaming ``NeuralMotionGenerator.step()``."""
+
+    def __init__(self, spec: Any, context: Any) -> None:
+        super().__init__(spec, context)
+        self._model: Any = None
+        self._is_research = False
+        self._cached_limits_key: tuple[tuple[float, ...], tuple[float, ...]] | None = (
+            None
+        )
+        self._cached_v_lim: torch.Tensor | None = None
+        self._cached_a_lim: torch.Tensor | None = None
+
+    def availability(self) -> tuple[bool, str | None]:
+        return _check_nmg_availability(self.spec.params)
+
+    def build(self) -> None:
+        steps_per_goal = int(self.spec.params.get("steps_per_goal", 75))
+        use_compile = bool(
+            self.spec.params.get("compile", False) or self.context.compile
+        )
+        self._model, self._is_research = _load_nmg_runtime(
+            self.spec.params,
+            device=self.context.device,
+            dof=self.context.robot.dof,
+            use_compile=use_compile,
+            sample_dt=self.context.online_sample_dt_s,
+            steps_per_goal=steps_per_goal,
+        )
+
+    def reset(self, case: MotionCase) -> Any:
+        if self._model is None:
+            raise RuntimeError(
+                "NmgOnlineController.build() must be called before reset()"
+            )
+        dev = self.context.device
+        self._cached_limits_key = (
+            case.limits.velocity_rad_s,
+            case.limits.acceleration_rad_s2,
+        )
+        self._cached_v_lim = torch.tensor(
+            case.limits.velocity_rad_s, dtype=torch.float32, device=dev
+        )
+        self._cached_a_lim = torch.tensor(
+            case.limits.acceleration_rad_s2, dtype=torch.float32, device=dev
+        )
+        return self._model.init_state(
+            case.start_qpos.to(device=dev, dtype=torch.float32),
+            case.start_qvel.to(device=dev, dtype=torch.float32),
+        )
+
+    def step(
+        self,
+        q: torch.Tensor,
+        dq: torch.Tensor,
+        tcp_pos: torch.Tensor,
+        tcp_quat: torch.Tensor,
+        target: OnlineTarget,
+        limits: MotionLimitSpec,
+        state: Any,
+    ) -> tuple[OnlineStepCommand, Any]:
+        dev = self.context.device
+        obs = {
+            "joint_position": q,
+            "joint_velocity": dq,
+            "tcp_position": tcp_pos,
+            "tcp_quaternion": tcp_quat,
+        }
+        tgt_map: dict[str, torch.Tensor | bool] = {
+            "target_position": target.target_position,
+            "target_quaternion": target.target_quaternion,
+            "target_joint_position": torch.nan_to_num(target.target_qpos, nan=0.0),
+            "position_required": target.modality_position_required,
+            "orientation_required": target.modality_orientation_required,
+            "joint_required": target.modality_joint_required,
+            "stop_required": target.stop_required,
+            "valid": target.valid,
+        }
+        l_key = (limits.velocity_rad_s, limits.acceleration_rad_s2)
+        if (
+            self._cached_limits_key == l_key
+            and self._cached_v_lim is not None
+            and self._cached_a_lim is not None
+        ):
+            v_lim = self._cached_v_lim
+            a_lim = self._cached_a_lim
+        else:
+            v_lim = torch.tensor(limits.velocity_rad_s, dtype=torch.float32, device=dev)
+            a_lim = torch.tensor(
+                limits.acceleration_rad_s2, dtype=torch.float32, device=dev
+            )
+
+        cmd, next_state = self._model.step(
+            obs,
+            tgt_map,
+            state,
+            velocity_limit=v_lim,
+            acceleration_limit=a_lim,
+            sample_dt=self.context.online_sample_dt_s,
+        )
+        pos_out = (
+            cmd.joint_position_samples
+            if cmd.joint_position_samples is not None
+            else cmd.joint_target
+        )
+        vel_out = (
+            cmd.joint_velocity_samples
+            if cmd.joint_velocity_samples is not None
+            else cmd.joint_velocity_target
+        )
+        unreachable = getattr(cmd, "unreachable", None)
+        feasible = getattr(cmd, "kinodynamically_feasible", None)
+        return (
+            OnlineStepCommand(
+                position=pos_out,
+                velocity=vel_out,
+                kinodynamically_feasible=feasible,
+                unreachable=unreachable,
+            ),
+            next_state,
+        )
+
+    def close(self) -> None:
+        if self._model is not None and hasattr(self._model, "close"):
+            self._model.close()
+        self._model = None
