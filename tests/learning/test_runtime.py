@@ -364,3 +364,107 @@ def test_resource_flush_failure_propagates_after_other_cleanup():
             _manage_resource(resources, close_writer, "writer")
     close_environment.assert_called_once_with()
     close_writer.assert_called_once_with()
+
+
+def test_differentiable_algorithm_defaults_mlp_to_orthogonal_init_without_mutating_config():
+    from copy import deepcopy
+    from embodichain.learning.rl.runtime import _resolve_policy_block_for_config
+
+    base_policy = {
+        "name": "actor_critic",
+        "actor": {"type": "mlp", "network_cfg": {"hidden_sizes": [16, 8]}},
+        "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [16, 8]}},
+    }
+
+    # Differentiable algorithms (apg, apg_actor_critic) default omitted orthogonal_init to True.
+    for algo_name in ("apg", "apg_actor_critic"):
+        cfg = {
+            "algorithm": {"name": algo_name, "cfg": {}},
+            "policy": deepcopy(base_policy),
+        }
+        resolved = _resolve_policy_block_for_config(cfg)
+        assert resolved["actor"]["network_cfg"]["orthogonal_init"] is True
+        assert resolved["critic"]["network_cfg"]["orthogonal_init"] is True
+        # Original config is never mutated.
+        assert "orthogonal_init" not in cfg["policy"]["actor"]["network_cfg"]
+        assert "orthogonal_init" not in cfg["policy"]["critic"]["network_cfg"]
+
+    # Explicit opt-out (False) and explicit list are preserved.
+    cfg_opt_out = {
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {
+            "name": "actor_critic",
+            "actor": {
+                "type": "mlp",
+                "network_cfg": {"hidden_sizes": [16], "orthogonal_init": False},
+            },
+            "critic": {
+                "type": "mlp",
+                "network_cfg": {"hidden_sizes": [16], "orthogonal_init": [1.0, 1.0]},
+            },
+        },
+    }
+    resolved_opt = _resolve_policy_block_for_config(cfg_opt_out)
+    assert resolved_opt["actor"]["network_cfg"]["orthogonal_init"] is False
+    assert resolved_opt["critic"]["network_cfg"]["orthogonal_init"] == [1.0, 1.0]
+
+    # Non-differentiable algorithms (ppo) are untouched.
+    cfg_ppo = {"algorithm": {"name": "ppo", "cfg": {}}, "policy": deepcopy(base_policy)}
+    resolved_ppo = _resolve_policy_block_for_config(cfg_ppo)
+    assert "orthogonal_init" not in resolved_ppo["actor"]["network_cfg"]
+    assert "orthogonal_init" not in resolved_ppo["critic"]["network_cfg"]
+
+
+def test_train_optional_seed_validation_and_policy_seed_isolation(monkeypatch):
+    from gymnasium import spaces
+    import numpy as np
+    from embodichain.learning.rl import train as train_mod
+    from embodichain.learning.rl import runtime as runtime_mod
+
+    assert train_mod._optional_seed({"seed": 0}, "model_seed") is None
+    assert train_mod._optional_seed({"model_seed": 42}, "model_seed") == 42
+    with pytest.raises(ValueError, match="trainer.model_seed"):
+        train_mod._optional_seed({"model_seed": True}, "model_seed")
+    with pytest.raises(ValueError, match="trainer.rollout_seed"):
+        train_mod._optional_seed({"rollout_seed": "7"}, "rollout_seed")
+
+    # Building two learning runtimes with identical policy_seed produces identical weights,
+    # while distinct policy_seeds produce distinct weights even with the same env seed.
+    class _DummyLearningEnv:
+        single_observation_space = spaces.Box(-1.0, 1.0, shape=(4,), dtype=np.float32)
+        single_action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        runtime_mod,
+        "_build_learning_environment",
+        lambda *args, **kwargs: ("dummy", _DummyLearningEnv()),
+    )
+    cfg = {
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {
+            "name": "actor_critic",
+            "actor": {"type": "mlp", "network_cfg": {"hidden_sizes": [16]}},
+            "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [16]}},
+        },
+    }
+    r1 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=11
+    )
+    r2 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=11
+    )
+    r3 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=29
+    )
+    # Also verify orthogonal_init default took effect (zero bias on output layer).
+    out_linear = [m for m in r1.policy.actor if isinstance(m, torch.nn.Linear)][-1]
+    torch.testing.assert_close(out_linear.bias, torch.zeros_like(out_linear.bias))
+    for p1, p2 in zip(r1.policy.parameters(), r2.policy.parameters()):
+        assert torch.equal(p1, p2)
+    assert any(
+        not torch.equal(p1, p3)
+        for p1, p3 in zip(r1.policy.parameters(), r3.policy.parameters())
+    )

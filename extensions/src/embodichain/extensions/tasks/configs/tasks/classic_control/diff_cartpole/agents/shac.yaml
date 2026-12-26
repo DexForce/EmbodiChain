@@ -2,45 +2,61 @@ trainer:
   renderer: no-render
   gym_config: embodichain/extensions/tasks/configs/tasks/classic_control/diff_cartpole/env.yaml
   exp_name: diff_cartpole_shac
-  num_envs: 1024
-  device: cuda:0
   seed: 0
-  iterations: 200
-  rollout_mode: segmented
-  use_cuda_graph: true
+  device: cuda:0
+  num_envs: 512
+  iterations: 600
+  total_timesteps: 4915200
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
   clip_actions_to_space: true
   action_adjoint_max_norm: 1.0
   normalize_observations: true
-  enable_eval: true
-  eval_freq: 819200
-  num_eval_envs: 64
-  num_eval_episodes: 64
+  random_initial_episode_progress: true
+  enable_eval: false
+  eval_freq: 0
+  num_eval_envs: 256
+  num_eval_episodes: 256
   eval_seed: 777
+  save_frequency_updates: 40
   bptt_options:
     warmup_steps: 2
     capture_critic_update: true
-    track_episode_stats: false
+    track_episode_stats: true
+  rollout_mode: segmented
+  use_cuda_graph: true
 policy:
   name: actor_critic
   actor_obs_normalization: false
   critic_obs_normalization: false
   initial_action_std: 0.3
+  action_std_range:
+  - 0.05
+  - 0.5
   actor:
     type: mlp
     network_cfg:
-      hidden_sizes: [256, 128]
+      hidden_sizes:
+      - 256
+      - 128
       activation: elu
       last_activation: tanh
-      orthogonal_init: [1.41421356, 1.41421356, 0.01]
+      orthogonal_init:
+      - 1.41421356
+      - 1.41421356
+      - 0.01
   critic:
     type: mlp
     network_cfg:
-      hidden_sizes: [256, 128]
+      hidden_sizes:
+      - 256
+      - 128
       activation: elu
-      orthogonal_init: [1.41421356, 1.41421356, 0.01]
+      orthogonal_init:
+      - 1.41421356
+      - 1.41421356
+      - 0.01
 algorithm:
   name: apg_actor_critic
   cfg:
@@ -52,13 +68,15 @@ algorithm:
       learning_rate: 0.005
     gamma: 0.99
     gae_lambda: 0.95
-    ent_coef: 0.0
-    critic_epochs: 8
-    critic_minibatches: 4
     max_grad_norm: 1.0
     critic_max_grad_norm: 1.0
+    critic_epochs: 8
+    critic_minibatches: 4
+    ent_coef: 0.0
     normalize_return: true
     update_critic_normalization: false
+    target_critic_alpha: 0.2
+    schedule_critic_learning_rate: true
     skip_nonfinite_updates: true
     lr_scheduler:
       name: cosine

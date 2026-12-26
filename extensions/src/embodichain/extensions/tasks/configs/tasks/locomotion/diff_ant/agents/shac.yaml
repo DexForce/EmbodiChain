@@ -4,21 +4,22 @@ trainer:
   exp_name: diff_ant_shac
   seed: 0
   device: cuda:0
-  num_envs: 4096
-  iterations: 2000
-  total_timesteps: 131072000
+  num_envs: 512
+  iterations: 400
+  total_timesteps: 3276800
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
   clip_actions_to_space: true
   action_adjoint_max_norm: 10.0
   normalize_observations: true
+  random_initial_episode_progress: true
   enable_eval: false
   eval_freq: 0
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 200
+  save_frequency_updates: 40
   bptt_options:
     warmup_steps: 2
     capture_critic_update: true
@@ -29,7 +30,10 @@ policy:
   name: actor_critic
   actor_obs_normalization: false
   critic_obs_normalization: false
-  initial_action_std: 0.3
+  initial_action_std: 0.35
+  action_std_range:
+  - 0.05
+  - 0.5
   actor:
     type: mlp
     network_cfg:
@@ -38,6 +42,7 @@ policy:
       - 128
       activation: elu
       last_activation: tanh
+      use_layernorm: true
   critic:
     type: mlp
     network_cfg:
@@ -45,15 +50,16 @@ policy:
       - 256
       - 128
       activation: elu
+      use_layernorm: true
 algorithm:
   name: apg_actor_critic
   cfg:
     optimizer:
       name: adam
-      learning_rate: 0.0008
+      learning_rate: 0.001
     critic_optimizer:
       name: adam
-      learning_rate: 0.001
+      learning_rate: 0.002
     gamma: 0.99
     gae_lambda: 0.95
     max_grad_norm: 1.0
@@ -63,8 +69,10 @@ algorithm:
     ent_coef: 0.0
     normalize_return: true
     update_critic_normalization: false
+    target_critic_alpha: 0.2
+    schedule_critic_learning_rate: true
     skip_nonfinite_updates: true
     lr_scheduler:
       name: cosine
       kwargs:
-        eta_min: 6.4e-05
+        eta_min: 5.0e-05

@@ -4,24 +4,25 @@ trainer:
   exp_name: diff_arl_nav_shac
   seed: 0
   device: cuda:0
-  num_envs: 256
-  iterations: 9000
-  total_timesteps: 36864000
-  segment_length: 16
-  update_horizon: 16
+  num_envs: 4096
+  iterations: 270
+  total_timesteps: 26542080
+  segment_length: 24
+  update_horizon: 24
   deterministic_actions: false
   clip_actions_to_space: true
-  action_adjoint_max_norm: 10.0
+  action_adjoint_max_norm: 1.0
   normalize_observations: true
+  random_initial_episode_progress: false
   enable_eval: false
   eval_freq: 0
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 900
+  save_frequency_updates: 15
   bptt_options:
     warmup_steps: 2
-    capture_critic_update: true
+    capture_critic_update: false
     track_episode_stats: true
   rollout_mode: segmented
   use_cuda_graph: true
@@ -29,42 +30,59 @@ policy:
   name: actor_critic
   actor_obs_normalization: false
   critic_obs_normalization: false
-  initial_action_std: 0.3
+  initial_action_std: 0.2
+  action_std_range:
+  - 0.02
+  - 1.0
   actor:
     type: mlp
     network_cfg:
       hidden_sizes:
       - 256
       - 128
+      - 64
       activation: elu
-      last_activation: tanh
   critic:
     type: mlp
     network_cfg:
       hidden_sizes:
       - 256
       - 128
+      - 64
       activation: elu
 algorithm:
   name: apg_actor_critic
   cfg:
     optimizer:
       name: adam
-      learning_rate: 0.0008
+      learning_rate: 0.0002
     critic_optimizer:
       name: adam
-      learning_rate: 0.001
-    gamma: 0.99
+      learning_rate: 0.0004
+    gamma: 0.98
     gae_lambda: 0.95
     max_grad_norm: 1.0
     critic_max_grad_norm: 1.0
-    critic_epochs: 8
-    critic_minibatches: 4
+    critic_epochs: 4
+    critic_minibatches: 16
     ent_coef: 0.0
     normalize_return: true
     update_critic_normalization: false
+    target_critic_alpha: null
     skip_nonfinite_updates: true
-    lr_scheduler:
-      name: cosine
-      kwargs:
-        eta_min: 6.4e-05
+    fo_actor_coef: 1.0
+    ppo_actor_coef: 1.0
+    ppo_clip_coef: 0.2
+    ppo_epochs: 4
+    ppo_minibatches: 16
+    ppo_ent_coef: 0.0
+    ppo_actor_lr: 0.0004
+    ppo_desired_kl: 0.01
+    ppo_min_lr: 1.0e-05
+    ppo_max_lr: 0.001
+    ppo_before_fo: true
+    fo_desired_kl: 0.004
+    fo_max_lr: 0.0002
+    fo_stop_update: 25
+    critic_clip_coef: 0.2
+    critic_follow_ppo_lr: true

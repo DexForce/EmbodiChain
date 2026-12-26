@@ -238,6 +238,9 @@ def _differentiable_config(
             trainer_cfg.get("action_adjoint_clip_quantile", 0.0)
         ),
         normalize_observations=bool(trainer_cfg.get("normalize_observations", False)),
+        random_initial_episode_progress=bool(
+            trainer_cfg.get("random_initial_episode_progress", False)
+        ),
         rollout_seed=seed,
         checkpoint_dir=str(checkpoint_dir),
         experiment_name=exp_name,
@@ -249,6 +252,15 @@ def _differentiable_config(
         best_eval_metric=trainer_cfg.get("best_eval_metric", "eval/avg_reward"),
         best_eval_mode=trainer_cfg.get("best_eval_mode", "max"),
     )
+
+
+def _optional_seed(trainer_cfg: Mapping[str, Any], key: str) -> int | None:
+    value = trainer_cfg.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"trainer.{key} must be an integer when set, got {value!r}.")
+    return int(value)
 
 
 def _train_learning_env(
@@ -286,13 +298,16 @@ def _train_learning_env(
     discover_task_packages()
     execute_init_hooks()
     seed = int(trainer_cfg.get("seed", 1))
+    model_seed = _optional_seed(trainer_cfg, "model_seed")
+    rollout_seed = _optional_seed(trainer_cfg, "rollout_seed")
+    effective_rollout_seed = seed if rollout_seed is None else rollout_seed
     device = torch.device(trainer_cfg.get("device", "cpu"))
     if device.type == "cuda" and not torch.cuda.is_available():
         raise ValueError("CUDA was requested but is not available.")
     if device.type == "cuda":
         torch.cuda.set_device(device)
     set_seed(
-        seed,
+        effective_rollout_seed,
         deterministic=bool(trainer_cfg.get("torch_deterministic", False)),
     )
 
@@ -302,11 +317,17 @@ def _train_learning_env(
             cfg_data,
             num_envs=num_envs,
             device=device,
+            **({"policy_seed": model_seed} if model_seed is not None else {}),
         )
         _manage_resource(resources, runtime.close, "training environment")
         env = runtime.env
         policy = runtime.policy
         env_name = runtime.env_id
+        if model_seed is not None or rollout_seed is not None:
+            set_seed(
+                effective_rollout_seed,
+                deterministic=bool(trainer_cfg.get("torch_deterministic", False)),
+            )
 
         enable_eval = bool(trainer_cfg.get("enable_eval", False))
         eval_env = None
@@ -360,7 +381,7 @@ def _train_learning_env(
         if trainer_class is DifferentiableTrainer:
             diff_cfg = _differentiable_config(
                 trainer_cfg,
-                seed,
+                effective_rollout_seed,
                 checkpoint_dir,
                 exp_name,
                 eval_freq,
@@ -565,6 +586,8 @@ def train_from_config(
 
         exp_name = trainer_cfg.get("exp_name", "generic_exp")
         seed = int(trainer_cfg.get("seed", 1))
+        model_seed = _optional_seed(trainer_cfg, "model_seed")
+        rollout_seed = _optional_seed(trainer_cfg, "rollout_seed")
         device_str = trainer_cfg.get("device", "cpu")
         if distributed:
             device_str = f"cuda:{local_rank}"
@@ -624,7 +647,8 @@ def train_from_config(
         if distributed and rank == 0:
             logger.log_info(f"Distributed training: world_size={world_size}")
 
-        effective_seed = seed + rank
+        effective_seed = (seed if rollout_seed is None else rollout_seed) + rank
+        effective_model_seed = None if model_seed is None else model_seed + rank
         _seed_training_rng(effective_seed, device)
         torch.backends.cudnn.deterministic = True
 
@@ -713,6 +737,11 @@ def train_from_config(
             renderer=renderer,
             gpu_id=gpu_id,
             seed=effective_seed,
+            **(
+                {"policy_seed": effective_model_seed}
+                if effective_model_seed is not None
+                else {}
+            ),
             config_dir=Path(config_path).resolve().parent,
             profiler=profiler,
             trainer_events=(*train_event_cfg.values(), *eval_event_cfg.values()),

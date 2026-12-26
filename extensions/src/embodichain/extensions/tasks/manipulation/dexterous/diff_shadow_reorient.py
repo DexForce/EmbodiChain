@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+import math
+
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import torch
@@ -27,8 +29,9 @@ from embodichain.extensions.tasks.manipulation.dexterous._diff_shadow import (
     DiffShadowEnv,
     tilt_quat,
 )
-from embodichain.extensions.tasks.utils.smooth_reward import soft_gate
+from embodichain.extensions.tasks.utils.smooth_reward import soft_bound, soft_gate
 from embodichain.lab.gym.utils.registration import register_env
+from embodichain.utils.math import quat_apply, quat_conjugate, quat_mul
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import FunctionalSolverState
@@ -150,7 +153,7 @@ class DiffShadowReorientEnv(DiffShadowEnv):
         # Both angles refer to the target at the start of this control step.
         target = self._target(task)
         before = quat_angle(self._object(previous)[1], target)
-        position, quat, _ = self._object(successor)
+        position, quat, x_succ = self._object(successor)
         angle = quat_angle(quat, target)
         distance = (position - self._anchor).norm(dim=1)
 
@@ -164,9 +167,27 @@ class DiffShadowReorientEnv(DiffShadowEnv):
             closeness = torch.where(
                 hit, torch.ones_like(angle), soft_gate(angle, self._NEAR, self._REACHED)
             )
-            credit = closeness - soft_gate(before, self._NEAR, self._REACHED)
+            credit = (
+                closeness
+                - soft_gate(before, self._NEAR, self._REACHED)
+                + 0.06 * (before - angle)
+            )
+        if self._isaaclab_reward:
+            dense_orient = 0.0
+        else:
+            ov = self._object_v
+            omega_w = quat_apply(quat, x_succ[:, ov + 3 : ov + 6])
+            q_err = quat_mul(target, quat_conjugate(quat))
+            axis_sin = q_err[:, :3] * torch.where(q_err[:, 3:4] >= 0.0, 1.0, -1.0)
+            spin_toward = (omega_w * axis_sin).sum(dim=1).clamp(-4.0, 4.0)
+            dense_orient = (
+                3.0 * (1.0 - angle / math.pi)
+                + 2.0 * spin_toward
+                - 5.0 * soft_bound(distance, 0.14, self._DROPPED)
+            )
         reward = (
             (angle + 0.1).reciprocal()
+            + dense_orient
             + 250.0 * credit
             - 10.0 * distance
             - 0.0002 * action.square().sum(dim=1)

@@ -988,3 +988,96 @@ def test_differentiable_trainer_cfg_roundtrip_and_yaml_null_handling(
 
     _train_differentiable(_StubTrainer(), {"total_timesteps": None}, 5)  # type: ignore[arg-type]
     assert calls == [{"total_updates": 5}]
+
+
+def test_differentiable_trainer_random_initial_episode_progress() -> None:
+    """Segmented training can stagger elapsed_steps once on reset and rejects full rollouts."""
+    import gymnasium as gym
+    import numpy as np
+
+    from embodichain.learning.rl.train import _differentiable_config
+
+    class _StaggeredEnv:
+        num_envs = 16
+        device = torch.device("cpu")
+        max_episode_steps = 100
+        single_observation_space = gym.spaces.Box(-10.0, 10.0, (1,), dtype=np.float32)
+        single_action_space = gym.spaces.Box(-2.0, 2.0, (1,), dtype=np.float32)
+
+        def __init__(self) -> None:
+            self.elapsed_steps = torch.zeros(self.num_envs, dtype=torch.long)
+            self._state = torch.zeros((self.num_envs, 1), dtype=torch.float32)
+
+        def reset(self, *, seed: int | None = None):
+            del seed
+            self.elapsed_steps.zero_()
+            self._state = torch.ones((self.num_envs, 1), dtype=torch.float32)
+            return self._state, {}
+
+        def detach_state(self) -> torch.Tensor:
+            self._state = self._state.detach()
+            return self._state
+
+        def step(self, action: torch.Tensor):
+            self._state = self._state + 0.1 * action
+            self.elapsed_steps += 1
+            truncated = self.elapsed_steps >= self.max_episode_steps
+            terminated = torch.zeros_like(truncated)
+            reward = -self._state.square().squeeze(-1)
+            info: dict[str, Any] = {}
+            if bool(truncated.any()):
+                info["terminal_observation"] = self._state.clone()
+                self._state = torch.where(
+                    truncated.unsqueeze(-1), torch.ones_like(self._state), self._state
+                )
+                self.elapsed_steps = torch.where(
+                    truncated, torch.zeros_like(self.elapsed_steps), self.elapsed_steps
+                )
+            return self._state, reward, terminated, truncated, info
+
+    env = _StaggeredEnv()
+    policy = ActorCritic(
+        1, 1, env.device, actor=nn.Linear(1, 1), critic=nn.Linear(1, 1)
+    )
+    algo = APGActorCritic(
+        APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1),
+        policy,
+    )
+    with pytest.raises(ValueError, match="random_initial_episode_progress"):
+        DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                update_horizon=4,
+                random_initial_episode_progress=True,
+            ),
+            env,
+            policy,
+            algo,
+        )
+
+    torch.manual_seed(0)
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(
+            rollout_mode="segmented",
+            segment_length=2,
+            update_horizon=2,
+            deterministic_actions=True,
+            random_initial_episode_progress=True,
+        ),
+        env,
+        policy,
+        algo,
+    )
+    trainer.update_once()
+    assert int(env.elapsed_steps.unique().numel()) > 1
+
+    decoded = _differentiable_config(
+        {"segment_length": 4, "random_initial_episode_progress": True},
+        seed=0,
+        checkpoint_dir="",
+        exp_name="exp",
+        eval_freq=0,
+        eval_seed=1,
+        use_wandb=False,
+    )
+    assert decoded.random_initial_episode_progress is True

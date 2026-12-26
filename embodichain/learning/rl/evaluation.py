@@ -157,6 +157,7 @@ def evaluate_episodes(
     observation_transform: Callable[[torch.Tensor], torch.Tensor] | None = None,
     episode_allocation: Literal["first_completed", "balanced"] = "first_completed",
     on_scored_episode: Callable[[dict[str, Any]], None] | None = None,
+    clip_actions_to_space: bool = False,
 ) -> dict[str, float]:
     """Evaluate exactly ``num_episodes`` completed asynchronous episodes.
 
@@ -214,6 +215,22 @@ def evaluate_episodes(
     current_return = torch.zeros(num_envs, dtype=torch.float32, device=device)
     current_length = torch.zeros(num_envs, dtype=torch.long, device=device)
 
+    action_low: torch.Tensor | None = None
+    action_high: torch.Tensor | None = None
+    if clip_actions_to_space:
+        action_space = getattr(env, "single_action_space", None)
+        if (
+            action_space is not None
+            and hasattr(action_space, "low")
+            and hasattr(action_space, "high")
+        ):
+            action_low = torch.as_tensor(
+                action_space.low, dtype=torch.float32, device=device
+            )
+            action_high = torch.as_tensor(
+                action_space.high, dtype=torch.float32, device=device
+            )
+
     previous_modes = [(module, module.training) for module in policy.modules()]
     try:
         policy.eval()
@@ -226,6 +243,13 @@ def evaluate_episodes(
                 num_envs=num_envs,
                 observation_transform=observation_transform,
             )
+            if action_low is not None and action_high is not None:
+                action = torch.maximum(
+                    torch.minimum(
+                        action, action_high.to(dtype=action.dtype, device=action.device)
+                    ),
+                    action_low.to(dtype=action.dtype, device=action.device),
+                )
             observation, reward, terminated, truncated, info = env.step(
                 convert_policy_action_for_env(env, action)
             )

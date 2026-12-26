@@ -212,6 +212,11 @@ TASK_CONFIGS = (
         "env.bound_charge.yaml",
     ),
     (
+        "DiffFourbarPole-v1",
+        TASKS_ROOT / "classic_control" / "diff_fourbar_pole",
+        ("shac", "shac_eager", "ppo", "apg"),
+    ),
+    (
         "DiffArlHover-v1",
         TASKS_ROOT / "classic_control" / "diff_arl_hover",
         ("shac", "shac_eager", "ppo", "apg"),
@@ -317,6 +322,7 @@ _FIXED_BASE_TASKS = frozenset(
         "DiffKukaAllegroLiftCamera-v1",
         "DiffKukaAllegroReorientCamera-v1",
         "DiffCartDoublePendulum-v1",
+        "DiffFourbarPole-v1",
     }
 )
 _SKIP_SENTINEL = "standard diff mujoco gpu checks skipped: "
@@ -658,14 +664,18 @@ def _exercise_standard_diff_mujoco_task_gpu(
         env = build_env(env_id, base_env_cfg=env_cfg)
     except (NotImplementedError, ValueError) as exc:
         msg = str(exc).lower()
-        if "mocap" in msg or (
-            env_id in _FIXED_BASE_TASKS
-            and "unsupported features" in msg
-            and _dexsim_lacks_static_mocap_adjoint()
+        if (
+            "mocap" in msg
+            or "equality" in msg
+            or (
+                env_id in _FIXED_BASE_TASKS
+                and "unsupported features" in msg
+                and _dexsim_lacks_static_mocap_adjoint()
+            )
         ):
             pytest.skip(
-                f"{env_id} requires a DexSim pure_mujoco adjoint build with "
-                f"per-world static mocap root support: {exc}"
+                f"{env_id} requires an updated DexSim pure_mujoco adjoint build "
+                f"(MR !1815): {exc}"
             )
         raise
     try:
@@ -724,6 +734,22 @@ def _exercise_standard_diff_mujoco_task_gpu(
                 assert bool((thrust.diff(dim=1) > 0).all())
                 obs, *_ = env.step(probe)
                 torch.testing.assert_close(obs[:, 12:16], probe)
+
+        if env_id == "DiffFourbarPole-v1":
+            import mujoco
+
+            mj_model = env.dynamics_view._mj_model
+            assert int(mj_model.neq) >= 1
+            assert int(mj_model.eq_type[0]) == int(mujoco.mjtEq.mjEQ_CONNECT)
+            env.reset(seed=11)
+            q_init = env.dynamics_view.qpos(env._state)
+            # Parallelogram reset keeps coupler=-crank and rocker=+crank.
+            torch.testing.assert_close(
+                q_init[:, env._q_coupler], -q_init[:, env._q_crank]
+            )
+            torch.testing.assert_close(
+                q_init[:, env._q_rocker], q_init[:, env._q_crank]
+            )
 
         # 1. Multi-step central FD directional gradient check along gradient direction.
         env.reset(seed=11)

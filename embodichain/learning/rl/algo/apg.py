@@ -18,8 +18,9 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import math
-from typing import Dict
+from typing import Any, Dict
 from contextlib import AbstractContextManager, nullcontext
 
 import torch
@@ -122,6 +123,11 @@ class APGCfg(AlgorithmCfg):
     ent_coef: float = 0.0
     skip_nonfinite_updates: bool = True
     max_grad_norm_before_clip: float = 0.0
+    fo_desired_kl: float | None = None
+    fo_kl_hard_limit: float | None = None
+    fo_kl_backtrack_attempts: int = 8
+    fo_min_lr: float = 1e-6
+    fo_max_lr: float | None = None
 
 
 class APG(BaseAlgorithm[DifferentiableRollout]):
@@ -135,10 +141,27 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
     def __init__(self, cfg: APGCfg, policy: torch.nn.Module) -> None:
         if cfg.max_grad_norm_before_clip < 0.0:
             raise ValueError("max_grad_norm_before_clip cannot be negative.")
+        if cfg.fo_desired_kl is not None and cfg.fo_desired_kl <= 0.0:
+            raise ValueError("fo_desired_kl must be positive.")
+        if cfg.fo_kl_hard_limit is not None and cfg.fo_kl_hard_limit <= 0.0:
+            raise ValueError("fo_kl_hard_limit must be positive.")
+        if (
+            isinstance(cfg.fo_kl_backtrack_attempts, bool)
+            or not isinstance(cfg.fo_kl_backtrack_attempts, int)
+            or cfg.fo_kl_backtrack_attempts < 1
+        ):
+            raise ValueError("fo_kl_backtrack_attempts must be a positive integer.")
+        if cfg.fo_min_lr <= 0.0:
+            raise ValueError("fo_min_lr must be positive.")
+        if cfg.fo_max_lr is not None and cfg.fo_max_lr < cfg.fo_min_lr:
+            raise ValueError("fo_max_lr must be >= fo_min_lr.")
         self.cfg = cfg
         self.policy = policy
         self.device = torch.device(cfg.device)
         self._setup_optimization(cfg, self._optimization_parameters())
+        self._actor_initial_lrs = tuple(
+            float(group["lr"]) for group in self.optimizer.param_groups
+        )
         self._update_active = False
         self._update_valid = True
         self._discount: torch.Tensor | None = None
@@ -147,6 +170,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._entropy_total = 0.0
         self._num_accumulated_steps = 0
         self._action_gradient_stats: list[BatchedGradientNormStats] = []
+        self._fo_kl_obs_samples: list[torch.Tensor] = []
 
     def rollout_context(self) -> AbstractContextManager[None]:
         """Return the model-state context used during graph-preserving collection."""
@@ -177,6 +201,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self._entropy_total = 0.0
         self._num_accumulated_steps = 0
         self._action_gradient_stats = []
+        self._fo_kl_obs_samples = []
 
     def accumulate(self, chunk: DifferentiableRolloutChunk) -> None:
         """Accumulate pathwise gradients from one rollout chunk without stepping.
@@ -268,6 +293,8 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             rollout.action_gradient_stats.row_loss_scale = float(
                 chunk.accumulation_scale
             ) / float(returns.numel())
+        if self._fo_kl_enabled():
+            self._record_fo_kl_observations(rollout)
         self._accumulate_loss(
             rollout,
             loss=backward_loss,
@@ -482,15 +509,266 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
             self._update_active = False
             return metrics
         self._after_gradient_clip()
-        self.optimizer.step()
-        self._step_scheduler()
+        fo_kl_metrics: dict[str, float] = {}
+        actor_obs = (
+            self._consume_fo_kl_observations() if self._fo_kl_enabled() else None
+        )
+        if actor_obs is not None:
+            pre_mean, pre_std = self._sample_actor_mean_std(actor_obs)
+            before_params, before_opt = (
+                self._snapshot_fo_actor_state()
+                if self.cfg.fo_kl_hard_limit is not None
+                else (None, None)
+            )
+            self.optimizer.step()
+            self._step_scheduler()
+            fo_kl_metrics = self._finish_fo_kl_control(
+                actor_obs,
+                pre_mean,
+                pre_std,
+                before_params,
+                before_opt,
+            )
+        else:
+            self.optimizer.step()
+            self._step_scheduler()
         metrics = self._accumulated_metrics(
             grad_norm=grad_norm,
             skipped_update=0.0,
             skipped_excessive_gradient=0.0,
         )
+        metrics.update(fo_kl_metrics)
         self._update_active = False
         return metrics
+
+    def _fo_kl_enabled(self) -> bool:
+        return (
+            self.cfg.fo_desired_kl is not None or self.cfg.fo_kl_hard_limit is not None
+        )
+
+    @torch.no_grad()
+    def _record_fo_kl_observations(
+        self, rollout: DifferentiableRollout, *, max_samples: int = 2048
+    ) -> None:
+        collected = sum(t.shape[0] for t in self._fo_kl_obs_samples)
+        if collected >= max_samples:
+            return
+        for step in rollout.transitions:
+            obs = (
+                step.policy_output["obs"]
+                if "obs" in step.policy_output.keys()
+                else step.observation
+            )
+            if not isinstance(obs, torch.Tensor) or obs.ndim < 2:
+                continue
+            remaining = max_samples - collected
+            if remaining <= 0:
+                break
+            chunk = obs[:remaining].detach()
+            self._fo_kl_obs_samples.append(chunk)
+            collected += chunk.shape[0]
+
+    def _consume_fo_kl_observations(self) -> torch.Tensor | None:
+        if not self._fo_kl_obs_samples:
+            return None
+        obs = (
+            self._fo_kl_obs_samples[0]
+            if len(self._fo_kl_obs_samples) == 1
+            else torch.cat(self._fo_kl_obs_samples, dim=0)
+        )
+        self._fo_kl_obs_samples = []
+        return obs
+
+    @torch.no_grad()
+    def _sample_actor_mean_std(
+        self, actor_obs: torch.Tensor, *, max_samples: int = 2048
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
+        if actor_obs.shape[0] == 0:
+            return None, None
+        sample = actor_obs[:max_samples]
+        if callable(getattr(self.policy, "_distribution", None)):
+            dist = self.policy._distribution(sample)
+            return getattr(dist, "mean", None), getattr(dist, "stddev", None)
+        return None, None
+
+    @torch.no_grad()
+    def _measure_actor_kl(
+        self,
+        actor_obs: torch.Tensor,
+        pre_mean: torch.Tensor | None,
+        pre_std: torch.Tensor | None,
+    ) -> float | None:
+        if pre_mean is None or pre_std is None or actor_obs.shape[0] == 0:
+            return None
+        post_mean, post_std = self._sample_actor_mean_std(
+            actor_obs, max_samples=pre_mean.shape[0]
+        )
+        if post_mean is None or post_std is None:
+            return None
+        os = pre_std.clamp_min(1e-8)
+        ns = post_std.clamp_min(1e-8)
+        kl_t = torch.sum(
+            torch.log(ns / os)
+            + (os.square() + (pre_mean - post_mean).square()) / (2.0 * ns.square())
+            - 0.5,
+            dim=-1,
+        ).mean()
+        if not bool(torch.isfinite(kl_t)):
+            return None
+        return float(kl_t)
+
+    @torch.no_grad()
+    def _snapshot_fo_actor_state(
+        self,
+    ) -> tuple[list[torch.Tensor], dict[int, dict[str, Any]]]:
+        params = self._optimization_parameters()
+        before_params = [p.detach().clone() for p in params]
+        before_opt: dict[int, dict[str, Any]] = {}
+        for idx, p in enumerate(params):
+            st = self.optimizer.state.get(p)
+            if isinstance(st, dict) and st:
+                before_opt[idx] = {
+                    k: (
+                        v.detach().clone()
+                        if isinstance(v, torch.Tensor)
+                        else deepcopy(v)
+                    )
+                    for k, v in st.items()
+                }
+        return before_params, before_opt
+
+    @torch.no_grad()
+    def _restore_fo_actor_state(
+        self,
+        before_params: list[torch.Tensor],
+        before_opt: dict[int, dict[str, Any]],
+    ) -> None:
+        params = self._optimization_parameters()
+        for p, old in zip(params, before_params, strict=True):
+            p.copy_(old)
+        for idx, p in enumerate(params):
+            saved = before_opt.get(idx)
+            if saved is None:
+                self.optimizer.state.pop(p, None)
+                continue
+            cur = self.optimizer.state.get(p)
+            if not isinstance(cur, dict):
+                self.optimizer.state[p] = {
+                    k: (v.clone() if isinstance(v, torch.Tensor) else deepcopy(v))
+                    for k, v in saved.items()
+                }
+            else:
+                for k, v in saved.items():
+                    if (
+                        k in cur
+                        and isinstance(cur[k], torch.Tensor)
+                        and isinstance(v, torch.Tensor)
+                    ):
+                        cur[k].copy_(v)
+                    else:
+                        cur[k] = (
+                            v.clone() if isinstance(v, torch.Tensor) else deepcopy(v)
+                        )
+
+    @torch.no_grad()
+    def _set_fo_learning_rate(self, lr: float) -> None:
+        for group in self.optimizer.param_groups:
+            group["lr"] = lr
+
+    @torch.no_grad()
+    def _adapt_fo_learning_rate_from_kl(
+        self,
+        kl_val: float | None,
+        *,
+        backtracked: bool = False,
+        rejected: bool = False,
+    ) -> None:
+        min_lr = float(self.cfg.fo_min_lr)
+        lr = float(self.optimizer.param_groups[0]["lr"])
+        if rejected:
+            self._set_fo_learning_rate(max(min_lr, lr * 0.5))
+            return
+        if self.cfg.fo_desired_kl is None:
+            if backtracked:
+                self._set_fo_learning_rate(max(min_lr, lr / 1.5))
+            return
+        if kl_val is None:
+            return
+        desired_kl = float(self.cfg.fo_desired_kl)
+        max_lr = (
+            float(self.cfg.fo_max_lr)
+            if self.cfg.fo_max_lr is not None
+            else float(self._actor_initial_lrs[0])
+        )
+        if backtracked or kl_val > desired_kl * 2.0:
+            lr = max(min_lr, lr / 1.5)
+        elif 0.0 < kl_val < desired_kl * 0.5:
+            lr = min(max_lr, lr * 1.2)
+        self._set_fo_learning_rate(lr)
+
+    @torch.no_grad()
+    def _finish_fo_kl_control(
+        self,
+        actor_obs: torch.Tensor | None,
+        pre_mean: torch.Tensor | None,
+        pre_std: torch.Tensor | None,
+        before_params: list[torch.Tensor] | None = None,
+        before_opt: dict[int, dict[str, Any]] | None = None,
+    ) -> dict[str, float]:
+        """Enforce optional hard KL backtracking and adapt FO learning rate."""
+        out: dict[str, float] = {}
+        hard_limit = self.cfg.fo_kl_hard_limit
+        if actor_obs is None or pre_mean is None or pre_std is None:
+            return out
+
+        kl_val = self._measure_actor_kl(actor_obs, pre_mean, pre_std)
+        if (
+            hard_limit is not None
+            and before_params is not None
+            and before_opt is not None
+        ):
+            limit = float(hard_limit)
+            attempts = int(self.cfg.fo_kl_backtrack_attempts)
+            accepted_scale = 0.0
+            if kl_val is not None and 0.0 <= kl_val <= limit:
+                accepted_scale = 1.0
+            else:
+                params = self._optimization_parameters()
+                for attempt in range(1, attempts + 1):
+                    for p, old in zip(params, before_params, strict=True):
+                        p.lerp_(old, 0.5)
+                    kl_val = self._measure_actor_kl(actor_obs, pre_mean, pre_std)
+                    if kl_val is not None and 0.0 <= kl_val <= limit:
+                        accepted_scale = 2.0 ** (-attempt)
+                        break
+            rejected = accepted_scale == 0.0
+            if rejected:
+                self._restore_fo_actor_state(before_params, before_opt)
+                kl_val = 0.0
+            self._adapt_fo_learning_rate_from_kl(
+                kl_val,
+                backtracked=(0.0 < accepted_scale < 1.0),
+                rejected=rejected,
+            )
+            out["fo_kl"] = float(kl_val if kl_val is not None else 0.0)
+            out["fo_kl_backtrack_scale"] = float(accepted_scale)
+            out["fo_kl_rejected"] = 1.0 if rejected else 0.0
+            return out
+
+        if self.cfg.fo_desired_kl is not None:
+            self._adapt_fo_learning_rate_from_kl(kl_val)
+            out["fo_kl"] = float(kl_val if kl_val is not None else 0.0)
+        return out
+
+    @torch.no_grad()
+    def _adapt_fo_learning_rate(
+        self,
+        actor_obs: torch.Tensor,
+        pre_mean: torch.Tensor | None,
+        pre_std: torch.Tensor | None,
+    ) -> float:
+        res = self._finish_fo_kl_control(actor_obs, pre_mean, pre_std)
+        return float(res.get("fo_kl", 0.0))
 
     def _after_gradient_clip(self) -> None:
         """Apply algorithm-specific gradient transforms after norm validation."""
@@ -499,6 +777,7 @@ class APG(BaseAlgorithm[DifferentiableRollout]):
         self.optimizer.zero_grad(set_to_none=True)
         self._update_active = False
         self._action_gradient_stats = []
+        self._fo_kl_obs_samples = []
 
     def _discounted_terms(
         self,

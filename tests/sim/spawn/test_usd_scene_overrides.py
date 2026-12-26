@@ -819,6 +819,13 @@ def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
             body_order=["A", "B", "link"],
             equalities=[
                 NewtonEqualityDesc(
+                    name="connect",
+                    equality_type=0,
+                    object1="A",
+                    object2="B",
+                    data=(0.0, 0.0, 0.0),
+                ),
+                NewtonEqualityDesc(
                     name="weld", equality_type=1, object1="A", object2="B", data=()
                 ),
                 NewtonEqualityDesc(
@@ -844,6 +851,10 @@ def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
     assert (
         source.newton.equalities[1].object1,
         source.newton.equalities[1].object2,
+    ) == ("new_A", "B")
+    assert (
+        source.newton.equalities[2].object1,
+        source.newton.equalities[2].object2,
     ) == ("A", "B")
     _validate_mujoco_references(
         source.newton,

@@ -315,16 +315,20 @@ CUDA graph defaults):
   masking their loss to zero keeps shared policy and parameter gradients finite
   while unmasked invalid rows fail loudly with `NaN`.
 - **Current limitations.** Per-world static mocap fixed-base roots
-  (`nmocap > 0`) and per-world static body/geom poses are supported in updated
-  DexSim adjoint builds (with zero mocap-pose differentiation; DexSim `0.7.0`
-  rejects `nmocap > 0`). Sparse constraint matrices (`nv > 60`), elliptic
-  friction cones, `condim` in `{4, 6}`, collider pairs (`capsule-cylinder`,
-  `cylinder-cylinder`, `cylinder-box`, `ellipsoid-*`, `hfield-*`), equalities
-  (`neq > 0`, including mimic/connect/weld), tendons (`ntendon > 0`), stateful
-  actuator activations (`na > 0`), `dof_frictionloss`, passive `jnt_stiffness`,
-  `body_gravcomp` / `jnt_actgravcomp`, polynomial stiffness/damping, flex or
-  plugins, external Newton collision pipelines, and any deformable/particle/fluid
-  content remain unsupported.
+  (`nmocap > 0`), per-world static body/geom poses, CSR sparse constraint
+  matrices (including `nv > 60`), elliptic friction cones (`mjCONE_ELLIPTIC`)
+  with `condim` in `{1, 3, 4, 6}`, all 33/33 valid MuJoCo rigid collider pairs
+  (including `capsule-cylinder`, `cylinder-cylinder`, `cylinder-box`,
+  `ellipsoid-*`, and `hfield-*`), analytic `mjEQ_CONNECT` / `mjEQ_WELD` /
+  `mjEQ_JOINT` equalities, fixed tendons (`mjWRAP_JOINT`), `dof_frictionloss`,
+  gravity compensation (`body_gravcomp` / `jnt_actgravcomp`), per-world
+  `opt.gravity` + differentiable `params["gravity"]`, and default-on bitwise
+  GPU multi-contact determinism are supported in updated DexSim adjoint builds
+  (MR `!1815`; DexSim `0.7.0` rejects these extensions and `nmocap > 0`).
+  Stateful actuator activations (`na > 0`), passive `jnt_stiffness`, spatial
+  tendons, distance/tendon/flex equalities, polynomial stiffness/damping, flex
+  or plugins, external Newton collision pipelines, and any
+  deformable/particle/fluid content remain unsupported.
 
 ## Composed kernel limitations
 

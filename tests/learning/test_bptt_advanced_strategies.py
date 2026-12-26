@@ -35,6 +35,7 @@ from embodichain.learning.rl import (
     DifferentiableRolloutSpec,
     DifferentiableTrainer,
     DifferentiableTrainerCfg,
+    TruncatedBPTTStrategy,
     build_bptt_strategy,
     get_registered_bptt_strategy_names,
     normalize_rollout_mode,
@@ -2186,4 +2187,322 @@ def test_cuda_graph_tbptt_edge_case_parity_gpu() -> None:
     assert mc_g["objective"] == pytest.approx(mc_e["objective"], rel=1e-4, abs=1e-5)
     assert mc_g["grad_norm"] == pytest.approx(mc_e["grad_norm"], rel=1e-4, abs=1e-5)
     for pe, pc in zip(pc_e, pc_g, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+
+def test_truncated_bptt_graph_chunk_steps_validation() -> None:
+    """Validate graph_chunk_steps constructor checks on TruncatedBPTTStrategy."""
+    with pytest.raises(ValueError, match="require use_cuda_graph=True"):
+        TruncatedBPTTStrategy(use_cuda_graph=False, graph_chunk_steps=4)
+    for bad in (0, -2, True, False, 1.5, "4"):
+        with pytest.raises(ValueError, match="graph_chunk_steps"):
+            TruncatedBPTTStrategy(use_cuda_graph=True, graph_chunk_steps=bad)  # type: ignore[arg-type]
+    strat = TruncatedBPTTStrategy(use_cuda_graph=True, graph_chunk_steps=4)
+    assert strat.graph_chunk_steps == 4
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+@pytest.mark.parametrize(
+    ("horizon", "chunk_steps", "expected_chunks", "normalize_return"),
+    [
+        (6, 2, 3, True),
+        (7, 3, 3, False),
+        (6, 6, 0, True),
+    ],
+)
+def test_cuda_graph_tbptt_chunked_matches_eager_and_monolithic_gpu(
+    horizon: int,
+    chunk_steps: int,
+    expected_chunks: int,
+    normalize_return: bool,
+) -> None:
+    """Chunked split-graph CUDA Graph TBPTT matches eager & monolithic CG across multiple updates."""
+    device = torch.device("cuda:0")
+
+    def run(*, use_cuda_graph: bool, graph_chunk_steps: int | None) -> tuple[
+        list[dict[str, float]],
+        list[torch.Tensor],
+        list[torch.Tensor],
+        tuple[int, int, bool],
+    ]:
+        env = _TiledCheckpointedControlEnv(
+            num_envs=8, device=device, dtype=torch.float32
+        )
+        torch.manual_seed(321)
+        actor = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2))
+        critic = nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1))
+        policy = ActorCritic(2, 2, device, actor=actor, critic=critic)
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=2,
+                critic_minibatches=2,
+                gamma=0.95,
+                gae_lambda=0.85,
+                ent_coef=0.02,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+                normalize_return=normalize_return,
+            ),
+            policy,
+        )
+        opts: dict[str, Any] | None = None
+        if use_cuda_graph:
+            opts = {"warmup_steps": 1}
+            if graph_chunk_steps is not None:
+                opts["graph_chunk_steps"] = graph_chunk_steps
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=horizon,
+                update_horizon=horizon,
+                action_adjoint_max_norm=5.0,
+                deterministic_actions=True,
+                bptt_options=opts,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        history = [trainer.update_once() for _ in range(4)]
+        graph_shape = (0, 0, False)
+        if use_cuda_graph:
+            runner = trainer.bptt_strategy._cuda_graph_runner
+            assert runner is not None
+            graph_shape = (
+                len(runner._fwd_graphs),
+                len(runner._bwd_graphs),
+                runner._graph is not None,
+            )
+        return (
+            history,
+            [p.detach().clone() for p in policy.actor.parameters()],
+            [p.detach().clone() for p in policy.critic.parameters()],
+            graph_shape,
+        )
+
+    h_eager, pa_e, pc_e, _ = run(use_cuda_graph=False, graph_chunk_steps=None)
+    h_mono, pa_m, pc_m, mono_shape = run(use_cuda_graph=True, graph_chunk_steps=None)
+    h_chunk, pa_c, pc_c, chunk_shape = run(
+        use_cuda_graph=True, graph_chunk_steps=chunk_steps
+    )
+
+    assert mono_shape == (0, 0, True)
+    if expected_chunks > 0:
+        assert chunk_shape == (expected_chunks, expected_chunks, False)
+    else:
+        assert chunk_shape == (0, 0, True)
+
+    for step_idx in range(4):
+        assert h_chunk[step_idx]["cuda_graph_replayed"] == 1.0
+        for key in (
+            "loss",
+            "objective",
+            "entropy",
+            "grad_norm",
+            "action_adjoint_preclip_mean_norm",
+            "action_adjoint_preclip_max_norm",
+            "action_adjoint_clipped_fraction",
+        ):
+            assert h_chunk[step_idx][key] == pytest.approx(
+                h_eager[step_idx][key], rel=1e-4, abs=1e-5
+            ), f"step={step_idx} key={key} vs eager"
+            assert h_chunk[step_idx][key] == pytest.approx(
+                h_mono[step_idx][key], rel=1e-4, abs=1e-5
+            ), f"step={step_idx} key={key} vs mono"
+
+    for pe, pc in zip(pa_e, pa_c, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+    for pm, pc in zip(pa_m, pa_c, strict=True):
+        torch.testing.assert_close(pc, pm, rtol=1e-4, atol=1e-5)
+    for pe, pc in zip(pc_e, pc_c, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
+def test_cuda_graph_tbptt_chunked_apg_and_hybrid_ppo_and_soft_cont_gpu() -> None:
+    """Verify chunked CUDA Graph parity for plain APG, Hybrid FO+ZO PPO, and soft continuation."""
+    device = torch.device("cuda:0")
+
+    # 1. Plain APG (no critic) with chunk_steps=2 over H=6 for 3 updates.
+    def run_apg(*, graph_chunk_steps: int | None, use_cuda_graph: bool):
+        env = _TiledCheckpointedControlEnv(
+            num_envs=6, device=device, dtype=torch.float32
+        )
+        torch.manual_seed(411)
+        policy = ActorOnly(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+        )
+        algo = APG(
+            APGCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                gamma=0.95,
+                ent_coef=0.01,
+                max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        opts = (
+            {"warmup_steps": 1, "graph_chunk_steps": graph_chunk_steps}
+            if use_cuda_graph
+            else None
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=6,
+                update_horizon=6,
+                deterministic_actions=True,
+                bptt_options=opts,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        hist = [trainer.update_once() for _ in range(3)]
+        return hist, [p.detach().clone() for p in policy.actor.parameters()]
+
+    ha_e, pa_e = run_apg(graph_chunk_steps=None, use_cuda_graph=False)
+    ha_c, pa_c = run_apg(graph_chunk_steps=2, use_cuda_graph=True)
+    for idx in range(3):
+        assert ha_c[idx]["cuda_graph_replayed"] == 1.0
+        for key in ("loss", "objective", "grad_norm"):
+            assert ha_c[idx][key] == pytest.approx(ha_e[idx][key], rel=1e-4, abs=1e-5)
+    for pe, pc in zip(pa_e, pa_c, strict=True):
+        torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)
+
+    # 2. Hybrid FO+ZO (ppo_actor_coef > 0, ppo_before_fo=True) with stochastic actions.
+    def run_hybrid(*, graph_chunk_steps: int | None, use_cuda_graph: bool):
+        env = _TiledCheckpointedControlEnv(
+            num_envs=8, device=device, dtype=torch.float32
+        )
+        torch.manual_seed(412)
+        torch.cuda.manual_seed_all(412)
+        policy = ActorCritic(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+            critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                ppo_actor_coef=1.0,
+                ppo_before_fo=True,
+                ppo_epochs=2,
+                ppo_minibatches=2,
+                critic_epochs=2,
+                critic_minibatches=2,
+                gamma=0.95,
+                gae_lambda=0.85,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        opts = (
+            {"warmup_steps": 1, "graph_chunk_steps": graph_chunk_steps}
+            if use_cuda_graph
+            else None
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=6,
+                update_horizon=6,
+                deterministic_actions=False,
+                bptt_options=opts,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        hist = [trainer.update_once() for _ in range(3)]
+        return hist, [p.detach().clone() for p in policy.actor.parameters()]
+
+    hh_m, ph_m = run_hybrid(graph_chunk_steps=None, use_cuda_graph=True)
+    hh_c, ph_c = run_hybrid(graph_chunk_steps=2, use_cuda_graph=True)
+    for idx in range(3):
+        assert hh_c[idx]["cuda_graph_replayed"] == 1.0
+        assert hh_c[idx]["ppo_updates"] > 0.0
+        for key in ("loss", "objective", "grad_norm", "critic_loss"):
+            assert hh_c[idx][key] == pytest.approx(hh_m[idx][key], rel=1e-4, abs=1e-5)
+    for pm, pc in zip(ph_m, ph_c, strict=True):
+        torch.testing.assert_close(pc, pm, rtol=1e-4, atol=1e-5)
+
+    # 3. Soft continuation (differentiable weight relay across chunk boundaries!).
+    class _DiffSoftContEnv(_TiledCheckpointedControlEnv):
+        def step(self, action: torch.Tensor):
+            obs, rew, term, trunc, info = super().step(action)
+            # Differentiable soft continuation depending on state!
+            info["continuation"] = torch.sigmoid(2.0 - obs[:, 0].abs())
+            return obs, rew, term, trunc, info
+
+    def run_diff_soft(*, graph_chunk_steps: int | None, use_cuda_graph: bool):
+        env = _DiffSoftContEnv(num_envs=6, device=device, dtype=torch.float32)
+        torch.manual_seed(413)
+        policy = ActorCritic(
+            2,
+            2,
+            device,
+            actor=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 2)),
+            critic=nn.Sequential(nn.Linear(2, 8), nn.Tanh(), nn.Linear(8, 1)),
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device="cuda:0",
+                optimizer=OptimizerCfg(name="adam", learning_rate=1.0e-3),
+                critic_optimizer=OptimizerCfg(name="adam", learning_rate=2.0e-3),
+                critic_epochs=1,
+                critic_minibatches=1,
+                gamma=0.95,
+                ent_coef=0.0,
+                max_grad_norm=100.0,
+                critic_max_grad_norm=100.0,
+            ),
+            policy,
+        )
+        opts = (
+            {"warmup_steps": 1, "graph_chunk_steps": graph_chunk_steps}
+            if use_cuda_graph
+            else None
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="segmented",
+                use_cuda_graph=use_cuda_graph,
+                segment_length=6,
+                update_horizon=6,
+                deterministic_actions=True,
+                bptt_options=opts,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        hist = [trainer.update_once() for _ in range(3)]
+        return hist, [p.detach().clone() for p in policy.actor.parameters()]
+
+    hs_e, ps_e = run_diff_soft(graph_chunk_steps=None, use_cuda_graph=False)
+    hs_c, ps_c = run_diff_soft(graph_chunk_steps=2, use_cuda_graph=True)
+    for idx in range(3):
+        assert hs_c[idx]["cuda_graph_replayed"] == 1.0
+        for key in ("loss", "objective", "grad_norm"):
+            assert hs_c[idx][key] == pytest.approx(hs_e[idx][key], rel=1e-4, abs=1e-5)
+    for pe, pc in zip(ps_e, ps_c, strict=True):
         torch.testing.assert_close(pc, pe, rtol=1e-4, atol=1e-5)

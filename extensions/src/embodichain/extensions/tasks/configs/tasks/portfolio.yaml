@@ -38,6 +38,7 @@ diff_kuka_allegro_reorient: {purpose: training}
 diff_kuka_allegro_lift_camera: {purpose: training}
 diff_kuka_allegro_reorient_camera: {purpose: training}
 diff_double_pendulum: {purpose: training}
+diff_fourbar_pole: {purpose: training}
 diff_arl_hover: {purpose: training}
 diff_arl_nav: {purpose: training}
 diff_ant: {purpose: training}

@@ -67,11 +67,13 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_bimanual_flip.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/diff_openarm_drawer.py`,
 `extensions/src/embodichain/extensions/tasks/classic_control/diff_double_pendulum.py`,
+`extensions/src/embodichain/extensions/tasks/classic_control/diff_fourbar_pole.py`,
 `extensions/src/embodichain/extensions/tasks/classic_control/diff_arl_hover.py`
 (per-interval control), and
 `extensions/src/embodichain/extensions/tasks/locomotion/_walk.py` (shared by
-`diff_ant.py` and `diff_humanoid.py`) and their task-local agents. The eighteen
-Isaac Lab ports (CartPole variants, ARL hover/navigation, ant, humanoid, the
+`diff_ant.py` and `diff_humanoid.py`) and their task-local agents. The nineteen
+Isaac Lab ports (CartPole variants, four-bar pole swing-up, ARL
+hover/navigation, ant, humanoid, the
 Franka and OpenArm clamp drawers, SO-101 keyboard, and the Allegro, Shadow and
 Kuka-Allegro hand tasks under `manipulation/dexterous/`) are listed with their
 config directories in `docs/source/overview/rl/model_based.md` under "Isaac Lab
@@ -112,11 +114,15 @@ safe). Floating-base scenes (`ForceSlide-v1`, `DiffQuadrupedTrack-v1`,
 `DiffArlHover-v1`, `DiffAnt-v1`, `DiffHumanoid-v1`) qualify
 the adjoint on DexSim `0.7.0`, while fixed-root mocap tasks
 (`DiffPegInsert-v1`, `DiffDexInHandCube-v1`, `DiffBimanualFlip-v1`,
-`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`) rely on
-per-world static mocap root and static body/geom pose support in updated DexSim
-adjoint builds (`dexsim 0.7.0` rejects `nmocap > 0`). Equalities (including
-mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
-elliptic cones, and `condim=4/6` scenes remain rejected. See the
+`DiffCartPole-v1`, `DiffOpenArmDrawer-v1`, `DiffCartDoublePendulum-v1`,
+`DiffFourbarPole-v1`) rely on per-world static mocap root, static body/geom
+pose, and (for `DiffFourbarPole-v1`) `mjEQ_CONNECT` equality adjoint support in
+updated DexSim adjoint builds (MR `!1815`; `dexsim 0.7.0` rejects `nmocap > 0`
+and equalities). Updated DexSim builds also support `mjEQ_WELD` / `mjEQ_JOINT`
+equalities, fixed tendons, `dof_frictionloss`, `gravcomp`, elliptic cones,
+`condim` in `{4, 6}`, sparse `nv > 60`, and all 33/33 rigid collider pairs;
+passive springs, spatial tendons, external Newton collision pipelines, and
+particle-rigid coupling remain rejected. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.
 

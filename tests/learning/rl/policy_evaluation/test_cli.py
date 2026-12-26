@@ -475,3 +475,44 @@ def test_pretrained_incomplete_bundle_fails_before_runtime(tmp_path, monkeypatch
     )
     with pytest.raises(FileNotFoundError, match="Run manifest file does not exist"):
         _resolve_input(parse_args(("--pretrained", "example")))
+
+
+def test_eval_policy_restores_trainer_observation_normalizer(tmp_path, monkeypatch):
+    from embodichain.learning.rl.normalization import RunningObservationNormalizer
+    from embodichain.learning.rl.policy_evaluation import cli
+
+    run, checkpoint = _run(tmp_path)
+    args = parse_args((str(run),))
+    resolved = _resolve_input(args)
+    resolved.configs["train"].write_text(
+        "trainer: {gym_config: hover.yaml, normalize_observations: true}"
+    )
+    policy = torch.nn.Linear(2, 1)
+    normalizer = RunningObservationNormalizer(2, torch.device("cpu"))
+    normalizer.mean.copy_(torch.tensor([10.0, -4.0]))
+    normalizer.var.copy_(torch.tensor([4.0, 9.0]))
+    normalizer.count = 128.0
+    torch.save(
+        {
+            "policy": policy.state_dict(),
+            "observation_normalizer": normalizer.state_dict(),
+        },
+        checkpoint,
+    )
+
+    def build(config, *, renderer, **kwargs):
+        cfg = SimpleNamespace(
+            sim_cfg=SimpleNamespace(render_cfg=SimpleNamespace(renderer="no-render"))
+        )
+        return SimpleNamespace(env_cfg=cfg, policy=policy, close=lambda: None)
+
+    monkeypatch.setattr(cli, "build_gym_policy_runtime", build)
+    native = cli._build_native_runtime(args, resolved, viewer=False)
+    assert native.observation_transform is not None
+    raw = torch.tensor([[12.0, -1.0]])
+    torch.testing.assert_close(
+        native.observation_transform(raw),
+        torch.tensor([[1.0, 1.0]]),
+        atol=1e-6,
+        rtol=1e-6,
+    )

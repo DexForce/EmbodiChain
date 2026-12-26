@@ -26,6 +26,7 @@ stateful rollout + backward + critic TD(lambda) Adam capture logic used by
 from __future__ import annotations
 
 from collections.abc import Mapping
+import gc
 import math
 import time
 from typing import TYPE_CHECKING, Any
@@ -57,6 +58,7 @@ from embodichain.utils.cuda_graph import (
     copy_tensor_tree_,
     iter_tensor_tree,
     resolve_capture_stream,
+    warp_scratch_reuse_guard,
 )
 
 if TYPE_CHECKING:
@@ -67,7 +69,8 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-_LOG_SQRT_2PI_PLUS_HALF = 0.5 + 0.5 * math.log(2.0 * math.pi)
+_HALF_LOG_2PI = 0.5 * math.log(2.0 * math.pi)
+_LOG_SQRT_2PI_PLUS_HALF = 0.5 + _HALF_LOG_2PI
 
 
 # --------------------------------------------------------------------------- #
@@ -124,6 +127,29 @@ def _eval_critic_value(policy: nn.Module, obs: torch.Tensor) -> torch.Tensor:
     return policy.get_value(fields)["value"]
 
 
+def _eval_bootstrap_value(
+    algo: APGActorCritic, policy: nn.Module, obs: torch.Tensor
+) -> torch.Tensor:
+    """Evaluate bootstrap values using the target critic when enabled."""
+    target = algo._target_critic
+    if target is None:
+        return _eval_critic_value(policy, obs)
+    if _uses_standard_critic_value(policy):
+        critic_norm = getattr(policy, "critic_obs_normalizer", None)
+        critic_in = critic_norm(obs) if critic_norm is not None else obs
+        return target(critic_in).squeeze(-1)
+    fields = TensorDict(
+        {"obs": obs, "critic_obs": obs},
+        batch_size=obs.shape[:-1],
+        device=obs.device,
+    )
+    critic_in = policy._critic_observation(fields)
+    critic_norm = getattr(policy, "critic_obs_normalizer", None)
+    if critic_norm is not None:
+        critic_in = critic_norm(critic_in)
+    return target(critic_in).squeeze(-1)
+
+
 def _actor_action_and_entropy(
     policy: nn.Module,
     obs_in: torch.Tensor,
@@ -131,7 +157,14 @@ def _actor_action_and_entropy(
     critic_obs: torch.Tensor | None = None,
     deterministic: bool,
     compute_entropy: bool,
-) -> tuple[torch.Tensor, torch.Tensor | None]:
+    compute_ppo_stats: bool = False,
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor | None,
+    torch.Tensor | None,
+    torch.Tensor | None,
+    torch.Tensor | None,
+]:
     """Graph-safe actor forward pass preserving custom policy overrides."""
     if _uses_standard_gaussian_actor(policy):
         actor_norm = getattr(policy, "actor_obs_normalizer", None)
@@ -155,7 +188,18 @@ def _actor_action_and_entropy(
         entropy: torch.Tensor | None = None
         if compute_entropy and std is not None:
             entropy = (_LOG_SQRT_2PI_PLUS_HALF + torch.log(std)).sum(dim=-1)
-        return action, entropy
+
+        log_prob: torch.Tensor | None = None
+        out_mean: torch.Tensor | None = None
+        out_std: torch.Tensor | None = None
+        if compute_ppo_stats and std is not None:
+            out_mean = mean.detach()
+            out_std = std.detach()
+            z = (action.detach() - out_mean) / out_std.clamp_min(1e-8)
+            log_prob = (
+                -0.5 * z.square() - torch.log(out_std.clamp_min(1e-8)) - _HALF_LOG_2PI
+            ).sum(dim=-1)
+        return action, entropy, log_prob, out_mean, out_std
 
     sample_action = getattr(
         policy,
@@ -178,7 +222,33 @@ def _actor_action_and_entropy(
     policy_output = sample_action(policy_input, deterministic=deterministic)
     action = policy_output["action"]
     entropy = policy_output.get("entropy", None) if compute_entropy else None
-    return action, entropy
+    log_prob = None
+    out_mean = None
+    out_std = None
+    if compute_ppo_stats:
+        with torch.no_grad():
+            if callable(getattr(policy, "_distribution", None)):
+                dist = policy._distribution(obs_in.detach())
+                log_prob = dist.log_prob(action.detach()).sum(dim=-1)
+                out_mean = getattr(dist, "mean", None)
+                out_std = getattr(dist, "stddev", None)
+            elif callable(getattr(policy, "evaluate_actions", None)):
+                eval_td = TensorDict(
+                    {
+                        "obs": obs_in.detach(),
+                        "critic_obs": (
+                            obs_in if critic_obs is None else critic_obs
+                        ).detach(),
+                        "action": action.detach(),
+                    },
+                    batch_size=obs_in.shape[:-1],
+                    device=obs_in.device,
+                )
+                evaluated = policy.evaluate_actions(eval_td)
+                log_prob = evaluated["sample_log_prob"].detach()
+                out_mean = evaluated.get("action_mean", None)
+                out_std = evaluated.get("action_std", None)
+    return action, entropy, log_prob, out_mean, out_std
 
 
 def _tensor_split_slices(total: int, chunks: int) -> tuple[slice, ...]:
@@ -211,18 +281,40 @@ class _TruncatedBPTTCUDAGraphRunner:
         warmup_steps: int = 2,
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
+        graph_chunk_steps: int | None = None,
     ) -> None:
         if warmup_steps < 1:
             raise ValueError("warmup_steps must be at least 1.")
+        if graph_chunk_steps is not None and (
+            isinstance(graph_chunk_steps, bool)
+            or not isinstance(graph_chunk_steps, int)
+            or graph_chunk_steps < 1
+        ):
+            raise ValueError("graph_chunk_steps must be None or a positive integer.")
         self.warmup_steps = int(warmup_steps)
         self.capture_critic_update = bool(capture_critic_update)
         self.track_episode_stats = bool(track_episode_stats)
+        self.graph_chunk_steps = (
+            None if graph_chunk_steps is None else int(graph_chunk_steps)
+        )
 
         self._captured_key: tuple[Any, ...] | None = None
         self._stream: torch.cuda.Stream | None = None
         self._warp_stream: Any = None
         self._graph: torch.cuda.CUDAGraph | None = None
+        self._fwd_graphs: tuple[torch.cuda.CUDAGraph, ...] = ()
+        self._bwd_graphs: tuple[torch.cuda.CUDAGraph, ...] = ()
         self._const_tensor_cache: dict[tuple[Any, ...], torch.Tensor] = {}
+        self._warp_scratch_pool: dict[tuple[Any, ...], list[Any]] = {}
+
+        # Static boundary buffers for chunked split-graph capture
+        self._chunk_in_state: list[tuple[torch.Tensor, ...]] = []
+        self._chunk_in_meta: list[Any] = []
+        self._chunk_in_meta_tensors: list[tuple[torch.Tensor, ...]] = []
+        self._chunk_in_weight: list[torch.Tensor] = []
+        self._chunk_in_discount: list[torch.Tensor] = []
+        self._chunk_grad_out_state: list[tuple[torch.Tensor, ...]] = []
+        self._chunk_grad_out_weight: list[torch.Tensor] = []
 
         # Static state I/O buffers
         self._in_state: tuple[torch.Tensor, ...] = ()
@@ -250,6 +342,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_cont_buf: torch.Tensor | None = None
         self._g_done_buf: torch.Tensor | None = None
         self._g_critic_w_buf: torch.Tensor | None = None
+        self._g_ppo_obs_buf: torch.Tensor | None = None
+        self._g_ppo_act_buf: torch.Tensor | None = None
+        self._g_ppo_logp_buf: torch.Tensor | None = None
+        self._g_ppo_mean_buf: torch.Tensor | None = None
+        self._g_ppo_std_buf: torch.Tensor | None = None
         self._has_weighted_critic: bool = False
 
         # Static scalar metric buffers (filled inside actor CUDA graph)
@@ -321,8 +418,18 @@ class _TruncatedBPTTCUDAGraphRunner:
         """Release any captured CUDA graphs and static buffers."""
         self._captured_key = None
         self._graph = None
+        self._fwd_graphs = ()
+        self._bwd_graphs = ()
         self._critic_graph = None
         self._const_tensor_cache.clear()
+        self._warp_scratch_pool.clear()
+        self._chunk_in_state = []
+        self._chunk_in_meta = []
+        self._chunk_in_meta_tensors = []
+        self._chunk_in_weight = []
+        self._chunk_in_discount = []
+        self._chunk_grad_out_state = []
+        self._chunk_grad_out_weight = []
         self._in_state = ()
         self._out_state = ()
         self._in_meta = None
@@ -339,6 +446,11 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._critic_prev_bufs = ()
         self._g_critic_lrs = ()
         self._grad_stats = None
+        self._g_ppo_obs_buf = None
+        self._g_ppo_act_buf = None
+        self._g_ppo_logp_buf = None
+        self._g_ppo_mean_buf = None
+        self._g_ppo_std_buf = None
         self._has_weighted_critic = False
 
     def _resolve_stream(self, env: Any, device: torch.device) -> torch.cuda.Stream:
@@ -366,10 +478,16 @@ class _TruncatedBPTTCUDAGraphRunner:
             float(trainer.cfg.action_adjoint_clip_quantile),
             trainer.observation_normalizer is not None,
             isinstance(trainer.algorithm, APGActorCritic),
+            isinstance(trainer.algorithm, APGActorCritic)
+            and trainer.algorithm._target_critic is not None,
             float(trainer.algorithm.cfg.gamma),
             float(trainer.algorithm.cfg.ent_coef),
             bool(getattr(trainer.algorithm.cfg, "normalize_return", False)),
+            float(getattr(trainer.algorithm.cfg, "fo_actor_coef", 1.0)),
+            isinstance(trainer.algorithm, APGActorCritic)
+            and float(trainer.algorithm.cfg.ppo_actor_coef) > 0.0,
             bool(self.capture_critic_update),
+            self.graph_chunk_steps,
         )
 
     def _normalize_obs_static(self, obs: torch.Tensor) -> torch.Tensor:
@@ -500,6 +618,35 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_critic_w_buf = torch.empty(
             (horizon, B), dtype=torch.float32, device=device
         )
+        algo = trainer.algorithm
+        use_ppo = (
+            isinstance(algo, APGActorCritic) and float(algo.cfg.ppo_actor_coef) > 0.0
+        )
+        if use_ppo:
+            act_dim = int(env.single_action_space.shape[-1])
+            self._g_ppo_obs_buf = (
+                torch.empty((horizon, B, obs_dim), dtype=torch.float32, device=device)
+                if trainer.observation_normalizer is not None
+                else None
+            )
+            self._g_ppo_act_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+            self._g_ppo_logp_buf = torch.empty(
+                (horizon, B), dtype=torch.float32, device=device
+            )
+            self._g_ppo_mean_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+            self._g_ppo_std_buf = torch.empty(
+                (horizon, B, act_dim), dtype=torch.float32, device=device
+            )
+        else:
+            self._g_ppo_obs_buf = None
+            self._g_ppo_act_buf = None
+            self._g_ppo_logp_buf = None
+            self._g_ppo_mean_buf = None
+            self._g_ppo_std_buf = None
 
         self._g_loss = torch.zeros((), dtype=torch.float32, device=device)
         self._g_obj = torch.zeros((), dtype=torch.float32, device=device)
@@ -514,6 +661,44 @@ class _TruncatedBPTTCUDAGraphRunner:
             else None
         )
         self._has_weighted_critic = False
+
+        # Allocate static chunk-boundary buffers when split-graph capture is active.
+        self._chunk_in_state = []
+        self._chunk_in_meta = []
+        self._chunk_in_meta_tensors = []
+        self._chunk_in_weight = []
+        self._chunk_in_discount = []
+        self._chunk_grad_out_state = []
+        self._chunk_grad_out_weight = []
+        if self.graph_chunk_steps is not None and self.graph_chunk_steps < horizon:
+            num_chunks = (
+                horizon + self.graph_chunk_steps - 1
+            ) // self.graph_chunk_steps
+            for c_idx in range(num_chunks):
+                if c_idx == 0:
+                    self._chunk_in_state.append(self._in_state)
+                    self._chunk_in_meta.append(self._in_meta)
+                    self._chunk_in_meta_tensors.append(self._in_meta_tensors)
+                else:
+                    self._chunk_in_state.append(
+                        tuple(t.detach().clone() for t in raw_tensors)
+                    )
+                    c_meta, c_meta_tensors = clone_tensor_tree(raw_meta)
+                    self._chunk_in_meta.append(c_meta)
+                    self._chunk_in_meta_tensors.append(c_meta_tensors)
+                self._chunk_in_weight.append(
+                    torch.ones(B, dtype=torch.float32, device=device)
+                )
+                self._chunk_in_discount.append(
+                    torch.ones(B, dtype=torch.float32, device=device)
+                )
+                if c_idx + 1 < num_chunks:
+                    self._chunk_grad_out_state.append(
+                        tuple(torch.zeros_like(t) for t in raw_tensors)
+                    )
+                    self._chunk_grad_out_weight.append(
+                        torch.zeros(B, dtype=torch.float32, device=device)
+                    )
 
     def _zero_captured_grads_inplace(self) -> None:
         if self._captured_grad_bufs:
@@ -543,6 +728,8 @@ class _TruncatedBPTTCUDAGraphRunner:
         policy = trainer.policy
         algo = trainer.algorithm
         is_ac = isinstance(algo, APGActorCritic)
+        use_ppo = is_ac and float(algo.cfg.ppo_actor_coef) > 0.0
+        fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
         gamma = float(algo.cfg.gamma)
         ent_coef = float(algo.cfg.ent_coef)
         deterministic = bool(trainer.cfg.deterministic_actions)
@@ -597,13 +784,34 @@ class _TruncatedBPTTCUDAGraphRunner:
             self._g_obs_raw_buf[t].copy_(obs_raw.detach())
             self._g_critic_in_buf[t].copy_(critic_in_t.detach())
 
-            action, step_ent = _actor_action_and_entropy(
-                policy,
-                obs_norm,
-                critic_obs=critic_in_t,
-                deterministic=deterministic,
-                compute_entropy=True,
+            action, step_ent, step_logp, step_mean, step_std = (
+                _actor_action_and_entropy(
+                    policy,
+                    obs_norm,
+                    critic_obs=critic_in_t,
+                    deterministic=deterministic,
+                    compute_entropy=True,
+                    compute_ppo_stats=use_ppo,
+                )
             )
+            if use_ppo:
+                if self._g_ppo_obs_buf is not None:
+                    self._g_ppo_obs_buf[t].copy_(obs_norm.detach())
+                assert (
+                    self._g_ppo_act_buf is not None
+                    and self._g_ppo_logp_buf is not None
+                    and step_logp is not None
+                )
+                self._g_ppo_act_buf[t].copy_(action.detach())
+                self._g_ppo_logp_buf[t].copy_(step_logp.detach())
+                if (
+                    step_mean is not None
+                    and step_std is not None
+                    and self._g_ppo_mean_buf is not None
+                    and self._g_ppo_std_buf is not None
+                ):
+                    self._g_ppo_mean_buf[t].copy_(step_mean.detach())
+                    self._g_ppo_std_buf[t].copy_(step_std.detach())
             if clip_actions:
                 assert (
                     self._g_action_low is not None and self._g_action_high is not None
@@ -669,9 +877,10 @@ class _TruncatedBPTTCUDAGraphRunner:
 
         # Evaluate frozen critic values in one batched forward pass (zero dynamic indexing).
         if is_ac:
+            assert isinstance(algo, APGActorCritic)
             succ_stacked = torch.stack(succ_norm_list, dim=0)
-            all_vals = _eval_critic_value(
-                policy, succ_stacked.reshape(horizon * B, -1)
+            all_vals = _eval_bootstrap_value(
+                algo, policy, succ_stacked.reshape(horizon * B, -1)
             ).reshape(horizon, B)
         else:
             all_vals = None
@@ -722,7 +931,9 @@ class _TruncatedBPTTCUDAGraphRunner:
         self._g_obj.copy_(objective.detach())
         self._g_ent.copy_(entropy_mean.detach())
 
-        loss.backward()
+        if fo_actor_coef != 0.0:
+            backward_loss = loss if fo_actor_coef == 1.0 else loss * fo_actor_coef
+            backward_loss.backward()
 
         end_tensors, end_meta = env.capture_checkpoint_state()
         for dst, src in zip(self._out_state, end_tensors, strict=True):
@@ -731,6 +942,343 @@ class _TruncatedBPTTCUDAGraphRunner:
         for dst, src in zip(self._out_meta_tensors, end_meta_tensors, strict=True):
             dst.copy_(src.detach())
         self._out_obs.copy_(obs.detach())
+
+    def _chunk_ranges(self, horizon: int) -> list[tuple[int, int]]:
+        assert self.graph_chunk_steps is not None
+        step = int(self.graph_chunk_steps)
+        return [(s, min(s + step, horizon)) for s in range(0, horizon, step)]
+
+    def _rollout_chunk_forward(
+        self,
+        trainer: DifferentiableTrainer,
+        horizon: int,
+        chunk_idx: int,
+        start_step: int,
+        end_step: int,
+        *,
+        is_last_chunk: bool,
+        zero_grads_inplace: bool,
+    ) -> dict[str, Any]:
+        """Run one forward chunk ``[start_step, end_step)`` with differentiable boundary leaves."""
+        env: Any = trainer.env
+        policy = trainer.policy
+        algo = trainer.algorithm
+        is_ac = isinstance(algo, APGActorCritic)
+        use_ppo = is_ac and float(algo.cfg.ppo_actor_coef) > 0.0
+        fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
+        gamma = float(algo.cfg.gamma)
+        ent_coef = float(algo.cfg.ent_coef)
+        deterministic = bool(trainer.cfg.deterministic_actions)
+        clip_actions = bool(trainer.cfg.clip_actions_to_space)
+        adjoint_max_norm = float(trainer.cfg.action_adjoint_max_norm)
+        use_separate_critic_obs = bool(
+            getattr(policy, "uses_separate_critic_obs", False)
+        )
+
+        assert self._out_obs is not None
+        assert self._g_obs_raw_buf is not None
+        assert self._g_critic_in_buf is not None
+        assert self._g_critic_succ_buf is not None
+        assert self._g_rew_buf is not None
+        assert self._g_cont_buf is not None
+        assert self._g_done_buf is not None
+        assert self._g_critic_w_buf is not None
+        assert self._g_loss is not None
+        assert self._g_obj is not None
+        assert self._g_ent is not None
+
+        B = int(env.num_envs)
+        device = algo.device
+        divisor = float(horizon) if (is_ac and bool(algo.cfg.normalize_return)) else 1.0
+        row_loss_scale = 1.0 / (float(B) * divisor)
+        ones = torch.ones(B, dtype=torch.float32, device=device)
+        zeros = torch.zeros(B, dtype=torch.float32, device=device)
+
+        if chunk_idx == 0:
+            if zero_grads_inplace:
+                self._zero_captured_grads_inplace()
+            self._zero_grad_stats_inplace()
+            state_leaf = tuple(t.clone() for t in self._in_state)
+            obs = env.restore_checkpoint_state(state_leaf, self._in_meta)
+            weight_leaf: torch.Tensor | None = None
+            weight = ones
+            discount = ones
+        else:
+            state_leaf = tuple(
+                (
+                    t.detach().clone().requires_grad_(True)
+                    if t.is_floating_point()
+                    else t.detach().clone()
+                )
+                for t in self._chunk_in_state[chunk_idx]
+            )
+            obs = env.restore_checkpoint_state(
+                state_leaf, self._chunk_in_meta[chunk_idx]
+            )
+            weight_leaf = (
+                self._chunk_in_weight[chunk_idx].detach().clone().requires_grad_(True)
+            )
+            weight = weight_leaf
+            discount = self._chunk_in_discount[chunk_idx].detach().clone()
+
+        rewards_list: list[torch.Tensor] = []
+        cont_list: list[torch.Tensor] = []
+        done_list: list[torch.Tensor] = []
+        valid_list: list[torch.Tensor | None] = []
+        succ_norm_list: list[torch.Tensor] = []
+        ent_list: list[torch.Tensor | None] = []
+
+        stats = self._grad_stats
+        if stats is not None:
+            stats.row_loss_scale = row_loss_scale
+
+        for t in range(start_step, end_step):
+            obs_raw = obs
+            obs_norm = self._normalize_obs_static(obs_raw)
+            critic_in_t = obs_raw if use_separate_critic_obs else obs_norm
+            self._g_obs_raw_buf[t].copy_(obs_raw.detach())
+            self._g_critic_in_buf[t].copy_(critic_in_t.detach())
+
+            action, step_ent, step_logp, step_mean, step_std = (
+                _actor_action_and_entropy(
+                    policy,
+                    obs_norm,
+                    critic_obs=critic_in_t,
+                    deterministic=deterministic,
+                    compute_entropy=True,
+                    compute_ppo_stats=use_ppo,
+                )
+            )
+            if use_ppo:
+                if self._g_ppo_obs_buf is not None:
+                    self._g_ppo_obs_buf[t].copy_(obs_norm.detach())
+                assert (
+                    self._g_ppo_act_buf is not None
+                    and self._g_ppo_logp_buf is not None
+                    and step_logp is not None
+                )
+                self._g_ppo_act_buf[t].copy_(action.detach())
+                self._g_ppo_logp_buf[t].copy_(step_logp.detach())
+                if (
+                    step_mean is not None
+                    and step_std is not None
+                    and self._g_ppo_mean_buf is not None
+                    and self._g_ppo_std_buf is not None
+                ):
+                    self._g_ppo_mean_buf[t].copy_(step_mean.detach())
+                    self._g_ppo_std_buf[t].copy_(step_std.detach())
+            if clip_actions:
+                assert (
+                    self._g_action_low is not None and self._g_action_high is not None
+                )
+                action = torch.maximum(
+                    torch.minimum(action, self._g_action_high),
+                    self._g_action_low,
+                )
+            if adjoint_max_norm > 0.0 and action.requires_grad:
+                action.register_hook(
+                    lambda grad, max_n=adjoint_max_norm, st=stats, rscale=row_loss_scale: clip_batched_gradient_norm(
+                        grad,
+                        max_n,
+                        st,
+                        row_loss_scale=rscale,
+                    )
+                )
+
+            next_obs, rew, term, trunc, info = env.step(action)
+            done = term | trunc
+
+            term_obs = info.get("terminal_observation")
+            if term_obs is not None:
+                succ_raw = torch.where(done.unsqueeze(-1), term_obs, next_obs)
+            else:
+                succ_raw = next_obs
+            succ_critic = (
+                succ_raw
+                if use_separate_critic_obs
+                else self._normalize_obs_static(succ_raw)
+            )
+
+            soft = info.get("continuation")
+            valid_t = info.get("valid")
+            next_valid_t = info.get("next_valid")
+            if valid_t is not None or soft is not None or next_valid_t is not None:
+                self._has_weighted_critic = True
+
+            not_term = (~term).to(rew.dtype)
+            cont_t = not_term if soft is None else soft.to(rew.dtype) * not_term
+            if next_valid_t is not None:
+                nv_f = next_valid_t.to(rew.dtype).detach()
+                cont_t = cont_t * nv_f
+                rew_eff = rew * nv_f
+            else:
+                rew_eff = rew
+
+            self._g_critic_succ_buf[t].copy_(succ_critic.detach())
+            self._g_rew_buf[t].copy_(rew_eff.detach())
+            self._g_cont_buf[t].copy_(cont_t.detach())
+            self._g_done_buf[t].copy_(done.detach())
+
+            rewards_list.append(rew_eff)
+            cont_list.append(cont_t)
+            done_list.append(done)
+            valid_list.append(
+                None if valid_t is None else valid_t.to(rew.dtype).detach()
+            )
+            succ_norm_list.append(succ_critic)
+            ent_list.append(step_ent)
+            obs = next_obs
+
+        chunk_len = end_step - start_step
+        if is_ac:
+            assert isinstance(algo, APGActorCritic)
+            succ_stacked = torch.stack(succ_norm_list, dim=0)
+            all_vals = _eval_bootstrap_value(
+                algo, policy, succ_stacked.reshape(chunk_len * B, -1)
+            ).reshape(chunk_len, B)
+        else:
+            all_vals = None
+
+        returns = torch.zeros_like(ones)
+        entropy_accum = torch.zeros_like(ones)
+        for local_t in range(chunk_len):
+            global_t = start_step + local_t
+            vt = valid_list[local_t]
+            if vt is not None:
+                weight = weight * vt
+            self._g_critic_w_buf[global_t].copy_(weight.detach())
+
+            returns = returns + discount * weight * rewards_list[local_t]
+            step_ent = ent_list[local_t]
+            if step_ent is not None:
+                if ent_coef != 0.0:
+                    entropy_accum = entropy_accum + discount * weight * step_ent
+                else:
+                    entropy_accum = (
+                        entropy_accum + discount * weight * step_ent.detach()
+                    )
+
+            if is_ac:
+                assert all_vals is not None
+                if global_t + 1 < horizon:
+                    boot_val = torch.where(done_list[local_t], all_vals[local_t], zeros)
+                else:
+                    boot_val = all_vals[local_t]
+                returns = (
+                    returns + discount * gamma * weight * cont_list[local_t] * boot_val
+                )
+                weight = weight * cont_list[local_t]
+                discount = discount * gamma
+                weight = torch.where(done_list[local_t], ones, weight)
+                discount = torch.where(done_list[local_t], ones, discount)
+            else:
+                discount = torch.where(done_list[local_t], ones, discount * gamma)
+
+        objective = returns.mean() / divisor
+        entropy_mean = entropy_accum.mean() / divisor
+        if ent_coef != 0.0:
+            loss = -objective - ent_coef * entropy_mean
+        else:
+            loss = -objective
+
+        if chunk_idx == 0:
+            self._g_loss.copy_(loss.detach())
+            self._g_obj.copy_(objective.detach())
+            self._g_ent.copy_(entropy_mean.detach())
+        else:
+            self._g_loss.add_(loss.detach())
+            self._g_obj.add_(objective.detach())
+            self._g_ent.add_(entropy_mean.detach())
+
+        end_tensors, end_meta = env.capture_checkpoint_state()
+        end_meta_tensors = iter_tensor_tree(end_meta)
+        if not is_last_chunk:
+            next_idx = chunk_idx + 1
+            for dst, src in zip(
+                self._chunk_in_state[next_idx], end_tensors, strict=True
+            ):
+                dst.copy_(src.detach())
+            for dst, src in zip(
+                self._chunk_in_meta_tensors[next_idx], end_meta_tensors, strict=True
+            ):
+                dst.copy_(src)
+            self._chunk_in_weight[next_idx].copy_(weight.detach())
+            self._chunk_in_discount[next_idx].copy_(discount.detach())
+        else:
+            for dst, src in zip(self._out_state, end_tensors, strict=True):
+                dst.copy_(src.detach())
+            for dst, src in zip(self._out_meta_tensors, end_meta_tensors, strict=True):
+                dst.copy_(src)
+            self._out_obs.copy_(obs.detach())
+
+        backward_loss = (
+            None
+            if fo_actor_coef == 0.0
+            else (loss if fo_actor_coef == 1.0 else loss * fo_actor_coef)
+        )
+        return {
+            "chunk_idx": chunk_idx,
+            "state_leaf": state_leaf,
+            "weight_leaf": weight_leaf,
+            "end_tensors": end_tensors,
+            "end_weight": weight,
+            "backward_loss": backward_loss,
+        }
+
+    def _rollout_chunk_backward(
+        self,
+        rec: dict[str, Any],
+        *,
+        is_last_chunk: bool,
+        state_grad_mask: tuple[bool, ...] | None,
+        weight_grad_active: bool,
+    ) -> tuple[tuple[bool, ...], bool]:
+        """Run one reverse backward chunk and relay boundary state/weight adjoints."""
+        chunk_idx = int(rec["chunk_idx"])
+        backward_loss: torch.Tensor | None = rec["backward_loss"]
+        end_tensors: tuple[torch.Tensor, ...] = rec["end_tensors"]
+        end_weight: torch.Tensor = rec["end_weight"]
+        state_leaf: tuple[torch.Tensor, ...] = rec["state_leaf"]
+        weight_leaf: torch.Tensor | None = rec["weight_leaf"]
+
+        outputs: list[torch.Tensor] = []
+        grad_outputs: list[torch.Tensor] = []
+        if backward_loss is not None and backward_loss.requires_grad:
+            outputs.append(backward_loss)
+            grad_outputs.append(torch.ones_like(backward_loss))
+        if not is_last_chunk:
+            out_grads = self._chunk_grad_out_state[chunk_idx]
+            for i, (t_out, g_out) in enumerate(
+                zip(end_tensors, out_grads, strict=True)
+            ):
+                if t_out.requires_grad and (
+                    state_grad_mask is None or state_grad_mask[i]
+                ):
+                    outputs.append(t_out)
+                    grad_outputs.append(g_out)
+            if weight_grad_active and end_weight.requires_grad:
+                outputs.append(end_weight)
+                grad_outputs.append(self._chunk_grad_out_weight[chunk_idx])
+
+        if outputs:
+            torch.autograd.backward(outputs, grad_outputs)
+
+        next_state_mask: list[bool] = []
+        next_weight_active = False
+        if chunk_idx > 0:
+            prev_idx = chunk_idx - 1
+            for s_leaf, dst in zip(
+                state_leaf, self._chunk_grad_out_state[prev_idx], strict=True
+            ):
+                if s_leaf.grad is not None:
+                    dst.copy_(s_leaf.grad)
+                    next_state_mask.append(True)
+                else:
+                    next_state_mask.append(False)
+            if weight_leaf is not None and weight_leaf.grad is not None:
+                self._chunk_grad_out_weight[prev_idx].copy_(weight_leaf.grad)
+                next_weight_active = True
+        return tuple(next_state_mask), next_weight_active
 
     def _capture_critic_graph(
         self,
@@ -746,6 +1294,7 @@ class _TruncatedBPTTCUDAGraphRunner:
             and isinstance(algo, APGActorCritic)
             and not self._has_weighted_critic
             and not algo.cfg.update_critic_normalization
+            and float(algo.cfg.ppo_actor_coef) == 0.0
             and isinstance(algo.critic_optimizer, torch.optim.Adam)
         ):
             return
@@ -841,7 +1390,9 @@ class _TruncatedBPTTCUDAGraphRunner:
             with torch.no_grad(), algo._frozen_critic():
                 # Frozen-critic target computation (matches APGActorCritic.finish_update):
                 # eval mode freezes BatchNorm running stats and disables Dropout.
-                next_vals = _eval_critic_value(policy, succ_flat).reshape(horizon, B)
+                next_vals = _eval_bootstrap_value(algo, policy, succ_flat).reshape(
+                    horizon, B
+                )
                 targets_flat = differentiable_lambda_returns(
                     rew_hb,
                     next_vals,
@@ -975,12 +1526,15 @@ class _TruncatedBPTTCUDAGraphRunner:
         env: Any = trainer.env
         algo = trainer.algorithm
         device = algo.device
+        if isinstance(algo, APGActorCritic):
+            algo.sync_target_critic()
         stream = self._resolve_stream(env, device)
         self._stream = stream
 
         self._actor_params = tuple(algo._optimization_parameters())
         self._allocate_static_buffers(trainer, horizon)
         self._const_tensor_cache.clear()
+        self._warp_scratch_pool.clear()
 
         generators = collect_cuda_generators(env, device)
         saved_rng_states = [(g, g.get_state().clone()) for g in generators]
@@ -1002,21 +1556,67 @@ class _TruncatedBPTTCUDAGraphRunner:
                     capture_stream_context(stream, self._warp_stream),
                     algo.rollout_context(),
                     constant_tensor_cache_guard(self._const_tensor_cache),
+                    warp_scratch_reuse_guard(self._warp_scratch_pool),
                     GraphSafeIndexMode(),
                 ):
                     # Warmup passes: JIT-compile Warp forward/backward kernels,
                     # populate caching allocator, and materialize active actor p.grad buffers.
+                    use_chunked = (
+                        self.graph_chunk_steps is not None
+                        and self.graph_chunk_steps < horizon
+                    )
+                    is_ac = isinstance(algo, APGActorCritic)
+                    fo_actor_coef = float(algo.cfg.fo_actor_coef) if is_ac else 1.0
                     algo.optimizer.zero_grad(set_to_none=True)
-                    for w_idx in range(self.warmup_steps):
-                        if w_idx > 0:
-                            for p in self._actor_params:
-                                if p.grad is not None:
-                                    p.grad.zero_()
-                        self._rollout_and_backward(
-                            trainer,
-                            horizon,
-                            zero_grads_inplace=False,
-                        )
+
+                    if use_chunked:
+                        ranges = self._chunk_ranges(horizon)
+                        num_chunks = len(ranges)
+                        for w_idx in range(self.warmup_steps):
+                            if w_idx > 0:
+                                for p in self._actor_params:
+                                    if p.grad is not None:
+                                        p.grad.zero_()
+                            recs: list[dict[str, Any]] = []
+                            for c_idx, (s_t, e_t) in enumerate(ranges):
+                                recs.append(
+                                    self._rollout_chunk_forward(
+                                        trainer,
+                                        horizon,
+                                        c_idx,
+                                        s_t,
+                                        e_t,
+                                        is_last_chunk=(c_idx + 1 == num_chunks),
+                                        zero_grads_inplace=False,
+                                    )
+                                )
+                            if fo_actor_coef != 0.0:
+                                cur_smask: tuple[bool, ...] | None = None
+                                cur_wact = False
+                                for c_idx in range(num_chunks - 1, -1, -1):
+                                    is_last = c_idx + 1 == num_chunks
+                                    cur_smask, cur_wact = self._rollout_chunk_backward(
+                                        recs[c_idx],
+                                        is_last_chunk=is_last,
+                                        state_grad_mask=(
+                                            None if is_last else cur_smask
+                                        ),
+                                        weight_grad_active=(
+                                            False if is_last else cur_wact
+                                        ),
+                                    )
+                            del recs
+                    else:
+                        for w_idx in range(self.warmup_steps):
+                            if w_idx > 0:
+                                for p in self._actor_params:
+                                    if p.grad is not None:
+                                        p.grad.zero_()
+                            self._rollout_and_backward(
+                                trainer,
+                                horizon,
+                                zero_grads_inplace=False,
+                            )
 
                     self._captured_grad_params = tuple(
                         p for p in self._actor_params if p.grad is not None
@@ -1026,26 +1626,93 @@ class _TruncatedBPTTCUDAGraphRunner:
                     )
                     self._zero_captured_grads_inplace()
 
-                    # Restore pre-warmup RNG states before graph capture.
+                    # Restore pre-warmup RNG states and release idle default-pool
+                    # warmup blocks so the CUDA Graph private pool reuses VRAM.
                     stream.synchronize()
+                    gc.collect()
+                    torch.cuda.empty_cache()
                     for g, st in saved_rng_states:
                         g.set_state(st)
 
-                    graph = torch.cuda.CUDAGraph()
-                    with coordinated_cuda_graph(
-                        graph,
-                        stream=stream,
-                        device=device,
-                        warp_stream=self._warp_stream,
-                        coordinate_capture=False,
-                        generators=generators,
-                    ):
-                        self._rollout_and_backward(
-                            trainer,
-                            horizon,
-                            zero_grads_inplace=True,
-                        )
-                    self._graph = graph
+                    if use_chunked:
+                        ranges = self._chunk_ranges(horizon)
+                        num_chunks = len(ranges)
+                        shared_pool = torch.cuda.graph_pool_handle()
+                        fwd_graphs: list[torch.cuda.CUDAGraph] = []
+                        bwd_graphs: list[torch.cuda.CUDAGraph] = []
+                        cap_recs: list[dict[str, Any]] = []
+                        for c_idx, (s_t, e_t) in enumerate(ranges):
+                            fg = torch.cuda.CUDAGraph()
+                            with coordinated_cuda_graph(
+                                fg,
+                                stream=stream,
+                                device=device,
+                                warp_stream=self._warp_stream,
+                                pool=shared_pool,
+                                coordinate_capture=False,
+                                generators=generators,
+                            ):
+                                cap_recs.append(
+                                    self._rollout_chunk_forward(
+                                        trainer,
+                                        horizon,
+                                        c_idx,
+                                        s_t,
+                                        e_t,
+                                        is_last_chunk=(c_idx + 1 == num_chunks),
+                                        zero_grads_inplace=True,
+                                    )
+                                )
+                            fwd_graphs.append(fg)
+
+                        if fo_actor_coef != 0.0:
+                            cap_smask: tuple[bool, ...] | None = None
+                            cap_wact = False
+                            for c_idx in range(num_chunks - 1, -1, -1):
+                                is_last = c_idx + 1 == num_chunks
+                                bg = torch.cuda.CUDAGraph()
+                                with coordinated_cuda_graph(
+                                    bg,
+                                    stream=stream,
+                                    device=device,
+                                    warp_stream=self._warp_stream,
+                                    pool=shared_pool,
+                                    coordinate_capture=False,
+                                    generators=generators,
+                                ):
+                                    cap_smask, cap_wact = self._rollout_chunk_backward(
+                                        cap_recs[c_idx],
+                                        is_last_chunk=is_last,
+                                        state_grad_mask=(
+                                            None if is_last else cap_smask
+                                        ),
+                                        weight_grad_active=(
+                                            False if is_last else cap_wact
+                                        ),
+                                    )
+                                bwd_graphs.append(bg)
+                        del cap_recs
+                        self._graph = None
+                        self._fwd_graphs = tuple(fwd_graphs)
+                        self._bwd_graphs = tuple(bwd_graphs)
+                    else:
+                        graph = torch.cuda.CUDAGraph()
+                        with coordinated_cuda_graph(
+                            graph,
+                            stream=stream,
+                            device=device,
+                            warp_stream=self._warp_stream,
+                            coordinate_capture=False,
+                            generators=generators,
+                        ):
+                            self._rollout_and_backward(
+                                trainer,
+                                horizon,
+                                zero_grads_inplace=True,
+                            )
+                        self._graph = graph
+                        self._fwd_graphs = ()
+                        self._bwd_graphs = ()
 
                 # Capture critic TD(lambda) + Adam regression graph while critic params
                 # have requires_grad=True (outside algo.rollout_context()).
@@ -1093,10 +1760,12 @@ class _TruncatedBPTTCUDAGraphRunner:
         algo = trainer.algorithm
         assert isinstance(algo, APGActorCritic)
 
+        algo.sync_critic_learning_rate()
         if self._critic_graph is not None and self._g_critic_metrics_pack is not None:
             critic_started = time.perf_counter()
             self._ensure_critic_graph_bindings(algo)
             self._critic_graph.replay()
+            algo.update_target_critic()
             loss_sum, norm_sum, upd_cnt, skip_cnt, target_mean = (
                 self._g_critic_metrics_pack.tolist()
             )
@@ -1155,10 +1824,19 @@ class _TruncatedBPTTCUDAGraphRunner:
             if samples.shape[0] > 0:
                 policy.update_critic_normalization(samples)
 
+        use_ppo = (
+            float(algo.cfg.ppo_actor_coef) > 0.0
+            and algo.ppo_actor_optimizer is not None
+        )
         with torch.no_grad(), algo._frozen_critic():
-            next_values = _eval_critic_value(
-                policy, succ_hb.reshape(N, obs_dim)
+            next_values = _eval_bootstrap_value(
+                algo, policy, succ_hb.reshape(N, obs_dim)
             ).reshape(horizon, B)
+            old_values_flat = (
+                _eval_bootstrap_value(algo, policy, inputs_hb.reshape(N, obs_dim))
+                if use_ppo
+                else None
+            )
             targets_flat = differentiable_lambda_returns(
                 rew_hb,
                 next_values,
@@ -1179,6 +1857,46 @@ class _TruncatedBPTTCUDAGraphRunner:
         weights_flat = weights_flat[active]
         n_active = int(inputs_flat.shape[0])
 
+        ppo_metrics: dict[str, float] = {}
+        if use_ppo:
+            assert (
+                old_values_flat is not None
+                and self._g_ppo_act_buf is not None
+                and self._g_ppo_logp_buf is not None
+                and self._g_obs_raw_buf is not None
+            )
+            ppo_obs_src = (
+                self._g_ppo_obs_buf
+                if self._g_ppo_obs_buf is not None
+                else self._g_obs_raw_buf
+            )
+            act_dim = int(self._g_ppo_act_buf.shape[-1])
+            ppo_metrics = algo._run_ppo_actor_update(
+                ppo_obs_src.reshape(N, obs_dim)[active],
+                self._g_ppo_act_buf.reshape(N, act_dim)[active],
+                self._g_ppo_logp_buf.reshape(-1)[active],
+                targets_flat - old_values_flat[active],
+                weights_flat,
+                old_means=(
+                    None
+                    if self._g_ppo_mean_buf is None
+                    else self._g_ppo_mean_buf.reshape(N, act_dim)[active]
+                ),
+                old_stds=(
+                    None
+                    if self._g_ppo_std_buf is None
+                    else self._g_ppo_std_buf.reshape(N, act_dim)[active]
+                ),
+                critic_inputs=inputs_flat,
+            )
+
+        algo.sync_critic_learning_rate()
+        old_vals_active = (
+            old_values_flat[active]
+            if (old_values_flat is not None and algo.cfg.critic_clip_coef is not None)
+            else None
+        )
+        crit_clip = algo.cfg.critic_clip_coef
         totals = inputs_flat.new_zeros(3)
         updates = 0
         critic_params = algo._critic_parameters
@@ -1191,6 +1909,12 @@ class _TruncatedBPTTCUDAGraphRunner:
             for batch in indices.tensor_split(n_mb):
                 preds = _eval_critic_value(policy, inputs_flat[batch])
                 diff_sq = (preds - targets_flat[batch]).square()
+                if crit_clip is not None and old_vals_active is not None:
+                    ov = old_vals_active[batch]
+                    clipped = ov + (preds - ov).clamp(-crit_clip, crit_clip)
+                    diff_sq = torch.maximum(
+                        diff_sq, (clipped - targets_flat[batch]).square()
+                    )
                 wb = weights_flat[batch]
                 loss = (diff_sq * wb).sum() / wb.sum().clamp_min(1.0)
                 algo.critic_optimizer.zero_grad(set_to_none=True)
@@ -1209,10 +1933,12 @@ class _TruncatedBPTTCUDAGraphRunner:
                             "APGActorCritic produced non-finite critic gradients."
                         )
 
+        algo.update_target_critic()
         t_vals = torch.stack(
             (totals[0], totals[1], totals[2], target_mean_t, weight_mean_t)
         ).tolist()
         return {
+            **ppo_metrics,
             "critic_loss": float(t_vals[0]) / max(updates, 1),
             "critic_grad_norm": float(t_vals[1]) / max(updates, 1),
             "critic_updates": float(updates),
@@ -1257,6 +1983,8 @@ class _TruncatedBPTTCUDAGraphRunner:
     ) -> tuple[int, dict[str, float]]:
         if trainer.collector._observation is None:
             trainer.collector.reset(seed=trainer.cfg.rollout_seed)
+            if trainer.cfg.random_initial_episode_progress:
+                trainer._randomize_episode_progress()
 
         env: Any = trainer.env
         algo = trainer.algorithm
@@ -1267,11 +1995,13 @@ class _TruncatedBPTTCUDAGraphRunner:
         has_graph_mode_attr = hasattr(env, "graph_capture_mode")
 
         try:
-            if self._captured_key != key or self._graph is None:
+            if self._captured_key != key or (
+                self._graph is None and not self._fwd_graphs
+            ):
                 self._capture_graph(trainer, segment_length)
 
             assert self._stream is not None
-            assert self._graph is not None
+            assert self._graph is not None or bool(self._fwd_graphs)
             assert self._out_obs is not None
             assert self._g_obs_raw_buf is not None
             assert self._g_loss is not None
@@ -1286,12 +2016,21 @@ class _TruncatedBPTTCUDAGraphRunner:
 
             with torch.cuda.stream(stream):
                 # 1. Refresh static normalizer stats and ensure input state + grad bindings.
+                if isinstance(algo, APGActorCritic):
+                    algo.sync_target_critic()
                 self._refresh_normalizer_buffers(trainer)
                 self._sync_env_into_input_buffers(env)
                 self._ensure_grad_bindings()
 
-                # 2. Replay the entire H-step forward + bootstrap + backward CUDA Graph.
-                self._graph.replay()
+                # 2. Replay the entire H-step forward + bootstrap + backward CUDA Graph(s).
+                if self._fwd_graphs:
+                    for fg in self._fwd_graphs:
+                        fg.replay()
+                    for bg in self._bwd_graphs:
+                        bg.replay()
+                else:
+                    assert self._graph is not None
+                    self._graph.replay()
 
                 # 3. Advance static state buffers (_out -> _in) and rebind env.
                 for dst, src in zip(self._in_state, self._out_state, strict=True):
@@ -1354,8 +2093,20 @@ class _TruncatedBPTTCUDAGraphRunner:
                     and gs_dropped_rows == gs_rows
                 )
 
+                use_ppo = (
+                    isinstance(algo, APGActorCritic)
+                    and float(algo.cfg.ppo_actor_coef) > 0.0
+                    and algo.ppo_actor_optimizer is not None
+                )
+                run_ppo_first = bool(use_ppo and algo.cfg.ppo_before_fo)
+                fo_enabled = (
+                    not isinstance(algo, APGActorCritic) or algo._fo_step_active()
+                )
                 skipped_update = 0.0
                 skipped_excessive = 0.0
+                fo_only_spike = False
+                fo_step_ready = False
+                fo_kl_metrics: dict[str, float] = {}
                 if not loss_finite:
                     self._zero_captured_grads_inplace()
                     skipped_update = 1.0
@@ -1363,11 +2114,13 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced a non-finite loss."
                         )
-                elif excessive_grad or dropped_all:
+                elif fo_enabled and (excessive_grad or dropped_all):
                     self._zero_captured_grads_inplace()
                     skipped_update = 1.0
                     skipped_excessive = float(excessive_grad)
-                    if not algo.cfg.skip_nonfinite_updates:
+                    if use_ppo:
+                        fo_only_spike = True
+                    elif not algo.cfg.skip_nonfinite_updates:
                         if dropped_all:
                             raise FloatingPointError(
                                 "TruncatedBPTTStrategy(use_cuda_graph=True) discarded all non-finite action adjoints."
@@ -1375,23 +2128,118 @@ class _TruncatedBPTTCUDAGraphRunner:
                         raise FloatingPointError(
                             "TruncatedBPTTStrategy(use_cuda_graph=True) produced non-finite or excessive actor gradients."
                         )
-                else:
+                elif fo_enabled:
                     algo._after_gradient_clip()
-                    algo.optimizer.step()
+                    if run_ppo_first:
+                        fo_step_ready = True
+                    else:
+                        fo_kl_metrics: dict[str, float] = {}
+                        if algo._fo_kl_enabled():
+                            obs_src = (
+                                self._g_ppo_obs_buf
+                                if self._g_ppo_obs_buf is not None
+                                else self._g_obs_raw_buf
+                            )
+                            sample_obs = obs_src.reshape(-1, obs_src.shape[-1])
+                            if (
+                                self._g_ppo_obs_buf is None
+                                and self._g_obs_mean is not None
+                            ):
+                                with torch.no_grad():
+                                    sample_obs = self._normalize_obs_static(
+                                        sample_obs[:2048]
+                                    )
+                            pre_mean, pre_std = algo._sample_actor_mean_std(sample_obs)
+                            before_params, before_opt = (
+                                algo._snapshot_fo_actor_state()
+                                if algo.cfg.fo_kl_hard_limit is not None
+                                else (None, None)
+                            )
+                            algo.optimizer.step()
+                            algo._step_scheduler()
+                            fo_kl_metrics = algo._finish_fo_kl_control(
+                                sample_obs,
+                                pre_mean,
+                                pre_std,
+                                before_params,
+                                before_opt,
+                            )
+                        else:
+                            algo.optimizer.step()
+                            algo._step_scheduler()
+                else:
+                    fo_kl_metrics = {}
                     algo._step_scheduler()
 
-                # 5. Update observation normalizer on detached raw rollout observations.
-                if trainer.observation_normalizer is not None and skipped_update == 0.0:
+                if self.track_episode_stats:
+                    self._update_episode_trackers(trainer, segment_length)
+
+                # 5. Run PPO+critic updates FIRST when run_ppo_first so PPO sees exact theta_0!
+                crit_metrics: dict[str, float] = {}
+                if not (fo_enabled and not run_ppo_first):
+                    fo_kl_metrics = {}
+                if isinstance(algo, APGActorCritic):
+                    if skipped_update == 0.0 or fo_only_spike:
+                        crit_metrics = self._run_critic_update(trainer, segment_length)
+                        if fo_only_spike and crit_metrics.get("ppo_updates", 0.0) > 0.0:
+                            skipped_update = 0.0
+                        algo._hybrid_update_count += 1
+                    else:
+                        crit_metrics["critic_seconds"] = 0.0
+
+                # 6. Apply preserved FO step AFTER PPO (rebind static captured grad buffers).
+                if fo_step_ready:
+                    assert isinstance(algo, APGActorCritic)
+                    ppo_obs_src = (
+                        self._g_ppo_obs_buf
+                        if self._g_ppo_obs_buf is not None
+                        else self._g_obs_raw_buf
+                    )
+                    need_fo_kl = (
+                        algo.cfg.fo_desired_kl is not None
+                        or algo.cfg.fo_kl_hard_limit is not None
+                    )
+                    sample_obs = (
+                        ppo_obs_src.reshape(-1, ppo_obs_src.shape[-1])
+                        if ppo_obs_src is not None and need_fo_kl
+                        else None
+                    )
+                    pre_mean, pre_std = (
+                        algo._sample_actor_mean_std(sample_obs)
+                        if sample_obs is not None
+                        else (None, None)
+                    )
+                    before_params, before_opt = (
+                        algo._snapshot_fo_actor_state()
+                        if (
+                            sample_obs is not None
+                            and algo.cfg.fo_kl_hard_limit is not None
+                        )
+                        else (None, None)
+                    )
+                    self._ensure_grad_bindings()
+                    algo.optimizer.step()
+                    algo._step_scheduler()
+                    if sample_obs is not None:
+                        fo_kl_metrics = algo._finish_fo_kl_control(
+                            sample_obs,
+                            pre_mean,
+                            pre_std,
+                            before_params,
+                            before_opt,
+                        )
+
+                # 7. Update observation normalizer on detached raw rollout observations.
+                if trainer.observation_normalizer is not None and (
+                    skipped_update == 0.0 or fo_only_spike
+                ):
                     obs_flat = self._g_obs_raw_buf.reshape(
                         -1, self._g_obs_raw_buf.shape[-1]
                     )
                     if bool(torch.isfinite(obs_flat).all()):
                         trainer.observation_normalizer.update(obs_flat)
 
-                if self.track_episode_stats:
-                    self._update_episode_trackers(trainer, segment_length)
-
-                # 6. Build metrics & run critic regression (for APGActorCritic).
+                # 8. Build metrics dict.
                 metrics: dict[str, float] = {
                     "loss": float(loss_val),
                     "objective": float(obj_val),
@@ -1403,6 +2251,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                     "bptt_current_segment_length": float(segment_length),
                     "cuda_graph_replayed": 1.0,
                 }
+                metrics.update(fo_kl_metrics)
                 if self._grad_stats is not None:
                     metrics.update(
                         {
@@ -1420,12 +2269,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                             ),
                         }
                     )
-
-                if isinstance(algo, APGActorCritic):
-                    if skipped_update == 0.0:
-                        metrics.update(self._run_critic_update(trainer, segment_length))
-                    else:
-                        metrics["critic_seconds"] = 0.0
+                metrics.update(crit_metrics)
 
             if caller_stream != stream:
                 caller_stream.wait_stream(stream)

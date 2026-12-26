@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
+from copy import deepcopy
 from types import TracebackType
 from dataclasses import dataclass
 from inspect import Parameter, signature
@@ -176,12 +177,69 @@ def _observation_space_dim(
     return total
 
 
+def _is_differentiable_algorithm_block(
+    algorithm_block: Mapping[str, Any] | None,
+) -> bool:
+    if not isinstance(algorithm_block, Mapping):
+        return False
+    name = algorithm_block.get("name")
+    if not isinstance(name, str) or not name:
+        return False
+    from embodichain.learning.rl.algo import _ALGO_REGISTRY
+    from embodichain.learning.rl.algo.base import RolloutKind
+
+    entry = _ALGO_REGISTRY.get(name.lower())
+    if entry is None:
+        return False
+    _, algo_cls = entry
+    return getattr(algo_cls, "rollout_kind", None) is RolloutKind.DIFFERENTIABLE
+
+
+def _resolve_policy_block_for_config(config: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the policy config with differentiable-RL init defaults applied.
+
+    For differentiable algorithms (``apg`` / ``apg_actor_critic``), plain MLPs
+    without an explicit ``orthogonal_init`` setting default to depth-agnostic
+    small-output orthogonal initialization (``sqrt(2)`` hidden, ``0.01`` output,
+    zero bias), matching ``ImageMLP`` and eliminating closed-loop BPTT spectral
+    radius blow-up across random seeds (see issue #1473). Setting
+    ``orthogonal_init: false`` explicitly opts out. The caller's ``config``
+    mapping is never mutated in place.
+    """
+    policy_block = config["policy"]
+    if not _is_differentiable_algorithm_block(config.get("algorithm")):
+        return policy_block
+    resolved = dict(policy_block)
+    for key in ("actor", "critic"):
+        sub = resolved.get(key)
+        if not isinstance(sub, Mapping):
+            continue
+        if str(sub.get("type", "")).lower() != "mlp":
+            continue
+        network_cfg = sub.get("network_cfg")
+        if not isinstance(network_cfg, Mapping) or "orthogonal_init" in network_cfg:
+            continue
+        sub_copy = dict(sub)
+        net_copy = dict(network_cfg)
+        net_copy["orthogonal_init"] = True
+        sub_copy["network_cfg"] = net_copy
+        resolved[key] = sub_copy
+    return resolved
+
+
+def _seed_policy_init(policy_seed: int, device: torch.device) -> None:
+    torch.manual_seed(int(policy_seed))
+    if device.type == "cuda" and torch.cuda.is_available():
+        torch.cuda.manual_seed(int(policy_seed))
+
+
 def build_learning_policy_runtime(
     config: dict[str, Any],
     *,
     device: torch.device,
     num_envs: int,
     resources: Mapping[str, Any] | None = None,
+    policy_seed: int | None = None,
 ) -> PolicyRuntime:
     """Build a configured learning Environment and Policy.
 
@@ -192,6 +250,8 @@ def build_learning_policy_runtime(
         resources: Workflow-owned objects injected into the environment factory,
             such as a trained model and replay start provider. Keys must not
             overlap the environment configuration. Objects are shared by reference.
+        policy_seed: Optional isolated RNG seed applied immediately before
+            constructing the policy weights.
 
     Returns:
         Environment and policy constructed through their registries.
@@ -206,7 +266,11 @@ def build_learning_policy_runtime(
         _manage_resource(
             resources, lambda: _close_environment(env), "learning environment"
         )
-        policy = _build_learning_policy(config["policy"], env, device)
+        if policy_seed is not None:
+            _seed_policy_init(policy_seed, device)
+        policy = _build_learning_policy(
+            _resolve_policy_block_for_config(config), env, device
+        )
         runtime = PolicyRuntime(env, policy, device, env_name)
         resources.pop_all()
         return runtime
@@ -332,6 +396,7 @@ def build_gym_policy_runtime(
     renderer: str | None,
     gpu_id: int,
     seed: int | None = None,
+    policy_seed: int | None = None,
     config_dir: str | Path | None = None,
     profiler: EnvProfilerCfg | None = None,
     simulation_device: torch.device | None = None,
@@ -349,6 +414,8 @@ def build_gym_policy_runtime(
             configuration, including demand-based auto selection.
         gpu_id: Renderer GPU index when the simulation device has no CUDA index.
         seed: Optional environment seed override.
+        policy_seed: Optional isolated RNG seed applied immediately before
+            constructing the policy weights.
         config_dir: Directory used to resolve the referenced task configuration.
         profiler: Optional environment profiler configuration.
         simulation_device: Optional simulation device distinct from the policy.
@@ -377,8 +444,11 @@ def build_gym_policy_runtime(
             resources, lambda: _close_environment(env), "simulation environment"
         )
         sample_observation, _ = env.reset()
+        resolved_policy = _resolve_policy_block_for_config(config)
         if getattr(task.env_cfg, "differentiation", None) is not None:
-            policy = _build_learning_policy(config["policy"], env, device)
+            if policy_seed is not None:
+                _seed_policy_init(policy_seed, device)
+            policy = _build_learning_policy(resolved_policy, env, device)
             runtime = PolicyRuntime(
                 env=env,
                 policy=policy,
@@ -391,9 +461,7 @@ def build_gym_policy_runtime(
             resources.pop_all()
             return runtime
         sample_observation_td = dict_to_tensordict(sample_observation, device)
-        actor_obs_groups, critic_obs_groups = resolve_policy_obs_groups(
-            config["policy"]
-        )
+        actor_obs_groups, critic_obs_groups = resolve_policy_obs_groups(resolved_policy)
         actor_observation_dim = int(
             flatten_observation_groups(
                 sample_observation_td,
@@ -412,8 +480,10 @@ def build_gym_policy_runtime(
             else actor_observation_dim
         )
         environment_action_dim = int(env.action_space.shape[-1])
+        if policy_seed is not None:
+            _seed_policy_init(policy_seed, device)
         policy = _build_gym_policy(
-            config["policy"],
+            resolved_policy,
             env=env,
             device=device,
             actor_observation_dim=actor_observation_dim,

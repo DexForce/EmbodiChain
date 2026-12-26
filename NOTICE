@@ -52,7 +52,8 @@ names its source, and licenses/ reproduces the license texts.
   Shadow Hand of the OpenAI Gym 0.15.3 robotics assets, based on models
   provided by ShadowRobot and on code (C) Vikash Kumar, CSE, UW, licensed under
   the Apache License, Version 2.0.
-- The dimensions of the cart double pendulum, the key layouts in
+- The dimensions of the cart double pendulum,
+  classic_control/diff_fourbar_pole/fourbar_pole.urdf, the key layouts in
   manipulation/diff_so101_keyboard/keyboards.npz, the object shapes and reset
   states in manipulation/dexterous/diff_kuka_allegro_lift/kuka_objects.npz and
   the task equations of these ports follow Isaac Lab v3.0.0,
