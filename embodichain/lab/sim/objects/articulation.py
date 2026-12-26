@@ -1854,6 +1854,64 @@ class Articulation(BatchEntity):
             link_pose[:, :3, :3] = mat
         return link_pose
 
+    def _sleep_snapshot(
+        self,
+        field: str,
+        env_ids: Sequence[int] | torch.Tensor | None,
+        dtype: torch.dtype,
+    ) -> torch.Tensor:
+        from embodichain.lab.sim.common import _validated_env_ids
+
+        data = self.body_data
+        if data is None or not data.is_ready:
+            raise RuntimeError("Prepare the articulation before querying sleeping.")
+        view = data.articulation_view
+        if not isinstance(view, SceneArticulationView):
+            raise NotImplementedError(
+                "Sleep queries require a Scene-backed articulation."
+            )
+        batch = view.batch
+        if env_ids is not None:
+            rows = _validated_env_ids(env_ids, self.num_instances)
+            if not rows:
+                return torch.empty(0, dtype=dtype, device=self.device)
+            batch = batch.select(rows)
+        result = torch.empty(len(batch), dtype=dtype, device=self.device)
+        if getattr(batch, field)(result) < 0:
+            raise RuntimeError(f"Articulation batch {field} failed.")
+        return result
+
+    def is_sleeping(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Query current sleep state in environment order.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            A boolean per selected instance. On Newton, all movable trees must
+            sleep. Static articulations and disabled sleeping return false.
+        """
+        return self._sleep_snapshot("fetch_sleeping", env_ids, torch.bool)
+
+    def get_constraint_island(
+        self, env_ids: Sequence[int] | torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Read current Newton MuJoCo constraint islands with sleeping enabled.
+
+        Args:
+            env_ids: Unique environment indices, or all instances.
+
+        Returns:
+            One int64 key per instance, valid only for this step and scene.
+            A fully sleeping or static instance yields -1.
+
+        Raises:
+            RuntimeError: Sleeping is disabled or awake trees span multiple islands.
+        """
+        return self._sleep_snapshot("fetch_constraint_island", env_ids, torch.int64)
+
     def get_qpos(self, target: bool = False) -> torch.Tensor:
         """Get the current positions (qpos) or target positions (target_qpos) of the articulation.
 

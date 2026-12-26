@@ -1067,6 +1067,7 @@ def test_backend_joint_and_articulation_configs_round_trip() -> None:
         "newton_mimic_solref": None,
         "newton_mimic_solimp": None,
         "newton_gravity_compensation": 0.5,
+        "newton_sleep_policy": None,
         "newton_mimic_stabilizer": True,
     }
     assert type(restored_root) is ArticulationRootPropertiesCfg
@@ -1078,7 +1079,6 @@ def test_backend_joint_and_articulation_configs_round_trip() -> None:
     [
         ("backend", "newton"),
         ("newton_kinematic", True),
-        ("newton_sleep_policy", "never"),
         ("newton_shape_collision", False),
         ("newton_shape_collision_links", ["tool"]),
         ("newton_particle_collision_links", ["tool"]),
@@ -1091,6 +1091,18 @@ def test_articulation_root_config_rejects_unsupported_fields(name, value) -> Non
         ArticulationRootPropertiesCfg.from_dict({name: value})
     with pytest.raises(TypeError, match=name):
         ArticulationCfg.from_dict({"root_props": {name: value}})
+
+
+def test_articulation_sleep_policy_does_not_enable_solver_sleeping() -> None:
+    with pytest.raises(ValueError, match="newton_sleep_policy"):
+        ArticulationRootPropertiesCfg(newton_sleep_policy="always")
+    options = (
+        NewtonPhysicsCfg(solver_cfg={"solver_type": "dexuni"})
+        .to_dexsim_cfg(0)
+        .solver_cfg.mujoco_options
+    )
+    assert not options.get("enable_sleeping")
+    assert "nvmax_buckets" not in options
 
 
 def test_articulation_root_config_round_trip() -> None:

@@ -1830,6 +1830,42 @@ class SimulationManager:
             rows = None
         return batch, links, rows
 
+    def get_newton_solver_friction(
+        self,
+        uid: str,
+        *,
+        link_name: str | None = None,
+        link_names: Sequence[str] | None = None,
+        env_ids: Sequence[int] | torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Read the live MuJoCo geom friction of primary collision shapes.
+
+        This diagnostic synchronizes the device. Call between steps outside CUDA
+        Graph capture. Explicit contact pairs may override the geom coefficients.
+
+        Args:
+            uid: Rigid object, robot or articulation UID.
+            link_name: A single articulation link.
+            link_names: Ordered, unique links, mutually exclusive with link_name.
+            env_ids: Ordered environment indices, or all replicas.
+
+        Returns:
+            Detached CPU float32 tensor of shape (N, L, 3) in sliding, torsional,
+            rolling order. Rigid bodies have L = 1. A shared target has one row.
+        """
+        batch, links, rows = self._newton_contact_batch(
+            uid, link_name, link_names, env_ids
+        )
+        if rows == []:
+            return torch.empty(
+                (0, len(links) if links else 1, 3), dtype=torch.float32, device="cpu"
+            )
+        if rows is not None:
+            batch = batch.select(rows)
+        if links is None:
+            return torch.from_numpy(batch.get_solver_friction()).unsqueeze(1)
+        return torch.from_numpy(batch.get_link_solver_friction(link_names=links))
+
     def get_newton_contact_properties(
         self,
         uid: str,

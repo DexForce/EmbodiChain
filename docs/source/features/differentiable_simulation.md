@@ -51,12 +51,10 @@ Pick the entry point that matches where gradients must flow:
   `_map_action`, `_observe`, `_evaluate_transition`). Ordinary
   `ActionManager`, `ObservationManager`, `EventManager`, `RewardManager`, and
   `DatasetManager` pipelines are unsupported on the managed path.
-- **Adjoint qualification limits**: The CUDA DexUni `pure_mujoco` adjoint
-  supports rigid-body scenes with `nv <= 60`, `newton` + `implicitfast` +
-  `pyramidal`, `condim` in `{1, 3}`, and 11 primitive + 6 convex mesh pairs.
-  It rejects fixed-root mocap bodies, equalities, tendons, `frictionloss`,
-  springs, `gravcomp`, external contacts, and deformable bodies (deformables
-  require `requires_grad=False`).
+- **Rigid dynamics.** CUDA DexUni supports dense and sparse rigid solves,
+  native MuJoCo contacts and named gravity gradients. Use
+  {ref}`dexuni-mujoco-adjoint` for supported equalities, contact dimensions
+  and solver settings. Deformables require gradients off.
 
 ## Minimal runnable start
 

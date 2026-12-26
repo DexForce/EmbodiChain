@@ -15,6 +15,7 @@
 # ----------------------------------------------------------------------------
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import os
@@ -30,7 +31,9 @@ from embodichain.lab.sim import (
 )
 from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import (
+    ArticulationCfg,
     MassPropertiesCfg,
+    NewtonPhysicsCfg,
     NewtonCollisionPropertiesCfg,
     NewtonRigidBodyMaterialCfg,
     RigidBodyPhysicsCfg,
@@ -197,6 +200,92 @@ def test_ground_configuration_changes_live_collision(backend: str, change: str) 
     finally:
         falling = None
         sim.close()
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("graph", [False, True])
+def test_sleeping_replicas_survive_selected_edits_and_reset(
+    tmp_path: Path, graph: bool
+) -> None:
+    """Observe wake isolation through the public articulation batch and manager."""
+    path = tmp_path / "slider.urdf"
+    path.write_text("""<robot name="slider">
+<link name="base"><collision><geometry><box size=".1 .1 .1"/></geometry></collision></link>
+<link name="tool"><inertial><mass value="1"/><inertia ixx=".01" iyy=".01" izz=".01" ixy="0" ixz="0" iyz="0"/></inertial>
+<collision><geometry><box size=".1 .1 .1"/></geometry></collision></link>
+<joint name="slide" type="prismatic"><parent link="base"/><child link="tool"/>
+<origin xyz="0 0 .3"/><axis xyz="0 1 0"/><limit lower="-.5" upper=".5" effort="20" velocity="1"/></joint>
+</robot>""")
+    cfg = SimulationManagerCfg(
+        device="cuda:0",
+        headless=True,
+        num_envs=2,
+        enable_ground_plane=False,
+        physics_cfg=NewtonPhysicsCfg(
+            device="cuda:0",
+            gravity=(0.0, 0.0, 0.0),
+            num_substeps=1,
+            use_cuda_graph=graph,
+            solver_cfg={
+                "solver_type": "dexuni",
+                "mujoco_options": {
+                    "enable_sleeping": True,
+                    "nvmax_buckets": "auto" if graph else [6, 12],
+                },
+            },
+        ),
+    )
+    with SimulationManager(cfg) as sim:
+        arm = sim.add_articulation(
+            ArticulationCfg.from_dict(
+                {
+                    "uid": "arm",
+                    "fpath": str(path),
+                    "init_qpos": [0.0],
+                    "root_props": {
+                        "fixed_base": True,
+                        "newton_sleep_policy": "allowed",
+                    },
+                }
+            )
+        )
+        box = sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="box", init_pos=(2.0, 0.0, 0.0), shape=CubeCfg(size=(0.1, 0.1, 0.1))
+            )
+        )
+        sim.prepare()
+        sim.update(step=30)
+        assert arm.is_sleeping().tolist() == [True, True]
+        assert arm.get_constraint_island().tolist() == [-1, -1]
+        assert arm.is_sleeping([]).numel() == 0
+        with pytest.raises(ValueError, match="unique"):
+            arm.is_sleeping([0, 0])
+
+        # A clean single-body reset must not submit inertial edits.
+        box.reset(env_ids=[1])
+        assert arm.is_sleeping().tolist() == [True, True]
+        mass = box.get_mass().clone()
+        box.set_mass(mass[1:] * 1.5, env_ids=[1])
+        assert arm.is_sleeping([1, 0]).tolist() == [False, True]
+        sim.update(step=30)
+        assert arm.is_sleeping().all()
+        sim.reset_objects_state(env_ids=[1], excluded_uids=["arm"])
+        torch.testing.assert_close(box.get_mass(), mass)
+        assert arm.is_sleeping().tolist() == [True, False]
+
+        sim.update(step=30)
+        sim.set_newton_contact_properties("box", env_ids=[1], kd=42.0)
+        assert arm.is_sleeping().tolist() == [True, False]
+        sim.update(step=30)
+        sim.set_newton_contact_properties(
+            "arm", link_name="tool", env_ids=[0], dynamic_friction=0.34
+        )
+        assert arm.is_sleeping().tolist() == [False, True]
+        actual = sim.get_newton_solver_friction("arm", link_name="tool", env_ids=[0])
+        assert actual.shape == (1, 1, 3) and actual.device.type == "cpu"
+        assert actual[0, 0, 0].item() == pytest.approx(0.34)
+        assert sim.get_newton_solver_friction("box", env_ids=[1, 0]).shape == (2, 1, 3)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])

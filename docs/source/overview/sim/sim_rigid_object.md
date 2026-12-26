@@ -216,6 +216,18 @@ Reuse contiguous output tensors to avoid allocating results in a loop.
 GPU writes synchronize the selected values for validation and retention
 across scene rebuilds. Pass the same row and link order to reuse the index map.
 
+For MuJoCo diagnostics, `sim.get_newton_solver_friction("block", env_ids=rows)`
+reads the primary geom directly from the active solver. The CPU float32
+snapshot has shape `(N, 1, 3)` in sliding, torsional and rolling order.
+It synchronizes CUDA and must run outside graph capture. Explicit contact
+pairs can override the geom values.
+
+Newton resets restore changed mass, inertia and local centre-of-mass
+properties only on the selected rows. In pure MuJoCo with sleeping enabled,
+edits to local shapes or inertial properties can wake every tree in the
+affected worlds. Shared shapes or edits with unknown ownership can wake
+all worlds.
+
 ### Collision & Filtering
 
 Use `MeshCfg.collision` to choose the collision approximation. For a complex

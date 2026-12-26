@@ -1440,10 +1440,7 @@ def articulation_desc_from_cfg(
             newton_solver_type=newton_solver_type,
         )
     fixed_base, self_collision_enabled = _articulation_root_values(cfg)
-    compensation = _articulation_gravity_compensation(cfg, newton_solver_type)
-    gravity_options = (
-        {} if compensation is None else {"newton_gravity_compensation": compensation}
-    )
+    options = _newton_articulation_options(cfg, newton_solver_type)
     return ArticulationDesc(
         name=_articulation_uid(cfg.uid, str(path)),
         pose=_pose_from_cfg(cfg),
@@ -1458,8 +1455,26 @@ def articulation_desc_from_cfg(
         urdf_read_inertia=cfg.urdf_read_inertia,
         per_env=per_env,
         body_scale=_vector3(cfg.body_scale, field_name="body_scale"),
-        **gravity_options,
+        **options,
     )
+
+
+def _newton_articulation_options(
+    cfg: ArticulationCfg, newton_solver_type: str | None
+) -> dict[str, Any]:
+    """Resolve creation-time options for both URDF and USD sources."""
+    options = {}
+    compensation = _articulation_gravity_compensation(cfg, newton_solver_type)
+    if compensation is not None:
+        options["newton_gravity_compensation"] = compensation
+    policy = cfg.root_props.newton_sleep_policy
+    if policy is not None:
+        from dexsim.spawn import NewtonSleepPolicy
+
+        if newton_solver_type is None:
+            raise ValueError("newton_sleep_policy requires the Newton backend.")
+        options["newton_sleep_policy"] = NewtonSleepPolicy(policy)
+    return options
 
 
 def _articulation_gravity_compensation(
@@ -1580,9 +1595,8 @@ def configure_articulation_desc(
             f"Articulation source {desc.name!r} must be resolved before "
             "configuration."
         )
-    compensation = _articulation_gravity_compensation(cfg, newton_solver_type)
-    if compensation is not None:
-        desc.newton_gravity_compensation = compensation
+    for key, value in _newton_articulation_options(cfg, newton_solver_type).items():
+        setattr(desc, key, value)
     preserve_source_physics = cfg.resolve_asset_physics_mode() == "preserve"
     setattr(desc, "_embodichain_preserve_source_physics", preserve_source_physics)
     for link in desc.links:

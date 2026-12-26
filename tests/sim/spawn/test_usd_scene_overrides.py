@@ -804,7 +804,10 @@ def test_scene_override_rotation_matches_intrinsic_xyz(
     np.testing.assert_allclose(result["/Body"].cfg.init_local_pose, expected, atol=1e-6)
 
 
-def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
+@pytest.mark.parametrize("body_equality", [0, 1], ids=["connect", "weld"])
+def test_rigid_uid_override_remaps_newton_body_references_only(
+    monkeypatch, body_equality
+):
     import dexsim.kit.usd
     from dexsim.spawn import NewtonSceneDesc, NewtonEqualityDesc
     from collections import Counter
@@ -823,7 +826,11 @@ def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
             body_order=["A", "B", "link"],
             equalities=[
                 NewtonEqualityDesc(
-                    name="weld", equality_type=1, object1="A", object2="B", data=()
+                    name="body",
+                    equality_type=body_equality,
+                    object1="A",
+                    object2="B",
+                    data=(0.0, 0.0, 0.0),
                 ),
                 NewtonEqualityDesc(
                     name="joint", equality_type=2, object1="A", object2="B", data=()

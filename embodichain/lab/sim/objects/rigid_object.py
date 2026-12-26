@@ -686,6 +686,15 @@ class RigidObject(BatchEntity):
             return
 
         index = torch.as_tensor(env_ids, dtype=torch.long, device=self.device)
+        view = self._data.body_view
+        if isinstance(view, SceneRigidBodyView) and view.is_newton_backend:
+            view._restore_newton_properties(
+                self._data.body_ids_for(index),
+                self._data.default_mass,
+                self._data.default_inertia,
+                self._data.default_com_pose,
+            )
+            return
         self.set_mass(self._data.default_mass[index], env_ids=env_ids)
         self.set_inertia(self._data.default_inertia[index], env_ids=env_ids)
         self.set_com_pose(self._data.default_com_pose[index], env_ids=env_ids)

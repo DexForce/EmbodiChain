@@ -128,6 +128,14 @@ class ArticulationRootPropertiesCfg:
     Contact impedance is configured separately.
     """
 
+    newton_sleep_policy: Literal["auto", "allowed", "never", "init"] | None = None
+    """Newton MuJoCo policy for each movable tree. None preserves source defaults.
+
+    Select eligibility independently of the solver's opt-in sleeping switch.
+    Use ``allowed`` for passive trees with actuators, ``never`` to keep them
+    awake, or ``init`` to start eligible trees asleep.
+    """
+
     newton_gravity_compensation: float | None = None
     """MuJoCo link-weight compensation fraction in [0, 1], on Newton only.
 
@@ -154,6 +162,10 @@ class ArticulationRootPropertiesCfg:
 
     def __post_init__(self) -> None:
         """Require the two values consumed by the atomic Default setter."""
+        if self.newton_sleep_policy not in (None, "auto", "allowed", "never", "init"):
+            raise ValueError(
+                "newton_sleep_policy must be auto, allowed, never or init."
+            )
         if (self.min_position_iters is None) != (self.min_velocity_iters is None):
             raise ValueError(
                 "Articulation-root min_position_iters and min_velocity_iters "
