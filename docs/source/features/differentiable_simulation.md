@@ -8,8 +8,10 @@ task parameters can optimize directly against physical and task losses.
 ```mermaid
 flowchart LR
     Loss["Task loss / policy objective"]
-    Loss --> Layers["Standalone layers<br/>FK · IK · TOPPRA<br/>(no simulator)"]
+    Loss --> Layers["Standalone layers<br/>FK · IK · TOPPRA · B-Splines<br/>(no simulator)"]
+    Loss --> Session["DifferentiableDynamicsSession<br/>DifferentiableTrajectoryOptimizer<br/>(Gym-free rollout & TrajOpt)"]
     Loss --> Env["DifferentiableEnv / learning_env<br/>DifferentiableTrainer · APG · SHAC · AHAC"]
+    Session --> Dyn
     Env --> Kin["mode: kinematics<br/>Owned Newton FK"]
     Env --> Dyn["mode: dynamics<br/>CUDA DexUni MuJoCo adjoint<br/>+ Grad-AdvDR physics params"]
     Env --> NDM["mode: ndm<br/>Frozen learned dynamics<br/>(RWM · NeRD)"]
@@ -33,6 +35,7 @@ Pick the entry point that matches where gradients must flow:
 | Differentiate pose, IK, or path duration inside any Torch model | `DifferentiableFKLayer`, `DifferentiableIKLayer`, `DifferentiableRetimingLayer` | CPU or CUDA, no simulator | {doc}`/overview/learning/differentiable_kinematics` |
 | Prototype analytic policy gradients on kinematic rollouts | `DifferentiableEnv` (`mode: kinematics`) or legacy Warp callbacks | CPU or CUDA + `NewtonPhysicsCfg(requires_grad=True)` (any non-CHA Newton solver) | {doc}`/overview/gym/differentiable_env` |
 | Backpropagate through joint drives, frictional contacts, and physics parameters | `DifferentiableEnv` (`mode: dynamics`) + `DifferentiableTrainer` (`APG` / `APGActorCritic`) | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/model_based` |
+| Optimize batched open-loop or contact-implicit trajectories without a Gym environment | `DifferentiableDynamicsSession` + `DifferentiableTrajectoryOptimizer` + `BSplineTrajectoryParam` | CUDA + DexUni `pure_mujoco` analytic adjoint (or CPU/CUDA `kinematics`) | {doc}`/api_reference/public_api` & {doc}`/api_reference/embodichain/embodichain.compute` |
 | Optimize worst-case physical parameters alongside policy updates | `Grad-AdvDR` over bounded `env.differentiation.params` | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/adversarial_dr` |
 | Train with analytic gradients through a learned dynamics model | `DifferentiableEnv` (`mode: ndm`) or lightweight `learning_env` (`MotionModelEnv` / `NeRDTransition`) | PyTorch GPU/CPU with exported dynamics model | {doc}`/overview/rl/model_based` |
 | Fit object pose or appearance gains from rendered images | `SimulationManager.bind_gaussian_capture()` / `bind_gaussian_poses()` | CUDA + DexSim (`approach="splatting"`) | {doc}`gaussian_splatting` |
@@ -97,7 +100,8 @@ Check `train/adv_dr/steps_taken` and episode return in TensorBoard
   {doc}`/overview/rl/model_based`, {doc}`/overview/rl/adversarial_dr`, and
   [Newton differentiable qualification](../overview/sim/sim_manager/physics/newton/runtime_qualification.md#differentiable-route).
 - **Examples**: `examples/learning/differentiable_fk/`,
-  `examples/learning/differentiable_ik/`, and
-  `examples/learning/differentiable_toppra/`.
+  `examples/learning/differentiable_ik/`,
+  `examples/learning/differentiable_toppra/`, and
+  `examples/learning/differentiable_traj_opt/`.
 - **API Reference**: {doc}`/api_reference/embodichain/embodichain.learning`
   and {doc}`/api_reference/embodichain/embodichain.compute`.

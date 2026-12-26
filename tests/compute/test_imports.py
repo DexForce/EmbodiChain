@@ -76,6 +76,15 @@ import warp as wp
             ["embodichain.lab", "embodichain.gen_sim", "dexsim"],
         ),
         (
+            "embodichain.compute.trajectory.splines",
+            [
+                "embodichain.lab",
+                "embodichain.gen_sim",
+                "embodichain.utils.warp",
+                "dexsim",
+            ],
+        ),
+        (
             "embodichain.compute.geometry._warp.convex_query",
             [
                 "embodichain.lab",

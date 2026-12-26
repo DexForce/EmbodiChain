@@ -4053,22 +4053,33 @@ embodichain.lab.sim.diff
 
 Public differentiable simulation interfaces: Newton kinematics Warp bridges,
 the read-only :class:`DifferentiableDynamicsView` handle for DexUni rigid-body
-dynamics, and the managed CUDA 3D Gaussian Splatting differentiable capture
-API.
+dynamics, the Gym-free :class:`DifferentiableDynamicsSession` rollout runner,
+the batched contact-implicit :class:`DifferentiableTrajectoryOptimizer` with
+:func:`verify_trajectory_parity`, and the managed CUDA 3D Gaussian Splatting
+differentiable capture API.
 
 .. currentmodule:: embodichain.lab.sim.diff
 
 .. autosummary::
 
+   BatchedOptGuardCfg
+   DifferentiableDynamicsSession
    DifferentiableDynamicsView
+   DifferentiableRollout
+   DifferentiableTrajOptCfg
+   DifferentiableTrajectoryOptimizer
    GaussianAttributeOverride
    GaussianCameras
    GaussianCaptureBinding
    GaussianCaptureInputs
    GaussianPoseBinding
    NewtonStepFunc
+   ParityReport
+   TrajOptProblem
+   TrajOptResult
    se3_exp
    tape_context
+   verify_trajectory_parity
 
 embodichain.lab.sim.diff.bridge
 -------------------------------
@@ -4194,6 +4205,64 @@ embodichain.lab.sim.diff.runtime
 .. autosummary::
 
    NewtonDifferentiableRuntime
+
+embodichain.lab.sim.diff.session
+--------------------------------
+
+Public Gym-free differentiable transition and rollout session for prepared
+:class:`~embodichain.lab.sim.SimulationManager` scenes.
+
+.. currentmodule:: embodichain.lab.sim.diff.session
+
+.. autosummary::
+
+   DifferentiableDynamicsSession
+   DifferentiableRollout
+
+.. autoclass:: DifferentiableDynamicsSession
+   :members:
+
+.. autoclass:: DifferentiableRollout
+   :members:
+
+embodichain.lab.sim.diff.traj_opt
+---------------------------------
+
+Batched contact-implicit differentiable trajectory optimization with
+per-environment gradient guardrails, multi-seed warm-start selection, and
+full-scene replay parity verification.
+
+.. currentmodule:: embodichain.lab.sim.diff.traj_opt
+
+.. autosummary::
+
+   BatchedOptGuardCfg
+   DifferentiableTrajOptCfg
+   DifferentiableTrajectoryOptimizer
+   ParityReport
+   TrajOptProblem
+   TrajOptResult
+   verify_trajectory_parity
+
+.. autoclass:: BatchedOptGuardCfg
+   :members:
+
+.. autoclass:: DifferentiableTrajOptCfg
+   :members:
+
+.. autoclass:: TrajOptProblem
+   :members:
+
+.. autoclass:: TrajOptResult
+   :members:
+
+.. autoclass:: DifferentiableTrajectoryOptimizer
+   :members:
+
+.. autoclass:: ParityReport
+   :members:
+
+.. autofunction:: verify_trajectory_parity
 
 embodichain.lab.sim.objects.articulation
 ----------------------------------------
