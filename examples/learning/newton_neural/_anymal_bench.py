@@ -293,13 +293,16 @@ class _ANYmalCFlatNeuralBenchEnv(ANYmalCFlatEnv):
         return super()._update_sim_state(**kwargs)
 
     def _common_state(self) -> dict[str, torch.Tensor]:
-        state = self.robot.body_data.fetch_state()
+        state = getattr(self, "_step_robot_state", None)
+        if state is None:
+            state = self.robot.body_data.fetch_state()
+        else:
+            self._step_robot_state = None
         root_pose = state["root_pose"]
         root_quaternion = root_pose[:, 3:7]
         root_lin_vel_w = state["root_lin_vel"]
         root_ang_vel_w = state["root_ang_vel"]
-        gravity_w = torch.zeros_like(root_lin_vel_w)
-        gravity_w[:, 2] = -1.0
+        gravity_w = self._gravity_vector(root_lin_vel_w)
         # Map binary contact onto a force magnitude well above the 1 N threshold.
         self._illegal_force.copy_(
             self._ground_contacts.illegal.to(torch.float32) * 10.0

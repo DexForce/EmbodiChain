@@ -91,6 +91,69 @@ def _build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--seed", type=int, default=42)
     bench.add_argument("--output", type=Path, required=True)
 
+    teacher = commands.add_parser(
+        "anymal-teacher",
+        help="Train official DexUni ANYmal-C PPO teacher checkpoints and baseline eval.",
+    )
+    teacher.add_argument("--iterations", type=int, default=500)
+    teacher.add_argument("--envs", type=int, default=4096)
+    teacher.add_argument("--eval-episodes", type=int, default=256)
+    teacher.add_argument("--seed", type=int, default=42)
+    teacher.add_argument("--device", default="cuda:0")
+    teacher.add_argument("--output", type=Path, required=True)
+
+    collect = commands.add_parser(
+        "anymal-collect",
+        help="Collect stratified 4-regime ContactInputProbes dataset for ANYmal-C.",
+    )
+    collect.add_argument("--teacher-dir", type=Path, required=True)
+    collect.add_argument("--worlds", type=int, default=1024)
+    collect.add_argument("--frames", type=int, default=2048)
+    collect.add_argument("--shard-frames", type=int, default=256)
+    collect.add_argument("--seed", type=int, default=42)
+    collect.add_argument("--device", default="cuda:0")
+    collect.add_argument("--output", type=Path, required=True)
+
+    train_dyn = commands.add_parser(
+        "anymal-train-dynamics",
+        help="Train FlashNeRD ContactInputProbes dynamics checkpoint on ANYmal-C dataset.",
+    )
+    train_dyn.add_argument("--updates", type=int, default=8000)
+    train_dyn.add_argument("--batch-size", type=int, default=512)
+    train_dyn.add_argument("--noise", type=float, default=0.1)
+    train_dyn.add_argument("--learning-rate", type=float, default=2e-3)
+    train_dyn.add_argument("--no-compile", action="store_true")
+    train_dyn.add_argument("--seed", type=int, default=100)
+    train_dyn.add_argument("--device", default="cuda:0")
+    train_dyn.add_argument("--output", type=Path, required=True)
+
+    gate = commands.add_parser(
+        "anymal-teacher-gate",
+        help="Evaluate converged DexUni teacher inside SolverNeRD across precisions.",
+    )
+    gate.add_argument("--dynamics-checkpoint", type=Path, required=True)
+    gate.add_argument("--teacher-checkpoint", type=Path, required=True)
+    gate.add_argument("--precisions", nargs="+", default=["tf32", "fp16"])
+    gate.add_argument("--eval-episodes", type=int, default=256)
+    gate.add_argument("--seed", type=int, default=123)
+    gate.add_argument("--device", default="cuda:0")
+    gate.add_argument("--output", type=Path, required=True)
+
+    transfer = commands.add_parser(
+        "anymal-transfer",
+        help="Train ANYmal-C PPO from scratch in SolverNeRD and evaluate zero-shot in DexUni.",
+    )
+    transfer.add_argument("--dynamics-checkpoint", type=Path, required=True)
+    transfer.add_argument(
+        "--precision", choices=("fp32", "tf32", "fp16", "bf16"), default="fp16"
+    )
+    transfer.add_argument("--iterations", type=int, default=500)
+    transfer.add_argument("--envs", type=int, default=4096)
+    transfer.add_argument("--eval-episodes", type=int, default=256)
+    transfer.add_argument("--seed", type=int, default=42)
+    transfer.add_argument("--device", default="cuda:0")
+    transfer.add_argument("--output", type=Path, required=True)
+
     return parser
 
 
@@ -165,6 +228,67 @@ def main(argv: Sequence[str] | None = None) -> None:
             record_episode_outcomes=args.record_episode_outcomes,
             with_profile=not args.no_profile,
             train_updates=args.train_updates,
+        )
+    elif args.command == "anymal-teacher":
+        from ._anymal_transfer import train_dexuni_teacher
+
+        train_dexuni_teacher(
+            args.output,
+            iterations=args.iterations,
+            num_envs=args.envs,
+            eval_episodes=args.eval_episodes,
+            device=args.device,
+            seed=args.seed,
+        )
+    elif args.command == "anymal-collect":
+        from ._anymal_transfer import collect_broad_probes_dataset
+
+        collect_broad_probes_dataset(
+            args.output,
+            args.teacher_dir,
+            num_worlds=args.worlds,
+            frames_per_world=args.frames,
+            shard_frames=args.shard_frames,
+            device=args.device,
+            seed=args.seed,
+        )
+    elif args.command == "anymal-train-dynamics":
+        from ._anymal_transfer import train_probes_dynamics
+
+        train_probes_dynamics(
+            args.output,
+            updates=args.updates,
+            batch_size=args.batch_size,
+            noise=args.noise,
+            learning_rate=args.learning_rate,
+            compile_loss=not args.no_compile,
+            device=args.device,
+            seed=args.seed,
+        )
+    elif args.command == "anymal-teacher-gate":
+        from ._anymal_transfer import run_teacher_playback_gate
+
+        run_teacher_playback_gate(
+            args.output,
+            dynamics_checkpoint=args.dynamics_checkpoint,
+            teacher_checkpoint=args.teacher_checkpoint,
+            precisions=args.precisions,
+            eval_episodes=args.eval_episodes,
+            device=args.device,
+            seed=args.seed,
+        )
+    elif args.command == "anymal-transfer":
+        from ._anymal_transfer import train_neural_ppo_and_eval_transfer
+
+        train_neural_ppo_and_eval_transfer(
+            args.output,
+            dynamics_checkpoint=args.dynamics_checkpoint,
+            precision=args.precision,
+            iterations=args.iterations,
+            num_envs=args.envs,
+            eval_episodes=args.eval_episodes,
+            device=args.device,
+            seed=args.seed,
         )
 
 

@@ -447,20 +447,23 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         self.command[env_ids] = ranges[:, 0] + random * (ranges[:, 1] - ranges[:, 0])
         command = self.velocity_task_config.data["commands"]["twist"]
         single_axis_fraction = self._active_single_axis_fraction()
-        single_axis_mask = (
-            torch.rand(count, device=self.device, generator=self._locomotion_generator)
-            <= single_axis_fraction
-        )
-        single_axis_ids = env_ids[single_axis_mask]
-        if single_axis_ids.numel() > 0:
-            single_axis = torch.randint(
-                0,
-                3,
-                (single_axis_ids.numel(),),
-                device=self.device,
-                generator=self._locomotion_generator,
+        if single_axis_fraction > 0.0:
+            single_axis_mask = (
+                torch.rand(
+                    count, device=self.device, generator=self._locomotion_generator
+                )
+                <= single_axis_fraction
             )
-            _select_single_command_axis(self.command, single_axis_ids, single_axis)
+            single_axis_ids = env_ids[single_axis_mask]
+            if single_axis_ids.numel() > 0:
+                single_axis = torch.randint(
+                    0,
+                    3,
+                    (single_axis_ids.numel(),),
+                    device=self.device,
+                    generator=self._locomotion_generator,
+                )
+                _select_single_command_axis(self.command, single_axis_ids, single_axis)
         minimum, maximum = command["resampling_time_range"]
         seconds = torch.empty(count, device=self.device).uniform_(
             float(minimum),
@@ -504,20 +507,27 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             )
             frequency.masked_fill_(self._standing_env[env_ids], 0.0)
             self._gait_frequency[env_ids] = frequency
-        self._forward_env[env_ids] = torch.rand(
-            count, device=self.device, generator=self._locomotion_generator
-        ) <= float(command.get("rel_forward_envs", 0.0))
-        forward = self._forward_env[env_ids]
-        selected_command = self.command[env_ids]
-        selected_command[:, 0].copy_(
-            torch.where(
-                forward,
-                selected_command[:, 0].abs().clamp_min(0.3),
-                selected_command[:, 0],
+        forward_fraction = float(command.get("rel_forward_envs", 0.0))
+        if forward_fraction > 0.0:
+            self._forward_env[env_ids] = (
+                torch.rand(
+                    count, device=self.device, generator=self._locomotion_generator
+                )
+                <= forward_fraction
             )
-        )
-        selected_command[:, 1:].masked_fill_(forward.unsqueeze(-1), 0.0)
-        self.command[env_ids] = selected_command
+            forward = self._forward_env[env_ids]
+            selected_command = self.command[env_ids]
+            selected_command[:, 0].copy_(
+                torch.where(
+                    forward,
+                    selected_command[:, 0].abs().clamp_min(0.3),
+                    selected_command[:, 0],
+                )
+            )
+            selected_command[:, 1:].masked_fill_(forward.unsqueeze(-1), 0.0)
+            self.command[env_ids] = selected_command
+        else:
+            self._forward_env.index_fill_(0, env_ids, False)
 
     def _advance_command_timer(self) -> None:
         """Advance GPU timers without selecting rows before any can be due."""
@@ -535,12 +545,15 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
 
     def _update_heading_commands(self) -> None:
         command = self.velocity_task_config.data["commands"]["twist"]
-        pose = self.robot.body_data.root_pose
+        pose = getattr(self, "_step_root_pose", None)
+        if pose is None:
+            pose = self.robot.body_data.root_pose
         ranges = self._active_command_ranges()
         gain = float(command.get("heading_control_stiffness", 0.0))
         if (
             self.command.is_cuda
-            and torch.is_inference_mode_enabled()
+            and not torch.is_grad_enabled()
+            and not self.command.requires_grad
             and isinstance(ranges, torch.Tensor)
             and self.command.dtype
             == pose.dtype
@@ -549,11 +562,14 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             and self.command.dtype == torch.float32
             and ranges.device == self.command.device
         ):
-            from embodichain.compute.trajectory._warp.heading import (
-                update_heading_commands,
-            )
+            update_fn = getattr(EmbodiChainVelocityEnv, "_warp_heading_fn", None)
+            if update_fn is None:
+                from embodichain.compute.trajectory._warp.heading import (
+                    update_heading_commands as update_fn,
+                )
 
-            update_heading_commands(
+                EmbodiChainVelocityEnv._warp_heading_fn = update_fn
+            update_fn(
                 self.command,
                 pose,
                 self._heading_target,
@@ -618,8 +634,13 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         self._gait_process.add_(self.step_dt * self._gait_frequency).remainder_(1.0)
         self.reward_command.copy_(self.command)
         self._advance_command_timer()
-        self._update_heading_commands()
+        self._step_root_pose = state["root_pose"] if state is not None else None
+        try:
+            self._update_heading_commands()
+        finally:
+            self._step_root_pose = None
         self._invalidate_task_cache()
+        self._step_robot_state = state
         return state
 
     def _initialize_episode(
@@ -720,6 +741,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
     def _invalidate_task_cache(self) -> None:
         self._state_cache = None
         self._reward_cache = None
+        self._step_robot_state = None
 
     def _orbital_angular_momentum(
         self,
@@ -770,14 +792,55 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             )
         )
 
+    def _gravity_vector(self, reference: torch.Tensor) -> torch.Tensor:
+        gravity_w = getattr(self, "_cached_gravity_w", None)
+        if (
+            gravity_w is None
+            or gravity_w.shape != reference.shape
+            or gravity_w.device != reference.device
+            or gravity_w.dtype != reference.dtype
+        ):
+            with torch.inference_mode(False):
+                gravity_w = torch.zeros_like(reference)
+                gravity_w[:, 2] = -1.0
+            self._cached_gravity_w = gravity_w
+        return gravity_w
+
+    def _soft_joint_limits(self) -> tuple[torch.Tensor, torch.Tensor]:
+        all_limits = self.robot.body_data.qpos_limits
+        key = (
+            id(all_limits),
+            all_limits._version,
+            self.policy_joint_ids._version,
+        )
+        cached = getattr(self, "_cached_soft_joint_limits", None)
+        if cached is None or cached[0] != key:
+            limits = all_limits[0, self.policy_joint_ids]
+            limit_factor = float(
+                self.velocity_task_config.data["robot"].get(
+                    "soft_joint_position_limit_factor", 1.0
+                )
+            )
+            midpoint = limits.mean(dim=-1)
+            half_range = 0.5 * (limits[:, 1] - limits[:, 0]) * limit_factor
+            with torch.inference_mode(False):
+                lower = (midpoint - half_range).unsqueeze(0).clone()
+                upper = (midpoint + half_range).unsqueeze(0).clone()
+            cached = (key, lower, upper)
+            self._cached_soft_joint_limits = cached
+        return cached[1], cached[2]
+
     def _common_state(self) -> dict[str, torch.Tensor]:
-        state = self.robot.body_data.fetch_state()
+        state = getattr(self, "_step_robot_state", None)
+        if state is None:
+            state = self.robot.body_data.fetch_state()
+        else:
+            self._step_robot_state = None
         root_pose = state["root_pose"]
         root_quaternion = root_pose[:, 3:7]
         root_lin_vel_w = state["root_lin_vel"]
         root_ang_vel_w = state["root_ang_vel"]
-        gravity_w = torch.zeros_like(root_lin_vel_w)
-        gravity_w[:, 2] = -1.0
+        gravity_w = self._gravity_vector(root_lin_vel_w)
         link_state = {}
         if (
             self._imu_offset is not None
@@ -818,14 +881,7 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
         foot_force = self._foot_contacts.peak_force
         illegal_force_by_body = self._illegal_contacts.peak_force.norm(dim=-1)
         first_foot_contact = self._foot_contacts.first_contact.to(foot_force.dtype)
-        limits = self.robot.body_data.qpos_limits[0, self.policy_joint_ids]
-        limit_factor = float(
-            self.velocity_task_config.data["robot"].get(
-                "soft_joint_position_limit_factor", 1.0
-            )
-        )
-        midpoint = limits.mean(dim=-1)
-        half_range = 0.5 * (limits[:, 1] - limits[:, 0]) * limit_factor
+        soft_joint_lower, soft_joint_upper = self._soft_joint_limits()
         base_lin_vel_b = quat_apply_inverse(root_quaternion, root_lin_vel_w)
         base_ang_vel_b = quat_apply_inverse(root_quaternion, root_ang_vel_w)
         if self._imu_offset is not None:
@@ -858,8 +914,8 @@ class EmbodiChainVelocityEnv(EmbodiedEnv):
             "foot_air_time": self._foot_contacts.current_air_time,
             "last_foot_air_time": self._foot_contacts.last_air_time,
             "first_foot_contact": first_foot_contact,
-            "soft_joint_lower": (midpoint - half_range).unsqueeze(0),
-            "soft_joint_upper": (midpoint + half_range).unsqueeze(0),
+            "soft_joint_lower": soft_joint_lower,
+            "soft_joint_upper": soft_joint_upper,
             "illegal_contact_force": (
                 illegal_force_by_body.amax(dim=-1)
                 if illegal_force_by_body.shape[-1]

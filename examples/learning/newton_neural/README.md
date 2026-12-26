@@ -108,9 +108,44 @@ embodichain run-example learning/newton_neural anymal-bench \
 
 # ContactInputSet + tf32 + inner CUDA Graph comparison:
 embodichain run-example learning/newton_neural anymal-bench \
-  --envs 4096 --steps 24 --warmup 3 --updates 30 --repeats 1 \
+  --envs 4096 --steps 24 --warmup 3 --updates 50 --repeats 1 \
   --contact-mode set --precision tf32 --inner-cuda-graph \
   --output outputs/newton_neural/anymal_bench_set
 ```
 
-See [RESULTS.md](RESULTS.md) for verified RTX 5090 measurements, profiler breakdowns, analytic contact parity, and the Phase 3 policy-transfer roadmap.
+### 3. ANYmal-C Dynamics Training, Teacher Playback Gate & Zero-Shot PPO Transfer
+
+Train a broad-coverage `ContactInputProbes` dynamics model for ANYmal-C, verify closed-loop teacher playback parity across `tf32`/`fp16`, and train fresh PPO policies purely inside `SolverNeRD` before zero-shot evaluation in official DexUni `ANYmalCFlatRL-v1`:
+
+```bash
+# 3.0 Train official DexUni ANYmal-C PPO teacher checkpoints (100/250/500 updates)
+embodichain run-example learning/newton_neural anymal-teacher \
+  --iterations 500 --envs 4096 --eval-episodes 256 --seed 42 \
+  --output outputs/newton_neural/phase3/teacher
+
+# 3A Collect stratified 4-regime ContactInputProbes dataset (1,024 worlds × 2,048 frames)
+embodichain run-example learning/newton_neural anymal-collect \
+  --teacher-dir outputs/newton_neural/phase3/teacher \
+  --worlds 1024 --frames 2048 --shard-frames 256 --seed 42 \
+  --output outputs/newton_neural/phase3/dynamics
+
+# 3B Fit FlashNeRD dynamics model (LossOneStep(noise=0.1) + OptimizerMuon + CosineAnnealingLR)
+embodichain run-example learning/newton_neural anymal-train-dynamics \
+  --updates 10000 --batch-size 512 --noise 0.1 --learning-rate 2e-3 --seed 100 \
+  --output outputs/newton_neural/phase3/dynamics
+
+# 3B Gate: closed-loop converged teacher playback in SolverNeRD (tf32 & fp16 + outer graph) vs DexUni
+embodichain run-example learning/newton_neural anymal-teacher-gate \
+  --dynamics-checkpoint outputs/newton_neural/phase3/dynamics/model.pt \
+  --teacher-checkpoint outputs/newton_neural/phase3/teacher/teacher_update_0500.pt \
+  --precisions tf32 fp16 --eval-episodes 256 --seed 123 \
+  --output outputs/newton_neural/phase3/teacher_gate
+
+# 3C Train fresh PPO from scratch inside SolverNeRD and evaluate zero-shot transfer on official DexUni
+embodichain run-example learning/newton_neural anymal-transfer \
+  --dynamics-checkpoint outputs/newton_neural/phase3/dynamics/model.pt \
+  --precision fp16 --iterations 500 --envs 4096 --eval-episodes 256 --seed 42 \
+  --output outputs/newton_neural/phase3/transfer_fp16_s42
+```
+
+See [RESULTS.md](RESULTS.md) for verified RTX 5090 throughput measurements, Phase 3.5 `auto_reset` optimizations, analytic contact parity, closed-loop teacher gate metrics, and zero-shot DexUni PPO transfer results.
