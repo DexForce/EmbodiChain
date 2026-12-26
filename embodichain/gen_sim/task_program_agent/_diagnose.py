@@ -1226,7 +1226,7 @@ def diagnose_live_env(
                             else f"rule_{idx}"
                         )
                         try:
-                            conds[ref] = _rule_report(cres)
+                            rule_entry = _rule_report(cres)
                         except Exception:
                             status_val = getattr(cres, "status", None)
                             if (
@@ -1234,7 +1234,17 @@ def diagnose_live_env(
                                 and status_val.numel() >= 1
                             ):
                                 status_val = int(status_val[0].item())
-                            conds[ref] = {"status": status_val}
+                            rule_entry = {"status": status_val}
+                        st_row = rule_entry.get("status")
+                        if isinstance(st_row, (list, tuple)):
+                            st_row = st_row[0] if st_row else None
+                        if st_row != "satisfied" and idx < len(final_rules):
+                            _annotate_failed_rule_margins(
+                                final_rules[idx][1],
+                                getattr(measurement, "frame", None),
+                                rule_entry,
+                            )
+                        conds[ref] = rule_entry
             final_acceptance = {
                 "accepted": bool(accepted_mask[0].item()),
                 "program_completed": bool(completion_mask[0].item()),
@@ -1745,6 +1755,74 @@ def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
     return json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
 
 
+def _annotate_failed_rule_margins(spec: Any, frame: Any, entry: dict[str, Any]) -> None:
+    """Attach entity bindings and axis-wise containment margin errors (mm) for failed rules."""
+    nodes = getattr(spec, "_nodes", None)
+    if not nodes:
+        return
+    frame_fields = getattr(frame, "fields", None)
+    if not isinstance(frame_fields, Mapping):
+        frame_fields = {}
+
+    diagnostics: dict[str, Any] = {}
+    for node_name, node in nodes:
+        bindings = getattr(node, "bindings", None)
+        kind = getattr(node, "kind", None)
+        if not isinstance(bindings, Mapping) or not kind:
+            continue
+        node_info: dict[str, Any] = {
+            "kind": str(kind),
+            "bindings": {str(k): str(v) for k, v in bindings.items()},
+        }
+        if kind in ("corner_containment", "corner_containment_in_object"):
+            params = getattr(node, "params", None) or {}
+            pose_f = frame_fields.get(bindings.get("pose"))
+            ref_f = frame_fields.get(bindings.get("frame"))
+            if (
+                pose_f is not None
+                and ref_f is not None
+                and params.get("corners") is not None
+                and params.get("lower") is not None
+                and params.get("upper") is not None
+            ):
+                try:
+                    import torch
+                    from embodichain.lab.evaluation._predicates import (
+                        _corners_in_frame,
+                    )
+
+                    pose_v = pose_f.values[:1].detach().cpu().float()
+                    ref_v = ref_f.values[:1].detach().cpu().float()
+                    local_corners = pose_v.new_tensor(
+                        params["corners"], dtype=torch.float32
+                    )
+                    in_ref = _corners_in_frame(pose_v, ref_v, local_corners)[0]
+                    tol = float(params.get("tolerance", 0.0))
+                    lower = [float(x) - tol for x in params["lower"]]
+                    upper = [float(x) + tol for x in params["upper"]]
+                    corners_list = []
+                    violations_mm = []
+                    for pt in in_ref.tolist():
+                        corners_list.append([round(float(v), 5) for v in pt])
+                        viol = []
+                        for axis in range(3):
+                            val = float(pt[axis])
+                            if val < lower[axis]:
+                                viol.append(round((val - lower[axis]) * 1000.0, 2))
+                            elif val > upper[axis]:
+                                viol.append(round((val - upper[axis]) * 1000.0, 2))
+                            else:
+                                viol.append(0.0)
+                        violations_mm.append(viol)
+                    node_info["corners_in_ref_m"] = corners_list
+                    node_info["axis_violation_mm"] = violations_mm
+                except Exception:
+                    pass
+        diagnostics[str(node_name)] = node_info
+    if diagnostics:
+        entry["margin_diagnostics"] = diagnostics
+
+
 def _compact_final_acceptance(fa: Mapping[str, Any]) -> dict[str, Any]:
     """Keep failed condition details while summarizing passing conditions concisely."""
     out: dict[str, Any] = {
@@ -1775,7 +1853,9 @@ def _compact_final_acceptance(fa: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
+def format_diagnosis_summary(
+    report: Mapping[str, Any], *, include_scene_geometry: bool = True
+) -> str:
     """Format a compact high-signal JSON digest for CLI or Codex consumption."""
     ff_raw = report.get("first_failure") or {}
     ff = {k: v for k, v in ff_raw.items() if v is not None and v != {} and v != []}
@@ -1889,7 +1969,7 @@ def format_diagnosis_summary(report: Mapping[str, Any]) -> str:
         if report.get("final_articulation_qpos"):
             compact["final_articulation_qpos"] = report["final_articulation_qpos"]
     scene_geom = report.get("scene_geometry")
-    if isinstance(scene_geom, Mapping):
+    if include_scene_geometry and isinstance(scene_geom, Mapping):
         trimmed_geom = {k: v for k, v in scene_geom.items() if v}
         if trimmed_geom:
             compact["scene_geometry"] = trimmed_geom

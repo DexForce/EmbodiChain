@@ -1144,6 +1144,8 @@ class SimBridge:
             else bool(cold_parity_check)
         )
         self._resident: ResidentSimWorker | None = None
+        self._resident_disabled_reason: str | None = None
+        self._scene_geometry_emitted = False
         self.stats = stats if stats is not None else {}
         self.deadline = deadline
         self._counter = 0
@@ -1218,6 +1220,18 @@ class SimBridge:
                 cmd_builder=self._resident_cmd_builder,
             )
         return self._resident
+
+    def _resident_enabled(self) -> bool:
+        return self.use_resident_worker and self._resident_disabled_reason is None
+
+    def _retire_resident_on_parity_mismatch(self, reason: str) -> None:
+        """Disable the warm resident worker after cold-parity divergence so later calls run cold."""
+        self._resident_disabled_reason = reason
+        self.close()
+        self._diag_cache.clear()
+        self._passed_stock_cache.clear()
+        self.stats["resident_retired_on_parity_mismatch"] = True
+        self.stats["resident_disabled_reason"] = reason
 
     def close(self) -> None:
         """Tear down any resident simulation worker and release host/GPU memory."""
@@ -1318,8 +1332,13 @@ class SimBridge:
         return report
 
     def run_preflight_diagnose(self) -> tuple[dict[str, Any], str] | None:
-        """Run one baseline ``dev_seed`` diagnosis on the already-warm resident worker."""
-        if not self.use_resident_worker:
+        """Run one baseline ``dev_seed`` diagnosis on the already-warm resident worker.
+
+        If the warm resident baseline passes while ``cold_parity_check`` is enabled,
+        cross-checks once in a fresh cold sandbox so solver warm-start false positives
+        are caught before Turn 1 and the diverged resident worker is retired immediately.
+        """
+        if not self._resident_enabled():
             return None
         runs_preflight = self.job.output_dir / "runs" / "_preflight"
         runs_preflight.mkdir(parents=True, exist_ok=True)
@@ -1342,6 +1361,55 @@ class SimBridge:
             if not reply.get("ok") or not diag_path.is_file():
                 return None
             report = json.loads(diag_path.read_text(encoding="utf-8"))
+            if report.get("success") and self.cold_parity_check:
+                cold_diag_path = runs_preflight / "cold_preflight_diagnosis.json"
+                cold_log_path = runs_preflight / "cold_preflight_diagnosis.log"
+                labels = self.cache_dir / _LABEL_DIR
+                labels.mkdir(parents=True, exist_ok=True)
+                extra_ro: list[tuple[Path, str]] = [
+                    (self.job.output_dir / "runs", "/runs"),
+                    (self.job.work_dir / "task.yaml", "/job/task.yaml"),
+                    (self.job.work_dir / "frozen", "/job/frozen"),
+                    (self.job.work_dir / ".agents", "/job/.agents"),
+                    (self.job.work_dir / "editable", "/job/editable"),
+                    (labels, f"/cache/{_LABEL_DIR}"),
+                    (labels, f"/tmp/.cache/{_LABEL_DIR}"),
+                ]
+                if (self.job.work_dir / "assets").is_dir():
+                    extra_ro.append((self.job.work_dir / "assets", "/job/assets"))
+                cold_report, _cold_rc, _cold_wall = run_diagnosis_sandboxed(
+                    "/job/task.yaml",
+                    work_dir=self.job.work_dir,
+                    repo_root=self.repo_root,
+                    data_root=self.data_root,
+                    cache_dir=self.cache_dir,
+                    out_json_host=cold_diag_path,
+                    log_path=cold_log_path,
+                    seed=self.dev_seed,
+                    device=self.device,
+                    renderer=self.renderer,
+                    disable_sensor=self.disable_sensor,
+                    python_prefix=self.python_prefix,
+                    extra_ro_binds=extra_ro,
+                    masked_paths=self.job.masked_paths,
+                    timeout_s=self.per_call_timeout_s,
+                    lock_paths=self.lock_paths,
+                    admit_gib=self.admit_gib,
+                    stop_gib=self.stop_gib,
+                    min_gpu_free_mib=self.min_gpu_free_mib,
+                    stats=self.stats,
+                )
+                self.stats["preflight_cold_parity_checked"] = True
+                if not cold_report.get("success"):
+                    self.stats["preflight_cold_parity_mismatch"] = True
+                    self._retire_resident_on_parity_mismatch(
+                        f"preflight_cold_parity_mismatch(seed={self.dev_seed})"
+                    )
+                    report = cold_report
+                    diag_path.write_text(
+                        json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                        encoding="utf-8",
+                    )
             self.stats["preflight_diag_wall_s"] = round(time.monotonic() - started, 3)
             try:
                 manifest = json.loads(
@@ -1354,7 +1422,8 @@ class SimBridge:
                     )
             except Exception:
                 pass
-            return report, format_diagnosis_summary(report)
+            self._scene_geometry_emitted = True
+            return report, format_diagnosis_summary(report, include_scene_geometry=True)
         except (MemoryError, TimeoutError):
             raise
         except Exception as err:
@@ -1669,14 +1738,22 @@ class SimBridge:
                 f"exit={rc} wall=0.00s report=/runs/{call_name}/diagnosis.json "
                 f"log=/runs/{call_name}/sim.log"
             )
+            include_geom = not self._scene_geometry_emitted
+            self._scene_geometry_emitted = True
             return "\n".join(
-                [header, "diagnosis_summary:\n" + format_diagnosis_summary(report)]
+                [
+                    header,
+                    "diagnosis_summary:\n"
+                    + format_diagnosis_summary(
+                        report, include_scene_geometry=include_geom
+                    ),
+                ]
             )
 
         used_resident = False
         reply: dict[str, Any] = {}
 
-        if self.use_resident_worker:
+        if self._resident_enabled():
             try:
                 worker = self._get_resident()
                 started = time.monotonic()
@@ -1787,11 +1864,24 @@ class SimBridge:
         )
         sections = [header]
         if used_resident and reply.get("resumable_segments"):
-            sections.append(
-                f"resumable_segments: {reply['resumable_segments']} "
-                "(use sim_python(args=['--resume-from-segment', 'auto']) for fast late-segment diagnosis)"
-            )
-        sections.append("diagnosis_summary:\n" + format_diagnosis_summary(report))
+            ff_seg = (report.get("first_failure") or {}).get("segment_index")
+            if ff_seg is None and not report.get("success"):
+                sections.append(
+                    f"resumable_segments: {reply['resumable_segments']} "
+                    "(all segments completed; use sim_python(args=['--resume-from-segment', '<k>']) "
+                    "for the segment manipulating the failing object to skip unchanged prefix segments)"
+                )
+            else:
+                sections.append(
+                    f"resumable_segments: {reply['resumable_segments']} "
+                    "(use sim_python(args=['--resume-from-segment', 'auto']) for fast late-segment diagnosis)"
+                )
+        include_geom = not self._scene_geometry_emitted
+        self._scene_geometry_emitted = True
+        sections.append(
+            "diagnosis_summary:\n"
+            + format_diagnosis_summary(report, include_scene_geometry=include_geom)
+        )
         return "\n".join(sections)
 
     def _run_diagnose_multi(
@@ -1810,7 +1900,7 @@ class SimBridge:
         total_wall = 0.0
         reports: list[dict[str, Any]] = []
 
-        if self.use_resident_worker:
+        if self._resident_enabled():
             try:
                 worker = self._get_resident()
                 for seed in seed_list:
@@ -1938,6 +2028,11 @@ class SimBridge:
         seed: int,
         segment: str | int,
     ) -> str:
+        if self._resident_disabled_reason is not None:
+            raise ValueError(
+                f"Segment checkpoint resume is disabled ({self._resident_disabled_reason}); "
+                "all calls now run in fresh cold processes. Use sim_python(args=['--diagnose']) directly."
+            )
         if not self.use_resident_worker:
             raise ValueError(
                 "Segment checkpoint resume requires the resident worker "
@@ -1991,12 +2086,15 @@ class SimBridge:
             f"ckpt={ckpt_src}) exit={rc} wall={wall:.2f}s "
             f"report=/runs/{call_name}/diagnosis.json log=/runs/{call_name}/sim.log"
         )
+        include_geom = not self._scene_geometry_emitted
+        self._scene_geometry_emitted = True
         sections = [
             header,
             "qualification_notice: Resumed segment-checkpoint run is diagnostic only "
             "(is_full_stock_qualification=False). Run sim_python(args=[]) and/or "
             "sim_python(args=['--verify-dev-seeds']) from segment 0 to verify end-to-end.",
-            "diagnosis_summary:\n" + format_diagnosis_summary(report),
+            "diagnosis_summary:\n"
+            + format_diagnosis_summary(report, include_scene_geometry=include_geom),
         ]
         return "\n".join(sections)
 
@@ -2052,7 +2150,7 @@ class SimBridge:
         is_stock_run = mode == "stock_single"
         used_resident = False
         resident_reply: dict[str, Any] = {}
-        if is_stock_run and self.use_resident_worker:
+        if is_stock_run and self._resident_enabled():
             assert target_seed is not None
             try:
                 rc, wall, resident_reply = self._run_stock_via_resident(
@@ -2359,8 +2457,8 @@ class SimBridge:
         primary_cand_err: str | None = None
         if reused_primary is not None:
             rc0, wall0 = 0, 0.0
-            used_resident_primary = self.use_resident_worker
-        elif self.use_resident_worker:
+            used_resident_primary = self._resident_enabled()
+        elif self._resident_enabled():
             try:
                 rc0, wall0, reply0 = self._run_stock_via_resident(
                     call_name=call_name,
@@ -2438,7 +2536,7 @@ class SimBridge:
                 remaining.append(seed)
 
         if passed0 and remaining:
-            if used_resident_primary and self.use_resident_worker:
+            if used_resident_primary and self._resident_enabled():
                 resident_remaining_ok = True
                 for idx_rem, seed in enumerate(remaining):
                     s_dir = run_dir / f"seed-{seed}"
@@ -2599,6 +2697,9 @@ class SimBridge:
                 self.stats["cold_parity_failures"] = (
                     self.stats.get("cold_parity_failures", 0) + 1
                 )
+                self._retire_resident_on_parity_mismatch(
+                    f"dev_gate_cold_parity_mismatch(seed={primary_seed})"
+                )
                 all_passed = False
                 first_fail_log = cold_log
 
@@ -2663,8 +2764,10 @@ class SimBridge:
             sections.append(
                 f"cold_parity_notice: Resident worker passed dev seeds, but a fresh cold stock CLI "
                 f"run on seed={primary_seed} FAILED (reason={cold_parity_info.get('terminal_reason')}). "
-                "Your candidate is sensitive to solver initialization; widen physical clearance/margin "
-                "and re-verify with sim_python(args=['--verify-dev-seeds'])."
+                "The diverged resident worker has been automatically retired; all subsequent sim_python "
+                "calls (including --diagnose and --verify-dev-seeds) now execute in fresh cold processes "
+                "matching final evaluation. Run sim_python(args=['--diagnose']) to inspect the exact cold "
+                "failure trace, widen physical clearance/margin, and re-verify with --verify-dev-seeds."
             )
         tail_source = first_fail_log or last_log
         if tail_source is not None and tail_source.is_file():

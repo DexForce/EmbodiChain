@@ -94,14 +94,16 @@ STAGE_DEEP_DIAG_TOKENS = 1_500_000
 
 _STAGE_CHECKPOINTS: dict[str, str] = {
     STAGE_DEEP_DIAGNOSIS: (
-        "Host stage checkpoint (entering deep_diagnosis): pause blind parameter sweeping. "
+        "Host stage checkpoint (entering deep_diagnosis): pause single-parameter sweeping. "
         "Review measured physical errors, confirm the owning primitive's exact frame/monitor "
-        "code under /src, drop rejected hypotheses, and test a structurally distinct fix."
+        "code under /src, drop rejected hypotheses, and either batch 4-8 contrasting candidates "
+        "in one /job/scratch/probe.py call or use --resume-from-segment <k> for late/final-acceptance "
+        "failures instead of repeating full-episode single-parameter --diagnose loops."
     ),
     STAGE_HARD_ESCALATION: (
         "Host stage checkpoint (entering hard_escalation): high call/context budget reached. "
-        "Do not repeat failing tweaks; either test one decisive root-cause hypothesis backed "
-        "by geometry/trace evidence or verify and conclude with your best compliant candidate."
+        "Do not repeat failing single-parameter tweaks; test one decisive root-cause hypothesis "
+        "backed by geometry/trace/margin evidence or verify and conclude with your best compliant candidate."
     ),
 }
 

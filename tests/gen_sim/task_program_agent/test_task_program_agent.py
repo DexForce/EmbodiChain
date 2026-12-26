@@ -2063,9 +2063,71 @@ def test_oversized_inline_probe_rejected_and_cold_parity_catches_resident_diverg
         assert "cold_parity_notice:" in out
         assert bridge.stats["cold_parity_checks"] == 1
         assert bridge.stats["cold_parity_failures"] == 1
+        assert bridge.stats["resident_retired_on_parity_mismatch"] is True
         assert bridge.stats["best_dev_gate_score"][0] is False
-        # Once cold stock succeeds on seed 0, dev gate passes cleanly.
+        assert bridge._resident is None
+        with pytest.raises(ValueError, match="retired|disabled"):
+            bridge(["--resume-from-segment", "auto"])
+        # Once cold stock succeeds on seed 0, dev gate runs cold and passes cleanly.
         stock.fail.clear()
         out_ok = bridge(["--verify-dev-seeds"])
         assert "all_passed=True" in out_ok
         assert bridge.stats["best_dev_gate_score"][0] is True
+
+
+def test_failed_rule_margin_diagnostics_and_scene_geometry_dedup() -> None:
+    # Object sits at x=0.030m relative to identity container frame with local corner at origin;
+    # container lower/upper is [-0.025, 0.025] -> exact +5.0 mm violation along X.
+    node = SimpleNamespace(
+        kind="corner_containment_in_object",
+        bindings={
+            "pose": "rigid_objects/target2/frame",
+            "frame": "rigid_objects/pen_holder/frame",
+        },
+        params={
+            "lower": (-0.025, -0.025, 0.0),
+            "upper": (0.025, 0.025, 0.10),
+            "corners": ((0.0, 0.0, 0.0),),
+            "tolerance": 0.0,
+        },
+    )
+    spec = SimpleNamespace(_nodes=(("geometry_2", node),))
+    frame = SimpleNamespace(
+        fields={
+            "rigid_objects/target2/frame": SimpleNamespace(
+                values=torch.tensor([[0.03, 0.0, 0.05, 0.0, 0.0, 0.0, 1.0]])
+            ),
+            "rigid_objects/pen_holder/frame": SimpleNamespace(
+                values=torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
+            ),
+        }
+    )
+    entry: dict[str, object] = {"status": ["failed"]}
+    diagnosis._annotate_failed_rule_margins(spec, frame, entry)
+    diag = entry["margin_diagnostics"]["geometry_2"]
+    assert diag["bindings"]["pose"] == "rigid_objects/target2/frame"
+    assert diag["axis_violation_mm"] == [[5.0, 0.0, 0.0]]
+
+    rep = {
+        "schema": diagnosis.SCHEMA_VERSION,
+        "seed": 0,
+        "renderer": "no-render",
+        "completed": True,
+        "success": True,
+        "terminal_reason": "success",
+        "segments_passed": 1,
+        "segments_total": 1,
+        "total_steps": 10,
+        "wall_s": 1.0,
+        "first_failure": {"layer": "none", "reason": "all_passed"},
+        "scene_geometry": {"rigid_objects": {"box": {"extents_m": [0.1, 0.1, 0.1]}}},
+        "segments": [],
+    }
+    full = json.loads(
+        diagnosis.format_diagnosis_summary(rep, include_scene_geometry=True)
+    )
+    dedup = json.loads(
+        diagnosis.format_diagnosis_summary(rep, include_scene_geometry=False)
+    )
+    assert "scene_geometry" in full
+    assert "scene_geometry" not in dedup
