@@ -920,16 +920,21 @@ and device options.
 
 ## URDF Convex Decomposition
 
-Generate convex collision meshes and an updated URDF.
+Generate convex (`coacd` or watertight `single_hull`) or analytical OBB (`obb`)
+collision geometry and an updated URDF, optionally staged into an isolated
+output directory with a JSON audit report.
 
 ```bash
 embodichain decompose-urdf \
     --urdf_path ./assets/robot.urdf \
-    --output_urdf_name robot_convex.urdf
+    --output_urdf_name robot_convex.urdf \
+    --mode single_hull \
+    --output_dir ./outputs/robot_opt \
+    --audit_json collision_audit.json
 ```
 
-Run ``embodichain decompose-urdf --help`` for hull-count, inertia, and scaling
-options.
+Run ``embodichain decompose-urdf --help`` for mode, link-filter, hull-count,
+mass-clamp, inertia, and scaling options.
 
 ---
 

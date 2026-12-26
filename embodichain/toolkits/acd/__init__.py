@@ -14,23 +14,45 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Approximate convex decomposition toolkit."""
+"""Approximate convex decomposition and lightweight URDF collision optimization."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .urdf_modifider import generate_urdf_collision_convexes
+    from .urdf_modifider import (
+        LinkCollisionAudit,
+        URDFCollisionAuditReport,
+        URDFCollisionOptimizeCfg,
+        URDFModifider,
+        generate_urdf_collision_convexes,
+    )
+
+_EXPORTS = frozenset(
+    {
+        "LinkCollisionAudit",
+        "URDFCollisionAuditReport",
+        "URDFCollisionOptimizeCfg",
+        "URDFModifider",
+        "generate_urdf_collision_convexes",
+    }
+)
 
 
 def __getattr__(name: str) -> Any:
     """Lazily import APIs with optional geometry dependencies."""
-    if name == "generate_urdf_collision_convexes":
-        from .urdf_modifider import generate_urdf_collision_convexes
+    if name in _EXPORTS:
+        from . import urdf_modifider
 
-        return generate_urdf_collision_convexes
+        return getattr(urdf_modifider, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = ["generate_urdf_collision_convexes"]
+__all__ = [
+    "LinkCollisionAudit",
+    "URDFCollisionAuditReport",
+    "URDFCollisionOptimizeCfg",
+    "URDFModifider",
+    "generate_urdf_collision_convexes",
+]
