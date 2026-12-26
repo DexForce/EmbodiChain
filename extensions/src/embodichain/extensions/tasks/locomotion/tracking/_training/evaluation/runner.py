@@ -27,52 +27,10 @@ from typing import Any
 import torch
 
 from ..._deployment import deployment_options
-from ..storage.checkpoint import SCHEMA
+from ..storage.checkpoint import load_evaluation_state
+from ..storage.identity import training_digest
 
 __all__: list[str] = []
-
-
-def _load_evaluation_state(checkpoint: Path) -> dict:
-    """Use the exported actor for either a policy snapshot or a resumable run."""
-    # A full checkpoint can contain several GiB of replay data. Inference
-    # needs only the policy and its physical deployment.
-    state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    if (
-        state.get("schema") != SCHEMA
-        or state.get("purpose") not in ("evaluation", "training")
-        or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
-        or not state.get("run_id")
-        or type(state.get("schedule", {}).get("iterations")) is not int
-    ):
-        raise ValueError(
-            "Expected a self-contained motion checkpoint with config, identity and policy"
-        )
-    if state["purpose"] == "training" and state["num_updates"]:
-        if bool(state["config"]["workflow"].get("mimic")) != ("ema" in state):
-            raise ValueError("Averaged actor state differs from the training recipe")
-        if "ema" not in state:
-            return state
-        # AveragedModel owns the actor and its normalization buffers. Keep the live critic.
-        ema = state["ema"]
-        expected = {
-            "module." + k.removeprefix("actor."): k
-            for k in state["policy"]
-            if k.startswith("actor.")
-        }
-        if (
-            not expected
-            or ema.keys() != expected.keys() | {"n_averaged"}
-            or ema["n_averaged"].item() < 1
-        ):
-            raise ValueError("Averaged actor parameters or buffers are incomplete")
-        for key, live in expected.items():
-            if (
-                ema[key].shape != state["policy"][live].shape
-                or ema[key].dtype != state["policy"][live].dtype
-            ):
-                raise ValueError(f"Averaged actor tensor mismatch for {live}")
-            state["policy"][live] = ema[key]
-    return state
 
 
 def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
@@ -105,6 +63,7 @@ def evaluate(
     max_steps: int | None = None,
     trajectories: Path | None = None,
     motion_path: Path | None = None,
+    generalization: Path | None = None,
     clips: str | list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
@@ -119,7 +78,7 @@ def evaluate(
     state = (
         _registered_actor(checkpoint, reference_policy)
         if reference_policy is not None
-        else _load_evaluation_state(checkpoint)
+        else load_evaluation_state(checkpoint)
     )
     gym = state["gym_config"]
     options = deployment_options(gym)
@@ -131,6 +90,31 @@ def evaluate(
             raise ValueError(
                 f"Checkpoint robot {robot} differs from selected robot {expected_robot}"
             )
+    heldout = None
+    if generalization is not None:
+        from embodichain.data_pipeline.datasets._motion_corpus import (
+            read_manifest,
+            verify_split,
+        )
+
+        if any(
+            x is not None
+            for x in (reference_policy, clips, motion_path, quaternion_order, max_steps)
+        ):
+            raise ValueError(
+                "Generalization requires a training checkpoint and the complete held-out split"
+            )
+        corpus = read_manifest(generalization.expanduser())
+        if "heldout" not in corpus:
+            raise ValueError(
+                "This dataset has no held-out split. Omit --generalization for in-library evaluation."
+            )
+        training = state["identity"]["motion"]
+        verify_split(corpus["train"], training["content_digest"], training["names"])
+        heldout = corpus["heldout"]
+        options.update(clips=None, quaternion_order="xyzw")
+        gym["env"]["extensions"].pop("motion_evaluation", None)
+        motion_path = generalization / "heldout" / "motion.npz"
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -148,19 +132,25 @@ def evaluate(
     )
     from .physical import evaluate as evaluate_physical
 
-    report = evaluate_physical(checkpoint, output, num_envs=num_envs, **args)
+    report = evaluate_physical(
+        checkpoint, output, num_envs=num_envs, expected_split=heldout, **args
+    )
+    if heldout is not None:
+        from .metrics import by_source
+
+        report["generalization"] = dict(
+            train_digest=training["content_digest"],
+            heldout_digest=heldout["content_digest"],
+            by_source=by_source(report["clips"]),
+        )
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
     else:
-        identity = state["identity"]
-        recipe = {k: identity[k] for k in ("training", "policy", "wm")}
         report["training"] = dict(
             method=state["method"],
             run_id=state["run_id"],
             seed=state["config"]["workflow"]["seed"],
-            recipe_sha256=hashlib.sha256(
-                json.dumps(recipe, sort_keys=True).encode()
-            ).hexdigest(),
+            recipe_sha256=training_digest(state["identity"]),
         )
     report["iteration"] = (
         None if reference_policy is not None else state["schedule"]["iterations"]
@@ -179,6 +169,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trajectories", type=Path)
     parser.add_argument("--motion-path", type=Path)
+    parser.add_argument(
+        "--generalization",
+        type=Path,
+        help="Score the paired held-out corpus from frame zero",
+    )
     parser.add_argument(
         "--num-envs",
         type=int,

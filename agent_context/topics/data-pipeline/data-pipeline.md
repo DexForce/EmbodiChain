@@ -81,6 +81,35 @@ record joint order and quaternion convention. CSV preparation calls
 estimation. Task environments own reference progress and reset selection;
 world-model transition collection remains with the learning workflow.
 
+`datasets/_bones_seed.py` streams external BONES-SEED selections.
+`datasets/_motion_corpus.py` imports PartyMimic and any4hdmi references,
+checks split isolation and publishes a robot-specific manifest. The tracking
+example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
+
+`retargeting/_pipeline.py` publishes conversions of a selected corpus,
+single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
+on spawned workers and separates source geometry checks from target results.
+Keep assembly in source order. `retargeting/_rig.py` binds the semantic frames
+to the tracking joint order. `extensions/src/embodichain/extensions/robots/_motion.py`
+loads each robot's `retargeting.yaml` and calibrated collision asset.
+`lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
+projection, including local retries and bounded non-foot contact repair.
+The target rig owns IK weights, hip anchoring, stance correction radius
+and leg shortening and opening limits. `retargeting/_support.py` separates
+normal support and material-point slip for the second fit and the batched
+leg correction. Derive each leg from the configured ankle ancestry and
+exclude shared joints. Retry residual swept contacts on merged, padded
+intervals and recheck both seams before accepting a replacement.
+After a lift breaks support, `retargeting/_stance.py` batches affected
+windows for hip and leg correction. Keep time filters separate across
+windows and retain the feasible pose if swept revalidation fails.
+Stabilize short-term horizontal slip after projection with zero extra
+shift at the clip origin. Score fixed source intervals independently of its
+soft contact weights.
+Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
+projection deltas and the motion retargeting benchmark for independent
+paired FK errors. Keep learning and reset logic independent of the source rig.
+
 `datasets/motion_sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
 bins in one completed-episode batch are averaged before EMA updates. The sampler

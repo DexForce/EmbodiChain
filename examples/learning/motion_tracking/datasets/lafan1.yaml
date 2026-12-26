@@ -1,0 +1,7 @@
+# The original clip IDs, byte content, sampler and evaluation anchors are preserved.
+train:
+  lafan:
+    path: lafan/motion.npz
+    count: 40
+    frames: 441140
+    names_sha256: 8c19389a77b7dd9a79048c67da3666b066364254b3fd55b525b757b40f60f1ea

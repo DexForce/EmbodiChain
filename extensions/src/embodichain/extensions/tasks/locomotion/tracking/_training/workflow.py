@@ -98,6 +98,7 @@ def train(
     collections: int | None = None,
     seed: int | None = None,
     motion: Path | None = None,
+    corpus: Path | None = None,
     clips: list[str] | None = None,
     quaternion_order: str | None = None,
     evaluate_final: bool | None = None,
@@ -109,6 +110,8 @@ def train(
     flow = recipe["workflow"]
     if seed is not None:
         flow["seed"] = seed
+    if corpus is not None:
+        flow["corpus"] = str(corpus.expanduser().resolve())
     if motion is not None:
         flow["motion_path"] = str(motion.expanduser().resolve())
     if clips is not None:

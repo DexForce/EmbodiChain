@@ -67,13 +67,20 @@ def replay_motion_starts(
     batch_size: int,
     task: MotionTrackingTask,
     motion: MotionLibrary | None = None,
+    *,
+    generator: torch.Generator | None = None,
 ) -> MotionModelStart:
-    """Sample usable starts with episode-padded history and preserved encoder bias."""
+    """Sample usable starts with episode-padded history and preserved encoder bias.
+
+    Pass a dedicated generator to keep the sampled starts independent of the
+    world-model window sampler. Otherwise the replay instance owns the draws.
+    """
     for _ in range(4):
         data = replay.sample_starts(
             batch_size * 4,
             task.cfg.history_steps,
             fields=("state", "context", "frame", "previous_action", "usable"),
+            generator=generator,
         )
         mask = (
             data["history_complete"]

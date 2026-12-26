@@ -48,7 +48,13 @@ def main() -> None:
     parser.add_argument("--eval-cap", type=int)
     parser.add_argument("--num-envs", type=int)
     parser.add_argument("--seed", type=int)
-    parser.add_argument("--motion-path", type=Path, dest="motion")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--motion-path", type=Path, dest="motion")
+    sources.add_argument(
+        "--corpus",
+        type=Path,
+        help="Use the training split of a prepared dataset directory",
+    )
     parser.add_argument("--clips", nargs="+")
     args = vars(parser.parse_args())
     path = args.pop("config")

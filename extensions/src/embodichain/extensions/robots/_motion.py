@@ -36,6 +36,7 @@ from embodichain.utils import configclass
 from .locomotion_profiles import load_locomotion_robot_profile
 
 if TYPE_CHECKING:
+    from embodichain.data_pipeline.retargeting import RetargetRig
     from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
 
 
@@ -281,17 +282,23 @@ def load_tracking_profile(key: str) -> TrackingProfile:
     return profile
 
 
-def limit_rate(x: np.ndarray, limit: float | np.ndarray) -> np.ndarray:
-    """Bound adjacent joint increments by averaging both Lipschitz envelopes."""
-    if (abs(np.diff(x, axis=0)) <= limit).all():
-        return x
-    t = np.arange(len(x))[:, None] * limit
-    high = np.maximum(
-        np.maximum.accumulate(x + t, axis=0) - t,
-        np.maximum.accumulate((x - t)[::-1], axis=0)[::-1] + t,
+def load_retarget_rig(key: str) -> RetargetRig:
+    """Resolve deployment geometry, tracking order and offline calibration together."""
+    from embodichain.data import get_data_path
+    from embodichain.data_pipeline.retargeting import RetargetRig
+
+    profile = load_tracking_profile(key)
+    if not profile.replay_asset:
+        raise ValueError("Retargeting requires a URDF asset")
+    file = files(__package__).joinpath(*key.split("/"), "retargeting.yaml")
+    speeds = profile.drives.get("max_velocity", {})
+    rig = RetargetRig(
+        asset=profile.collision_asset(Path(get_data_path(profile.replay_asset))),
+        joints=profile.joint_names,
+        rest=profile.rest,
+        root=profile.root,
+        rates=tuple(speeds[n] for n in profile.joint_names) if speeds else (),
+        **yaml.safe_load(file.read_text(encoding="utf-8")),
     )
-    low = np.minimum(
-        np.minimum.accumulate(x - t, axis=0) + t,
-        np.minimum.accumulate((x + t)[::-1], axis=0)[::-1] - t,
-    )
-    return (low + high) * 0.5
+    rig.check()
+    return rig

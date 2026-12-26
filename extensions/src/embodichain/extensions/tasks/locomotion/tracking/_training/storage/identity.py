@@ -5,9 +5,11 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
+import json
 from xml.etree import ElementTree as ET
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ...motion_tracking import MotionTrackingEnv
@@ -61,3 +63,77 @@ def verify_deployment(state: dict, current: dict) -> None:
         state["identity"].get(k) != v for k, v in current.items() if k != "motion"
     ):
         raise ValueError("Checkpoint and deployment physics or controls differ")
+
+
+def canonical_recipe(config: dict[str, Any]) -> dict[str, Any]:
+    """Exclude paths, reporting and runtime switches from the learning identity."""
+    result = deepcopy(config)
+    for key in (
+        "collections",
+        "snapshot_every",
+        "checkpoint_every",
+        "eval_every",
+        "first_eval",
+        "evaluate_final",
+        "log_every",
+        "execution",
+        "task_options",  # Resolved into the deployment and task identity.
+        "source_preset",
+        "episode_context_in_info",
+        "wm_checkpoint",
+        "motion_path",
+        "corpus",
+    ):
+        result["workflow"].pop(key, None)
+    method = result["workflow"]["method"]
+    if not method["ema"]["enabled"]:
+        method["ema"] = {"enabled": False}
+    lr = method["lr_schedule"]
+    if lr["actor_multiplier"]["final_fraction"] == 1:
+        lr.pop("actor_multiplier")
+    result["trainer"].pop("gym_config")
+    result.pop("policy")
+    return result
+
+
+def motion_identity(motion: Any) -> dict:
+    """Describe the actual reference clips used in one invocation."""
+    return dict(
+        names=motion.names,
+        lengths=motion.lengths.cpu().tolist(),
+        fps=motion.fps,
+        content_digest=motion.content_digest,
+    )
+
+
+def training_identity(
+    env: MotionTrackingEnv,
+    gym_config: dict,
+    config: dict,
+    *,
+    reflection: tuple | None,
+    model: dict,
+    policy: dict,
+) -> dict:
+    """Bind learning settings to the effective deployment and learned networks."""
+    gym = deepcopy(gym_config)
+    gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
+    task = env.motion_cfg.to_dict()
+    task.pop("compile_mode", None)
+    return {
+        **identity(env),
+        "task": task,
+        "gym": gym,
+        "reflection": reflection,
+        "model_weights": env.profile.model_weights,
+        "motion": motion_identity(env.motion),
+        "training": canonical_recipe(config),
+        "wm": model,
+        "policy": policy,
+    }
+
+
+def training_digest(saved_identity: dict) -> str:
+    """Identify the learned networks and recipe independently of evaluation settings."""
+    recipe = {k: saved_identity[k] for k in ("training", "policy", "wm")}
+    return hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()

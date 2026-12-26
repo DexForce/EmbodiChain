@@ -242,6 +242,7 @@ def test_h1_motion_dexuni_geometry(foot_collision: str) -> None:
 
 def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
     from collections import Counter
+    import numpy as np
 
     from dexsim.engine.newton_physics.backend_registry import get_newton_backend
     from mujoco import mjtGeom
@@ -272,19 +273,31 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
             expected[mjtGeom.mjGEOM_SPHERE] = 20
         assert Counter(mjtGeom(int(kind)) for kind in model.geom_type) == expected
         if foot_collision == "spheres":
-            from embodichain.extensions.robots.dexforce.h1.retargeting._projection import (
-                Projector,
+            from embodichain.extensions.robots._motion import load_retarget_rig
+            from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+                collision_model,
             )
 
-            # Retargeting uses one common pad layout for both ankle targets.
-            Projector(model)
-            right = model.body("arena_0_r_ankle_x_link").id
-            pad = next(i for i, body in enumerate(model.geom_bodyid) if body == right)
-            model.geom_pos[pad, 2] += 0.01
-            with pytest.raises(
-                ValueError, match="Foot geometry differs from the tracking profile"
-            ):
-                Projector(model)
+            rig = load_retarget_rig("dexforce/h1")
+            offline = collision_model(rig.asset, rig.root, rig.capsule_length)
+            for body in range(1, model.nbody):
+                if not model.body_geomnum[body]:
+                    continue
+                link = model.body(body).name.removeprefix("arena_0_")
+                ids = offline.geom_bodyid == offline.body(link).id
+                online = model.geom_bodyid == body
+                np.testing.assert_array_equal(
+                    offline.geom_type[ids], model.geom_type[online]
+                )
+                width = 1 if model.geom_type[online][0] == mjtGeom.mjGEOM_SPHERE else 2
+                np.testing.assert_allclose(
+                    offline.geom_size[ids, :width],
+                    model.geom_size[online, :width],
+                    atol=1e-6,
+                )
+                np.testing.assert_allclose(
+                    offline.geom_pos[ids], model.geom_pos[online], atol=1e-6
+                )
     finally:
         sim.close()
 

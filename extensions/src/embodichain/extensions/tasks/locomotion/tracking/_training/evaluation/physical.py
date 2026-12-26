@@ -38,7 +38,7 @@ from embodichain.lab.gym.utils.registration import build_env
 from ..._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from .metrics import clip_metrics
-from ..storage.identity import identity, verify_deployment
+from ..storage.identity import identity, motion_identity, verify_deployment
 from .protocol import (
     contact_protocol,
     contact_reference_task,
@@ -64,6 +64,7 @@ def prepare_evaluation(gym: dict) -> dict:
         reset_noise=False,
         domain_randomization=False,
         fixed_clip_assignment=False,
+        sampler={},
     )
     gym["max_episode_steps"] = 2**31 - 1
     return options
@@ -92,6 +93,7 @@ def evaluate(
     output: Path,
     *,
     state: dict,
+    expected_split: dict | None = None,
     num_envs: int | None = None,
     trajectories: Path | None = None,
     quaternion_order: str | None = None,
@@ -113,23 +115,22 @@ def evaluate(
     options = prepare_evaluation(gym)
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
-    # A full pass defaults to one parallel environment per clip.
+    # Bound parallelism for large catalogs. The scorer visits all batches.
     from embodichain.data import get_data_path
-    from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    profile, source = resolve_options(options)
+    _, source = resolve_options(options)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
     )
     if num_envs is None:
-        motion = MotionLibrary.from_npz(
-            get_data_path(source.motion_path),
-            profile.joint_names,
-            quaternion_order=source.quaternion_order,
-            clips=source.clips,
-        )
-        num_envs = motion.num_clips
-        del motion
+        if source.clips is None:
+            with np.load(
+                get_data_path(source.motion_path), allow_pickle=False
+            ) as archive:
+                count = len(archive["lengths"])
+        else:
+            count = len(source.clips)
+        num_envs = min(count, 512)
     if num_envs < 1:
         raise ValueError("Evaluation requires a positive environment count")
     gym["num_envs"] = num_envs
@@ -139,6 +140,10 @@ def evaluate(
     try:
         current = identity(env)
         verify_deployment(state, current)
+        if expected_split is not None:
+            from embodichain.data_pipeline.datasets._motion_corpus import verify_split
+
+            verify_split(expected_split, env.motion.content_digest, env.motion.names)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
@@ -149,16 +154,14 @@ def evaluate(
                 "amp": False,
             },
             gym_config=gym,
-            motion={
-                "names": env.motion.names,
-                "lengths": env.motion.lengths.cpu().tolist(),
-                "fps": env.motion.fps,
-            },
+            motion=motion_identity(env.motion),
             motion_path=Path(get_data_path(options["motion_path"])),
             device=env.device,
             resume_checkpoint=checkpoint.resolve(),
         )
         policy = load_policy(env, state["policy"])
+        # Physical scoring uses FP32 regardless of the checkpoint precision.
+        policy.cfg.amp_bfloat16 = False
         result = score(env, policy, max_steps=max_steps, record=trajectories, seed=seed)
         return {
             **result,

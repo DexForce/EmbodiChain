@@ -1,0 +1,20 @@
+# LAFAN1 hierarchy. Signed axes describe how source coordinates map to world XYZ.
+axes: [X, -Z, Y]
+meters_per_unit: 0.01
+frames:
+  pelvis: Hips
+  chest: Spine2
+  left_hip: LeftUpLeg
+  left_knee: LeftLeg
+  left_ankle: LeftFoot
+  left_toe: LeftToe
+  left_shoulder: LeftArm
+  left_elbow: LeftForeArm
+  left_wrist: LeftHand
+  right_hip: RightUpLeg
+  right_knee: RightLeg
+  right_ankle: RightFoot
+  right_toe: RightToe
+  right_shoulder: RightArm
+  right_elbow: RightForeArm
+  right_wrist: RightHand

@@ -23,6 +23,7 @@ from typing import Any
 import torch
 from embodichain.utils import configclass
 from .motion import MotionLibrary
+from ._motion_diversity import cluster_windows
 
 __all__ = ["MotionStartSampler", "MotionStartSamplerCfg"]
 
@@ -39,6 +40,10 @@ class MotionStartSamplerCfg:
     probability_cap: float = 50.0
     return_ema: float = 0.1
     past_decay: float = 0.999
+    # Zero preserves time-balanced LAFAN1 resets. Balance the uniform
+    # component over occupied motion clusters when enabled.
+    clusters: int = 0
+    failure_fraction: float = 0.0
 
 
 class MotionStartSampler:
@@ -55,7 +60,10 @@ class MotionStartSampler:
         self.motion, self.cfg = motion, cfg or MotionStartSamplerCfg()
         c = self.cfg
         if (
-            c.bin_seconds <= 0
+            type(c.clusters) is not int
+            or not 0 <= c.clusters <= 4096
+            or not 0 <= c.failure_fraction <= 1
+            or c.bin_seconds <= 0
             or c.temperature < 0
             or c.probability_cap < 1
             or not 0 < c.return_ema <= 1
@@ -69,26 +77,44 @@ class MotionStartSampler:
         starts = motion.starts.cpu().tolist()
         lo = []
         hi = []
-        clip = []
         base = []
-        for i, (start, length) in enumerate(zip(starts, lengths)):
+        for start, length in zip(starts, lengths, strict=True):
             base.append(len(lo))
-            for offset in range(0, length, self.width):
+            # Only frames with a successor can start an episode.
+            stop = length - 1
+            for offset in range(0, stop, self.width):
                 lo.append(start + offset)
-                hi.append(min(start + offset + self.width, start + length))
-                clip.append(i)
+                hi.append(start + min(offset + self.width, stop))
         self.lower = torch.tensor(lo, device=motion.device)
         self.upper = torch.tensor(hi, device=motion.device)
-        self.clips = torch.tensor(clip, device=motion.device)
         self.base = torch.tensor(base, device=motion.device)
         self.scores = torch.zeros(len(lo), device=motion.device)
         self.visits = torch.zeros(len(lo), device=motion.device)
         self.past = torch.zeros(len(lo), device=motion.device)
 
+        self.floor = c.uniform_weight / len(lo)
+        if c.clusters:
+            labels = cluster_windows(
+                motion, self.lower, self.upper, self.width, c.clusters
+            )
+            sizes = labels.bincount()
+            mass = c.uniform_weight / (sizes > 0).sum().item()
+            self.floor = (mass / sizes[labels].float()).to(motion.device)
+        self._statistics = ("scores", "visits", "past")
+        if c.failure_fraction:
+            self.failures = torch.zeros_like(self.scores)
+            self._statistics += ("failures",)
+            previous = torch.arange(len(lo), device=motion.device) - 1
+            self._previous = torch.maximum(
+                previous, self.base[motion.clip_ids(self.lower)]
+            )
+
     def bins(self, frames: torch.Tensor) -> torch.Tensor:
         """Map reference frames to their clip-local time bins."""
         clips = self.motion.clip_ids(frames)
-        return self.base[clips] + (frames - self.motion.starts[clips]) // self.width
+        # A terminal frame belongs to its own clip's final transition.
+        starts = torch.minimum(frames, self.motion.ends[clips] - 2)
+        return self.base[clips] + (starts - self.motion.starts[clips]) // self.width
 
     @torch.no_grad()
     def probabilities(self) -> torch.Tensor:
@@ -102,10 +128,35 @@ class MotionStartSampler:
             free = torch.where(soft > cap, 0.0, soft)
             soft = soft.clamp_max(cap) + excess * free / free.sum().clamp_min(1e-30)
         self.past.copy_(torch.maximum(self.past * c.past_decay, soft))
-        return (
-            c.uniform_weight / n
+        distribution = (
+            self.floor
             + c.current_weight * soft
             + c.past_weight * self.past / self.past.sum()
+        )
+        if c.failure_fraction:
+            mass = torch.zeros_like(self.failures).index_add_(
+                0, self._previous, self.failures
+            )
+            total = mass.sum()
+            mixture = distribution.lerp(
+                mass / total.clamp_min(torch.finfo(mass.dtype).tiny), c.failure_fraction
+            )
+            distribution = torch.where(total > 0, mixture, distribution)
+        return distribution
+
+    @torch.no_grad()
+    def record_ends(self, frames: torch.Tensor, terminated: torch.Tensor) -> None:
+        """Update actual end-bin failure rates before reset, excluding timeouts as failures."""
+        if not self.cfg.failure_fraction:
+            return
+        bins = self.bins(frames)
+        count = torch.zeros_like(self.failures).index_add_(
+            0, bins, torch.ones_like(frames, dtype=torch.float32)
+        )
+        falls = torch.zeros_like(self.failures).index_add_(0, bins, terminated.float())
+        self.failures.mul_(self.cfg.past_decay)
+        self.failures.lerp_(
+            falls / count.clamp_min(1), (count > 0).float() * self.cfg.return_ema
         )
 
     @torch.no_grad()
@@ -114,19 +165,9 @@ class MotionStartSampler:
         bins = torch.multinomial(
             self.probabilities(), count, replacement=True, generator=generator
         )
-        last = self.motion.ends[self.clips[bins]] - 1
         lower = self.lower[bins]
-        upper = torch.minimum(self.upper[bins], last).clamp_min(lower + 1)
-        frames = (
-            lower
-            + (
-                torch.rand(count, device=self.motion.device, generator=generator)
-                * (upper - lower)
-            ).long()
-        )
-        return torch.minimum(frames, last - 1).clamp_min(
-            self.motion.starts[self.clips[bins]]
-        )
+        offset = torch.rand(count, device=self.motion.device, generator=generator)
+        return lower + (offset * (self.upper[bins] - lower)).long()
 
     @torch.no_grad()
     def update(self, frames: torch.Tensor, normalized_returns: torch.Tensor) -> None:
@@ -152,9 +193,7 @@ class MotionStartSampler:
             "names": self.motion.names,
             "lengths": self.motion.lengths.cpu().tolist(),
             "content_digest": self.motion.content_digest,
-            "scores": self.scores.clone(),
-            "visits": self.visits.clone(),
-            "past": self.past.clone(),
+            **{key: getattr(self, key).clone() for key in self._statistics},
         }
 
     def validate_state_dict(self, state: Mapping[str, Any]) -> None:
@@ -166,10 +205,11 @@ class MotionStartSampler:
             or state.get("content_digest") != self.motion.content_digest
         ):
             raise ValueError("Motion sampler checkpoint layout or content differs.")
-        for key in ("scores", "visits", "past"):
-            value = state[key]
+        for key in self._statistics:
+            value = state.get(key)
             if (
-                value.shape != self.scores.shape
+                not isinstance(value, torch.Tensor)
+                or value.shape != self.scores.shape
                 or not bool(torch.isfinite(value).all())
                 or bool((value < 0).any())
             ):
@@ -178,5 +218,5 @@ class MotionStartSampler:
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         """Restore the current and historical curriculum distribution."""
         self.validate_state_dict(state)
-        for key in ("scores", "visits", "past"):
+        for key in self._statistics:
             getattr(self, key).copy_(state[key])

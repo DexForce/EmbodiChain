@@ -33,14 +33,19 @@ from embodichain.extensions.models.policy import (
 from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
 from embodichain.learning.rl.policies import build_policy
 
-from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-from embodichain.lab.gym.utils.registration import build_env
 from embodichain.learning.rl.env import build_learning_env
 from ..motion_model import replay_motion_starts
-from .storage.identity import identity
-from .config import recipe_identity
+from .storage.identity import training_identity
 from .learning.online import OnlineWorld, build_algorithm
-from .learning.method import TrackingMethod, build_model, model_error_weights
+from .learning.method import TrackingMethod
+from .world import (
+    build_model,
+    build_replay,
+    build_measured_env,
+    measure,
+    model_error_weights,
+    exploration_generator,
+)
 from .loop import run_loop, save_json
 from .storage.checkpoint import TrackingCheckpoints
 from .storage.metadata import TrainingLog, write_run_metadata
@@ -80,7 +85,6 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         output: Path,
         *,
         resume: Path | None = None,
-        record_policy_actions: bool = False,
     ) -> None:
         self.invocation_started = time.perf_counter()
         self.invocation_started_at = datetime.now(timezone.utc).isoformat()
@@ -89,7 +93,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.output = output
         self.config = config
         self.workflow = config["workflow"]
-        self.method = self.workflow.get("mimic", {}).get("name", "supermimic")
+        self.method = self.workflow["source_preset"] or "custom"
         self.run_id = uuid4().hex
         self.gym_config = gym
         self.best = None
@@ -101,54 +105,38 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.latest_collection = {}
         self.output.mkdir(parents=True, exist_ok=True)
         self._stream = None
-        torch.manual_seed(self.workflow["seed"])
         self._saved_policy: Path | None = None
-        self.record_policy_actions = record_policy_actions
         flow = self.workflow
-        torch.set_num_threads(4)
-        torch.backends.cuda.matmul.allow_tf32 = flow.get("tf32", False)
-        torch.backends.cudnn.allow_tf32 = flow.get("tf32", False)
-        gym["env"]["extensions"]["motion_tracking"].setdefault(
-            "compile_mode", flow.get("compile_mode")
-        )
-        cfg = config_to_cfg(gym)
-        cfg.episode_context_in_info = flow.get("episode_context_in_info", False)
-        cfg.init_rollout_buffer = False
-        self.env = build_env(gym["id"], base_env_cfg=cfg)
+        self.env = build_measured_env(gym, flow)
         self.imagined = None
         try:
+            if flow.get("corpus"):
+                from embodichain.data_pipeline.datasets._motion_corpus import (
+                    read_manifest,
+                    verify_split,
+                )
+
+                verify_split(
+                    read_manifest(Path(flow["corpus"]).expanduser())["train"],
+                    self.env.motion.content_digest,
+                    self.env.motion.names,
+                )
             self.env.reset(seed=flow["seed"])
             self._setup_learning()
-            self.identity = self._identity()
+            self.identity = training_identity(
+                self.env,
+                gym,
+                config,
+                reflection=self.learning.reflection,
+                model=self.model.cfg.to_dict(),
+                policy=self.policy.cfg.to_dict(),
+            )
             self.construction_seconds = time.perf_counter() - self.invocation_started
             if resume is not None:
                 self.restore(resume)
         except BaseException:
             self.close()
             raise
-
-    def _identity(self) -> dict:
-        gym = deepcopy(self.gym_config)
-        gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
-        motion = self.env.motion
-        task = self.env.motion_cfg.to_dict()
-        task.pop("compile_mode", None)
-        return {
-            **identity(self.env),
-            "task": task,
-            "gym": gym,
-            "reflection": self.learning.reflection,
-            "model_weights": self.env.profile.model_weights,
-            "motion": dict(
-                names=motion.names,
-                lengths=motion.lengths.cpu().tolist(),
-                fps=motion.fps,
-                content_digest=motion.content_digest,
-            ),
-            "training": recipe_identity(self.config),
-            "wm": self.model.cfg.to_dict(),
-            "policy": self.policy.cfg.to_dict(),
-        }
 
     def _bind_dimensions(self, policy_block: dict) -> None:
         policy_dimensions = self.env.policy_dimensions
@@ -164,22 +152,39 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
         self._bind_dimensions(block)
-        self._build_world()
         e = self.env
         flow = self.workflow
         batch = flow["learning_batch"]
+        # Linear layers initialize on CPU. Isolate world-model draws from
+        # policy initialization and subsequent CPU draws (e.g. critic shuffles).
+        with torch.random.fork_rng(devices=[], enabled=flow["paired_ablation"]):
+            if flow["paired_ablation"]:
+                torch.random.default_generator.manual_seed(flow["seed"] + 2)
+            self._build_world()
+        self.paired_generators = {}
+        if flow["paired_ablation"]:
+            self.paired_generators = {
+                "starts": torch.Generator(device=e.device).manual_seed(
+                    flow["seed"] + 3
+                ),
+                "exploration": exploration_generator(e.device, flow["seed"]),
+            }
         self.imagined = build_learning_env(
             "MotionTrackingModelRL",
             num_envs=batch,
             device=e.device,
             horizon=flow["horizon"],
-            compile_mode=flow.get("compile_mode"),
+            compile_mode=flow["execution"]["compile_mode"],
             observation_noise=e.motion_cfg.observation_noise,
             model=self.model,
             motion=e.motion,
             task=e.task,
             start_provider=lambda: replay_motion_starts(
-                self.replay, batch, e.task, e.motion
+                self.replay,
+                batch,
+                e.task,
+                e.motion,
+                generator=self.paired_generators.get("starts"),
             ),
         )
         self._build_policy(block, self.imagined)
@@ -190,10 +195,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.learner,
             self.replay,
         )
-        mode = flow.get("compile_mode")
-        if mode is not None:
-            self.policy.actor.compile(mode=mode, fullgraph=True)
-        self.deterministic_fraction = flow["deterministic_fraction"]
+        if self.compile_mode is not None:
+            self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
 
@@ -208,67 +211,38 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def _build_world(self) -> None:
         """Bind calibration, replay and learning dimensions from the measured world."""
         e = self.env
-        dof = e.task.dof
-        self.model = build_model(
-            e, self.workflow, self.config["policy"]["cfg"]["amp_bfloat16"]
-        )
-        weights = model_error_weights(e.profile.model_weights, e.device)
-        extras = dict(
-            frame=(None, torch.int64),
-            previous_action=(dof, torch.float32),
-            usable=(None, torch.bool),
-        )
-        if self.record_policy_actions:
-            extras["policy_action"] = (dof, torch.float32)
+        self.model = build_model(e, self.workflow["method"]["world_model"])
         self.setup_world(
-            error_weights=weights,
-            extras=extras,
+            error_weights=model_error_weights(e.profile.model_weights, e.device),
+            replay=build_replay(
+                e,
+                self.model,
+                capacity=self.workflow["buffer_steps"],
+                seed=self.workflow["seed"],
+            ),
         )
 
     @torch.no_grad()
-    def collect(
-        self, *, update_normalization: bool = True, reference_control: bool = False
-    ) -> int:
-        """Collect measured transitions using the policy or reference joint targets.
-
-        Args:
-            update_normalization: Refresh actor statistics from measured observations.
-            reference_control: Use reference joint targets for model diagnostics.
-
-        Returns:
-            Number of measured environment transitions.
-        """
+    def collect(self) -> int:
+        """Collect with the live actor and update measured observation statistics."""
         start = time.perf_counter()
         # Physical data are copied into replay before the next learning phase.
-        if self.workflow.get("compile_mode") is not None:
+        if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         before = self.env.capture_transition_start()
         obs = self.env.policy_observation()
-        if update_normalization:
-            self.policy.update_actor_normalization(obs)
-            if self.learning.tied is not None:
-                self.learning.tied.normalize(self.policy.actor)
-        if reference_control:
-            action = self.env._reference_action(before["frame"])
-        else:
-            action = self.policy.actor(obs)
-        noise = torch.randn_like(action) * self.workflow["action_noise"]
-        noise[: round(self.env.num_envs * self.deterministic_fraction)] = 0
-        step = self.env._measured_step(before, action + noise)
-        if self.record_policy_actions:
-            step.extras["policy_action"] = step.policy_action
-        self.replay.append(
-            step.state,
-            step.control,
-            step.successor,
-            context=before.get("context"),
-            terminated=step.terminated,
-            truncated=step.truncated,
-            extras=step.extras,
+        self.policy.update_actor_normalization(obs)
+        if self.learning.tied is not None:
+            self.learning.tied.normalize(self.policy.actor)
+        step = measure(
+            self.env,
+            self.replay,
+            before,
+            self.policy.actor(obs),
+            self.workflow,
+            self.paired_generators.get("exploration"),
         )
-        usable = step.extras.get("usable")
-        if usable is not None:
-            self.invalid_transitions += int((~usable).sum())
+        self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
             "step_reward": step.reward.mean(),
             "terminated_fraction": step.terminated.float().mean(),
@@ -334,7 +308,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.environment_metadata = write_run_metadata(
             self.output,
             invocation_started_at=self.invocation_started_at,
-            config=dict(self.workflow, amp=self.model.cfg.amp_bfloat16),
+            config=dict(self.workflow, amp=self.policy.cfg.amp_bfloat16),
             gym_config=self.gym_config,
             motion=self.identity["motion"],
             motion_path=self.env.path,
@@ -397,6 +371,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             "counters": self.schedule.state_dict(),
             "imagined_transitions": self.trainer.global_step,
             "phase_seconds": self.phase_times,
+            "execution": self.execution_report(),
             "optimizer_steps": {
                 "world_model": _optimizer_steps(self.learner.optimizer),
                 "actor": _optimizer_steps(self.algorithm.optimizer),

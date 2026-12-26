@@ -48,3 +48,21 @@ def summary(rows: list[dict], *, invalid: int) -> dict:
         invalid=invalid,
         **summarize_drift(rows),
     )
+
+
+def by_source(rows: list[dict]) -> dict:
+    """Macro-average full held-out clips by source, including early failures."""
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["clip"].split("/", 1)[0], []).append(row)
+    result = {}
+    for source, clips in groups.items():
+        scores = summary(
+            clips, invalid=sum("invalid_transition" in r["end_reasons"] for r in clips)
+        )
+        scores["success_rate"] = scores["complete"] / len(clips)
+        for key in ("body_pos", "root_pos"):
+            values = [r["tracking_rmse"][key] for r in clips if r["measured_steps"]]
+            scores[key + "_rmse_m"] = float(np.mean(values)) if values else None
+        result[source] = scores
+    return result

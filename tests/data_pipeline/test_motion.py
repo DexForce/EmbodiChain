@@ -120,6 +120,27 @@ def test_csv_resampling_constant_translation_and_rotation(
         MotionLibrary.from_npz(archive, ["joint"], quaternion_order="wxyz")
 
 
+@pytest.mark.parametrize(("width", "expected"), [(1, [0, 1, 2]), (2, [0, 0, 1])])
+def test_motion_start_bins_only_cover_frames_with_successors(
+    width: int, expected: list[int]
+) -> None:
+    from embodichain.data_pipeline.datasets.motion_sampling import (
+        MotionStartSampler,
+        MotionStartSamplerCfg,
+    )
+
+    library = MotionLibrary(*data(), [3, 2], ["a", "b"], ["hinge"], 50)
+    sampler = MotionStartSampler(library, MotionStartSamplerCfg(bin_seconds=width / 50))
+    starts = torch.tensor([0, 1, 3])
+    sampler.update(starts, torch.ones(3))
+    assert sampler.bins(starts).tolist() == expected
+    assert sampler.bins(torch.tensor([2, 4])).tolist() == expected[1:]
+    # Every bin can receive a return, including at the boundary between clips.
+    assert sampler.scores.tolist() == [1.0] * (max(expected) + 1)
+    frames = sampler.sample(100, torch.Generator().manual_seed(7))
+    assert set(frames.tolist()) == {0, 1, 3}
+
+
 def test_motion_start_sampling_merges_duplicate_returns_and_restores_distribution():
     from embodichain.data_pipeline.datasets.motion_sampling import (
         MotionStartSampler,
@@ -182,4 +203,45 @@ def test_sampler_rejects_changed_motion_before_mutating_state(tmp_path, change):
     for name in ("scores", "visits", "past"):
         torch.testing.assert_close(
             getattr(restored, name), before[name], rtol=0, atol=0
+        )
+
+
+def test_cluster_balancing_and_failure_replay_remain_clip_local():
+    from embodichain.data_pipeline.datasets.motion_sampling import (
+        MotionStartSampler,
+        MotionStartSamplerCfg,
+    )
+
+    # Two bins of ordinary motion vs one rare bin, followed by an unrelated clip.
+    qpos = np.zeros((6, 8), np.float32)
+    qpos[:, 6] = 1
+    qpos[2, 2] = 1
+    library = MotionLibrary(
+        qpos, np.zeros((6, 7), np.float32), [4, 2], ["a", "b"], ["hinge"], 50
+    )
+    cfg = MotionStartSamplerCfg(
+        bin_seconds=0.02,
+        uniform_weight=1.0,
+        current_weight=0.0,
+        past_weight=0.0,
+        clusters=2,
+        failure_fraction=0.3,
+    )
+    sampler = MotionStartSampler(library, cfg)
+    base = torch.tensor([1 / 6, 1 / 6, 1 / 2, 1 / 6])
+    torch.testing.assert_close(sampler.probabilities(), base)
+    # One timeout, a failure on a terminal frame and two mixed outcomes in b.
+    sampler.record_ends(
+        torch.tensor([1, 3, 4, 5]), torch.tensor([False, True, False, True])
+    )
+    # Terminal frame 3 maps to bin 2, so start one bin earlier. The single
+    # bin of b cannot backtrack across the boundary. Hit rates are 1 and 1/2.
+    expected = 0.7 * base + torch.tensor([0.0, 0.2, 0.0, 0.1])
+    torch.testing.assert_close(sampler.probabilities(), expected)
+    restored = MotionStartSampler(library, cfg)
+    restored.load_state_dict(sampler.state_dict())
+    torch.testing.assert_close(restored.probabilities(), expected)
+    with pytest.raises(ValueError, match="statistics"):
+        restored.load_state_dict(
+            {**sampler.state_dict(), "failures": torch.tensor([float("nan")] * 4)}
         )

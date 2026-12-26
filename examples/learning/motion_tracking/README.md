@@ -1,7 +1,7 @@
 # Motion tracking on Unitree G1, DexForce H1 and RoboParty RP1
 
-Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track 40 LAFAN1
-clips at 50 Hz. The training loop fits a Robot World Model (RWM) to
+Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track motion
+references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the robot and method. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
@@ -84,64 +84,150 @@ machine and retains their source notices. The robot description retains its
 upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 `--cache-dir` selects a Hugging Face download cache.
 
-## Retarget the G1 library to DexForce H1
+## Choose a dataset
 
-After preparing G1, install the matching official extensions and run the
-converter in the same environment. It builds the floating H1 with MuJoCo Warp once
-on a CUDA-capable machine. The numerical work runs on CPU, one clip at a time
-per process. No trained policy, binary model cache or custom compiler is
-required. The converter uses the 31-joint H1 geometry with spherical soles
-and self-collision. Use the same foot model when consuming the result.
+| Option in `prepare_mixture.py` | Train | Evaluation |
+| --- | ---: | --- |
+| [`--preset lafan1`](datasets/lafan1.yaml) | 40 LAFAN1 clips | Original regression and time to 0.82 |
+| [`--preset mixed`](datasets/mixed.yaml) | 10,745 clips from five sources | 228 MotionDecode and 308 Extreme clips held out |
+| [`--preset bones_seed`](datasets/bones_seed.yaml) | 129,514 BONES-SEED clips including mirrors | In-library coverage |
+| [`--config my.yaml`](datasets/custom.yaml) | Configurable sources and diversity limits | Optional held-out domains |
+
+See the [dataset preparation guide](datasets/README.md) for pinned downloads,
+format conversion, retargeting and training commands. Use the same dataset
+directory for all methods on one robot. Train with `--corpus DIR`. Evaluate
+the training library by default or use `--generalization DIR` for a paired
+held-out split. Keep the default deployment for LAFAN1 if you do not need
+a manifest.
+
+## Custom datasets
+
+Copy [custom.yaml](datasets/custom.yaml) to define your own split. The example combines LAFAN1 with
+24 diverse clips from 32 kneeling candidates. All 24 crawling clips
+(14 source takes) are reserved for generalization. This small split tests an
+unseen motion family. The [PartyMimic project](https://roboparty.github.io/PartyMimic/)
+reports a separate 536-clip benchmark.
+
+### Prepare the sources
+
+Start with the prepared LAFAN1 G1 archive and the target robot URDFs.
+Set `EMBODICHAIN_DATA_ROOT` to their parent. Set `PARTY` to a local
+[PartyMimic checkout](https://github.com/Roboparty/PartyMimic/tree/b8836053acb2f096477b896dd5231e498f073aa9)
+at that revision. Only its 56 G1 motion files are needed. Keep the
+[upstream notices](https://github.com/Roboparty/PartyMimic/blob/b8836053acb2f096477b896dd5231e498f073aa9/THIRD_PARTY_NOTICES.md)
+with source data. No external trainer or additional Python package is required.
+
+Run from the checkout root with a new output directory. The adapter reads
+pelvis-first `body_pos_w`, WXYZ `body_quat_w`, `joint_pos` and `fps`.
+Use input columns in the indicated profile's joint order. Each clip is
+resampled independently at 50 Hz with world-frame velocities.
 
 ```bash
-# Quick check in a separate directory
-embodichain run-example learning/motion_tracking/retarget_h1.py \
-    --clips dance1_subject1 --workers 1 --output ./h1-check
-
-# Convert all prepared clips, keeping the original names and order
-embodichain run-example learning/motion_tracking/retarget_h1.py \
-    --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" \
-    --output "$EMBODICHAIN_DATA_ROOT/LAFAN1H1" --workers 4
+ex=examples/learning/motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+root="$PWD/outputs/mixed-data"
+src="$root/sources"
+raw="$PARTY/assets/motions/kneel_crawl/g1"
+mkdir -p "$src/g1"
+ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" "$src/g1/lafan"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*膝*.npz' --output "$src/g1/kneel"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*爬行*.npz' --output "$src/g1/crawl"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src/g1" --config "$ex/datasets/custom.yaml" --output "$root/g1"
 ```
 
-Use a new or empty output directory. The source must contain the 50 Hz XYZW
-`motion.npz` and the matching `robot/g1_29dof_rev_1_0.urdf` from
-`prepare_lafan1.py`. By default the H1 comes from the robot catalog. Use
-`--h1-urdf` for a local copy of the same prepared H1 asset with its adjacent
-`glb/` directory. Keep the source notices with the data and check the upstream
-terms before sharing any derived motion.
+Run the offline converter on the selected corpus once for each target.
+This preserves the train and held-out selections without reclustering on
+another morphology. Each robot has its own state digest.
 
-The CLI delegates to
-`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
-The Python API accepts the same source and output directories, optional clip
-names and H1 URDF, and a worker count. Use `workers=1` for an in-process call
-or protect the entry point with `if __name__ == "__main__"` for multiple workers.
-Import `signed_turn_windows` from `embodichain.data_pipeline.datasets.motion` to score a single 50 Hz
-MuJoCo clip in WXYZ order.
+```bash
+for profile in dexforce/h1 roboparty/rp1; do
+  python "$ex/retarget.py" --source-profile unitree/g1 --source "$root/g1" \
+    --target-profile "$profile" --output "$root/${profile#*/}" --cache "$root/cache"
+done
+```
 
-The converter maps the G1 pelvis to the H1 torso across the reversed waist
-chain. It fits limb endpoints, bend positions and orientations with joint
-limits, then corrects self-contact and sole height. It ranks whole-clip
-candidates using ankle and wrist errors and stance slip. Every candidate
-must clear the floor, stay within the 20 rad/s joint rate limit and have
-at most 0.1 mm of self-penetration. Geometry checks include three interpolated
-poses between each pair of control frames. If a clip has no feasible candidate,
-the command reports the clip and stops before publishing the library.
+### Add datasets and control sampling
 
-| Output | Contents |
-|---|---|
-| `motion.npz` | H1 MotionLibrary with 38 position columns (XYZ, XYZW, joints) and 37 velocity columns (world linear, world angular, joints) |
-| `sim_states.npy` | 75-column MuJoCo state cache with WXYZ quaternion, world linear velocity and local angular velocity |
-| `library.json` | Clip boundaries, joint order, frame rate, content digest and file hashes |
-| `quality.json` | Per-clip candidate profile, collision depth, ground clearance, peak speed and tracking errors |
-| `turns.json` | Non-overlapping upright turn windows with clip-local start/end frames and signed degrees |
+Each source in `train` or `heldout` names a 50 Hz XYZW MotionLibrary
+archive relative to `--root`. Keep its joint order identical to the profile.
+For an additional source, add e.g. `dance: {path: dance/motion.npz, groups: dance/takes.json}`.
+Use a JSON object mapping every clip name to a global source recording ID
+when different cuts, mirrors or views share a video. Without this file,
+the builder derives IDs by stripping trailing `_p<number>`, `_M` and
+`_mirror` suffixes. Other aliases require explicit IDs. Split checks reject
+shared recordings and identical poses across the pools before selection.
 
-The full prepared dataset has 40 clips and 441,140 frames. Velocities are
-recomputed within each clip. Geometric acceptance does not guarantee dynamic
-balance. The H1 workflow uses the converted archive. G1 commands keep the
-original G1 library.
+On a training source, `limit` selects whole clips by marginal motion-cluster
+coverage per unit of duration. `clusters` sets the offline cluster count.
+One-second windows overlap by half a second. Their features summarize root
+height, tilt, horizontal speed, yaw rate and joint speed. A diminishing
+gain favors new types over repeated examples. The held-out data never fit
+clusters. Save `manifest.json` alongside the archives. Omit the entire
+`heldout` section for training-only libraries. Supplying `--generalization`
+for such a library raises an error. A single unfiltered training-only source
+keeps its original names. Other builds prefix names with the source key.
 
-### Environment and physical state
+### Train and score separately
+
+```bash
+robot=g1                         # also h1 or rp1
+agent=blinkmimic                 # also supermimic or xmimic_v2
+out="outputs/mixed-$robot-$agent"
+python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$agent" \
+  --corpus "$root/$robot" --output "$out" --no-evaluate-final
+python "$ex/evaluate.py" "$out/last.pt" --generalization "$root/$robot" \
+  --num-envs 24 --output "$out/heldout.json"
+```
+
+For a wiring check add `--num-envs 64 --iterations 4` to training.
+For a controlled comparison repeat the full run with each robot and preset,
+keeping data selection, environment count and seed fixed. Use the held-out
+report only after checkpoint choice. It scores every clip from frame zero
+through completion or physical termination. It validates both archive
+identities and reports completion, coverage, normalized return and mean
+per-clip root and body position RMSE in metres by source. Early failures
+contribute their observed prefix. Read coverage together with RMSE.
+
+In a training YAML use `workflow.corpus` with the same directory. For mixed,
+BONES-SEED and custom datasets the default reset distribution reserves 30% for the time bin
+before a recent termination and uses the usual return mixture for the
+remainder. The uniform part of that mixture balances 24 occupied motion
+clusters at most. A trial ending by timeout or reaching the clip end does
+not count as a fall. Without failure history the full budget uses the base
+mixture. To ablate one mechanism, set either
+`workflow.task_options.sampler.clusters: 0` or
+`workflow.task_options.sampler.failure_fraction: 0.0` in nested YAML.
+These controls are independent of world-model replay window sampling.
+
+Omit the corpus to rerun LAFAN1 with its original reset probabilities,
+`score_lafan1.yaml` and deployment-specific evaluation settings. Keep its
+0.82 time-to-threshold series separate from generalization scores.
+
+## Retarget motion
+
+Use the same offline tool between any two of `unitree/g1`, `dexforce/h1`
+and `roboparty/rp1`. The examples below prepare the default deployment
+archives from G1. Preserve existing regression data by choosing fresh
+output directories. Changing the reference trajectory changes its digest
+even if the name and duration stay the same.
+
+```bash
+for profile in dexforce/h1 roboparty/rp1; do
+  robot=${profile#*/}
+  embodichain run-example learning/motion_tracking/retarget.py \
+    --source-profile unitree/g1 --target-profile "$profile" \
+    --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" \
+    --output "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" --device cuda:0
+done
+```
+
+For human motion supply a BVH file or directory and a [skeleton
+map](datasets/lafan_bvh.yaml). See [source formats, reverse conversions,
+quality checks and adding another robot](datasets/README.md#retarget-motion).
+The offline Newton IK step is separate from the training physics choice.
+Training and evaluation load the same `motion.npz` without IK.
+
+## Environment and physical state
 
 All robots use `MotionTrackingRL-v1`, a single Gym environment with a floating
 base. The solver integrates four 5 ms substeps per 50 Hz command. Both Newton
@@ -158,12 +244,6 @@ or returns a nonfinite active contact. Other environments continue normally.
 | Unitree G1 | `env.g1.mujoco_warp.yaml` | `env.g1.dexuni.yaml` | 29 |
 | DexForce H1 | `env.h1.mujoco_warp.yaml` | `env.h1.dexuni.yaml` | 31 |
 | RoboParty RP1 | `env.rp1.mujoco_warp.yaml` | `env.rp1.dexuni.yaml` | 28 |
-
-## Train RoboParty RP1
-
-Prepare G1 first, then run `python examples/learning/motion_tracking/retarget_rp1.py`.
-The converter prepares `LAFAN1RP1/motion.npz` for `RoboPartyRP1/rp1.urdf`.
-Select either RP1 deployment from the table above.
 
 ## Shared training and evaluation CLI
 
@@ -224,8 +304,90 @@ workflow:
 Task settings come from the expanded deployment. A single owner, either the
 physical component or the deployment, supplies `env`. The robot profile owns
 the reference archive and control calibration. Set `workflow.motion_path`
-or `--motion-path` for an alternate matching archive. Network and optimizer
-overrides live under `policy.cfg` and `algorithm.cfg`.
+or `--motion-path` for an alternate matching archive. The actor and critic live under `policy.cfg` and their base optimizers
+under `algorithm.cfg`.
+
+### Ablate one learning component
+
+Start from a preset and change just the selected component. For example,
+save this as `run.yaml` to remove the actor projection and retain the
+50% mirrored world-model windows in XMimic v2.
+
+```yaml
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  method:
+    symmetry:
+      tie_actor: false
+```
+
+The three runnable examples are in `$task/ablations`. From the checkout
+root, with G1 data prepared, run a short check of each example.
+
+```bash
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+for name in supermimic_ema xmimic_v2_untied blinkmimic_actor_muon; do
+  embodichain train-rl --config "$task/ablations/$name.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/$name" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+| Recipe | Change from the named preset | Kept fixed |
+| --- | --- | --- |
+| `supermimic_ema` | Average the actor and its buffers with decay 0.995 | Kinematic model, Adam betas (0.9, 0.999) for dynamics, collection-based decay |
+| `xmimic_v2_untied` | Disable actor projection and mirrored actor statistics | Mirrored windows and tilted-reference sampling |
+| `blinkmimic_actor_muon` | Use Adam for the complete world model | Muon on interior encoder and decoder weights, policy-update decay |
+
+Use `workflow.preset` to select defaults in a new YAML file. The resolved
+`configs/train.json` stores the name as `workflow.source_preset` and includes
+the full policy, algorithm and workflow. Reusing this file reads the saved
+settings directly. Editing the label alone leaves the deployment unchanged.
+Supplying both fields is an error.
+
+Priority and mirror fractions each reserve `round(workflow.wm_batch * fraction)`
+windows. Increase `wm_batch` if a positive fraction rounds to zero. For
+example, a priority fraction of 0.25 needs at least three windows per batch.
+
+### Pair the random draws
+
+Set `workflow.paired_ablation: true` **in both runs** when changing model
+widths, model kind or window sampling. The default is false so the three
+official recipes preserve their published initialization and draw order.
+With pairing enabled, world-model initialization has its own CPU random stream.
+Policy rollout starts and exploration noise use separate device generators.
+The same seed then gives identical initial policy parameters for the same
+policy architecture and identical start draws on the same measured replay.
+Learned trajectories and valid replay rows can diverge after updates.
+
+For example, compare priority and uniform windows while keeping the
+XMimic v2 actor, augmentation and update schedule fixed.
+
+```bash
+for kind in tilted_reference uniform; do
+  cat > "paired-$kind.yaml" <<EOF
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  seed: 0
+  paired_ablation: true
+  method:
+    sampling:
+      kind: $kind
+EOF
+  embodichain train-rl --config "paired-$kind.yaml" \
+    --gym-config "$task/env.g1.mujoco_warp.yaml" --output "outputs/paired-$kind" \
+    --num-envs 32 --updates 2 --eval-cap 16
+done
+```
+
+Check that the two `configs/train.json` files differ only in
+`workflow.method.sampling`. Remove the three short-run flags for the full
+schedule. See the
+[resolved learning fields](../../../docs/source/overview/rl/model_based.md#motion-recipe-components).
 
 ## Try the pretrained DexForce H1 policy
 
@@ -233,7 +395,7 @@ The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc
 contains the seed-0 actor, critic and normalization statistics at 10,000
 policy updates, plus an ONNX actor. It is for inference only. The reference
 motions and robot assets are acquired separately. First [prepare the local
-H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
+H1 library](#retarget-motion). Keep the same
 `EMBODICHAIN_DATA_ROOT` across commands.
 
 Run the registered PyTorch policy in a closed loop on a GPU. The catalog
@@ -287,8 +449,9 @@ orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. For compact
-runs, it selects the EMA actor from `latest.pt` after the first policy update.
+The evaluator reads the observation mode saved during training. The two compact
+presets select the EMA actor from `latest.pt` after the first successful
+policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
 Numbered snapshots and `last.pt` store that actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
@@ -334,9 +497,11 @@ embodichain eval-policy outputs/h1-full --checkpoint latest
 All methods use 4,096 environments, 64 prefill collections and a 32-step
 imagined horizon. SuperMimic uses the baseline APG actor-critic and learned
 kinematic dynamics. The compact methods use structured dynamics, signed
-reflection, hidden-layer Muon, Adam and an averaged actor. They capture
-fixed-shape replay gathers and optimizer updates with `mimic_cuda_graph`.
-`wm_cuda_graph` independently controls the fitting loss and its backward pass.
+reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
+`replay_cuda_graph`, `optimizer_cuda_graph` and `fit_cuda_graph` control
+replay, eligible updates and fitting independently. Inspect `result.json`
+for observed capture and fallback reasons. A stage marked `not_run` has
+not executed in the current process, even if its graph was enabled.
 
 ### Compact tracking
 
@@ -427,8 +592,9 @@ valid evaluations can publish or replace `best.pt`. Both compact methods
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 7 binds the resolved deployment and training settings to the policy.
-Use the producing revision for older checkpoints.
+Schema 8 records the resolved components and optimizer parameter names.
+Execution settings may change on resume. Use the producing revision to
+evaluate or resume schema 7 artifacts. They lack the explicit component settings.
 
 #### Add a tracking deployment
 
@@ -544,7 +710,13 @@ CUDA_VISIBLE_DEVICES=0 embodichain run-example learning/motion_tracking/evaluate
 ```
 
 Read `outputs/full-seed0/world-model-eval/result.json` for the per-horizon
-prediction metrics.
+prediction metrics. The evaluator loads the selected policy and world
+model at their saved precision. It creates a fresh replay buffer without
+constructing optimizers, a training sampler or an imagined environment.
+Set `--collect-steps` to at least 64 and cover the longest requested
+horizon. For example, `--collect-steps 64 --horizons 1 8` also works with
+a checkpoint trained on longer windows. Increase collection if too few
+complete episodes contribute windows.
 
 The evaluator collects fresh physical episodes, samples windows within each
 episode, and supplies measured actions to open-loop model rollouts. It reports
@@ -565,6 +737,21 @@ embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/
 The trainer restores the networks, optimizers, schedule, normalization,
 sampler and random streams, then refills measured replay. An interrupted
 run can therefore diverge from an uninterrupted trajectory.
+Keep the learning settings and pairing mode fixed. Resume preserves the
+original run label. The recipe digest treats Adam betas written as `0` and
+`0.0` alike and ignores the start and length of a constant actor multiplier
+with `final_fraction: 1`. Resume and evaluation reject a checkpoint whose
+learning settings disagree with its recorded identity.
+
+Execution settings under `workflow.execution` may change. Check `result.json`
+for per-stage graph capture and fallback reasons. `torch.compile requested`
+records a request without certifying kernel generation. A global compiler
+disable reports eager execution for the uncaptured loss. Configure physical
+collection overrides in the deployment. Nested `workflow.task_options`
+supply missing defaults and preserve each explicit deployment field.
+Both policy and frozen world-model evaluation use the selected actor
+and its normalization buffers. An unhealthy update stops the CLI before
+the next checkpoint. Resume from the last healthy boundary.
 
 ## Download and evaluate the pretrained model
 

@@ -1,0 +1,7 @@
+# MimicNow's v004 paper selection, mirrors included. Evaluate in-library coverage.
+train:
+  bones_seed:
+    path: bones_seed/motion.npz
+    count: 129514
+    frames: 47334592
+    names_sha256: bbf3c757ac6bd15c4e09c86791168338d4f4beda428c871430f0bc37f03bbf21

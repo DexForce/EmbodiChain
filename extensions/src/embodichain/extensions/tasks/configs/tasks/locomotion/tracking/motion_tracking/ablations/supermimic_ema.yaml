@@ -1,0 +1,9 @@
+trainer:
+  gym_config: null
+workflow:
+  preset: supermimic
+  method:
+    ema:
+      enabled: true
+      decay: 0.995
+      use_buffers: true

@@ -73,6 +73,17 @@ for drive tables, foot collision pads, joint order and optional signed symmetry.
 `MotionTrackingEnv` owns the Gym lifecycle and pre-reset measurements.
 PPO and model-based recipes use the same physical task registration.
 
+The optional `workflow.corpus` binds the complete training split built by
+`examples/learning/motion_tracking/prepare_mixture.py`. Dataset selection and
+recording isolation live in `data_pipeline/datasets/_motion_corpus.py`.
+`motion_sampling.py` records actual termination bins before reset. These
+physical starts are independent of learning-window sampling. Only the
+standalone evaluator selects a paired held-out split via `--generalization`.
+The `lafan1` preset preserves original scoring and sampling. It and
+`bones_seed` are train-only. The `mixed` preset and custom recipes with
+a held-out split support independent evaluation.
+Independent evaluation verifies both motion identities and uses task scoring without LAFAN1 anchors.
+
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
@@ -112,7 +123,7 @@ applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
 residuals are enabled. `storage/identity.py` binds controls to the robot.
 `storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 7 artifacts and records the training identity for curve comparisons.
+loads schema 8 artifacts and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
@@ -120,11 +131,11 @@ of the robot profile. It validates clip-local windows and owns turn scoring
 and checkpoint ranking. Every deployment ranks by completion, coverage
 and normalized task return. Optional `contact_return` only affects contact
 qualification. `prepare_evaluation` removes training perturbations before
-the physical evaluator and PPO instantiate the task. The converter and evaluator share
+the physical evaluator and PPO instantiate the task. The evaluator detects signed turns with
 `embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
-`DifferentiableTrainer.update_once()`. For CUDA fitting, `wm_cuda_graph` selects
+`DifferentiableTrainer.update_once()`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects
 `_GraphWorldLearner` in `learning/online.py`. It captures the complete-window loss
 and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
@@ -147,7 +158,7 @@ selected by the deployment. `checkpoint_every: 0` retains final checkpoints only
 weights, while `--no-evaluate-final` separates successful training from evaluation.
 Use `embodichain train-rl --config <recipe> --gym-config <deployment>`.
 
-The full recipe enables `compile_mode: reduce-overhead` for the actor, complete
+The full recipe enables `workflow.execution.compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
 remain outside compiled regions. `compute/kinematics/matrix.py` shares fused compiled FP32/FP64 small-matrix
 products across FK, model integration and task features; eager calls retain Torch
@@ -159,18 +170,31 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-Both compact methods store their algorithm settings under `workflow.mimic`.
+`components.py` owns the typed `workflow.method` and `workflow.execution`
+defaults and component checks. `config.py` merges preset and recipe overrides.
+Nested task defaults fill only missing deployment leaves. The input selector
+`workflow.preset` becomes `workflow.source_preset` in the resolved configuration.
+`storage/identity.py` owns the effective learning settings and curve digest.
+Resume checks these settings, the LR counter and ordered optimizer groups.
+Execution switches are invocation-local. Positive priority and mirroring
+fractions must round to at least one window each.
 The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
 `optimizers.py` owns Muon and Adam, and `sampling.py` captures replay sampling.
 Both sampling paths use the same transition validity and gather operations.
-`mimic_cuda_graph` is independent of the model fitting switch.
+`replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
+`execution.py` owns capture boundaries and fallback reporting.
+`ema.py` selects the evaluation actor and buffers. Both evaluators use
+`storage/checkpoint.py:load_evaluation_state`. EMA follows successful
+projected actor updates. Collection uses live weights. For paired ablations,
+`session.py` isolates policy initialization, replay starts and exploration.
+Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.
-Policy snapshots export the EMA actor. Full checkpoints include both actors.
+Full checkpoints include EMA state when enabled.
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
@@ -192,19 +216,20 @@ marks the result as a partial-horizon evaluation. Evaluation records its own
 hardware, software, precision and data provenance.
 
 `evaluate_world_model.py` loads a frozen online checkpoint and collects fresh
-physical episodes under policy or reference-PD control. It compares open-loop
+physical episodes under policy or reference-PD control. `_training/world.py`
+shares model construction, physical stepping and replay storage with training.
+`evaluation/rollout.py:load_prediction` restores the frozen networks and
+allocates only the requested evaluation buffer. It requires no training
+sampler, optimizer or imagined environment. The example compares open-loop
 predictions and a state-hold diagnostic at 1/8/16/32 steps, respecting episode
 boundaries and retaining model/normalizer values. State, reward and termination
 errors measure each prediction endpoint; the supervised training loss aggregates
 weighted errors over its fitted window. Training results also expose actual Adam
 step ranges and per-invocation first-call durations, including lazy initialization.
 
-The DexForce H1 example `retarget_h1.py` delegates to
-`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
-H1 retargeting and tracking share joint calibration and spherical contact
-geometry. `evaluation/protocol.py` uses the same `signed_turn_windows`
-function as the conversion report. See the
-[comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
+Use `retarget.py` for cross-robot and BVH reference conversion. See the
+[offline data contract](../data-pipeline/data-pipeline.md#reference-motions)
+and the [comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror

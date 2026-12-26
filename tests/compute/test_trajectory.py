@@ -357,3 +357,15 @@ def test_joint_velocity_diagnostics_keep_worst_row_operands_without_accepting_it
         False,
         False,
     ]
+
+
+def test_equal_fps_floating_trajectory_preserves_long_clip_indices() -> None:
+    """A 50 Hz import must differentiate the exact stored joint positions."""
+    from embodichain.compute.trajectory import resample_floating_trajectory
+
+    x = torch.zeros((16384, 8))
+    x[:, 6] = 1.0
+    x[:, 7] = torch.arange(len(x)) % 7
+    pos, vel = resample_floating_trajectory(x, 50, 50)
+    assert torch.equal(pos, x)
+    assert torch.equal(vel[:, 6], torch.gradient(x[:, 7], spacing=0.02)[0])

@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
 
 from embodichain.utils.utility import load_config
@@ -24,14 +25,18 @@ from embodichain.utils.utility import load_config
 import pytest
 
 from embodichain.extensions.tasks.locomotion.tracking._training.config import (
-    recipe_identity,
     compose,
     deployment,
     validate_recipe,
 )
 
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    canonical_recipe,
+    training_digest,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
     SCHEMA,
+    load_evaluation_state,
 )
 
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
@@ -67,8 +72,8 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
                 physical = gym["env"], gym["robot"]
             assert physical == (gym["env"], gym["robot"])
             if shared_recipe is None:
-                shared_recipe = recipe_identity(config)
-            assert shared_recipe == recipe_identity(config)
+                shared_recipe = canonical_recipe(config)
+            assert shared_recipe == canonical_recipe(config)
 
 
 @pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
@@ -88,8 +93,14 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
         flow["wm_batch"],
         flow["horizon"],
     ) == (64, 4096, 2048, 32)
-    assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
-    assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
+    method = flow["method"]
+    wm = method["world_model"]
+    assert wm["kind"] == "kinematic" and wm["hidden_dims"] == [2048] * 3
+    assert wm["optimizer"]["learning_rate"] == 0.0002
+    assert wm["optimizer"]["kwargs"]["betas"] == [0.9, 0.999]
+    assert method["lr_schedule"]["counter"] == "collections"
+    assert not method["ema"]["enabled"] and not any(method["muon"].values())
+    assert config["policy"]["cfg"]["latent_dim"] == 128
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         resolve_options,
     )
@@ -141,16 +152,16 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     block = config[owner]
     block["name"] = name
     original = deepcopy(config)
-    saved_identity = recipe_identity(config)
+    saved_identity = canonical_recipe(config)
     resumed = deepcopy(config)
     resumed["workflow"]["collections"] = 20
     validate_recipe(resumed, deployment(resumed))
     assert config == original
     original["workflow"]["collections"] = 20
     assert resumed == original
-    assert recipe_identity(resumed) == saved_identity
+    assert canonical_recipe(resumed) == saved_identity
     resumed["workflow"]["eval_cap"] = 128
-    assert recipe_identity(resumed) != saved_identity
+    assert canonical_recipe(resumed) != saved_identity
     assert saved_identity["algorithm"]["name"] == config["algorithm"]["name"]
 
 
@@ -285,9 +296,6 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
 def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
     """Scoring latest.pt and a numbered snapshot must select the same actor."""
     import torch
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
-        _load_evaluation_state,
-    )
 
     path = tmp_path / "latest.pt"
     actor = torch.nn.Linear(1, 1)
@@ -303,7 +311,8 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         schedule={"iterations": 3},
         identity={},
         gym_config={},
-        config={"workflow": {"mimic": {"name": "blinkmimic"}}},
+        config=compose(_load_recipe("blinkmimic.g1"), tmp_path),
+        trainer={"num_skipped_updates": 0},
         policy={
             "actor.weight": torch.zeros(1, 1),
             "actor.bias": torch.zeros(1),
@@ -312,21 +321,28 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         },
         ema=ema.state_dict(),
     )
+    state["identity"]["training"] = canonical_recipe(state["config"])
     torch.save(state, path)
-    policy = _load_evaluation_state(path)["policy"]
+    policy = load_evaluation_state(path)["policy"]
     torch.testing.assert_close(policy["actor.weight"], actor.weight)
     assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
     assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
+    tampered = deepcopy(state)
+    tampered["config"]["workflow"]["method"]["ema"]["evaluation"] = "live"
+    for purpose in ("training", "evaluation"):
+        torch.save(dict(tampered, purpose=purpose), path)
+        with pytest.raises(ValueError, match="learning configuration"):
+            load_evaluation_state(path)
     torch.save({k: v for k, v in state.items() if k != "ema"}, path)
     with pytest.raises(ValueError, match="Averaged actor"):
-        _load_evaluation_state(path)
+        load_evaluation_state(path)
     for missing in ("module.bias", "module.count"):
         torch.save(
             dict(state, ema={k: v for k, v in state["ema"].items() if k != missing}),
             path,
         )
         with pytest.raises(ValueError, match="Averaged actor"):
-            _load_evaluation_state(path)
+            load_evaluation_state(path)
     from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
         evaluate,
     )
@@ -340,7 +356,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
-        _load_evaluation_state(path)
+        load_evaluation_state(path)
 
 
 def _load_recipe(recipe: str) -> dict:
@@ -365,7 +381,15 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
         with pytest.raises(ValueError, match="seed"):
             compose(dict(source, seed=1234), Path.cwd())
     assert deployment(actual) == deployment(expanded)
-    assert recipe_identity(actual) == recipe_identity(expanded)
+    assert canonical_recipe(actual) == canonical_recipe(expanded)
+    assert "preset" not in actual["workflow"]
+    actual["workflow"]["source_preset"] = "blinkmimic"
+    renamed = compose(actual, Path.cwd())
+    assert deployment(renamed) == deployment(expanded)
+    assert canonical_recipe(renamed) == canonical_recipe(expanded)
+    actual["workflow"]["preset"] = "xmimic_v2"
+    with pytest.raises(ValueError, match="workflow.source_preset"):
+        compose(actual, Path.cwd())
     selector["trainer"]["workflow"] = selector.pop("workflow")
     with pytest.raises(ValueError, match="top-level workflow"):
         compose(selector, Path.cwd())
@@ -400,3 +424,102 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
     config["workflow"]["wm_horizon"] = 5
     with pytest.raises(ValueError, match="replay window"):
         validate_recipe(config, gym)
+
+
+def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_path):
+    def resolved(beta, start, final_fraction):
+        cfg = _load_recipe("supermimic.g1")
+        cfg["workflow"]["method"] = {
+            "world_model": {"optimizer": {"kwargs": {"betas": [beta, 0.95]}}},
+            "lr_schedule": {
+                "actor_multiplier": {"start": start, "final_fraction": final_fraction}
+            },
+        }
+        return compose(cfg, tmp_path)
+
+    def signature(config):
+        key = canonical_recipe(config)
+        return key, training_digest(dict(training=key, policy=config["policy"], wm={}))
+
+    original = resolved(0, 0, 1.0)
+    equivalent = resolved(0.0, 100, 1.0)
+    assert signature(original) == signature(equivalent)
+    assert signature(original) != signature(resolved(0.0, 100, 0.5))
+
+
+@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, method):
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
+    )
+
+    def select(preset):
+        manifest = dict(
+            preset=preset, sources={"train": {}}, train={"clips": [{"name": "walk"}]}
+        )
+        (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+
+    for robot in ("g1", "h1", "rp1"):
+        recipe = _load_recipe(f"{method}.{robot}")
+        baseline = compose(recipe, tmp_path)
+        original = deployment(baseline)["env"]["extensions"]
+        _, defaults = resolve_options(original["motion_tracking"])
+        assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
+        assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
+        recipe["workflow"]["corpus"] = str(tmp_path)
+        config = compose(recipe, tmp_path)
+        select("lafan1")
+        regression = deployment(config)["env"]["extensions"]
+        _, settings = resolve_options(regression["motion_tracking"])
+        assert settings.sampler == defaults.sampler
+        assert regression.get("motion_evaluation") == original.get("motion_evaluation")
+        select("mixed")
+        extensions = deployment(config)["env"]["extensions"]
+        _, mixed = resolve_options(extensions["motion_tracking"])
+        assert mixed.motion_path == str(tmp_path / "train/motion.npz")
+        assert mixed.adaptive_sampling and mixed.sampler.clusters == 24
+        assert mixed.sampler.failure_fraction == 0.3
+        assert "motion_evaluation" not in extensions
+        assert canonical_recipe(config) == canonical_recipe(baseline)
+    recipe["workflow"]["task_options"] = {"sampler": {"failure_fraction": 0.0}}
+    options = deployment(compose(recipe, tmp_path))["env"]["extensions"][
+        "motion_tracking"
+    ]
+    assert options["sampler"] == {"clusters": 24, "failure_fraction": 0.0}
+    recipe["workflow"]["clips"] = ["only-one"]
+    with pytest.raises(ValueError, match="complete clip selection"):
+        deployment(compose(recipe, tmp_path))
+
+
+def test_generalization_reports_each_source_including_early_terminations():
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+        by_source,
+    )
+
+    good = dict(
+        complete=True,
+        measured_steps=50,
+        tracking_rmse={"root_pos": 0.1, "body_pos": 0.04},
+        coverage=1.0,
+        normalized_return=0.9,
+        end_reasons=["reference_end"],
+    )
+    early = dict(
+        complete=False,
+        measured_steps=5,
+        tracking_rmse={"root_pos": 0.3, "body_pos": 0.12},
+        coverage=0.1,
+        normalized_return=0.05,
+        end_reasons=["height"],
+    )
+    groups = by_source(
+        [
+            dict(clip="ground/a", **good),
+            dict(clip="ground/b", **early),
+            dict(clip="dance/c", **good),
+        ]
+    )
+    assert groups["dance"]["success_rate"] == 1
+    assert groups["ground"]["success_rate"] == 0.5
+    assert groups["ground"]["root_pos_rmse_m"] == pytest.approx(0.2)
+    assert groups["ground"]["body_pos_rmse_m"] == pytest.approx(0.08)

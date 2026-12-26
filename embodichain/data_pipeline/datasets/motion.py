@@ -61,6 +61,53 @@ def signed_turn_windows(x: np.ndarray) -> list[tuple[int, int, float]]:
     return sorted(events)
 
 
+def _motion_columns(
+    qpos: np.ndarray, qvel: np.ndarray, quaternion: np.ndarray
+) -> dict[str, np.ndarray]:
+    return {
+        "pos": qpos[:, :3],
+        "quat": quaternion,
+        "q": qpos[:, 7:],
+        "v": qvel[:, :3],
+        "w": qvel[:, 3:6],
+        "qd": qvel[:, 6:],
+    }
+
+
+def _motion_digest(
+    columns: dict[str, np.ndarray],
+    names: Sequence[str],
+    joint_names: Sequence[str],
+    lengths: Sequence[int],
+    fps: float,
+) -> str:
+    """Stream the same content identity for disk-backed and resident archives."""
+    # Hash selected float32 source states once on the CPU, before device
+    # upload. Lengths and joint order give the byte stream its interpretation.
+    digest = hashlib.sha256()
+    digest.update(
+        json.dumps(
+            {
+                "version": 1,
+                "dtype": "<f4",
+                "names": names,
+                "joint_names": joint_names,
+                "lengths": list(lengths),
+                "fps": float(fps),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    )
+    for name, values in columns.items():
+        digest.update(name.encode("ascii"))
+        for i in range(0, len(values), 262144):
+            digest.update(
+                memoryview(np.ascontiguousarray(values[i : i + 262144], dtype="<f4"))
+            )
+    return "motion-v1:" + digest.hexdigest()
+
+
 class MotionLibrary:
     """Own floating-base reference states and query them on the target device.
 
@@ -134,35 +181,10 @@ class MotionLibrary:
             (self.lengths.new_zeros(1), self.lengths.cumsum(0)[:-1])
         )
         self.ends = self.starts + self.lengths
-        columns = {
-            "pos": qpos[:, :3],
-            "quat": quaternion,
-            "q": qpos[:, 7:],
-            "v": qvel[:, :3],
-            "w": qvel[:, 3:6],
-            "qd": qvel[:, 6:],
-        }
-        # Hash selected float32 source states once on the CPU, before device
-        # upload. Lengths and joint order give the byte stream its interpretation.
-        digest = hashlib.sha256()
-        digest.update(
-            json.dumps(
-                {
-                    "version": 1,
-                    "dtype": "<f4",
-                    "names": self.names,
-                    "joint_names": self.joint_names,
-                    "lengths": lengths_array.tolist(),
-                    "fps": self.fps,
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-            ).encode("utf-8")
+        columns = _motion_columns(qpos, qvel, quaternion)
+        self.content_digest = _motion_digest(
+            columns, self.names, self.joint_names, lengths_array.tolist(), self.fps
         )
-        for name, values in columns.items():
-            digest.update(name.encode("ascii"))
-            digest.update(memoryview(np.ascontiguousarray(values, dtype="<f4")))
-        self.content_digest = "motion-v1:" + digest.hexdigest()
         self._states = {
             k: torch.tensor(v, device=self.device, dtype=torch.float32)
             for k, v in columns.items()
@@ -206,7 +228,16 @@ class MotionLibrary:
                 raise ValueError("Motion archive joint order does not match the robot")
             qpos, qvel = data["qpos"], data["qvel"]
             if clips is not None:
-                selected = [names.index(name) for name in clips]
+                index = {name: i for i, name in enumerate(names)}
+                if (
+                    len(index) != len(names)
+                    or len(clips) == 0
+                    or any(name not in index for name in clips)
+                ):
+                    raise ValueError(
+                        "Expected a nonempty selection from unique motion names"
+                    )
+                selected = [index[name] for name in clips]
                 rows = np.concatenate(
                     [np.arange(starts[i], starts[i] + lengths[i]) for i in selected]
                 )
@@ -268,13 +299,17 @@ class MotionLibrary:
             device=device,
         )
 
+    def _packed_columns(self, span: slice, keys: tuple[str, ...]) -> np.ndarray:
+        return np.column_stack(
+            [self._states[k][span].detach().cpu().numpy() for k in keys]
+        )
+
     def save_npz(self, path: str | Path) -> None:
         """Write a portable XYZW archive with explicit joint and clip metadata."""
-        s = {k: v.detach().cpu().numpy() for k, v in self._states.items()}
         np.savez_compressed(
             Path(path),
-            qpos=np.concatenate((s["pos"], s["quat"], s["q"]), -1),
-            qvel=np.concatenate((s["v"], s["w"], s["qd"]), -1),
+            qpos=self._packed_columns(slice(None), ("pos", "quat", "q")),
+            qvel=self._packed_columns(slice(None), ("v", "w", "qd")),
             lengths=self.lengths.cpu().numpy(),
             starts=self.starts.cpu().numpy(),
             names=np.asarray(self.names),
