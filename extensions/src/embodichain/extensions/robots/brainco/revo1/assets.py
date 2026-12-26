@@ -28,9 +28,9 @@ from embodichain.data.constants import (
 
 __all__ = ["BrainCoHandRevo1"]
 
-# The archive on main was replaced with different collision meshes and inertias.
-_REVISION = "c7e300a4ae81feeb4fd789b51db0a07893fe831b"
-_ARCHIVE_MD5 = "ff9ac77e7e1493fd32d40c87fecbee6c"
+# Pin the per-link convex meshes and mirrored left-hand inertias together.
+_REVISION = "7cebf90f459738f9d597a359553bcb17a3b8794d"
+_ARCHIVE_MD5 = "06638d6a9df3370055d96412e5e4440a"
 
 
 class BrainCoHandRevo1(EmbodiChainDataset):
@@ -57,12 +57,11 @@ class BrainCoHandRevo1(EmbodiChainDataset):
     """
 
     def __init__(self, data_root: str | None = None) -> None:
-        source = EMBODICHAIN_DOWNLOAD_PREFIX.replace(
+        filename = "eef_assets/BrainCoHandRevo01.zip"
+        url = f"{EMBODICHAIN_DOWNLOAD_PREFIX}{filename}".replace(
             "/resolve/main/", f"/resolve/{_REVISION}/", 1
         )
-        data_descriptor = o3d.data.DataDescriptor(
-            f"{source}eef_assets/BrainCoHandRevo01.zip", _ARCHIVE_MD5
-        )
+        data_descriptor = o3d.data.DataDescriptor(url, _ARCHIVE_MD5)
         prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 

@@ -1,0 +1,7 @@
+# Loaded automatically for the bundled UR10 + Revo1 cylinder grasps 134 and 155.
+# These inertias are simulation settings. Grasp 208 lost contact with this profile.
+overrides:
+  eef.damping: 0.18
+  eef.armature: 0.003
+  pip.armature: 0.0003
+  vbd_options.rigid_contact_stick_freeze_translation_eps: 0.0

@@ -257,7 +257,11 @@ def _configuration_view(
 
 
 def _inspect_deployment(
-    path: str | Path, *, explain: bool = False, strict_contracts: bool = False
+    path: str | Path,
+    *,
+    explain: bool = False,
+    strict_contracts: bool = False,
+    selected_backend: str | None = None,
 ) -> dict[str, object]:
     """Decode, compose, and preflight one configured Task Program deployment.
 
@@ -265,6 +269,7 @@ def _inspect_deployment(
         path: Runnable Gym deployment containing a `task_program` selection.
         explain: Include normalized declarations, resolved values and authored owners.
         strict_contracts: Require an instruction and acceptance contract on each segment.
+        selected_backend: Select an authored environment variant before composition.
 
     Returns:
         JSON-compatible program statistics and optional composed values/owners.
@@ -282,6 +287,7 @@ def _inspect_deployment(
             f"Task Program deployment is not a file: {deployment_path}."
         )
     from embodichain.lab.gym.utils._component_composition import (
+        _resolve_environment_component,
         _resolve_gym_components,
         _validate_scene_binding_targets,
         _validate_task_modes,
@@ -296,8 +302,14 @@ def _inspect_deployment(
         raise TypeError("Runnable Task Program deployment must decode to a mapping.")
 
     _validate_task_modes(payload)
+    # Keep the original selectors for the source paths in the explanation.
+    config = payload
+    if selected_backend is not None and "environment" in payload:
+        config = _resolve_environment_component(
+            payload, base_dir=deployment_path.parent, selected_backend=selected_backend
+        )
     physical = _resolve_gym_components(
-        payload,
+        config,
         base_dir=deployment_path.parent,
     )
     task_program = physical.config.get("task_program")
@@ -354,7 +366,7 @@ def _inspect_deployment(
         # Use the production decoder/validator, without mutating Gym's registry.
         from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 
-        config_to_cfg(dict(payload), source_path=deployment_path, _register_env=False)
+        config_to_cfg(dict(config), source_path=deployment_path, _register_env=False)
     compiled = catalog.preflight(program, strict_contracts=strict_contracts)
     segments = tuple(compiled.iter_segments())
     calls = tuple(c.call for segment in segments for c in segment.calls)

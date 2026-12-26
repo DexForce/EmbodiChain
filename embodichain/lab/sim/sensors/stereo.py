@@ -205,12 +205,11 @@ class StereoCamera(Camera):
         self._configure_visual_overlays(
             left_list + right_list, config.include_visual_overlays
         )
+        left_to_right = config.left_to_right.cpu()
+        self._half_baseline = (left_to_right[:3, 3] * 0.5).to(device)
+        calibration = left_to_right.numpy()
         for i in range(self.num_instances):
-            self._entities[i] = PairCameraView(
-                left_list[i],
-                right_list[i],
-                config.left_to_right.cpu().numpy(),
-            )
+            self._entities[i] = PairCameraView(left_list[i], right_list[i], calibration)
 
         # Define a mapping of data types to their respective shapes and dtypes
         buffer_specs = {
@@ -368,16 +367,19 @@ class StereoCamera(Camera):
             right_poses, dim=0
         ).to(self.device)
 
-    def _view_rows(self, env_ids: Sequence[int] | torch.Tensor | None):
-        """Expand selections into left-then-right native view order."""
-        if env_ids is None:
+    def _apply_local_pose(self, pose: torch.Tensor, rows: list[int] | None) -> None:
+        """Submit both eyes together in the same left-then-right order as the handles."""
+        offset = pose[:, :3, :3] @ self._half_baseline.to(pose)
+        views = pose.repeat(2, 1, 1)
+        views[: len(pose), :3, 3] -= offset
+        views[len(pose) :, :3, 3] += offset
+        self._batch.apply_pose(views, rows=self._view_rows(rows), frame="local")
+
+    def _view_rows(self, rows: list[int] | None) -> list[int] | None:
+        """Expand normalized host rows into left-then-right native view order."""
+        if rows is None:
             return None
-        rows = torch.as_tensor(
-            env_ids,
-            dtype=torch.long,
-            device=env_ids.device if torch.is_tensor(env_ids) else self.device,
-        )
-        return torch.cat((rows, rows + self.num_instances))
+        return rows + [i + self.num_instances for i in rows]
 
     @staticmethod
     def _intrinsics_matrices(values: torch.Tensor, count: int) -> torch.Tensor:

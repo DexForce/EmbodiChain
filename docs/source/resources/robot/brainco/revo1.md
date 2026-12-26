@@ -71,9 +71,14 @@ The catalog advertises zero arms and no generic dual-arm base compatibility.
 
 The default root position is `(0, 0, 0.3)` metres. This presentation height
 keeps the standalone source geometry clear of the global ground; it is not a
-calibrated mounting transform. Source position limits, mass and inertia are
-preserved. Because the bundled
-URDF declares zero effort and velocity limits, the standalone simulation preset
+calibrated mounting transform. The preset reads joint limits, mass and inertia
+from the installed URDF. Each physical link on both hands uses a single convex
+collision mesh. The left hand's centers of mass and inertia tensors are
+simulation estimates mirrored from the corresponding right-hand links.
+The archive preserves the link masses and right-hand inertial data.
+
+Because the bundled URDF declares zero effort and velocity limits, the
+standalone simulation preset
 sets active-joint stiffness to 100, damping to 10, maximum effort to 1000 and
 maximum velocity to 1 rad/s. These are initial simulation values, not verified
 motor specifications or hardware calibration. The default native solver uses
@@ -101,6 +106,12 @@ W1 owns its mounting transforms, revision offsets, assembled naming and
 existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interface.
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
+
+W1 adds 5 × 10⁻⁶ kg·m² of armature to each mounted BrainCo hand's four
+passive PIP joints. This keeps the open hand within the 0.02 rad mimic
+tolerance when only the other hand moves in the 100 Hz Default CPU check
+with one substep and 32 position iterations. Standalone Revo1 hands retain
+their own settings.
 
 **Provenance**
 

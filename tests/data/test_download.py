@@ -343,7 +343,7 @@ EEF_ARCHIVES = {
     "DH_PGC_140_50_M": ("DH_PGC_140_50_M.zip", "3a9ab5f32639e03afb38dc033b44bb62"),
     "DH_AG95": ("DH_AG95.zip", "34b6f3c2f649697ea7f12814b6a50529"),
     "ZH_CTM2F110": ("ZH_CTM2F110.zip", "0e7c3310425609797fe010b2a76fe465"),
-    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "ff9ac77e7e1493fd32d40c87fecbee6c"),
+    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "06638d6a9df3370055d96412e5e4440a"),
     "InspireHand": ("InspireHand.zip", "c60132a6f03866fb021cca5b6d72845e"),
     "Robotiq": ("Robotiq_V2.zip", "9bcbf92946b200c903938d59323e7b2c"),
     "Robotiq2F85": ("Robotiq2F85.zip", "53ecbf2c953f43f1134aa7223e592292"),
@@ -415,7 +415,7 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
     source = EMBODICHAIN_DOWNLOAD_PREFIX
     if name == "BrainCoHandRevo1" and source.endswith("/resolve/main/"):
         source = (
-            source.removesuffix("main/") + "c7e300a4ae81feeb4fd789b51db0a07893fe831b/"
+            source.removesuffix("main/") + "7cebf90f459738f9d597a359553bcb17a3b8794d/"
         )
     expected_urls = [f"{source}eef_assets/{filename}"]
     if (
