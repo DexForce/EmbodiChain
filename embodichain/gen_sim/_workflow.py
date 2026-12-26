@@ -111,6 +111,19 @@ def _wait_for_scene_job(
 
 
 def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, Any]:
+    if cfg.feedback is not None:
+        from ._feedback import _run_feedback
+
+        return _run_feedback(cfg, services=services)
+    return _run_once(cfg, services=services)
+
+
+def _run_once(
+    cfg: _RunCfg,
+    *,
+    services: GenSimServices | None = None,
+    expected_bindings: dict | None = None,
+) -> dict[str, Any]:
     from PIL import Image
     from .services.runtime import service_scope
     from .task_engine.orchestration.workflow_artifacts import (
@@ -330,6 +343,13 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                         + ": "
                         + json.dumps(qualification_value["issues"], ensure_ascii=False)
                     )
+                if (
+                    expected_bindings is not None
+                    and qualification_value["bindings"] != expected_bindings
+                ):
+                    raise ValueError(
+                        "Feedback revision changed a frozen role or robot binding"
+                    )
                 deployment = prepare_task_deployment(
                     task,
                     scene,
@@ -400,12 +420,27 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                 ).read_bytes()
             ).hexdigest()
             update("running")
+            capture_options = {}
+            if cfg.feedback is not None:
+                from ._placement_capture import _PlacementCapture
+
+                capture_options["placement_capture"] = _PlacementCapture(
+                    task, scene, qualification, manifest, cfg.feedback
+                )
             report = _execute_deployment(
                 deployment,
                 device=cfg.device,
                 headless=cfg.headless,
                 recording=output / "recording" if cfg.recording else None,
+                **capture_options,
             )
+            physical_verdict = "unavailable"
+            if cfg.feedback is not None:
+                evidence = report.pop("placement_evidence", None)
+                if evidence is not None:
+                    physical_verdict = evidence["evaluation"]["status"]
+                    write_run_json(output / "physical_report.json", evidence)
+                manifest["task_spec_verdict"] = physical_verdict
             write_run_json(output / "execution_report.json", report)
             write_run_json(
                 output / "attempt_feedback.json",
@@ -428,7 +463,7 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                     "static_validation": "validated",
                     "planning_feasibility": "see_execution_segments",
                     "execution": report["status"],
-                    "physical_verdict": "unavailable",
+                    "physical_verdict": physical_verdict,
                     "persistence": "unverified",
                     "capture_step": report.get("length"),
                     "execution_report": "execution_report.json",
@@ -443,7 +478,11 @@ def _run(cfg: _RunCfg, *, services: GenSimServices | None = None) -> dict[str, A
                         for s in report.get("segments", [])
                         if s.get("success") is False
                     ],
-                    "missing_evidence": ["independent_task_spec_evaluation"],
+                    "missing_evidence": (
+                        []
+                        if physical_verdict in {"satisfied", "failed"}
+                        else ["independent_task_spec_evaluation"]
+                    ),
                 },
             )
             manifest["runtime_evidence_status"] = report["status"]

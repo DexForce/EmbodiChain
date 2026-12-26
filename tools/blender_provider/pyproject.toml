@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "embodichain-blender"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["embodichain[gensim]", "PyYAML", "usd-core"]
+readme = "README.md"
+
+[tool.setuptools.packages.find]
+include = ["embodichain_blender*"]
+
+[project.entry-points."embodichain.gensim_scene_providers"]
+blender = "embodichain_blender.provider:BlenderProvider"

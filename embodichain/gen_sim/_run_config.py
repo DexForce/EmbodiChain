@@ -50,6 +50,7 @@ class _RunCfg:
     input_camera: dict[str, str] | None = None
     room: str | None = None
     recording: bool = False
+    feedback: dict[str, Any] | None = None
     binding: dict[str, Any] = field(default_factory=dict)
     scene_provider: dict[str, Any] = field(
         default_factory=lambda: {"id": "legacy_scene_engine", "profile": {}}
@@ -74,6 +75,10 @@ class _RunCfg:
             raise ValueError("room must name a scene asset class such as WoodLab")
         if type(self.recording) is not bool:
             raise TypeError("recording must be a boolean")
+        if self.feedback is not None:
+            from ._feedback import _validate_policy
+
+            _validate_policy(self.feedback)
         camera = self.input_camera
         if camera is not None and (
             type(camera) is not dict

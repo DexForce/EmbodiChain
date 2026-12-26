@@ -86,6 +86,10 @@ embodichain data download --all
 
 ## Asset Engine
 
+For a Blender project or self-contained GLB, use
+[`embodichain gensim asset from-blender`](../overview/generative_sim/asset_engine.md#blender-to-simready-usd)
+to group named parts and publish one audited physical USD asset.
+
 Prepare one existing mesh directory with the
 [Asset Engine](../overview/generative_sim/asset_engine.md).
 

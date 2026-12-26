@@ -42,6 +42,7 @@ pytestmark = pytest.mark.no_sim
         ["gensim", "scene"],
         ["gensim", "task"],
         ["gensim", "asset", "ingest"],
+        ["gensim", "asset", "from-blender"],
         ["gensim", "scene", "generate"],
         ["gensim", "scene", "edit"],
         ["gensim", "scene", "expand"],
