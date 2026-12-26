@@ -127,6 +127,9 @@ sampling while preserving augmentation, actor symmetry and learning rates.
 Positive priority and mirror fractions must each round to at least one
 window at the selected `workflow.wm_batch`.
 
+The {ref}`mixed corpus workflow <tracking-mixed-corpus>` controls physical reset sampling
+through `workflow.task_options.sampler`. It leaves the preset replay sampler intact.
+
 For paired experiments, set `workflow.paired_ablation: true` and the same
 `workflow.seed` on both sides. The policy initializes independently of
 world-model construction. Policy starts and exploration noise use separate

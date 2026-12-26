@@ -601,6 +601,10 @@ class MotionTrackingEnv(EmbodiedEnv):
                 )
                 ratio = self._episode_discounted_return[ids] / maximum
                 self.start_sampler.update(self._episode_start[ids], ratio)
+                if self.motion_cfg.sampler.failure_fraction:
+                    self.start_sampler.record_ends(
+                        self.motion_frame[ids], kwargs["terminateds"][ids]
+                    )
                 info["completed_normalized_return"] = ratio.clone()
         info["final_observation"] = obs.clone()
         info["_final_observation"] = dones.clone()

@@ -63,6 +63,7 @@ def evaluate(
     max_steps: int | None = None,
     trajectories: Path | None = None,
     motion_path: Path | None = None,
+    generalization: Path | None = None,
     clips: str | list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
@@ -89,6 +90,27 @@ def evaluate(
             raise ValueError(
                 f"Checkpoint robot {robot} differs from selected robot {expected_robot}"
             )
+    heldout = None
+    if generalization is not None:
+        from embodichain.data_pipeline.datasets._motion_corpus import (
+            read_manifest,
+            verify_split,
+        )
+
+        if any(
+            x is not None
+            for x in (reference_policy, clips, motion_path, quaternion_order, max_steps)
+        ):
+            raise ValueError(
+                "Generalization requires a training checkpoint and the complete held-out split"
+            )
+        corpus = read_manifest(generalization.expanduser())
+        training = state["identity"]["motion"]
+        verify_split(corpus["train"], training["content_digest"], training["names"])
+        heldout = corpus["heldout"]
+        options.update(clips=None, quaternion_order="xyzw")
+        gym["env"]["extensions"].pop("motion_evaluation", None)
+        motion_path = generalization / "heldout" / "motion.npz"
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -106,7 +128,17 @@ def evaluate(
     )
     from .physical import evaluate as evaluate_physical
 
-    report = evaluate_physical(checkpoint, output, num_envs=num_envs, **args)
+    report = evaluate_physical(
+        checkpoint, output, num_envs=num_envs, expected_split=heldout, **args
+    )
+    if heldout is not None:
+        from .metrics import by_source
+
+        report["generalization"] = dict(
+            train_digest=training["content_digest"],
+            heldout_digest=heldout["content_digest"],
+            by_source=by_source(report["clips"]),
+        )
     if reference_policy is not None:
         report["reference_policy"] = reference_policy
     else:
@@ -133,6 +165,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trajectories", type=Path)
     parser.add_argument("--motion-path", type=Path)
+    parser.add_argument(
+        "--generalization",
+        type=Path,
+        help="Score the paired held-out corpus from frame zero",
+    )
     parser.add_argument(
         "--num-envs",
         type=int,

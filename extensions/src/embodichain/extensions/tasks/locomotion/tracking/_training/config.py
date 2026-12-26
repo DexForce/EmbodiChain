@@ -46,6 +46,7 @@ def preset_names() -> tuple[str, ...]:
 _OPTIONAL = {
     "clips": [],
     "motion_path": "",
+    "corpus": "",
     "quaternion_order": "",
     "action_adjoint_max_norm": 0.0,
     "learning_mode": "online",
@@ -211,6 +212,20 @@ def deployment(recipe: dict) -> dict:
     resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
     flow = recipe["workflow"]
     _merge_defaults(options, flow["task_options"])
+    if flow.get("corpus"):
+        if any(
+            flow.get(k) is not None or k in options
+            for k in ("motion_path", "clips", "quaternion_order")
+        ):
+            raise ValueError(
+                "A corpus owns its motion path, complete clip selection and XYZW order"
+            )
+        options["motion_path"] = str(
+            Path(flow["corpus"]).expanduser().resolve() / "train" / "motion.npz"
+        )
+        _merge_defaults(options, {"sampler": {"clusters": 24, "failure_fraction": 0.3}})
+        # Named LAFAN1 anchors belong to the original reference bank only.
+        gym["env"]["extensions"].pop("motion_evaluation", None)
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]

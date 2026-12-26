@@ -171,6 +171,13 @@ low-return and historical low-return distributions. Simultaneous returns in one
 bin are averaged before updating its score. Checkpoints retain motion identity,
 visits, return estimates and historical weights; callers own the sampling RNG.
 
+Set ``MotionStartSamplerCfg.clusters`` to balance the uniform mass over
+occupied reference clusters. With a positive ``failure_fraction``, call
+``record_ends`` on completed rows before reset. Supply their final reference
+frames and physical termination flags, including false flags for timeouts.
+The sampler backs up one bin within each clip and saves failure statistics
+with the return history. Both options default to zero.
+
 .. automodule:: embodichain.data_pipeline.datasets.motion_sampling
    :members:
    :no-index:

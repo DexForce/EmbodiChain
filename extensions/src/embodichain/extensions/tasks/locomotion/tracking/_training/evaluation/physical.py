@@ -64,6 +64,7 @@ def prepare_evaluation(gym: dict) -> dict:
         reset_noise=False,
         domain_randomization=False,
         fixed_clip_assignment=False,
+        sampler={},
     )
     gym["max_episode_steps"] = 2**31 - 1
     return options
@@ -92,6 +93,7 @@ def evaluate(
     output: Path,
     *,
     state: dict,
+    expected_split: dict | None = None,
     num_envs: int | None = None,
     trajectories: Path | None = None,
     quaternion_order: str | None = None,
@@ -139,6 +141,10 @@ def evaluate(
     try:
         current = identity(env)
         verify_deployment(state, current)
+        if expected_split is not None:
+            from embodichain.data_pipeline.datasets._motion_corpus import verify_split
+
+            verify_split(expected_split, env.motion.content_digest, env.motion.names)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),

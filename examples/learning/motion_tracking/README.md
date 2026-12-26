@@ -84,6 +84,118 @@ machine and retains their source notices. The robot description retains its
 upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 `--cache-dir` selects a Hugging Face download cache.
 
+## Build a mixed corpus and hold out crawling
+
+The default deployments keep the original 40 LAFAN1 clips and scoring
+configuration. The optional [mixed recipe](mixed.yaml) combines them with
+24 diverse clips from 32 kneeling candidates. All 24 crawling clips
+(14 source takes) are reserved for generalization. This small split tests an
+unseen motion family. The [PartyMimic project](https://roboparty.github.io/PartyMimic/)
+reports a separate 536-clip benchmark.
+
+### Prepare the sources
+
+Start with the prepared LAFAN1 archives for each robot you plan to run.
+Set `EMBODICHAIN_DATA_ROOT` to their parent. Set `PARTY` to a local
+[PartyMimic checkout](https://github.com/Roboparty/PartyMimic/tree/b8836053acb2f096477b896dd5231e498f073aa9)
+at that revision. Only its 56 G1 motion files are needed. Keep the
+[upstream notices](https://github.com/Roboparty/PartyMimic/blob/b8836053acb2f096477b896dd5231e498f073aa9/THIRD_PARTY_NOTICES.md)
+with source data. No external trainer or additional Python package is required.
+
+Run from the checkout root with a new output directory. The adapter reads
+pelvis-first `body_pos_w`, WXYZ `body_quat_w`, `joint_pos` and `fps`.
+Use input columns in the indicated profile's joint order. Each clip is
+resampled independently at 50 Hz with world-frame velocities.
+
+```bash
+ex=examples/learning/motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+root="$PWD/outputs/mixed-data"
+src="$root/sources"
+raw="$PARTY/assets/motions/kneel_crawl/g1"
+mkdir -p "$src/g1"
+ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" "$src/g1/lafan"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*膝*.npz' --output "$src/g1/kneel"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*爬行*.npz' --output "$src/g1/crawl"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src/g1" --config "$ex/mixed.yaml" --output "$root/g1"
+```
+
+For H1 and RP1, reuse the existing converters and the G1 selection.
+The source directories need the G1 robot model for the converters.
+The split, take IDs, clip names, order and frame counts must match across
+robots. Each robot gets its own state digest.
+
+```bash
+for part in kneel crawl; do
+  ln -s "$src/g1/lafan/robot" "$src/g1/$part/robot"
+done
+for profile in dexforce/h1 roboparty/rp1; do
+  robot=${profile#*/}
+  mkdir -p "$src/$robot"
+  ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" "$src/$robot/lafan"
+  for part in kneel crawl; do
+    python "$ex/retarget_$robot.py" --source "$src/g1/$part" --output "$src/$robot/$part"
+  done
+  python "$ex/prepare_mixture.py" --profile "$profile" --root "$src/$robot" \
+    --config "$ex/mixed.yaml" --selection "$root/g1" --output "$root/$robot"
+done
+```
+
+### Add datasets and control sampling
+
+Each source in `train` or `heldout` names a 50 Hz XYZW MotionLibrary
+archive relative to `--root`. Keep its joint order identical to the profile.
+For an additional source, add e.g. `dance: {path: dance/motion.npz, groups: dance/takes.json}`.
+Use a JSON object mapping every clip name to a global source recording ID
+when different cuts, mirrors or views share a video. Without this file,
+the builder derives IDs by stripping trailing `_p<number>`, `_M` and
+`_mirror` suffixes. Other aliases require explicit IDs. Split checks reject
+shared recordings and identical poses across the pools before selection.
+
+On a training source, `limit` selects whole clips by marginal motion-cluster
+coverage per unit of duration. `clusters` sets the offline cluster count.
+One-second windows overlap by half a second. Their features summarize root
+height, tilt, horizontal speed, yaw rate and joint speed. A diminishing
+gain favors new types over repeated examples. The held-out data never fit
+clusters. Save `manifest.json` alongside `train/motion.npz` and
+`heldout/motion.npz` to reproduce the selection.
+
+### Train and score separately
+
+```bash
+robot=g1                         # also h1 or rp1
+agent=blinkmimic                 # also supermimic or xmimic_v2
+out="outputs/mixed-$robot-$agent"
+python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$agent" \
+  --corpus "$root/$robot" --output "$out" --no-evaluate-final
+python "$ex/evaluate.py" "$out/last.pt" --generalization "$root/$robot" \
+  --num-envs 24 --output "$out/heldout.json"
+```
+
+For a wiring check add `--num-envs 64 --iterations 4` to training.
+For a controlled comparison repeat the full run with each robot and preset,
+keeping data selection, environment count and seed fixed. Use the held-out
+report only after checkpoint choice. It scores every clip from frame zero
+through completion or physical termination. It validates both archive
+identities and reports completion, coverage, normalized return and mean
+per-clip root and body position RMSE in metres by source. Early failures
+contribute their observed prefix. Read coverage together with RMSE.
+
+In a training YAML use `workflow.corpus` with the same directory. With
+a corpus, the default reset distribution reserves 30% for the time bin
+before a recent termination and uses the usual return mixture for the
+remainder. The uniform part of that mixture balances 24 occupied motion
+clusters at most. A trial ending by timeout or reaching the clip end does
+not count as a fall. Without failure history the full budget uses the base
+mixture. To ablate one mechanism, set either
+`workflow.task_options.sampler.clusters: 0` or
+`workflow.task_options.sampler.failure_fraction: 0.0` in nested YAML.
+These controls are independent of world-model replay window sampling.
+
+Omit the corpus to rerun LAFAN1 with its original reset probabilities,
+`score_lafan1.yaml` and deployment-specific evaluation settings. Keep its
+0.82 time-to-threshold series separate from generalization scores.
+
 ## Retarget the G1 library to DexForce H1
 
 After preparing G1, install the matching official extensions and run the

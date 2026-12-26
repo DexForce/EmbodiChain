@@ -40,6 +40,60 @@ with any deployment. The full presets use 60,000 physical collections.
 For the packaged templates, pair ``train-rl --config`` with ``--gym-config``.
 The PPO smoke test uses ``agents/ppo.yaml``.
 
+.. _tracking-mixed-corpus:
+
+Train on mixed references and evaluate unseen motions
+----------------------------------------------------
+
+Keep the default deployments for LAFAN1 regression. To measure transfer,
+prepare separate 50 Hz XYZW archives for each robot. Use the same joint
+order as the deployment. The example recipe combines LAFAN1 and selected
+kneeling motions, reserving every crawl for testing. Its source directories
+are ``lafan``, ``kneel`` and ``crawl``, each containing ``motion.npz``.
+See ``examples/learning/motion_tracking/README.md`` for the pinned
+PartyMimic data, conversion commands and usage terms.
+
+Use one reference robot for diversity selection. Pass its corpus directory
+to ``--selection`` for every other robot so that differences in retargeting
+cannot change which clips are selected. Run from the repository root after
+preparing the sources. Use a fresh output directory for each build.
+
+.. code-block:: bash
+
+   task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+   ex=examples/learning/motion_tracking
+   root=outputs/mixed-data
+   python "$ex/prepare_mixture.py" --profile unitree/g1 --config "$ex/mixed.yaml" --root "$root/sources/g1" --output "$root/g1"
+   python "$ex/prepare_mixture.py" --profile dexforce/h1 --config "$ex/mixed.yaml" --root "$root/sources/h1" --selection "$root/g1" --output "$root/h1"
+   python "$ex/prepare_mixture.py" --profile roboparty/rp1 --config "$ex/mixed.yaml" --root "$root/sources/rp1" --selection "$root/g1" --output "$root/rp1"
+
+Define additional named sources under ``train`` and ``heldout`` in a copy
+of ``mixed.yaml``. The optional ``groups`` file maps clip names to original
+recording IDs shared by related cuts, mirrors and views. Supply it whenever
+file stems do not identify the original take. Only training sources accept
+``limit`` and ``clusters`` for offline motion diversity selection.
+
+.. code-block:: bash
+
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic \
+     --corpus "$root/g1" --output outputs/g1-mixed --no-evaluate-final
+   python "$ex/evaluate.py" outputs/g1-mixed/last.pt --generalization "$root/g1" \
+     --num-envs 24 --output outputs/g1-mixed/heldout.json
+
+The training YAML equivalent is ``workflow.corpus``. This setting owns the
+archive and clip list. Initial states use a cluster-balanced exploration
+share and recent failures direct 30% of resets to the preceding time bin
+within the same clip. Set ``clusters`` or ``failure_fraction`` under
+``workflow.task_options.sampler`` to zero to disable either mechanism.
+``workflow.method.sampling`` separately controls world-model replay.
+
+Keep the held-out split out of checkpoint selection. The evaluator checks
+the saved training digest and held-out archive against the manifest.
+It uses the common full-clip protocol without LAFAN1 contact anchors.
+Inspect ``generalization.by_source`` for completion and coverage alongside
+root and body position RMSE in metres. Errors for early failures use only
+measured frames. A short prefix can have low error despite failing the clip.
+
 .. _tracking-ablations:
 
 Change one learning component

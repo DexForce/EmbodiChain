@@ -73,6 +73,14 @@ for drive tables, foot collision pads, joint order and optional signed symmetry.
 `MotionTrackingEnv` owns the Gym lifecycle and pre-reset measurements.
 PPO and model-based recipes use the same physical task registration.
 
+The optional `workflow.corpus` binds the complete training split built by
+`examples/learning/motion_tracking/prepare_mixture.py`. Dataset selection and
+recording isolation live in `data_pipeline/datasets/_motion_corpus.py`.
+`motion_sampling.py` records actual termination bins before reset. These
+physical starts are independent of learning-window sampling. Only the
+standalone evaluator selects the paired held-out split via `--generalization`.
+It verifies both motion identities and uses task scoring without LAFAN1 anchors.
+
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.

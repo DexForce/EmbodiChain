@@ -82,6 +82,7 @@ def canonical_recipe(config: dict[str, Any]) -> dict[str, Any]:
         "episode_context_in_info",
         "wm_checkpoint",
         "motion_path",
+        "corpus",
     ):
         result["workflow"].pop(key, None)
     method = result["workflow"]["method"]

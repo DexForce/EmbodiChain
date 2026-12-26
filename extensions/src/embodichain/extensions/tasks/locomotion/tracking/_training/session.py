@@ -110,6 +110,17 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.env = build_measured_env(gym, flow)
         self.imagined = None
         try:
+            if flow.get("corpus"):
+                from embodichain.data_pipeline.datasets._motion_corpus import (
+                    read_manifest,
+                    verify_split,
+                )
+
+                verify_split(
+                    read_manifest(Path(flow["corpus"]).expanduser())["train"],
+                    self.env.motion.content_digest,
+                    self.env.motion.names,
+                )
             self.env.reset(seed=flow["seed"])
             self._setup_learning()
             self.identity = training_identity(

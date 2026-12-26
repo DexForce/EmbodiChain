@@ -444,3 +444,69 @@ def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_p
     equivalent = resolved(0.0, 100, 1.0)
     assert signature(original) == signature(equivalent)
     assert signature(original) != signature(resolved(0.0, 100, 0.5))
+
+
+@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, method):
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
+    )
+
+    for robot in ("g1", "h1", "rp1"):
+        recipe = _load_recipe(f"{method}.{robot}")
+        baseline = compose(recipe, tmp_path)
+        original = deployment(baseline)["env"]["extensions"]
+        _, defaults = resolve_options(original["motion_tracking"])
+        assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
+        assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
+        recipe["workflow"]["corpus"] = str(tmp_path)
+        config = compose(recipe, tmp_path)
+        extensions = deployment(config)["env"]["extensions"]
+        _, mixed = resolve_options(extensions["motion_tracking"])
+        assert mixed.motion_path == str(tmp_path / "train/motion.npz")
+        assert mixed.adaptive_sampling and mixed.sampler.clusters == 24
+        assert mixed.sampler.failure_fraction == 0.3
+        assert "motion_evaluation" not in extensions
+        assert canonical_recipe(config) == canonical_recipe(baseline)
+    recipe["workflow"]["task_options"] = {"sampler": {"failure_fraction": 0.0}}
+    options = deployment(compose(recipe, tmp_path))["env"]["extensions"][
+        "motion_tracking"
+    ]
+    assert options["sampler"] == {"clusters": 24, "failure_fraction": 0.0}
+    recipe["workflow"]["clips"] = ["only-one"]
+    with pytest.raises(ValueError, match="complete clip selection"):
+        deployment(compose(recipe, tmp_path))
+
+
+def test_generalization_reports_each_source_including_early_terminations():
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+        by_source,
+    )
+
+    good = dict(
+        complete=True,
+        measured_steps=50,
+        tracking_rmse={"root_pos": 0.1, "body_pos": 0.04},
+        coverage=1.0,
+        normalized_return=0.9,
+        end_reasons=["reference_end"],
+    )
+    early = dict(
+        complete=False,
+        measured_steps=5,
+        tracking_rmse={"root_pos": 0.3, "body_pos": 0.12},
+        coverage=0.1,
+        normalized_return=0.05,
+        end_reasons=["height"],
+    )
+    groups = by_source(
+        [
+            dict(clip="ground/a", **good),
+            dict(clip="ground/b", **early),
+            dict(clip="dance/c", **good),
+        ]
+    )
+    assert groups["dance"]["success_rate"] == 1
+    assert groups["ground"]["success_rate"] == 0.5
+    assert groups["ground"]["root_pos_rmse_m"] == pytest.approx(0.2)
+    assert groups["ground"]["body_pos_rmse_m"] == pytest.approx(0.08)
