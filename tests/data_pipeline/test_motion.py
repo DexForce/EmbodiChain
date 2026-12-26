@@ -120,6 +120,27 @@ def test_csv_resampling_constant_translation_and_rotation(
         MotionLibrary.from_npz(archive, ["joint"], quaternion_order="wxyz")
 
 
+@pytest.mark.parametrize(("width", "expected"), [(1, [0, 1, 2]), (2, [0, 0, 1])])
+def test_motion_start_bins_only_cover_frames_with_successors(
+    width: int, expected: list[int]
+) -> None:
+    from embodichain.data_pipeline.datasets.motion_sampling import (
+        MotionStartSampler,
+        MotionStartSamplerCfg,
+    )
+
+    library = MotionLibrary(*data(), [3, 2], ["a", "b"], ["hinge"], 50)
+    sampler = MotionStartSampler(library, MotionStartSamplerCfg(bin_seconds=width / 50))
+    starts = torch.tensor([0, 1, 3])
+    sampler.update(starts, torch.ones(3))
+    assert sampler.bins(starts).tolist() == expected
+    assert sampler.bins(torch.tensor([2, 4])).tolist() == expected[1:]
+    # Every bin can receive a return, including at the boundary between clips.
+    assert sampler.scores.tolist() == [1.0] * (max(expected) + 1)
+    frames = sampler.sample(100, torch.Generator().manual_seed(7))
+    assert set(frames.tolist()) == {0, 1, 3}
+
+
 def test_motion_start_sampling_merges_duplicate_returns_and_restores_distribution():
     from embodichain.data_pipeline.datasets.motion_sampling import (
         MotionStartSampler,

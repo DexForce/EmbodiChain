@@ -851,6 +851,39 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_restored_kinematic_model_can_compile_before_normalization() -> None:
+    """A resumed fit can skip normalization on its first update."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.components import (
+        WorldModelCfg,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+        build_model,
+    )
+
+    fixture = Path(__file__).parents[1] / "fixtures/kinematics/seven_dof.urdf"
+    env = SimpleNamespace(
+        urdf=fixture.read_text(),
+        names=tuple(f"j{i}" for i in range(7)),
+        rest=torch.zeros(7),
+        task=SimpleNamespace(dof=7),
+        context_dim=0,
+        step_dt=0.02,
+        device=torch.device("cuda"),
+    )
+    cfg = WorldModelCfg(hidden_dims=[32], amp_bfloat16=False).to_dict()
+    model = build_model(env, cfg)
+    state = torch.zeros(4, model.state_dim, device=env.device)
+    state[:, 3:12] = torch.eye(3, device=env.device).flatten()
+    action = torch.randn(4, 7, device=env.device)
+    model.update_normalization(state, action, state)
+    restored = build_model(env, cfg)
+    restored.load_state_dict(model.state_dict())
+    compiled = torch.compile(restored, backend="eager", fullgraph=True)
+    torch.testing.assert_close(compiled(state, action), model(state, action))
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
 @pytest.mark.parametrize("context_dim", [0, 3])
 def test_world_graph_gradients_and_restore(context_dim: int) -> None:
     """Exercise H1's empty context and G1's weighted, contextual loss across replay."""

@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Physical collection and dynamics shared by online learning and frozen evaluation."""
 
@@ -75,7 +63,7 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         model_type, config_type = StructuredModel, StructuredCfg
         options.update(hidden_norm=cfg["hidden_norm"], substeps=env.solver_steps)
     options["step_dt"] = env.step_dt
-    return model_type(
+    model = model_type(
         env.urdf,
         config_type(
             **options,
@@ -88,6 +76,10 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
             amp_bfloat16=cfg["amp_bfloat16"],
         ),
     ).to(env.device)
+    if cfg["kind"] == "kinematic":
+        # A resumed fit may enter a full graph before its first normalization update.
+        model._geometry(model.resting_position.device)
+    return model
 
 
 def build_replay(

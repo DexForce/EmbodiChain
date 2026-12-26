@@ -650,8 +650,18 @@ def _train_and_resume(directory: str) -> None:
     root = Path(directory)
     for name in ("supermimic", "blinkmimic", "xmimic_v2"):
         cfg = _recipe(name)
-        cfg["trainer"]["num_envs"] = 8
+        # The fixed single-clip deployment never needs an environment RNG.
+        fixed = name == "supermimic"
+        cfg["trainer"]["num_envs"] = 1 if fixed else 8
         flow = cfg["workflow"]
+        if fixed:
+            flow["task_options"].update(
+                fixed_clip_assignment=True,
+                adaptive_sampling=False,
+                random_start=False,
+                reset_noise=False,
+                domain_randomization=False,
+            )
         flow["learning_batch"] = 8
         flow["paired_ablation"] = name == "xmimic_v2"
         execution = flow["execution"]
@@ -701,7 +711,7 @@ def _train_and_resume(directory: str) -> None:
             assert not torch.equal(before, run.policy.actor.decoder[-1].weight)
             assert (
                 first["physical_steps"]
-                == (16 + math.ceil(1 / flow["updates_per_collect"])) * 8
+                == (16 + math.ceil(1 / flow["updates_per_collect"])) * e.num_envs
             )
             assert first["imagined_steps"] == 4 * 8
             assert run.snapshot()["identity"]["observation"]["reference_displacement"]
@@ -721,6 +731,8 @@ def _train_and_resume(directory: str) -> None:
             boundary = run.schedule.policy_updates
             run.checkpoint(root / "latest.pt")
             full = load_evaluation_state(root / "latest.pt")
+            if fixed:
+                assert full["simulation"]["environment_rng"] == {}
             assert ("ema" in full) == (name != "supermimic")
             run.save_policy(root / "policy.pt")
             exported = load_evaluation_state(root / "policy.pt")
@@ -798,7 +810,7 @@ def _train_and_resume(directory: str) -> None:
                 offsets
             )
             policy = load_policy(e, snapshot["policy"])
-            assert policy.actor(e.get_obs()["policy"]).shape == (8, 31)
+            assert policy.actor(e.get_obs()["policy"]).shape == (e.num_envs, 31)
             if name == "supermimic":
                 contact = physical.score(e, policy, max_steps=3)
                 assert contact["protocol"]["protocol"] == "task"

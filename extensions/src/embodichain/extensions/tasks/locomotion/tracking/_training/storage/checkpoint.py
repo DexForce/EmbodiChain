@@ -220,7 +220,9 @@ class TrackingCheckpoints:
                 imagination_rng=self.imagined._generator.get_state(),
                 environment_rng={
                     name: gen.get_state()
-                    for name, gen in self.env._component_generators.items()
+                    for name, gen in getattr(
+                        self.env, "_component_generators", {}
+                    ).items()
                 },
             ),
             invalid_transitions=self.invalid_transitions,
