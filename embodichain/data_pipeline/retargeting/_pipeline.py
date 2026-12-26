@@ -312,7 +312,7 @@ def retarget(
         return Converter(*args)
 
     meta = dict(
-        version=8,
+        version=9,
         source=_fingerprint(source_profile),
         target=_fingerprint(target_profile),
         device=str(torch.device(device)),

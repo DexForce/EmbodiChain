@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Clip-local horizontal support constraints for 50 Hz motion."""
+"""Clip-local sole contact constraints for 50 Hz motion."""
 
 from __future__ import annotations
 
@@ -93,6 +93,26 @@ def _displacement(target: Feet, travel: torch.Tensor, base: np.ndarray) -> np.nd
     ).cpu().numpy() + np.diff(base, axis=0)[:, None]
 
 
+def _foot_shifts(
+    target: Feet,
+    travel: torch.Tensor,
+    anchor: torch.Tensor,
+    weight: torch.Tensor,
+    radius: float,
+) -> np.ndarray:
+    """Solve each foot independently, including the smoothed global hip trajectory."""
+    base = gaussian_filter1d(anchor.cpu().numpy(), 1.5, axis=0, mode="nearest")
+    delta = _displacement(target, travel, base)
+    confidence = weight.cpu().numpy()
+    return np.stack(
+        [
+            _offset(delta[:, i : i + 1], confidence[:, i : i + 1], radius)
+            for i in range(2)
+        ],
+        axis=1,
+    )
+
+
 def leg_offsets(
     source: Feet,
     target: Feet,
@@ -107,16 +127,7 @@ def leg_offsets(
     Follow one material point through each interval. A raised target sole
     still needs a normal correction even when friction cannot hold it.
     """
-    base = gaussian_filter1d(anchor.cpu().numpy(), 1.5, axis=0, mode="nearest")
-    delta = _displacement(target, travel, base)
-    confidence = _confidence(source).cpu().numpy()
-    xy = np.stack(
-        [
-            _offset(delta[:, i : i + 1], 6 * confidence[:, i : i + 1], 0.025)
-            for i in range(2)
-        ],
-        axis=1,
-    )
+    xy = _foot_shifts(target, travel, anchor, 6 * _confidence(source), 0.025)
     # The two constraints use different evidence. A sliding but planted
     # source can still support weight. Release both feet during flight.
     support = 1 - (source.height / 0.03).clamp(0, 1)
@@ -125,6 +136,38 @@ def leg_offsets(
     normal = shorten - support * gap.clamp(0, 0.03)
     offset = np.concatenate([xy * 1.35, normal.cpu().numpy()[..., None]], axis=2)
     return normal.new_tensor(gaussian_filter1d(offset, 0.8, axis=0, mode="nearest"))
+
+
+def contact_offsets(
+    source: Feet,
+    target: Feet,
+    travel: torch.Tensor,
+    anchor: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Separate normal support from sticking friction after whole-body IK.
+
+    Ground the source's low, level soles even with small clearance offsets.
+    Release the normal on rising and falling steps. Only slow material
+    points also resist tangential motion, so a deliberate slide remains free.
+    """
+    motion = source.displacements()
+    speed = motion[..., 2].abs()
+    vertical = torch.zeros_like(source.height)
+    vertical[1:] = speed
+    vertical[:-1] = torch.maximum(vertical[:-1], speed)
+    low = 1 - ((source.height - 0.018) / 0.027).clamp(0, 1)
+    planted = low * torch.exp(-(vertical / 0.006).square())
+    weight = torch.minimum(planted[1:], planted[:-1])
+    weight *= torch.exp(-motion.square().sum(-1) / 0.004**2)
+    xy = _foot_shifts(target, travel, anchor, 90 * weight, 0.045)
+    # Split a support height mismatch across the two legs. The opposite
+    # leg can shorten even when the supporting knee is fully extended.
+    gap = (target.height - target.height.amin(1, keepdim=True)).clamp(
+        max=0.032
+    ) * planted
+    normal = -0.8 * gap + 0.5 * gap.flip(1)
+    offset = torch.cat((travel.new_tensor(xy), normal[..., None]), dim=2)
+    return offset, planted.amax(1)
 
 
 def stabilize(
@@ -140,7 +183,7 @@ def stabilize(
     # forefoot for both endpoints, even if a different pad is lowest next.
     weight = (_confidence(source) * _stance(target)).cpu().numpy()
     displacement = _displacement(target, travel, base)
-    shift = _offset(displacement, weight, radius)
+    shift = _offset(displacement, 4 * weight, radius)
     corrected = displacement + np.diff(shift, axis=0)[:, None]
     return base + shift, dict(
         support_weight=float(weight.sum()),

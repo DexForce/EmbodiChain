@@ -92,9 +92,18 @@ provide signed hip roll seeds, ``foot_gap`` in meters and
 A first parallel Newton IK fit estimates hip height and sole positions.
 The target's ``leg_adjustment`` caps stance-leg shortening in meters.
 A second parallel fit adjusts ankle goals using independent floor gaps
-and horizontal material-point velocities. A rejected projection retries
-the nominal fit. The CPU contact solver uses
-MuJoCo Jacobians for ground and self contacts with 200 Hz checks.
+and horizontal material-point velocities. A batched point-Jacobian step
+then uses only the URDF joints unique to each leg. Vertical travel releases
+ground support during a step. Fast tangential motion releases sticking
+friction independently, allowing a planted foot to slide.
+
+The CPU contact solver uses MuJoCo Jacobians for ground and self contacts
+with 200 Hz checks. Only unresolved contact windows are retried after
+the main sweep. Each window includes both endpoints of a failed subframe
+and 40 frames of context on each side. Interior seams stay fixed during
+the final speed and collision checks. In ``quality.json``,
+``residual_windows`` counts merged windows and ``residual_frames``
+counts the frames processed across all such attempts, including padding.
 The solver retries difficult shoulder escapes locally and can tilt the
 root by up to five degrees about the hips during non-foot floor contact.
 A clip-local banded solve reduces horizontal motion at supporting heel

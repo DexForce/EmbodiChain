@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Bounded alternatives for contact windows with excessive vertical correction."""
+"""Bounded local repair of residual contacts and excessive vertical correction."""
 
 from __future__ import annotations
 
@@ -127,6 +127,94 @@ def _balance(
         yield proposal, tilt
 
 
+def _windows(active: np.ndarray) -> np.ndarray:
+    """Merge nearby conflicts and pad by 40 frames on each side."""
+    mask = maximum_filter1d(active, 81)
+    return np.flatnonzero(np.diff(np.r_[False, mask, False])).reshape(-1, 2)
+
+
+def _pin(candidate: np.ndarray, current: np.ndarray, inner: slice) -> None:
+    """Preserve two frames at each interior seam and thus its swept samples."""
+    if inner.start:
+        candidate[: inner.start] = current[: inner.start]
+    if inner.stop:
+        candidate[inner.stop :] = current[inner.stop :]
+
+
+def _validated_depth(projector: Projector, candidate: np.ndarray) -> np.ndarray | None:
+    if np.any(abs(np.diff(candidate[:, 7:], axis=0)) > projector.rates + 1e-6):
+        return None
+    floor, depth, _ = projector.inspect(swept(candidate))
+    if depth.max() > _SELF_TOLERANCE or floor.max() > 1e-6:
+        return None
+    return depth
+
+
+def _blend(
+    projector: Projector, nominal: np.ndarray, ref: np.ndarray, inner: slice
+) -> np.ndarray:
+    """Fade the nominal pose at interior seams without a quaternion flip."""
+    other = nominal.copy()
+    quat = other[:, 3:7]
+    quat[(quat * ref[:, 3:7]).sum(1) < 0] *= -1
+    fade = np.ones((len(ref), 1))
+    ramp = np.arange(len(ref))[:, None] / 10
+    if inner.start:
+        fade = np.minimum(fade, ramp)
+    if inner.stop:
+        fade = np.minimum(fade, ramp[::-1])
+    other = ref + fade * (other - ref)
+    other[:, 3:7] /= np.linalg.norm(other[:, 3:7], axis=1, keepdims=True)
+    other[:, 2] = np.maximum(other[:, 2], ref[:, 2])
+    other[:, 7:] = limit_rate(other[:, 7:], projector.rates)
+    return other
+
+
+def repair_residuals(
+    projector: Projector,
+    source: np.ndarray,
+    nominal: np.ndarray,
+    spread: np.ndarray | None,
+    stored: np.ndarray,
+    depths: np.ndarray,
+    opening: np.ndarray,
+    retry: np.ndarray,
+) -> tuple[int, int]:
+    """Replace only unresolved swept contacts, retaining both validated seams."""
+    # Include both endpoints of every failed subframe and pad by 40 frames.
+    failed = np.flatnonzero(depths > _SELF_TOLERANCE)
+    active = np.zeros(len(source), bool)
+    active[failed // 4] = True
+    active[(failed + 3) // 4] = True
+    windows = _windows(active)
+    repaired = 0
+    for start, end in windows:
+        region = slice(start, end)
+        fixed = stored[region]
+        ref = source[region]
+        inner = slice(2 if start else 0, -2 if end < len(stored) else None)
+        for seed in (_blend(projector, nominal[region], fixed, inner), ref):
+            repaired += end - start
+            try:
+                option, _, opened, retried, _ = projector._solve(
+                    seed.copy(), None if spread is None else spread[region], 0.42, 130
+                )
+            except _Infeasible:
+                continue
+            _pin(option, fixed, inner)
+            depth = _validated_depth(projector, option)
+            if depth is None:
+                continue
+            fixed[:] = option
+            depths[4 * start : 4 * end - 3] = depth
+            opening[region][inner] = opened[inner]
+            retry[region][inner] = retried[inner]
+            break
+        else:
+            raise _Infeasible(f"Unresolved swept contact in frames [{start}, {end})")
+    return len(windows), int(repaired)
+
+
 def refine_windows(
     projector: Projector,
     source: np.ndarray,
@@ -140,30 +228,23 @@ def refine_windows(
     """Keep the feasible input unless a complete lower-cost sweep passes checks."""
     lift = stored[:, 2] - source[:, 2]
     deep = (lift > 0.06) if projector.frames else np.zeros(len(lift), bool)
-    mask = maximum_filter1d(retry | deep, 81)
-    edges = np.flatnonzero(np.diff(np.r_[False, mask, False]))
     retries = accepted = 0
     angle = 0.0
-    for start, end in edges.reshape(-1, 2):
+    for start, end in _windows(retry | deep):
         region = slice(start, end)
         ref = source[region]
         current = stored[region]
 
-        # Two unchanged boundary frames isolate the exact swept intervals
-        # at both seams from all other edits in this clip.
+        inner = slice(2 if start else 0, -2 if end < len(stored) else None)
+
         def accept(candidate: np.ndarray) -> bool:
-            if start:
-                candidate[:2] = current[:2]
-            if end < len(stored):
-                candidate[-2:] = current[-2:]
+            _pin(candidate, current, inner)
             # The source outside this window remains untouched. Reject
             # attempts that introduce a discontinuity at the inner seams.
             if (
                 np.max(abs(np.diff(candidate[:, 2])), initial=0)
                 > np.max(abs(np.diff(current[:, 2])), initial=0) + 0.01
             ):
-                return False
-            if np.any(abs(np.diff(candidate[:, 7:], axis=0)) > projector.rates + 1e-6):
                 return False
             if (candidate[:, 2] - ref[:, 2]).max() > (
                 current[:, 2] - ref[:, 2]
@@ -177,30 +258,28 @@ def refine_windows(
                 return False
             if _cost(projector, candidate, ref) >= _cost(projector, current, ref):
                 return False
-            floor, depth, _ = projector.inspect(swept(candidate))
-            if depth.max() > _SELF_TOLERANCE or floor.max() > 1e-6:
+            depth = _validated_depth(projector, candidate)
+            if depth is None:
                 return False
             depths[4 * start : 4 * end - 3] = depth
             current[:] = candidate
             return True
 
         if retry[region].any():
-            # Retry two shoulder angles and at most one nominal fit. If a
+            # Retry two shoulder angles before the nominal and half steps. If a
             # stance correction trapped the arm, try the nominal leg pose
             # locally. Fade into the current path before checking the seams.
             improved = False
             attempts = [(ref, 0.0), (ref, 0.16)]
             if nominal is not None:
-                other = nominal[region].copy()
-                quat = other[:, 3:7]
-                quat[(quat * ref[:, 3:7]).sum(1) < 0] *= -1
-                distance = np.arange(len(ref))
-                fade = np.minimum(distance, distance[::-1])[:, None] / 10
-                other = ref + fade.clip(0, 1) * (other - ref)
-                other[:, 3:7] /= np.linalg.norm(other[:, 3:7], axis=1, keepdims=True)
-                other[:, 2] = np.maximum(other[:, 2], ref[:, 2])
-                other[:, 7:] = limit_rate(other[:, 7:], projector.rates)
+                other = _blend(projector, nominal[region], ref, inner)
                 attempts.append((other, 0.0))
+                # A nominal restart can move an arm to the opposite side
+                # of a contact. Backtrack halfway from the feasible joints
+                # before giving up, keeping the original root height goal.
+                middle = ref.copy()
+                middle[:, 7:] = 0.5 * (other[:, 7:] + current[:, 7:])
+                attempts.append((middle, 0.0))
             for seed, roll in attempts:
                 if seed is not ref and improved:
                     break
@@ -216,7 +295,6 @@ def refine_windows(
                     continue
                 if accept(option):
                     # Keep the diagnostics of the unchanged seam frames.
-                    inner = slice(2 if start else 0, -2 if end < len(stored) else None)
                     opening[region][inner] = opened[inner]
                     accepted += 1
                     improved = True

@@ -340,7 +340,11 @@ def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
 
 def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
     """A common root correction cannot resolve two opposite slips."""
-    from embodichain.data_pipeline.retargeting._support import Feet, leg_offsets
+    from embodichain.data_pipeline.retargeting._support import (
+        Feet,
+        contact_offsets,
+        leg_offsets,
+    )
 
     n = 32
     zero = torch.zeros(n, 2, 3)
@@ -359,6 +363,119 @@ def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
     assert (offset[:, 1, 2] < 0).all()
     flying = foot._replace(height=torch.ones(n, 2))
     torch.testing.assert_close(leg_offsets(flying, high, *args), zero)
+
+    # Small source pad offsets must not turn a stance into a swing.
+    low = foot._replace(height=torch.full_like(foot.height, 0.014))
+    residual, support = contact_offsets(low, high, *args[:2])
+    torch.testing.assert_close(support, torch.ones_like(support))
+    assert residual[-1, 0, 0] < 0 < residual[-1, 1, 0]
+    assert (residual[:, 0, 2] > 0).all() and (residual[:, 1, 2] < 0).all()
+    # During a deliberate horizontal slide the normal still applies.
+    moving = zero.clone()
+    moving[:, :, 0] = torch.arange(n)[:, None] * 0.03
+    slide, support = contact_offsets(low._replace(position=moving), high, *args[:2])
+    torch.testing.assert_close(slide[..., :2], zero[..., :2])
+    torch.testing.assert_close(slide[..., 2], residual[..., 2])
+    moving[:, :, 2] = moving[:, :, 0]
+    for src in (flying, low._replace(position=moving)):
+        free, support = contact_offsets(src, high, *args[:2])
+        torch.testing.assert_close(free, zero)
+        torch.testing.assert_close(support, torch.zeros_like(support))
+
+
+def test_contact_jacobian_leaves_the_shared_waist_fixed(tmp_path: Path) -> None:
+    """A rotated, chest-rooted tree with a hinge, a slide and shuffled columns."""
+    from embodichain.data_pipeline.retargeting._rig import Skeleton
+
+    xml = []
+    for link in FRAMES:
+        pad = (
+            '<collision><geometry><sphere radius="0.02"/></geometry></collision>'
+            if link.endswith("_ankle")
+            else ""
+        )
+        xml.append(f'<link name="{link}">{pad}</link>')
+        if link == "chest":
+            continue
+        parent, kind, axis = {
+            "pelvis": ("chest", "revolute", "0 0 1"),
+            "left_hip": ("pelvis", "revolute", "0 -1 0"),
+            "left_ankle": ("left_hip", "fixed", "1 0 0"),
+            "right_ankle": ("pelvis", "prismatic", "2 0 0"),
+        }.get(link, ("pelvis", "fixed", "1 0 0"))
+        xml.append(
+            f'<joint name="{link}" type="{kind}"><parent link="{parent}"/>'
+            f'<child link="{link}"/><origin xyz="0 0 -0.3"/>'
+            f'<axis xyz="{axis}"/><limit lower="-3" upper="3"/></joint>'
+        )
+    path = tmp_path / "legs.urdf"
+    path.write_text('<robot name="legs">' + "".join(xml) + "</robot>")
+    rig = RetargetRig(
+        asset=path,
+        joints=("right_ankle", "pelvis", "left_hip"),
+        rest=(0.0,) * 3,
+        speed_limit=1.0,
+        root="chest",
+        frames={n: n for n in FRAMES},
+    )
+    skeleton = Skeleton(rig, torch.device("cpu"))
+    poses = torch.zeros((2, 10))
+    poses[:, 6] = 1
+    poses[:, 8] = torch.pi / 2
+    feet = skeleton.feet(*skeleton.forward(poses))
+    points = feet.position + (feet.rotation @ feet.local[..., None]).squeeze(-1)
+    desired = torch.zeros_like(points)
+    desired[0, 0, 1] = desired[1, 1, 1] = 0.005
+    result = skeleton.correct_feet(poses, points, desired)
+    torch.testing.assert_close(result[:, 1], poses[:, 8])
+    assert result[0, 0] == result[1, 2] == 0
+    moved = skeleton.feet(*skeleton.forward(torch.cat((poses[:, :7], result), 1)))
+    actual = moved.position + (moved.rotation @ feet.local[..., None]).squeeze(-1)
+    assert ((actual - points - desired).norm(dim=-1).amax(1) < 0.002).all()
+
+
+def test_repair_only_the_window_around_a_trapped_subframe() -> None:
+    """The slider cannot separate the spheres along the midpoint normal."""
+    import mujoco as mj
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+        Projector,
+        swept,
+    )
+
+    model = mj.MjModel.from_xml_string("""
+    <mujoco>
+      <option><flag filterparent="disable"/></option>
+      <worldbody>
+        <body>
+          <freejoint/>
+          <geom type="sphere" size="0.05"/>
+          <body pos="0 0.08 0">
+            <joint name="x" type="slide" axis="1 0 0" range="-1 1"/>
+            <geom type="sphere" size="0.05"/>
+          </body>
+        </body>
+      </worldbody>
+    </mujoco>""")
+    projector = Projector(model, ("x",), (25.0,), {})
+    poses = np.zeros((256, 8))
+    poses[:, 6] = 1
+    poses[:, 7] = -0.2
+    poses[128, 7] = 0.2
+    assert not projector.inspect(poses)[1].any()
+    assert np.count_nonzero(projector.inspect(swept(poses))[1]) == 2
+    nominal = poses.copy()
+    nominal[:, 6] = -1
+    nominal[:, 7] = -0.35
+    fixed, stats = projector.refine(poses, nominal=nominal)
+    assert stats["residual_windows"] == 1
+    assert stats["residual_frames"] == 83
+    np.testing.assert_array_equal(fixed[:89], poses[:89].astype(np.float32))
+    np.testing.assert_array_equal(fixed[-88:], poses[-88:].astype(np.float32))
+    assert (fixed[:, 6] == 1).all()
+    assert (abs(np.diff(fixed[:, 7])) <= projector.rates[0]).all()
+    assert not projector.inspect(swept(fixed))[1].any()
+    with pytest.raises(ValueError, match="Unresolved swept contact"):
+        projector.refine(poses, nominal=poses)
 
 
 def test_project_swept_contact_between_clear_keyframes() -> None:

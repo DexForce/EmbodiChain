@@ -96,8 +96,11 @@ loads each robot's `retargeting.yaml` and calibrated collision asset.
 projection, including local retries and bounded non-foot contact repair.
 The target rig owns IK weights, hip anchoring, stance correction radius
 and leg shortening and opening limits. `retargeting/_support.py` separates
-sole normal gaps and material-point motion before the second batched IK fit.
-It stabilizes horizontal travel after projection with zero extra shift at
+normal support and material-point slip for the second fit and the batched
+leg correction. Derive each leg from the configured ankle ancestry and
+exclude shared joints. Retry residual swept contacts on merged, padded
+intervals and recheck both seams before accepting a replacement.
+Stabilize horizontal travel after projection with zero extra shift at
 the clip origin. Score fixed source intervals independently of its
 soft contact weights.
 Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned

@@ -175,7 +175,10 @@ class Projector:
         states[:, self.columns] = x
         for i, pose in enumerate(states):
             d.qpos[:] = pose
-            mj.mj_fwdPosition(m, d)
+            # Contact normals and point Jacobians need kinematics and
+            # collision detection, but no mass or constraint factorization.
+            mj.mj_fwdKinematics(m, d)
+            mj.mj_collision(m, d)
             if not d.ncon:
                 continue
             contacts = []
@@ -324,16 +327,27 @@ class Projector:
         q[:] /= np.linalg.norm(q, axis=1, keepdims=True)
         joints = x[:, 7:]
         joints[:] = limit_rate(joints.clip(*self.bounds), self.rates)
-        from ._recovery import refine_windows
+        from ._recovery import refine_windows, repair_residuals
 
         stored, depths, opening, retry, passes = self._solve(
-            x.copy(), spread, 0.42, 48 if nominal is not None else 130
+            x.copy(),
+            spread,
+            0.42,
+            16 if nominal is not None else 130,
+            local_retry=nominal is not None,
         )
+        windows = frames = 0
+        if nominal is not None and depths.max() > _SELF_TOLERANCE:
+            windows, frames = repair_residuals(
+                self, x, nominal, spread, stored, depths, opening, retry
+            )
         diagnostics = refine_windows(
             self, x, spread, stored, depths, opening, retry, nominal
         )
         return stored, dict(
             projection_passes=passes,
+            residual_windows=windows,
+            residual_frames=frames,
             abduction_frames=int(opening.sum()),
             max_joint_correction_rad=float(abs(stored[:, 7:] - joints).max()),
             self_penetration_m=float(depths.max()),
@@ -348,6 +362,8 @@ class Projector:
         spread: np.ndarray | None,
         shoulder_roll: float,
         max_passes: int,
+        *,
+        local_retry: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
         """Project one independent trajectory or retry a padded conflict window."""
         joints = x[:, 7:]
@@ -377,6 +393,10 @@ class Projector:
             # exact vertical slack. Shallow stance contacts need no limb edits.
             deep = (floor > _FLOOR_STEP) & relieve
             if depths.max() <= _SELF_TOLERANCE and not deep.any():
+                break
+            # The final pass only validates the stored pose. Further work,
+            # if needed, is restricted to the unresolved intervals below.
+            if attempt + 1 == max_passes:
                 break
             solve = (depth > (_SELF_TOLERANCE / 2)) | deep
             active = index[solve]
@@ -442,7 +462,7 @@ class Projector:
             index = np.flatnonzero(
                 np.r_[np.repeat(touch, 4), changed[-1]] | (depths > _SELF_TOLERANCE)
             )
-        if depths.max() > _SELF_TOLERANCE:
+        if not local_retry and depths.max() > _SELF_TOLERANCE:
             raise _Infeasible(
                 f"Residual swept self penetration {depths.max()*1000:.3f} mm"
             )

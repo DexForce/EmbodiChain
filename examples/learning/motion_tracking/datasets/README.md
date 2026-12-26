@@ -258,9 +258,24 @@ penalizes the horizontal velocity of its contact point, including foot roll.
 Source motion and clearance control the weight. Release the goal during
 flight. These are soft kinematic targets inspired by
 [FRAX support planning](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/retarget/frax_backend/support.py).
-The solver still processes frames in parallel. A failed 48-pass projection
-of the second fit retries the first fit with the full 130-pass budget.
-The selected candidate must pass the same checks before publication.
+After the second fit, a damped point-Jacobian step corrects remaining
+sole motion in parallel on the IK device. Each ankle can use only movable
+joints below the feet's common ancestor. The URDF supplies each joint axis
+and type, so shared waist coordinates and the root stay fixed in this step.
+At 50 Hz, a sole up to 18 mm from the plane gets full height weight, which
+fades to zero at 45 mm. Vertical travel reduces the weight on both sides of
+a step. A low foot can slide without losing normal support. The two legs
+share height correction when one is nearly straight. Joint and rate limits
+apply again before projection.
+
+Projection checks the stance fit for up to 16 passes. If a swept sample
+still fails, include both enclosing frames, pad each side by 40 frames
+and merge overlapping windows. Retry the nominal fit locally with a
+ten-frame transition into the surrounding poses, then the local stance
+fit if needed. Each attempt has a 130-pass budget. Keep two frames fixed
+at each interior seam and recheck the window for speed, ground and self
+contacts. A failed window stops publication. No clip-wide restart is
+scheduled for an isolated contact.
 
 The [HHT lateral foot rule](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/robot/foot_geometry.py)
 inspired the opening candidate. This implementation projects collision
@@ -272,7 +287,8 @@ peak self penetration. The CPU solver projects ground and self contacts
 together. If an initial shoulder escape leads to excessive extra lift,
 it compares the resulting window with smaller and zero first-roll
 proposals. If neither passes, the nominal pose can be retried with
-blended boundaries. Local trials are limited to 32 passes each. Reject
+blended boundaries. If that still fails, try the midpoint between the
+nominal and already feasible joints at the original root height. Shoulder trials are limited to 32 passes each. Reject
 excessive joint changes even if the peak lift improves. Where other body parts support the robot during a deep ground
 conflict, a second proposal shares the correction across the contact
 Jacobian, a tilt of at most five degrees around the hips and a vertical
@@ -300,7 +316,9 @@ Inspect these products beside `motion.npz` in each split.
 * `quality.json` also reports the per-split `cache` totals. `solves` counts
   newly fitted clips, `source_hits` is the subset reusing robot geometry
   checks, and `clip_hits` counts completed outputs reused without fitting.
-  `stance_fallback` is 1 when a clip needed the first fit after projection.
+  `residual_windows` counts merged conflict windows. `residual_frames`
+  counts 50 Hz frames sent to local contact retries, including padding
+  and repeat attempts. Both are zero if the main sweep succeeds.
 * Per-clip results include the main projection pass count, opening frames,
   escape trials and improvements, peak tilt in radians, and the maximum
   extra horizontal shift in meters. `support_speed_m_s` uses the solver's

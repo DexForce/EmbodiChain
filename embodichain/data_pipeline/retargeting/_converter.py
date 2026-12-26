@@ -31,7 +31,7 @@ from embodichain.utils.math import matrix_from_quat
 from ._rig import RetargetRig, Skeleton, FRAMES
 from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
-from ._support import Feet, leg_offsets, stabilize
+from ._support import Feet, contact_offsets, leg_offsets, stabilize
 
 __all__: list[str] = []
 
@@ -140,14 +140,50 @@ class Converter:
             ),
             self.projection.rates,
         )
+        return self._align(poses, height)
+
+    def _align(
+        self, poses: np.ndarray, height: torch.Tensor
+    ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
         # Filter complete clips before measuring support across batch boundaries.
-        filtered = q.new_tensor(poses)
+        filtered = height.new_tensor(poses)
         chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
         p, r = (torch.cat(parts) for parts in zip(*chunks))
         align = height - self.target.clearance(p, r)
         poses[:, 2] += align.cpu().numpy()
         p[:, :, 2] += align[:, None]
         return poses, p, r
+
+    def _fit_contacts(
+        self,
+        candidate: tuple[np.ndarray, torch.Tensor, torch.Tensor],
+        source_feet: Feet,
+        travel: torch.Tensor,
+        goals: torch.Tensor,
+        height: torch.Tensor,
+    ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
+        poses, p, r = candidate
+        feet = self.target.feet(p, r)
+        anchor = (goals[:, _HIPS, :2] - p[:, _HIPS, :2]).mean(1)
+        delta, planted = contact_offsets(source_feet, feet, travel, anchor)
+        points = feet.position + (feet.rotation @ feet.local[..., None]).squeeze(-1)
+        filtered = height.new_tensor(poses)
+        corrected = torch.cat(
+            [
+                self.target.correct_feet(*parts)
+                for parts in zip(
+                    filtered.split(self.batch),
+                    points.split(self.batch),
+                    delta.split(self.batch),
+                    strict=True,
+                )
+            ]
+        )
+        poses[:, 7:] = limit_rate(
+            corrected.cpu().numpy().astype(np.float64).clip(*self.projection.bounds),
+            self.projection.rates,
+        )
+        return self._align(poses, height * (1 - planted))
 
     def _project(
         self,
@@ -209,10 +245,6 @@ class Converter:
                 motion.feet.position[:, :, :2] += origin[:, None]
                 footprints.append(motion.feet)
             source_feet = Feet(*(torch.cat(parts) for parts in zip(*footprints)))
-        from embodichain.lab.sim.motion.solvers.retargeting._projection import (
-            _Infeasible,
-        )
-
         seed, goals, height, travel, center, scale = (
             torch.cat(parts) for parts in zip(*blocks)
         )
@@ -229,17 +261,11 @@ class Converter:
             scale,
             self.target.rig.leg_adjustment,
         )
-        proposal = self._candidate(seed, adjusted, height)
-        try:
-            poses = proposal[0]
-            fixed, quality = self._project(*proposal, nominal=baseline[0])
-            quality["stance_fallback"] = 0
-        except _Infeasible:
-            # A contact goal can create a new collision. Never publish it
-            # or skip a clip if the nominal IK can still pass the full sweep.
-            poses = baseline[0]
-            fixed, quality = self._project(*baseline)
-            quality["stance_fallback"] = 1
+        proposal = self._fit_contacts(
+            self._candidate(seed, adjusted, height), source_feet, travel, goals, height
+        )
+        poses = proposal[0]
+        fixed, quality = self._project(*proposal, nominal=baseline[0])
         goals = goals[:, :, :3]
         corrections = np.column_stack(
             (

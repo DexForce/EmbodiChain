@@ -25,7 +25,7 @@ from scipy.spatial.transform import Rotation
 from pathlib import Path
 
 import torch
-from embodichain.compute.kinematics.tree import TreeKinematics
+from embodichain.compute.kinematics.tree import LinkKinematics, TreeKinematics
 from embodichain.utils import configclass
 from embodichain.utils.math import matrix_from_quat
 
@@ -203,10 +203,52 @@ class Skeleton:
             for key, name in rig.seeds.items()
         }
 
-    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """World poses in semantic frame order."""
+        self.legs = self._leg_chains(doc, device)
+
+    def _leg_chains(
+        self, doc: ET.Element, device: torch.device
+    ) -> list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+        # Only coordinates below the ankles' common ancestor may change.
+        # In particular, a chest-rooted model must not move the waist.
+        joints = {j.find("child").attrib["link"]: j for j in doc.findall("joint")}
+        chains = []
+        for ankle, _ in self.soles:
+            link = self.links[ankle]
+            chain = []
+            while link in joints:
+                chain.append(link)
+                link = joints[link].find("parent").attrib["link"]
+            chains.append(chain)
+        shared = set.intersection(*map(set, chains))
+        legs = []
+        for chain in chains:
+            links = [
+                n for n in chain if n not in shared and joints[n].get("type") != "fixed"
+            ]
+            columns, axes, slides = [], [], []
+            for name in links:
+                joint = joints[name]
+                columns.append(self.rig.joints.index(joint.attrib["name"]))
+                axis = joint.find("axis")
+                xyz = "1 0 0" if axis is None else axis.attrib["xyz"]
+                axes.append([float(v) for v in xyz.split()])
+                slides.append(joint.get("type") == "prismatic")
+            legs.append(
+                (
+                    self.tree.link_indices(links),
+                    torch.tensor(columns, device=device, dtype=torch.long),
+                    torch.nn.functional.normalize(
+                        self.rest.new_tensor(axes).reshape(-1, 3), dim=1
+                    ),
+                    torch.tensor(slides, device=device, dtype=torch.bool)[:, None],
+                )
+            )
+
+        return legs
+
+    def _evaluate(self, x: torch.Tensor) -> LinkKinematics:
         v = torch.zeros_like(x[:, :3])
-        fk = self.tree.evaluate(
+        return self.tree.evaluate(
             x[:, :3],
             matrix_from_quat(x[:, 3:7]),
             x[:, 7:],
@@ -214,9 +256,34 @@ class Skeleton:
             v,
             torch.zeros_like(x[:, 7:]),
         )
+
+    def forward(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """World poses in semantic frame order."""
+        fk = self._evaluate(x)
         return fk.position.index_select(1, self.indices), fk.rotation.index_select(
             1, self.indices
         )
+
+    def correct_feet(
+        self, poses: torch.Tensor, point: torch.Tensor, offset: torch.Tensor
+    ) -> torch.Tensor:
+        """Damped differential IK at the moving contact patches, with fixed root."""
+        fk = self._evaluate(poses)
+        q = poses[:, 7:].clone()
+        for i, (links, columns, axes, slide) in enumerate(self.legs):
+            if not columns.numel():
+                continue
+            axis = (fk.rotation.index_select(1, links) @ axes[..., None]).squeeze(-1)
+            lever = point[:, i, None] - fk.position.index_select(1, links)
+            linear = torch.where(slide, axis, torch.linalg.cross(axis, lever))
+            angular = torch.where(slide, 0.0, axis)
+            # Resist foot rotation and ill-conditioned extension at a straight knee.
+            system = linear @ linear.mT + 0.14**2 * (angular @ angular.mT)
+            system.diagonal(dim1=-2, dim2=-1).add_(0.045**2)
+            rhs = linear @ offset[:, i, :, None]
+            step = torch.linalg.solve_ex(system, rhs).result.squeeze(-1)
+            q[:, columns] += step.clamp(-0.08, 0.08)
+        return q
 
     @staticmethod
     def _pad_minimum(pads: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
