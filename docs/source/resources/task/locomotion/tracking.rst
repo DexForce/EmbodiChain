@@ -106,8 +106,19 @@ the final speed and collision checks. In ``quality.json``,
 counts the frames processed across all such attempts, including padding.
 The solver retries difficult shoulder escapes locally and can tilt the
 root by up to five degrees about the hips during non-foot floor contact.
+If projection lifts a source-supported pose more than 20 mm, the converter
+batches the affected windows on the IK device. It adjusts hip-centered
+tilt and both legs, penalizing excess sole height and tangential motion
+while updating the expected ground lift and self-contact corrections.
+A new 200 Hz sweep checks each proposed window with fixed interior seams.
+Failed proposals retain the previous feasible motion. Compare
+``support_accepted`` with ``support_windows`` in ``quality.json`` and use
+``support_frames`` to check the padded workload.
+
 A clip-local banded solve reduces horizontal motion at supporting heel
-and forefoot points. The extra root shift starts at zero in each clip.
+and forefoot points. Removing the slow component of this correction
+preserves hip travel. The extra root shift starts at zero in each clip
+and stays within ``support_radius``.
 Inspect ``quality.json`` for 50 Hz source penetration, local repair and
 support statistics. BVH sources only provide foot-plane diagnostics.
 Use ``corrections.npz`` for per-frame root lift and peak joint change.

@@ -44,7 +44,13 @@ class Feet(NamedTuple):
         ).squeeze(-1)
 
 
-def _offset(displacement: np.ndarray, weight: np.ndarray, radius: float) -> np.ndarray:
+def _offset(
+    displacement: np.ndarray,
+    weight: np.ndarray,
+    radius: float,
+    *,
+    smoothing: float = 100.0,
+) -> np.ndarray:
     """Penalize translation, residual support displacement and second differences.
 
     A first difference couples two frames, a second difference couples three.
@@ -59,12 +65,12 @@ def _offset(displacement: np.ndarray, weight: np.ndarray, radius: float) -> np.n
     bands[0, 1:] += edge
     bands[1, :-1] -= edge
     # D2.T @ D2 adds [1, -2, 1] outer products, including the endpoints.
-    bands[0, :-2] += 100
-    bands[0, 1:-1] += 400
-    bands[0, 2:] += 100
-    bands[1, :-2] -= 200
-    bands[1, 1:-1] -= 200
-    bands[2, :-2] += 100
+    bands[0, :-2] += smoothing
+    bands[0, 1:-1] += 4 * smoothing
+    bands[0, 2:] += smoothing
+    bands[1, :-2] -= 2 * smoothing
+    bands[1, 1:-1] -= 2 * smoothing
+    bands[2, :-2] += smoothing
     force = (confidence[:, :, None] * displacement).sum(1)
     rhs = np.zeros((n, 2))
     rhs[:-1] += force
@@ -87,10 +93,10 @@ def _confidence(source: Feet) -> torch.Tensor:
     return torch.exp(-speed / 0.0025**2) * _stance(source)
 
 
-def _displacement(target: Feet, travel: torch.Tensor, base: np.ndarray) -> np.ndarray:
+def _displacement(target: Feet, travel: torch.Tensor) -> np.ndarray:
     return (
-        target.displacements()[:, :, :2] + travel.diff(dim=0)[:, None]
-    ).cpu().numpy() + np.diff(base, axis=0)[:, None]
+        (target.displacements()[:, :, :2] + travel.diff(dim=0)[:, None]).cpu().numpy()
+    )
 
 
 def _foot_shifts(
@@ -99,18 +105,27 @@ def _foot_shifts(
     anchor: torch.Tensor,
     weight: torch.Tensor,
     radius: float,
+    *,
+    boundaries: np.ndarray | None = None,
 ) -> np.ndarray:
     """Solve each foot independently, including the smoothed global hip trajectory."""
-    base = gaussian_filter1d(anchor.cpu().numpy(), 1.5, axis=0, mode="nearest")
-    delta = _displacement(target, travel, base)
+    # Rows from different packed windows must not share any temporal
+    # terms, including the anchor smoothing and second-difference penalty.
+    if boundaries is None:
+        boundaries = np.array([0, len(anchor)])
+    base = anchor.cpu().numpy()
+    delta = _displacement(target, travel)
     confidence = weight.cpu().numpy()
-    return np.stack(
-        [
-            _offset(delta[:, i : i + 1], confidence[:, i : i + 1], radius)
-            for i in range(2)
-        ],
-        axis=1,
-    )
+    shifts = np.empty((len(anchor), 2, 2), dtype=np.float64)
+    for a, b in zip(boundaries[:-1], boundaries[1:]):
+        smooth = gaussian_filter1d(base[a:b], 1.5, axis=0, mode="nearest")
+        edges = slice(a, b - 1)
+        displacement = delta[edges] + np.diff(smooth, axis=0)[:, None]
+        for i in range(2):
+            shifts[a:b, i] = _offset(
+                displacement[:, i : i + 1], confidence[edges, i : i + 1], radius
+            )
+    return shifts
 
 
 def leg_offsets(
@@ -138,6 +153,20 @@ def leg_offsets(
     return normal.new_tensor(gaussian_filter1d(offset, 0.8, axis=0, mode="nearest"))
 
 
+def support_weights(source: Feet) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return per-frame normal confidence and per-interval sticking confidence."""
+    motion = source.displacements()
+    speed = motion[..., 2].abs()
+    vertical = torch.zeros_like(source.height)
+    vertical[1:] = speed
+    vertical[:-1] = torch.maximum(vertical[:-1], speed)
+    low = 1 - ((source.height - 0.018) / 0.027).clamp(0, 1)
+    planted = low * torch.exp(-(vertical / 0.006).square())
+    weight = torch.minimum(planted[1:], planted[:-1])
+    weight *= torch.exp(-motion.square().sum(-1) / 0.004**2)
+    return planted, weight
+
+
 def contact_offsets(
     source: Feet,
     target: Feet,
@@ -150,15 +179,7 @@ def contact_offsets(
     Release the normal on rising and falling steps. Only slow material
     points also resist tangential motion, so a deliberate slide remains free.
     """
-    motion = source.displacements()
-    speed = motion[..., 2].abs()
-    vertical = torch.zeros_like(source.height)
-    vertical[1:] = speed
-    vertical[:-1] = torch.maximum(vertical[:-1], speed)
-    low = 1 - ((source.height - 0.018) / 0.027).clamp(0, 1)
-    planted = low * torch.exp(-(vertical / 0.006).square())
-    weight = torch.minimum(planted[1:], planted[:-1])
-    weight *= torch.exp(-motion.square().sum(-1) / 0.004**2)
+    planted, weight = support_weights(source)
     xy = _foot_shifts(target, travel, anchor, 90 * weight, 0.045)
     # Split a support height mismatch across the two legs. The opposite
     # leg can shorten even when the supporting knee is fully extended.
@@ -182,8 +203,16 @@ def stabilize(
     # Contacts enter and leave smoothly. Use the same point on the heel or
     # forefoot for both endpoints, even if a different pad is lowest next.
     weight = (_confidence(source) * _stance(target)).cpu().numpy()
-    displacement = _displacement(target, travel, base)
-    shift = _offset(displacement, 4 * weight, radius)
+    displacement = _displacement(target, travel) + np.diff(base, axis=0)[:, None]
+    # The root needs to react faster than the individual leg goals.
+    # Keep slow travel with the hip anchor and taper the origin constraint
+    # on the same 100 ms time scale as the low-pass filter.
+    shift = _offset(displacement, 4 * weight, radius, smoothing=25.0)
+    sigma = 5.0
+    shift -= gaussian_filter1d(shift, sigma, axis=0, mode="nearest")
+    shift -= shift[:1] * np.exp(-np.arange(len(shift))[:, None] / sigma)
+    length = np.linalg.norm(shift, axis=1, keepdims=True)
+    shift /= np.maximum(1, length / np.nextafter(radius, 0.0))
     corrected = displacement + np.diff(shift, axis=0)[:, None]
     return base + shift, dict(
         support_weight=float(weight.sum()),

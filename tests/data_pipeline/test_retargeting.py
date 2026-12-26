@@ -383,6 +383,27 @@ def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
         torch.testing.assert_close(support, torch.zeros_like(support))
 
 
+def test_packed_stance_windows_do_not_share_anchors_or_velocity() -> None:
+    """A jump between nonadjacent repair windows cannot pull either foot."""
+    from embodichain.data_pipeline.retargeting._support import Feet, _foot_shifts
+
+    n = 24
+    zeros = torch.zeros(n, 2, 3)
+    feet = Feet(zeros, torch.eye(3).expand(n, 2, 3, 3), zeros, torch.zeros(n, 2))
+    travel = torch.zeros(n, 2)
+    travel[12:, 0] = 10
+    travel[16:20, 1] = 0.015
+    anchor = torch.zeros_like(travel)
+    anchor[12:, 0] = 0.08
+    weight = torch.ones(n - 1, 2)
+    shifts = _foot_shifts(
+        feet, travel, anchor, weight, 0.045, boundaries=np.array([0, 12, n])
+    )
+    np.testing.assert_array_equal(shifts[:13], 0)
+    np.testing.assert_array_equal(shifts[:, :, 0], 0)
+    assert shifts[17, 0, 1] < 0
+
+
 def test_contact_jacobian_leaves_the_shared_waist_fixed(tmp_path: Path) -> None:
     """A rotated, chest-rooted tree with a hinge, a slide and shuffled columns."""
     from embodichain.data_pipeline.retargeting._rig import Skeleton
@@ -466,7 +487,7 @@ def test_repair_only_the_window_around_a_trapped_subframe() -> None:
     nominal = poses.copy()
     nominal[:, 6] = -1
     nominal[:, 7] = -0.35
-    fixed, stats = projector.refine(poses, nominal=nominal)
+    fixed, _, stats = projector.refine(poses, nominal=nominal)
     assert stats["residual_windows"] == 1
     assert stats["residual_frames"] == 83
     np.testing.assert_array_equal(fixed[:89], poses[:89].astype(np.float32))
@@ -514,8 +535,9 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
     assert projector.inspect(swept(aligned))[1][2] == pytest.approx(0.02)
     dirty = np.array([0, 2, 3, 4])
     np.testing.assert_array_equal(swept(aligned, dirty), swept(aligned)[dirty])
-    result, stats = projector.refine(x)
+    result, depths, stats = projector.refine(x)
     floor, depth, _ = projector.inspect(swept(result))
+    np.testing.assert_allclose(depths, depth, atol=1e-7)
     assert stats["projection_passes"] > 0
     assert depth.max() <= 0.0001
     assert floor.max() == 0
@@ -552,7 +574,7 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     x[:, 2] = 0.18
     x[:, 6] = 1
     x[:, 7:] = [0.09, -0.1]
-    fixed, _ = solver.refine(x)
+    fixed, _, _ = solver.refine(x)
     floor, self_depth, _ = solver.inspect(swept(fixed))
     assert not floor.any() and self_depth.max() <= 1e-4
     assert fixed[:, 7].min() > 0.16
@@ -560,7 +582,7 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
 
     # A legitimate reversed stance with clearance has no reason to open.
     x[:, 7:] = [-0.25, 0.0]
-    result, _ = solver.refine(x, np.full((3, 2), 0.2))
+    result, _, _ = solver.refine(x, np.full((3, 2), 0.2))
     np.testing.assert_array_equal(result, x.astype(np.float32))
 
 
@@ -570,6 +592,7 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     "target,clip,frame,peak,batch",
     [
         ("roboparty/rp1", "fallAndGetUp1_subject1", 6458, 0.20, 128),
+        ("roboparty/rp1", "fallAndGetUp2_subject2", 4106, 0.19, 128),
         ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15, 128),
         ("dexforce/h1", "fallAndGetUp1_subject4", 6004, 0.21, 128),
         ("roboparty/rp1", "fallAndGetUp1_subject4", 6004, 0.19, 128),
@@ -640,13 +663,31 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
 
     converter = Converter(a, b, "cuda:0", batch)
     fit = converter.clip(x)
-    if clip in ("fallAndGetUp1_subject1", "fallAndGetUp2_subject2"):
+    if clip == "fallAndGetUp2_subject2" and target == "roboparty/rp1":
+        # During this side roll the original projection left the sole
+        # roughly 86 mm in the air. Recompute the pad heights from the URDF.
+        assert fit.quality["support_accepted"] > 0
+        model = collision_model(b.asset, b.root, b.capsule_length)
+        data = mj.MjData(model)
+        ankle = model.body(b.frames["left_ankle"]).id
+        pads = np.flatnonzero(model.geom_bodyid == ankle)
+        for pose in fit.poses[95:106]:
+            data.qpos[converter.projection.columns] = pose
+            mj.mj_fwdPosition(model, data)
+            axis = data.geom_xmat[pads, 8]
+            radius, half = model.geom_size[pads, :2].T
+            extent = half * abs(axis) + radius * np.sqrt(np.maximum(0, 1 - axis**2))
+            assert abs((data.geom_xpos[pads, 2] - extent).min()) < 0.010
+    elif clip in ("fallAndGetUp1_subject1", "fallAndGetUp2_subject2"):
         assert fit.quality["abduction_frames"] > 0
     if clip == "dance2_subject3":
         # A wrist brushing the hip must not spread the legs.
         assert fit.quality["abduction_frames"] == 0
     floor, self_depth, _ = converter.projection.inspect(swept(fit.poses))
     assert max(floor.max(), self_depth.max()) <= 1e-4
+    assert fit.quality["self_penetration_m"] == pytest.approx(
+        self_depth.max(), abs=1e-7
+    )
     source_z, source_reach = hip_height(a, x)
     target_z, target_reach = hip_height(b, fit.poses)
     if clip == "fallAndGetUp1_subject4":
@@ -656,6 +697,7 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
         assert fit.quality["floor_lift_m"] < 0.02
         assert fit.quality["max_joint_correction_rad"] < 0.6
     assert np.max(abs(target_z - source_z * (target_reach / source_reach))) < peak
+    assert fit.corrections[:, 0].min() >= 0
     assert fit.corrections[:, 0].max() == pytest.approx(
         fit.quality["floor_lift_m"], abs=2e-5
     )

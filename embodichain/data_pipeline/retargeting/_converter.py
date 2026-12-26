@@ -31,6 +31,7 @@ from embodichain.utils.math import matrix_from_quat
 from ._rig import RetargetRig, Skeleton, FRAMES
 from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
+from ._stance import refine_support
 from ._support import Feet, contact_offsets, leg_offsets, stabilize
 
 __all__: list[str] = []
@@ -192,7 +193,7 @@ class Converter:
         r: torch.Tensor,
         *,
         nominal: np.ndarray | None = None,
-    ) -> tuple[np.ndarray, dict[str, float]]:
+    ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
         spread = None
         if self.hips:
             angle = self.target.abduction(p, r).cpu().numpy()
@@ -265,14 +266,32 @@ class Converter:
             self._candidate(seed, adjusted, height), source_feet, travel, goals, height
         )
         poses = proposal[0]
-        fixed, quality = self._project(*proposal, nominal=baseline[0])
+        fixed, depths, quality = self._project(*proposal, nominal=baseline[0])
         goals = goals[:, :, :3]
+        refine_support(
+            self.target,
+            self.projection,
+            fixed,
+            depths,
+            fixed[:, 2] - poses[:, 2].astype(np.float32),
+            source_feet,
+            travel,
+            goals,
+            self.batch,
+            quality,
+        )
         corrections = np.column_stack(
             (
                 fixed[:, 2] - poses[:, 2].astype(np.float32),
                 np.abs(fixed[:, 7:] - poses[:, 7:].astype(np.float32)).max(1),
             )
         ).astype(np.float32)
+        quality.update(
+            self_penetration_m=float(depths.max()),
+            floor_lift_m=float(corrections[:, 0].max()),
+            max_joint_correction_rad=float(corrections[:, 1].max()),
+            peak_joint_speed=float(abs(np.diff(fixed[:, 7:], axis=0)).max() * 50),
+        )
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)
         actual, rotation = (

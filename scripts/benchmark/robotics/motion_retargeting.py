@@ -160,7 +160,10 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
             mj.mj_fwdPosition(model, data)
             if check and not sub:
                 feet[i] = data.xmat[ankles].reshape(2, 3, 3)
-            for contact in data.contact:
+            # Avoid a binding exception at the end of each contact list.
+            records = data.contact
+            for index in range(data.ncon):
+                contact = records[index]
                 if 0 in model.geom_bodyid[contact.geom]:
                     floor = max(floor, -contact.dist)
                 else:

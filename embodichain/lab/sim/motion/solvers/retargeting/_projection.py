@@ -128,7 +128,11 @@ class Projector:
                 if not self.leg[body]:
                     self.leg[body] = self.leg[parent]
 
-    def _step(self, contacts: list[tuple[mj.MjContact, int, int]]) -> np.ndarray:
+    def _step(
+        self,
+        contacts: list[tuple[mj.MjContact, int, int]],
+        preserve_support: bool = False,
+    ) -> np.ndarray:
         """Jointly project contact planes with a shared vertical root displacement.
 
         A self-contact row cancels root translation. A plane row can instead
@@ -138,14 +142,15 @@ class Projector:
         m, d = self.model, self.data
         rows = np.empty((len(contacts), len(self.order) + 1))
         rhs = np.empty(len(rows))
-        # Joint steps are in radians. One unit of vertical slack represents
-        # 0.5 m. Limit the linearized floor proposal to 20 mm per sweep.
+        # Prefer changing posture over spending vertical slack while a foot
+        # is planted. The unconstrained sweep can lift farther to escape deep
+        # contacts. Both recover the exact clearance on the stored trajectory.
         for i, (c, b0, b1) in enumerate(contacts):
             mj.mj_jac(m, d, self.jac[0], None, c.pos, b0)
             mj.mj_jac(m, d, self.jac[1], None, c.pos, b1)
             normal = c.frame[:3] @ (self.jac[1] - self.jac[0])
             rows[i, :-1] = normal[self.velocity_indices]
-            rows[i, -1] = 0.5 * normal[2]
+            rows[i, -1] = (0.075 if preserve_support else 0.5) * normal[2]
             rhs[i] = 0.0006 - c.dist if b0 and b1 else min(-c.dist, _FLOOR_STEP)
         step = np.zeros(rows.shape[1])
         norm = np.einsum("ij,ij->i", rows, rows) + 1e-6
@@ -165,6 +170,7 @@ class Projector:
         relieve_floor: bool = False,
         *,
         leg_contacts: np.ndarray | None = None,
+        preserve_support: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return floor depth, self penetration and correction, optionally marking leg clashes."""
         m, d = self.model, self.data
@@ -182,7 +188,10 @@ class Projector:
             if not d.ncon:
                 continue
             contacts = []
-            for c in d.contact:
+            # Bounded indexing avoids the binding's costly past-end lookup.
+            records = d.contact
+            for j in range(d.ncon):
+                c = records[j]
                 if c.dist >= 0:
                     continue
                 b0, b1 = m.geom_bodyid[c.geom]
@@ -200,6 +209,7 @@ class Projector:
                     contacts.append((c, b0, b1))
             if repair and (
                 depth[i] > (_SELF_TOLERANCE / 2)
+                or (preserve_support and floor[i] > 0.002)
                 or (relieve_floor and floor[i] > _FLOOR_STEP)
             ):
                 # Process floor normals last so the final joint update
@@ -207,7 +217,7 @@ class Projector:
                 contacts.reverse()
                 if floor[i] > 0:
                     contacts.sort(key=lambda entry: not (entry[1] and entry[2]))
-                correction[i] = self._step(contacts)
+                correction[i] = self._step(contacts, preserve_support)
         return floor, depth, correction
 
     @staticmethod
@@ -317,8 +327,8 @@ class Projector:
         spread: np.ndarray | None = None,
         *,
         nominal: np.ndarray | None = None,
-    ) -> tuple[np.ndarray, dict[str, float]]:
-        """Check every swept sample; repair local conflicts without altering timing."""
+    ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+        """Return feasible poses, swept self depths and repair statistics."""
         x = np.asarray(poses, dtype=np.float64).copy()
         if not np.isfinite(x).all() or (np.linalg.norm(x[:, 3:7], axis=1) < 1e-6).any():
             raise ValueError("Non-finite or degenerate IK solution")
@@ -344,16 +354,16 @@ class Projector:
         diagnostics = refine_windows(
             self, x, spread, stored, depths, opening, retry, nominal
         )
-        return stored, dict(
-            projection_passes=passes,
-            residual_windows=windows,
-            residual_frames=frames,
-            abduction_frames=int(opening.sum()),
-            max_joint_correction_rad=float(abs(stored[:, 7:] - joints).max()),
-            self_penetration_m=float(depths.max()),
-            floor_lift_m=float((stored[:, 2] - x[:, 2].astype(np.float32)).max()),
-            peak_joint_speed=float(abs(np.diff(stored[:, 7:], axis=0)).max() * 50),
-            **diagnostics,
+        return (
+            stored,
+            depths,
+            dict(
+                projection_passes=passes,
+                residual_windows=windows,
+                residual_frames=frames,
+                abduction_frames=int(opening.sum()),
+                **diagnostics,
+            ),
         )
 
     def _solve(

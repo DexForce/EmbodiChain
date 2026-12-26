@@ -100,8 +100,11 @@ normal support and material-point slip for the second fit and the batched
 leg correction. Derive each leg from the configured ankle ancestry and
 exclude shared joints. Retry residual swept contacts on merged, padded
 intervals and recheck both seams before accepting a replacement.
-Stabilize horizontal travel after projection with zero extra shift at
-the clip origin. Score fixed source intervals independently of its
+After a lift breaks support, `retargeting/_stance.py` batches affected
+windows for hip and leg correction. Keep time filters separate across
+windows and retain the feasible pose if swept revalidation fails.
+Stabilize short-term horizontal slip after projection with zero extra
+shift at the clip origin. Score fixed source intervals independently of its
 soft contact weights.
 Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
 projection deltas and the motion retargeting benchmark for independent

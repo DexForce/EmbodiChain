@@ -83,7 +83,9 @@ def _balance(
         if pose[2] - ref[i, 2] < 0.06:
             continue
         contacts = []
-        for c in d.contact:
+        records = d.contact
+        for j in range(d.ncon):
+            c = records[j]
             a, b = m.geom_bodyid[c.geom]
             if (not a or not b) and c.dist < -0.06:
                 contacts.append((c.dist, int(a or b), c.pos.copy()))
@@ -306,3 +308,35 @@ def refine_windows(
     return dict(
         escape_trials=retries, escape_improvements=accepted, peak_tilt_rad=angle
     )
+
+
+def project_support(
+    projector: Projector,
+    candidate: np.ndarray,
+    original: np.ndarray,
+    start: int,
+    end: int,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Apply the hard constraints to one optional support proposal with fixed seams."""
+    current = original[start:end]
+    inner = slice(2 if start else 0, -2 if end < len(original) else None)
+    _pin(candidate, current, inner)
+    candidate[:, 7:] = limit_rate(
+        candidate[:, 7:].clip(*projector.bounds), projector.rates
+    )
+    try:
+        fixed, depth, *_ = projector._solve(candidate, None, 0.0, 32)
+    except _Infeasible:
+        return None
+    # A rate or height repair can propagate into an otherwise clean boundary.
+    if (inner.start and not np.array_equal(fixed[:2], current[:2])) or (
+        inner.stop and not np.array_equal(fixed[-2:], current[-2:])
+    ):
+        _pin(fixed, current, inner)
+        depth = _validated_depth(projector, fixed)
+        if depth is None:
+            return None
+    # A closer foot must not be bought with a new large trunk displacement.
+    if (fixed[:, 2] - current[:, 2]).max() > 0.035:
+        return None
+    return fixed, depth

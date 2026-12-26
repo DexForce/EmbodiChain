@@ -297,11 +297,25 @@ seams improves the cost of lift, articulation, landmark drift and acceleration.
 The solver checks joint rates and three interpolated poses per 20 ms
 interval. Residual self penetration above 0.1 mm fails conversion.
 
+A lift above 20 mm can leave a supporting sole in the air. Where the
+source still signals support, gather those windows with 40 frames of
+context on both sides. Eight local iterations alternate hip-centered
+tilt and leg IK with updates to the ground and self-contact constraints.
+The leg Jacobians run on the same device and use the same batch limit as
+the initial fit. The solver aims for a **soft** upper gap of 2 mm after
+the predicted lift. Tangential correction tracks the same sole material
+point across each interval. Separate windows have independent time filters.
+The hard projection rechecks joint speeds, ground and self contacts at
+the window seams and over the 200 Hz sweep. Keep the previous feasible
+window if repair fails or requires more than 35 mm of further root lift.
+
 The final FK identifies the lowest sphere or cylinder pads on each foot.
 During heel-to-toe transitions it tracks the same material point across
 one interval, even when a different pad becomes the lowest. A banded
 solve balances horizontal stance motion, anchor deviation and acceleration.
-The additional horizontal shift is zero at frame zero.
+Subtract a Gaussian-smoothed component (five-frame standard deviation at
+50 Hz) so that slow travel follows the hip anchor. The additional shift
+starts at zero and stays within `support_radius`.
 Low source speed and low clearance at both ends of an interval increase
 the weight. An airborne foot contributes no contact penalty. This offline
 step assumes level ground and does not require contact forces.
@@ -319,8 +333,12 @@ Inspect these products beside `motion.npz` in each split.
   `residual_windows` counts merged conflict windows. `residual_frames`
   counts 50 Hz frames sent to local contact retries, including padding
   and repeat attempts. Both are zero if the main sweep succeeds.
+* `support_windows` counts the separate support refinement windows.
+  `support_frames` counts their 50 Hz frames including padding once.
+  `support_accepted` counts the proposals retained after hard projection.
+  Inspect the difference between the two window counts for rejected repairs.
 * Per-clip results include the main projection pass count, opening frames,
-  escape trials and improvements, peak tilt in radians, and the maximum
+  escape trials and improvements, peak non-foot repair tilt in radians, and the maximum
   extra horizontal shift in meters. `support_speed_m_s` uses the solver's
   soft weights. Ignore this field when `support_weight` is zero.
 * `corrections.npz` has the same digest and frame order as the archive.
@@ -331,7 +349,11 @@ Inspect these products beside `motion.npz` in each split.
 The benchmark recomputes FK and geometry. It scores target ankle motion
 on fixed source intervals below 120 mm with less than 2 mm of motion in
 20 ms. Slip tracks the same material point on the lowest pads over each
-interval, in mm/s. Both speed averages include hovering samples.
+interval, in mm/s. Both speed averages include hovering samples. Coverage requires the
+lowest pad to be within 10 mm of the floor at both ends of an interval.
+For recovery clips, compare all `fallAndGetUp` rows using the same source
+intervals. Weight speed and coverage by the number of matching foot
+intervals and hip errors by the number of frames.
 Always read the speeds together with near-ground coverage. Rolling
 can move an ankle without sliding, and a hovering foot can be stationary.
 Review peak hip height errors for recovery and combat clips as well as
