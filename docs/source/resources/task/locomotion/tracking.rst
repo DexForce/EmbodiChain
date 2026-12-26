@@ -43,7 +43,7 @@ The PPO smoke test uses ``agents/ppo.yaml``.
 .. _tracking-mixed-corpus:
 
 Train on mixed references and evaluate unseen motions
-----------------------------------------------------
+-----------------------------------------------------
 
 Keep the default deployments for LAFAN1 regression. To measure transfer,
 prepare separate 50 Hz XYZW archives for each robot. Use the same joint
