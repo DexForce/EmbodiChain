@@ -309,7 +309,11 @@ class Projector:
         return options
 
     def refine(
-        self, poses: np.ndarray, spread: np.ndarray | None = None
+        self,
+        poses: np.ndarray,
+        spread: np.ndarray | None = None,
+        *,
+        nominal: np.ndarray | None = None,
     ) -> tuple[np.ndarray, dict[str, float]]:
         """Check every swept sample; repair local conflicts without altering timing."""
         x = np.asarray(poses, dtype=np.float64).copy()
@@ -322,8 +326,12 @@ class Projector:
         joints[:] = limit_rate(joints.clip(*self.bounds), self.rates)
         from ._recovery import refine_windows
 
-        stored, depths, opening, retry, passes = self._solve(x.copy(), spread, 0.42)
-        diagnostics = refine_windows(self, x, spread, stored, depths, opening, retry)
+        stored, depths, opening, retry, passes = self._solve(
+            x.copy(), spread, 0.42, 48 if nominal is not None else 130
+        )
+        diagnostics = refine_windows(
+            self, x, spread, stored, depths, opening, retry, nominal
+        )
         return stored, dict(
             projection_passes=passes,
             abduction_frames=int(opening.sum()),
@@ -339,6 +347,7 @@ class Projector:
         x: np.ndarray,
         spread: np.ndarray | None,
         shoulder_roll: float,
+        max_passes: int,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int]:
         """Project one independent trajectory or retry a padded conflict window."""
         joints = x[:, 7:]
@@ -351,7 +360,7 @@ class Projector:
         floors = np.zeros(len(index))
         depths = np.zeros(len(index))
         weight = (index % 4) / 4
-        for attempt in range(130):
+        for attempt in range(max_passes):
             stored = x.astype(np.float32)
             block = swept(stored, index if attempt else None)
             relieve = attempt < 2

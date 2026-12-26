@@ -89,22 +89,31 @@ To propose lateral separation for colliding legs,
 provide signed hip roll seeds, ``foot_gap`` in meters and
 ``max_abduction`` in radians. Clear crossed stances remain eligible.
 
-Batched Newton IK maps the whole body. The CPU contact solver uses
+A first parallel Newton IK fit estimates hip height and sole positions.
+The target's ``leg_adjustment`` caps stance-leg shortening in meters.
+A second parallel fit adjusts ankle goals using independent floor gaps
+and horizontal material-point velocities. A rejected projection retries
+the nominal fit. The CPU contact solver uses
 MuJoCo Jacobians for ground and self contacts with 200 Hz checks.
 The solver retries difficult shoulder escapes locally and can tilt the
 root by up to five degrees about the hips during non-foot floor contact.
 A clip-local banded solve reduces horizontal motion at supporting heel
-and forefoot points without pinning airborne feet.
+and forefoot points. The extra root shift starts at zero in each clip.
 Inspect ``quality.json`` for 50 Hz source penetration, local repair and
 support statistics. BVH sources only provide foot-plane diagnostics.
 Use ``corrections.npz`` for per-frame root lift and peak joint change.
 Compare paired outputs with
 ``python -m scripts.benchmark.robotics.motion_retargeting --help``.
 Use ``--per-clip`` to locate peak hip height errors in each recovery.
-Read ankle speed together with near-ground coverage. The benchmark uses
+Read ankle and sole speed together with near-ground coverage. The benchmark uses
 a fixed source mask independent of the solver's stance weights.
-A failed clip prevents publication. Reuse ``--cache`` to resume
-completed clips. Use a fresh destination for each build.
+A failed clip prevents publication. Set ``--workers`` above one to give
+each spawned process its own solver on the same device. Reduce the count
+if GPU memory is limited. The output retains source order. Use the same
+``--cache`` for both commands to reuse source geometry checks across
+targets. An identical request skips IK for completed clips. Use a fresh
+destination for each build. Compare ``solves``, ``source_hits`` and
+``clip_hits`` in the ``cache`` section of each split's ``quality.json``.
 
 .. code-block:: bash
 

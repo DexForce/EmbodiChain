@@ -124,7 +124,10 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         rig.replace(foot_gap=0.02, max_abduction=0.2).check()
     with pytest.raises(ValueError, match="rotation weights"):
         rig.replace(ik_weights={"chest": (1.0, -1.0)}).check()
+    with pytest.raises(ValueError, match="foot constraints"):
+        rig.replace(leg_adjustment=-0.01).check()
     calls = []
+    inspections = []
 
     class Convert:
         def __init__(self, source, target, device, batch):
@@ -132,16 +135,19 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
             self.rig = target
             self.device = device
 
-        def clip(self, x):
+        def clip(self, x, *, source_quality):
             calls.append(float(x[0, 0]))
             if len(calls) == 2:
                 raise ValueError("collision")
+            if source_quality is None:
+                inspections.append(float(x[0, 0]))
+                source_quality = {"source_peak_floor_m": float(x[0, 0])}
             p = x.copy()
             p[:, 2] += 0.1
             return FittedClip(
                 p,
                 np.zeros((len(x), 7), np.float32),
-                {},
+                source_quality,
                 np.full((len(x), 2), x[0, 0], dtype=np.float32),
             )
 
@@ -164,6 +170,35 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     assert not out.exists()
     retarget(root, out, **kwargs)
     assert calls == [0, 1, 1]
+    assert inspections == [0, 1]
+    # A complete hit must not initialize a solver, even with spawned workers.
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            _pipeline, "Converter", lambda *_: pytest.fail("solver on cache hit")
+        )
+        repeat = retarget(root, tmp_path / "repeat", workers=2, **kwargs)
+        assert (
+            json.loads((repeat / "train/quality.json").read_text())["cache"][
+                "clip_hits"
+            ]
+            == 1
+        )
+    with pytest.raises(ValueError, match="workers"):
+        retarget(root, tmp_path / "invalid", workers=0, **kwargs)
+    changed = dict(kwargs, target_profile=rig.replace(leg_adjustment=0.01))
+    other = retarget(root, tmp_path / "other", **changed)
+    assert inspections == [0, 1]
+    assert calls[-2:] == [0, 1]
+    for i, label in enumerate(("train", "heldout")):
+        info = json.loads((other / label / "quality.json").read_text())
+        assert info["cache"] == dict(clip_hits=0, source_hits=1, solves=1)
+        assert info["clips"]["moves/" + label]["source_peak_floor_m"] == i
+    retarget(
+        root,
+        tmp_path / "geometry",
+        **dict(kwargs, source_profile=rig.replace(capsule_length="total")),
+    )
+    assert inspections == [0, 1, 0, 1]
     manifest = read_manifest(out)
     for split in config:
         item = manifest[split]
@@ -234,6 +269,19 @@ def test_bidirectional_ik_keeps_separate_stances_and_physical_axes(
         angle = pos[:, 7 + b.joints.index(name.lstrip("-"))]
         assert np.all(angle * (-1 if name.startswith("-") else 1) > 0.15)
 
+    if (src, dst) == ROBOTS[:2]:
+        parallel = retarget(
+            root,
+            tmp_path / "parallel",
+            source_profile=a,
+            target_profile=b,
+            batch_frames=4,
+            workers=2,
+        )
+        with np.load(parallel / "motion.npz") as repeated:
+            assert repeated["names"].tolist() == ["a", "b"]
+            np.testing.assert_array_equal(repeated["qpos"], pos)
+
 
 @pytest.mark.gpu
 @pytest.mark.slow
@@ -278,6 +326,7 @@ def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
     travel[9:15, 0] = 0.012
     zero = torch.zeros_like(travel)
     shift, info = stabilize(foot, foot, travel, zero, 0.008)
+    np.testing.assert_array_equal(shift[0], 0)
     assert 0 < info["peak_support_shift_m"] <= 0.008
     assert np.abs(np.diff(travel.numpy()[:, 0] + shift[:, 0])).max() < 0.012
     static, _ = stabilize(foot, foot, zero, zero, 0.008)
@@ -287,6 +336,29 @@ def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
         free, stats = stabilize(src, dst, travel, zero, 0.008)
         assert stats["support_weight"] == 0
         np.testing.assert_array_equal(free, 0)
+
+
+def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
+    """A common root correction cannot resolve two opposite slips."""
+    from embodichain.data_pipeline.retargeting._support import Feet, leg_offsets
+
+    n = 32
+    zero = torch.zeros(n, 2, 3)
+    foot = Feet(zero, torch.eye(3).expand(n, 2, 3, 3), zero, torch.zeros(n, 2))
+    sliding = zero.clone()
+    sliding[:, 0, 0] = torch.linspace(-0.02, 0.02, n)
+    sliding[:, 1, 0] = -sliding[:, 0, 0]
+    high = foot._replace(
+        position=sliding, height=torch.tensor([[0.0, 0.03]]).expand(n, 2)
+    )
+    args = (torch.zeros(n, 2), torch.zeros(n, 2), torch.ones(n), torch.ones(n, 1), 0.01)
+    offset = leg_offsets(foot, high, *args)
+    assert offset[-1, 0, 0] < 0 < offset[-1, 1, 0]
+    torch.testing.assert_close(offset[:, 0, 0], -offset[:, 1, 0])
+    torch.testing.assert_close(offset[:, 0, 2], torch.full((n,), 0.01))
+    assert (offset[:, 1, 2] < 0).all()
+    flying = foot._replace(height=torch.ones(n, 2))
+    torch.testing.assert_close(leg_offsets(flying, high, *args), zero)
 
 
 def test_project_swept_contact_between_clear_keyframes() -> None:
@@ -378,20 +450,22 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
 @pytest.mark.gpu
 @pytest.mark.slow
 @pytest.mark.parametrize(
-    "target,clip,frame,peak",
+    "target,clip,frame,peak,batch",
     [
-        ("roboparty/rp1", "fallAndGetUp1_subject1", 6458, 0.20),
-        ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15),
-        ("dexforce/h1", "fallAndGetUp1_subject4", 6004, 0.21),
-        ("roboparty/rp1", "fallAndGetUp1_subject4", 6004, 0.19),
-        ("dexforce/h1", "fightAndSports1_subject4", 11522, 0.055),
-        ("roboparty/rp1", "sprint1_subject4", 8802, 0.12),
-        ("dexforce/h1", "run1_subject5", 9741, 0.05),
-        ("roboparty/rp1", "dance2_subject3", 6425, 0.07),
+        ("roboparty/rp1", "fallAndGetUp1_subject1", 6458, 0.20, 128),
+        ("dexforce/h1", "fallAndGetUp2_subject2", 331, 0.15, 128),
+        ("dexforce/h1", "fallAndGetUp1_subject4", 6004, 0.21, 128),
+        ("roboparty/rp1", "fallAndGetUp1_subject4", 6004, 0.19, 128),
+        ("dexforce/h1", "fightAndSports1_subject4", 11522, 0.055, 128),
+        # A small centered window does not reproduce the difficult final IK batch.
+        ("dexforce/h1", "fightAndSports1_subject4", 11522, 0.055, 1024),
+        ("roboparty/rp1", "sprint1_subject4", 8802, 0.12, 128),
+        ("dexforce/h1", "run1_subject5", 9741, 0.05, 128),
+        ("roboparty/rp1", "dance2_subject3", 6425, 0.07, 128),
     ],
 )
 def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
-    target: str, clip: str, frame: int, peak: float
+    target: str, clip: str, frame: int, peak: float, batch: int
 ) -> None:
     """Cover folded legs, a side roll, hip contacts and shallow running crossovers."""
     import mujoco as mj
@@ -408,9 +482,16 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
         pytest.skip("Requires the prepared LAFAN1G1 archive")
     a, b = load_retarget_rig("unitree/g1"), load_retarget_rig(target)
     with np.load(source) as data:
-        center = data["starts"][data["names"].tolist().index(clip)] + frame
+        index = data["names"].tolist().index(clip)
+        start = data["starts"][index]
+        center = start + frame
         assert data["joint_names"].tolist() == list(a.joints)
-        x = data["qpos"][center - 100 : center + 101]
+        if batch == 1024:
+            x = data["qpos"][
+                start + (frame // batch) * batch : start + data["lengths"][index]
+            ]
+        else:
+            x = data["qpos"][center - 100 : center + 101]
 
     def hip_height(rig: RetargetRig, poses: np.ndarray) -> tuple[np.ndarray, float]:
         # Independently score both hips in the URDF's world frame, including
@@ -440,7 +521,7 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
             height.append(d.xpos[hips, 2].mean())
         return np.asarray(height), reach
 
-    converter = Converter(a, b, "cuda:0", 128)
+    converter = Converter(a, b, "cuda:0", batch)
     fit = converter.clip(x)
     if clip in ("fallAndGetUp1_subject1", "fallAndGetUp2_subject2"):
         assert fit.quality["abduction_frames"] > 0
@@ -456,6 +537,7 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
         assert 0 < fit.quality["peak_tilt_rad"] <= np.deg2rad(5) + 1e-7
     if clip == "fightAndSports1_subject4":
         assert fit.quality["floor_lift_m"] < 0.02
+        assert fit.quality["max_joint_correction_rad"] < 0.6
     assert np.max(abs(target_z - source_z * (target_reach / source_reach))) < peak
     assert fit.corrections[:, 0].max() == pytest.approx(
         fit.quality["floor_lift_m"], abs=2e-5

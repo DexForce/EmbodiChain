@@ -63,6 +63,7 @@ def _landmarks(
         reach=np.repeat(np.broadcast_to(reach, len(names)), lengths)[:, None],
         relative=positions - center[:, None],
         height=center[:, 2],
+        xy=center[:, :2],
         travel=center[:, :2] - np.repeat(center[starts, :2], lengths, axis=0),
         chest=chest,
         ankles=positions[:, _ANKLES],
@@ -83,6 +84,41 @@ def _human(source: Path, mapping: Path) -> dict:
         Rotation.from_matrix(torch.cat([c.rotations[:, chest] for c in clips]).numpy()),
         torch.stack([c.reference for c in clips]).numpy().astype(float),
     )
+
+
+def _sole(
+    model: mj.MjModel, link: int, rotation: np.ndarray, position: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Track the lowest pad material point for one interval, including foot roll."""
+    down = -rotation[:, 2]
+    pads = []
+    for i in np.flatnonzero(model.geom_bodyid == link):
+        radius, half = model.geom_size[i, :2]
+        if model.geom_type[i] == mj.mjtGeom.mjGEOM_SPHERE:
+            offset = radius * down
+        elif model.geom_type[i] == mj.mjtGeom.mjGEOM_CYLINDER:
+            axis = Rotation.from_quat(model.geom_quat[i, [1, 2, 3, 0]]).as_matrix()[
+                :, 2
+            ]
+            dot = (down @ axis)[:, None]
+            radial = down - dot * axis
+            offset = half * np.sign(dot) * axis + radius * radial / np.linalg.norm(
+                radial, axis=1, keepdims=True
+            ).clip(min=1e-12)
+        else:
+            raise ValueError("Expected sphere or cylinder foot pads")
+        pads.append(model.geom_pos[i] + offset)
+    local = np.stack(pads, axis=1)
+    z = position[:, 2:3] - np.einsum("nij,nj->ni", local, down)
+    height = z.min(1)
+    # Treat coplanar contacts as one patch. Hold its local coordinates
+    # fixed when measuring displacement to the following sample.
+    mask = z < height[:, None] + 0.001
+    point = np.einsum("ni,nij->nj", mask, local) / mask.sum(1, keepdims=True)
+    delta = np.diff(position, axis=0) + np.einsum(
+        "nij,nj->ni", np.diff(rotation, axis=0), point[:-1]
+    )
+    return height, np.linalg.norm(delta[:, :2], axis=1) * 50000
 
 
 def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
@@ -107,11 +143,8 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
     if check:
         # Reconstruct deployment geometry from MuJoCo. Do not consume the
         # solver's support probabilities or use them to choose scored frames.
-        pads = [np.flatnonzero(model.geom_bodyid == links[k]) for k in _ANKLES]
-        ids = np.concatenate(pads)
-        sole = np.empty((len(states), len(ids), 2))
-        radius, half = model.geom_size[ids, :2].T
-        split = len(pads[0])
+        feet = np.empty((len(states), 2, 3, 3))
+        ankles = [links[k] for k in _ANKLES]
     for i, x in enumerate(states):
         data.qpos[:] = x
         mj.mj_kinematics(model, data)
@@ -126,8 +159,7 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
                 mj.mj_normalizeQuat(model, data.qpos)
             mj.mj_fwdPosition(model, data)
             if check and not sub:
-                sole[i, :, 0] = data.geom_xpos[ids, 2]
-                sole[i, :, 1] = data.geom_xmat[ids, 8]
+                feet[i] = data.xmat[ankles].reshape(2, 3, 3)
             for contact in data.contact:
                 if 0 in model.geom_bodyid[contact.geom]:
                     floor = max(floor, -contact.dist)
@@ -141,12 +173,14 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
         rest[None],
     )
     if check:
-        cosine = np.abs(sole[:, :, 1])
-        radial = np.sqrt(np.maximum(0, 1 - cosine**2))
-        z = sole[:, :, 0] - half * cosine - radius * np.where(half > 0, radial, 1)
-        metrics["clearance"] = np.column_stack(
-            [z[:, :split].min(1), z[:, split:].min(1)]
+        heights, slip = zip(
+            *(
+                _sole(model, link, feet[:, i], metrics["ankles"][:, i])
+                for i, link in enumerate(ankles)
+            )
         )
+        metrics["clearance"] = np.column_stack(heights)
+        metrics["slip"] = np.column_stack(slip)
     return dict(metrics, floor=floor, self_depth=penetration)
 
 
@@ -180,6 +214,7 @@ def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[s
         * 1000
     )
     travel = np.linalg.norm(candidate["travel"] - scale * source["travel"], axis=-1)
+    absolute = np.linalg.norm(candidate["xy"] - scale * source["xy"], axis=1) * 1000
     angle = np.rad2deg((candidate["chest"] * source["chest"].inv()).magnitude())
     z = abs(candidate["height"] - source["height"] * scale[:, 0]) * 1000
     stance, speed, near = _stance(source, candidate)
@@ -187,8 +222,8 @@ def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[s
     def contact(span: slice) -> str:
         mask = stance[span]
         if not mask.any():
-            return "n/a | n/a"
-        return f"{speed[span][mask].mean():.2f} | {near[span][mask].mean()*100:.2f}"
+            return "n/a | n/a | n/a"
+        return f"{speed[span][mask].mean():.2f} | {near[span][mask].mean()*100:.2f} | {candidate['slip'][span][mask].mean():.2f}"
 
     details = []
     if per_clip:
@@ -197,13 +232,13 @@ def _compare(source: dict, candidate: dict, per_clip: bool) -> tuple[str, list[s
             span = slice(start, start + length)
             details.append(
                 f"{name} | {length} | {error[span].mean():.2f} | {travel[span].mean()*1000:.2f} | "
-                f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()} | {contact(span)}"
+                f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()} | {contact(span)} | {absolute[span].mean():.2f}"
             )
             start += length
     summary = (
         f"{error.mean():.2f} | {np.percentile(error,95):.2f} | {travel.mean()*1000:.2f} | "
         f"{angle.mean():.2f} | {z.mean():.2f} | {np.percentile(z,95):.2f} | {z.max():.2f} | "
-        f"{candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f} | {contact(slice(None))}"
+        f"{candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f} | {contact(slice(None))} | {absolute.mean():.2f} | {(z > 100).sum()}"
     )
     return summary, details
 
@@ -229,6 +264,7 @@ def main() -> None:
         help="Extra directory containing a paired motion.npz",
     )
     p.add_argument("--device", default="cuda:0")
+    p.add_argument("--workers", type=int, default=1)
     p.add_argument(
         "--per-clip",
         action="store_true",
@@ -277,6 +313,7 @@ def main() -> None:
                     source_profile=a,
                     target_profile=b,
                     device=args.device,
+                    workers=args.workers,
                 )
                 if dev.type == "cuda":
                     torch.cuda.synchronize(dev)
@@ -284,7 +321,7 @@ def main() -> None:
             name = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "CPU"
             elapsed = statistics.median(times[1:])
             lines += [
-                f"{name}. Warmup {times[0]:.3f} s. Calls {', '.join(f'{t:.3f}' for t in times[1:])} s. Median {elapsed:.3f} s ({n/elapsed:.1f} frames/s).",
+                f"{name}, {args.workers} workers. Warmup {times[0]:.3f} s. Calls {', '.join(f'{t:.3f}' for t in times[1:])} s. Median {elapsed:.3f} s ({n/elapsed:.1f} frames/s).",
                 "Each call includes model setup, data loading, IK, swept projection and archive writing. External conversion times and process memory are unmeasured by this script.",
             ]
             candidates.insert(0, ("EmbodiChain", output))
@@ -292,10 +329,10 @@ def main() -> None:
             "",
             "Hip-centered 12-point error after scaling by neutral leg reach. XY measures travel from each clip start. Z measures absolute world hip height error at the same scale. Contact maxima include 200 Hz interpolated poses.",
             "",
-            "Stance intervals start with the source ankle below 120 mm and move less than 2 mm in 20 ms. Report target ankle horizontal speed in mm/s and the percentage with the sole within 10 mm of ground at both ends. No contact forces are inferred.",
+            "Stance intervals start with the source ankle below 120 mm and move less than 2 mm in 20 ms. Report target ankle horizontal speed in mm/s and the percentage with the sole within 10 mm of ground at both ends. Slip follows the same sole material point over each of these intervals. Absolute XY keeps the initial world offset. No contact forces are inferred.",
             "",
-            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm | Stance mm/s | Near % |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm | Stance mm/s | Near % | Slip mm/s | Absolute XY mm | Z > 100 mm (frames) |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         details = []
         for name, folder in candidates:
@@ -306,8 +343,8 @@ def main() -> None:
         if details:
             lines += [
                 "",
-                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame | Stance mm/s | Near % |",
-                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame | Stance mm/s | Near % | Slip mm/s | Absolute XY mm |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                 *details,
             ]
     args.output.write_text("\n".join(lines) + "\n")

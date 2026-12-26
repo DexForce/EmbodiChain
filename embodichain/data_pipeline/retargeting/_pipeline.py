@@ -14,14 +14,18 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Stream one selection through a single calibrated converter, then publish atomically."""
+"""Retarget one selection in source order, then publish atomically."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import ExitStack
 from dataclasses import asdict
+from functools import lru_cache
 import hashlib
 import json
+import multiprocessing
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -29,13 +33,15 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 import numpy as np
+import torch
 
 from embodichain.data_pipeline.datasets._motion_corpus import (
     read_manifest,
     verify_split,
 )
 from embodichain.data_pipeline.datasets.motion import _motion_columns, _motion_digest
-from ._converter import Converter, FittedClip
+from ._converter import Converter
+from ._jobs import convert, initialize, jobs, load, schedule
 from ._rig import RetargetRig
 
 __all__ = ["retarget"]
@@ -131,64 +137,67 @@ def _clips(
         yield name, x
 
 
-def _cached(
-    item: np.ndarray | Path, converter: Converter, cache: Path | None, key: str
-) -> FittedClip:
-    if cache is None:
-        return converter.clip(item)
-    path = cache / f"{key}.npz"
-    if path.exists():
-        with np.load(path, allow_pickle=False) as data:
-            return FittedClip(
-                data["qpos"],
-                data["qvel"],
-                json.loads(str(data["quality"])),
-                data["corrections"],
-            )
-    result = converter.clip(item)
-    with TemporaryDirectory(dir=cache) as tmp:
-        stage = Path(tmp) / "clip.npz"
-        np.savez(
-            stage,
-            qpos=result.poses,
-            qvel=result.velocities,
-            quality=json.dumps(result.quality, allow_nan=False),
-            corrections=result.corrections,
-        )
-        stage.replace(path)
-    return result
-
-
 def _convert_split(
     root: Path,
     dest: Path,
     work: Path,
     profile: RetargetRig | Path,
-    converter: Converter,
-    identity: str,
+    target: RetargetRig,
+    converter: Callable[[], Converter],
+    pool: ProcessPoolExecutor | None,
+    workers: int,
+    meta: dict,
     split: dict | None,
     cache: Path | None,
     progress: Callable[[str], None] | None,
 ) -> None:
     names, lengths, quality = [], [], {}
-    joints = converter.target.rig.joints
+    joints = target.joints
+    counts = dict(clip_hits=0, source_hits=0, solves=0)
+    tasks = jobs(
+        _clips(root, profile, work, split),
+        work,
+        json.dumps(meta, sort_keys=True),
+        meta["source"],
+        cache,
+    )
+    if pool:
+        # Only metadata is reordered. Assembly and manifest binding always
+        # follow the original recording order, including duplicate poses.
+        tasks = list(tasks)
+        pending = {job.result: job for job in tasks if not job.result.exists()}
+        counts.update(
+            solves=len(pending),
+            clip_hits=len(tasks) - len(pending),
+            source_hits=sum(job.checks is not None for job in pending.values()),
+        )
+        try:
+            for i, job in enumerate(schedule(pool, list(pending.values()), workers), 1):
+                if progress:
+                    progress(f"[{i}/{len(pending)}] solved {job.name}")
+        except BaseException:
+            # Workers must release the staged memory maps before this
+            # split's temporary directory can be removed.
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
     dest.mkdir()
     with (
         (work / "pos").open("wb") as positions,
         (work / "vel").open("wb") as velocities,
         (work / "corrections").open("wb") as diagnostics,
     ):
-        for name, item in _clips(root, profile, work, split):
-            source_hash = hashlib.sha256(
-                item.read_bytes()
-                if isinstance(item, Path)
-                else np.ascontiguousarray(item)
-            ).hexdigest()
-            key = hashlib.sha256((identity + source_hash).encode()).hexdigest()
-            try:
-                p, v, metrics, corrections = _cached(item, converter, cache, key)
-            except (ValueError, RuntimeError) as exc:
-                raise ValueError(f"Failed retargeting {name}: {exc}") from exc
+        for job in tasks:
+            name = job.name
+            if pool or job.result.exists():
+                p, v, metrics, corrections = load(job.result)
+                if not pool:
+                    counts["clip_hits"] += 1
+            else:
+                counts["solves"] += 1
+                counts["source_hits"] += int(job.checks is not None)
+                p, v, metrics, corrections = convert(
+                    job, converter(), save=cache is not None
+                )
             if (
                 p.shape != (len(p), len(joints) + 7)
                 or v.shape != (len(p), len(joints) + 6)
@@ -198,10 +207,10 @@ def _convert_split(
                     a.dtype != np.float32 or not np.isfinite(a).all()
                     for a in (p, v, corrections)
                 )
-                or (not isinstance(item, Path) and len(item) != len(p))
+                or (job.frames and job.frames != len(p))
             ):
                 raise ValueError(f"Invalid conversion result for {name}")
-            quality[name] = dict(metrics, source_sha256=source_hash)
+            quality[name] = dict(metrics, source_sha256=job.digest)
             corrections.tofile(diagnostics)
             p.tofile(positions)
             v.tofile(velocities)
@@ -240,7 +249,9 @@ def _convert_split(
     )
     (dest / "quality.json").write_text(
         json.dumps(
-            dict(content_digest=digest, clips=quality), allow_nan=False, indent=2
+            dict(content_digest=digest, clips=quality, cache=counts),
+            allow_nan=False,
+            indent=2,
         )
     )
     if (root / "groups.json").is_file():
@@ -258,6 +269,7 @@ def retarget(
     target_profile: RetargetRig,
     device: str = "cuda:0",
     batch_frames: int = 1024,
+    workers: int = 1,
     cache: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Path:
@@ -270,7 +282,10 @@ def retarget(
         target_profile: Destination rig in the training joint order.
         device: Newton IK and FK device.
         batch_frames: Maximum simultaneous IK frames. Filtering uses whole clips.
-        cache: Optional reusable directory for validated per-clip conversions.
+        workers: Independent processes sharing the requested device. Use a
+            guarded main entry point when spawning more than one worker.
+        cache: Reuse source geometry checks across targets and complete conversions
+            across identical requests. A complete hit skips solver initialization.
         progress: Optional progress callback.
 
     Returns:
@@ -288,19 +303,35 @@ def retarget(
         and (source / "manifest.json").is_file()
         else None
     )
-    converter = Converter(source_profile, target_profile, device, batch_frames)
+    if workers < 1 or batch_frames < 1:
+        raise ValueError("Expected positive workers and batch_frames")
+    args = (source_profile, target_profile, device, batch_frames)
+
+    @lru_cache(maxsize=1)
+    def converter() -> Converter:
+        return Converter(*args)
+
     meta = dict(
-        version=7,
+        version=8,
         source=_fingerprint(source_profile),
         target=_fingerprint(target_profile),
-        device=str(converter.device),
+        device=str(torch.device(device)),
         batch_frames=batch_frames,
     )
-    identity = json.dumps(meta, sort_keys=True)
     if cache:
-        cache.mkdir(parents=True, exist_ok=True)
+        (cache / "source").mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output.parent) as scratch:
+    with TemporaryDirectory(dir=output.parent) as scratch, ExitStack() as stack:
+        pool = None
+        if workers > 1:
+            pool = stack.enter_context(
+                ProcessPoolExecutor(
+                    max_workers=workers,
+                    mp_context=multiprocessing.get_context("spawn"),
+                    initializer=initialize,
+                    initargs=args,
+                )
+            )
         stage = Path(scratch) / "result"
         if plan:
             stage.mkdir()
@@ -311,8 +342,11 @@ def retarget(
                     stage / split,
                     Path(work),
                     source_profile,
+                    target_profile,
                     converter,
-                    identity,
+                    pool,
+                    workers,
+                    meta,
                     plan[split] if plan else None,
                     cache,
                     progress,
@@ -324,7 +358,7 @@ def retarget(
             )
             read_manifest(stage)
         else:
-            (stage / "retargeting.json").write_text(identity)
+            (stage / "retargeting.json").write_text(json.dumps(meta, sort_keys=True))
         for name in ("SOURCES.md", "preparation.json"):
             if (source / name).is_file():
                 shutil.copyfile(source / name, stage / name)

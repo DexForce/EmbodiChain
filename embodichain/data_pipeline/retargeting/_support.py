@@ -69,8 +69,62 @@ def _offset(displacement: np.ndarray, weight: np.ndarray, radius: float) -> np.n
     rhs = np.zeros((n, 2))
     rhs[:-1] += force
     rhs[1:] -= force
+    # Dirichlet boundary at the recording origin. Remove both couplings
+    # to frame zero in lower-banded storage without moving later frames.
+    bands[:, 0] = (1, 0, 0)
+    rhs[0] = 0
     shift = solveh_banded(bands, rhs, lower=True)
     return shift / np.sqrt(1 + (shift**2).sum(axis=1, keepdims=True) / radius**2)
+
+
+def _stance(foot: Feet) -> torch.Tensor:
+    high = torch.maximum(foot.height[1:], foot.height[:-1])
+    return 1 - (high / 0.02).clamp(0, 1)
+
+
+def _confidence(source: Feet) -> torch.Tensor:
+    speed = source.displacements().square().sum(-1)
+    return torch.exp(-speed / 0.0025**2) * _stance(source)
+
+
+def _displacement(target: Feet, travel: torch.Tensor, base: np.ndarray) -> np.ndarray:
+    return (
+        target.displacements()[:, :, :2] + travel.diff(dim=0)[:, None]
+    ).cpu().numpy() + np.diff(base, axis=0)[:, None]
+
+
+def leg_offsets(
+    source: Feet,
+    target: Feet,
+    travel: torch.Tensor,
+    anchor: torch.Tensor,
+    height_error: torch.Tensor,
+    scale: torch.Tensor,
+    limit: float,
+) -> torch.Tensor:
+    """Propose separate ankle goals for a second parallel, whole-body IK pass.
+
+    Follow one material point through each interval. A raised target sole
+    still needs a normal correction even when friction cannot hold it.
+    """
+    base = gaussian_filter1d(anchor.cpu().numpy(), 1.5, axis=0, mode="nearest")
+    delta = _displacement(target, travel, base)
+    confidence = _confidence(source).cpu().numpy()
+    xy = np.stack(
+        [
+            _offset(delta[:, i : i + 1], 6 * confidence[:, i : i + 1], 0.025)
+            for i in range(2)
+        ],
+        axis=1,
+    )
+    # The two constraints use different evidence. A sliding but planted
+    # source can still support weight. Release both feet during flight.
+    support = 1 - (source.height / 0.03).clamp(0, 1)
+    gap = target.height - source.height.clamp_min(0) * scale
+    shorten = height_error.clamp(0, limit)[:, None] * support.amax(1, keepdim=True)
+    normal = shorten - support * gap.clamp(0, 0.03)
+    offset = np.concatenate([xy * 1.35, normal.cpu().numpy()[..., None]], axis=2)
+    return normal.new_tensor(gaussian_filter1d(offset, 0.8, axis=0, mode="nearest"))
 
 
 def stabilize(
@@ -84,15 +138,8 @@ def stabilize(
     base = gaussian_filter1d(anchor.cpu().numpy(), 1.5, axis=0, mode="nearest")
     # Contacts enter and leave smoothly. Use the same point on the heel or
     # forefoot for both endpoints, even if a different pad is lowest next.
-    motion = source.displacements()
-    weight = torch.exp(-motion.square().sum(-1) / 0.0025**2)
-    for foot in (source, target):
-        high = torch.maximum(foot.height[1:], foot.height[:-1])
-        weight *= 1 - (high / 0.02).clamp(0, 1)
-    weight = weight.cpu().numpy()
-    displacement = (
-        target.displacements()[:, :, :2] + travel.diff(dim=0)[:, None]
-    ).cpu().numpy() + np.diff(base, axis=0)[:, None]
+    weight = (_confidence(source) * _stance(target)).cpu().numpy()
+    displacement = _displacement(target, travel, base)
     shift = _offset(displacement, weight, radius)
     corrected = displacement + np.diff(shift, axis=0)[:, None]
     return base + shift, dict(

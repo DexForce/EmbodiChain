@@ -135,6 +135,7 @@ def refine_windows(
     depths: np.ndarray,
     opening: np.ndarray,
     retry: np.ndarray,
+    nominal: np.ndarray | None,
 ) -> dict[str, float]:
     """Keep the feasible input unless a complete lower-cost sweep passes checks."""
     lift = stored[:, 2] - source[:, 2]
@@ -168,6 +169,12 @@ def refine_windows(
                 current[:, 2] - ref[:, 2]
             ).max() + 1e-6:
                 return False
+            # Do not exchange a local height improvement for an outlier
+            # in one joint. The unmodified, feasible window is still available.
+            if abs(candidate[:, 7:] - ref[:, 7:]).max() > (
+                max(0.6, abs(current[:, 7:] - ref[:, 7:]).max() + 0.1)
+            ):
+                return False
             if _cost(projector, candidate, ref) >= _cost(projector, current, ref):
                 return False
             floor, depth, _ = projector.inspect(swept(candidate))
@@ -178,11 +185,32 @@ def refine_windows(
             return True
 
         if retry[region].any():
-            for roll in (0.0, 0.16):
+            # Retry two shoulder angles and at most one nominal fit. If a
+            # stance correction trapped the arm, try the nominal leg pose
+            # locally. Fade into the current path before checking the seams.
+            improved = False
+            attempts = [(ref, 0.0), (ref, 0.16)]
+            if nominal is not None:
+                other = nominal[region].copy()
+                quat = other[:, 3:7]
+                quat[(quat * ref[:, 3:7]).sum(1) < 0] *= -1
+                distance = np.arange(len(ref))
+                fade = np.minimum(distance, distance[::-1])[:, None] / 10
+                other = ref + fade.clip(0, 1) * (other - ref)
+                other[:, 3:7] /= np.linalg.norm(other[:, 3:7], axis=1, keepdims=True)
+                other[:, 2] = np.maximum(other[:, 2], ref[:, 2])
+                other[:, 7:] = limit_rate(other[:, 7:], projector.rates)
+                attempts.append((other, 0.0))
+            for seed, roll in attempts:
+                if seed is not ref and improved:
+                    break
                 retries += 1
                 try:
                     option, _, opened, _, _ = projector._solve(
-                        ref.copy(), None if spread is None else spread[region], roll
+                        seed.copy(),
+                        None if spread is None else spread[region],
+                        roll,
+                        max_passes=32,
                     )
                 except _Infeasible:
                     continue
@@ -191,6 +219,7 @@ def refine_windows(
                     inner = slice(2 if start else 0, -2 if end < len(stored) else None)
                     opening[region][inner] = opened[inner]
                     accepted += 1
+                    improved = True
         if deep[region].any():
             for proposal, tilt in _balance(projector, current, ref):
                 if accept(proposal):

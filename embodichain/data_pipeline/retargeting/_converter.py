@@ -31,9 +31,13 @@ from embodichain.utils.math import matrix_from_quat
 from ._rig import RetargetRig, Skeleton, FRAMES
 from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
-from ._support import Feet, stabilize
+from ._support import Feet, leg_offsets, stabilize
 
 __all__: list[str] = []
+
+
+_HIPS = [FRAMES.index(side + "_hip") for side in ("left", "right")]
+_ANKLES = [FRAMES.index(side + "_ankle") for side in ("left", "right")]
 
 
 class FittedClip(NamedTuple):
@@ -113,14 +117,60 @@ class Converter:
                 matrix_from_quat(poses[:, 3:7])
         self.batch = batch_frames
 
-    def _fit(
-        self, motion: Motion, origin: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    def _fit(self, motion: Motion, origin: torch.Tensor) -> tuple[torch.Tensor, ...]:
         seed, goals, height, scale = targets(motion, self.target, self.source is None)
-        solution = self.fitter.solve(seed, goals)
-        return solution, goals[:, :, :3], height, origin * scale
+        center = motion.positions[:, _HIPS].mean(1) * scale
+        return seed, goals, height, origin * scale, center, scale.expand(len(seed), 1)
 
-    def clip(self, source: np.ndarray | Path) -> FittedClip:
+    def _candidate(
+        self, seed: torch.Tensor, goals: torch.Tensor, height: torch.Tensor
+    ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
+        q = torch.cat(
+            [
+                self.fitter.solve(x, y)
+                for x, y in zip(
+                    seed.split(self.batch), goals.split(self.batch), strict=True
+                )
+            ]
+        )
+        poses = q.cpu().numpy().astype(np.float64)
+        poses[:, 7:] = limit_rate(
+            gaussian_filter1d(poses[:, 7:], 0.65, axis=0, mode="nearest").clip(
+                *self.projection.bounds
+            ),
+            self.projection.rates,
+        )
+        # Filter complete clips before measuring support across batch boundaries.
+        filtered = q.new_tensor(poses)
+        chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
+        p, r = (torch.cat(parts) for parts in zip(*chunks))
+        align = height - self.target.clearance(p, r)
+        poses[:, 2] += align.cpu().numpy()
+        p[:, :, 2] += align[:, None]
+        return poses, p, r
+
+    def _project(
+        self,
+        poses: np.ndarray,
+        p: torch.Tensor,
+        r: torch.Tensor,
+        *,
+        nominal: np.ndarray | None = None,
+    ) -> tuple[np.ndarray, dict[str, float]]:
+        spread = None
+        if self.hips:
+            angle = self.target.abduction(p, r).cpu().numpy()
+            spread = np.zeros_like(poses[:, 7:])
+            for axis, sign in self.hips.items():
+                spread[:, axis] = sign * angle
+        return self.projection.refine(poses, spread, nominal=nominal)
+
+    def clip(
+        self,
+        source: np.ndarray | Path,
+        *,
+        source_quality: dict[str, float] | None = None,
+    ) -> FittedClip:
         """Fit a complete clip. No smoothing or derivative spans a clip boundary."""
         # Remove horizontal translation before FK and IK. Otherwise even two
         # identical stances can take different solver steps far from the origin.
@@ -159,26 +209,38 @@ class Converter:
                 motion.feet.position[:, :, :2] += origin[:, None]
                 footprints.append(motion.feet)
             source_feet = Feet(*(torch.cat(parts) for parts in zip(*footprints)))
-        q, goals, height, travel = (torch.cat(parts) for parts in zip(*blocks))
-        poses = q.cpu().numpy().astype(np.float64)
-        poses[:, 7:] = limit_rate(
-            gaussian_filter1d(poses[:, 7:], 0.65, axis=0, mode="nearest").clip(
-                *self.projection.bounds
-            ),
-            self.projection.rates,
+        from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+            _Infeasible,
         )
-        # The first FK only seeds the height and the opening proposal.
-        filtered = q.new_tensor(poses)
-        chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
-        p, r = (torch.cat(parts) for parts in zip(*chunks))
-        spread = None
-        if self.hips:
-            angle = self.target.abduction(p, r).cpu().numpy()
-            spread = np.zeros_like(poses[:, 7:])
-            for axis, sign in self.hips.items():
-                spread[:, axis] = sign * angle
-        poses[:, 2] += (height - self.target.clearance(p, r)).cpu().numpy()
-        fixed, quality = self.projection.refine(poses, spread)
+
+        seed, goals, height, travel, center, scale = (
+            torch.cat(parts) for parts in zip(*blocks)
+        )
+        baseline = self._candidate(seed, goals, height)
+        _, p, r = baseline
+        adjusted = goals.clone()
+        hip = p[:, _HIPS].mean(1)
+        adjusted[:, _ANKLES, :3] += leg_offsets(
+            source_feet,
+            self.target.feet(p, r),
+            travel,
+            goals[:, _HIPS, :2].mean(1) - hip[:, :2],
+            hip[:, 2] - center[:, 2],
+            scale,
+            self.target.rig.leg_adjustment,
+        )
+        proposal = self._candidate(seed, adjusted, height)
+        try:
+            poses = proposal[0]
+            fixed, quality = self._project(*proposal, nominal=baseline[0])
+            quality["stance_fallback"] = 0
+        except _Infeasible:
+            # A contact goal can create a new collision. Never publish it
+            # or skip a clip if the nominal IK can still pass the full sweep.
+            poses = baseline[0]
+            fixed, quality = self._project(*baseline)
+            quality["stance_fallback"] = 1
+        goals = goals[:, :, :3]
         corrections = np.column_stack(
             (
                 fixed[:, 2] - poses[:, 2].astype(np.float32),
@@ -194,14 +256,12 @@ class Converter:
         target_feet = self.target.feet(actual, rotation)
         # A hip roll joint can move with pitch. Anchor the actual bilateral
         # midpoint after contact repair so the anchor follows articulation.
-        hips = [FRAMES.index(side + "_hip") for side in ("left", "right")]
-        hip_error = (goals[:, hips, :2] - actual[:, hips, :2]).mean(1)
+        hip_error = (goals[:, _HIPS, :2] - actual[:, _HIPS, :2]).mean(1)
         rig = self.target.rig
         anchor = hip_error
         if rig.hip_anchor_weight < 1:
-            feet = [FRAMES.index(side + "_ankle") for side in ("left", "right")]
             support = (target_feet.height < 0.025) & (source_feet.height < 0.025)
-            offset = (goals[:, feet, :2] - target_feet.position[:, :, :2]) * support[
+            offset = (goals[:, _ANKLES, :2] - target_feet.position[:, :, :2]) * support[
                 :, :, None
             ]
             ankle_error = offset.sum(1) / support.sum(1, keepdim=True).clamp_min(1)
@@ -211,7 +271,9 @@ class Converter:
         )
         fixed[:, :2] += correction
         quality.update(stats)
-        if self.source_check is not None:
+        if source_quality is not None:
+            quality.update(source_quality)
+        elif self.source_check is not None:
             floor, depth, _ = self.source_check.inspect(source)
             quality.update(
                 source_peak_floor_m=float(floor.max()),

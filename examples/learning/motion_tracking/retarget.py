@@ -41,6 +41,12 @@ def main() -> None:
     parser.add_argument(
         "--batch-frames", type=int, default=1024, help="Maximum concurrent IK frames"
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Concurrent clip solvers on the same device",
+    )
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument(
         "--cache", type=Path, help="Reuse completed clips across interrupted builds"
@@ -53,6 +59,7 @@ def main() -> None:
         target_profile=load_retarget_rig(args.target_profile),
         device=args.device,
         batch_frames=args.batch_frames,
+        workers=args.workers,
         cache=args.cache,
         progress=print,
     )

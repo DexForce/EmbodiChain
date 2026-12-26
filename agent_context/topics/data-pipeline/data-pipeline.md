@@ -87,14 +87,18 @@ checks split isolation and publishes a robot-specific manifest. The tracking
 example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
 
 `retargeting/_pipeline.py` publishes conversions of a selected corpus,
-single archive or BVH clips. `retargeting/_rig.py` binds the semantic frames
+single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
+on spawned workers and separates source geometry checks from target results.
+Keep assembly in source order. `retargeting/_rig.py` binds the semantic frames
 to the tracking joint order. `extensions/src/embodichain/extensions/robots/_motion.py`
 loads each robot's `retargeting.yaml` and calibrated collision asset.
 `lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
 projection, including local retries and bounded non-foot contact repair.
 The target rig owns IK weights, hip anchoring, stance correction radius
-and opening limits. `retargeting/_support.py` stabilizes horizontal
-travel after projection. Score fixed source intervals independently of its
+and leg shortening and opening limits. `retargeting/_support.py` separates
+sole normal gaps and material-point motion before the second batched IK fit.
+It stabilizes horizontal travel after projection with zero extra shift at
+the clip origin. Score fixed source intervals independently of its
 soft contact weights.
 Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
 projection deltas and the motion retargeting benchmark for independent

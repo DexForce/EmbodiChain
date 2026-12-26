@@ -169,11 +169,25 @@ python "$ex/retarget.py" --source-profile unitree/g1 --target-profile roboparty/
   --source "$data/$tier/g1" --output "$data/$tier/rp1" --device cuda:0 \
   --batch-frames 1024 --cache "$data/cache"
 
+# Reuse G1 checks across targets. Use four workers if memory permits.
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python "$ex/retarget.py" \
+  --source-profile unitree/g1 --target-profile dexforce/h1 \
+  --source "$data/$tier/g1" --output "$data/$tier/h1" --device cuda:0 \
+  --batch-frames 1024 --workers 4 --cache "$data/cache"
+
 # A non-G1 source. For a paired benchmark, convert each target directly
 # from the same original source to avoid accumulating approximation error.
 python "$ex/retarget.py" --source-profile roboparty/rp1 --target-profile dexforce/h1 \
   --source "$data/$tier/rp1" --output "$data/$tier/h1-from-rp1"
 ```
+
+`--workers` defaults to 1. With more workers the parent queues whole clips
+by length (file bytes for BVH), adding estimated repair work for cached
+source contacts. The next free process takes the next clip. Each spawned
+process holds a private solver on the **same** device. Reduce workers first
+if device memory is tight. Use an `if __name__ == "__main__":` guard for
+multi-process Python callers. Jobs share staged input files and publish
+in the original order. Use a fresh output directory even on cache hits.
 
 The new corpus reuses clip IDs, order, lengths, recording groups and split
 membership. Use the output directory with `--corpus` and its held-out split
@@ -225,15 +239,28 @@ The following calibration fields belong to the **target** rig.
 | `ik_weights` | Optional `[position, rotation]` weights by semantic part, e.g. `pelvis` or `chest`. One limb entry applies on both sides. BVH limb directions still omit intermediate joint rotations. |
 | `hip_anchor_weight` | Blend the measured support ankle (0) and bilateral hip midpoint (1) **after** collision repair. The supplied rigs start at the hip anchor. |
 | `support_radius` | Positive soft limit in meters for the additional horizontal adjustment from that anchor (0.008 for the supplied rigs). Reduce it to prioritize the hip path over foot stability. |
+| `leg_adjustment` | Maximum stance-leg shortening in meters. The correction uses measured hip height error after scaling by neutral leg reach and aligning the actual pads. Zero disables shortening but keeps support correction. |
 | `foot_gap`, `max_abduction` | Desired inner sole gap in meters and hip opening proposal limit in radians. Set both to zero to disable this candidate. Positive values require signed `left_hip_roll` and `right_hip_roll` seeds. |
 
-CUDA uses one Newton workspace and replays a 12-iteration IK graph for
-each block of independent frames. `--batch-frames` bounds the IK batch.
+Each worker reuses its Newton workspace. Both fitting passes replay the
+same 12-iteration CUDA graph for each block of independent frames. `--batch-frames` bounds the IK batch.
 The converter warms the batched quaternion transform during setup. Keep
 the device, precision and batch size fixed when comparing cached outputs.
 Robot targets combine 90% scaled hip-relative landmarks with 10% mapped
 segment geometry. BVH uses the target segment lengths. The 50 Hz filter,
 joint rates and velocity estimates restart at every clip boundary.
+
+The first fit estimates the height of the hip midpoint and the actual
+sole geometry. The second changes ankle goals so the legs can shorten
+when the hips are too high. A normal term reduces each planted sole gap
+even when the foot is sliding. A separate banded solve for each foot
+penalizes the horizontal velocity of its contact point, including foot roll.
+Source motion and clearance control the weight. Release the goal during
+flight. These are soft kinematic targets inspired by
+[FRAX support planning](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/retarget/frax_backend/support.py).
+The solver still processes frames in parallel. A failed 48-pass projection
+of the second fit retries the first fit with the full 130-pass budget.
+The selected candidate must pass the same checks before publication.
 
 The [HHT lateral foot rule](https://github.com/Roboparty/human-humanoid-tools/blob/b2b6569eae18099a13412ceaa3569b5bff0b531e/hhtools/robot/foot_geometry.py)
 inspired the opening candidate. This implementation projects collision
@@ -244,7 +271,9 @@ The initial opening limits extra lift to the larger of 20 mm or the local
 peak self penetration. The CPU solver projects ground and self contacts
 together. If an initial shoulder escape leads to excessive extra lift,
 it compares the resulting window with smaller and zero first-roll
-proposals. Where other body parts support the robot during a deep ground
+proposals. If neither passes, the nominal pose can be retried with
+blended boundaries. Local trials are limited to 32 passes each. Reject
+excessive joint changes even if the peak lift improves. Where other body parts support the robot during a deep ground
 conflict, a second proposal shares the correction across the contact
 Jacobian, a tilt of at most five degrees around the hips and a vertical
 shift. It keeps the feasible original unless a complete window with fixed
@@ -256,6 +285,7 @@ The final FK identifies the lowest sphere or cylinder pads on each foot.
 During heel-to-toe transitions it tracks the same material point across
 one interval, even when a different pad becomes the lowest. A banded
 solve balances horizontal stance motion, anchor deviation and acceleration.
+The additional horizontal shift is zero at frame zero.
 Low source speed and low clearance at both ends of an interval increase
 the weight. An airborne foot contributes no contact penalty. This offline
 step assumes level ground and does not require contact forces.
@@ -267,6 +297,10 @@ Inspect these products beside `motion.npz` in each split.
   geometry at 50 Hz. BVH has no robot collision shapes, so only its foot
   excursion below the estimated plane is available. The input is never
   lifted to improve its score.
+* `quality.json` also reports the per-split `cache` totals. `solves` counts
+  newly fitted clips, `source_hits` is the subset reusing robot geometry
+  checks, and `clip_hits` counts completed outputs reused without fitting.
+  `stance_fallback` is 1 when a clip needed the first fit after projection.
 * Per-clip results include the main projection pass count, opening frames,
   escape trials and improvements, peak tilt in radians, and the maximum
   extra horizontal shift in meters. `support_speed_m_s` uses the solver's
@@ -278,15 +312,25 @@ Inspect these products beside `motion.npz` in each split.
 
 The benchmark recomputes FK and geometry. It scores target ankle motion
 on fixed source intervals below 120 mm with less than 2 mm of motion in
-20 ms. Always read the speed together with near-ground coverage. Rolling
+20 ms. Slip tracks the same material point on the lowest pads over each
+interval, in mm/s. Both speed averages include hovering samples.
+Always read the speeds together with near-ground coverage. Rolling
 can move an ankle without sliding, and a hovering foot can be stationary.
 Review peak hip height errors for recovery and combat clips as well as
 mean body error. Sampled geometry cannot establish dynamic feasibility.
 
 Choose a fresh output. An invalid clip fails the build with its name.
-Retry the same command with `--cache` to reuse completed clips. Keep
+An empty `--cache` pays for source checks and target conversion. Changing
+only the target can reuse 50 Hz source checks keyed by pose content,
+source configuration, collision assets and check version. BVH skips the
+robot audit. Repeating the full request with a fresh output reuses the
+completed clips, including the 200 Hz projection result. A complete hit
+still reads and validates the input, reassembles the archive and writes
+diagnostics. Keep the device and IK batch size fixed. The conversion
+cache version has changed. Earlier conversions will be recomputed. Keep
 the cache local to a trusted workspace. Scratch space includes decompressed
 source and destination states for the active split plus the final archive.
+Parallel jobs also need space for the staged per-clip results.
 Training uses only the published corpus.
 
 To measure a small source bank, run the following from the checkout.
@@ -328,13 +372,18 @@ tests use local assets and can run with
 
 By default the benchmark times three full single-process conversions after
 one warm-up. The timer includes model construction and archive writing.
-When comparing per-clip throughput across tools, report the worker count,
+Use `--workers` to change concurrency. The benchmark times uncached
+conversions. To compare cache modes separately, use the shell's `time`
+on the first two commands above with a new cache, then repeat the second
+command with a different output path. Report the `cache` counts with
+each time. When comparing per-clip throughput across tools, report the worker count,
 warm-up, input format and timed stages alongside the results.
 The benchmark recomputes
 FK from the output archive with MuJoCo. For each frame, compare the twelve
 bilateral landmarks relative to the hip midpoint, scaling the source by
 the neutral hip-to-ankle reach ratio. Travel compares horizontal hip
-displacement from the start of each clip. Z compares absolute world
+displacement from the start of each clip. Absolute XY retains the initial
+world-space offset. Z compares absolute world
 hip heights without subtracting the initial offset. Chest angle uses the original
 world heading. For BVH the source is the decoded human skeleton before
 fitting. These geometric errors measure different quantities from the

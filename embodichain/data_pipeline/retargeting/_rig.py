@@ -57,6 +57,7 @@ class RetargetRig:
     one body part on both sides. ``hip_anchor_weight`` blends foot and hip
     translation targets before soft stance stabilization. ``support_radius``
     bounds this extra translation in meters relative to the blended anchor.
+    ``leg_adjustment`` bounds the vertical stance-leg shortening in meters.
     Set both ``foot_gap`` (meters) and ``max_abduction``
     (radians) to enable lateral clearance proposals with signed hip rolls.
     """
@@ -73,6 +74,7 @@ class RetargetRig:
     ik_weights: dict[str, tuple[float, float]] = {}
     hip_anchor_weight: float = 1.0
     support_radius: float = 0.008
+    leg_adjustment: float = 0.012
     foot_gap: float = 0.0
     max_abduction: float = 0.0
 
@@ -110,7 +112,7 @@ class RetargetRig:
                 raise ValueError(
                     "Expected position and rotation weights per semantic body part"
                 )
-        for value in (self.foot_gap, self.max_abduction):
+        for value in (self.foot_gap, self.max_abduction, self.leg_adjustment):
             if not math.isfinite(value) or value < 0:
                 raise ValueError(
                     "Expected finite nonnegative weights and foot constraints"
