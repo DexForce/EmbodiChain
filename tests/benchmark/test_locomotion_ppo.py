@@ -214,6 +214,16 @@ def test_config_rejects_incomplete_minibatches(envs: int, steps: int) -> None:
 
 
 @pytest.mark.no_sim
+def test_config_from_explicit_official_ppo_yaml_resolves_gym_config() -> None:
+    """Explicit --config preserves official-task logical gym_config resolution."""
+    anymal_ppo = (TASK_DIR.parent / "anymal_c_flat/agents/ppo.newton.yaml").resolve()
+    config = _load_config(TASK_DIR, "newton", 32, 24, path=anymal_ppo)
+    assert Path(config["trainer"]["gym_config"]).is_file()
+    assert config["trainer"]["num_envs"] == 32
+    assert config["algorithm"]["cfg"]["batch_size"] == 192
+
+
+@pytest.mark.no_sim
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
 @pytest.mark.parametrize(
     "use_cpu,device_is_cuda", [(False, True), (True, False), (False, False)]
@@ -632,3 +642,227 @@ def test_profile_flag_attaches_profiler_after_warmup_and_documents_report(
     report = (output / "report.md").read_text()
     assert "Diagnostic profiling synchronizes CUDA at every section boundary." in report
     assert "profile.json" in report
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize(
+    "override,expected_iterations",
+    [(None, 100), (37, 37)],
+    ids=["preserve_yaml", "explicit_override"],
+)
+def test_explicit_config_preserves_or_overrides_solver_iterations_and_resolves_components(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    override: int | None,
+    expected_iterations: int,
+) -> None:
+    """Resolve component-backed Gym deployments and honor explicit --solver-iterations."""
+    import yaml
+    from embodichain.lab.gym.utils import registration
+    from embodichain.learning.rl import runtime as policy_runtime
+    from scripts.benchmark.rl import runtime as benchmark_runtime
+
+    gear_ppo = (
+        TASK_DIR.parents[2]
+        / "manipulation/assembly/gear_meshing/agents/ppo.study.nominal.dexuni.yaml"
+    )
+    output = tmp_path / f"gear_{override}"
+    argv = [
+        "locomotion_ppo",
+        "--backend",
+        "newton",
+        "--config",
+        str(gear_ppo),
+        "--envs",
+        "32",
+        "--output",
+        str(output),
+    ]
+    if override is not None:
+        argv += ["--solver-iterations", str(override)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "test GPU")
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda device: SimpleNamespace(uuid="test-device"),
+    )
+    monkeypatch.setattr(torch, "set_num_threads", lambda count: None)
+    monkeypatch.setattr(benchmark_runtime, "set_random_seed", lambda *args: None)
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
+    monkeypatch.setattr(
+        benchmark, "_measure", lambda operation, **kwargs: (operation(), {})
+    )
+    monkeypatch.setattr(
+        ProcessResources,
+        "sample",
+        lambda self, label: {"label": label, "cpu_rss_mib": 10.0},
+    )
+    monkeypatch.setitem(sys.modules, "dexsim", SimpleNamespace())
+
+    stop = RuntimeError("stop before simulator")
+
+    def inspect_runtime_config(cfg, *args, **kwargs):
+        runtime_env = yaml.safe_load(Path(cfg["trainer"]["gym_config"]).read_text())
+        assert "environment" not in runtime_env
+        assert (
+            runtime_env["physics_config"]["solver_cfg"]["mujoco_options"]["iterations"]
+            == expected_iterations
+        )
+        raise stop
+
+    monkeypatch.setattr(
+        policy_runtime, "build_gym_policy_runtime", inspect_runtime_config
+    )
+    with pytest.raises(RuntimeError) as caught:
+        benchmark.main()
+    assert caught.value is stop
+
+    result = json.loads((output / "result.json").read_text())
+    assert (
+        result["configuration"]["physics"]["solver_cfg"]["mujoco_options"]["iterations"]
+        == expected_iterations
+    )
+
+
+@pytest.mark.no_sim
+def test_solver_iterations_rejected_for_non_newton_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "locomotion_ppo",
+            "--backend",
+            "newton_neural",
+            "--config",
+            str(TASK_DIR / "agents/ppo.newton.yaml"),
+            "--output",
+            str(tmp_path / "out"),
+            "--solver-iterations",
+            "10",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        benchmark.main()
+    assert exc.value.code == 2
+
+
+@pytest.mark.no_sim
+def test_explicit_config_preserves_symlink_gym_config_filename_and_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Keep symlinked gym.yaml filename and owner directory for relative components."""
+    import yaml
+    from embodichain.lab.gym.utils import registration
+    from embodichain.learning.rl import runtime as policy_runtime
+    from scripts.benchmark.rl import runtime as benchmark_runtime
+
+    local = tmp_path / "local"
+    shared = tmp_path / "shared"
+    local.mkdir()
+    shared.mkdir()
+    gym_target = shared / "gym-data"
+    gym_target.write_text(
+        yaml.safe_dump(
+            {
+                "id": "SymlinkBench-v0",
+                "environment": {"component": "env.yaml"},
+                "robot": {"uid": "robot"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    gym_link = local / "gym.yaml"
+    gym_link.symlink_to(gym_target)
+    for directory, iterations in ((local, 23), (shared, 127)):
+        (directory / "env.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "environment_id": "symlink_env",
+                    "physics": "newton",
+                    "physics_config": {
+                        "solver_cfg": {
+                            "solver_type": "dexuni",
+                            "mujoco_options": {"iterations": iterations},
+                        }
+                    },
+                    "max_episode_steps": 100,
+                    "simulation": {},
+                    "env": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+    ppo_path = tmp_path / "ppo.yaml"
+    ppo_path.write_text(
+        yaml.safe_dump(
+            {
+                "trainer": {"gym_config": "local/gym.yaml", "num_envs": 32},
+                "policy": {},
+                "algorithm": {"cfg": {"num_mini_batches": 4}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = _load_config(TASK_DIR, "newton", 32, 24, path=ppo_path)
+    assert Path(loaded["trainer"]["gym_config"]) == gym_link.absolute()
+
+    output = tmp_path / "out"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "locomotion_ppo",
+            "--backend",
+            "newton",
+            "--config",
+            str(ppo_path),
+            "--envs",
+            "32",
+            "--output",
+            str(output),
+        ],
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "set_device", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "test GPU")
+    monkeypatch.setattr(
+        torch.cuda,
+        "get_device_properties",
+        lambda device: SimpleNamespace(uuid="test-device"),
+    )
+    monkeypatch.setattr(torch, "set_num_threads", lambda count: None)
+    monkeypatch.setattr(benchmark_runtime, "set_random_seed", lambda *args: None)
+    monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
+    monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
+    monkeypatch.setattr(
+        benchmark, "_measure", lambda operation, **kwargs: (operation(), {})
+    )
+    monkeypatch.setattr(
+        ProcessResources,
+        "sample",
+        lambda self, label: {"label": label, "cpu_rss_mib": 10.0},
+    )
+    monkeypatch.setitem(sys.modules, "dexsim", SimpleNamespace())
+
+    stop = RuntimeError("stop before simulator")
+    monkeypatch.setattr(
+        policy_runtime,
+        "build_gym_policy_runtime",
+        lambda *args, **kwargs: (_ for _ in ()).throw(stop),
+    )
+    with pytest.raises(RuntimeError) as caught:
+        benchmark.main()
+    assert caught.value is stop
+
+    result = json.loads((output / "result.json").read_text())
+    assert (
+        result["configuration"]["physics"]["solver_cfg"]["mujoco_options"]["iterations"]
+        == 23
+    )
