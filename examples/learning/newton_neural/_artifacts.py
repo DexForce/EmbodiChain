@@ -14,13 +14,27 @@ from typing import Any
 import torch
 
 
-def split_worlds(worlds: int) -> tuple[int, int]:
-    """Return first validation and test world indices."""
-    if worlds < 3:
+def split_worlds(worlds: int, *, group_size: int = 1) -> tuple[int, int]:
+    """Return first validation and test world indices (~80/10/10 split).
+
+    When ``group_size > 1`` (for example, interleaved 4-regime recordings),
+    every split boundary is aligned to a multiple of ``group_size`` so train,
+    validation, and test partitions contain identical regime counts.
+    """
+    if group_size <= 0:
+        raise ValueError("group_size must be positive")
+    if worlds % group_size != 0:
         raise ValueError(
-            "Training and evaluation require at least three recorded worlds"
+            f"Recorded worlds ({worlds}) must be divisible by group_size ({group_size})"
         )
-    held_out = max(1, worlds // 10)
+    groups = worlds // group_size
+    if groups < 3:
+        raise ValueError(
+            f"Training and evaluation require at least {3 * group_size} recorded "
+            f"worlds (3 groups of {group_size}), got {worlds}"
+        )
+    held_out_groups = max(1, groups // 10)
+    held_out = held_out_groups * group_size
     return worlds - 2 * held_out, worlds - held_out
 
 

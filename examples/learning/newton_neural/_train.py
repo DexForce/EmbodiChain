@@ -40,6 +40,7 @@ def fit_flash_nerd(
     val_rollout_count: int = 256,
     test_horizons: Sequence[int] = (),
     test_rollout_count: int = 512,
+    split_group_size: int = 1,
     log_prefix: str = "",
 ) -> dict[str, Any]:
     """Train a state-increment FlashNeRD checkpoint with LossOneStep + cosine LR."""
@@ -48,7 +49,9 @@ def fit_flash_nerd(
     dataset = TrajectoryDataset(output / "data")
     if not dataset.generation.get("complete"):
         raise ValueError("Training requires a complete TrajectoryDataset recording")
-    train_end, test_start = split_worlds(dataset.world_count)
+    train_end, test_start = split_worlds(
+        dataset.world_count, group_size=split_group_size
+    )
     model = NeRDBase.load(output / "untrained.pt", device=device).train()
     model.metadata["test_world_start"] = test_start
 
@@ -138,6 +141,7 @@ def fit_flash_nerd(
         "train_worlds": [0, train_end],
         "validation_worlds": [train_end, test_start],
         "test_world_start": test_start,
+        "split_group_size": split_group_size,
         "train_windows": len(train_windows),
         "val_windows": len(val_windows),
         "best_val_nrmse": best_nrmse,

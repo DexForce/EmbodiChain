@@ -272,24 +272,3 @@ def test_auto_reset_skips_discarded_get_info_and_preserves_terminal_outcomes():
     assert get_info_calls == 1
     assert step_info["terminal_outcomes"] == {0: {"episode": 0}}
     assert step_info["terminal_env_ids"].tolist() == [0]
-
-
-def test_get_sensor_obs_fast_returns_when_no_sensors_or_camera_groups():
-    env = BaseEnv.__new__(BaseEnv)
-    env._num_envs = 3
-    env.sim = SimpleNamespace(
-        device=torch.device("cpu"),
-        render_camera_group=Mock(),
-        render_frame=Mock(),
-    )
-    env.sensors = {}
-    env._camera_group_ids = []
-    env._profiler = SimpleNamespace(section=lambda name: nullcontext())
-
-    obs = env._get_sensor_obs()
-
-    assert isinstance(obs, TensorDict)
-    assert obs.batch_size == torch.Size([3])
-    assert len(obs.keys()) == 0
-    env.sim.render_camera_group.assert_not_called()
-    env.sim.render_frame.assert_not_called()

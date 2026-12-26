@@ -273,6 +273,25 @@ def test_standalone_trial_process_vram_sampler_matches_pid_and_uuid(monkeypatch)
     assert bench._sample_process_gpu_mib("abc", pid=101) is None
 
 
+@pytest.mark.no_sim
+def test_split_worlds_preserves_regime_groups():
+    from examples.learning.newton_neural._artifacts import split_worlds
+
+    assert split_worlds(64) == (52, 58)
+    assert split_worlds(12, group_size=4) == (4, 8)
+    assert split_worlds(1024, group_size=4) == (824, 924)
+
+    train_end, test_start = split_worlds(1024, group_size=4)
+    for start, stop in ((0, train_end), (train_end, test_start), (test_start, 1024)):
+        counts = [sum(1 for w in range(start, stop) if w % 4 == r) for r in range(4)]
+        assert len(set(counts)) == 1 and counts[0] > 0
+
+    with pytest.raises(ValueError, match="at least 12"):
+        split_worlds(4, group_size=4)
+    with pytest.raises(ValueError, match="divisible by group_size"):
+        split_worlds(14, group_size=4)
+
+
 @contextmanager
 def _scene(
     device: str,

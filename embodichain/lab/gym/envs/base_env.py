@@ -779,8 +779,6 @@ class BaseEnv(gym.Env):
             The sensor observation dictionary.
         """
         obs = TensorDict({}, batch_size=[self.num_envs], device=self.device)
-        if not self.sensors and not self._camera_group_ids:
-            return obs
 
         fetch_only = True
         with self._profiler.section("render_camera_group"):

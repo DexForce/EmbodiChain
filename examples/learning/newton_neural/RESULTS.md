@@ -79,7 +79,7 @@ With `step.sim_update` reduced to **`0.69 ms`**, physics was no longer the domin
 1. **Fused Newton reset under `@torch.no_grad()`** (`embodichain/lab/sim/objects/backends/scene.py`): enter `torch.inference_mode()` around `batch.apply_state(..., clear_dynamics=True)` on Newton when `not torch.is_grad_enabled()` and no input requires grad, unlocking DexSim's fused `_apply_complete_newton_reset()` during PPO rollouts.
 2. **Eliminate synchronous CUDA stream sync in `_resample_commands()`** (`_embodichain.py`): guard `single_axis_fraction > 0.0` (avoiding `env_ids[single_axis_mask]` device-to-host sync on every reset) and `forward_fraction > 0.0`.
 3. **Unlock Warp `update_heading_commands` under `@torch.no_grad()`** (`_embodichain.py`): relax the `torch.is_inference_mode_enabled()` guard to `not torch.is_grad_enabled() and not self.command.requires_grad`, cache the Warp import, and reuse `_step_root_pose`.
-4. **Reuse `_step_robot_state`, cache constant tensors, and fast-return empty sensor obs** (`_embodichain.py`, `_anymal_bench.py`, `base_env.py`): avoid redundant `fetch_state()` in `_common_state()`, cache `_gravity_vector()` and version-guarded `_soft_joint_limits()`, and skip sensor rendering overhead in `BaseEnv._get_sensor_obs()` when `sensors` and `_camera_group_ids` are empty.
+4. **Reuse `_step_robot_state` and cache constant tensors** (`_embodichain.py`, `_anymal_bench.py`): avoid redundant `fetch_state()` in `_common_state()`, and cache `_gravity_vector()` and version-guarded `_soft_joint_limits()`.
 
 #### Phase 3.5 Verified Speedup (Reset-Matched Early Training, 4,096 Envs × 24 Steps, `3 × 50` Alternating Repeats, RTX 5090)
 
@@ -102,7 +102,7 @@ Phase 3 replaces that pipeline with a stratified 4-regime `ContactInputProbes` (
 ### Step 3.0 & 3A: Teacher Baseline & Broad-Coverage Dataset
 
 - **Official DexUni Teacher (`anymal-teacher`)**: `500` PPO updates (`4,096` envs, `49.15M` env steps) trained in **`117.0 s`** on RTX 5090; checkpoints saved at updates `100`, `250`, and `500`.
-- **Stratified 4-Regime Dataset (`anymal-collect`)**: `1,024` worlds × `2,048` frames (`2,097,152` total frames, **`2,072,818` valid = `98.84%`**) collected in **`17.12 s`** with worlds interleaved by `world % 4` so train (`70%`), validation (`15%`), and test (`15%`) splits carry identical regime coverage:
+- **Stratified 4-Regime Dataset (`anymal-collect`)**: `1,024` worlds × `2,048` frames (`2,097,152` total frames, **`2,072,818` valid = `98.84%`**) collected in **`17.12 s`** with worlds interleaved by `world % 4` so `~80/10/10` train/validation/test world splits carry balanced regime coverage (`split_worlds(..., group_size=4)` aligns boundaries to multiples of 4, i.e., `824/100/100` at `1,024` worlds; the archived 10k-update run below used `820/102/102`):
   - Regime 0 (`25%`): randomized standing/tilted/airborne drops + OU smooth, held (`5–30` steps), and near-state joint target commands (periodic re-drops every `128` steps);
   - Regime 1 (`25%`): pure Gaussian PPO actions (`std ∈ {0.35, 0.75, 1.5, 2.5}`);
   - Regime 2 (`25%`): early/mid DexUni teachers (updates `100` & `250`) with exploration noise;
@@ -139,7 +139,7 @@ Trained three fresh ANYmal-C PPO policies completely from scratch (`500` updates
 | **Neural PPO `fp16` (`seed=43`)** | **`83.6 s` (`1.40×`)** | `255/256` (`99.6%`), `27.52` | **`254/256` (`99.2%`) / `253/256` (`98.8%`)** | **`25.74`** | **`0.092 m/s`** (`vel=0.756`) | **`0.059 rad/s`** | **`0.957` / `0.978`** |
 | **Neural PPO `tf32` (`seed=42`)** | **`86.7 s` (`1.35×`)** | `252/256` (`98.4%`), `26.76` | **`247/256` (`96.5%`) / `248/256` (`96.9%`)** | **`24.52`** | **`0.116 m/s`** (`vel=0.752`) | **`0.067 rad/s`** | **`0.938` / `0.973`** |
 
-*(Episode-mean velocity tracking errors are averaged across all active steps before terminal reset, avoiding the step-1,000 command-resampling artifact on `resampling_time_range=[20.0, 20.0]`.)*
+*(Episode-mean velocity tracking errors are averaged across all active steps before terminal reset, avoiding the step-1,000 command-resampling artifact on `resampling_time_range=[20.0, 20.0]`. Both `anymal-teacher` and `anymal-transfer` exclude checkpoint serialization from `train_wall_s` and record `checkpoint_save_s` separately; in the archived teacher run above, saving the three small MLP checkpoints accounted for `< 0.1 s` total, negligible relative to the `30–33 s` wall-time margin.)*
 
 Key conclusions:
 - **Zero-shot sim-to-sim transfer**: All three from-scratch `SolverNeRD` policies (`fp16` × 2 seeds and `tf32`) achieve **`94.1%–99.2%`** full 20-second survival and **`0.092–0.116 m/s`** episode-mean linear velocity tracking error (`track_lin_vel_xy_exp = 0.938–0.957`, `track_ang_vel_z_exp = 0.973–0.978`) when deployed zero-shot into official DexUni `ANYmalCFlatRL-v1` — up from `0/768` (`0.0%`) in the pre-Phase 3 exploratory snapshot.

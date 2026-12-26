@@ -88,15 +88,19 @@ def train_dexuni_teacher(
         trainer.algorithm.bind_schedule(total_updates=iterations)
         _sync_device(torch_device)
         t0 = time.perf_counter()
+        checkpoint_save_s = 0.0
         for update in range(1, iterations + 1):
             trainer._collect_rollout()
             batch = trainer.buffer.get(flatten=False)
             losses = trainer.algorithm.update(batch)
             trainer.num_updates += 1
             if update in save_set:
+                _sync_device(torch_device)
+                save_t0 = time.perf_counter()
                 ckpt = output / f"teacher_update_{update:04d}.pt"
                 trainer.save_checkpoint(ckpt)
                 saved_paths[str(update)] = str(ckpt.resolve())
+                checkpoint_save_s += time.perf_counter() - save_t0
             if update % 50 == 0 or update == iterations:
                 mean_r = float(batch["reward"].mean())
                 print(
@@ -105,7 +109,7 @@ def train_dexuni_teacher(
                     flush=True,
                 )
         _sync_device(torch_device)
-        train_wall_s = time.perf_counter() - t0
+        train_wall_s = (time.perf_counter() - t0) - checkpoint_save_s
     finally:
         rt.close()
 
@@ -123,6 +127,7 @@ def train_dexuni_teacher(
         "num_envs": num_envs,
         "seed": seed,
         "train_wall_s": round(train_wall_s, 2),
+        "checkpoint_save_s": round(checkpoint_save_s, 3),
         "checkpoints": saved_paths,
         "dexuni_eval": eval_report,
         "runtime": runtime_info(torch_device),
@@ -167,8 +172,11 @@ def collect_broad_probes_dataset(
 
     discover_task_packages()
     execute_init_hooks()
-    if num_worlds <= 0 or num_worlds % 4 != 0:
-        raise ValueError("num_worlds must be positive and divisible by 4")
+    if num_worlds < 12 or num_worlds % 4 != 0:
+        raise ValueError(
+            "num_worlds must be at least 12 and divisible by 4 so train, "
+            "validation, and test splits each receive all four regimes"
+        )
     if frames_per_world <= 0 or shard_frames <= 0:
         raise ValueError("frames_per_world and shard_frames must be positive")
 
@@ -514,6 +522,7 @@ def train_probes_dynamics(
         val_rollout_count=512,
         test_horizons=(1, 16, 64),
         test_rollout_count=512,
+        split_group_size=4,
         log_prefix="anymal-dynamics",
     )
     write_report(output / "dynamics_train_report.json", report)
@@ -586,8 +595,10 @@ def train_neural_ppo_and_eval_transfer(
                 )
         _sync_device(torch_device)
         train_wall_s = time.perf_counter() - t0
+        save_t0 = time.perf_counter()
         policy_ckpt = output / f"neural_ppo_{precision}_update_{iterations:04d}.pt"
         trainer.save_checkpoint(policy_ckpt)
+        checkpoint_save_s = time.perf_counter() - save_t0
     finally:
         rt.close()
 
@@ -613,6 +624,7 @@ def train_neural_ppo_and_eval_transfer(
         "num_envs": num_envs,
         "seed": seed,
         "train_wall_s": round(train_wall_s, 2),
+        "checkpoint_save_s": round(checkpoint_save_s, 3),
         "policy_checkpoint": str(policy_ckpt.resolve()),
         "dynamics_checkpoint": str(dynamics_checkpoint.resolve()),
         "in_model_eval": in_model_eval,
