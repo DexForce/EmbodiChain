@@ -71,10 +71,16 @@ def test_w1_workbench_task_resolves_and_preflights(
         repository
         / f"extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/{task}/task.w1_v030.yaml"
     )
+    from embodichain.utils.config_paths import resolve_component_path
+
     declaration = load_config(path)
     env_id = f"{prefix}-DexforceW1V030-DexUni-v1"
     assert declaration["id"] == env_id
-    embodiment_path = path.parent / declaration["embodiment"]["component"]
+    emb_decl = declaration["embodiment"]
+    emb_ref = emb_decl if isinstance(emb_decl, str) else emb_decl["component"]
+    embodiment_path = resolve_component_path(
+        emb_ref, category="embodiments", base_dir=path.parent
+    )
     assert embodiment_path.stem == "dexforce_w1_030_cobotmagic_v100"
     assert load_config(embodiment_path)["embodiment_id"] == embodiment_path.stem
     integration = load_config(path.parent / "task_program/integration.yaml")

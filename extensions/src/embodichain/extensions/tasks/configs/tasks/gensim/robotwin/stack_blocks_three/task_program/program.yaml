@@ -1,10 +1,6 @@
 program_id: robotwin_stack_blocks_three
-instruction: Use the left arm to pick up the red cube on the left side of the table and place it on the middle of
-  the table. Next, use the right arm to pick up the green cube on the right side and place it on top of the cube
-  that was placed in the first step. Finally, use the right arm to pick up the blue cube near the right edge of
-  the table and place it on top of the cube that was placed in the second step. Release each cube after placing
-  it.
-targets: {}
+instruction: Use the left arm to pick up the red cube on the left side of the table and place it on the middle of the table. Next, use the right arm to pick up the green cube on the right side and place it on top of the cube that was placed in the first step. Finally, use the right arm to pick up the blue cube near the right
+  edge of the table and place it on top of the cube that was placed in the second step. Release each cube after placing it.
 program:
 - segment: pick_red_cube
   steps:
@@ -23,9 +19,7 @@ program:
       'on': on_table_middle
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
@@ -54,9 +48,7 @@ program:
       'on': on_red_cube
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:
@@ -85,9 +77,7 @@ program:
       'on': on_green_cube
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:

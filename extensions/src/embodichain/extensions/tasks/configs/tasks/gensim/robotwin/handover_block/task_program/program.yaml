@@ -1,12 +1,7 @@
 program_id: robotwin_handover_block
-instruction: 'There is a tall red block standing on the table slightly left of the middle, far from the robot, and
-  a flat blue pad on the right side of the table, also far from the robot. Both arms start raised: the left hand
-  beside the block and the right hand over the right side of the table. Grasp the lower half of the block from the
-  side with the left arm, lift it and hold it upright in the air above the middle of the table. Take the upper half
-  of the block with the right arm while it is in the air, then open the left hand and withdraw it. Stand the block
-  on the blue pad with the right arm and release it. Finally move both arms back, so that both grippers are open
-  at the end.'
-targets: {}
+instruction: 'There is a tall red block standing on the table slightly left of the middle, far from the robot, and a flat blue pad on the right side of the table, also far from the robot. Both arms start raised: the left hand beside the block and the right hand over the right side of the table. Grasp the lower half of the
+  block from the side with the left arm, lift it and hold it upright in the air above the middle of the table. Take the upper half of the block with the right arm while it is in the air, then open the left hand and withdraw it. Stand the block on the blue pad with the right arm and release it. Finally move both arms back,
+  so that both grippers are open at the end.'
 program:
 - segment: left_hands_block_to_right_onto_pad
   steps:
@@ -29,13 +24,9 @@ program:
       maximum_tilt_degrees: 5.0
 - segment: arms_move_back
   steps:
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left

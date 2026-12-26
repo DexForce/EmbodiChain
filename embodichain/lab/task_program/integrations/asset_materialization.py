@@ -52,7 +52,10 @@ from ._program_overrides import _ProgramComponentOverrides
 from .configured import _resolve_simulation_uid
 
 from embodichain.utils import configclass
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils.config_paths import (
+    resolve_component_path,
+    resolve_config_path,
+)
 from embodichain.utils.utility import load_config
 
 if TYPE_CHECKING:
@@ -398,7 +401,15 @@ def materialize_asset_deployment(
     policy_path, policy = _resolve_execution_policy(
         task_program["execution_policy"], base_dir=source.parent
     )
-    embodiment_path = _path(raw["embodiment"]["component"], source)
+    raw_embodiment = raw["embodiment"]
+    embodiment_ref = (
+        raw_embodiment
+        if isinstance(raw_embodiment, str)
+        else raw_embodiment["component"]
+    )
+    embodiment_path = resolve_component_path(
+        embodiment_ref, category="embodiments", base_dir=source.parent
+    ).resolve()
     integration, integration_base = _select_integration(
         task_program["integration"], base_dir=source.parent
     )
@@ -738,8 +749,11 @@ def materialize_asset_deployment(
         # selector so skill_profile remains available to production composition.
         config.pop("robot", None)
         config.pop("sensor", None)
-        config["embodiment"] = deepcopy(raw["embodiment"])
-        config["embodiment"]["component"] = "embodiment.yaml"
+        config["embodiment"] = (
+            {"component": "embodiment.yaml"}
+            if isinstance(raw["embodiment"], str)
+            else {**deepcopy(raw["embodiment"]), "component": "embodiment.yaml"}
+        )
         config["task_program"] = {
             **task_program,
             "program": "program.yaml",

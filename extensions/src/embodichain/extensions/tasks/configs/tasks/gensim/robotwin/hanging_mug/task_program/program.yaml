@@ -1,10 +1,6 @@
 program_id: robotwin_hanging_mug
-instruction: There is a pale yellow mug on the left side of the table, with its handle pointing to the right, and
-  a grey mug rack with a square base and branches on the right side of the table, far from the robot. First, use
-  the left arm to pick up the mug and place it on the table in the middle. Second, use the right arm to pick up
-  the mug from the middle of the table and hang it by its handle on a branch of the mug rack. Release the mug once
-  it hangs on the rack.
-targets: {}
+instruction: There is a pale yellow mug on the left side of the table, with its handle pointing to the right, and a grey mug rack with a square base and branches on the right side of the table, far from the robot. First, use the left arm to pick up the mug and place it on the table in the middle. Second, use the right arm
+  to pick up the mug from the middle of the table and hang it by its handle on a branch of the mug rack. Release the mug once it hangs on the rack.
 program:
 - segment: left_picks_mug
   steps:
@@ -23,9 +19,7 @@ program:
       'on': on__table__middle
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
@@ -51,22 +45,17 @@ program:
   steps:
   - registered:
       call_id: simulation.move_held_object
-      arguments:
-        target: threaded_on_rack_branch
+      arguments: {target: threaded_on_rack_branch}
       resources:
         primary: right
-  - registered:
-      call_id: simulation.place_relative
-      arguments:
-        object: mug
-        reference: mug_rack
-        relation: 'on'
+  - place_relative:
+      object: mug
+      reference: mug_rack
+      relation: 'on'
       resources:
         primary: right
-  - registered:
-      call_id: simulation.move_end_effector
-      arguments:
-        target: right_hand_out_of_mug
+  - move_end_effector:
+      target: right_hand_out_of_mug
       resources:
         primary: right
   post:

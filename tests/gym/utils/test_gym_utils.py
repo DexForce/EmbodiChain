@@ -2011,14 +2011,21 @@ class TestConfigToCfgFromFile:
         config_path = _TABLEWARE_CONFIG_ROOT / task_name / filename
         config = load_config(config_path)
 
+        from embodichain.utils.config_paths import resolve_component_path
+
+        emb = config["embodiment"]
+        emb_ref = emb if isinstance(emb, str) else emb["component"]
         assert (
-            config["embodiment"]["component"]
-            == "../../../../components/embodiments/cobotmagic.yaml"
+            resolve_component_path(
+                emb_ref, category="embodiments", base_dir=config_path.parent
+            ).name
+            == "cobotmagic.yaml"
         )
         expected_overrides = (
             {"init_pos": [-0.055, 0.3, 0.9]} if task_name == "stack_blocks_two" else {}
         )
-        assert config["embodiment"].get("overrides", {}) == expected_overrides
+        actual_overrides = {} if isinstance(emb, str) else emb.get("overrides", {})
+        assert actual_overrides == expected_overrides
         assert "robot" not in config
         assert "sensor" not in config
 

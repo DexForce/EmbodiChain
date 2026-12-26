@@ -5,18 +5,12 @@ task_program:
   program: task_program/program.tabletop.yaml
   integration: task_program/integration.tianji_marvin.yaml
   execution_policy:
-    component: ../../../components/execution_policies/motion_gen_verified.yaml
+    component: motion_gen_verified
     overrides:
       motion:
         velocity_limit: 0.5
 embodiment:
-  component: ../../../components/embodiments/dual_ur5_dh_pgi_140_80.yaml
+  component: dual_ur5_dh_pgi_140_80
   overrides:
-    init_pos:
-    - 1.45
-    - 0.0
-    - 0.25
-    init_rot:
-    - 0.0
-    - 0.0
-    - -90.0
+    init_pos: [1.45, 0.0, 0.25]
+    init_rot: [0.0, 0.0, -90.0]

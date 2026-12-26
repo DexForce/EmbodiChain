@@ -177,10 +177,16 @@ def _configured_files():
         Path(__file__).parents[3]
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/rubiks_cube_pick_place"
     )
+    from embodichain.utils.config_paths import resolve_component_path
+
     original = yaml.safe_load((root / "task.ur5.yaml").read_text())
     scene = yaml.safe_load((root / original["environment"]["component"]).read_text())
+    emb_decl = original["embodiment"]
+    emb_ref = emb_decl if isinstance(emb_decl, str) else emb_decl["component"]
     embodiment = yaml.safe_load(
-        (root / original["embodiment"]["component"]).read_text()
+        resolve_component_path(
+            emb_ref, category="embodiments", base_dir=root
+        ).read_text()
     )
     integration = yaml.safe_load(
         (root / original["task_program"]["integration"]).read_text()

@@ -339,26 +339,57 @@ def derive_grasp_expansion_deployment(
         snapshot["task_program"]["integration"], base_dir=deployment.parent
     )
     integration = load_mapping(integration_path)
-    profile = integration["profile"]
-    presets = profile.get("skill_options", profile.get("action_options", {}))
-    for name, changes in settings["action_options"].items():
-        if name not in presets or "kind" in changes:
-            raise ValueError(
-                "Affordance options must retain existing skill preset kinds"
-            )
-        for key, value in changes.items():
-            if value is None:
-                presets[name].pop(key, None)
-            else:
-                presets[name][key] = value
+    action_options = settings.get("action_options", {})
+    if action_options:
+        from embodichain.lab.task_program.integrations._configured_composition import (
+            _CALL_TO_SKILL_KIND,
+            _normalize_call_keyed_mapping,
+        )
+        from embodichain.lab.task_program.integrations.configured import (
+            _normalize_skill_options_key,
+        )
+
+        profile = _normalize_skill_options_key(
+            integration.get("profile", {}), path="task integration.profile"
+        )
+        integration["profile"] = profile
+        presets = _normalize_call_keyed_mapping(
+            profile.get("skill_options", {}),
+            path="task integration.profile.skill_options",
+        )
+        profile["skill_options"] = presets
+        for name, changes in action_options.items():
+            if "kind" in changes:
+                raise ValueError(
+                    "Affordance options must retain existing skill preset kinds"
+                )
+            if name not in presets:
+                if name in ("pick", "place", "hand_over", "move_held_object"):
+                    presets[name] = {"kind": _CALL_TO_SKILL_KIND[name]}
+                else:
+                    raise ValueError(
+                        "Affordance options must retain existing skill preset kinds"
+                    )
+            for key, value in changes.items():
+                if value is None:
+                    presets[name].pop(key, None)
+                else:
+                    presets[name][key] = value
     output.mkdir(parents=True)
     integration_path = output / "integration.yaml"
     integration_path.write_text(yaml.safe_dump(integration, sort_keys=False))
     snapshot["task_program"]["integration"] = str(integration_path.resolve())
     generator_overrides = settings.get("grasp_generators", {})
     if generator_overrides:
-        embodiment_path = resolve_config_path(
-            snapshot["embodiment"]["component"], base_dir=deployment.parent
+        from embodichain.utils.config_paths import resolve_component_path
+
+        raw_embodiment = snapshot["embodiment"]
+        if isinstance(raw_embodiment, str):
+            snapshot["embodiment"] = {"component": raw_embodiment}
+        embodiment_path = resolve_component_path(
+            snapshot["embodiment"]["component"],
+            category="embodiments",
+            base_dir=deployment.parent,
         )
         embodiment = load_mapping(embodiment_path)
         generators = (

@@ -1,9 +1,6 @@
 program_id: robotwin_stack_blocks_two
-instruction: 'There are two cubes on the table: a red cube on the left side and a green cube on the right side,
-  a little closer to the robot. First, use the left arm to pick up the red cube and place it on the table in the
-  middle. Then use the right arm to pick up the green cube and place it on top of the red cube that was just placed
-  in the middle. Release each cube after placing it, so that the green cube stands on the red cube at the end.'
-targets: {}
+instruction: 'There are two cubes on the table: a red cube on the left side and a green cube on the right side, a little closer to the robot. First, use the left arm to pick up the red cube and place it on the table in the middle. Then use the right arm to pick up the green cube and place it on top of the red cube that was
+  just placed in the middle. Release each cube after placing it, so that the green cube stands on the red cube at the end.'
 program:
 - segment: pick_red_cube
   steps:
@@ -22,9 +19,7 @@ program:
       'on': table_surface_1
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
@@ -53,9 +48,7 @@ program:
       'on': red_cube_1
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:

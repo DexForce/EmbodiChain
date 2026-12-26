@@ -319,3 +319,51 @@ def test_expansion_boundary_policy_preserves_selector_and_original_file(
         23 if selector == "component" else policy["motion"]["sample_count"]
     )
     assert owned.read_bytes() == before
+
+
+def test_derive_affordance_deployment_handles_omitted_profile(tmp_path):
+    """Generator-only and built-in action_options overrides work when integration omits profile."""
+    import json
+    from pathlib import Path
+    import yaml
+    from embodichain.lab.expansion.task_program_jobs import (
+        derive_grasp_expansion_deployment,
+    )
+
+    root = Path(__file__).resolve().parents[3]
+    deployment = (
+        root
+        / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
+        / "repeated_pick_place/task.ur5.yaml"
+    )
+    derived_gen_only = derive_grasp_expansion_deployment(
+        deployment,
+        tmp_path / "gen_only",
+        {
+            "action_options": {},
+            "grasp_generators": {"eef": {"sample_count": 32}},
+        },
+    )
+    gen_doc = json.loads(derived_gen_only.read_text())
+    emb = yaml.safe_load(Path(gen_doc["embodiment"]["component"]).read_text())
+    assert (
+        emb["skill_profile"]["runtime_services"]["grasp_pose_generators"]["eef"][
+            "sample_count"
+        ]
+        == 32
+    )
+
+    derived_with_action = derive_grasp_expansion_deployment(
+        deployment,
+        tmp_path / "with_action",
+        {
+            "action_options": {"pick": {"lift_height": 0.12}},
+            "grasp_generators": {},
+        },
+    )
+    act_doc = json.loads(derived_with_action.read_text())
+    integ = yaml.safe_load(Path(act_doc["task_program"]["integration"]).read_text())
+    assert integ["profile"]["skill_options"]["pick"] == {
+        "kind": "pick_up",
+        "lift_height": 0.12,
+    }

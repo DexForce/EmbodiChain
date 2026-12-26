@@ -90,10 +90,7 @@ program_id: present_book
 instruction: Pick up the book and present it.
 targets:
   presentation:
-    kind: pose
-    frame: world
     position: [0.6, 0.0, 1.1]
-    quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
 program:
   - segment: acquire
     steps:
@@ -117,6 +114,63 @@ This illustrative program requires an integration binding `book`, compatible
 resources, and a verified execution policy with Pick and transport monitors.
 The target describes the **object** pose, not the end effector. Positions and
 position tolerances are in metres; orientation tolerances are in radians.
+Because `presentation` has only `position`, its `kind` defaults to `pose`,
+its `frame` defaults to `world`, and its orientation defaults to identity
+`[0.0, 0.0, 0.0, 1.0]`.
+
+## Concise authoring defaults and shorthands
+
+The YAML loader uses **YAML 1.2 boolean semantics** and expands concise
+authoring shorthands before strict validation, preserving the exact compiled
+identity (`program_fingerprint`) of equivalent explicit declarations:
+
+- **Unquoted `on` / `off` / `yes` / `no`**: keys and values such as `on: table`
+  in `place` remain strings without needing quotes. Only `true` / `false` are
+  parsed as booleans.
+- **Optional `targets`**: omit `targets:` completely when a program uses only
+  semantic placements (`on`, `inside`) or registered calls without world poses
+  (defaults to `{}`).
+- **Target `kind` and `frame` inference**:
+  - `position` only → `kind: pose`, `frame: world`
+  - `entity` + `position` → `kind: scene_relative`, `frame: parent`
+  - `values` → `kind: cyclic_pose`
+- **Pose orientation defaults & angle shorthands**:
+  - Omitting orientation defaults to identity `quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]`.
+  - `yaw_deg: <deg>` rotates around the Z axis in degrees.
+  - `euler_xyz_deg: [rx, ry, rz]` specifies intrinsic XYZ Euler angles in degrees
+    (matching `embodichain.utils.math.quat_from_euler_xyz`).
+  - Orientation keys (`quaternion_xyzw`, `yaw_deg`, `euler_xyz_deg`) are
+    mutually exclusive within one pose.
+- **Compact `post` and `validators` entries**: write `- wait_stable: {entity: cube}`
+  (where `preset` defaults to `rigid_object`) or `- object_near_target: {...}`
+  instead of repeating `kind:`.
+- **Built-in registered call shorthands**: common `simulation.*` registered
+  calls can be written directly as action keys instead of nesting
+  `registered: {call_id: ..., arguments: ...}`:
+
+  | Shorthand key | Expanded `call_id` |
+  |---|---|
+  | `slide` | `simulation.articulation_link_slide` |
+  | `park` | `simulation.park` |
+  | `pour` | `simulation.pour` |
+  | `move_end_effector` | `simulation.move_end_effector` |
+  | `axis_align` | `simulation.axis_align` |
+  | `place_relative` | `simulation.place_relative` |
+  | `push_object` | `simulation.push_object` |
+  | `press` | `simulation.press` |
+  | `twist` | `simulation.twist` |
+  | `open_door` | `simulation.open_door` |
+  | `coordinated_transport` | `simulation.coordinated_transport` |
+
+- **Editor autocompletion & offline schema check**: Draft 2020-12 JSON Schemas
+  are checked in under `schemas/task_program/` (pre-wired in
+  `.vscode/settings.json`), or export fresh copies via
+  `embodichain task-program schema --kind all --output schemas/task_program`.
+- **Actionable misplaced-field hints**: putting an execution-policy or
+  integration field (such as `speed`, `velocity_limit`, `sample_count`,
+  `planner`, `timeout`, `lift_height`, `embodiment`, or `physics`) inside
+  `program.yaml` raises a `TaskProgramDecodeError` with a hint naming the
+  owning configuration layer.
 
 ## Structure and identity
 
@@ -132,7 +186,9 @@ Lists with multiple items expand to a `sequence`. A single-item list expands
 directly to that item. Use `sequence: {items: [...]}` to keep a single-item
 sequence node. Each shorthand action mapping has exactly one action name and
 includes its required fields. The barrier still declares `kind: barrier`, and
-target definitions and segment contract entries also require `kind`. Check the
+segment contract entries also require `kind`; target definitions may either
+declare `kind` explicitly or rely on field-based inference (`position`,
+`entity` + `position`, or `values`). Check the
 [parallel execution requirements](architecture.md#parallel-programs) before
 binding a parallel block to a deployment.
 
@@ -145,10 +201,11 @@ same compiled identity. Historical explicit inputs retain their fingerprints.
 | Action key | What to declare |
 |---|---|
 | `pick` | Name the object. Set `grasp` to select a particular grasp affordance. |
-| `place` | Name the held object and choose one destination using `at`, `on`, or `inside`. `at` selects a named pose target. `on` and `inside` select support and container destinations in the semantic scene. |
+| `place` | Name the held object and choose one destination using `at`, `on`, or `inside`. `at` selects a named pose target. `on` and `inside` select support and container destinations in the semantic scene. With YAML 1.2 parsing, `on:` does not need quotes. |
 | `hand_over` | Name the object to transfer. Optionally set `final_target` to deliver it to a named target after transfer. |
 | `move_held_object` | Name the held object and its target with `at`. The verified transport call preserves the grasp. |
-| `registered` | Specify the integration's `call_id` and its declared `arguments`. |
+| `slide`, `park`, `pour`, `move_end_effector`, `axis_align`, `place_relative`, `push_object`, `press`, `twist`, `open_door`, `coordinated_transport` | Shorthand keys for the standard `simulation.*` registered calls; arguments go directly under the action key. |
+| `registered` | Specify any custom integration `call_id` and its declared `arguments`. |
 
 Use the scene's `entity_id` values and the logical resources declared by the
 selected robot profile. Built-in calls accept a `resources` mapping to select
@@ -186,15 +243,20 @@ and segment acceptance, see [verify the run](deployment.md#verify-the-run).
 
 ## Shared targets and transport
 
-`pose` is a single world pose. `cyclic_pose` selects from its pose list using the
-iteration of the nearest enclosing `repeat`, cycling back to the first pose
-after the last. String `at` and `final_target` values expand to `target_ref`
-objects.
-A `scene_relative` target declares `entity`, `frame`, `position` and
-`quaternion_xyzw`. `frame: parent` composes the full reference transform;
-`world_axes` follows its position while keeping offset and orientation in world
-axes. Compilation validates references without observing live state. Each call
-resolves and freezes a relative target from its initial planning observation.
+`pose` is a single world pose (`kind: pose` and `frame: world` optional).
+`cyclic_pose` (`kind: cyclic_pose` optional when `values:` is present) selects
+from its pose list using the iteration of the nearest enclosing `repeat`,
+cycling back to the first pose after the last. String `at` and `final_target`
+values expand to `target_ref` objects. In any pose, omitting orientation
+defaults to identity `[0.0, 0.0, 0.0, 1.0]`, or you may write `yaw_deg` or
+`euler_xyz_deg` instead of `quaternion_xyzw`.
+A `scene_relative` target (`kind: scene_relative` optional when `entity` +
+`position` are present) declares `entity`, `position`, optional `frame`
+(defaults to `parent`), and optional orientation. `frame: parent` composes the
+full reference transform; `world_axes` follows its position while keeping
+offset and orientation in world axes. Compilation validates references without
+observing live state. Each call resolves and freezes a relative target from its
+initial planning observation.
 A scene-relative `object_near_target` validator consumes the matching call's
 frozen target in the same sequential segment; unmatched or parallel acceptance
 is rejected during preflight. Use `object_near_relative_target` when acceptance

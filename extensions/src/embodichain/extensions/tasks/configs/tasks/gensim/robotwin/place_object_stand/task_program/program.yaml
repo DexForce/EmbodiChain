@@ -1,8 +1,5 @@
 program_id: robotwin_place_object_stand
-instruction: There is a dark brown stand in the middle of the table, close to the robot, and a blue and white toy
-  car with orange wheels on the far left side of the table. Use the left arm only. Pick up the toy car and place
-  it on top of the stand. Then release it, so that the toy car rests on the stand at the end.
-targets: {}
+instruction: There is a dark brown stand in the middle of the table, close to the robot, and a blue and white toy car with orange wheels on the far left side of the table. Use the left arm only. Pick up the toy car and place it on top of the stand. Then release it, so that the toy car rests on the stand at the end.
 program:
 - segment: pick_car
   steps:

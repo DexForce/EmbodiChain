@@ -1,14 +1,11 @@
 integration_id: robotwin_place_a2b_left_v1
 program_id: robotwin_place_a2b_left
 requires:
-  scene_contract: robotwin_place_a2b_left
   embodiment_contract: dual_arm_parallel_gripper
 scene_binding:
-  contract_id: robotwin_place_a2b_left
   registry_id: robotwin_place_a2b_left
   rigid_objects:
   - entity_id: table
-    simulation_uid: table
     dynamics: static
     semantic_type: support_surface
   - entity_id: computer_mouse
@@ -29,23 +26,12 @@ scene_binding:
     affordances:
     - entity_id: coffee_box_grasp
       kind: antipodal_grasp
-  articulations: []
 profile:
-  defaults: {}
-  action_options:
+  skill_options:
     pick:
-      kind: pick_up
       pre_grasp_distance: 0.08
       lift_height: 0.08
       prefer_least_joint_motion: true
     place:
-      kind: place
       preserve_current_object_orientation: true
       release_settle_duration: 0.5
-  effect_monitors:
-    pick:
-      monitor_id: builtin.composite_effect
-      revision: '1'
-    place:
-      monitor_id: builtin.composite_effect
-      revision: '1'

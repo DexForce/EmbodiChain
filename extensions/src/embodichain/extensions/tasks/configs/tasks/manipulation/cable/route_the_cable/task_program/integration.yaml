@@ -1,14 +1,11 @@
 integration_id: route_the_cable_compact_fast_v1
 program_id: route_the_cable
 requires:
-  scene_contract: cable_board_v1
   embodiment_contract: dual_arm_parallel_gripper
 scene_binding:
-  contract_id: cable_board_v1
   registry_id: cable_board
   cables:
   - entity_id: cable
-    simulation_uid: cable
 profile:
   defaults:
     pick_up:
@@ -17,114 +14,51 @@ profile:
       primary: right_manipulator
   skill_options:
     simulation.cable_pickup:
-      kind: pick_up
       hand_interp_steps: 22
       grasp_settle_steps: 21
       lift_height: 0.0
       pre_grasp_distance: 0.0
     simulation.cable_place:
-      kind: place
       release_settle_steps: 0
-  effect_monitors: {}
 runtime_services:
   cable_material:
     entity_id: cable
     simulation_uid: cable
-    motion_parts:
-    - right_arm
-    - left_arm
+    motion_parts: [right_arm, left_arm]
     slip_limit: 0.012
     geometry:
       bench_height: 0.75
-      port_center:
-      - 0.586
-      - 0.08
-      port_stage:
-      - 0.586
-      - 0.055
-      - 0.795
-      port_mouth:
-      - 0.586
-      - 0.064
+      port_center: [0.586, 0.08]
+      port_stage: [0.586, 0.055, 0.795]
+      port_mouth: [0.586, 0.064]
       seats:
-      - - 0.525
-        - -0.26
-        - -1
-      - - 0.525
-        - -0.02
-        - 1
+      - [0.525, -0.26, -1]
+      - [0.525, -0.02, 1]
       cylinders:
-      - - 0.525
-        - -0.26
-        - 0.0125
-        - 0
-        - 0.0025
-      - - 0.525
-        - -0.26
-        - 0.00475
-        - 0.0025
-        - 0.019679
-      - - 0.525
-        - -0.26
-        - 0.0125
-        - 0.019679
-        - 0.0235
-      - - 0.525
-        - -0.02
-        - 0.0125
-        - 0
-        - 0.0025
-      - - 0.525
-        - -0.02
-        - 0.00475
-        - 0.0025
-        - 0.019679
-      - - 0.525
-        - -0.02
-        - 0.0125
-        - 0.019679
-        - 0.0235
+      - [0.525, -0.26, 0.0125, 0, 0.0025]
+      - [0.525, -0.26, 0.00475, 0.0025, 0.019679]
+      - [0.525, -0.26, 0.0125, 0.019679, 0.0235]
+      - [0.525, -0.02, 0.0125, 0, 0.0025]
+      - [0.525, -0.02, 0.00475, 0.0025, 0.019679]
+      - [0.525, -0.02, 0.0125, 0.019679, 0.0235]
       boxes:
-      - - - 0.5755
-          - 0.08
-          - 0.75625
-        - - 0.0055
-          - 0.016
-          - 0.00625
-      - - - 0.5965
-          - 0.08
-          - 0.75625
-        - - 0.0055
-          - 0.016
-          - 0.00625
-      - - - 0.586
-          - 0.0928
-          - 0.75625
-        - - 0.005
-          - 0.0032
-          - 0.00625
+      - - [0.5755, 0.08, 0.75625]
+        - [0.0055, 0.016, 0.00625]
+      - - [0.5965, 0.08, 0.75625]
+        - [0.0055, 0.016, 0.00625]
+      - - [0.586, 0.0928, 0.75625]
+        - [0.005, 0.0032, 0.00625]
       strict_region:
-      - - 0.5845
-        - 0.064
-        - 0.753
-      - - 0.5875
-        - 0.0896
-        - 0.759
+      - [0.5845, 0.064, 0.753]
+      - [0.5875, 0.0896, 0.759]
       release_region:
-      - - 0.5845
-        - 0.072
-        - 0.753
-      - - 0.5875
-        - 0.083
-        - 0.758
+      - [0.5845, 0.072, 0.753]
+      - [0.5875, 0.083, 0.758]
     targets:
       right_approach_0.162:
         kind: material
         material_distance: 0.162
-        position:
-        - null
-        - null
-        - 0.81
+        position: [null, null, 0.81]
         speed: 0.2664
         port_screen: false
         angular_speed: 1.11
@@ -140,10 +74,7 @@ runtime_services:
       right_grasp_0.162:
         kind: material
         material_distance: 0.162
-        position:
-        - null
-        - null
-        - 0.7605
+        position: [null, null, 0.7605]
         firm: true
         port_screen: false
       right_lifted_0.162:
@@ -151,10 +82,7 @@ runtime_services:
         condition: lift
       raise_0:
         kind: material_lift
-        position:
-        - null
-        - null
-        - 0.774
+        position: [null, null, 0.774]
         material_distance: 0.162
         retract_distance: 0.0015
         speed: 0.111
@@ -167,10 +95,7 @@ runtime_services:
         stop_when_seated: false
       carry_0:
         kind: command
-        position:
-        - 0.5
-        - -0.255
-        - null
+        position: [0.5, -0.255, null]
         speed: 0.111
         angular_speed: 1.11
       carry_0_tracking:
@@ -181,10 +106,7 @@ runtime_services:
         stop_when_seated: false
       lower_0:
         kind: command
-        position:
-        - null
-        - null
-        - 0.7645
+        position: [null, null, 0.7645]
         speed: 0.111
         angular_speed: 1.11
       lower_0_tracking:
@@ -200,10 +122,7 @@ runtime_services:
         release_part: right_arm
       retreat_0:
         kind: command
-        position:
-        - null
-        - null
-        - 0.82
+        position: [null, null, 0.82]
         speed: 0.1776
         angular_speed: 1.11
       retreat_0_tracking:
@@ -219,10 +138,7 @@ runtime_services:
       right_approach_0.282:
         kind: material
         material_distance: 0.282
-        position:
-        - null
-        - null
-        - 0.81
+        position: [null, null, 0.81]
         speed: 0.2664
         port_screen: false
         angular_speed: 1.11
@@ -235,10 +151,7 @@ runtime_services:
       right_grasp_0.282:
         kind: material
         material_distance: 0.282
-        position:
-        - null
-        - null
-        - 0.7605
+        position: [null, null, 0.7605]
         firm: false
         port_screen: false
       right_lifted_0.282:
@@ -246,10 +159,7 @@ runtime_services:
         condition: lift
       raise_1:
         kind: material_lift
-        position:
-        - null
-        - null
-        - 0.78
+        position: [null, null, 0.78]
         material_distance: 0.282
         retract_distance: 0.003
         speed: 0.111
@@ -262,10 +172,7 @@ runtime_services:
         stop_when_seated: false
       carry_1:
         kind: command
-        position:
-        - 0.528
-        - -0.14
-        - null
+        position: [0.528, -0.14, null]
         speed: 0.111
         angular_speed: 1.11
       carry_1_tracking:
@@ -276,10 +183,7 @@ runtime_services:
         stop_when_seated: false
       lower_1:
         kind: command
-        position:
-        - null
-        - null
-        - 0.7645
+        position: [null, null, 0.7645]
         speed: 0.111
         angular_speed: 1.11
       lower_1_tracking:
@@ -295,10 +199,7 @@ runtime_services:
         release_part: right_arm
       retreat_1:
         kind: command
-        position:
-        - null
-        - null
-        - 0.82
+        position: [null, null, 0.82]
         speed: 0.1776
         angular_speed: 1.11
       retreat_1_tracking:
@@ -314,10 +215,7 @@ runtime_services:
       right_approach_0.438:
         kind: material
         material_distance: 0.438
-        position:
-        - null
-        - null
-        - 0.81
+        position: [null, null, 0.81]
         speed: 0.2664
         port_screen: false
         angular_speed: 1.11
@@ -330,10 +228,7 @@ runtime_services:
       right_grasp_0.438:
         kind: material
         material_distance: 0.438
-        position:
-        - null
-        - null
-        - 0.7605
+        position: [null, null, 0.7605]
         firm: true
         port_screen: false
       right_lifted_0.438:
@@ -341,10 +236,7 @@ runtime_services:
         condition: lift
       raise_2:
         kind: material_lift
-        position:
-        - null
-        - null
-        - 0.8
+        position: [null, null, 0.8]
         material_distance: 0.438
         retract_distance: 0.008
         speed: 0.111
@@ -357,10 +249,7 @@ runtime_services:
         stop_when_seated: false
       carry_2:
         kind: command
-        position:
-        - 0.555
-        - -0.01
-        - null
+        position: [0.555, -0.01, null]
         speed: 0.111
         angular_speed: 1.11
       carry_2_tracking:
@@ -371,10 +260,7 @@ runtime_services:
         stop_when_seated: false
       lower_2:
         kind: command
-        position:
-        - null
-        - null
-        - 0.7645
+        position: [null, null, 0.7645]
         speed: 0.111
         angular_speed: 1.11
       lower_2_tracking:
@@ -390,10 +276,7 @@ runtime_services:
         release_part: right_arm
       retreat_2:
         kind: command
-        position:
-        - null
-        - null
-        - 0.82
+        position: [null, null, 0.82]
         speed: 0.1776
         angular_speed: 1.11
       retreat_2_tracking:
@@ -419,10 +302,7 @@ runtime_services:
       left_approach_0.57:
         kind: material
         material_distance: 0.57
-        position:
-        - null
-        - null
-        - 0.81
+        position: [null, null, 0.81]
         speed: 0.2664
         port_screen: true
         angular_speed: 1.11
@@ -435,10 +315,7 @@ runtime_services:
       left_grasp_0.57:
         kind: material
         material_distance: 0.57
-        position:
-        - null
-        - null
-        - 0.7605
+        position: [null, null, 0.7605]
         firm: true
         port_screen: true
       left_lifted_0.57:
@@ -446,10 +323,7 @@ runtime_services:
         condition: lift
       stage_free_end:
         kind: port_stage
-        position:
-        - 0.586
-        - 0.055
-        - 0.795
+        position: [0.586, 0.055, 0.795]
         speed: 0.111
         angular_speed: 1.11
       stage_free_end_tracking:
@@ -460,10 +334,7 @@ runtime_services:
         stop_when_seated: false
       lower_channel_0:
         kind: command
-        position:
-        - null
-        - null
-        - 0.795
+        position: [null, null, 0.795]
         speed: 0.0555
         tolerance: 0.006
         stop_when_seated: true
@@ -476,10 +347,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_0_0:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -495,10 +363,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_0_1:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -514,10 +379,7 @@ runtime_services:
         stop_when_seated: true
       lower_channel_1:
         kind: command
-        position:
-        - null
-        - null
-        - 0.7875
+        position: [null, null, 0.7875]
         speed: 0.0555
         tolerance: 0.006
         stop_when_seated: true
@@ -530,10 +392,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_1_0:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -549,10 +408,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_1_1:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -568,10 +424,7 @@ runtime_services:
         stop_when_seated: true
       lower_channel_2:
         kind: command
-        position:
-        - null
-        - null
-        - 0.78
+        position: [null, null, 0.78]
         speed: 0.0555
         tolerance: 0.006
         stop_when_seated: true
@@ -584,10 +437,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_2_0:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -603,10 +453,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_2_1:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -654,10 +501,7 @@ runtime_services:
         stop_when_seated: true
       lower_channel_3:
         kind: command
-        position:
-        - null
-        - null
-        - 0.7685
+        position: [null, null, 0.7685]
         speed: 0.0555
         tolerance: 0.006
         stop_when_seated: true
@@ -683,10 +527,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_3_0:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - 0.7535
+        position: [0.586, 0.077, 0.7535]
         maximum_correction: 0.005
         maximum_y: 0.05
         minimum_z: 0.7655
@@ -703,10 +544,7 @@ runtime_services:
         stop_when_seated: true
       align_tip_3_1:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - 0.7535
+        position: [0.586, 0.077, 0.7535]
         maximum_correction: 0.005
         maximum_y: 0.05
         minimum_z: 0.7655
@@ -760,10 +598,7 @@ runtime_services:
         samples: 30
       retreat_free_end:
         kind: command
-        position:
-        - null
-        - null
-        - 0.8
+        position: [null, null, 0.8]
         speed: 0.0555
         angular_speed: 1.11
       retreat_free_end_tracking:
@@ -774,10 +609,7 @@ runtime_services:
         stop_when_seated: false
       raise_clear_of_port:
         kind: command
-        position:
-        - null
-        - 0.015
-        - 0.82
+        position: [null, 0.015, 0.82]
         speed: 0.1776
         angular_speed: 1.11
       raise_clear_of_port_tracking:
@@ -800,10 +632,7 @@ runtime_services:
         samples: 120
       align_over_port_0:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -818,10 +647,7 @@ runtime_services:
         stop_when_seated: true
       align_over_port_1:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -836,10 +662,7 @@ runtime_services:
         stop_when_seated: true
       align_over_port_2:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -854,10 +677,7 @@ runtime_services:
         stop_when_seated: true
       align_over_port_3:
         kind: tip_align
-        position:
-        - 0.586
-        - 0.077
-        - null
+        position: [0.586, 0.077, null]
         maximum_correction: 0.005
         maximum_y: 0.05
         speed: 0.0444
@@ -874,10 +694,7 @@ runtime_services:
         kind: material_lift
         material_distance: 0.57
         retract_distance: 0.008
-        position:
-        - null
-        - null
-        - 0.78
+        position: [null, null, 0.78]
         speed: 0.111
         angular_speed: 1.11
       raise_free_end_tracking:

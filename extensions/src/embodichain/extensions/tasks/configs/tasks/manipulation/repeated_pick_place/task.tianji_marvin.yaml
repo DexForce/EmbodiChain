@@ -19,6 +19,5 @@ task_program:
           place:
             lift_height: 0.02
             cartesian_approach: true
-  execution_policy: ../../../components/execution_policies/sequential_ik_verified.yaml
-embodiment:
-  component: ../../../components/embodiments/tianji_marvin.yaml
+  execution_policy: sequential_ik_verified
+embodiment: tianji_marvin

@@ -1178,7 +1178,7 @@ def test_configured_workbench_program_overrides(filename: str) -> None:
         ),
         (
             {"validators": {"pick_cube": {"object_lifted": {"minimum_lift": -0.01}}}},
-            r"program\.repeat\.body\[0\]\.validators\[0\]: minimum_lift must be positive",
+            r"program\.repeat\.body\[0\]\.validators\[0\]\.object_lifted: minimum_lift must be positive",
         ),
     ),
 )
@@ -1611,18 +1611,27 @@ def test_pour_water_strict_contract_reports_exact_paths(change, field):
         catalog.preflight(program)
     with pytest.raises(ValueError) as error:
         catalog.preflight(program, strict_contracts=True)
-    assert str(error.value).startswith(f"$.program.items[0].{field}:")
+    assert str(error.value).startswith(f"$.program[0].{field}:")
 
 
 def test_pour_water_uses_shared_calibrated_embodiment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Pouring reuses the base robot with its qualified force and control cadence."""
+    from embodichain.utils.config_paths import resolve_component_path
+
     monkeypatch.setattr("embodichain.data.get_data_path", lambda value: value)
     path = _tableware_config_path("pour_water")
     config = _tableware_gym_config("pour_water")
     cfg = config_to_cfg(config, source_path=path)
-    assert Path(config["embodiment"]["component"]).name == "cobotmagic.yaml"
+    emb = config["embodiment"]
+    emb_ref = emb if isinstance(emb, str) else emb["component"]
+    assert (
+        resolve_component_path(
+            emb_ref, category="embodiments", base_dir=path.parent
+        ).name
+        == "cobotmagic.yaml"
+    )
     assert cfg.robot.joint_drive_props.max_effort["right_joint[7-8]"] == 40.0
     assert cfg.robot.joint_drive_props.max_effort["left_joint[7-8]"] == 40.0
     assert cfg.robot.joint_drive_props.max_velocity["right_joint[7-8]"] == 0.25
@@ -4508,14 +4517,25 @@ def test_physical_component_snapshot_matches_files_without_component_reads(
     binding = _deployment_from_path(path).scene_binding
     selected = deepcopy(config)
     sources = {}
+    from embodichain.utils.config_paths import resolve_component_path
+
     for owner in ("environment", "embodiment", "scene"):
         if owner not in selected:
             continue
         declaration = selected[owner]
-        reference = declaration.get("component", declaration.get("default"))
-        if isinstance(reference, dict):
-            reference = reference["component"]
-        component = resolve_config_path(reference, base_dir=path.parent).resolve()
+        if isinstance(declaration, str):
+            reference = declaration
+            declaration = {"component": declaration}
+        else:
+            reference = declaration.get("component", declaration.get("default"))
+            if isinstance(reference, dict):
+                reference = reference["component"]
+        if owner == "embodiment":
+            component = resolve_component_path(
+                reference, category="embodiments", base_dir=path.parent
+            ).resolve()
+        else:
+            component = resolve_config_path(reference, base_dir=path.parent).resolve()
         sources[str(component)] = load_config(component)
         selected[owner] = {"component": str(component)}
         if "overrides" in declaration:
@@ -4814,7 +4834,11 @@ def test_component_composition_normalizes_legacy_skill_options(mixed: bool) -> N
         physical.config["task_program"], base_dir=path.parent
     )
     task = deepcopy(task)
-    profile = task["profile"]
+    profile = task.setdefault("profile", {})
+    profile.setdefault(
+        "skill_options",
+        {"pick": {"kind": "pick_up"}, "place": {"kind": "place"}},
+    )
     profile["action_options"] = deepcopy(profile["skill_options"])
     if not mixed:
         profile.pop("skill_options")
@@ -4940,13 +4964,35 @@ def evaluation_deployment(tmp_path: Path, registered_test_ids: list[str]):
     env_id = "ConfiguredEvaluationConditionTest-v1"
     config["id"] = env_id
     registered_test_ids.append(env_id)
+    from embodichain.utils.config_paths import resolve_component_path
+
     for owner in ("environment", "embodiment"):
         selector = config[owner]
-        selector["component"] = str((source.parent / selector["component"]).resolve())
-    for key in ("integration", "execution_policy"):
-        config["task_program"][key] = str(
-            (source.parent / config["task_program"][key]).resolve()
-        )
+        if isinstance(selector, str):
+            selector = {"component": selector}
+            config[owner] = selector
+        if owner == "embodiment":
+            selector["component"] = str(
+                resolve_component_path(
+                    selector["component"],
+                    category="embodiments",
+                    base_dir=source.parent,
+                ).resolve()
+            )
+        else:
+            selector["component"] = str(
+                (source.parent / selector["component"]).resolve()
+            )
+    config["task_program"]["integration"] = str(
+        (source.parent / config["task_program"]["integration"]).resolve()
+    )
+    config["task_program"]["execution_policy"] = str(
+        resolve_component_path(
+            config["task_program"]["execution_policy"],
+            category="execution_policies",
+            base_dir=source.parent,
+        ).resolve()
+    )
     program = load_config(source.parent / config["task_program"]["program"])
     program["program"]["validators"].append({"kind": "condition", "ref": "delivered"})
     program_path = tmp_path / "program.yaml"
@@ -5818,9 +5864,12 @@ def test_integration_selector_matches_explicit_configuration(
 
     component = deepcopy(original)
     if legacy:
-        component["profile"]["action_options"] = component["profile"].pop(
-            "skill_options"
+        component_profile = component.setdefault("profile", {})
+        component_profile.setdefault(
+            "skill_options",
+            {"pick": {"kind": "pick_up"}, "place": {"kind": "place"}},
         )
+        component_profile["action_options"] = component_profile.pop("skill_options")
     save_config(tmp_path / "integration.yaml", component)
     selection = deepcopy(config["task_program"])
     selection["integration"] = {
@@ -5833,7 +5882,12 @@ def test_integration_selector_matches_explicit_configuration(
         base_dir=path.parent,
     )
     explicit = deepcopy(original)
-    explicit["profile"]["skill_options"]["pick"]["lift_height"] = 0.08
+    explicit_profile = explicit.setdefault("profile", {})
+    explicit_profile.setdefault(
+        "skill_options",
+        {"pick": {"kind": "pick_up"}, "place": {"kind": "place"}},
+    )
+    explicit_profile["skill_options"]["pick"]["lift_height"] = 0.08
     selection["integration"] = {"inline": explicit}
     expected = _load_configured_task_program_deployment(
         task_program=selection,
@@ -6442,3 +6496,315 @@ def test_feedback_contract_preserves_legacy_identity_and_seals_active_qualificat
         active, feedback_contract="observed_cartesian.current_state_receipts@2"
     )
     assert _digest(active) != _digest(changed)
+
+
+def test_named_components_minimal_integration_and_arm_agnostic_policies(
+    tmp_path: Path,
+) -> None:
+    """Short component names, minimal integrations, and contract-agnostic policies compose cleanly."""
+    import yaml
+
+    from embodichain.cli._task_catalog import _config_embodiment_names
+    from embodichain.cli.task_program import _inspect_deployment
+    from embodichain.utils.config_paths import resolve_component_path
+
+    env_path = _CONFIG_DIRECTORY / "repeated_pick_place" / "envs" / "default.yaml"
+    (tmp_path / "env.yaml").write_text(env_path.read_text(encoding="utf-8"))
+    (tmp_path / "task_program").mkdir()
+    (tmp_path / "task_program" / "program.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "program_id": "minimal_pick_place",
+                "targets": {"drop_pose": {"position": [-0.42, -0.08, 0.05]}},
+                "program": [
+                    {"pick": {"object": "cube"}},
+                    {"place": {"object": "cube", "at": "drop_pose"}},
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "task_program" / "integration.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "program_id": "minimal_pick_place",
+                "scene_binding": {
+                    "rigid_objects": [
+                        {
+                            "entity_id": "cube",
+                            "dynamics": "dynamic",
+                            "affordances": [
+                                {"entity_id": "cube_grasp", "kind": "antipodal_grasp"}
+                            ],
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    for embodiment, policy_name, expected_assurance in (
+        ("franka_panda", "open_loop", "projected"),
+        ("dual_ur5_dh_pgi_140_80", "open_loop", "projected"),
+        ("franka_panda", "verified_motion_gen", "verified"),
+        ("dual_ur5_dh_pgi_140_80", "verified_motion_gen", "verified"),
+    ):
+        deploy_path = tmp_path / f"task.{embodiment}.{policy_name}.yaml"
+        deploy_doc = {
+            "id": f"MinimalTest-{embodiment}-{policy_name}-v1",
+            "environment": {"component": "env.yaml"},
+            "embodiment": embodiment,
+            "task_program": {
+                "program": "task_program/program.yaml",
+                "integration": "task_program/integration.yaml",
+                "execution_policy": policy_name,
+            },
+        }
+        assert _config_embodiment_names(deploy_doc) == (embodiment,)
+        deploy_path.write_text(yaml.safe_dump(deploy_doc, sort_keys=False))
+        summary = _inspect_deployment(deploy_path, explain=True)
+        assert summary["call_count"] == 2
+        assert summary["semantic_calls"] == ["pick", "place"]
+        preset = summary["resolved_configuration"]["runtime_presets"][0]
+        assert preset["effect_assurance"]["value"] == expected_assurance
+        monitors = preset["_effect_monitors"]
+        if expected_assurance == "verified":
+            assert set(monitors) == {"pick", "place"}
+        else:
+            assert monitors == {}
+
+    with pytest.raises(FileNotFoundError, match="Available embodiments"):
+        resolve_component_path("nonexistent_robot", category="embodiments")
+
+
+def test_shorthand_slide_integration_matches_explicit_registered_fingerprint(
+    tmp_path: Path,
+) -> None:
+    """Shorthand slide call and kind-inferred skill_options match canonical open_drawer identity."""
+    import yaml
+
+    from embodichain.cli.task_program import _inspect_deployment
+
+    official = _CONFIG_DIRECTORY / "open_drawer" / "task.ur5.yaml"
+    baseline = _inspect_deployment(official, explain=True)
+
+    (tmp_path / "task_program").mkdir()
+    (tmp_path / "task_program" / "program.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "program_id": "slide_open_drawer",
+                "instruction": "Open the drawer.",
+                "program": {
+                    "segment": "open_drawer",
+                    "instruction": "Grasp the drawer handle and pull the drawer open.",
+                    "steps": {"slide": {"handle": "drawer_handle"}},
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "task_program" / "integration.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "program_id": "slide_open_drawer",
+                "scene_binding": {
+                    "registry_id": "task_program_open_drawer",
+                    "articulations": [{"entity_id": "drawer", "dynamics": "dynamic"}],
+                    "links": [
+                        {
+                            "entity_id": "drawer_handle",
+                            "articulation_id": "drawer",
+                            "native_link_name": "large_handle_bar",
+                            "dynamics": "dynamic",
+                        }
+                    ],
+                },
+                "profile": {
+                    "skill_options": {
+                        "slide": {
+                            "direction": "pull",
+                            "hand_interp_steps": 12,
+                            "approach_distance": 0.1,
+                            "translation_distance": 0.18,
+                        }
+                    }
+                },
+                "runtime_services": {
+                    "registered_semantic_lowerers": [
+                        {
+                            "kind": "articulation_link_slide",
+                            "articulation_id": "drawer",
+                            "articulation_simulation_uid": "drawer",
+                            "link_entity_id": "drawer_handle",
+                            "target_pose_mode": "snapshot",
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    deploy = tmp_path / "task.ur5.yaml"
+    deploy.write_text(
+        yaml.safe_dump(
+            {
+                "id": "ShorthandOpenDrawer-v1",
+                "environment": {
+                    "component": str(
+                        (
+                            _CONFIG_DIRECTORY / "open_drawer" / "envs" / "default.yaml"
+                        ).resolve()
+                    )
+                },
+                "embodiment": "ur5_dh_pgi_140_80",
+                "task_program": {
+                    "program": "task_program/program.yaml",
+                    "integration": "task_program/integration.yaml",
+                    "execution_policy": "open_loop",
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    shorthand = _inspect_deployment(deploy, explain=True)
+    assert shorthand["semantic_calls"] == ["simulation.articulation_link_slide"]
+    assert shorthand["program_fingerprint"] == baseline["program_fingerprint"]
+
+
+def test_compact_pose_accepts_yaw_deg_and_euler_xyz_deg_matching_quaternion() -> None:
+    """Integration pose transforms accept yaw_deg and euler_xyz_deg with exact parity."""
+    from embodichain.lab.task_program.integrations.configured import _pose_matrix
+    import math
+
+    by_yaw = _pose_matrix({"position": [0.1, -0.2, 0.3], "yaw_deg": 90.0}, path="pose")
+    by_quat = _pose_matrix(
+        {
+            "position": [0.1, -0.2, 0.3],
+            "quaternion_xyzw": [0.0, 0.0, math.sin(math.pi / 4), math.cos(math.pi / 4)],
+        },
+        path="pose",
+    )
+    assert by_yaw == pytest.approx(by_quat, abs=1e-12)
+
+    by_euler = _pose_matrix(
+        {"position": [0.0, 0.0, 0.05], "euler_xyz_deg": [180.0, 0.0, 0.0]}, path="pose"
+    )
+    by_rot_x = _pose_matrix(
+        {"position": [0.0, 0.0, 0.05], "quaternion_xyzw": [1.0, 0.0, 0.0, 0.0]},
+        path="pose",
+    )
+    assert by_euler == pytest.approx(by_rot_x, abs=1e-12)
+
+    with pytest.raises(ValueError, match="exactly one"):
+        _pose_matrix(
+            {"position": [0, 0, 0], "yaw_deg": 45.0, "euler_xyz_deg": [0, 0, 45.0]},
+            path="pose",
+        )
+
+
+def test_stateless_park_auto_registers_and_incremental_skill_options_fill_defaults() -> (
+    None
+):
+    """Stateless park lowerer and omitted program-used skill_options auto-fill with parity."""
+    path = _config_path("repeated_pick_place")
+    config = _gym_config("repeated_pick_place")
+    physical = _physical_components(path, config)
+    _, original, _ = _resolve_task_program_components(
+        config["task_program"], base_dir=path.parent
+    )
+    program_with_park = {
+        "program_id": original["program_id"],
+        "targets": {"drop": {"position": [-0.42, -0.08, 0.05]}},
+        "program": [
+            {"pick": {"object": "cube"}},
+            {"place": {"object": "cube", "at": "drop"}},
+            {"park": {"preset": "home"}},
+        ],
+    }
+    explicit_integ = deepcopy(original)
+    explicit_integ["profile"] = {
+        "skill_options": {
+            "pick": {"kind": "pick_up", "lift_height": 0.08},
+            "place": {"kind": "place"},
+            "simulation.park": {"kind": "move_joints"},
+        }
+    }
+    explicit_integ["runtime_services"] = {
+        "registered_semantic_lowerers": [{"kind": "park"}]
+    }
+
+    concise_integ = deepcopy(original)
+    concise_integ["profile"] = {"skill_options": {"pick": {"lift_height": 0.08}}}
+    concise_integ.pop("runtime_services", None)
+
+    skill_profile = deepcopy(physical.embodiment_skill_profile)
+    skill_profile["resources"][0]["endpoints"][0]["capabilities"].append(
+        "motion.joint_position"
+    )
+
+    dep_explicit = _load_configured_task_program_deployment(
+        task_program={
+            "program": {"inline": program_with_park},
+            "integration": {"inline": explicit_integ},
+            "execution_policy": "open_loop",
+        },
+        skill_profile=skill_profile,
+        base_dir=path.parent,
+    )
+    dep_concise = _load_configured_task_program_deployment(
+        task_program={
+            "program": {"inline": program_with_park},
+            "integration": {"inline": concise_integ},
+            "execution_policy": "open_loop",
+        },
+        skill_profile=skill_profile,
+        base_dir=path.parent,
+    )
+    assert (
+        dep_concise.integration.integration_fingerprint
+        == dep_explicit.integration.integration_fingerprint
+    )
+
+
+def test_verified_builtin_move_held_object_preflights_without_skill_options() -> None:
+    """Omitting profile/skill_options still wires built-in move_held_object under verified policies."""
+    path = _config_path("repeated_pick_place")
+    config = _gym_config("repeated_pick_place")
+    physical = _physical_components(path, config)
+    _, original, _ = _resolve_task_program_components(
+        config["task_program"], base_dir=path.parent
+    )
+
+    prog_with_transport = {
+        "program_id": original["program_id"],
+        "targets": {
+            "mid_pose": {"position": [-0.35, 0.0, 0.15]},
+            "drop_pose": {"position": [-0.42, 0.08, 0.05]},
+        },
+        "program": [
+            {"pick": {"object": "cube"}},
+            {"move_held_object": {"object": "cube", "at": "mid_pose"}},
+            {"place": {"object": "cube", "at": "drop_pose"}},
+        ],
+    }
+    minimal_integ = deepcopy(original)
+    minimal_integ.pop("profile", None)
+
+    dep = _load_configured_task_program_deployment(
+        task_program={
+            "program": {"inline": prog_with_transport},
+            "integration": {"inline": minimal_integ},
+            "execution_policy": "verified_motion_gen",
+        },
+        skill_profile=physical.embodiment_skill_profile,
+        base_dir=path.parent,
+    )
+    compiled = dep.integration.registration.catalog.preflight(dep.load_program())
+    calls = [c.call.semantic_id for seg in compiled.iter_segments() for c in seg.calls]
+    assert calls == ["pick", "move_held_object", "place"]

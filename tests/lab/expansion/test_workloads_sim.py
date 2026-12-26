@@ -410,8 +410,16 @@ def _facade_probe(output: str) -> None:
             return str((base / value).resolve())
         return value
 
+    from embodichain.utils.config_paths import resolve_component_path
+
     raw = absolute_paths(yaml.safe_load(deployment.read_text()), deployment.parent)
-    component = Path(raw["embodiment"]["component"])
+    if isinstance(raw["embodiment"], str):
+        raw["embodiment"] = {"component": raw["embodiment"]}
+    component = resolve_component_path(
+        raw["embodiment"]["component"],
+        category="embodiments",
+        base_dir=deployment.parent,
+    ).resolve()
     embodiment = absolute_paths(yaml.safe_load(component.read_text()), component.parent)
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 

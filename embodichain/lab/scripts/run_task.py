@@ -2051,6 +2051,15 @@ def _create_parser() -> argparse.ArgumentParser:
         type=float,
         help="Override spacing for one procedurally spawned DexUni fluid.",
     )
+    parser.add_argument(
+        "--auto-prepare-grasp-cache",
+        action="store_true",
+        help=(
+            "Before running a Task Program deployment, automatically prepare any "
+            "missing sampled grasp label caches (equivalent to running "
+            "`embodichain affordance precompute-grasp-cache`)."
+        ),
+    )
     return parser
 
 
@@ -2214,6 +2223,22 @@ def cli(
         if getattr(args, "preview", False):
             log_error("--replay and --preview are mutually exclusive.")
             return
+
+    if (
+        getattr(args, "auto_prepare_grasp_cache", False)
+        and getattr(args, "gym_config", None)
+        and not getattr(args, "preview", False)
+        and not getattr(args, "replay", False)
+    ):
+        from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+            prepare_deployment_grasps,
+        )
+
+        prepared = list(
+            prepare_deployment_grasps(args.gym_config, getattr(args, "physics", None))
+        )
+        if prepared:
+            log_info(f"Prepared {len(prepared)} grasp cache label file(s).")
 
     label_scope = nullcontext()
     if getattr(args, "grasp_labels", None):

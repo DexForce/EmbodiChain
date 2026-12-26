@@ -21,7 +21,6 @@ task_program:
             lift_height: 0.08
             hand_interp_steps: 20
             grasp_settle_steps: 30
-            # Includes the calibrated fingertip clearance.
             fixed_object_to_eef:
               position: [-0.017598076211353314, 0.0, 0.030480762113533157]
               rotation_matrix:
@@ -35,16 +34,12 @@ task_program:
             preserve_current_object_orientation: false
             release_settle_steps: 20
   execution_policy:
-    component: ../../../../components/execution_policies/sequential_ik_projected_manipulation.yaml
+    component: sequential_ik_projected_manipulation
     overrides:
       motion:
         velocity_limit: 0.2
         acceleration_limit: 0.5
 embodiment:
-  component: ../../../../components/embodiments/tianji_marvin.yaml
+  component: tianji_marvin
   overrides:
-    # Center the left-arm workspace over both randomized block regions.
-    init_pos:
-    - 0.125
-    - -0.15
-    - 0.125
+    init_pos: [0.125, -0.15, 0.125]

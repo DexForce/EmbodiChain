@@ -45,12 +45,24 @@ _WRAP_SKILLS = {
 }
 
 
+def _resolve_selector(selector: Any, *, category: str | None = None) -> Path:
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
+
+    ref = selector["component"] if isinstance(selector, dict) else selector
+    if category is not None:
+        return resolve_component_path(ref, category=category, base_dir=_TASK).resolve()
+    return resolve_config_path(ref, base_dir=_TASK).resolve()
+
+
 def _scene_paths() -> tuple[Path, Path, Path]:
     task = yaml.safe_load(TASK_CONFIG.read_text())
     return (
         _TASK / "config.json",
-        _TASK / task["environment"]["component"],
-        _TASK / task["embodiment"]["component"],
+        _resolve_selector(task["environment"]),
+        _resolve_selector(task["embodiment"], category="embodiments"),
     )
 
 
@@ -85,9 +97,11 @@ def input_metadata(recording: Path, robot_urdf: Path) -> dict[str, dict[str, str
             "environment": env_path,
             "embodiment": robot_path,
             "deployment": TASK_CONFIG,
-            "program": _TASK / program["program"],
-            "integration": _TASK / program["integration"],
-            "execution_policy": _TASK / program["execution_policy"],
+            "program": _resolve_selector(program["program"]),
+            "integration": _resolve_selector(program["integration"]),
+            "execution_policy": _resolve_selector(
+                program["execution_policy"], category="execution_policies"
+            ),
             "evaluation": _TASK / deployment["evaluation"]["component"],
         }.items()
     }

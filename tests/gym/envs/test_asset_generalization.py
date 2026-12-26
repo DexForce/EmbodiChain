@@ -616,7 +616,10 @@ def test_default_factory_applies_recording_flag_after_production_config_loading(
     import yaml
 
     from embodichain.lab.gym.utils import registration
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
     repository = Path(__file__).resolve().parents[3]
     source = (
@@ -627,14 +630,32 @@ def test_default_factory_applies_recording_flag_after_production_config_loading(
     config["id"] = "AssetFactoryRecordingFlagTest-v0"
     config.pop("expansion", None)
     config["environment"] = {"component": config["environment"]["default"]}
-    for key in ("environment", "embodiment"):
-        config[key]["component"] = str(
-            resolve_config_path(config[key]["component"], base_dir=source.parent)
+    config["environment"]["component"] = str(
+        resolve_config_path(config["environment"]["component"], base_dir=source.parent)
+    )
+    embodiment = config["embodiment"]
+    if isinstance(embodiment, str):
+        config["embodiment"] = str(
+            resolve_component_path(
+                embodiment, category="embodiments", base_dir=source.parent
+            )
+        )
+    else:
+        embodiment["component"] = str(
+            resolve_component_path(
+                embodiment["component"], category="embodiments", base_dir=source.parent
+            )
         )
     for key in ("program", "integration", "execution_policy"):
-        config["task_program"][key] = str(
-            resolve_config_path(config["task_program"][key], base_dir=source.parent)
+        selected = config["task_program"][key]
+        resolved = (
+            resolve_component_path(
+                selected, category="execution_policies", base_dir=source.parent
+            )
+            if key == "execution_policy"
+            else resolve_config_path(selected, base_dir=source.parent)
         )
+        config["task_program"][key] = str(resolved)
     deployment = _artifact(tmp_path, "batch")
     deployment.deployment_path.write_text(yaml.safe_dump(config))
     constructed = []

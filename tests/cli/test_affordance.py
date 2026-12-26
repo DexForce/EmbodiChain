@@ -99,6 +99,11 @@ def test_precompute_disables_the_ur5_recorder_before_world_creation() -> None:
 def test_label_grasps_loads_the_cohort_program_from_its_expansion_preset(
     tmp_path: Path,
 ) -> None:
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
+
     task_dir = (
         Path(__file__).resolve().parents[2]
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place"
@@ -108,10 +113,40 @@ def test_label_grasps_loads_the_cohort_program_from_its_expansion_preset(
         key: str(task_dir / path) for key, path in task["environment"].items()
     }
     task_program = task["task_program"]
-    for key in ("program", "execution_policy"):
-        task_program[key] = str(task_dir / task_program[key])
-    for selector in (task["embodiment"], task_program["integration"]):
-        selector["component"] = str(task_dir / selector["component"])
+    task_program["program"] = str(
+        resolve_config_path(task_program["program"], base_dir=task_dir)
+    )
+    task_program["execution_policy"] = str(
+        resolve_component_path(
+            task_program["execution_policy"],
+            category="execution_policies",
+            base_dir=task_dir,
+        )
+    )
+    if isinstance(task["embodiment"], str):
+        task["embodiment"] = str(
+            resolve_component_path(
+                task["embodiment"], category="embodiments", base_dir=task_dir
+            )
+        )
+    else:
+        task["embodiment"]["component"] = str(
+            resolve_component_path(
+                task["embodiment"]["component"],
+                category="embodiments",
+                base_dir=task_dir,
+            )
+        )
+    if isinstance(task_program["integration"], str):
+        task_program["integration"] = str(
+            resolve_config_path(task_program["integration"], base_dir=task_dir)
+        )
+    else:
+        task_program["integration"]["component"] = str(
+            resolve_config_path(
+                task_program["integration"]["component"], base_dir=task_dir
+            )
+        )
     task["expansion"] = {"config": "presets/cohort.yaml"}
     deployment = tmp_path / "deployment.json"
     deployment.write_text(json.dumps(task))

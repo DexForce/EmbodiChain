@@ -1,23 +1,16 @@
 integration_id: cut_bread_w1_v030
 program_id: cut_bread
 requires:
-  scene_contract: cut_bread_mpm_v1
   embodiment_contract: dexforce_w1_030_mpm
 scene_binding:
-  contract_id: cut_bread_mpm_v1
   registry_id: cut_bread
   rigid_objects:
   - entity_id: chopping_board
     dynamics: static
 profile:
-  defaults:
-    move_end_effector:
-      primary: right
   skill_options:
-    simulation.move_end_effector:
-      kind: move_end_effector
+    move_end_effector:
       preserve_cartesian_samples: true
-  effect_monitors: {}
 runtime_services:
   registered_semantic_lowerers:
   - kind: material_slice

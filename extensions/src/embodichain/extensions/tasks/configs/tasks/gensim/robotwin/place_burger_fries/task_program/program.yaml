@@ -1,10 +1,6 @@
 program_id: robotwin_place_burger_fries
-instruction: There is a dark green tray in the middle of the table, close to the robot. The arms work one after
-  the other. First the left arm picks up the hamburger lying on the table to the far left of the tray, places it
-  on the left half of the tray, releases it and moves back. Then the right arm picks up the red box of French fries
-  standing on the table to the far right of the tray, places it on the right half of the tray and releases it. At
-  the end both grippers are open.
-targets: {}
+instruction: There is a dark green tray in the middle of the table, close to the robot. The arms work one after the other. First the left arm picks up the hamburger lying on the table to the far left of the tray, places it on the left half of the tray, releases it and moves back. Then the right arm picks up the red box of
+  French fries standing on the table to the far right of the tray, places it on the right half of the tray and releases it. At the end both grippers are open.
 program:
 - segment: hamburger_on_tray_left__pick_fries
   steps:
@@ -17,15 +13,11 @@ program:
       'on': tray_left_half
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
-  - registered:
-      call_id: simulation.axis_align
-      arguments:
-        object: fries_box
+  - axis_align:
+      object: fries_box
       resources:
         primary: right
   post:
