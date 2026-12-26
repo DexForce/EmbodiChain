@@ -1,21 +1,17 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 
-"""Phase 3 ANYmal-C ContactInputProbes training, teacher gate, and PPO transfer."""
+"""Phase 3 ANYmal-C ContactInputProbes data collection, dynamics fit, and PPO transfer."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
-from dataclasses import asdict
-from itertools import islice
 import math
 from pathlib import Path
 import time
 from typing import Any
 
-import gymnasium as gym
-import numpy as np
 import torch
 import yaml
 
@@ -26,17 +22,25 @@ from embodichain.lab.gym.utils.registration import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.learning.rl.algo import build_algo
 from embodichain.learning.rl.evaluation import (
     convert_policy_action_for_env,
-    evaluate_episodes,
     infer_policy_action,
 )
 from embodichain.learning.rl.train import build_gym_policy_runtime
-from embodichain.learning.rl.utils.trainer import Trainer
 
-from ._anymal_bench import _FRAME_DT, _TASK_DIR
-from ._artifacts import runtime_info, split_worlds, write_report
+from ._anymal_bench import _FRAME_DT
+from ._anymal_eval import (
+    _load_policy_weights,
+    _make_trainer,
+    _summarize_loss,
+    _sync_device,
+    _write_dexuni_configs,
+    _write_neural_configs,
+    evaluate_policy_locomotion,
+    run_teacher_playback_gate,
+)
+from ._artifacts import runtime_info, write_report
+from ._train import fit_flash_nerd
 
 __all__ = [
     "collect_broad_probes_dataset",
@@ -46,280 +50,6 @@ __all__ = [
     "train_neural_ppo_and_eval_transfer",
     "train_probes_dynamics",
 ]
-
-
-def _load_policy_weights(
-    policy: torch.nn.Module, checkpoint: Path, device: torch.device
-) -> None:
-    """Restore policy weights and rank-0 observation normalizer from a PPO checkpoint."""
-    payload = torch.load(checkpoint, map_location=device, weights_only=False)
-    policy.load_state_dict(payload["policy"])
-    normalizers = payload.get("normalizer_by_rank")
-    if normalizers:
-        policy.load_state_dict(normalizers[0], strict=False)
-    policy.eval()
-
-
-def _make_trainer(runtime: Any, config: dict[str, Any], output: Path) -> Trainer:
-    """Build a standard EmbodiChain PPO Trainer without external logging."""
-    algorithm = build_algo(
-        "ppo", config["algorithm"]["cfg"], runtime.policy, runtime.device
-    )
-    return Trainer(
-        policy=runtime.policy,
-        env=runtime.env,
-        algorithm=algorithm,
-        buffer_size=int(config["trainer"]["buffer_size"]),
-        writer=None,
-        eval_freq=0,
-        save_freq=0,
-        checkpoint_dir=str(output),
-        exp_name=str(config["trainer"].get("exp_name", "anymal_c_phase3")),
-        use_wandb=False,
-    )
-
-
-def _write_dexuni_configs(
-    output: Path, *, seed: int, iterations: int = 500, num_envs: int = 4096
-) -> tuple[Path, Path]:
-    """Write matched official DexUni ANYmal-C flat env and PPO YAML files."""
-    output.mkdir(parents=True, exist_ok=True)
-    env_cfg = yaml.safe_load((_TASK_DIR / "env.newton.yaml").read_text())
-    env_cfg["env"]["episode_context_in_info"] = False
-    env_cfg["env"]["record_episode_outcomes"] = False
-    env_path = output / "env.dexuni.yaml"
-    env_path.write_text(yaml.safe_dump(env_cfg, sort_keys=False))
-
-    ppo_cfg = yaml.safe_load((_TASK_DIR / "agents/ppo.newton.yaml").read_text())
-    ppo_cfg["trainer"].update(
-        gym_config=str(env_path.resolve()),
-        seed=seed,
-        num_envs=num_envs,
-        iterations=iterations,
-        renderer="no-render",
-        exp_name="anymal_c_dexuni_teacher",
-    )
-    steps = int(ppo_cfg["trainer"]["buffer_size"])
-    mini = int(ppo_cfg["algorithm"]["cfg"]["num_mini_batches"])
-    ppo_cfg["algorithm"]["cfg"]["batch_size"] = num_envs * steps // mini
-    ppo_path = output / "ppo.dexuni.yaml"
-    ppo_path.write_text(yaml.safe_dump(ppo_cfg, sort_keys=False))
-    return env_path, ppo_path
-
-
-def _write_neural_configs(
-    output: Path,
-    checkpoint: Path,
-    *,
-    precision: str,
-    outer_cuda_graph: bool,
-    compile_model: bool,
-    seed: int,
-    iterations: int = 500,
-    num_envs: int = 4096,
-) -> tuple[Path, Path]:
-    """Write ANYmalCFlatNeuralBench-v1 env and PPO configs bound to a probes model."""
-    output.mkdir(parents=True, exist_ok=True)
-    env_cfg = yaml.safe_load((_TASK_DIR / "env.newton.yaml").read_text())
-    env_cfg.update(id="ANYmalCFlatNeuralBench-v1", sensor=[])
-    env_cfg["env"].update(
-        sim_steps_per_control=1,
-        episode_context_in_info=False,
-        record_episode_outcomes=False,
-    )
-    env_cfg["physics_config"].update(
-        physics_dt=_FRAME_DT,
-        num_substeps=1,
-        use_cuda_graph=outer_cuda_graph,
-        collision_cfg=None,
-        solver_cfg={
-            "solver_type": "newton_neural",
-            "options": {
-                "checkpoint": str(checkpoint.resolve()),
-                "precision": precision,
-                "compile": compile_model,
-                "use_cuda_graph": not outer_cuda_graph,
-            },
-        },
-    )
-    env_path = output / f"env.neural_{precision}.yaml"
-    env_path.write_text(yaml.safe_dump(env_cfg, sort_keys=False))
-
-    ppo_cfg = yaml.safe_load((_TASK_DIR / "agents/ppo.newton.yaml").read_text())
-    ppo_cfg["trainer"].update(
-        gym_config=str(env_path.resolve()),
-        seed=seed,
-        num_envs=num_envs,
-        iterations=iterations,
-        renderer="no-render",
-        exp_name=f"anymal_c_neural_ppo_{precision}",
-    )
-    steps = int(ppo_cfg["trainer"]["buffer_size"])
-    mini = int(ppo_cfg["algorithm"]["cfg"]["num_mini_batches"])
-    ppo_cfg["algorithm"]["cfg"]["batch_size"] = num_envs * steps // mini
-    ppo_path = output / f"ppo.neural_{precision}.yaml"
-    ppo_path.write_text(yaml.safe_dump(ppo_cfg, sort_keys=False))
-    return env_path, ppo_path
-
-
-def _sync_device(device: torch.device) -> None:
-    if device.type == "cuda":
-        torch.cuda.synchronize(device)
-
-
-def _summarize_loss(losses: dict[str, Any]) -> float:
-    for key in ("total", "loss"):
-        if key in losses:
-            return float(losses[key])
-    terms = [
-        float(v)
-        for k, v in losses.items()
-        if k.endswith("_loss") and isinstance(v, (int, float))
-    ]
-    return float(sum(terms)) if terms else 0.0
-
-
-class _EpisodeTrackingWrapper(gym.Wrapper):
-    """Accumulate per-step locomotion tracking errors before terminal auto-reset."""
-
-    def __init__(self, env: gym.Env, num_envs: int, device: torch.device) -> None:
-        super().__init__(env)
-        self._n = num_envs
-        self._dev = device
-        self._lin_err_sum = torch.zeros(num_envs, device=device)
-        self._yaw_err_sum = torch.zeros(num_envs, device=device)
-        self._speed_sum = torch.zeros(num_envs, device=device)
-        self._cmd_speed_sum = torch.zeros(num_envs, device=device)
-        self._count = torch.zeros(num_envs, device=device)
-
-    @property
-    def num_envs(self) -> int:
-        return self._n
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.env, name)
-
-    def reset(self, **kwargs):
-        self._lin_err_sum.zero_()
-        self._yaw_err_sum.zero_()
-        self._speed_sum.zero_()
-        self._cmd_speed_sum.zero_()
-        self._count.zero_()
-        return self.env.reset(**kwargs)
-
-    def step(self, action):
-        obs, reward, terminated, truncated, info = self.env.step(action)
-        done = (
-            torch.as_tensor(terminated, device=self._dev, dtype=torch.bool)
-            | torch.as_tensor(truncated, device=self._dev, dtype=torch.bool)
-        ).reshape(self._n)
-        keep = ~done
-        metrics = info.get("metrics") if isinstance(info, dict) else None
-        if isinstance(metrics, dict):
-            if "linear_velocity_error" in metrics:
-                self._lin_err_sum += (
-                    torch.as_tensor(metrics["linear_velocity_error"], device=self._dev)
-                    * keep
-                )
-            if "yaw_rate_error" in metrics:
-                self._yaw_err_sum += (
-                    torch.as_tensor(metrics["yaw_rate_error"], device=self._dev) * keep
-                )
-            if hasattr(self.env.unwrapped, "get_velocity_locomotion_state"):
-                st = self.env.unwrapped.get_velocity_locomotion_state()
-                self._speed_sum += st.base_lin_vel_b[:, :2].norm(dim=-1) * keep
-                self._cmd_speed_sum += st.command[:, :2].norm(dim=-1) * keep
-            self._count += keep.float()
-            denom = self._count.clamp_min(1.0)
-            metrics["episode_mean_linear_velocity_error"] = self._lin_err_sum / denom
-            metrics["episode_mean_yaw_rate_error"] = self._yaw_err_sum / denom
-            metrics["episode_mean_speed_xy"] = self._speed_sum / denom
-            metrics["episode_mean_command_speed_xy"] = self._cmd_speed_sum / denom
-        if bool(done.any()):
-            self._lin_err_sum[done] = 0.0
-            self._yaw_err_sum[done] = 0.0
-            self._speed_sum[done] = 0.0
-            self._cmd_speed_sum[done] = 0.0
-            self._count[done] = 0.0
-        return obs, reward, terminated, truncated, info
-
-
-@torch.no_grad()
-def evaluate_policy_locomotion(
-    ppo_cfg_path: Path,
-    checkpoint: Path,
-    *,
-    num_envs: int = 256,
-    num_episodes: int = 256,
-    device: str = "cuda:0",
-    seed: int = 123,
-) -> dict[str, Any]:
-    """Evaluate a locomotion PPO checkpoint with balanced full-horizon episodes."""
-    discover_task_packages()
-    execute_init_hooks()
-    torch_device = torch.device(device)
-    ppo_cfg = yaml.safe_load(ppo_cfg_path.read_text())
-    rt = build_gym_policy_runtime(
-        ppo_cfg,
-        device=torch_device,
-        num_envs=num_envs,
-        headless=True,
-        renderer="no-render",
-        gpu_id=torch_device.index or 0,
-        seed=seed,
-    )
-    try:
-        _load_policy_weights(rt.policy, checkpoint, torch_device)
-        max_steps = int(rt.env.unwrapped.max_episode_steps)
-        scored: list[dict[str, Any]] = []
-        tracked_env = _EpisodeTrackingWrapper(rt.env, num_envs, torch_device)
-        summary = evaluate_episodes(
-            policy=rt.policy,
-            env=tracked_env,
-            num_episodes=num_episodes,
-            device=torch_device,
-            seed=seed,
-            episode_allocation="balanced",
-            on_scored_episode=scored.append,
-        )
-        lengths = [int(ep["length"]) for ep in scored]
-        returns = [float(ep["return"]) for ep in scored]
-        survived = sum(1 for length in lengths if length >= max_steps)
-        metrics: dict[str, float] = {}
-        for key in (
-            "episode_mean_linear_velocity_error",
-            "episode_mean_yaw_rate_error",
-            "episode_mean_speed_xy",
-            "episode_mean_command_speed_xy",
-            "linear_velocity_error",
-            "yaw_rate_error",
-            "root_height",
-        ):
-            vals = [
-                float(ep["metrics"][key])
-                for ep in scored
-                if key in ep.get("metrics", {})
-            ]
-            if vals:
-                metrics[f"mean_{key}"] = float(np.mean(vals))
-        return {
-            "num_episodes": len(scored),
-            "max_episode_steps": max_steps,
-            "survived_full_horizon": survived,
-            "survival_rate": survived / max(len(scored), 1),
-            "mean_episode_length": float(np.mean(lengths)) if lengths else 0.0,
-            "p50_episode_length": float(np.median(lengths)) if lengths else 0.0,
-            "mean_return": float(np.mean(returns)) if returns else 0.0,
-            "std_return": float(np.std(returns)) if returns else 0.0,
-            **metrics,
-            "raw_eval_summary": {
-                k: float(v)
-                for k, v in summary.items()
-                if isinstance(v, (int, float)) and math.isfinite(float(v))
-            },
-        }
-    finally:
-        rt.close()
 
 
 def train_dexuni_teacher(
@@ -484,7 +214,6 @@ def collect_broad_probes_dataset(
         nerd.save(output / "untrained.pt")
         sensor = probes.sensor(model, binding)
 
-        # Build three frozen policy copies for regimes 2 and 3.
         policy_early = deepcopy(rt.policy).to(torch_device)
         policy_mid = deepcopy(rt.policy).to(torch_device)
         policy_final = deepcopy(rt.policy).to(torch_device)
@@ -492,7 +221,6 @@ def collect_broad_probes_dataset(
         _load_policy_weights(policy_mid, mid_ckpt, torch_device)
         _load_policy_weights(policy_final, final_ckpt, torch_device)
 
-        # Regime masks interleaved across world IDs for balanced world splits.
         world_ids = torch.arange(num_worlds, device=torch_device, dtype=torch.long)
         r0_ids = world_ids[world_ids % 4 == 0]
         r1_ids = world_ids[world_ids % 4 == 1]
@@ -500,7 +228,6 @@ def collect_broad_probes_dataset(
         r2_mid_ids = world_ids[world_ids % 8 == 6]
         r3_ids = world_ids[world_ids % 4 == 3]
 
-        # Stratified noise scales per world.
         gen = torch.Generator(device=torch_device).manual_seed(seed)
         r1_stds = torch.tensor([0.35, 0.75, 1.5, 2.5], device=torch_device)[
             torch.arange(len(r1_ids), device=torch_device) % 4
@@ -515,13 +242,10 @@ def collect_broad_probes_dataset(
             torch.arange(len(r3_ids), device=torch_device) % 4
         ].unsqueeze(-1)
 
-        # Off-policy OU + held action state for regime 0.
         r0_n = len(r0_ids)
         r0_action = torch.zeros((r0_n, 12), device=torch_device)
         r0_hold_left = torch.zeros(r0_n, dtype=torch.long, device=torch_device)
-        r0_mode = (
-            torch.arange(r0_n, device=torch_device) % 3
-        )  # 0=OU, 1=Held, 2=NearState
+        r0_mode = torch.arange(r0_n, device=torch_device) % 3
         default_q = torch.tensor(
             env.velocity_task_config.default_joint_position,
             device=torch_device,
@@ -545,7 +269,6 @@ def collect_broad_probes_dataset(
             pose[:, 2] = root_height + torch.empty(n, device=torch_device).uniform_(
                 -0.12, 0.22, generator=gen
             )
-            # Random roll/pitch up to 0.55 rad and full yaw [-pi, pi].
             roll = torch.empty(n, device=torch_device).uniform_(
                 -0.55, 0.55, generator=gen
             )
@@ -621,7 +344,6 @@ def collect_broad_probes_dataset(
 
                 for step_i in range(cur_frames):
                     global_step = shard_idx * shard_frames + step_i
-                    # Clone zero-copy Warp state & probe features BEFORE stepping.
                     state = backend.state_0
                     pre_state = {
                         k: v.clone() for k, v in binding.read_state(state).items()
@@ -630,9 +352,7 @@ def collect_broad_probes_dataset(
                         k: v.clone() for k, v in sensor.update(state, None).items()
                     }
 
-                    # Regime 0: OU smooth / held / near-state commands.
                     r0_q = env.robot.body_data.qpos[r0_ids][:, env.policy_joint_ids]
-                    # Mode 0: OU smooth noise
                     ou_mask = r0_mode == 0
                     r0_action[ou_mask] = (
                         0.88 * r0_action[ou_mask]
@@ -641,7 +361,6 @@ def collect_broad_probes_dataset(
                             (int(ou_mask.sum()), 12), generator=gen, device=torch_device
                         )
                     ).clamp(-2.5, 2.5)
-                    # Mode 1: Held commands (5..30 frames)
                     held_mask = r0_mode == 1
                     r0_hold_left -= 1
                     refresh = held_mask & (r0_hold_left <= 0)
@@ -653,7 +372,6 @@ def collect_broad_probes_dataset(
                         r0_hold_left[refresh] = torch.randint(
                             5, 31, (n_ref,), generator=gen, device=torch_device
                         )
-                    # Mode 2: Near-state perturbations around current joint_q
                     near_mask = r0_mode == 2
                     target_near = r0_q[near_mask] + torch.empty(
                         (int(near_mask.sum()), 12), device=torch_device
@@ -663,7 +381,6 @@ def collect_broad_probes_dataset(
                     ).clamp(-2.5, 2.5)
                     actions[r0_ids] = r0_action
 
-                    # Regime 1: Pure Gaussian PPO actions.
                     actions[r1_ids] = (
                         torch.randn(
                             (len(r1_ids), 12), generator=gen, device=torch_device
@@ -671,7 +388,6 @@ def collect_broad_probes_dataset(
                         * r1_stds
                     )
 
-                    # Regimes 2 & 3: Teacher checkpoints + exploration noise.
                     act_early = infer_policy_action(
                         policy_early, obs, device=torch_device, num_envs=num_worlds
                     )
@@ -719,8 +435,6 @@ def collect_broad_probes_dataset(
                         )
                     ).reshape(num_worlds)
 
-                    # Periodically re-drop regime-0 worlds every 128 steps to cover
-                    # diverse falls/impacts/recoveries even when not terminating.
                     forced_reset = torch.zeros(
                         num_worlds, dtype=torch.bool, device=torch_device
                     )
@@ -785,175 +499,32 @@ def train_probes_dynamics(
     seed: int = 100,
 ) -> dict[str, Any]:
     """Train the ANYmal-C ContactInputProbes FlashNeRD model on collected shards."""
-    from newton_neural.data import TrajectoryDataset, TrajectoryWindows
-    from newton_neural.evaluation import rollout_error
-    from newton_neural.models import NeRDBase
-    from newton_neural.training import LossOneStep, create_optimizer
-
-    if updates <= 0:
-        raise ValueError("updates must be positive")
-    torch_device = torch.device(device)
-    dataset = TrajectoryDataset(output / "data")
-    if not dataset.generation.get("complete"):
-        raise ValueError("Training requires a complete TrajectoryDataset recording")
-    train_end, test_start = split_worlds(dataset.world_count)
-    model = NeRDBase.load(output / "untrained.pt", device=device).train()
-    model.metadata["test_world_start"] = test_start
-
-    train_windows = TrajectoryWindows(
-        dataset, length=window_length, device=device, worlds=slice(train_end)
-    )
-    val_windows = TrajectoryWindows(
-        dataset,
-        length=window_length,
+    report = fit_flash_nerd(
+        output,
         device=device,
-        worlds=slice(train_end, test_start),
+        updates=updates,
+        batch_size=batch_size,
+        seed=seed,
+        window_length=window_length,
+        noise=noise,
+        learning_rate=learning_rate,
+        compile_loss=compile_loss,
+        eval_every=eval_every,
+        val_horizons=(1, 16),
+        val_rollout_count=512,
+        test_horizons=(1, 16, 64),
+        test_rollout_count=512,
+        log_prefix="anymal-dynamics",
     )
-    test_windows = TrajectoryWindows(
-        dataset, length=64, device=device, worlds=slice(test_start, dataset.world_count)
-    )
-    if not len(train_windows):
-        raise ValueError("No valid training windows found in dataset")
-    eff_batch = min(batch_size, len(train_windows))
-    torch.manual_seed(seed)
-    model.fit_normalization(islice(train_windows.loader(eff_batch), 128))
-
-    loss_func = LossOneStep(noise=noise)
-    if compile_loss and torch_device.type == "cuda":
-        loss_func.compile()
-    optimizer = create_optimizer(model, lr=learning_rate)
-    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, updates)
-
-    best_nrmse = math.inf
-    checkpoint = output / "model.pt"
-    pending = output / "model.pending.pt"
-    history: list[dict[str, Any]] = []
-    t0 = time.perf_counter()
-
-    for update, batch in enumerate(
-        islice(train_windows.loader(eff_batch, epochs=None), updates),
-        start=1,
-    ):
-        optimizer.zero_grad()
-        loss = loss_func(model, batch)
-        loss.backward()
-        optimizer.step()
-        schedule.step()
-        if update % eval_every and update != updates:
-            continue
-        train_loss = float(loss.detach())
-        model.eval()
-        val_metrics = rollout_error(
-            model, val_windows, horizons=(1, 16), rollout_count=512, compile=False
-        )
-        nrmse16 = float(val_metrics[16].nrmse)
-        if not math.isfinite(train_loss) or not math.isfinite(nrmse16):
-            raise RuntimeError(f"Dynamics training diverged at update {update}")
-        history.append(
-            {
-                "update": update,
-                "train_loss": train_loss,
-                "val_h1": asdict(val_metrics[1]),
-                "val_h16": asdict(val_metrics[16]),
-            }
-        )
-        if nrmse16 < best_nrmse:
-            model.save(pending)
-            best_nrmse = nrmse16
-        model.train()
-        print(
-            f"[anymal-dynamics] update={update}/{updates} loss={train_loss:.5f} "
-            f"val_nrmse@1={val_metrics[1].nrmse:.4f} val_nrmse@16={nrmse16:.4f}",
-            flush=True,
-        )
-
-    pending.replace(checkpoint)
-    wall_s = time.perf_counter() - t0
-    best_model = NeRDBase.load(checkpoint, device=device).eval()
-    test_metrics = rollout_error(
-        best_model, test_windows, horizons=(1, 16, 64), rollout_count=512, compile=False
-    )
-    report = {
-        "updates": updates,
-        "batch_size": eff_batch,
-        "window_length": window_length,
-        "noise": noise,
-        "learning_rate": learning_rate,
-        "train_windows": len(train_windows),
-        "val_windows": len(val_windows),
-        "test_windows": len(test_windows),
-        "best_val_nrmse_16": best_nrmse,
-        "test_open_loop": {str(h): asdict(m) for h, m in test_metrics.items()},
-        "train_wall_s": round(wall_s, 2),
-        "checkpoint": str(checkpoint.resolve()),
-        "history": history,
-        "runtime": runtime_info(torch_device),
-    }
     write_report(output / "dynamics_train_report.json", report)
+    test_ol = report["test_open_loop"]
     print(
-        f"[anymal-dynamics] done in {wall_s:.1f}s | test NRMSE "
-        f"@1={test_metrics[1].nrmse:.4f} @16={test_metrics[16].nrmse:.4f} "
-        f"@64={test_metrics[64].nrmse:.4f}",
+        f"[anymal-dynamics] done in {report['train_wall_s']:.1f}s | test NRMSE "
+        f"@1={test_ol['1']['nrmse']:.4f} @16={test_ol['16']['nrmse']:.4f} "
+        f"@64={test_ol['64']['nrmse']:.4f}",
         flush=True,
     )
     return report
-
-
-def run_teacher_playback_gate(
-    output: Path,
-    *,
-    dynamics_checkpoint: Path,
-    teacher_checkpoint: Path,
-    precisions: Sequence[str] = ("tf32", "fp16"),
-    eval_episodes: int = 256,
-    device: str = "cuda:0",
-    seed: int = 123,
-) -> dict[str, Any]:
-    """Go/No-Go gate: run converged DexUni teacher inside SolverNeRD across precisions."""
-    output.mkdir(parents=True, exist_ok=True)
-    _, dex_ppo = _write_dexuni_configs(output / "gate_cfg", seed=seed, iterations=1)
-    results: dict[str, Any] = {
-        "dexuni_reference": evaluate_policy_locomotion(
-            dex_ppo,
-            teacher_checkpoint,
-            num_envs=min(eval_episodes, 256),
-            num_episodes=eval_episodes,
-            device=device,
-            seed=seed,
-        ),
-        "solver_nerd": {},
-    }
-    for prec in precisions:
-        _, neu_ppo = _write_neural_configs(
-            output / "gate_cfg",
-            dynamics_checkpoint,
-            precision=prec,
-            outer_cuda_graph=True,
-            compile_model=True,
-            seed=seed,
-            iterations=1,
-        )
-        res = evaluate_policy_locomotion(
-            neu_ppo,
-            teacher_checkpoint,
-            num_envs=min(eval_episodes, 256),
-            num_episodes=eval_episodes,
-            device=device,
-            seed=seed,
-        )
-        results["solver_nerd"][prec] = res
-        print(
-            f"[teacher-gate] SolverNeRD({prec}): "
-            f"survival={res['survived_full_horizon']}/{res['num_episodes']} "
-            f"({res['survival_rate']*100:.1f}%) "
-            f"mean_len={res['mean_episode_length']:.1f} "
-            f"ep_lin_err={res.get('mean_episode_mean_linear_velocity_error', float('nan')):.3f} "
-            f"mean_ret={res['mean_return']:.2f}",
-            flush=True,
-        )
-    results["runtime"] = runtime_info(device)
-    write_report(output / "teacher_gate_report.json", results)
-    return results
 
 
 def train_neural_ppo_and_eval_transfer(

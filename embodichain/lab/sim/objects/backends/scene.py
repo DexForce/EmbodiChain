@@ -1178,6 +1178,10 @@ class SceneArticulationView(_SceneBatchSelectionAdapter, ArticulationViewBase):
         if propagate_root and rows is not None:
             batch = batch.select(rows)
             rows = None
+        # DexSim 0.7.x gates its fused Newton reset (_apply_complete_newton_reset)
+        # on torch.is_inference_mode_enabled(). Enter inference_mode during
+        # @torch.no_grad() rollouts while leaving grad-enabled/differentiable
+        # resets untouched.
         use_inference_reset = (
             clear_dynamics
             and self.is_newton_backend

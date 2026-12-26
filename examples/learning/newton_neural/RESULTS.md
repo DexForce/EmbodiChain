@@ -16,11 +16,11 @@ This record summarizes verified Phase 1 (provider admission, lifecycle, and oute
 ## Phase 1: Native Provider & Lifecycle Verification
 
 - Entry point `newton_neural` registered under `dexsim.newton_solvers` in `extensions/pyproject.toml`; importing core EmbodiChain or discovering providers does not import `newton_neural`.
-- `tests/sim/test_newton_neural.py` passes `7/7` on CPU and RTX 5090 CUDA (`--run-gpu`):
+- `tests/sim/test_newton_neural.py` passes `8/8` on CPU and RTX 5090 CUDA (`--run-gpu`):
   - local `ImportError` when `newton-neural` is absent;
   - option validation and class-level `NewtonSolverCapabilities` (`reset=True`, `cuda_graph=True`);
   - all-world physics fingerprint validation (rejects heterogeneous worlds such as modifying only world 1's mass, hashes passive `joint_damping` and `joint_limit_{ke,kd}`, and stays batch-size independent);
-  - standalone installed-wheel benchmark trial subprocess spec without a source checkout;
+  - standalone installed-wheel benchmark trial subprocess spec and process-wide `nvidia-smi` VRAM sampling without a source checkout;
   - `frame_dt` mismatch rejection;
   - `ContactInputSet` rejection when `collision_cfg=None` (`rigid_contact_max == 0`) or `rigid_contact_body_pair_reduced=True`, and execution with `reduce_contacts=False`;
   - `ContactInputProbes` execution with `collision_cfg=None`;
