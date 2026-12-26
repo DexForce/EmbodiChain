@@ -1,0 +1,286 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Regression coverage for semantic motion import, publication and fitting."""
+
+from __future__ import annotations
+
+import itertools
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+import yaml
+
+from embodichain.data_pipeline.datasets._motion_corpus import (
+    build_corpus,
+    read_manifest,
+    verify_split,
+)
+from embodichain.data_pipeline.datasets.motion import MotionLibrary
+from embodichain.data_pipeline.retargeting import retarget, RetargetRig
+from embodichain.data_pipeline.retargeting._bvh import load_bvh
+from embodichain.data_pipeline.retargeting._rig import FRAMES
+from embodichain.extensions.robots._motion import (
+    load_retarget_rig,
+    load_tracking_profile,
+)
+
+ROBOTS = ("unitree/g1", "dexforce/h1", "roboparty/rp1")
+
+
+def _human(root: Path) -> tuple[Path, Path]:
+    names = [*FRAMES, "left_toe", "right_toe"]
+    mapping = root / "map.yaml"
+    mapping.write_text(
+        yaml.safe_dump(
+            dict(
+                frames={n: n for n in names}, axes=["X", "Y", "Z"], meters_per_unit=0.01
+            )
+        )
+    )
+    nodes = [
+        "HIERARCHY",
+        "ROOT pelvis { OFFSET 0 0 100 CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation",
+    ]
+    offsets = dict(
+        hip=(0, 10, 0),
+        knee=(0, 10, -40),
+        ankle=(0, 10, -80),
+        toe=(12, 10, -80),
+        shoulder=(0, 18, 35),
+        elbow=(0, 18, 10),
+        wrist=(20, 18, 10),
+        chest=(0, 0, 24),
+    )
+    for n in names[1:]:
+        x, y, z = offsets[n.split("_")[-1]]
+        y = -y if n.startswith("right") else y
+        nodes.append(
+            f"JOINT {n} {{ OFFSET {x} {y} {z} CHANNELS 3 Yrotation Xrotation Zrotation End Site {{ OFFSET 0 0 0 }} }}"
+        )
+    nodes += ["}", "MOTION", "Frames: 2", "Frame Time: 0.04"]
+    nodes += [
+        f"{x} 0 100 {yaw} 0 0" + " 0 0 0" * (len(names) - 1)
+        for x, yaw in [(0, 0), (20, 90)]
+    ]
+    bvh = root / "take.bvh"
+    bvh.write_text("\n".join(nodes))
+    return bvh, mapping
+
+
+def test_bvh_uses_declared_intrinsic_channels_and_interpolates_before_fk(
+    tmp_path: Path,
+) -> None:
+    """The halfway pose of a 90 degree turn lies on a circle, not a chord."""
+    bvh, mapping = _human(tmp_path)
+    motion = load_bvh(bvh, mapping, torch.device("cpu"))
+    np.testing.assert_allclose(
+        motion.positions[:, 0], [[0, 0, 1], [0.1, 0, 1], [0.2, 0, 1]], atol=1e-6
+    )
+    arm = FRAMES.index("left_shoulder")
+    a = 0.18 / np.sqrt(2)
+    np.testing.assert_allclose(motion.positions[1, arm], [0.1 - a, a, 1.35], atol=1e-6)
+    np.testing.assert_allclose(motion.rotations[-1, 0, :, 0], [0, 1, 0], atol=1e-6)
+    bvh.write_text(bvh.read_text().replace("Frames: 2", "Frames: 3"))
+    with pytest.raises(ValueError, match="frame count"):
+        load_bvh(bvh, mapping, torch.device("cpu"))
+
+
+def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed clip must not publish a partial corpus or change candidate groups."""
+    from embodichain.data_pipeline.retargeting import _pipeline
+
+    asset = tmp_path / "r.urdf"
+    asset.write_text("<robot/>")
+    rig = RetargetRig(
+        asset=asset,
+        joints=("hinge",),
+        rest=(0.0,),
+        root="pelvis",
+        frames=dict(zip(FRAMES, FRAMES)),
+        speed_limit=1.0,
+    )
+    rig.check()
+    calls = []
+
+    class Convert:
+        def __init__(self, source, target, device, batch):
+            self.target = self
+            self.rig = target
+            self.device = device
+
+        def clip(self, x):
+            calls.append(float(x[0, 0]))
+            if len(calls) == 2:
+                raise ValueError("collision")
+            p = x.copy()
+            p[:, 2] += 0.1
+            return p, np.zeros((len(x), 7), np.float32), {}
+
+    monkeypatch.setattr(_pipeline, "Converter", Convert)
+    config = {}
+    for i, split in enumerate(["train", "heldout"]):
+        x = np.zeros((3, 8), np.float32)
+        x[:, 0] = i
+        x[:, 6] = 1.0
+        path = tmp_path / f"{split}.npz"
+        MotionLibrary(x, np.zeros((3, 7)), [3], [split], rig.joints, 50).save_npz(path)
+        config[split] = {"moves": {"path": path.name}}
+    root, out = tmp_path / "selected", tmp_path / "export"
+    build_corpus(config, tmp_path, root, rig.joints)
+    kwargs = dict(
+        source_profile=rig, target_profile=rig, cache=tmp_path / "cache", device="cpu"
+    )
+    with pytest.raises(ValueError, match="moves/heldout"):
+        retarget(root, out, **kwargs)
+    assert not out.exists()
+    retarget(root, out, **kwargs)
+    assert calls == [0, 1, 1]
+    manifest = read_manifest(out)
+    for split in config:
+        item = manifest[split]
+        lib = MotionLibrary.from_npz(
+            out / split / "motion.npz", rig.joints, quaternion_order="xyzw"
+        )
+        verify_split(item, lib.content_digest, lib.names)
+        assert item["source_digest"] != item["content_digest"]
+        assert item["clips"][0]["group"] == split
+        assert lib.names == ("moves/" + split,)
+    with pytest.raises(FileExistsError):
+        retarget(root, out, **kwargs)
+    manifest["sources"]["../extra"] = {}
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="Inconsistent"):
+        retarget(out, tmp_path / "bad", **kwargs)
+    del manifest["sources"]["../extra"]
+    manifest["train"]["content_digest"] = "invalid"
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="does not match"):
+        retarget(out, tmp_path / "bad", **kwargs)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.parametrize("src,dst", list(itertools.permutations(ROBOTS, 2)))
+def test_bidirectional_ik_keeps_separate_stances_and_physical_axes(
+    tmp_path: Path, src: str, dst: str
+) -> None:
+    """Two identical stances at a large offset exercise a partial IK batch."""
+    from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+
+    for key in (src, dst):
+        asset = Path(load_tracking_profile(key).replay_asset)
+        root = Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
+        extracted = root / "extract" / asset.parts[0]
+        if not (root / asset).is_file() and not any(extracted.rglob(asset.name)):
+            pytest.skip(f"Requires prepared tracking URDF {asset}")
+    a, b = load_retarget_rig(src), load_retarget_rig(dst)
+    root = tmp_path / "source"
+    root.mkdir()
+    q = np.zeros((10, 7 + len(a.joints)), np.float32)
+    q[:, 6] = 1
+    q[:, 2] = 1.2
+    q[5:, 0] = 5
+    name = a.seeds["left_elbow"]
+    q[:, 7 + a.joints.index(name.lstrip("-"))] = -0.4 if name.startswith("-") else 0.4
+    MotionLibrary(
+        q, np.zeros((10, q.shape[1] - 1)), [5, 5], ["a", "b"], a.joints, 50
+    ).save_npz(root / "motion.npz")
+    out = retarget(
+        root, tmp_path / "out", source_profile=a, target_profile=b, batch_frames=4
+    )
+    with np.load(out / "motion.npz") as archive:
+        pos = archive["qpos"]
+        assert tuple(archive["joint_names"]) == b.joints
+        np.testing.assert_allclose(pos[5:, 1:], pos[:5, 1:], atol=1e-6)
+        assert pos[5, 0] - pos[0, 0] > 4
+        np.testing.assert_allclose(archive["qvel"], 0, atol=0.002)
+        name = b.seeds["left_elbow"]
+        angle = pos[:, 7 + b.joints.index(name.lstrip("-"))]
+        assert np.all(angle * (-1 if name.startswith("-") else 1) > 0.15)
+
+
+@pytest.mark.gpu
+@pytest.mark.slow
+@pytest.mark.usefixtures("h1_motion_asset")
+def test_bvh_to_tracking_archive(tmp_path: Path) -> None:
+    """Check the complete human path including a partial last IK block."""
+    bvh, mapping = _human(tmp_path)
+    rig = load_retarget_rig("dexforce/h1")
+    dest = retarget(
+        bvh,
+        tmp_path / "human",
+        source_profile=mapping,
+        target_profile=rig,
+        batch_frames=2,
+    )
+    lib = MotionLibrary.from_npz(
+        dest / "motion.npz", rig.joints, quaternion_order="xyzw"
+    )
+    assert lib.names == ("take",)
+    assert lib.num_frames == 3
+    assert lib.fps == 50
+    report = json.loads((dest / "quality.json").read_text())
+    assert report["content_digest"] == lib.content_digest
+    assert report["clips"]["take"]["self_penetration_m"] <= 0.0001
+
+
+def test_project_swept_contact_between_clear_keyframes() -> None:
+    """A moving sphere crosses another pad only halfway through a 20 ms step."""
+    import mujoco as mj
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+        Projector,
+        swept,
+    )
+
+    model = mj.MjModel.from_xml_string("""
+    <mujoco>
+      <option><flag filterparent="disable"/></option>
+      <worldbody>
+        <geom type="plane" size="0 0 0.01"/>
+        <body>
+          <freejoint/>
+          <geom type="sphere" size="0.05"/>
+          <body>
+            <joint name="x" type="slide" axis="1 0 0" range="-1 1"/>
+            <joint name="y" type="slide" axis="0 1 0" range="-1 1"/>
+            <geom type="sphere" size="0.05"/>
+          </body>
+        </body>
+      </worldbody>
+    </mujoco>""")
+    projector = Projector(model, ("y", "x"), (1.0, 25.0), {})
+    x = np.zeros((2, 9))
+    x[:, 2] = 0.04
+    x[:, 6] = [1, -1]
+    x[:, 7] = 0.08
+    x[:, 8] = [-0.2, 0.2]
+    assert not projector.inspect(x)[1].any()
+    aligned = x.copy()
+    aligned[:, 6] = 1
+    assert projector.inspect(swept(aligned))[1][2] == pytest.approx(0.02)
+    result, stats = projector.refine(x)
+    floor, depth, _ = projector.inspect(swept(result))
+    assert stats["projection_passes"] > 0
+    assert depth.max() <= 0.0001
+    assert floor.max() == 0
+    assert (result[:, 6] == 1).all()
+    np.testing.assert_allclose(result[:, 8], x[:, 8])

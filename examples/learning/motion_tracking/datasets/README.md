@@ -151,53 +151,111 @@ Report completion, coverage and root and body RMSE separately on locomotion
 are EmbodiChain scores on the published selection, using the task's physics
 and termination rules. Keep the held-out set out of model selection.
 
-## Other robots and custom data
+## Retarget motion
 
-The shared input is a prepared G1 library plus its URDF. For LAFAN1,
-`prepare_lafan1.py` resamples the published G1 retargets. The BONES-SEED
-importer and the other G1 sources supply their own G1 joint trajectories.
-These tools do not estimate a human skeleton from video.
-
-| Target | Offline solver | Checks and corrections |
-| --- | --- | --- |
-| [DexForce H1](../../../../extensions/src/embodichain/extensions/robots/dexforce/h1/retargeting/) | Map the pelvis to the torso, reverse the waist chain and fit both arms and legs by IK | Joint limits and rates, floor clearance and swept self-collisions at 200 Hz |
-| [RoboParty RP1](../../../../extensions/src/embodichain/extensions/robots/roboparty/rp1/retargeting.py) | Align shared axes, scale by sole reach and fit both ankle poses with damped IK | Joint and speed limits, source sole clearance and root height |
-
-RP1 has no full-body swept collision pass. For a new robot, supply a
-matching retargeter or an already retargeted archive. The learning methods
-share one loader and sampler.
-
-Use the target robot's joint order, assets and dynamics for each retarget.
-Keep all original names, lengths and recording IDs. A failed IK or collision
-check invalidates the build. Never drop hard clips from one robot's evaluation.
-Run this after building the corresponding G1 preset.
+Run `retarget.py` after the selection and recording-group checks. It accepts
+the result of any of the three presets or a custom corpus. It also accepts a
+directory with a single `motion.npz` (ordered joint names, 50 Hz, float32
+XYZ/XYZW/joints, world root velocities, lengths, starts and names). The
+source and destination profiles can be any ordered pair of `unitree/g1`,
+`dexforce/h1` and `roboparty/rp1`. The source URDF comes from the robot
+profile. Prepare the G1 assets with `prepare_lafan1.py` before using G1.
 
 ```bash
-profile=dexforce/h1              # or roboparty/rp1
-robot=${profile#*/}
-target="$data/sources/$robot"
-mkdir -p "$target"
-ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" "$target/lafan"
-case "$tier" in
-  lafan1) parts=() ;;
-  mixed) parts=(bones_10k kungfu kneel_crawl xtreme locomotion manipulation dance ground extreme) ;;
-  bones_seed) parts=(bones_seed) ;;
-esac
-for part in "${parts[@]}"; do
-  if [ ! -e "$src/$part/robot" ]; then ln -s "$src/lafan/robot" "$src/$part/robot"; fi
-  python "$ex/retarget_$robot.py" --source "$src/$part" --output "$target/$part" --batch-frames 500000 || break
-done
-python "$ex/prepare_mixture.py" --profile "$profile" --root "$target" --preset "$tier" \
-  --selection "$data/$tier/g1" --output "$data/$tier/$robot"
+ex=examples/learning/motion_tracking
+data="$PWD/outputs/tracking-data"
+tier=mixed  # or lafan1, bones_seed, or a custom corpus folder
+python "$ex/retarget.py" --source-profile unitree/g1 --target-profile roboparty/rp1 \
+  --source "$data/$tier/g1" --output "$data/$tier/rp1" --device cuda:0 \
+  --batch-frames 1024 --cache "$data/cache"
+
+# A non-G1 source. For a paired benchmark, convert each target directly
+# from the same original source to avoid accumulating approximation error.
+python "$ex/retarget.py" --source-profile roboparty/rp1 --target-profile dexforce/h1 \
+  --source "$data/$tier/rp1" --output "$data/$tier/h1-from-rp1"
 ```
 
-`--batch-frames` keeps every clip intact, including a single clip longer than
-the budget. It stages the source and target arrays on disk and publishes
-`motion.npz` and any `groups.json` only after all batches pass. Omit it for
-the original single-pass converters and H1 auxiliary outputs. The H1
-converter retries swept collision projection on the least penetrating
-candidate when all ordinary profiles fail. The same penetration, floor and
-joint-rate checks apply to this retry.
+The new corpus reuses clip IDs, order, lengths, recording groups and split
+membership. Use the output directory with `--corpus` and its held-out split
+with `--generalization`. Keep the original LAFAN1 archives and trained
+checkpoints together. Newly fitted references have their own content identity.
+For sources already supplied on each robot, `prepare_mixture.py --selection`
+can still reuse a selected corpus without fitting it again.
+
+### Human motion
+
+Use an authorized BVH recording. The [example mapping](lafan_bvh.yaml)
+matches the LAFAN1 hierarchy. Change its joint names, signed right-handed
+world axes and meters per input unit for other recordings. The importer
+requires one root, three rotation channels per joint (degrees, declared
+intrinsic order), optional leading XYZ position channels and both toes.
+Root translation channels are absolute. Non-root translations add to the
+joint offset. It interpolates local rotations before FK, estimates a floor
+from the lowest ankle or toe, and uses shoulder and hip directions to
+recover heading. Clip a representative ground interval into the recording
+when it consists entirely of aerial motion.
+
+```bash
+python "$ex/retarget.py" --bvh-map "$ex/datasets/lafan_bvh.yaml" \
+  --source /path/to/recordings --target-profile unitree/g1 \
+  --output "$data/sources/g1/human" --cache "$data/cache"
+```
+
+A single BVH or a directory of `*.bvh` files produces a raw source named by
+file stems. Add `human: {path: human/motion.npz}` to the training sources of
+a custom recipe. Provide recording groups for multiple cuts of one take.
+
+### Calibration, verification and recovery
+
+Supply a robot preset with a local URDF, an ordered `tracking.yaml` and
+an adjacent `retargeting.yaml`. Map the 14 semantic frames in the example
+profiles to distinct URDF links. The floating link represents pelvis or
+chest. Align the zero pose in X-forward, Z-up coordinates. Signed
+`seeds` map common axes to local scalar joints, with a leading minus
+for reversed direction. Unmapped joints start at rest. Provide drive speed
+limits or a positive `speed_limit` in radians/s. Ankle links use spherical
+or cylindrical collision pads. H1 uses the tracking profile's sphere
+conversion and tip-to-tip capsule lengths. Validate a new asset with
+a neutral stance, turning, jumping and floor contact before building a bank.
+
+The converter runs source FK and full-body Newton IK in bounded frame
+blocks. The 50 Hz filter and velocity estimates restart at each clip.
+The CPU projects joint limits, speeds, ground and self contacts, including
+three subframes per 20 ms interval. Inspect `quality.json` beside each
+archive for landmark distances to the fitted goals, residual self contact,
+floor lift and speed. A large floor lift or a projected joint trajectory
+can still distort a move. Check replay and evaluate the policy separately.
+No controller or physics step runs during fitting.
+
+Choose a fresh output. An invalid clip fails the build with its name.
+Retry the same command with `--cache` to reuse completed clips. Keep
+the cache local to a trusted workspace. Scratch space includes decompressed
+source and destination states for the active split plus the final archive.
+Training uses only the published corpus.
+
+To measure a small source bank, run the following from the checkout.
+Additional `--candidate` directories must have the same target joints and
+identical ordered clip names and frame counts.
+
+```bash
+python -m scripts.benchmark.robotics.motion_retargeting \
+  --source "$data/sources/g1/xtreme" --source-profile unitree/g1 \
+  --target-profile dexforce/h1 --output retarget-benchmark.md
+python -m scripts.benchmark.robotics.motion_retargeting \
+  --source /path/to/recordings --bvh-map "$ex/datasets/lafan_bvh.yaml" \
+  --target-profile unitree/g1 --output human-benchmark.md
+```
+
+The benchmark times three full conversions after one warm-up. It recomputes
+FK from the output archive with MuJoCo. For each frame, compare the twelve
+bilateral landmarks relative to the hip midpoint, scaling the source by
+the neutral hip-to-ankle reach ratio. Travel compares horizontal hip
+displacement from the start of each clip. Chest angle uses the original
+world heading. For BVH the source is the decoded human skeleton before
+fitting. These geometric errors measure different quantities from the
+solver residuals in `quality.json` and the policy tracking scores.
+
+## Custom data
 
 For custom data, copy [custom.yaml](custom.yaml) and edit `train` and the
 optional `heldout` section. Use `--config my.yaml` in place of `--preset`.

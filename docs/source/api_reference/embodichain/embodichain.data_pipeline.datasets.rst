@@ -163,6 +163,18 @@ future offsets hold the endpoints of each clip instead of crossing boundaries.
    :members:
    :no-index:
 
+Offline motion retargeting
+--------------------------
+
+Map a selected corpus, a single reference library or a BVH recording to
+a target rig. Rig resources are robot-owned. The returned directory
+contains portable 50 Hz archives for all tracking methods.
+
+.. autoclass:: embodichain.data_pipeline.retargeting.RetargetRig
+   :members:
+
+.. autofunction:: embodichain.data_pipeline.retargeting.retarget
+
 Adaptive motion starts
 ----------------------
 

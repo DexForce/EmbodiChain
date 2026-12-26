@@ -112,19 +112,21 @@ def test_motion_bundle_selection(tmp_path: Path, monkeypatch, h1: bool) -> None:
 def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
     """Joint I/O is reordered while preview and memory remain in training order."""
     names = [f"joint_{i}" for i in range(31)]
-    library = dict(
-        model="DexforceH1",
-        fps=50,
-        joints=names,
-        sim_order="root_xyz wxyz joint_q world_v local_w joint_qd",
-        frames=6,
-        clips=["a", "dance", "b"],
-        starts=[0, 1, 4],
-        lengths=[1, 3, 2],
+    x = np.arange(7 * 75, dtype=np.float32).reshape(7, 75)
+    x[:, 3:7] = [0, 0, 1, 0]
+    x[:, 41:44] = [1, 2, 3]
+    np.savez(
+        tmp_path / "motion.npz",
+        qpos=x[:, :38],
+        qvel=x[:, 38:],
+        lengths=[2, 3, 2],
+        names=["a", "dance", "b"],
+        joint_names=names,
+        quaternion_order="xyzw",
+        fps=50.0,
     )
-    (tmp_path / "library.json").write_text(json.dumps(library))
-    x = np.arange(6 * 75, dtype=np.float32).reshape(6, 75)
-    np.save(tmp_path / "sim_states.npy", x)
+    x[:, 3:7] = [0, 0, 0, 1]
+    x[:, 41:44] = [-1, -2, 3]
     seen = []
 
     def infer(outputs, inputs):
@@ -163,9 +165,9 @@ def test_h1_onnx_clip_memory_and_preview(tmp_path: Path, monkeypatch) -> None:
     )
     h1_onnx.main()
     first, second = seen
-    np.testing.assert_array_equal(first["joint_pos"][0], x[1, 7:38][::-1])
-    np.testing.assert_array_equal(first["reference"][0], x[[2] + [3] * 9])
-    np.testing.assert_array_equal(second["reference"][0], x[[3] * 10])
+    np.testing.assert_array_equal(first["joint_pos"][0], x[2, 7:38][::-1])
+    np.testing.assert_array_equal(first["reference"][0], x[[3] + [4] * 9])
+    np.testing.assert_array_equal(second["reference"][0], x[[4] * 10])
     assert not first["memory"].any() and second["memory"].all()
 
 

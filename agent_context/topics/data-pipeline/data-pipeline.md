@@ -86,6 +86,13 @@ world-model transition collection remains with the learning workflow.
 checks split isolation and publishes a robot-specific manifest. The tracking
 example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
 
+`retargeting/_pipeline.py` publishes conversions of a selected corpus,
+single archive or BVH clips. `retargeting/_rig.py` binds the semantic frames
+to the tracking joint order. `extensions/src/embodichain/extensions/robots/_motion.py`
+loads each robot's `retargeting.yaml` and calibrated collision asset.
+`lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
+projection. Keep learning and reset logic independent of the source rig.
+
 `datasets/motion_sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
 bins in one completed-episode batch are averaged before EMA updates. The sampler

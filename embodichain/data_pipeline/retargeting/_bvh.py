@@ -1,0 +1,202 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""BVH local channels to 50 Hz world landmarks, with an explicit human skeleton map."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+import numpy as np
+from scipy.spatial.transform import Rotation, Slerp
+import torch
+import yaml
+
+from ._rig import FRAMES, SIDES
+from ._targets import Motion
+
+__all__: list[str] = []
+
+
+def _read(path: Path) -> dict[str, np.ndarray]:
+    """Parse a single hierarchy; honor joint-specific intrinsic rotation orders."""
+    text = path.read_text(encoding="utf-8-sig")
+    header, body = re.split(r"(?m)^\s*MOTION\s*$", text)
+    tokens = iter(re.findall(r"[{}]|[^\s{}]+", header))
+    nodes = {}
+    width = 0
+
+    def expect(word: str) -> None:
+        if next(tokens) != word:
+            raise ValueError(f"Expected {word} in BVH hierarchy")
+
+    def joint(parent: str | None) -> None:
+        nonlocal width
+        name = next(tokens)
+        if name in nodes:
+            raise ValueError(f"Duplicate BVH joint {name}")
+        expect("{")
+        expect("OFFSET")
+        offset = np.array([float(next(tokens)) for _ in range(3)])
+        expect("CHANNELS")
+        count = int(next(tokens))
+        channels = [next(tokens) for _ in range(count)]
+        if (
+            count not in (3, 6)
+            or set(channels[-3:]) != {"Xrotation", "Yrotation", "Zrotation"}
+            or (
+                count == 6
+                and set(channels[:3]) != {"Xposition", "Yposition", "Zposition"}
+            )
+        ):
+            raise ValueError(f"Unsupported BVH channels for {name}: {channels}")
+        nodes[name] = (parent, offset, channels, width)
+        width += count
+        while (key := next(tokens)) != "}":
+            if key == "End":
+                expect("Site")
+                expect("{")
+                expect("OFFSET")
+                for _ in range(3):
+                    float(next(tokens))
+                expect("}")
+            elif key == "JOINT":
+                joint(name)
+            else:
+                raise ValueError(f"Unexpected BVH token {key}")
+
+    try:
+        expect("HIERARCHY")
+        expect("ROOT")
+        joint(None)
+    except StopIteration as error:
+        raise ValueError("Truncated BVH hierarchy") from error
+    meta = re.match(r"\s*Frames:\s*(\d+)\s+Frame\s+Time:\s*(\S+)\s+", body)
+    if not meta or next(tokens, None) is not None:
+        raise ValueError("Invalid BVH header")
+    n, dt = int(meta[1]), float(meta[2])
+    values = np.array(body[meta.end() :].split(), dtype=float)
+    if (
+        n < 2
+        or not np.isfinite(dt)
+        or dt <= 0
+        or values.size != width * n
+        or not np.isfinite(values).all()
+    ):
+        raise ValueError("Invalid BVH frame count, frame time or channel data")
+    values = values.reshape(n, width)
+    # Decimal BVH frame times often round 1/30 to 0.033333.
+    fps = 1 / dt
+    if abs(fps - round(fps)) < 0.001 and round(fps) > 0:
+        fps = float(round(fps))
+    source = np.arange(n) / fps
+    t = np.arange(int(np.floor((n - 1) * 50 / fps)) + 1) / 50
+    if len(t) < 2:
+        raise ValueError("BVH duration is shorter than one 50 Hz interval")
+    t = np.minimum(t, source[-1])
+    pos, rot = {}, {}
+    for name, (parent, offset, channels, start) in nodes.items():
+        angles = values[:, start + len(channels) - 3 : start + len(channels)]
+        order = "".join(channel[0] for channel in channels[-3:])
+        local = Slerp(source, Rotation.from_euler(order, angles, degrees=True))(t)
+        # Absolute root translation channels already contain the root offset
+        # in LAFAN1. Non-root translations are local displacements.
+        xyz = np.tile(offset, (len(t), 1))
+        if len(channels) == 6:
+            delta = np.column_stack(
+                [
+                    np.interp(
+                        t, source, values[:, start + channels.index(axis + "position")]
+                    )
+                    for axis in "XYZ"
+                ]
+            )
+            xyz = delta if parent is None else xyz + delta
+        pos[name] = xyz if parent is None else pos[parent] + rot[parent].apply(xyz)
+        rot[name] = local if parent is None else rot[parent] * local
+    return pos
+
+
+def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
+    """Infer anatomical axes from named landmarks, independent of BVH bone rolls."""
+    cfg = yaml.safe_load(mapping.read_text())
+    names = cfg["frames"]
+    expected = set(FRAMES) | {"left_toe", "right_toe"}
+    if set(names) != expected or len(set(names.values())) != len(expected):
+        raise ValueError("Expected distinct bilateral BVH landmarks, including toes")
+    scale = float(cfg["meters_per_unit"])
+    axes = cfg["axes"]
+    if (
+        not np.isfinite(scale)
+        or scale <= 0
+        or len(axes) != 3
+        or any(not re.fullmatch("-?[XYZ]", a) for a in axes)
+    ):
+        raise ValueError("Invalid BVH units or axes")
+    basis = np.stack(
+        [np.eye(3)["XYZ".index(a[-1])] * (-1 if a.startswith("-") else 1) for a in axes]
+    )
+    if np.linalg.det(basis) != 1:
+        raise ValueError("Expected right-handed BVH axes")
+    world = _read(path)
+    if missing := set(names.values()) - world.keys():
+        raise ValueError(f"Missing BVH landmarks: {sorted(missing)}")
+    points = {key: world[name] @ basis.T * scale for key, name in names.items()}
+    p = np.stack([points[key] for key in FRAMES], 1)
+
+    def unit(v: np.ndarray) -> np.ndarray:
+        norm = np.linalg.norm(v, axis=-1, keepdims=True)
+        if (norm < 1e-7).any() or not np.isfinite(norm).all():
+            raise ValueError("Degenerate BVH landmark frame")
+        return v / norm
+
+    def body(part: str) -> np.ndarray:
+        lateral = unit(points["left_" + part] - points["right_" + part])
+        forward = unit(np.cross(lateral, points["chest"] - points["pelvis"]))
+        return np.stack((forward, lateral, np.cross(forward, lateral)), axis=-1)
+
+    pelvis, chest = body("hip"), body("shoulder")
+    rotations = np.repeat(pelvis[:, None], len(FRAMES), axis=1)
+    rotations[:, 1] = chest
+    lows = []
+    reference = p[0].copy()
+    for side in SIDES:
+        hip, knee, ankle, toe = [
+            points[side + "_" + x] for x in ("hip", "knee", "ankle", "toe")
+        ]
+        forward = unit(toe - ankle)
+        normal = unit(np.cross(forward, pelvis[:, :, 1]))
+        foot = np.stack((forward, np.cross(normal, forward), normal), -1)
+        index = FRAMES.index(side + "_ankle")
+        rotations[:, index] = foot
+        length = np.median(
+            np.linalg.norm(hip - knee, axis=1) + np.linalg.norm(knee - ankle, axis=1)
+        )
+        reference[index] = reference[FRAMES.index(side + "_hip")] - [0.0, 0.0, length]
+        lows.append(np.minimum(ankle[:, 2], toe[:, 2]))
+    low = np.minimum(*lows)
+
+    def tensor(x: np.ndarray) -> torch.Tensor:
+        return torch.as_tensor(x, dtype=torch.float32, device=device)
+
+    return Motion(
+        tensor(p),
+        tensor(rotations),
+        tensor(reference),
+        {},
+        tensor(low - np.quantile(low, 0.02)),
+    )

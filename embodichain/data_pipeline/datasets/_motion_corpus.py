@@ -136,9 +136,8 @@ def _check_split(train: list[dict], heldout: list[dict]) -> None:
 def read_manifest(root: Path) -> dict:
     """Validate the split before using it for replay or evaluation."""
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    if "train" not in manifest["sources"] or ("heldout" in manifest) != (
-        "heldout" in manifest["sources"]
-    ):
+    expected = {"train", "heldout"} if "heldout" in manifest else {"train"}
+    if set(manifest["sources"]) != expected:
         raise ValueError("Inconsistent held-out motion split")
     for key in manifest["sources"]:
         rows = manifest[key]["clips"]

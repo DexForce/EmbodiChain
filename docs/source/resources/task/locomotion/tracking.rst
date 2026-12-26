@@ -22,10 +22,9 @@ history, physical stepping, reset and transition recording for both solvers.
      - ``env.rp1.mujoco_warp.yaml``
      - ``env.rp1.dexuni.yaml``
 
-Prepare the G1 archive under ``EMBODICHAIN_DATA_ROOT``. Run
-``retarget_h1.py`` or ``retarget_rp1.py`` from the example directory to
-prepare the matching H1 or RP1 archive. From the repository root, run a
-short training and evaluation check on one CUDA device.
+Prepare the G1 archive under ``EMBODICHAIN_DATA_ROOT``. Use
+``retarget.py`` for the other robots as shown below. From the repository
+root, run a short training and evaluation check on one CUDA device.
 
 .. code-block:: bash
 
@@ -77,18 +76,14 @@ The custom example combines LAFAN1 and selected kneeling motions and
 reserves all crawls for testing. Its source directories are ``lafan``,
 ``kneel`` and ``crawl``, each containing ``motion.npz``.
 
-The two offline retargeters consume G1 joint trajectories and a G1 URDF.
-H1 changes the root from pelvis to torso, solves arm and leg inverse
-kinematics and checks collisions between control samples. RP1 maps joint
-axes, scales the stride and refits ankle poses while preserving sole
-clearance. Use ``--batch-frames`` to convert large sources in whole-clip
-batches. The two tools share the archive format and batch handling.
-Adding a new target morphology requires its own kinematic mapping.
-
-Use one reference robot for diversity selection. Pass its corpus directory
-to ``--selection`` for every other robot so that differences in retargeting
-cannot change which clips are selected. Run from the repository root after
-preparing the sources. Use a fresh output directory for each build.
+Use one source for selection. The offline converter accepts any ordered
+pair of ``unitree/g1``, ``dexforce/h1`` and ``roboparty/rp1``. It preserves
+recording IDs, splits and clip boundaries. A robot's ``retargeting.yaml``
+maps semantic links and signed seed coordinates. The tracking profile owns
+the joint order and assets. Batched Newton IK maps the whole body.
+MuJoCo checks ground and self contacts at 200 Hz. Inspect ``quality.json``
+per split. A failed clip prevents publication. Reuse ``--cache`` to resume
+completed clips. Use a fresh destination for each build.
 
 .. code-block:: bash
 
@@ -96,8 +91,16 @@ preparing the sources. Use a fresh output directory for each build.
    ex=examples/learning/motion_tracking
    root=outputs/mixed-data
    python "$ex/prepare_mixture.py" --profile unitree/g1 --config "$ex/datasets/custom.yaml" --root "$root/sources/g1" --output "$root/g1"
-   python "$ex/prepare_mixture.py" --profile dexforce/h1 --config "$ex/datasets/custom.yaml" --root "$root/sources/h1" --selection "$root/g1" --output "$root/h1"
-   python "$ex/prepare_mixture.py" --profile roboparty/rp1 --config "$ex/datasets/custom.yaml" --root "$root/sources/rp1" --selection "$root/g1" --output "$root/rp1"
+   python "$ex/retarget.py" --source-profile unitree/g1 --target-profile dexforce/h1 --source "$root/g1" --output "$root/h1" --cache "$root/cache"
+   python "$ex/retarget.py" --source-profile unitree/g1 --target-profile roboparty/rp1 --source "$root/g1" --output "$root/rp1" --cache "$root/cache"
+
+For a BVH file or directory, use ``--bvh-map`` in place of
+``--source-profile``. Customize the example map for the recording's axes,
+scale and joint names. Add the resulting raw motion archive to a custom recipe.
+
+.. code-block:: bash
+
+   python "$ex/retarget.py" --bvh-map "$ex/datasets/lafan_bvh.yaml" --source recordings --target-profile unitree/g1 --output "$root/sources/g1/human"
 
 Define additional named sources under ``train`` and ``heldout`` in a copy
 of ``datasets/custom.yaml``. The optional ``groups`` file maps clip names to original

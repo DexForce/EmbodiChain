@@ -1,0 +1,48 @@
+# Semantic frames in the zero calibration pose. Joint seeds use signed local axes.
+capsule_length: total
+speed_limit: 20.0
+frames:
+  pelvis: waist_z_link
+  chest: torso_link
+  left_hip: l_hip_z_link
+  left_knee: l_knee_y_link
+  left_ankle: l_ankle_x_link
+  left_shoulder: l_shoulder_z_link
+  left_elbow: l_elbow_y_link
+  left_wrist: l_wrist_z_link
+  right_hip: r_hip_z_link
+  right_knee: r_knee_y_link
+  right_ankle: r_ankle_x_link
+  right_shoulder: r_shoulder_z_link
+  right_elbow: r_elbow_y_link
+  right_wrist: r_wrist_z_link
+seeds:
+  waist_pitch: -waist_y_joint
+  waist_roll: -waist_x_joint
+  waist_yaw: -waist_z_joint
+  left_hip_pitch: l_hip_y_joint
+  left_hip_roll: l_hip_x_joint
+  left_hip_yaw: l_hip_z_joint
+  left_knee: l_knee_y_joint
+  left_ankle_pitch: l_ankle_y_joint
+  left_ankle_roll: l_ankle_x_joint
+  right_hip_pitch: r_hip_y_joint
+  right_hip_roll: r_hip_x_joint
+  right_hip_yaw: r_hip_z_joint
+  right_knee: r_knee_y_joint
+  right_ankle_pitch: r_ankle_y_joint
+  right_ankle_roll: r_ankle_x_joint
+  left_shoulder_pitch: l_shoulder_y_joint
+  left_shoulder_roll: l_shoulder_x_joint
+  left_shoulder_yaw: l_shoulder_z_joint
+  left_elbow: l_elbow_y_joint
+  left_wrist_roll: l_wrist_x_joint
+  left_wrist_pitch: l_wrist_y_joint
+  left_wrist_yaw: l_wrist_z_joint
+  right_shoulder_pitch: r_shoulder_y_joint
+  right_shoulder_roll: r_shoulder_x_joint
+  right_shoulder_yaw: r_shoulder_z_joint
+  right_elbow: r_elbow_y_joint
+  right_wrist_roll: r_wrist_x_joint
+  right_wrist_pitch: r_wrist_y_joint
+  right_wrist_yaw: r_wrist_z_joint

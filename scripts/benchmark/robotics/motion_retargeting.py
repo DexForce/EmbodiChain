@@ -1,0 +1,230 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
+
+"""Compare selected robot trajectories with independent MuJoCo forward kinematics.
+
+Run: python -m scripts.benchmark.robotics.motion_retargeting --help
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import statistics
+from tempfile import TemporaryDirectory
+import time
+
+import mujoco as mj
+import numpy as np
+from scipy.spatial.transform import Rotation
+import torch
+
+from embodichain.data_pipeline.datasets.motion import MotionLibrary
+from embodichain.data_pipeline.retargeting import RetargetRig, retarget
+from embodichain.data_pipeline.retargeting._rig import FRAMES, SIDES
+from embodichain.data_pipeline.retargeting._bvh import load_bvh
+from embodichain.extensions.robots._motion import load_retarget_rig
+from embodichain.lab.sim.motion.solvers.retargeting._projection import collision_model
+
+__all__: list[str] = []
+
+
+_HIPS = [FRAMES.index(s + "_hip") for s in SIDES]
+_ANKLES = [FRAMES.index(s + "_ankle") for s in SIDES]
+
+
+def _landmarks(
+    names: tuple[str, ...],
+    lengths: list[int],
+    positions: np.ndarray,
+    chest: Rotation,
+    rest: np.ndarray,
+) -> dict:
+    """Use the source and target neutral leg reach for each paired clip."""
+    reach = np.linalg.norm(rest[:, _HIPS] - rest[:, _ANKLES], axis=2).mean(1)
+    center = positions[:, _HIPS].mean(1)
+    starts = np.cumsum(lengths) - lengths
+    return dict(
+        names=names,
+        lengths=lengths,
+        reach=np.repeat(np.broadcast_to(reach, len(names)), lengths)[:, None],
+        relative=positions - center[:, None],
+        travel=center[:, :2] - np.repeat(center[starts, :2], lengths, axis=0),
+        chest=chest,
+    )
+
+
+def _human(source: Path, mapping: Path) -> dict:
+    """Score against the decoded human motion before constructing IK targets."""
+    files = sorted(source.glob("*.bvh")) if source.is_dir() else [source]
+    if not files:
+        raise ValueError("No BVH clips found")
+    clips = [load_bvh(f, mapping, torch.device("cpu")) for f in files]
+    chest = FRAMES.index("chest")
+    return _landmarks(
+        tuple(f.stem for f in files),
+        [len(c.positions) for c in clips],
+        torch.cat([c.positions for c in clips]).numpy().astype(float),
+        Rotation.from_matrix(torch.cat([c.rotations[:, chest] for c in clips]).numpy()),
+        torch.stack([c.reference for c in clips]).numpy().astype(float),
+    )
+
+
+def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
+    """Recompute link positions, chest rotation and swept contact depths from disk."""
+    library = MotionLibrary.from_npz(path, rig.joints, quaternion_order="xyzw")
+    if library.fps != 50:
+        raise ValueError("Expected 50 Hz references")
+    model = collision_model(rig.asset, rig.root, rig.capsule_length)
+    data = mj.MjData(model)
+    links = [model.body(rig.frames[k]).id for k in FRAMES]
+    order = [model.joint(i).name for i in range(1, model.njnt)]
+    poses = library._packed_columns(slice(None), ("pos", "quat", "q"))
+    states = poses[
+        :, [0, 1, 2, 6, 3, 4, 5, *[7 + rig.joints.index(n) for n in order]]
+    ].astype(float)
+    mj.mj_kinematics(model, data)
+    rest = data.xpos[links]
+    pos = np.empty((len(states), len(links), 3))
+    chest = np.empty((len(states), 4))
+    floor = penetration = 0.0
+    ends = set(library.ends.tolist())
+    for i, x in enumerate(states):
+        data.qpos[:] = x
+        mj.mj_kinematics(model, data)
+        pos[i] = data.xpos[links]
+        chest[i] = data.xquat[links[FRAMES.index("chest")]]
+        if not check:
+            continue
+        for sub in range(1 if i + 1 in ends else 4):
+            if sub:
+                y = states[i + 1].copy()
+                if x[3:7] @ y[3:7] < 0:
+                    y[3:7] *= -1
+                data.qpos[:] = x + sub * 0.25 * (y - x)
+                mj.mj_normalizeQuat(model, data.qpos)
+            mj.mj_fwdPosition(model, data)
+            for contact in data.contact:
+                if 0 in model.geom_bodyid[contact.geom]:
+                    floor = max(floor, -contact.dist)
+                else:
+                    penetration = max(penetration, -contact.dist)
+    metrics = _landmarks(
+        library.names,
+        library.lengths.tolist(),
+        pos,
+        Rotation.from_quat(chest[:, [1, 2, 3, 0]]),
+        rest[None],
+    )
+    return dict(metrics, floor=floor, self_depth=penetration)
+
+
+def _compare(source: dict, candidate: dict) -> str:
+    """Compare hip-centered landmarks at source time without phase alignment."""
+    if any(candidate[k] != source[k] for k in ("names", "lengths")):
+        raise ValueError("Mismatched clip names, order or lengths")
+    scale = candidate["reach"] / source["reach"]
+    # Pelvis and chest link origins can be on different sides of the waist.
+    # Score the twelve bilateral landmarks and chest angle independently.
+    error = (
+        np.linalg.norm(
+            candidate["relative"][:, 2:] - scale[:, None] * source["relative"][:, 2:],
+            axis=-1,
+        )
+        * 1000
+    )
+    travel = np.linalg.norm(candidate["travel"] - scale * source["travel"], axis=-1)
+    angle = np.rad2deg((candidate["chest"] * source["chest"].inv()).magnitude())
+    return f"{error.mean():.2f} | {np.percentile(error,95):.2f} | {travel.mean()*1000:.2f} | {angle.mean():.2f} | {candidate['floor']*1000:.3f} | {candidate['self_depth']*1000:.3f}"
+
+
+def main() -> None:
+    """Measure archive-to-archive calls and compare named external results."""
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--source",
+        type=Path,
+        required=True,
+        help="Small motion.npz directory or BVH source",
+    )
+    origin = p.add_mutually_exclusive_group(required=True)
+    origin.add_argument("--source-profile")
+    origin.add_argument("--bvh-map", type=Path)
+    p.add_argument("--target-profile", required=True)
+    p.add_argument(
+        "--candidate",
+        action="append",
+        default=[],
+        type=Path,
+        help="Extra directory containing a paired motion.npz",
+    )
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--repeats", type=int, default=3)
+    p.add_argument("--output", type=Path, required=True)
+    args = p.parse_args()
+    if args.repeats < 1:
+        p.error("Expected positive repeats")
+    dev = torch.device(args.device)
+    a = args.bvh_map or load_retarget_rig(args.source_profile)
+    b = load_retarget_rig(args.target_profile)
+    source = (
+        _human(args.source, a)
+        if isinstance(a, Path)
+        else _measure(a, args.source / "motion.npz", False)
+    )
+    n = sum(source["lengths"])
+    times = []
+    with TemporaryDirectory() as tmp:
+        for i in range(args.repeats + 1):
+            output = Path(tmp) / str(i)
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+            start = time.perf_counter()
+            retarget(
+                args.source,
+                output,
+                source_profile=a,
+                target_profile=b,
+                device=args.device,
+            )
+            if dev.type == "cuda":
+                torch.cuda.synchronize(dev)
+            times.append(time.perf_counter() - start)
+        name = torch.cuda.get_device_name(dev) if dev.type == "cuda" else "CPU"
+        elapsed = statistics.median(times[1:])
+        lines = [
+            f"# {args.source_profile or 'BVH'} to {args.target_profile}",
+            "",
+            f"{len(source['names'])} clips, {n} reference frames at 50 Hz. {name}, Torch {torch.__version__}, MuJoCo {mj.__version__}, {torch.get_num_threads()} Torch threads.",
+            f"Warmup {times[0]:.3f} s. Calls {', '.join(f'{t:.3f}' for t in times[1:])} s. Median {elapsed:.3f} s ({n/elapsed:.1f} frames/s).",
+            "Each call includes model setup, data loading, IK, swept projection and archive writing. External conversion times and process memory are unmeasured by this script.",
+            "",
+            "Hip-centered 12-point error after scaling by neutral leg reach. Travel measures mean horizontal hip displacement error from each clip start at the same scale. Contact maxima include 200 Hz interpolated poses. Failed or incomplete conversions abort the comparison.",
+            "",
+            "| Archive | Mean mm | P95 mm | Travel XY mm | Chest deg | Floor mm | Self mm |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for folder in [output, *args.candidate]:
+            metrics = _measure(b, folder / "motion.npz", True)
+            lines.append(
+                f"| {'EmbodiChain' if folder==output else folder.name} | {_compare(source,metrics)} |"
+            )
+    args.output.write_text("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

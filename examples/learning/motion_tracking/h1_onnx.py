@@ -23,7 +23,6 @@ interface. Use evaluate.py with a training snapshot for closed-loop scores.
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 import numpy as np
@@ -32,27 +31,20 @@ __all__: list[str] = []
 
 
 def _clip(directory: Path, name: str, joints: list[str]) -> np.ndarray:
-    library = json.loads((directory / "library.json").read_text(encoding="utf-8"))
-    if (
-        library["model"] != "DexforceH1"
-        or library["fps"] != 50
-        or library["joints"] != joints
-        or library["sim_order"] != "root_xyz wxyz joint_q world_v local_w joint_qd"
-    ):
-        raise ValueError("Expected the 50 Hz H1 library produced by retarget_h1.py")
-    if name not in library["clips"]:
-        raise ValueError(f"Unknown clip {name!r}. Available clips: {library['clips']}")
-    index = library["clips"].index(name)
-    start, length = library["starts"][index], library["lengths"][index]
-    states = np.load(directory / "sim_states.npy", mmap_mode="r", allow_pickle=False)
-    if (
-        states.shape != (library["frames"], 75)
-        or states.dtype != np.float32
-        or length < 2
-        or not 0 <= start <= len(states) - length
-    ):
-        raise ValueError("Invalid H1 state array or clip bounds")
-    return states[start : start + length]
+    from scipy.spatial.transform import Rotation
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+
+    library = MotionLibrary.from_npz(
+        directory / "motion.npz", joints, quaternion_order="xyzw", clips=[name]
+    )
+    if library.fps != 50:
+        raise ValueError("Expected a 50 Hz tracking library")
+    pos = library._packed_columns(slice(None), ("pos", "quat", "q"))
+    vel = library._packed_columns(slice(None), ("v", "w", "qd"))
+    # The published actor consumes WXYZ and body-frame angular velocity.
+    vel[:, 3:6] = Rotation.from_quat(pos[:, 3:7]).inv().apply(vel[:, 3:6])
+    pos[:, 3:7] = pos[:, [6, 3, 4, 5]]
+    return np.column_stack((pos, vel))
 
 
 def main() -> None:

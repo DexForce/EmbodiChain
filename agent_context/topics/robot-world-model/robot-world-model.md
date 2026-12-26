@@ -131,7 +131,7 @@ of the robot profile. It validates clip-local windows and owns turn scoring
 and checkpoint ranking. Every deployment ranks by completion, coverage
 and normalized task return. Optional `contact_return` only affects contact
 qualification. `prepare_evaluation` removes training perturbations before
-the physical evaluator and PPO instantiate the task. The converter and evaluator share
+the physical evaluator and PPO instantiate the task. The evaluator detects signed turns with
 `embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
@@ -227,12 +227,9 @@ errors measure each prediction endpoint; the supervised training loss aggregates
 weighted errors over its fitted window. Training results also expose actual Adam
 step ranges and per-invocation first-call durations, including lazy initialization.
 
-The DexForce H1 example `retarget_h1.py` delegates to
-`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
-H1 retargeting and tracking share joint calibration and spherical contact
-geometry. `evaluation/protocol.py` uses the same `signed_turn_windows`
-function as the conversion report. See the
-[comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
+Use `retarget.py` for cross-robot and BVH reference conversion. See the
+[offline data contract](../data-pipeline/data-pipeline.md#reference-motions)
+and the [comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
 
 The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror

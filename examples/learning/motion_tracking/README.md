@@ -110,7 +110,7 @@ reports a separate 536-clip benchmark.
 
 ### Prepare the sources
 
-Start with the prepared LAFAN1 archives for each robot you plan to run.
+Start with the prepared LAFAN1 G1 archive and the target robot URDFs.
 Set `EMBODICHAIN_DATA_ROOT` to their parent. Set `PARTY` to a local
 [PartyMimic checkout](https://github.com/Roboparty/PartyMimic/tree/b8836053acb2f096477b896dd5231e498f073aa9)
 at that revision. Only its 56 G1 motion files are needed. Keep the
@@ -135,24 +135,14 @@ python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob 
 python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src/g1" --config "$ex/datasets/custom.yaml" --output "$root/g1"
 ```
 
-For H1 and RP1, reuse the existing converters and the G1 selection.
-The source directories need the G1 robot model for the converters.
-The split, take IDs, clip names, order and frame counts must match across
-robots. Each robot gets its own state digest.
+Run the offline converter on the selected corpus once for each target.
+This preserves the train and held-out selections without reclustering on
+another morphology. Each robot has its own state digest.
 
 ```bash
-for part in kneel crawl; do
-  ln -s "$src/g1/lafan/robot" "$src/g1/$part/robot"
-done
 for profile in dexforce/h1 roboparty/rp1; do
-  robot=${profile#*/}
-  mkdir -p "$src/$robot"
-  ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" "$src/$robot/lafan"
-  for part in kneel crawl; do
-    python "$ex/retarget_$robot.py" --source "$src/g1/$part" --output "$src/$robot/$part"
-  done
-  python "$ex/prepare_mixture.py" --profile "$profile" --root "$src/$robot" \
-    --config "$ex/datasets/custom.yaml" --selection "$root/g1" --output "$root/$robot"
+  python "$ex/retarget.py" --source-profile unitree/g1 --source "$root/g1" \
+    --target-profile "$profile" --output "$root/${profile#*/}" --cache "$root/cache"
 done
 ```
 
@@ -213,64 +203,31 @@ Omit the corpus to rerun LAFAN1 with its original reset probabilities,
 `score_lafan1.yaml` and deployment-specific evaluation settings. Keep its
 0.82 time-to-threshold series separate from generalization scores.
 
-## Retarget the G1 library to DexForce H1
+## Retarget motion
 
-After preparing G1, install the matching official extensions and run the
-converter in the same environment. It builds the floating H1 with MuJoCo Warp once
-on a CUDA-capable machine. The numerical work runs on CPU, one clip at a time
-per process. No trained policy, binary model cache or custom compiler is
-required. The converter uses the 31-joint H1 geometry with spherical soles
-and self-collision. Use the same foot model when consuming the result.
+Use the same offline tool between any two of `unitree/g1`, `dexforce/h1`
+and `roboparty/rp1`. The examples below prepare the default deployment
+archives from G1. Preserve existing regression data by choosing fresh
+output directories. Changing the reference trajectory changes its digest
+even if the name and duration stay the same.
 
 ```bash
-# Quick check in a separate directory
-embodichain run-example learning/motion_tracking/retarget_h1.py \
-    --clips dance1_subject1 --workers 1 --output ./h1-check
-
-# Convert all prepared clips, keeping the original names and order
-embodichain run-example learning/motion_tracking/retarget_h1.py \
+for profile in dexforce/h1 roboparty/rp1; do
+  robot=${profile#*/}
+  embodichain run-example learning/motion_tracking/retarget.py \
+    --source-profile unitree/g1 --target-profile "$profile" \
     --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" \
-    --output "$EMBODICHAIN_DATA_ROOT/LAFAN1H1" --workers 4
+    --output "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" --device cuda:0
+done
 ```
 
-Use a new or empty output directory. The source must contain the 50 Hz XYZW
-`motion.npz` and the matching `robot/g1_29dof_rev_1_0.urdf` from
-`prepare_lafan1.py`. By default the H1 comes from the robot catalog. Use
-`--h1-urdf` for a local copy of the same prepared H1 asset with its adjacent
-`glb/` directory. Keep the source notices with the data and check the upstream
-terms before sharing any derived motion.
+For human motion supply a BVH file or directory and a [skeleton
+map](datasets/lafan_bvh.yaml). See [source formats, reverse conversions,
+quality checks and adding another robot](datasets/README.md#retarget-motion).
+The offline Newton IK step is separate from the training physics choice.
+Training and evaluation load the same `motion.npz` without IK.
 
-The CLI delegates to
-`embodichain.extensions.robots.dexforce.h1.retargeting.retarget_g1_library`.
-The Python API accepts the same source and output directories, optional clip
-names and H1 URDF, and a worker count. Use `workers=1` for an in-process call
-or protect the entry point with `if __name__ == "__main__"` for multiple workers.
-Import `signed_turn_windows` from `embodichain.data_pipeline.datasets.motion` to score a single 50 Hz
-MuJoCo clip in WXYZ order.
-
-The converter maps the G1 pelvis to the H1 torso across the reversed waist
-chain. It fits limb endpoints, bend positions and orientations with joint
-limits, then corrects self-contact and sole height. It ranks whole-clip
-candidates using ankle and wrist errors and stance slip. Every candidate
-must clear the floor, stay within the 20 rad/s joint rate limit and have
-at most 0.1 mm of self-penetration. Geometry checks include three interpolated
-poses between each pair of control frames. If a clip has no feasible candidate,
-the command reports the clip and stops before publishing the library.
-
-| Output | Contents |
-|---|---|
-| `motion.npz` | H1 MotionLibrary with 38 position columns (XYZ, XYZW, joints) and 37 velocity columns (world linear, world angular, joints) |
-| `sim_states.npy` | 75-column MuJoCo state cache with WXYZ quaternion, world linear velocity and local angular velocity |
-| `library.json` | Clip boundaries, joint order, frame rate, content digest and file hashes |
-| `quality.json` | Per-clip candidate profile, collision depth, ground clearance, peak speed and tracking errors |
-| `turns.json` | Non-overlapping upright turn windows with clip-local start/end frames and signed degrees |
-
-The full prepared dataset has 40 clips and 441,140 frames. Velocities are
-recomputed within each clip. Geometric acceptance does not guarantee dynamic
-balance. The H1 workflow uses the converted archive. G1 commands keep the
-original G1 library.
-
-### Environment and physical state
+## Environment and physical state
 
 All robots use `MotionTrackingRL-v1`, a single Gym environment with a floating
 base. The solver integrates four 5 ms substeps per 50 Hz command. Both Newton
@@ -287,12 +244,6 @@ or returns a nonfinite active contact. Other environments continue normally.
 | Unitree G1 | `env.g1.mujoco_warp.yaml` | `env.g1.dexuni.yaml` | 29 |
 | DexForce H1 | `env.h1.mujoco_warp.yaml` | `env.h1.dexuni.yaml` | 31 |
 | RoboParty RP1 | `env.rp1.mujoco_warp.yaml` | `env.rp1.dexuni.yaml` | 28 |
-
-## Train RoboParty RP1
-
-Prepare G1 first, then run `python examples/learning/motion_tracking/retarget_rp1.py`.
-The converter prepares `LAFAN1RP1/motion.npz` for `RoboPartyRP1/rp1.urdf`.
-Select either RP1 deployment from the table above.
 
 ## Shared training and evaluation CLI
 
@@ -444,7 +395,7 @@ The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc
 contains the seed-0 actor, critic and normalization statistics at 10,000
 policy updates, plus an ONNX actor. It is for inference only. The reference
 motions and robot assets are acquired separately. First [prepare the local
-H1 library](#retarget-the-g1-library-to-dexforce-h1). Keep the same
+H1 library](#retarget-motion). Keep the same
 `EMBODICHAIN_DATA_ROOT` across commands.
 
 Run the registered PyTorch policy in a closed loop on a GPU. The catalog
