@@ -122,17 +122,18 @@ def _load_config(
     config_path = path or task_dir / f"agents/ppo{suffix}.yaml"
     config = yaml.safe_load(config_path.read_text())
     if path is None:
-        gym_config = task_dir / f"env{suffix}.yaml"
+        gym_config = (task_dir / f"env{suffix}.yaml").absolute()
     else:
-        from embodichain.utils.config_paths import resolve_config_path
+        from embodichain.learning.rl.runtime import _resolve_config_reference
 
-        gym_config = resolve_config_path(
-            config["trainer"]["gym_config"], base_dir=config_path.parent
+        gym_config = _resolve_config_reference(
+            config["trainer"]["gym_config"],
+            base_dir=config_path.absolute().parent,
         )
     if envs is None:
         envs = int(config["trainer"]["num_envs"])
     config["trainer"].update(
-        gym_config=str(gym_config.resolve()),
+        gym_config=str(gym_config.absolute()),
         num_envs=envs,
         buffer_size=steps,
     )
@@ -431,27 +432,54 @@ def _run(args: argparse.Namespace, result: dict, gc_monitor: _GCMonitor) -> None
         )
     )
     config["trainer"]["seed"] = args.seed
-    env_config = yaml.safe_load(Path(config["trainer"]["gym_config"]).read_text())
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.learning.rl.train import _freeze_gym_config
+
+    gym_config_path = Path(config["trainer"]["gym_config"])
+    raw_env_config = yaml.safe_load(gym_config_path.read_text())
+    resolved_env_config = resolve_gym_components(
+        raw_env_config, base_dir=gym_config_path.absolute().parent
+    ).config
+    env_config = _freeze_gym_config(raw_env_config, gym_config_path)
     env_config["num_envs"] = args.envs
-    if args.backend == "newton" and args.config is None:
-        solver_cfg = env_config["physics_config"]["solver_cfg"]
+    effective_solver_iterations = (
+        20
+        if args.backend == "newton"
+        and args.config is None
+        and args.solver_iterations is None
+        else args.solver_iterations
+    )
+    if args.backend == "newton" and effective_solver_iterations is not None:
+        if "environment" in env_config and "physics_config" not in env_config:
+            raise ValueError(
+                "--solver-iterations cannot override a task_program deployment "
+                "whose environment component owns physics_config"
+            )
+        physics_cfg = env_config.setdefault("physics_config", {})
+        solver_cfg = physics_cfg.setdefault("solver_cfg", {})
+        if solver_cfg.get("solver_type") == "newton_neural":
+            raise ValueError(
+                "--solver-iterations is not supported for newton_neural checkpoints"
+            )
         solver_options = (
             solver_cfg.setdefault("mujoco_options", {})
             if solver_cfg.get("solver_type") == "dexuni"
             else solver_cfg
         )
-        solver_options["iterations"] = args.solver_iterations
+        solver_options["iterations"] = effective_solver_iterations
     env_path = args.output / "env.yaml"
     env_path.write_text(yaml.safe_dump(env_config, sort_keys=False))
-    if args.config is None:
-        config["trainer"]["gym_config"] = str(env_path.resolve())
+    config["trainer"]["gym_config"] = str(env_path.absolute())
     (args.output / "ppo.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
     if "id" in env_config:
         result["env_id"] = env_config["id"]
+    effective_physics = env_config.get(
+        "physics_config", resolved_env_config.get("physics_config", {})
+    )
     result["configuration"] = {
         "policy": config["policy"],
         "algorithm": config["algorithm"],
-        "physics": env_config["physics_config"],
+        "physics": effective_physics,
     }
     result["runtime"] = {
         "dexsim_commit": getattr(dexsim, "__commit_id__", None),
@@ -613,12 +641,17 @@ def main() -> None:
     parser.add_argument(
         "--solver-iterations",
         type=int,
-        default=20,
-        help="Newton solver iteration limit",
+        default=None,
+        help=(
+            "Newton solver iteration limit (defaults to 20 without --config; "
+            "preserves YAML value when --config is given unless specified)"
+        ),
     )
     args = parser.parse_args()
     if args.backend == "newton_neural" and args.config is None:
         parser.error("--backend newton_neural requires --config")
+    if args.solver_iterations is not None and args.backend != "newton":
+        parser.error("--solver-iterations is only supported with --backend newton")
     if args.envs is None:
         loaded = (
             _load_config(args.task_dir, args.backend, None, args.steps)
@@ -628,17 +661,16 @@ def main() -> None:
             )
         )
         args.envs = loaded["trainer"]["num_envs"]
-    if (
-        min(
-            args.envs,
-            args.steps,
-            args.warmup,
-            args.updates,
-            args.cpu_threads,
-            args.solver_iterations,
-        )
-        < 1
-    ):
+    positive_checks = [
+        args.envs,
+        args.steps,
+        args.warmup,
+        args.updates,
+        args.cpu_threads,
+    ]
+    if args.solver_iterations is not None:
+        positive_checks.append(args.solver_iterations)
+    if min(positive_checks) < 1:
         parser.error("Workload sizes and CPU thread count must be positive")
     args.output.mkdir(parents=True, exist_ok=False)
     result = {

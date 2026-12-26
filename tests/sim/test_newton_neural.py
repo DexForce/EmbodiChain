@@ -20,6 +20,7 @@ import warp as wp
 
 from embodichain.extensions.solvers.physics.newton_neural.provider import (
     NewtonNeuralProvider,
+    _physics_fingerprint,
 )
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
@@ -114,6 +115,146 @@ def test_analytic_plane_contact_kernel_matches_sphere_and_cylinder_geometry():
     assert hits.numpy().tolist() == [True, False, True]
 
 
+@pytest.mark.no_sim
+def test_physics_fingerprint_checks_all_worlds_and_passive_damping():
+    import numpy as np
+
+    class _Array:
+        def __init__(self, data):
+            self._data = np.asarray(data)
+
+        def numpy(self):
+            return self._data
+
+    def _make_scene(
+        num_worlds: int,
+        *,
+        world1_mass: float = 1.0,
+        damping: float = 0.0,
+        limit_ke: float = 100.0,
+        limit_kd: float = 10.0,
+    ):
+        masses = np.ones((num_worlds, 2), dtype=np.float32)
+        if num_worlds > 1:
+            masses[1, 1] = world1_mass
+        inertia = np.broadcast_to(
+            np.eye(3, dtype=np.float32), (num_worlds * 2, 3, 3)
+        ).copy()
+        model = SimpleNamespace(
+            body_world=_Array(np.repeat(np.arange(num_worlds, dtype=np.int32), 2)),
+            body_mass=_Array(masses.reshape(-1)),
+            body_inertia=_Array(inertia),
+            body_com=_Array(np.zeros((num_worlds * 2, 3), dtype=np.float32)),
+            joint_damping=_Array(np.full(num_worlds, damping, dtype=np.float32)),
+            joint_limit_ke=_Array(np.full(num_worlds, limit_ke, dtype=np.float32)),
+            joint_limit_kd=_Array(np.full(num_worlds, limit_kd, dtype=np.float32)),
+            joint_target_ke=_Array(np.full(num_worlds, 10.0, dtype=np.float32)),
+            joint_target_kd=_Array(np.full(num_worlds, 1.0, dtype=np.float32)),
+            joint_effort_limit=_Array(np.full(num_worlds, 5.0, dtype=np.float32)),
+            joint_velocity_limit=_Array(np.full(num_worlds, 20.0, dtype=np.float32)),
+            joint_armature=_Array(np.zeros(num_worlds, dtype=np.float32)),
+            joint_friction=_Array(np.zeros(num_worlds, dtype=np.float32)),
+            joint_limit_lower=_Array(np.full(num_worlds, -1.0, dtype=np.float32)),
+            joint_limit_upper=_Array(np.full(num_worlds, 1.0, dtype=np.float32)),
+            joint_target_mode=_Array(np.ones(num_worlds, dtype=np.int32)),
+            joint_axis=_Array(
+                np.tile(np.array([0.0, 0.0, 1.0], dtype=np.float32), (num_worlds, 1))
+            ),
+            shape_world=_Array(
+                np.concatenate(([-1], np.arange(num_worlds, dtype=np.int32)))
+            ),
+            shape_type=_Array(np.zeros(num_worlds + 1, dtype=np.int32)),
+            shape_scale=_Array(np.ones((num_worlds + 1, 3), dtype=np.float32)),
+            shape_transform=_Array(np.zeros((num_worlds + 1, 7), dtype=np.float32)),
+            shape_margin=_Array(np.zeros(num_worlds + 1, dtype=np.float32)),
+            shape_gap=_Array(np.zeros(num_worlds + 1, dtype=np.float32)),
+            shape_material_mu=_Array(np.full(num_worlds + 1, 0.5, dtype=np.float32)),
+            shape_material_ke=_Array(np.full(num_worlds + 1, 1e3, dtype=np.float32)),
+            shape_material_kd=_Array(np.full(num_worlds + 1, 10.0, dtype=np.float32)),
+            shape_material_kf=_Array(np.full(num_worlds + 1, 1e3, dtype=np.float32)),
+            shape_material_ka=_Array(np.zeros(num_worlds + 1, dtype=np.float32)),
+            shape_material_kh=_Array(np.zeros(num_worlds + 1, dtype=np.float32)),
+            shape_material_restitution=_Array(
+                np.zeros(num_worlds + 1, dtype=np.float32)
+            ),
+            shape_material_mu_torsional=_Array(
+                np.zeros(num_worlds + 1, dtype=np.float32)
+            ),
+            shape_material_mu_rolling=_Array(
+                np.zeros(num_worlds + 1, dtype=np.float32)
+            ),
+            shape_flags=_Array(np.ones(num_worlds + 1, dtype=np.int32)),
+            gravity=_Array(
+                np.tile(
+                    np.array([0.0, 0.0, -9.81], dtype=np.float32),
+                    (num_worlds + 1, 1),
+                )
+            ),
+        )
+        binding = SimpleNamespace(
+            body_ids=_Array(np.arange(num_worlds * 2, dtype=np.int32).reshape(-1, 2)),
+            joint_dof_ids=np.arange(num_worlds, dtype=np.int32).reshape(-1, 1),
+        )
+        return model, binding
+
+    fp_one = _physics_fingerprint(*_make_scene(1))
+    fp_two = _physics_fingerprint(*_make_scene(2))
+    assert fp_one == fp_two
+
+    with pytest.raises(ValueError, match="differing body_mass across worlds"):
+        _physics_fingerprint(*_make_scene(2, world1_mass=7.0))
+
+    assert _physics_fingerprint(*_make_scene(2, damping=5.0)) != fp_two
+    assert _physics_fingerprint(*_make_scene(2, limit_ke=500.0)) != fp_two
+    assert _physics_fingerprint(*_make_scene(2, limit_kd=25.0)) != fp_two
+
+
+@pytest.mark.no_sim
+def test_anymal_trial_subprocess_spec_works_without_source_checkout(tmp_path):
+    from examples.learning.newton_neural._anymal_bench import (
+        _examples_parent,
+        _trial_subprocess_spec,
+    )
+
+    cmd, cwd, env = _trial_subprocess_spec(
+        backend="newton_neural",
+        cfg_path=str(tmp_path / "ppo.yaml"),
+        run_dir=tmp_path / "run",
+        envs=16,
+        steps=8,
+        warmup=1,
+        updates=2,
+        run_seed=42,
+        profile=True,
+        repo_root=None,
+    )
+    assert cwd is None
+    assert "scripts.benchmark.rl.locomotion_ppo" not in cmd
+    assert "examples.learning.newton_neural._anymal_bench" in cmd
+    assert "--profile" in cmd
+    assert str(_examples_parent()) in env["PYTHONPATH"].split(
+        ";" if sys.platform == "win32" else ":"
+    )
+
+    checkout_cmd, checkout_cwd, checkout_env = _trial_subprocess_spec(
+        backend="newton_neural",
+        cfg_path=str(tmp_path / "ppo.yaml"),
+        run_dir=tmp_path / "run",
+        envs=16,
+        steps=8,
+        warmup=1,
+        updates=2,
+        run_seed=42,
+        profile=False,
+        repo_root=tmp_path,
+    )
+    assert checkout_cwd == tmp_path
+    assert "scripts.benchmark.rl.locomotion_ppo" in checkout_cmd
+    assert str(tmp_path) in checkout_env["PYTHONPATH"].split(
+        ";" if sys.platform == "win32" else ":"
+    )
+
+
 @contextmanager
 def _scene(
     device: str,
@@ -167,6 +308,7 @@ def _build_hinge_checkpoints(tmp_path: Path, device: str) -> tuple[Path, Path, P
     ):
         model = get_newton_backend(sim.get_world()).model
         system = SystemArticulation.from_model(model)
+        binding = system.bind(model)
         q = torch.linspace(-0.2, 0.2, 32).reshape(1, 32, 1).expand(_WORLDS, -1, -1)
         base_frames = {
             "joint_q": q,
@@ -175,6 +317,9 @@ def _build_hinge_checkpoints(tmp_path: Path, device: str) -> tuple[Path, Path, P
         }
 
         nerd_plain = FlashNeRD(system, frame_dt=_DT)
+        nerd_plain.metadata = {
+            "embodichain_physics_sha256": _physics_fingerprint(model, binding)
+        }
         nerd_plain.fit_normalization(
             [TrajectoryBatch(base_frames, torch.ones(_WORLDS, dtype=torch.bool), _DT)]
         )
@@ -261,6 +406,27 @@ def _check_native_checkpoint_controls_and_partial_reset(
         with pytest.raises(ValueError, match="ContactInputSet requires"):
             reduced_provider.create(reduced_ctx, set_solver["options"])
 
+        # Verify changing only world 1's mass is rejected at provider admission.
+        mass_provider = NewtonNeuralProvider()
+        mass_provider.register_custom_attributes(None, named_solver["options"])
+        orig_mass = backend.model.body_mass.numpy().copy()
+        mutated_mass = orig_mass.copy()
+        mutated_mass[-1] = orig_mass[-1] * 7.0
+        backend.model.body_mass.assign(mutated_mass)
+        try:
+            mass_ctx = SimpleNamespace(
+                model=backend.model,
+                control=backend.control,
+                contacts=None,
+                device=backend.model.device,
+                dt=_DT,
+                scene_indices={},
+            )
+            with pytest.raises(ValueError, match="differing body_mass across worlds"):
+                mass_provider.create(mass_ctx, named_solver["options"])
+        finally:
+            backend.model.body_mass.assign(orig_mass)
+
     # ContactInputProbes runs without an external collision pipeline.
     probe_solver = {
         "solver_type": "newton_neural",
@@ -271,7 +437,9 @@ def _check_native_checkpoint_controls_and_partial_reset(
         assert torch.isfinite(hinge.get_qpos()).all()
 
     # Verify named entry-point stepping, control readback, selective reset, and close.
-    with _scene(device, named_solver, use_cuda_graph=False) as (sim, hinge):
+    with _scene(
+        device, named_solver, use_cuda_graph=False, enable_ground_plane=True
+    ) as (sim, hinge):
         backend = get_newton_backend(sim.get_world())
         initial = backend.solver.stepper.export_history()
         targets = torch.tensor([[0.25], [0.4]], device=device)
@@ -301,7 +469,9 @@ def _check_native_checkpoint_controls_and_partial_reset(
             "solver_type": "newton_neural",
             "options": {"checkpoint": str(plain_ckpt), "precision": "fp32"},
         }
-        with _scene(device, graphed_solver, use_cuda_graph=True) as (sim, hinge):
+        with _scene(
+            device, graphed_solver, use_cuda_graph=True, enable_ground_plane=True
+        ) as (sim, hinge):
             backend = get_newton_backend(sim.get_world())
             targets = torch.tensor([[0.25], [0.4]], device=device)
             hinge.set_qpos(targets)

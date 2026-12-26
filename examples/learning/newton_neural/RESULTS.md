@@ -16,9 +16,11 @@ This record summarizes verified Phase 1 (provider admission, lifecycle, and oute
 ## Phase 1: Native Provider & Lifecycle Verification
 
 - Entry point `newton_neural` registered under `dexsim.newton_solvers` in `extensions/pyproject.toml`; importing core EmbodiChain or discovering providers does not import `newton_neural`.
-- `tests/sim/test_newton_neural.py` passes `5/5` on CPU and RTX 5090 CUDA (`--run-gpu`):
+- `tests/sim/test_newton_neural.py` passes `7/7` on CPU and RTX 5090 CUDA (`--run-gpu`):
   - local `ImportError` when `newton-neural` is absent;
   - option validation and class-level `NewtonSolverCapabilities` (`reset=True`, `cuda_graph=True`);
+  - all-world physics fingerprint validation (rejects heterogeneous worlds such as modifying only world 1's mass, hashes passive `joint_damping` and `joint_limit_{ke,kd}`, and stays batch-size independent);
+  - standalone installed-wheel benchmark trial subprocess spec without a source checkout;
   - `frame_dt` mismatch rejection;
   - `ContactInputSet` rejection when `collision_cfg=None` (`rigid_contact_max == 0`) or `rigid_contact_body_pair_reduced=True`, and execution with `reduce_contacts=False`;
   - `ContactInputProbes` execution with `collision_cfg=None`;
@@ -31,12 +33,13 @@ This record summarizes verified Phase 1 (provider admission, lifecycle, and oute
 
 ### Analytic Ground-Contact Parity (`_AnalyticPlaneGroundContact`)
 
-On flat ground (`z = 0`), every ANYmal-C collider in Newton is an analytic primitive (4 foot `SPHERE` shapes; `base`, 4 `THIGH`, and 4 `SHANK` `CYLINDER` shapes). Replacing the secondary `newton.CollisionPipeline` query inside `ANYmalCFlatNeuralBench-v1` with a single-launch Warp analytic sphere/cylinder-vs-plane kernel yields:
+On flat ground (`z = 0`), every ANYmal-C collider in Newton is an analytic primitive (4 foot `SPHERE` shapes; `base`, 4 `THIGH`, and 4 `SHANK` `CYLINDER` shapes). Comparing `_AnalyticPlaneGroundContact` against `newton.CollisionPipeline` on the exact same pre-reset states across 11 controlled separated/touching/tilted/near-threshold poses (covering feet, `base`, and all 4 `THIGH` links) plus 32 pre-reset dynamic rollout frames (`ignore_terminations=True`, `43 × 16 = 688` samples per link) yields **100.0% agreement (`0` false positives, `0` false negatives)** on every link:
 
-| Metric (32 frames × 16 worlds) | Agreement vs `newton.CollisionPipeline` |
-| --- | --- |
-| Foot links (`LF/LH/RF/RH_FOOT`) | **`1.0000` (100.0%)** |
-| Illegal links (`base` + 4 `THIGH`) | **`1.0000` (100.0%)** |
+| Link (`688` samples/link) | Positives (`CollisionPipeline`) | Predicted Positives | FP / FN | Agreement |
+| --- | ---: | ---: | ---: | ---: |
+| `LF_FOOT` / `LH_FOOT` / `RF_FOOT` / `RH_FOOT` | `504` / `521` / `518` / `524` | `504` / `521` / `518` / `524` | `0 / 0` | **`1.0000` (100.0%)** |
+| `base` *(flat, inverted, pitched end-caps & near-threshold)* | `64` | `64` | `0 / 0` | **`1.0000` (100.0%)** |
+| `LF_THIGH` / `LH_THIGH` / `RF_THIGH` / `RH_THIGH` | `80` / `88` / `91` / `81` | `80` / `88` / `91` / `81` | `0 / 0` | **`1.0000` (100.0%)** |
 
 Per-step `ground_contact_query` drops from `0.68 ms` (`CollisionPipeline`) to **`0.13–0.17 ms`** (~4.5× faster).
 

@@ -28,54 +28,113 @@ _OPTIONS = frozenset(
 )
 
 
-def _physics_fingerprint(model: Any, binding: Any) -> str:
-    """Hash nominal dynamics parameters in one world, independent of batch size."""
+def _check_uniform_worlds(name: str, values: Any) -> Any:
+    """Verify every world matches world 0 bitwise and return world 0's slice."""
     import numpy as np
 
-    body_ids = binding.body_ids.numpy()[0]
-    dof_ids = binding.joint_dof_ids[0]
-    shape_ids = np.flatnonzero(model.shape_world.numpy() <= 0)
-    groups = (
-        (("body_mass", "body_inertia", "body_com"), body_ids),
-        (
-            (
-                "joint_target_ke",
-                "joint_target_kd",
-                "joint_effort_limit",
-                "joint_armature",
-                "joint_friction",
-                "joint_limit_lower",
-                "joint_limit_upper",
-                "joint_target_mode",
-            ),
-            dof_ids,
-        ),
-        (
-            (
-                "shape_type",
-                "shape_scale",
-                "shape_transform",
-                "shape_margin",
-                "shape_gap",
-                "shape_material_mu",
-                "shape_material_ke",
-                "shape_material_kd",
-                "shape_material_kf",
-                "shape_material_restitution",
-                "shape_material_mu_torsional",
-                "shape_material_mu_rolling",
-                "shape_flags",
-            ),
-            shape_ids,
-        ),
-        (("gravity",), slice(0, 1)),
+    contiguous = np.ascontiguousarray(values)
+    if contiguous.shape[0] > 1:
+        raw = contiguous.view(np.uint8).reshape(contiguous.shape[0], -1)
+        if not bool(np.all(raw == raw[:1])):
+            raise ValueError(
+                f"newton_neural batch contains differing {name} across worlds"
+            )
+    return contiguous[0]
+
+
+def _physics_fingerprint(model: Any, binding: Any) -> str:
+    """Validate batch homogeneity and hash world-0 dynamics, independent of batch size."""
+    import numpy as np
+
+    body_ids = np.asarray(binding.body_ids.numpy(), dtype=np.int64)
+    dof_ids = np.asarray(binding.joint_dof_ids, dtype=np.int64)
+    num_worlds = int(body_ids.shape[0])
+    if num_worlds < 1:
+        raise ValueError("newton_neural requires at least one bound world")
+
+    body_world = np.asarray(model.body_world.numpy(), dtype=np.int64)
+    world_ids = body_world[body_ids[:, 0]]
+    shape_world = np.asarray(model.shape_world.numpy(), dtype=np.int64)
+    shared_shapes = np.flatnonzero(shape_world < 0)
+    per_world_shapes = [np.flatnonzero(shape_world == int(w)) for w in world_ids]
+    shape_counts = {len(ids) for ids in per_world_shapes}
+    if len(shape_counts) != 1:
+        raise ValueError(
+            "newton_neural batch contains differing shape counts across worlds"
+        )
+    if per_world_shapes[0].size:
+        world_shape_ids = np.stack(per_world_shapes, axis=0)
+    else:
+        world_shape_ids = np.empty((num_worlds, 0), dtype=np.int64)
+
+    body_fields = ("body_mass", "body_inertia", "body_com")
+    dof_fields = (
+        "joint_damping",
+        "joint_limit_ke",
+        "joint_limit_kd",
+        "joint_target_ke",
+        "joint_target_kd",
+        "joint_effort_limit",
+        "joint_velocity_limit",
+        "joint_armature",
+        "joint_friction",
+        "joint_limit_lower",
+        "joint_limit_upper",
+        "joint_target_mode",
+        "joint_axis",
     )
+    shape_fields = (
+        "shape_type",
+        "shape_scale",
+        "shape_transform",
+        "shape_margin",
+        "shape_gap",
+        "shape_material_mu",
+        "shape_material_ke",
+        "shape_material_kd",
+        "shape_material_kf",
+        "shape_material_ka",
+        "shape_material_kh",
+        "shape_material_restitution",
+        "shape_material_mu_torsional",
+        "shape_material_mu_rolling",
+        "shape_flags",
+    )
+
     digest = hashlib.sha256()
-    for fields, ids in groups:
+
+    def _update(name: str, values: Any) -> None:
+        arr = np.ascontiguousarray(values)
+        digest.update(f"{name} {arr.dtype} {arr.shape}\n".encode())
+        digest.update(arr.tobytes())
+
+    for fields, ids in ((body_fields, body_ids), (dof_fields, dof_ids)):
         for name in fields:
-            values = getattr(model, name).numpy()[ids]
-            digest.update(f"{name} {values.dtype} {values.shape}\n".encode())
-            digest.update(values.tobytes())
+            attr = getattr(model, name, None)
+            if attr is None:
+                continue
+            arr = attr.numpy()
+            world0 = _check_uniform_worlds(name, arr[ids])
+            _update(name, world0)
+
+    for name in shape_fields:
+        attr = getattr(model, name, None)
+        if attr is None:
+            continue
+        arr = attr.numpy()
+        world0_shapes = _check_uniform_worlds(name, arr[world_shape_ids])
+        if shared_shapes.size:
+            combined = np.concatenate((arr[shared_shapes], world0_shapes), axis=0)
+        else:
+            combined = world0_shapes
+        _update(name, combined)
+
+    gravity = model.gravity.numpy()
+    if len(gravity) > 1 and np.all((world_ids >= 0) & (world_ids < len(gravity))):
+        world0_gravity = _check_uniform_worlds("gravity", gravity[world_ids])
+        _update("gravity", world0_gravity[None, ...])
+    else:
+        _update("gravity", gravity[0:1])
     return digest.hexdigest()
 
 
@@ -232,10 +291,9 @@ class NewtonNeuralProvider:
             compile=self._compile,
             use_cuda_graph=self._use_cuda_graph,
         )
+        scene_fingerprint = _physics_fingerprint(model, solver.binding)
         fingerprint = self._nerd.metadata.get("embodichain_physics_sha256")
-        if fingerprint is not None and fingerprint != _physics_fingerprint(
-            model, solver.binding
-        ):
+        if fingerprint is not None and fingerprint != scene_fingerprint:
             raise ValueError(
                 "newton_neural checkpoint dynamics parameters differ from the scene"
             )

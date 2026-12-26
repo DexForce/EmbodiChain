@@ -43,6 +43,7 @@ def _teacher(robot: str, worlds: int, device: str) -> DynamicsSimulation:
         num_substeps=substeps,
         use_cuda_graph=False,
         solver={"solver_type": "featherstone", "update_mass_matrix_interval": substeps},
+        collision_update_interval=1,
     )
 
 
@@ -180,6 +181,7 @@ def audit(
         physics_profile="warp_reference",
         num_substeps=1,
         use_cuda_graph=outer_cuda_graph,
+        collision_update_interval=1,
     )
     sources = {
         "newton_neural": (

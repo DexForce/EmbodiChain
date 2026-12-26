@@ -35,6 +35,7 @@ from ._scene_assets import reference_profile
 from ._scene_setup import declare_reference_scene, reference_friction
 
 __all__: list[str] = []
+_UNSET = object()
 
 
 def _runtime_identity(device: torch.device) -> dict[str, Any]:
@@ -104,6 +105,7 @@ class DynamicsSimulation:
         physics_profile: str = "native",
         use_cuda_graph: bool = True,
         friction_mapping: Mapping[str, Any] | None = None,
+        collision_update_interval: int | None | object = _UNSET,
     ) -> None:
         import dexsim
         from dexsim.engine.newton_physics import ProviderNewtonSolverCfg
@@ -144,21 +146,21 @@ class DynamicsSimulation:
             )
         else:
             solver_cfg = configured
+        if neural:
+            collision_cfg: dict[str, Any] | None = None
+        elif collision_update_interval is not _UNSET:
+            collision_cfg = {"update_interval": collision_update_interval}
+        elif physics_profile == "warp_reference":
+            collision_cfg = {"update_interval": None}
+        else:
+            collision_cfg = {}
         physics = NewtonPhysicsCfg(
             device=str(self.device),
             physics_dt=self.dt,
             num_substeps=num_substeps,
             requires_grad=requires_grad,
             use_cuda_graph=use_cuda_graph,
-            collision_cfg=(
-                None
-                if neural
-                else (
-                    {"update_interval": None}
-                    if physics_profile == "warp_reference"
-                    else {}
-                )
-            ),
+            collision_cfg=collision_cfg,
             solver_cfg=solver_cfg,
         )
         config = dexsim.WorldConfig()

@@ -91,7 +91,7 @@ Pass `--robot ant` for free-base Ant with `ContactInputSet` and `--legacy-checkp
 
 ### 2. ANYmal-C Flat-Ground PPO Throughput Benchmark
 
-Compare official DexUni (`ANYmalCFlatRL-v1`, 4 × 5 ms substeps) against the isolated example-local neural benchmark environment (`ANYmalCFlatNeuralBench-v1`, 1 × 20 ms `SolverNeRD` step + exact Warp analytic plane contact kernel) using alternating multi-repeat PPO updates *(requires a source checkout containing `scripts/benchmark/rl/locomotion_ppo.py`)*:
+Compare official DexUni (`ANYmalCFlatRL-v1`, 4 × 5 ms substeps) against the isolated example-local neural benchmark environment (`ANYmalCFlatNeuralBench-v1`, 1 × 20 ms `SolverNeRD` step + exact Warp analytic plane contact kernel) using alternating multi-repeat PPO updates *(uses `scripts/benchmark/rl/locomotion_ppo.py` in a source checkout and falls back to the built-in standalone trial runner when run from an installed wheel)*:
 
 ```bash
 # Reset-matched early-training regime (lightweight 300-update ContactInputProbes checkpoint):
