@@ -21,7 +21,8 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | X-Humanoid Tianyi 2.0 Pro and Tiangong 3.0 V3 | `extensions/src/embodichain/extensions/robots/x_humanoid/` owns model defaults and [published PBR robot archives](../../../docs/source/resources/robot/x_humanoid/tiangong3.md) |
 | Shared Gym/CLI/dual-arm selection | `embodichain/robot_registry.py` → `list_robot_cfgs`, `resolve_robot_cfg` |
 | Lightweight policy discovery & robot compatibility | `embodichain/policy_registry.py` → `list_policy_specs`, `find_policies_for_robot`, `check_robot_policy_compatibility`; official catalog in `extensions/src/embodichain/extensions/models/policy/_catalog.py` (`embodichain.policies` entry point) |
-| Robot-policy composition, controller facade, declarative YAML & Playground | `embodichain/lab/policy/` → `compose_robot_policy`, `RobotPolicyController`, `RobotPolicyCfg`, `run_playground`; CLI in `embodichain/cli/playground.py` (`embodichain playground`, `embodichain list-policy`) |
+| Lightweight reusable scene & demo preset discovery | `embodichain/scene_registry.py` (`SceneSpec`, `embodichain.scenes` entry point), `embodichain/demo_registry.py` (`DemoPresetSpec`, `embodichain.playground_demos` entry point); official catalogs in `extensions/src/embodichain/extensions/scenes/_catalog.py` and `extensions/src/embodichain/extensions/playground/_demos.py` |
+| Robot-policy composition, scene/demo sessions, controller facade & Playground | `embodichain/lab/policy/` → `compose_robot_policy`, `RobotPolicyController`, `RobotPolicyCfg`, `run_playground`, `DirectSceneSession`, `validate_scene_spec`, `run_scene_playground`, `run_demo_playground`; CLI in `embodichain/cli/playground.py` (`embodichain playground`, `embodichain list-policy`, `embodichain list-scene`) |
 | Shared DexSim session adapter & generic policy providers | `extensions/src/embodichain/extensions/models/policy/flat_velocity_rl.py` (`FlatVelocityRLSessionAdapter`); generic runtime providers in `_providers/{motion_policy,rl_bundle}.py` |
 | Robot listing CLI (with policy counts & `--with-policies`) | `embodichain/cli/list_robot.py` → `embodichain list-robot` |
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
@@ -135,8 +136,20 @@ resolves run-specific assets so attaching an RP1 controller to a prepared
 scene needs only its model pair and caller-supplied clip and MJCF.
 
 `extensions/src/embodichain/extensions/playground/` owns `providers.py`,
-the example and CLI rollouts under `scenarios/`, and optional cameras,
-lights and Motion Lab assets under `presentations/`. The host owns the
+`_demos.py` (pure-metadata curated presets registered via
+`embodichain.playground_demos`), the example and CLI rollouts under
+`scenarios/`, and optional cameras, lights and Motion Lab assets under
+`presentations/`. `extensions/src/embodichain/extensions/scenes/` owns the
+pure-metadata official scene catalog (`_catalog.py`, registered via
+`embodichain.scenes`) and lazy runtime scene providers (`_providers.py`).
+`embodichain/lab/policy/scene_session.py` owns host-side `DirectSceneSession`,
+static/runtime `validate_scene_spec`, `run_scene_playground`, and
+`run_demo_playground` without introducing a parallel playground runtime.
+Scenes declare Z-up metres, named anchors, explicit entities/joints, and five
+independent capability-evidence axes (`rendering`, `physical_stepping`,
+`robot_interaction`, `task_execution`, `rl_readiness`); optional presentation
+shells skip headless runs. Demo presets fail closed before World creation when
+tracked physical assumptions are invalidated by overrides. The host owns the
 World. Keep the RP1 USD intact for cross-tree wrist welds. MicroDuck
 imports its native motor model and declares the static court through
 `lab.sim.scene.SceneFragment` before preparation. Headless runs skip
@@ -285,7 +298,7 @@ first access or attach explicitly on the Robot device; see
 | Boundary | Coverage |
 |---|---|
 | Catalog metadata, pure lookup and packaging | `tests/test_robot_registry.py`, `tests/test_robot_package.py`, `tests/cli/test_list_robot.py` |
-| Policy catalog, composition, adapters, Playground CLI & MCP capabilities | `tests/test_policy_registry.py`, `tests/lab/policy/`, `tests/cli/test_playground_cli.py`, `tests/mcp/test_capabilities.py` |
+| Policy, scene & demo catalogs, sessions, adapters, Playground CLI & MCP capabilities | `tests/test_policy_registry.py`, `tests/test_scene_registry.py`, `tests/test_demo_registry.py`, `tests/lab/policy/`, `tests/cli/test_playground_cli.py`, `tests/mcp/test_capabilities.py` |
 | Config/serialization and model defaults | `tests/sim/objects/test_robot_cfg.py`, `tests/sim/robots/` |
 | Composition, runtime and Spawn ordering | `tests/sim/objects/test_dual_arm.py`, `test_robot.py`, `tests/sim/spawn/test_create_robot_integration.py` |
 | Hand geometry and provider lifetime | `tests/sim/utility/test_grasp_geometry.py` |

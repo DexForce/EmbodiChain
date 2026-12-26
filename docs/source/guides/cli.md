@@ -41,23 +41,33 @@ installations and upgrades.
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
 
-## Inspect a Task Program
+## Task Program CLI (`inspect`, `init`, `list-components`, `schema`)
 
-Use `embodichain task-program inspect` to check a deployment without starting a
-simulator. Pass one or more runnable deployment files. The following example
-uses the official repeated pick-and-place task.
+Use `embodichain task-program` to inspect deployments, list official
+components, scaffold starter tasks, and export IDE JSON Schemas without
+starting a simulator:
 
 ```bash
+# Inspect and preflight a runnable deployment
 embodichain task-program inspect \
   embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
   --explain --json
+
+# List official embodiments, execution policies, and registered call shorthands
+embodichain task-program list-components
+
+# Scaffold a minimal, preflight-verified task directory (standalone or bound to --env)
+embodichain task-program init ./my_pick_place \
+  --embodiment franka_panda --policy open_loop --with-schema
+
+# Export Draft 2020-12 JSON Schemas for YAML Language Server autocompletion
+embodichain task-program schema --kind all --output ./schemas
 ```
 
-`--explain` adds compiled calls, scene bindings, effective parameter values and
-their sources. `--strict-contracts` requires complete segment contracts.
-`--json` returns one report containing `deployments` and `errors`. The command
-processes every input and exits with status 1 if any deployment fails.
-Static checks do not measure physical success.
+`inspect --explain` adds compiled calls, scene bindings, effective parameter
+values and their sources (including derived defaults). `--strict-contracts`
+requires complete segment contracts. `--json` returns one report containing
+`deployments` and `errors`. Static checks do not measure physical success.
 
 ---
 
@@ -298,11 +308,12 @@ robot.
 ---
 
 (cli-playground)=
-## Playground & Policy Catalog
+## Playground, Policy, Scene & Demo Catalogs
 
-Discover, inspect, prepare, and run policies bound to integrated robots through
-the unified Playground CLI (`embodichain list-policy` is an alias for
-`embodichain playground list`):
+Discover, inspect, prepare, validate, and run bound robot policies, reusable
+SimReady scenes, and saved demo presets through the unified Playground CLI
+(`embodichain list-policy` aliases `embodichain playground list`;
+`embodichain list-scene` aliases `embodichain playground scene list`):
 
 ```bash
 # List all registered runnable policies or filter by robot / capability
@@ -326,12 +337,26 @@ embodichain playground run --config my_robot_policy.yaml
 # Load a specific carrying scene or the scene paired with a MicroDuck actor
 embodichain playground run rp1-partymimic-sparse5 --scenario step-up --headless
 embodichain playground run --robot MicroDuck --scenario roulade
+
+# List, inspect, prepare, validate, and run reusable scenes
+embodichain list-scene
+embodichain playground scene list --interactive --json
+embodichain playground scene info kitchen-appliance-workcell --no-cache-check
+embodichain playground scene prepare kitchen-appliance-workcell
+embodichain playground scene validate kitchen-appliance-workcell --runtime --offline
+embodichain playground run --scene tabletop-four-bases --seed 7 --headless --simulate --steps 40 --check-reset
+
+# List, inspect, and run saved demo presets
+embodichain playground demo list
+embodichain playground demo info rp1-carry-step
+embodichain playground run --demo kitchen-workcell-preview --headless --offline
 ```
 
-Cold `playground list`, `list-policy`, and `playground info --no-cache-check`
-read pure catalog metadata without importing PyTorch, DexSim, or simulation
-modules. See {doc}`/features/policy_playground` for built-in policies and CLI
-launch options, and {doc}`policy_playground` for Python/YAML composition,
+Cold `playground list`, `list-policy`, `list-scene`, `playground scene list`,
+`playground demo list`, and `info --no-cache-check` read pure catalog metadata
+without importing PyTorch, DexSim, or simulation modules. See
+{doc}`/features/policy_playground` for built-in policies, scenes, demos, and
+CLI launch options, and {doc}`policy_playground` for Python/YAML composition,
 registration, and DexPilot MCP integration.
 
 ---

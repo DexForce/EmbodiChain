@@ -32,6 +32,12 @@ official = "embodichain.extensions.robots._catalog:ROBOT_CONFIGS"
 [project.entry-points."embodichain.policies"]
 official = "embodichain.extensions.models.policy._catalog:POLICY_SPECS"
 
+[project.entry-points."embodichain.scenes"]
+official = "embodichain.extensions.scenes._catalog:SCENE_SPECS"
+
+[project.entry-points."embodichain.playground_demos"]
+official = "embodichain.extensions.playground._demos:DEMO_PRESETS"
+
 [project.entry-points."embodichain.sensors"]
 VLP16 = "embodichain.extensions.sensors.vlp16:VLP16_REGISTRATION"
 

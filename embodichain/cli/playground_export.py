@@ -23,9 +23,20 @@ from pathlib import Path
 from typing import Any
 
 from embodichain import __version__
+from embodichain.demo_registry import DemoPresetSpec
 from embodichain.policy_registry import PolicySpec
+from embodichain.scene_registry import SceneSpec
 
-__all__ = ["playground_launch"]
+__all__ = ["demo_launch", "playground_launch", "scene_launch"]
+
+
+def _sdk_version() -> str:
+    version = __version__
+    if version == "unknown":
+        source_version = Path(__file__).resolve().parents[2] / "VERSION"
+        if source_version.is_file():
+            version = source_version.read_text(encoding="utf-8").strip()
+    return version
 
 
 def playground_launch(
@@ -81,16 +92,68 @@ def playground_launch(
                     "dependencies": [*dependencies, *extra.get("dependencies", ())],
                 }
             )
-    version = __version__
-    if version == "unknown":
-        source_version = Path(__file__).resolve().parents[2] / "VERSION"
-        if source_version.is_file():
-            version = source_version.read_text(encoding="utf-8").strip()
     return {
         "schema_version": 1,
-        "sdk_version": version,
+        "sdk_version": _sdk_version(),
         "auto_prepare": bool(launches and spec.artifacts.requires_prepare),
         "extras": list(spec.artifacts.optional_extras),
         "requires_checkpoint": bool(checkpoint),
         "launches": launches,
+    }
+
+
+def scene_launch(spec: SceneSpec, *, manifest: Path | None = None) -> dict[str, Any]:
+    """Describe a reusable scene's launch, preparation, and validation commands."""
+    target = ["--manifest", str(manifest)] if manifest else ["--scene", spec.scene_id]
+    prepare_target = ["--manifest", str(manifest)] if manifest else [spec.scene_id]
+    cli = ["embodichain", "playground"]
+    prepare_steps = (
+        [shlex.join([*cli, "scene", "prepare", *prepare_target])]
+        if spec.artifacts.requires_prepare
+        else []
+    )
+    launches: list[dict[str, Any]] = []
+    for mode in ("viewer", "viser", "web", "headless"):
+        if not getattr(spec.runtime, f"supports_{mode}"):
+            continue
+        cmd = [*cli, "run", *target, f"--{mode}"]
+        if mode == "headless" and not spec.runtime.visual_only:
+            cmd.extend(["--simulate", "--steps", "60"])
+        launches.append(
+            {
+                "mode": mode,
+                "run": shlex.join(cmd),
+                "prepare": list(prepare_steps),
+                "offline": shlex.join([*cmd, "--offline"]),
+                "downloads": list(spec.artifacts.data_assets),
+            }
+        )
+    return {
+        "schema_version": 1,
+        "sdk_version": _sdk_version(),
+        "auto_prepare": bool(launches and spec.artifacts.requires_prepare),
+        "validate": shlex.join(
+            [*cli, "scene", "validate", *prepare_target, "--runtime"]
+        ),
+        "evidence": spec.evidence.to_dict(),
+        "launches": launches,
+    }
+
+
+def demo_launch(
+    spec: DemoPresetSpec, *, manifest: Path | None = None
+) -> dict[str, Any]:
+    """Describe a saved demo preset's default launch commands."""
+    target = ["--manifest", str(manifest)] if manifest else ["--demo", spec.demo_id]
+    cli = ["embodichain", "playground", "run", *target]
+    return {
+        "schema_version": 1,
+        "sdk_version": _sdk_version(),
+        "run": shlex.join(cli),
+        "headless": shlex.join([*cli, "--headless"]),
+        "offline": shlex.join([*cli, "--headless", "--offline"]),
+        "scene_id": spec.scene_id,
+        "robot_id": spec.robot_id,
+        "policy_id": spec.policy_id,
+        "scenario": spec.scenario,
     }

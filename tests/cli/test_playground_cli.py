@@ -34,8 +34,10 @@ from typing import Any
 import pytest
 import yaml
 
+from embodichain import demo_registry as dr
 from embodichain import policy_registry as pr
 from embodichain import robot_registry as rr
+from embodichain import scene_registry as sr
 from embodichain.cli import main as cli
 from embodichain.cli import playground as playground_cli
 from embodichain.lab.policy.playground import PlaygroundResult
@@ -44,6 +46,7 @@ from embodichain.lab.policy.provider import (
     PlaygroundRunOptions,
     PreparedArtifacts,
 )
+from embodichain.lab.policy.scene_session import ScenePlaygroundResult
 from embodichain.policy_registry import list_policy_specs
 
 pytestmark = pytest.mark.no_sim
@@ -67,6 +70,20 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
                 group="embodichain.policies",
             )
         ],
+        "embodichain.scenes": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.scenes._catalog:SCENE_SPECS",
+                group="embodichain.scenes",
+            )
+        ],
+        "embodichain.playground_demos": [
+            metadata.EntryPoint(
+                name="official",
+                value="embodichain.extensions.playground._demos:DEMO_PRESETS",
+                group="embodichain.playground_demos",
+            )
+        ],
     }
 
     def fake_entry_points(*, group: str | None = None) -> list[Any]:
@@ -77,9 +94,19 @@ def isolated_catalogs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     rr._robot_specs.cache_clear()
     pr.clear_policy_registry_cache()
     pr._MANUAL_SPECS.clear()
+    sr.clear_scene_registry_cache()
+    sr._MANUAL_SPECS.clear()
+    dr.clear_demo_registry_cache()
+    dr._MANUAL_SPECS.clear()
     monkeypatch.setattr(rr.metadata, "entry_points", fake_entry_points)
     monkeypatch.setattr(pr.metadata, "entry_points", fake_entry_points)
+    monkeypatch.setattr(sr.metadata, "entry_points", fake_entry_points)
+    monkeypatch.setattr(dr.metadata, "entry_points", fake_entry_points)
     yield
+    dr._MANUAL_SPECS.clear()
+    dr.clear_demo_registry_cache()
+    sr._MANUAL_SPECS.clear()
+    sr.clear_scene_registry_cache()
     pr._MANUAL_SPECS.clear()
     pr.clear_policy_registry_cache()
     rr._robot_specs.cache_clear()
@@ -557,3 +584,112 @@ def test_playground_probe_artifact_status_calls_real_provider_and_maps_extras(
     assert status["ready"] is False
     assert status["missing"] == ["policies/g1-flat-ppo-newton"]
     assert playground_cli._EXTRA_MODULE_MAP["policy-deploy"] == "onnxruntime"
+
+
+def test_playground_scene_list_alias_and_info_json(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``playground scene list`` and ``list-scene`` produce identical tables and JSON export."""
+    monkeypatch.setenv("COLUMNS", "120")
+    monkeypatch.setenv("NO_COLOR", "1")
+
+    cli.main(["playground", "scene", "list", "--interactive"])
+    out_scene = capsys.readouterr().out
+
+    cli.main(["list-scene", "--interactive"])
+    out_alias = capsys.readouterr().out
+
+    assert out_scene == out_alias
+    assert "kitchen-appliance-workcell" in out_scene
+    assert "cabinet-storage-workcell" in out_scene
+    assert "tabletop-four-bases" in out_scene
+
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "info",
+            "kitchen-appliance-workcell",
+            "--no-cache-check",
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["scene"]["scene_id"] == "kitchen-appliance-workcell"
+    assert payload["playground"]["schema_version"] == 1
+    assert "validate" in payload["playground"]
+    assert payload["artifact_status"] is None
+
+
+def test_playground_demo_info_and_run_dispatch(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Demo info reports assumption invalidation and run --scene/--demo route cleanly."""
+    cli.main(
+        [
+            "playground",
+            "demo",
+            "info",
+            "rp1-carry-step",
+            "--scene-params",
+            '{"platform_height_m": 0.65}',
+            "--json",
+        ]
+    )
+    info = json.loads(capsys.readouterr().out)
+    assert info["demo"]["demo_id"] == "rp1-carry-step"
+    assert info["validation"]["valid"] is False
+    assert info["validation"]["invalidated_assumptions"] == ["platform_height_m"]
+
+    captured: dict[str, Any] = {}
+
+    def fake_run_scene(
+        scene: str, *, options: Any = None, **kwargs: Any
+    ) -> ScenePlaygroundResult:
+        captured["scene"] = scene
+        captured["options"] = options
+        return ScenePlaygroundResult(
+            scene_id=scene,
+            kind="hybrid",
+            mode="headless",
+            physics_backend="newton",
+            reason="physics steps reached",
+            physics_steps=25,
+        )
+
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.run_scene_playground",
+        fake_run_scene,
+    )
+    cli.main(
+        [
+            "playground",
+            "run",
+            "--scene",
+            "kitchen-appliance-workcell",
+            "--headless",
+            "--simulate",
+            "--steps",
+            "25",
+            "--json",
+        ]
+    )
+    run_out = json.loads(capsys.readouterr().out)
+    assert run_out["scene_id"] == "kitchen-appliance-workcell"
+    assert captured["scene"] == "kitchen-appliance-workcell"
+    assert captured["options"].simulate is True
+    assert captured["options"].steps == 25
+
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(
+            ["run", "--scene", "demo-studio", "--demo", "rp1-carry-step"]
+        )
+    assert exc_info.value.code == 2
+    assert "either --scene or --demo" in capsys.readouterr().err
+
+    with pytest.raises(SystemExit) as exc_info:
+        playground_cli.main(["run", "g1-flat-ppo-newton", "--viser"])
+    assert exc_info.value.code == 2
+    assert "--viser is supported" in capsys.readouterr().err

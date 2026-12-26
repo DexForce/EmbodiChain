@@ -386,6 +386,22 @@ def restore_state(
     prepared = _preflight_restore(view, snapshot, qpos_tolerance=qpos_tolerance)
 
     try:
+        articulation_states = [
+            state for state in snapshot.batches[0] if state.kind != "rigid_object"
+        ]
+        coordinated_newton_clear = False
+        if (
+            view.sim.physics_backend == "newton"
+            and len(articulation_states) > 1
+            and callable(getattr(view.sim, "clear_articulation_dynamics", None))
+        ):
+            world_artic_uids = set(view.sim.get_robot_uid_list()) | set(
+                view.sim.get_articulation_uid_list()
+            )
+            snapshot_artic_uids = {state.uid for state in articulation_states}
+            if snapshot_artic_uids == world_artic_uids:
+                coordinated_newton_clear = True
+
         for state in snapshot.batches[0]:
             entity, tensors = prepared[state.uid]
             if state.kind == "rigid_object":
@@ -407,7 +423,22 @@ def restore_state(
                     target_qpos=tensors["target_qpos"],
                     target_qvel=tensors["target_qvel"],
                     qf=tensors["qf"],
-                    clear_dynamics=True,
+                    clear_dynamics=not coordinated_newton_clear,
+                )
+        if coordinated_newton_clear:
+            view.sim.clear_articulation_dynamics(env_ids=list(view.env_ids))
+            for state in articulation_states:
+                entity, tensors = prepared[state.uid]
+                entity.set_state(
+                    env_ids=list(view.env_ids),
+                    root_pose=tensors["pose"],
+                    root_velocity=tensors["velocity"],
+                    qpos=tensors["qpos"],
+                    qvel=tensors["qvel"],
+                    target_qpos=tensors["target_qpos"],
+                    target_qvel=tensors["target_qvel"],
+                    qf=tensors["qf"],
+                    clear_dynamics=False,
                 )
         view.sync_render_state()
     except Exception as exc:

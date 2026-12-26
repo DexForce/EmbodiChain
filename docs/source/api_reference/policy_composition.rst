@@ -90,10 +90,138 @@ validation, and manifest loading.
 
 .. autofunction:: load_policy_manifest
 
+embodichain.scene_registry
+--------------------------
+
+Pure-metadata reusable scene catalog discovery, anchor and entity
+declarations, five-axis independent capability evidence, compatibility checks,
+and manifest loading.
+
+.. currentmodule:: embodichain.scene_registry
+
+.. autosummary::
+
+   SceneAnchorSpec
+   SceneJointDecl
+   SceneEntityDecl
+   SceneEvidenceSpec
+   SceneArtifactSpec
+   SceneRuntimeSpec
+   SceneSpec
+   SceneCompatibilityResult
+   VALID_SCENE_KINDS
+   VALID_ENTITY_KINDS
+   VALID_EVIDENCE_STATUSES
+   list_scene_ids
+   list_scene_specs
+   get_scene_spec
+   check_scene_compatibility
+   register_scene_spec
+   unregister_scene_spec
+   clear_scene_registry_cache
+   load_scene_manifest
+
+.. autoclass:: SceneAnchorSpec
+   :members:
+
+.. autoclass:: SceneJointDecl
+   :members:
+
+.. autoclass:: SceneEntityDecl
+   :members:
+
+.. autoclass:: SceneEvidenceSpec
+   :members:
+
+.. autoclass:: SceneArtifactSpec
+   :members:
+
+.. autoclass:: SceneRuntimeSpec
+   :members:
+
+.. autoclass:: SceneSpec
+   :members:
+
+.. autoclass:: SceneCompatibilityResult
+   :members:
+
+.. autodata:: VALID_SCENE_KINDS
+
+.. autodata:: VALID_ENTITY_KINDS
+
+.. autodata:: VALID_EVIDENCE_STATUSES
+
+.. autofunction:: list_scene_ids
+
+.. autofunction:: list_scene_specs
+
+.. autofunction:: get_scene_spec
+
+.. autofunction:: check_scene_compatibility
+
+.. autofunction:: register_scene_spec
+
+.. autofunction:: unregister_scene_spec
+
+.. autofunction:: clear_scene_registry_cache
+
+.. autofunction:: load_scene_manifest
+
+embodichain.demo_registry
+-------------------------
+
+Pure-metadata Playground demo preset discovery, component binding references,
+guarded physical assumptions, and pre-launch validation.
+
+.. currentmodule:: embodichain.demo_registry
+
+.. autosummary::
+
+   DemoAssumptionSpec
+   DemoPresetSpec
+   DemoValidationResult
+   list_demo_ids
+   list_demo_specs
+   get_demo_spec
+   validate_demo_preset
+   register_demo_spec
+   unregister_demo_spec
+   clear_demo_registry_cache
+   load_demo_manifest
+
+.. autoclass:: DemoAssumptionSpec
+   :members:
+
+.. autoclass:: DemoPresetSpec
+   :members:
+
+.. autoclass:: DemoValidationResult
+   :members:
+
+.. autofunction:: list_demo_ids
+
+.. autofunction:: list_demo_specs
+
+.. autofunction:: get_demo_spec
+
+.. autofunction:: validate_demo_preset
+
+.. autofunction:: register_demo_spec
+
+.. autofunction:: unregister_demo_spec
+
+.. autofunction:: clear_demo_registry_cache
+
+.. autofunction:: load_demo_manifest
+
 embodichain.cli.playground_export
 ----------------------------------
 
 .. autofunction:: embodichain.cli.playground_export.playground_launch
+
+.. autofunction:: embodichain.cli.playground_export.scene_launch
+
+.. autofunction:: embodichain.cli.playground_export.demo_launch
 
 embodichain.lab.policy
 ----------------------
@@ -108,6 +236,7 @@ sessions. Detailed signatures appear in the submodule sections below.
 
    ArtifactStatus
    ComposedRobotPolicy
+   DirectSceneSession
    JointOrderBridge
    LocalRunResolver
    MotionPolicyAdapterController
@@ -124,11 +253,18 @@ sessions. Detailed signatures appear in the submodule sections below.
    PolicySelectionCfg
    PolicyStepResult
    PreparedArtifacts
+   PreparedSceneArtifacts
    RobotPolicyCfg
    RobotPolicyController
    RobotSelectionCfg
-   SessionCapabilitySpec
+   SceneArtifactStatus
+   SceneBuildResult
+   ScenePlaygroundResult
    ScenePlaygroundSession
+   SceneProvider
+   SceneRunOptions
+   SceneValidationReport
+   SessionCapabilitySpec
    SimulationPlaygroundSession
    attach_policy_to_robot
    compose_from_yaml
@@ -137,7 +273,11 @@ sessions. Detailed signatures appear in the submodule sections below.
    iter_registered_providers
    load_robot_policy_config
    resolve_policy_provider
+   resolve_scene_provider
+   run_demo_playground
    run_playground
+   run_scene_playground
+   validate_scene_spec
 
 embodichain.lab.policy.provider
 -------------------------------
@@ -305,6 +445,60 @@ Unified Playground session backends and high-level execution orchestrator.
    :members:
 
 .. autofunction:: run_playground
+
+embodichain.lab.policy.scene_session
+------------------------------------
+
+Host-owned scene preview, physics stepping, deterministic state reset, static
+and runtime validation, and saved demo preset dispatch.
+
+.. currentmodule:: embodichain.lab.policy.scene_session
+
+.. autosummary::
+
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildResult
+   SceneRunOptions
+   ScenePlaygroundResult
+   SceneValidationReport
+   SceneProvider
+   DirectSceneSession
+   resolve_scene_provider
+   validate_scene_spec
+   run_scene_playground
+   run_demo_playground
+
+.. autoclass:: SceneArtifactStatus
+   :members:
+
+.. autoclass:: PreparedSceneArtifacts
+   :members:
+
+.. autoclass:: SceneBuildResult
+
+.. autoclass:: SceneRunOptions
+   :members:
+
+.. autoclass:: ScenePlaygroundResult
+   :members:
+
+.. autoclass:: SceneValidationReport
+   :members:
+
+.. autoclass:: SceneProvider
+   :members:
+
+.. autoclass:: DirectSceneSession
+   :members:
+
+.. autofunction:: resolve_scene_provider
+
+.. autofunction:: validate_scene_spec
+
+.. autofunction:: run_scene_playground
+
+.. autofunction:: run_demo_playground
 
 embodichain.extensions.models.policy.flat_velocity_rl
 -----------------------------------------------------
