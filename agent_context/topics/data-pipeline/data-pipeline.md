@@ -81,6 +81,11 @@ record joint order and quaternion convention. CSV preparation calls
 estimation. Task environments own reference progress and reset selection;
 world-model transition collection remains with the learning workflow.
 
+`datasets/_bones_seed.py` streams external BONES-SEED selections.
+`datasets/_motion_corpus.py` imports PartyMimic and any4hdmi references,
+checks split isolation and publishes a robot-specific manifest. The tracking
+example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
+
 `datasets/motion_sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
 bins in one completed-episode batch are averaged before EMA updates. The sampler

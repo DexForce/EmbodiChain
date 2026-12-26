@@ -115,23 +115,22 @@ def evaluate(
     options = prepare_evaluation(gym)
     if quaternion_order is not None:
         options["quaternion_order"] = quaternion_order
-    # A full pass defaults to one parallel environment per clip.
+    # Bound parallelism for large catalogs. The scorer visits all batches.
     from embodichain.data import get_data_path
-    from embodichain.data_pipeline.datasets.motion import MotionLibrary
 
-    profile, source = resolve_options(options)
+    _, source = resolve_options(options)
     options.update(
         motion_path=source.motion_path, quaternion_order=source.quaternion_order
     )
     if num_envs is None:
-        motion = MotionLibrary.from_npz(
-            get_data_path(source.motion_path),
-            profile.joint_names,
-            quaternion_order=source.quaternion_order,
-            clips=source.clips,
-        )
-        num_envs = motion.num_clips
-        del motion
+        if source.clips is None:
+            with np.load(
+                get_data_path(source.motion_path), allow_pickle=False
+            ) as archive:
+                count = len(archive["lengths"])
+        else:
+            count = len(source.clips)
+        num_envs = min(count, 512)
     if num_envs < 1:
         raise ValueError("Evaluation requires a positive environment count")
     gym["num_envs"] = num_envs

@@ -78,8 +78,11 @@ The optional `workflow.corpus` binds the complete training split built by
 recording isolation live in `data_pipeline/datasets/_motion_corpus.py`.
 `motion_sampling.py` records actual termination bins before reset. These
 physical starts are independent of learning-window sampling. Only the
-standalone evaluator selects the paired held-out split via `--generalization`.
-It verifies both motion identities and uses task scoring without LAFAN1 anchors.
+standalone evaluator selects a paired held-out split via `--generalization`.
+The `lafan1` preset preserves original scoring and sampling. It and
+`bones_seed` are train-only. The `mixed` preset and custom recipes with
+a held-out split support independent evaluation.
+Independent evaluation verifies both motion identities and uses task scoring without LAFAN1 anchors.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Convert reference data or build a mixed training and held-out motion corpus."""
+"""Convert local references or build a standard or custom tracking dataset."""
 
 from __future__ import annotations
 
@@ -43,7 +43,32 @@ def main() -> None:
         "--party-glob", help="Pack matching PartyMimic clips from the input root"
     )
     mode.add_argument(
-        "--config", type=Path, help="YAML with named training and held-out sources"
+        "--benchmark",
+        action="store_true",
+        help="Import an any4hdmi qpos test set from --root",
+    )
+    mode.add_argument(
+        "--bones-list",
+        type=Path,
+        help="BONES-SEED v004 archive paths or catalog indices",
+    )
+    parser.add_argument(
+        "--workers", type=int, default=3, help="BONES-SEED converter processes"
+    )
+    parser.add_argument(
+        "--kungfu-qa",
+        type=Path,
+        help="Map KungfuAthlete cuts to original videos with PartyMimic qa.json",
+    )
+    mode.add_argument(
+        "--preset",
+        choices=("lafan1", "mixed", "bones_seed"),
+        help="Build a pinned dataset from prepared sources",
+    )
+    mode.add_argument(
+        "--config",
+        type=Path,
+        help="Custom YAML with train and optional heldout sources",
     )
     parser.add_argument(
         "--selection",
@@ -53,20 +78,40 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(4)
     joints = load_tracking_profile(args.profile).joint_names
-    if args.party_glob:
-        if args.selection:
-            parser.error("--selection requires --config")
-        pack_party(sorted(args.root.glob(args.party_glob)), joints, args.output)
+    if args.selection and not (args.config or args.preset):
+        parser.error("--selection requires --config or --preset")
+    if args.kungfu_qa and not (args.party_glob or args.benchmark):
+        parser.error("--kungfu-qa requires --party-glob or --benchmark")
+    if args.bones_list:
+        from embodichain.data_pipeline.datasets._bones_seed import pack_bones
+
+        pack_bones(args.root, args.bones_list, joints, args.output, args.workers)
         return
+    if args.party_glob or args.benchmark:
+        source = (
+            sorted(args.root.glob(args.party_glob)) if args.party_glob else args.root
+        )
+        pack_party(source, joints, args.output, qa=args.kungfu_qa)
+        return
+    config = args.config or Path(__file__).parent / "datasets" / f"{args.preset}.yaml"
     manifest = build_corpus(
-        yaml.safe_load(args.config.read_text()),
+        yaml.safe_load(config.read_text(encoding="utf-8")),
         args.root,
         args.output,
         joints,
         selection=args.selection,
+        preset=args.preset or "custom",
     )
-    for key in ("train", "heldout"):
-        print(key, len(manifest[key]["clips"]), manifest[key]["content_digest"])
+    for key in manifest["sources"]:
+        rows = manifest[key]["clips"]
+        print(
+            key,
+            len(rows),
+            "clips",
+            sum(r["frames"] for r in rows),
+            "frames",
+            manifest[key]["content_digest"],
+        )
 
 
 if __name__ == "__main__":

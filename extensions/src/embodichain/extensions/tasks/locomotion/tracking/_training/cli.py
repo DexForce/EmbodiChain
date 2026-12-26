@@ -51,7 +51,9 @@ def main() -> None:
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--motion-path", type=Path, dest="motion")
     sources.add_argument(
-        "--corpus", type=Path, help="Train only on the mixed corpus training split"
+        "--corpus",
+        type=Path,
+        help="Use the training split of a prepared dataset directory",
     )
     parser.add_argument("--clips", nargs="+")
     args = vars(parser.parse_args())

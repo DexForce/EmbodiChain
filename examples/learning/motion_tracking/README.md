@@ -1,7 +1,7 @@
 # Motion tracking on Unitree G1, DexForce H1 and RoboParty RP1
 
-Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track 40 LAFAN1
-clips at 50 Hz. The training loop fits a Robot World Model (RWM) to
+Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track motion
+references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the robot and method. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
@@ -84,10 +84,25 @@ machine and retains their source notices. The robot description retains its
 upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
 `--cache-dir` selects a Hugging Face download cache.
 
-## Build a mixed corpus and hold out crawling
+## Choose a dataset
 
-The default deployments keep the original 40 LAFAN1 clips and scoring
-configuration. The optional [mixed recipe](mixed.yaml) combines them with
+| Option in `prepare_mixture.py` | Train | Evaluation |
+| --- | ---: | --- |
+| [`--preset lafan1`](datasets/lafan1.yaml) | 40 LAFAN1 clips | Original regression and time to 0.82 |
+| [`--preset mixed`](datasets/mixed.yaml) | 10,745 clips from five sources | 228 MotionDecode and 308 Extreme clips held out |
+| [`--preset bones_seed`](datasets/bones_seed.yaml) | 129,514 BONES-SEED clips including mirrors | In-library coverage |
+| [`--config my.yaml`](datasets/custom.yaml) | Configurable sources and diversity limits | Optional held-out domains |
+
+See the [dataset preparation guide](datasets/README.md) for pinned downloads,
+format conversion, retargeting and training commands. Use the same dataset
+directory for all methods on one robot. Train with `--corpus DIR`. Evaluate
+the training library by default or use `--generalization DIR` for a paired
+held-out split. Keep the default deployment for LAFAN1 if you do not need
+a manifest.
+
+## Custom datasets
+
+Copy [custom.yaml](datasets/custom.yaml) to define your own split. The example combines LAFAN1 with
 24 diverse clips from 32 kneeling candidates. All 24 crawling clips
 (14 source takes) are reserved for generalization. This small split tests an
 unseen motion family. The [PartyMimic project](https://roboparty.github.io/PartyMimic/)
@@ -117,7 +132,7 @@ mkdir -p "$src/g1"
 ln -s "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" "$src/g1/lafan"
 python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*膝*.npz' --output "$src/g1/kneel"
 python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$raw" --party-glob '*爬行*.npz' --output "$src/g1/crawl"
-python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src/g1" --config "$ex/mixed.yaml" --output "$root/g1"
+python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src/g1" --config "$ex/datasets/custom.yaml" --output "$root/g1"
 ```
 
 For H1 and RP1, reuse the existing converters and the G1 selection.
@@ -137,7 +152,7 @@ for profile in dexforce/h1 roboparty/rp1; do
     python "$ex/retarget_$robot.py" --source "$src/g1/$part" --output "$src/$robot/$part"
   done
   python "$ex/prepare_mixture.py" --profile "$profile" --root "$src/$robot" \
-    --config "$ex/mixed.yaml" --selection "$root/g1" --output "$root/$robot"
+    --config "$ex/datasets/custom.yaml" --selection "$root/g1" --output "$root/$robot"
 done
 ```
 
@@ -157,8 +172,10 @@ coverage per unit of duration. `clusters` sets the offline cluster count.
 One-second windows overlap by half a second. Their features summarize root
 height, tilt, horizontal speed, yaw rate and joint speed. A diminishing
 gain favors new types over repeated examples. The held-out data never fit
-clusters. Save `manifest.json` alongside `train/motion.npz` and
-`heldout/motion.npz` to reproduce the selection.
+clusters. Save `manifest.json` alongside the archives. Omit the entire
+`heldout` section for training-only libraries. Supplying `--generalization`
+for such a library raises an error. A single unfiltered training-only source
+keeps its original names. Other builds prefix names with the source key.
 
 ### Train and score separately
 
@@ -181,8 +198,8 @@ identities and reports completion, coverage, normalized return and mean
 per-clip root and body position RMSE in metres by source. Early failures
 contribute their observed prefix. Read coverage together with RMSE.
 
-In a training YAML use `workflow.corpus` with the same directory. With
-a corpus, the default reset distribution reserves 30% for the time bin
+In a training YAML use `workflow.corpus` with the same directory. For mixed,
+BONES-SEED and custom datasets the default reset distribution reserves 30% for the time bin
 before a recent termination and uses the usual return mixture for the
 remainder. The uniform part of that mixture balances 24 occupied motion
 clusters at most. A trial ending by timeout or reaching the clip end does

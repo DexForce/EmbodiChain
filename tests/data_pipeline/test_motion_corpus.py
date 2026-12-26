@@ -18,7 +18,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
+import tarfile
+
 import numpy as np
 import pytest
 import torch
@@ -112,3 +116,156 @@ def test_holdout_leakage_rejected_before_selection(tmp_path, leak):
     with pytest.raises(ValueError, match="overlap"):
         build_corpus(config, tmp_path, tmp_path / "out", ("joint",))
     assert not (tmp_path / "out").exists()
+
+
+def test_train_only_preserves_packed_bytes_and_rejects_wrong_catalog(tmp_path):
+    path = tmp_path / "base.npz"
+    _archive(path, ["walk", "turn"], [0.7, 0.6])
+    source = {
+        "path": path.name,
+        "count": 2,
+        "frames": 102,
+        "names_sha256": hashlib.sha256(b"turn\nwalk\n").hexdigest(),
+    }
+    config = {"train": {"base": source}}
+    root = tmp_path / "corpus"
+    build_corpus(config, tmp_path, root, ("joint",))
+    manifest = read_manifest(root)
+    assert "heldout" not in manifest and not (root / "heldout").exists()
+    assert (root / "train/motion.npz").read_bytes() == path.read_bytes()
+    motion = MotionLibrary.from_npz(path, ["joint"], quaternion_order="xyzw")
+    verify_split(manifest["train"], motion.content_digest, motion.names)
+    with pytest.raises(ValueError, match="splits differ"):
+        build_corpus(
+            dict(config, heldout={"test": source}),
+            tmp_path,
+            tmp_path / "bad",
+            ("joint",),
+            selection=root,
+        )
+    _archive(path, ["walk", "jump"], [0.7, 0.6])
+    with pytest.raises(ValueError, match="pinned selection"):
+        build_corpus(config, tmp_path, tmp_path / "bad", ("joint",))
+    source["frames"] = 1
+    with pytest.raises(ValueError, match="unexpected size"):
+        build_corpus(config, tmp_path, tmp_path / "bad", ("joint",))
+    assert not (tmp_path / "bad").exists()
+
+
+def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
+    name = "kf_jump_flip_10_p1"
+    path = tmp_path / f"{name}.npz"
+    np.savez(path, qpos=np.tile([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], (13, 1)))
+    (tmp_path / "motion-list.txt").write_text(path.name + "\n")
+    info = dict(
+        timestep=1 / 120,
+        num_motions=1,
+        qpos_names=[
+            "root_tx",
+            "root_ty",
+            "root_tz",
+            "root_qw",
+            "root_qx",
+            "root_qy",
+            "root_qz",
+            "joint",
+        ],
+    )
+    (tmp_path / "manifest.json").write_text(json.dumps(info))
+    (tmp_path / "checksums.json").write_text(
+        json.dumps({path.name: hashlib.sha256(path.read_bytes()).hexdigest()})
+    )
+    qa = tmp_path / "qa.json"
+    qa.write_text(json.dumps([{"id": "10", "video": "original"}]))
+    output = tmp_path / "packed"
+    pack_party(tmp_path, ("joint",), output, qa=qa)
+    with np.load(output / "motion.npz") as raw:
+        assert raw["lengths"].tolist() == [6]
+        np.testing.assert_array_equal(raw["qpos"][:, 6], 1)
+    assert json.loads((output / "groups.json").read_text()) == {name: "original"}
+    with pytest.raises(ValueError, match="joint order"):
+        pack_party(tmp_path, ("different",), tmp_path / "bad")
+    path.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="checksum"):
+        pack_party(tmp_path, ("joint",), tmp_path / "bad")
+
+
+def test_bones_indices_pin_catalog_and_convert_named_columns(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as parquet
+    from embodichain.data_pipeline.datasets._bones_seed import pack_bones
+
+    names = ["g1/csv/day/b.csv", "g1/csv/day/a.csv"]
+    meta = tmp_path / "metadata"
+    meta.mkdir()
+    parquet.write_table(
+        pa.table(dict(move_g1_path=names, move_duration_frames=[13, 13])),
+        meta / "seed_metadata_v004.parquet",
+    )
+    header = "Frame,joint_dof,root_translateX,root_translateY,root_translateZ,root_rotateX,root_rotateY,root_rotateZ\n"
+    with tarfile.open(tmp_path / "g1.tar.gz", "w:gz") as archive:
+        for name, height in zip(names, [50, 125], strict=True):
+            data = (
+                header + "".join(f"{i},90,0,0,{height},0,0,90\n" for i in range(13))
+            ).encode()
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            archive.addfile(entry, io.BytesIO(data))
+    selection = tmp_path / "selection.txt"
+    selection.write_text("# catalog-sha256 wrong\n0\n")
+    with pytest.raises(ValueError, match="catalog-sha256"):
+        pack_bones(tmp_path, selection, ("joint",), tmp_path / "packed", 1)
+    digest = hashlib.sha256(
+        "".join(p + "\n" for p in sorted(names)).encode()
+    ).hexdigest()
+    selection.write_text(f"# catalog-sha256 {digest}\n1\n0\n")
+    pack_bones(tmp_path, selection, ("joint",), tmp_path / "packed", 1)
+    with np.load(tmp_path / "packed/motion.npz") as raw:
+        assert raw["names"].tolist() == ["a", "b"]
+        assert raw["lengths"].tolist() == [6, 6]
+        np.testing.assert_allclose(raw["qpos"][[0, 6], 2], [1.25, 0.5])
+        np.testing.assert_allclose(
+            raw["qpos"][0, 5:], [2**-0.5, 2**-0.5, np.pi / 2], rtol=1e-6
+        )
+        np.testing.assert_allclose(raw["qvel"], 0, atol=1e-5)
+
+
+def test_retarget_batches_keep_whole_clips_and_recording_ids(tmp_path):
+    from embodichain.data_pipeline.datasets._motion_retarget import retarget_batches
+
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "robot").mkdir()
+    groups = {"one": "a", "two": "b", "three": "c"}
+    (source / "groups.json").write_text(json.dumps(groups))
+    _archive(source / "motion.npz", list(groups), [0.1, 0.2, 0.3])
+    batches = []
+
+    def convert(batch, output):
+        assert (batch / "robot").resolve() == source / "robot"
+        output.mkdir()
+        with np.load(batch / "motion.npz") as data:
+            batches.append(data["names"].tolist())
+            archive = dict(data)
+            archive["joint_names"] = ["other"]
+            archive["qpos"][:, 2] += 1
+            np.savez(output / "motion.npz", **archive)
+        return output / "motion.npz"
+
+    out = tmp_path / "out"
+    result = retarget_batches(source, out, convert, 120)
+    assert batches == [["one", "two"], ["three"]]
+    assert json.loads((out / "groups.json").read_text()) == groups
+    library = MotionLibrary.from_npz(result, ["other"], quaternion_order="xyzw")
+    assert library.names == tuple(groups)
+    torch.testing.assert_close(
+        library.frame(library.starts)["pos"][:, 2], torch.tensor([1.1, 1.2, 1.3])
+    )
+
+    def broken(batch, output):
+        _archive(batch / "bad.npz", ["changed"], [0.1])
+        return batch / "bad.npz"
+
+    with pytest.raises(ValueError, match="changed names"):
+        retarget_batches(source, tmp_path / "bad", broken, 20)
+    assert not (tmp_path / "bad").exists()

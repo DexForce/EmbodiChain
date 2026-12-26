@@ -105,6 +105,10 @@ def evaluate(
                 "Generalization requires a training checkpoint and the complete held-out split"
             )
         corpus = read_manifest(generalization.expanduser())
+        if "heldout" not in corpus:
+            raise ValueError(
+                "This dataset has no held-out split. Omit --generalization for in-library evaluation."
+            )
         training = state["identity"]["motion"]
         verify_split(corpus["train"], training["content_digest"], training["names"])
         heldout = corpus["heldout"]

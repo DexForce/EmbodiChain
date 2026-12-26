@@ -16,11 +16,21 @@ __all__: list[str] = []
 
 def tilted_frames(motion: Any, lookahead: int, threshold: float) -> torch.Tensor:
     """Mark frames whose within-clip lookahead contains a tilted reference."""
-    frame = torch.arange(motion.num_frames, device=motion.device)
-    tilted = motion.frame(frame)["rot"][:, 2, 2] < threshold
-    end = torch.minimum(frame + lookahead + 1, motion.ends[motion.clip_ids(frame)])
-    cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
-    return cumulative[end] > cumulative[:-1]
+    # Include the lookahead halo in each block, then clamp at clip boundaries.
+    # Gathering every reference state at once would duplicate the whole library.
+    result = torch.empty(motion.num_frames, dtype=torch.bool, device=motion.device)
+    block = 65536
+    for start in range(0, motion.num_frames, block):
+        stop = min(start + block, motion.num_frames)
+        frame = torch.arange(
+            start, min(stop + lookahead, motion.num_frames), device=motion.device
+        )
+        tilted = motion.frame(frame)["rot"][:, 2, 2] < threshold
+        here = frame[: stop - start]
+        end = torch.minimum(here + lookahead + 1, motion.ends[motion.clip_ids(here)])
+        cumulative = torch.nn.functional.pad(tilted.long().cumsum(0), (1, 0))
+        result[start:stop] = cumulative[end - start] > cumulative[: stop - start]
+    return result
 
 
 class WindowGraph:

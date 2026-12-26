@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
 
 from embodichain.utils.utility import load_config
@@ -452,6 +453,12 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         resolve_options,
     )
 
+    def select(preset):
+        manifest = dict(
+            preset=preset, sources={"train": {}}, train={"clips": [{"name": "walk"}]}
+        )
+        (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+
     for robot in ("g1", "h1", "rp1"):
         recipe = _load_recipe(f"{method}.{robot}")
         baseline = compose(recipe, tmp_path)
@@ -461,6 +468,12 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
         recipe["workflow"]["corpus"] = str(tmp_path)
         config = compose(recipe, tmp_path)
+        select("lafan1")
+        regression = deployment(config)["env"]["extensions"]
+        _, settings = resolve_options(regression["motion_tracking"])
+        assert settings.sampler == defaults.sampler
+        assert regression.get("motion_evaluation") == original.get("motion_evaluation")
+        select("mixed")
         extensions = deployment(config)["env"]["extensions"]
         _, mixed = resolve_options(extensions["motion_tracking"])
         assert mixed.motion_path == str(tmp_path / "train/motion.npz")

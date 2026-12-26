@@ -1,0 +1,55 @@
+# PartyMimic training selection and five separate held-out domains.
+train:
+  lafan:
+    path: lafan/motion.npz
+    count: 40
+    frames: 441140
+    names_sha256: 8c19389a77b7dd9a79048c67da3666b066364254b3fd55b525b757b40f60f1ea
+  bones_10k:
+    path: bones_10k/motion.npz
+    count: 10000
+    frames: 6638817
+    names_sha256: 8c6293d0b46c9862d3d827cbd58f621038143dee4a2e266b1a4e6fcfa08e6b11
+  kungfu:
+    path: kungfu/motion.npz
+    groups: kungfu/groups.json
+    count: 635
+    frames: 230062
+    names_sha256: b35cd5e6ffb9a6c9865262b08bffc39f597641e90d81ae666564c3d32f4d9b34
+  kneel_crawl:
+    path: kneel_crawl/motion.npz
+    count: 56
+    frames: 88028
+    names_sha256: e9c97179232dfc822ffcfcee2fb4059b7c2cc38f4acbf4b560427589e3fd16c8
+  xtreme:
+    path: xtreme/motion.npz
+    count: 14
+    frames: 5890
+    names_sha256: a959807bd648cac345a421689bf20f72252a15a8df7ed65be78975bedd811919
+heldout:
+  locomotion:
+    path: locomotion/motion.npz
+    count: 80
+    frames: 81676
+    names_sha256: 93175fea6263b4c5afbb7a96023d1ec1fb3881171dc275060909758810fd071b
+  manipulation:
+    path: manipulation/motion.npz
+    count: 48
+    frames: 100532
+    names_sha256: 6641686e5deefcdcf1f2a3bae072e3fa257e86b737b2da81f677a633ed8ba3d1
+  dance:
+    path: dance/motion.npz
+    count: 40
+    frames: 187802
+    names_sha256: d25f358bce75aa0e6fa5651429a766ab021c886621671c3a87d3fe631a4d5138
+  ground:
+    path: ground/motion.npz
+    count: 60
+    frames: 52923
+    names_sha256: 3aef9a08d957ecfd50e1137d809118ab1a17621f801ed6663d542db8035f502e
+  extreme:
+    path: extreme/motion.npz
+    groups: extreme/groups.json
+    count: 308
+    frames: 92785
+    names_sha256: 3fdcf98a8d12826c95bda03c0411eba8fa0b6d6e887f96c1c304c97f30f163da

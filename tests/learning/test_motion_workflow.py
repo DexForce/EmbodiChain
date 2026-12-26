@@ -522,6 +522,16 @@ def test_tilt_priority_stops_at_clip_boundary():
         False,
     ]
 
+    # The first tilted frame of a new processing block is still visible to the
+    # previous block, but never to the preceding clip.
+    boundary = 65536
+    motion.num_frames = boundary + 2
+    rotations = torch.eye(3).repeat(motion.num_frames, 1, 1)
+    rotations[boundary, 2, 2] = 0
+    motion.ends = torch.tensor([boundary - 1, boundary + 2])
+    motion.clip_ids = lambda i: (i >= boundary - 1).long()
+    assert tilted_frames(motion, 3, 0.5)[-4:].tolist() == [False, True, True, False]
+
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
 def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):

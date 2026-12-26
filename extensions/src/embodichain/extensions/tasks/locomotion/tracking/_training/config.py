@@ -220,12 +220,16 @@ def deployment(recipe: dict) -> dict:
             raise ValueError(
                 "A corpus owns its motion path, complete clip selection and XYZW order"
             )
-        options["motion_path"] = str(
-            Path(flow["corpus"]).expanduser().resolve() / "train" / "motion.npz"
-        )
-        _merge_defaults(options, {"sampler": {"clusters": 24, "failure_fraction": 0.3}})
-        # Named LAFAN1 anchors belong to the original reference bank only.
-        gym["env"]["extensions"].pop("motion_evaluation", None)
+        from embodichain.data_pipeline.datasets._motion_corpus import read_manifest
+
+        root = Path(flow["corpus"]).expanduser().resolve()
+        options["motion_path"] = str(root / "train" / "motion.npz")
+        if read_manifest(root)["preset"] != "lafan1":
+            _merge_defaults(
+                options, {"sampler": {"clusters": 24, "failure_fraction": 0.3}}
+            )
+            # Named LAFAN1 anchors belong to the original reference bank only.
+            gym["env"]["extensions"].pop("motion_evaluation", None)
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]

@@ -696,7 +696,7 @@ with only `trainer.gym_config` and `workflow.preset`, run
 The [motion tracking task](../resources/task/locomotion/tracking.rst)
 shows how to choose the environment and algorithm independently.
 
-For multiple datasets, follow the {ref}`mixed corpus and independent evaluation guide <tracking-mixed-corpus>`.
+Choose LAFAN1, mixed, BONES-SEED or a custom YAML with the {ref}`tracking dataset guide <tracking-mixed-corpus>`.
 
 The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
 For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.

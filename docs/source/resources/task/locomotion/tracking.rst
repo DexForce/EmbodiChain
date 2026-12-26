@@ -42,16 +42,40 @@ The PPO smoke test uses ``agents/ppo.yaml``.
 
 .. _tracking-mixed-corpus:
 
-Train on mixed references and evaluate unseen motions
------------------------------------------------------
+Select a dataset and evaluate unseen motions
+-------------------------------------------
 
-Keep the default deployments for LAFAN1 regression. To measure transfer,
-prepare separate 50 Hz XYZW archives for each robot. Use the same joint
-order as the deployment. The example recipe combines LAFAN1 and selected
-kneeling motions, reserving every crawl for testing. Its source directories
-are ``lafan``, ``kneel`` and ``crawl``, each containing ``motion.npz``.
-See ``examples/learning/motion_tracking/README.md`` for the pinned
-PartyMimic data, conversion commands and usage terms.
+Choose a dataset independently of the robot, learning preset and physics
+backend. The default deployment uses LAFAN1. Use the following build options
+in ``examples/learning/motion_tracking/prepare_mixture.py``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 29 37 34
+
+   * - Build option
+     - Training references
+     - Evaluation
+   * - ``--preset lafan1``
+     - 40 clips, 441,140 frames
+     - Original LAFAN1 protocol and 0.82 threshold
+   * - ``--preset mixed``
+     - 10,745 clips from five sources
+     - 228 MotionDecode and 308 Extreme held-out clips
+   * - ``--preset bones_seed``
+     - 129,514 clips from BONES-SEED v004, including mirrors
+     - Coverage of the training library
+   * - ``--config my.yaml``
+     - Named training sources with optional diversity limits
+     - Optional independent held-out split
+
+The pinned source revisions and import commands are in
+``examples/learning/motion_tracking/datasets/README.md``. Prepare separate
+50 Hz XYZW archives for each robot in the deployment's joint order.
+The standard recipes verify clip counts, frame totals and name digests.
+The custom example combines LAFAN1 and selected kneeling motions and
+reserves all crawls for testing. Its source directories are ``lafan``,
+``kneel`` and ``crawl``, each containing ``motion.npz``.
 
 Use one reference robot for diversity selection. Pass its corpus directory
 to ``--selection`` for every other robot so that differences in retargeting
@@ -63,12 +87,12 @@ preparing the sources. Use a fresh output directory for each build.
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    ex=examples/learning/motion_tracking
    root=outputs/mixed-data
-   python "$ex/prepare_mixture.py" --profile unitree/g1 --config "$ex/mixed.yaml" --root "$root/sources/g1" --output "$root/g1"
-   python "$ex/prepare_mixture.py" --profile dexforce/h1 --config "$ex/mixed.yaml" --root "$root/sources/h1" --selection "$root/g1" --output "$root/h1"
-   python "$ex/prepare_mixture.py" --profile roboparty/rp1 --config "$ex/mixed.yaml" --root "$root/sources/rp1" --selection "$root/g1" --output "$root/rp1"
+   python "$ex/prepare_mixture.py" --profile unitree/g1 --config "$ex/datasets/custom.yaml" --root "$root/sources/g1" --output "$root/g1"
+   python "$ex/prepare_mixture.py" --profile dexforce/h1 --config "$ex/datasets/custom.yaml" --root "$root/sources/h1" --selection "$root/g1" --output "$root/h1"
+   python "$ex/prepare_mixture.py" --profile roboparty/rp1 --config "$ex/datasets/custom.yaml" --root "$root/sources/rp1" --selection "$root/g1" --output "$root/rp1"
 
 Define additional named sources under ``train`` and ``heldout`` in a copy
-of ``mixed.yaml``. The optional ``groups`` file maps clip names to original
+of ``datasets/custom.yaml``. The optional ``groups`` file maps clip names to original
 recording IDs shared by related cuts, mirrors and views. Supply it whenever
 file stems do not identify the original take. Only training sources accept
 ``limit`` and ``clusters`` for offline motion diversity selection.
@@ -81,11 +105,16 @@ file stems do not identify the original take. Only training sources accept
      --num-envs 24 --output outputs/g1-mixed/heldout.json
 
 The training YAML equivalent is ``workflow.corpus``. This setting owns the
-archive and clip list. Initial states use a cluster-balanced exploration
+archive and clip list. The LAFAN1 preset keeps the original reset and
+scoring settings. Other datasets use a cluster-balanced exploration
 share and recent failures direct 30% of resets to the preceding time bin
 within the same clip. Set ``clusters`` or ``failure_fraction`` under
 ``workflow.task_options.sampler`` to zero to disable either mechanism.
 ``workflow.method.sampling`` separately controls world-model replay.
+
+Omit ``heldout`` for a training-only library. In that case, omit
+``--generalization`` to score the training clips. Evaluation batches
+the full set with up to 512 parallel environments by default.
 
 Keep the held-out split out of checkpoint selection. The evaluator checks
 the saved training digest and held-out archive against the manifest.

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Retarget prepared 50 Hz LAFAN1 G1 clips to the floating-base DexForce H1."""
+"""Retarget prepared 50 Hz G1 clips to the floating-base DexForce H1."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from pathlib import Path
 from functools import partial
 
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+from embodichain.data_pipeline.datasets._motion_retarget import retarget_batches
 from embodichain.extensions.robots.dexforce.h1.retargeting import retarget_g1_library
 
 __all__: list[str] = []
@@ -36,7 +37,7 @@ def main() -> None:
         "--source",
         type=Path,
         default=root / "LAFAN1G1",
-        help="Directory produced by prepare_lafan1.py",
+        help="Prepared G1 archive and robot directory",
     )
     parser.add_argument(
         "--output",
@@ -58,16 +59,27 @@ def main() -> None:
         default=4,
         help="Number of CPU processes for independent clips",
     )
+    parser.add_argument(
+        "--batch-frames",
+        type=int,
+        help="Convert whole clips in bounded batches and publish only the tracking archive and recording groups",
+    )
     args = parser.parse_args()
     try:
-        retarget_g1_library(
-            args.source,
-            args.output,
-            clips=args.clips,
+        convert = partial(
+            retarget_g1_library,
             h1_urdf=args.h1_urdf,
             workers=args.workers,
             progress=partial(print, flush=True),
         )
+        if args.batch_frames is None:
+            convert(args.source, args.output, clips=args.clips)
+        elif args.clips is not None:
+            parser.error("Use --batch-frames with the complete source")
+        else:
+            print(
+                retarget_batches(args.source, args.output, convert, args.batch_frames)
+            )
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 
