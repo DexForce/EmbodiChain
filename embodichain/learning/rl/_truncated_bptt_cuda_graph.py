@@ -2136,10 +2136,7 @@ class _TruncatedBPTTCUDAGraphRunner:
                         fo_step_ready = True
                     else:
                         fo_kl_metrics: dict[str, float] = {}
-                        if isinstance(algo, APGActorCritic) and (
-                            algo.cfg.fo_desired_kl is not None
-                            or algo.cfg.fo_kl_hard_limit is not None
-                        ):
+                        if algo._fo_kl_enabled():
                             obs_src = (
                                 self._g_ppo_obs_buf
                                 if self._g_ppo_obs_buf is not None

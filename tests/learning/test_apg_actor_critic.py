@@ -974,3 +974,107 @@ def test_fo_kl_hard_limit_cuda_graph_pure_and_hybrid_gpu():
             assert m["cuda_graph_replayed"] == 1.0
             assert m["fo_kl"] <= 0.01 + 1e-6
             assert 0.0 <= m["fo_kl_backtrack_scale"] <= 1.0
+
+
+def test_base_apg_fo_kl_hard_limit_backtracking_and_rejection():
+    from embodichain.learning.rl.algo.apg import APG, APGCfg
+    from embodichain.learning.rl.policies import ActorOnly
+
+    # 1. Backtracking scales a large pure-APG step into the KL trust region.
+    env_bt = _BatchedToyEnv(num_envs=8, episode_length=8, device="cpu", step_bonus=True)
+    torch.manual_seed(3)
+    pol_bt = ActorOnly(1, 1, torch.device("cpu"), torch.nn.Linear(1, 1))
+    with torch.no_grad():
+        pol_bt.log_std.fill_(float(torch.tensor(0.1).log()))
+    algo_bt = APG(
+        APGCfg(
+            optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+            fo_desired_kl=0.005,
+            fo_kl_hard_limit=0.01,
+            fo_kl_backtrack_attempts=10,
+        ),
+        pol_bt,
+    )
+    trainer_bt = DifferentiableTrainer(
+        env=env_bt,
+        policy=pol_bt,
+        algorithm=algo_bt,
+        cfg=DifferentiableTrainerCfg(segment_length=4),
+    )
+    m_bt = trainer_bt.update_once()
+    assert 0.0 < m_bt["fo_kl_backtrack_scale"] < 1.0
+    assert m_bt["fo_kl_rejected"] == 0.0
+    assert m_bt["fo_kl"] <= 0.01 + 1e-9
+    assert algo_bt.current_learning_rate() < 0.5
+
+    # 2. Tight limit rejects and restores pure-APG actor weights & optimizer state.
+    env_rej = _BatchedToyEnv(
+        num_envs=8, episode_length=8, device="cpu", step_bonus=True
+    )
+    torch.manual_seed(7)
+    pol_rej = ActorOnly(1, 1, torch.device("cpu"), torch.nn.Linear(1, 1))
+    with torch.no_grad():
+        pol_rej.log_std.fill_(float(torch.tensor(0.05).log()))
+    algo_rej = APG(
+        APGCfg(
+            optimizer=OptimizerCfg(name="adam", learning_rate=1.0),
+            fo_kl_hard_limit=1e-8,
+            fo_kl_backtrack_attempts=2,
+        ),
+        pol_rej,
+    )
+    trainer_rej = DifferentiableTrainer(
+        env=env_rej,
+        policy=pol_rej,
+        algorithm=algo_rej,
+        cfg=DifferentiableTrainerCfg(segment_length=4),
+    )
+    before_w = pol_rej.actor.weight.detach().clone()
+    before_b = pol_rej.actor.bias.detach().clone()
+    m_rej = trainer_rej.update_once()
+    assert m_rej["fo_kl_rejected"] == 1.0
+    assert m_rej["fo_kl_backtrack_scale"] == 0.0
+    assert torch.equal(pol_rej.actor.weight, before_w)
+    assert torch.equal(pol_rej.actor.bias, before_b)
+    assert len(algo_rej.optimizer.state) == 0
+    assert algo_rej.current_learning_rate() == pytest.approx(0.5)
+
+
+@pytest.mark.gpu
+def test_base_apg_fo_kl_hard_limit_cuda_graph_gpu():
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    from embodichain.learning.rl.algo.apg import APG, APGCfg
+    from embodichain.learning.rl.policies import ActorOnly
+
+    env = _BatchedToyEnv(num_envs=16, episode_length=8, device="cuda", step_bonus=True)
+    torch.manual_seed(9)
+    policy = ActorOnly(1, 1, torch.device("cuda"), torch.nn.Linear(1, 1))
+    with torch.no_grad():
+        policy.log_std.fill_(float(torch.tensor(0.1).log()))
+    algo = APG(
+        APGCfg(
+            device="cuda",
+            optimizer=OptimizerCfg(name="adam", learning_rate=0.5),
+            fo_desired_kl=0.005,
+            fo_kl_hard_limit=0.01,
+            fo_kl_backtrack_attempts=10,
+        ),
+        policy,
+    )
+    trainer = DifferentiableTrainer(
+        env=env,
+        policy=policy,
+        algorithm=algo,
+        cfg=DifferentiableTrainerCfg(
+            segment_length=4,
+            use_cuda_graph=True,
+            normalize_observations=True,
+            bptt_options={"warmup_steps": 1, "graph_chunk_steps": 2},
+        ),
+    )
+    for _ in range(2):
+        m = trainer.update_once()
+        assert m["cuda_graph_replayed"] == 1.0
+        assert m["fo_kl"] <= 0.01 + 1e-6
+        assert 0.0 <= m["fo_kl_backtrack_scale"] <= 1.0

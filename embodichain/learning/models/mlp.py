@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import reduce
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -105,24 +106,55 @@ class MLP(nn.Sequential):
         for idx, layer in enumerate(layers):
             self.add_module(str(idx), layer)
 
-    def init_orthogonal(self, scales: float | Sequence[float] = 1.0) -> None:
+    def init_orthogonal(
+        self,
+        scales: bool | float | Sequence[float] | Mapping[str, float] = 1.0,
+    ) -> None:
         """Orthogonal-initialize linear layers and zero the bias.
 
-        scales: single gain value or a sequence with length equal to the
-        number of linear layers.
+        Args:
+            scales: One of:
+                - ``False``: no-op.
+                - ``True``: depth-agnostic default (``sqrt(2)`` on hidden layers,
+                  ``0.01`` on the output layer, matching ``ImageMLP``).
+                - ``Mapping`` with optional ``hidden_gain`` (default ``sqrt(2)``)
+                  and ``output_gain`` (default ``0.01``).
+                - ``float``: single gain applied to every linear layer.
+                - ``Sequence[float]``: per-layer gains with length equal to the
+                  number of linear layers.
         """
+        if scales is False:
+            return
+        linears = [m for m in self.modules() if isinstance(m, nn.Linear)]
+        if not linears:
+            return
 
-        def get_scale(i: int) -> float:
-            if isinstance(scales, (list, tuple)):
-                return float(scales[i])
-            return float(scales)
+        if scales is True:
+            resolved = [math.sqrt(2.0)] * (len(linears) - 1) + [0.01]
+        elif isinstance(scales, Mapping):
+            unknown = set(scales.keys()) - {"hidden_gain", "output_gain"}
+            if unknown:
+                raise ValueError(
+                    f"Unknown orthogonal_init keys: {sorted(unknown)}. "
+                    "Expected only 'hidden_gain' and/or 'output_gain'."
+                )
+            hidden_gain = float(scales.get("hidden_gain", math.sqrt(2.0)))
+            output_gain = float(scales.get("output_gain", 0.01))
+            resolved = [hidden_gain] * (len(linears) - 1) + [output_gain]
+        elif isinstance(scales, Sequence) and not isinstance(scales, (str, bytes)):
+            if len(scales) != len(linears):
+                raise ValueError(
+                    f"orthogonal_init expects {len(linears)} gains for "
+                    f"{len(linears)} linear layers, got {len(scales)}."
+                )
+            resolved = [float(s) for s in scales]
+        else:
+            gain = float(scales)
+            resolved = [gain] * len(linears)
 
-        lin_idx = 0
-        for m in self.modules():
-            if isinstance(m, nn.Linear):
-                nn.init.orthogonal_(m.weight, gain=get_scale(lin_idx))
-                nn.init.zeros_(m.bias)
-                lin_idx += 1
+        for layer, gain in zip(linears, resolved):
+            nn.init.orthogonal_(layer.weight, gain=gain)
+            nn.init.zeros_(layer.bias)
 
 
 class _InputSlice(nn.Module):
@@ -229,8 +261,9 @@ def build_mlp_from_cfg(
         use_layernorm=bool(network_cfg.get("use_layernorm", False)),
         dropout_p=float(network_cfg.get("dropout_p", 0.0)),
     )
-    if "orthogonal_init" in network_cfg:
-        model.init_orthogonal(network_cfg["orthogonal_init"])
+    ortho_spec = network_cfg.get("orthogonal_init")
+    if ortho_spec is not None and ortho_spec is not False:
+        model.init_orthogonal(ortho_spec)
     if "input_slice" in network_cfg:
         return _InputSlice(int(start), int(stop), model)
     return model

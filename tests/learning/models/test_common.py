@@ -95,3 +95,105 @@ def test_feature_statistics_roundtrip_and_preserve_input_gradients():
         gradient,
         (1 / (restored.standard_deviation + restored.epsilon)).expand_as(features),
     )
+
+
+def test_mlp_depth_agnostic_orthogonal_init_and_opt_out():
+    # orthogonal_init: true works across arbitrary hidden depths (sqrt(2) hidden, 0.01 output, 0 bias).
+    for hidden_sizes in ([16], [16, 8], [32, 16, 8]):
+        model = build_mlp_from_cfg(
+            {
+                "type": "mlp",
+                "network_cfg": {
+                    "hidden_sizes": hidden_sizes,
+                    "activation": "elu",
+                    "orthogonal_init": True,
+                },
+            },
+            4,
+            3,
+        ).double()
+        linears = [m for m in model if isinstance(m, nn.Linear)]
+        assert len(linears) == len(hidden_sizes) + 1
+        for layer in linears:
+            torch.testing.assert_close(layer.bias, torch.zeros_like(layer.bias))
+        # Output layer rows have norm ~ 0.01 (for out_dim <= in_dim).
+        out_w = linears[-1].weight
+        torch.testing.assert_close(
+            out_w @ out_w.T,
+            (0.01**2) * torch.eye(3, dtype=torch.float64),
+            atol=1e-6,
+            rtol=1e-6,
+        )
+        # Hidden layers have gain sqrt(2) -> W^T W = 2 I when out >= in.
+        first_w = linears[0].weight
+        torch.testing.assert_close(
+            first_w.T @ first_w,
+            2.0 * torch.eye(4, dtype=torch.float64),
+            atol=1e-6,
+            rtol=1e-6,
+        )
+
+    # Mapping spec supports custom hidden_gain / output_gain.
+    custom = build_mlp_from_cfg(
+        {
+            "type": "mlp",
+            "network_cfg": {
+                "hidden_sizes": [8, 8],
+                "orthogonal_init": {"hidden_gain": 1.0, "output_gain": 0.05},
+            },
+        },
+        4,
+        2,
+    ).double()
+    custom_linears = [m for m in custom if isinstance(m, nn.Linear)]
+    torch.testing.assert_close(
+        custom_linears[0].weight.T @ custom_linears[0].weight,
+        torch.eye(4, dtype=torch.float64),
+        atol=1e-6,
+        rtol=1e-6,
+    )
+    torch.testing.assert_close(
+        custom_linears[-1].weight @ custom_linears[-1].weight.T,
+        (0.05**2) * torch.eye(2, dtype=torch.float64),
+        atol=1e-6,
+        rtol=1e-6,
+    )
+
+    # Explicit False keeps default PyTorch init (non-zero biases).
+    torch.manual_seed(0)
+    opt_out = build_mlp_from_cfg(
+        {
+            "type": "mlp",
+            "network_cfg": {"hidden_sizes": [16], "orthogonal_init": False},
+        },
+        4,
+        3,
+    )
+    opt_linears = [m for m in opt_out if isinstance(m, nn.Linear)]
+    assert float(opt_linears[-1].bias.detach().abs().max()) > 0.0
+
+    # Invalid length or unknown keys raise clear ValueError.
+    with pytest.raises(ValueError, match="expects 3 gains"):
+        build_mlp_from_cfg(
+            {
+                "type": "mlp",
+                "network_cfg": {
+                    "hidden_sizes": [8, 8],
+                    "orthogonal_init": [1.0, 0.01],
+                },
+            },
+            4,
+            2,
+        )
+    with pytest.raises(ValueError, match="Unknown orthogonal_init keys"):
+        build_mlp_from_cfg(
+            {
+                "type": "mlp",
+                "network_cfg": {
+                    "hidden_sizes": [8],
+                    "orthogonal_init": {"bad_key": 1.0},
+                },
+            },
+            4,
+            2,
+        )
