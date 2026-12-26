@@ -58,19 +58,12 @@ qualify deterministic checkpoint replay, including RNG and task memory.
 See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py`,
 `extensions/src/embodichain/extensions/tasks/manipulation/force_slide.py`, and
 `extensions/src/embodichain/extensions/tasks/locomotion/velocity/diff_quadruped.py`
-and their task-local agents. The CUDA DexUni `pure_mujoco` adjoint currently
-requires dense models (`nv <= 60`), native MuJoCo contacts
-(`update_data_interval=1`), `newton` + `implicitfast` + pyramidal cone, and
-`condim` in `{1, 3}`; convex mesh contacts are differentiated by default
-(`mesh_contact_mode="manifold"`; enable `mujoco_options.enable_multiccd=True`
-for non-plane mesh pairs) and `FunctionalSolverState.history` exposes
-substep-aggregated `adjoint_valid` and `adjoint_invalid_reason` (zero-seed
-safe). Floating-base scenes qualify the adjoint (`ForceSlide-v1` exercises
-multi-entity differentiable contact forces and Grad-AdvDR;
-`DiffQuadrupedTrack-v1` exercises 18-DOF articulated joint drives), whereas
-fixed-root mocap URDFs, equalities (including mimic constraints), tendons,
-`dof_frictionloss`, passive springs, `gravcomp`, elliptic cones, and
-`condim=4/6` scenes are rejected. See the
+and their task-local agents. CUDA DexUni's `pure_mujoco` adjoint uses
+native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
+implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
+axes are scalars. Preserve per-world validity flags and mask invalid
+seeds. Imported connect/weld/joint equalities do not enable live dynamic
+weld edits in gradient mode. See the
 [DexUni adjoint guide](../../../docs/source/overview/sim/sim_manager/physics/newton/dexuni.md#differentiable-rigid-dynamics-mujoco-adjoint)
 for the complete parameter and coverage boundary.
 

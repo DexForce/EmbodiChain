@@ -30,14 +30,15 @@ from pxr import Sdf, Usd, UsdGeom, UsdPhysics
 from dexsim.spawn import (
     CableDesc,
     CablePhysicsDesc,
+    CablePlasticityDesc,
     NewtonCollisionDesc,
     MeshObjectDesc,
     ConstraintDesc,
     RigidBodyPhysicsDesc,
     UsdSourceDesc,
     SceneDesc,
-    SoftBodyDesc,
-    ClothDesc,
+    TetrahedralBodyDesc,
+    TriangleSurfaceBodyDesc,
     GeometryDesc,
     ArticulationDesc,
     LinkDesc,
@@ -418,7 +419,10 @@ def test_dexsim_scene_parser_keeps_standalone_constraint_after_uid_override(tmp_
 
 @pytest.mark.parametrize(
     "descriptor_type,facade_name",
-    [(SoftBodyDesc, "VolumeDeformableObject"), (ClothDesc, "SurfaceDeformableObject")],
+    [
+        (TetrahedralBodyDesc, "VolumeDeformableObject"),
+        (TriangleSurfaceBodyDesc, "SurfaceDeformableObject"),
+    ],
 )
 def test_particle_import_registers_existing_facade_and_preserves_authored_physics(
     monkeypatch, descriptor_type, facade_name
@@ -471,7 +475,7 @@ def test_import_preserves_attachment_as_relationship_and_remaps_endpoints(monkey
     points = np.array(
         [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 0.01], [1, 0, 0.01], [0, 1, 0.01]]
     )
-    cloth = ClothDesc(
+    cloth = TriangleSurfaceBodyDesc(
         name="cloth",
         mesh=GeometryDesc.mesh(vertices=points, triangles=[[0, 1, 2], [3, 4, 5]]),
         positions=points,
@@ -800,7 +804,10 @@ def test_scene_override_rotation_matches_intrinsic_xyz(
     np.testing.assert_allclose(result["/Body"].cfg.init_local_pose, expected, atol=1e-6)
 
 
-def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
+@pytest.mark.parametrize("body_equality", [0, 1], ids=["connect", "weld"])
+def test_rigid_uid_override_remaps_newton_body_references_only(
+    monkeypatch, body_equality
+):
     import dexsim.kit.usd
     from dexsim.spawn import NewtonSceneDesc, NewtonEqualityDesc
     from collections import Counter
@@ -819,7 +826,11 @@ def test_rigid_uid_override_remaps_newton_body_references_only(monkeypatch):
             body_order=["A", "B", "link"],
             equalities=[
                 NewtonEqualityDesc(
-                    name="weld", equality_type=1, object1="A", object2="B", data=()
+                    name="body",
+                    equality_type=body_equality,
+                    object1="A",
+                    object2="B",
+                    data=(0.0, 0.0, 0.0),
                 ),
                 NewtonEqualityDesc(
                     name="joint", equality_type=2, object1="A", object2="B", data=()
@@ -1022,7 +1033,12 @@ def test_usd_cable_sparse_overrides_preserve_source_geometry_and_material(monkey
             points=points,
             radius=0.015,
             usd=UsdSourceDesc(prim_path=key),
-            physics=CablePhysicsDesc(density=321, twist_stiffness=7, bend_damping=2),
+            physics=CablePhysicsDesc(
+                density=321,
+                twist_stiffness=7,
+                bend_damping=2,
+                plasticity=CablePlasticityDesc(dahl_eps_max=0.3, dahl_tau=0.09),
+            ),
             collision=NewtonCollisionDesc(mu=0.77),
         )
     )
@@ -1049,6 +1065,7 @@ def test_usd_cable_sparse_overrides_preserve_source_geometry_and_material(monkey
         "attrs": {
             "stretch_stiffness": 1e5,
             "bend_damping": 0,
+            "plasticity": {"dahl_eps_max": 0.0},
             "collision_props": {"contact_offset": 0.01, "rest_offset": 0.0},
             "material_props": {"backend": "newton", "ke": 10000, "kd": 0.1},
         },
@@ -1066,6 +1083,8 @@ def test_usd_cable_sparse_overrides_preserve_source_geometry_and_material(monkey
         assert physics.stretch_stiffness == 1e5
         assert physics.bend_damping == 0
         assert physics.density == 321
+        assert physics.plasticity.dahl_eps_max == 0.0
+        assert physics.plasticity.dahl_tau == 0.09
         assert physics.twist_stiffness == 7
     assert native.collision.mu == 0.77
     assert native.collision.margin == 0

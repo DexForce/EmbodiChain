@@ -98,7 +98,7 @@ class VolumeDeformableObject(DeformableObject):
             )
         return super().get_surface_triangles(env_ids)
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> None:
         if not self.has_fixed_surface_topology:
             raise NotImplementedError(
                 "Use the owning manager to reset the particle solver history."

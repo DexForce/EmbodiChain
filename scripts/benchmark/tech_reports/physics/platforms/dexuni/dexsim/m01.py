@@ -148,7 +148,7 @@ def build_scene_class(reference, utils):
                     (0.035, 0.25, 0.005),
                     color,
                 )
-            physics = dexsim.spawn.SoftBodyPhysicsDesc(
+            physics = dexsim.spawn.TetrahedralBodyPhysicsDesc(
                 volume_density=self.args.density,
                 k_mu=self.args.k_mu,
                 k_lambda=self.args.k_lambda,
@@ -170,8 +170,8 @@ def build_scene_class(reference, utils):
                 pose=utils.pose_at(
                     (BEAM_X, 0.0, table_z + SPAWN_GAP + BEAM_SIZE[2] / 2)
                 ),
-                meshing=dexsim.spawn.SoftBodyMeshingDesc(
-                    voxel_resolution=self.args.voxel_resolution
+                meshing=dexsim.spawn.TetrahedralMeshingDesc(
+                    simulation_mesh_resolution=self.args.voxel_resolution
                 ),
                 physics=physics,
                 particle_radius=0.003,

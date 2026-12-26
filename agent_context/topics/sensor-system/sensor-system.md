@@ -126,6 +126,11 @@ sensors must not rediscover a singleton manager. Cameras are render features
 on both physics backends. Contact availability is a backend capability checked
 before preparation and again after DexUni's scene-based dispatch.
 
+`Camera.set_overlay_selection` targets native framebuffers. Use
+`CameraCfg.independent_selection` for per-environment or per-eye output.
+The pool then creates one target per view. `StereoCamera` expands rows in
+left-then-right order. Shared training buffers reject partial selections.
+
 Camera/StereoCamera intrinsics use Scene camera batches, preserving CPU/CUDA
 input selection order, negative indices and last-write-wins duplicate rows.
 Pose reads/writes, look-at and extrinsics reset retain

@@ -55,9 +55,10 @@ def test_group_plan_requires_matching_resolution_outputs_and_overlays() -> None:
             CameraCfg(uid="rgb_depth", width=32, height=32, enable_depth=True),
             CameraCfg(uid="overlay", width=32, height=32, include_visual_overlays=True),
             CameraCfg(uid="larger", width=64, height=32),
+            CameraCfg(uid="preview", width=32, height=32, independent_selection=True),
         ]
     )
-    assert len(pool._by_key) == 5
+    assert len(pool._by_key) == 6
 
 
 @pytest.mark.gpu

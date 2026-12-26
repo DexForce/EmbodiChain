@@ -76,7 +76,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         asset = self.profile.collision_asset(source)
         cfg.robot.fpath = str(asset)
         self.urdf = asset.read_text()
-        configure_scene(cfg, self.profile, self.motion_cfg, self.urdf)
+        configure_scene(cfg, self.profile, self.motion_cfg)
         super().__init__(cfg, **kwargs)
 
     def _setup_scene(self, **kwargs: Any) -> None:

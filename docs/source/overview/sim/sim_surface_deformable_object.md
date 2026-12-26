@@ -46,6 +46,44 @@ Register nodal trajectories before preparing the scene and clear Newton's
 `ACTIVE` flag for the driven nodes in the configuration.
 
 (cha-cloth-panels)=
+## Permanent creases
+
+Set `TriangleSurfaceModelCfg.attrs.plasticity` to a `ClothPlasticityCfg`
+or a mapping. Both composed DexUni and DexUniCHA support plasticity.
+Omit this block for ordinary elastic cloth.
+
+```yaml
+attrs:
+  plasticity:
+    tri_yield_strain: 0.03
+    tri_hardening: 0.15
+    edge_bend_yield_strain: 0.0001
+    edge_thickness: 0.0034
+```
+
+For each hinge choose a strain with positive thickness in metres or an
+`edge_bend_yield_angle` in radians. A negative or absent yield threshold
+disables that mode. Zero allows yielding immediately. Scalars apply to all
+elements. Per-element arrays follow the simulation triangles or generated
+edges, including boundary edges. Only interior hinges bend.
+
+Between physics updates, `paper.reset(env_ids=[0])` restores the original
+shape and clears its bending and in-plane history only in environment 0.
+For multiple replicas, pass a sequence or one-dimensional tensor of unique
+environment IDs. Plastic sheets and tetrahedral solids reuse their particle
+batch and preserve unselected material history.
+Writing nodal positions alone preserves plasticity. To compare bending
+under matching rollers, run the following example from the checkout.
+
+```bash
+python -m examples.sim.plasticity.sheet_bending --video output/sheet.mp4
+```
+
+The blue sheet springs back while the orange sheet retains a fold. The
+example measures the angle between the fixed half and the moving edge,
+then resets only the orange sheet in arena 0. Omit `--video output/sheet.mp4`
+to watch in the native window, or use `--headless` for measurements only.
+
 ## Cloth panels and seams with DexUniCHA
 
 Select {ref}`DexUniCHA <dexunicha>` and provide a flat pattern for the cloth.

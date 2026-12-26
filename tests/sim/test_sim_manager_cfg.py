@@ -21,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import numpy as np
 import pytest
 import torch
 from dexsim.types import ThreadMode
@@ -368,6 +369,28 @@ def test_newton_dexuni_adjoint_gradient_mode(form: str) -> None:
     assert restored.solver_cfg.adjoint == native.solver_cfg.adjoint
     assert restored.solver_cfg.mujoco_options["njmax"] == 528
     assert options["mujoco_options"]["njmax"] == 513
+
+
+def test_adjoint_auto_capacity_is_deferred_and_explicit_rows_do_not_wrap():
+    options = {
+        "solver_type": "dexuni",
+        "adjoint": {
+            "trainable_params": ["gravity"],
+            "deterministic": True,
+            "hfield_contact_mode": "surface",
+        },
+    }
+    cfg = NewtonPhysicsCfg(requires_grad=True, solver_cfg=options)
+    native = NewtonPhysicsCfg(**cfg.to_dict()).to_dexsim_cfg(0).solver_cfg
+    assert native.mujoco_options.get("njmax") is None
+    assert native.adjoint.deterministic
+    assert native.adjoint.hfield_contact_mode == "surface"
+    assert native.adjoint.trainable_params == ("gravity",)
+    cfg = NewtonPhysicsCfg(
+        requires_grad=True,
+        solver_cfg={**options, "mujoco_options": {"njmax": np.uint8(250)}},
+    )
+    assert cfg.to_dexsim_cfg(0).solver_cfg.mujoco_options["njmax"] == 256
 
 
 def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
@@ -931,3 +954,18 @@ def test_enable_ground_plane_is_an_explicit_independent_boolean():
     assert SimulationManagerCfg(enable_ground_plane=False).enable_ground_plane is False
     with pytest.raises(TypeError, match="enable_ground_plane"):
         SimulationManagerCfg(enable_ground_plane="false")
+
+
+@pytest.mark.no_sim
+@pytest.mark.parametrize("limits", ["auto", [4, 12, 24]])
+def test_dexuni_nvmax_buckets_round_trip(limits):
+    cfg = NewtonPhysicsCfg(
+        solver_cfg={
+            "solver_type": "dexuni",
+            "mujoco_options": {"enable_sleeping": True, "nvmax_buckets": limits},
+        }
+    )
+    restored = NewtonPhysicsCfg(**cfg.to_dict())
+    options = restored.to_dexsim_cfg(gpu_id=0).solver_cfg.mujoco_options
+    assert options["nvmax_buckets"] == limits
+    assert options["enable_sleeping"]

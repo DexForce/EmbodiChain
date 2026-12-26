@@ -394,6 +394,38 @@ class SceneRigidBodyView(_SceneBatchSelectionAdapter, RigidBodyViewBase):
     def apply_torque(self, data: torch.Tensor, body_ids: torch.Tensor) -> None:
         self._apply_rows("apply_torque", data, body_ids, (3,))
 
+    def _restore_newton_properties(
+        self,
+        rows: torch.Tensor,
+        mass: torch.Tensor,
+        inertia: torch.Tensor,
+        com_pose: torch.Tensor,
+    ) -> None:
+        """Restore changed fields only, including edits through other Scene views."""
+        if not len(rows):
+            return
+        # Read the selected rows once. Comparing current solver data also covers
+        # writes made outside EmbodiChain and avoids maintaining a dirty cache.
+        selected = self.batch.select(rows)
+        defaults = {
+            "mass": mass.reshape(-1, 1)[rows],
+            "inertia_diagonal": inertia.reshape(-1, 3)[rows],
+            "com_local_pose": _batch_pose(com_pose.reshape(-1, 7)[rows]),
+        }
+        changed = []
+        for name, target in defaults.items():
+            current = torch.empty_like(target)
+            _checked_batch_call(selected, "fetch_" + name, current)
+            changed.append((target != current).any(dim=1))
+        # One compact readback for all fields. Do not wake unchanged worlds
+        # when only some of the selected replicas were randomized.
+        for (name, target), mask in zip(defaults.items(), torch.stack(changed).cpu()):
+            indices = mask.nonzero().flatten()
+            if len(indices):
+                _checked_batch_call(
+                    selected.select(indices), "apply_" + name, target[indices]
+                )
+
     def fetch_mass(
         self, data: torch.Tensor, body_ids: torch.Tensor | None = None
     ) -> None:

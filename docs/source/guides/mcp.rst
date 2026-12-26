@@ -116,7 +116,8 @@ The server flags determine what a client can discover.
        names. No running World is required.
    * - ``--session ID``
      - ``embodichain_get_robot_state`` reads a live robot by scene path
-       and control part.
+       and control part. Use ``embodichain_solve_ik`` to check target poses
+       without moving the robot.
    * - ``--catalog --session ID``
      - Both sets of tools plus the World manifest for that session.
 
@@ -179,7 +180,8 @@ Robot state
 
 ``embodichain_get_robot_state`` returns one measurement without stepping the
 World or changing drive targets. This tool supports scalar angular and linear
-joint positions and velocities on the DexSim backend and Newton MuJoCo-Warp.
+joint positions and velocities on the DexSim backend, Newton MuJoCo-Warp,
+and DexUni scenes whose diagnostics report an enabled MuJoCo solve.
 
 .. code-block:: json
 
@@ -219,6 +221,27 @@ An unknown object path, incompatible control part, overlapping joint
 selectors, or a selected multi-DOF joint returns a tool error. Use the
 session's current object paths and the selected model's control groups to
 diagnose the mismatch.
+
+Control-part IK
+---------------
+
+Call ``embodichain_solve_ik`` on a finalized, unscaled URDF articulation.
+The host resolves the configured joint selectors and forwards their names
+and the current scene limits to DexSim. Targets are in Arena coordinates.
+
+.. code-block:: json
+
+   {
+     "object_ref": "ur5_b", "robot_cfg": "URRobot", "variant": "ur5",
+     "control_part": "arm", "end_link": "wrist_3_link",
+     "targets": [{"position": [0.4, 0.0, 0.3], "rotation_euler_deg": [0, 90, 0]}]
+   }
+
+Each target also accepts a rigid 4×4 ``pose``. Optional ``tcp_offset``
+is a translation in end-link metres. Each result reports reachability,
+pose errors, reached pose and joint positions in the requested control-part
+order. The query leaves the robot and clock unchanged. It checks kinematics
+only. Collision clearance and trajectories require separate planning.
 
 To send commands to the robot, follow the
 :doc:`DexSim Runtime guide <dexsim_session_controllers>`.

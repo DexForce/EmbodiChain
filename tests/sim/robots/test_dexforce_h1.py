@@ -120,7 +120,7 @@ def test_dexforce_h1_white_appearance_round_trips() -> None:
 @pytest.mark.no_sim
 @pytest.mark.usefixtures("h1_motion_asset")
 def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Only the motion preset suppresses imported visual collision proxies."""
+    """Both presets use the URDF's explicit collision geometry."""
     default = resolve_robot_cfg("DexforceH1")
     source = Path(default.fpath)
     original = source.read_bytes()
@@ -163,18 +163,15 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             joint for group in cfg.control_parts.values() for joint in group
         } == limits.keys()
         assert not cfg.root_props.fixed_base and cfg.root_props.self_collision_enabled
-        (group,) = cfg.link_attrs.values()
-        assert set(group.link_names_expr) == visual_only | {"imu_link"}
-        assert all(
-            model.find(f"link[@name='{name}']/collision") is None
-            for name in group.link_names_expr
-        )
-        assert group.attrs.collision_props.collision_enabled is False
+        assert cfg.link_attrs == default.link_attrs
     assert Path(box.fpath) == source
     assert len(model.findall("link/collision/geometry/box")) == 2
     derived = Path(spheres.fpath)
     assert derived.is_relative_to(tmp_path)
     pads = ET.parse(derived)
+    assert all(
+        pads.find(f"link[@name='{name}']/collision") is None for name in visual_only
+    )
     assert len(pads.findall("link/collision/geometry/capsule")) == 17
     assert not pads.findall("link/collision/geometry/box")
     for side in ("l", "r"):

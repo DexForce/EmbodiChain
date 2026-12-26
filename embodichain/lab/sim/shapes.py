@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from dataclasses import MISSING
+from dataclasses import MISSING, field
 from numbers import Integral
 from typing import Any, Dict, List, Literal, Sequence, TYPE_CHECKING
 
@@ -48,6 +48,7 @@ MeshCollisionApproximation = Literal[
     "convex_hull",
     "convex_decomposition",
     "triangle_mesh",
+    "heightfield",
     "sdf",
 ]
 """Supported collision representations for a triangle mesh."""
@@ -64,6 +65,9 @@ class MeshCollisionCfg:
 
     approximation: MeshCollisionApproximation = "convex_hull"
     """Collision representation built from the source triangle mesh."""
+
+    heightfield_resolution: float | None = field(default=None, kw_only=True)
+    """Positive XY grid spacing in metres for a static Newton heightfield."""
 
     allow_moving_triangle_mesh: bool = False
     """Opt in to a Newton triangle boundary on a moving rigid body."""
@@ -110,6 +114,7 @@ class MeshCollisionCfg:
             "convex_hull",
             "convex_decomposition",
             "triangle_mesh",
+            "heightfield",
             "sdf",
         }
         if self.approximation not in supported:
@@ -117,6 +122,17 @@ class MeshCollisionCfg:
                 "MeshCollisionCfg.approximation must be one of "
                 f"{sorted(supported)}, got {self.approximation!r}."
             )
+        if self.approximation == "heightfield":
+            resolution = self.heightfield_resolution
+            if (
+                resolution is None
+                or isinstance(resolution, bool)
+                or not math.isfinite(resolution)
+                or resolution <= 0
+            ):
+                raise ValueError("Heightfield resolution must be finite and positive.")
+        elif self.heightfield_resolution is not None:
+            raise ValueError("heightfield_resolution requires heightfield collision.")
         if type(self.allow_moving_triangle_mesh) is not bool or (
             self.allow_moving_triangle_mesh and self.approximation != "triangle_mesh"
         ):
@@ -273,6 +289,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
     *,
     max_convex_hull_num: int | None = None,
     allow_moving_triangle_mesh: bool = False,
+    heightfield_resolution: float | None = None,
 ) -> None:
     """Initialize with the deprecated hull-count spelling at the API boundary."""
     if max_convex_hull_num is not None:
@@ -306,6 +323,7 @@ def _mesh_collision_cfg_init_with_legacy_max_hulls(
         self,
         approximation="convex_hull" if approximation is None else approximation,
         allow_moving_triangle_mesh=allow_moving_triangle_mesh,
+        heightfield_resolution=heightfield_resolution,
         max_hulls=max_hulls,
         acd_method=acd_method,
         force_sdf=force_sdf,

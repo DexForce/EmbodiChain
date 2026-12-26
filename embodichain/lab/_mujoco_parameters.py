@@ -28,17 +28,12 @@ __all__ = ["DIFF_MUJOCO_PARAM_KEYS", "DiffMuJoCoParamBinding", "DiffPhysicsParam
 
 
 def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
-    """Keep dense MuJoCo Warp constraint arrays on the same per-world stride."""
-    # DexSim's adjoint uses one stride for all constraints. MuJoCo Warp
-    # pads J, D and state to 16 rows but leaves type and force unpadded.
-    # Mismatched strides silently drop contact gradients after world zero.
+    """Align an explicit constraint budget. DexSim sizes omitted budgets at build."""
     options = solver.mujoco_options
     rows = options.get("njmax")
     if rows is None:
-        # Four pyramidal rows per contact plus space for joint limits.
-        contacts = max(options.get("nconmax") or 64, solver.adjoint.max_contacts or 0)
-        rows = 4 * contacts + 128
-    aligned = (rows + 15) // 16 * 16
+        return solver
+    aligned = (int(rows) + 15) // 16 * 16
     if options.get("njmax") == aligned:
         return solver
     return replace(solver, mujoco_options={**options, "njmax": aligned})
@@ -53,6 +48,7 @@ DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
     "geom_friction",
     "pair_solref",
     "geom_solref",
+    "gravity",
 )
 _PAIR_WIDTH_KEYS = frozenset({"pair_friction", "pair_solref", "geom_solref"})
 
@@ -64,7 +60,8 @@ class DiffPhysicsParamSpec:
     Args:
         group: Physics parameter group (one of :data:`DIFF_MUJOCO_PARAM_KEYS`).
         entity: Entity name (e.g. ``"pole"``, ``"box_geom"``, ``"hinge"``) or
-            zero-based integer row index inside ``group``.
+            zero-based integer row index inside ``group``. For ``gravity``, select
+            a single world axis (``"x"``, ``"y"``, ``"z"`` or index 0–2).
         bounds: Optional ``(lower, upper)`` bounds for Grad-AdvDR or constrained
             System ID. For 2-element groups (``pair_friction``, ``pair_solref``,
             ``geom_solref``), bounds may be scalar ``(lo, hi)`` or 2-tuples
@@ -85,6 +82,7 @@ class DiffPhysicsParamSpec:
         "geom_friction",
         "pair_solref",
         "geom_solref",
+        "gravity",
     ]
     entity: str | int
     bounds: tuple[Any, Any] | None = None

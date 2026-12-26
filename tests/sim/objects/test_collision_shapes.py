@@ -924,3 +924,71 @@ def test_newton_link_keeps_convex_pieces_and_triangle_types():
         SimpleNamespace(_physics_binding=binding), "arm", object_uid="robot"
     )
     assert len(enabled) == 1 and enabled[0].shape_type.name == "CONVEX"
+
+
+@pytest.mark.no_sim
+def test_heightfield_queries_read_cooked_grid_in_body_coordinates() -> None:
+    """The sampled grid and the authored triangle mesh can have different topology."""
+    import newton
+    import numpy as np
+    import warp as wp
+
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+    from embodichain.lab.sim.shapes import MeshCfg, MeshCollisionCfg
+    from embodichain.lab.sim.spawn.descriptors import rigid_desc_from_cfg
+
+    collision = MeshCollisionCfg.from_dict(
+        {"approximation": "heightfield", "heightfield_resolution": 0.25}
+    )
+    cfg = RigidObjectCfg(
+        uid="terrain",
+        body_type="static",
+        shape=MeshCfg(
+            vertices=[[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+            triangles=[[0, 1, 2]],
+            collision=collision,
+        ),
+    )
+    desc, _ = rigid_desc_from_cfg(cfg, newton_solver_type="dexuni")
+    assert desc.collisions[0].newton.convert_to_heightfield
+    assert desc.collisions[0].newton.heightfield_resolution == 0.25
+    with pytest.raises(ValueError, match="static Newton"):
+        rigid_desc_from_cfg(cfg)
+    with pytest.raises(ValueError, match="positive"):
+        MeshCollisionCfg(approximation="heightfield", heightfield_resolution=0.0)
+
+    builder = newton.ModelBuilder()
+    shape_id = builder.add_shape_heightfield(
+        heightfield=newton.Heightfield(
+            np.array([[0.0, 1.0], [2.0, 3.0]], dtype=np.float32),
+            nrow=2,
+            ncol=2,
+            hx=0.5,
+            hy=0.5,
+        ),
+        xform=wp.transform((3.0, 4.0, 1.0), wp.quat_identity()),
+    )
+    model = builder.finalize(device="cpu")
+    frame = np.eye(4)
+    frame[:3, 3] = (3.0, 4.0, 1.0)
+    terrain = RigidObject.__new__(RigidObject)
+    terrain.uid = "terrain"
+    terrain._entities = [
+        SimpleNamespace(
+            object_desc=desc,
+            native=lambda: None,
+            get_world_pose=lambda: frame,
+            _physics_binding=SimpleNamespace(
+                body_id=None,
+                shape_ids=(shape_id,),
+                _runtime=SimpleNamespace(model=model),
+            ),
+        )
+    ]
+    (grid,) = terrain.get_collision_shapes()
+    assert grid.shape_type == RigidBodyShape.MESH
+    torch.testing.assert_close(grid.local_pose, torch.eye(4))
+    torch.testing.assert_close(
+        grid.vertices[:, 2], torch.arange(4, dtype=torch.float32)
+    )
+    assert grid.triangles.tolist() == [[0, 1, 3], [0, 3, 2]]

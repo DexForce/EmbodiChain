@@ -298,22 +298,19 @@ class CableObject(BatchEntity):
         """
         raise NotImplementedError("A cable has no single rigid root pose.")
 
-    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+    def reset(self, env_ids: Sequence[int] | torch.Tensor | None = None) -> None:
         """Restore selected cable creation states and clear their pending loads.
 
-        This clears solver history in their owning worlds while preserving other
-        bodies and drive targets. Use manager reset for a whole episode, including
-        attached robots, other cables and runtime controls.
+        Only the selected cables lose their Dahl history. Fixed attachments
+        must remain compatible with the initial state. Use manager reset for
+        a whole episode, including robots, siblings and runtime controls.
 
         Args:
             env_ids: Selected environments; None selects all.
         """
         self._require_bound()
-        ids = self._resolve_env_ids(env_ids)
         assert self._data is not None
-        state = self._data.default_segment_state_w[ids].contiguous()
-        self.write_segment_state_to_sim(state, ids)
-        self.clear_wrenches(ids)
+        self._data.batch.reset(rows=env_ids)
 
     def destroy(self) -> None:
         """Reject individual removal; the manager releases the owning Scene."""

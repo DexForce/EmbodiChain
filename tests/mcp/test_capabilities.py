@@ -192,12 +192,18 @@ def test_prepare_and_execute_continuous_registry_policy(
             if kwargs["action"] == "status" and kwargs.get("robot") is None:
                 return {"physics_dt": 0.005}
             if kwargs["action"] == "step":
-                return {"steps": kwargs["steps"]}
+                return {
+                    "steps": kwargs["steps"],
+                    "moved": ["/cube"] if kwargs.get("watch") else [],
+                }
             if kwargs["action"] == "status" and kwargs.get("robot") == "/g1":
                 return {"adapter_report": {"state": "running", "metrics": {"vel": 0.5}}}
         return {"ok": True, "module": module, "kwargs": kwargs}
 
     session.invoke.side_effect = fake_invoke
+    session.invoke_cancellable.side_effect = (
+        lambda module, cancel, **args: session.invoke(module, **args)
+    )
 
     server = mcp_caps.create_server(
         session,
@@ -283,8 +289,10 @@ def test_prepare_and_execute_continuous_registry_policy(
             "command": "velocity",
             "values": {"vx": 0.6, "vy": 0.0, "yaw_rate": 0.0},
             "duration_s": 2.0,
+            "watch": True,
         },
     )
+    assert result["moved"] == ["/cube"]
     assert result["execution_mode"] == "continuous"
     assert result["steps"] == 400
 
@@ -295,6 +303,7 @@ def test_prepare_and_execute_continuous_registry_policy(
     ]
     assert len(step_calls) == 1
     assert step_calls[0]["steps"] == 400
+    assert step_calls[0]["watch"] is True
     assert "until" not in step_calls[0]
 
 
@@ -323,6 +332,9 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
         return {"ok": True}
 
     session.invoke.side_effect = fake_invoke
+    session.invoke_cancellable.side_effect = (
+        lambda module, cancel, **args: session.invoke(module, **args)
+    )
 
     server = mcp_caps.create_server(
         session, PLUGIN_CAPS, tmp_path / "data", include_registry=False
@@ -414,6 +426,9 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
         return {"ok": True}
 
     session_fail.invoke.side_effect = invoke_fail
+    session_fail.invoke_cancellable.side_effect = (
+        lambda module, cancel, **args: session_fail.invoke(module, **args)
+    )
     server_fail = mcp_caps.create_server(
         session_fail, caps_dir, tmp_path / "data1", include_registry=False
     )
@@ -451,6 +466,9 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
         return {"ok": True}
 
     session_finite.invoke.side_effect = invoke_finite
+    session_finite.invoke_cancellable.side_effect = (
+        lambda module, cancel, **args: session_finite.invoke(module, **args)
+    )
     server_finite = mcp_caps.create_server(
         session_finite, caps_dir, tmp_path / "data2", include_registry=False
     )
@@ -601,6 +619,9 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
             raise AssertionError(f"Unexpected action: {action}")
 
         session.invoke.side_effect = invoke_control
+        session.invoke_cancellable.side_effect = (
+            lambda module, cancel, **args: session.invoke(module, **args)
+        )
         return mcp_caps.create_server(
             session, caps_dir, tmp_path / "data", include_registry=False
         )
@@ -679,3 +700,57 @@ print("OK")
     )
     assert "OK" in result.stdout
     assert result.stderr == ""
+
+
+@pytest.mark.parametrize("blocked", ["command", "status", "step"])
+def test_capability_call_cancellation_reaches_session(
+    tmp_path: Path, blocked: str
+) -> None:
+    """A disconnected request must not submit the next host operation."""
+    import threading
+
+    pytest.importorskip("mcp.server")
+    from embodichain.mcp.capabilities import create_server
+
+    started = threading.Event()
+    stopped = threading.Event()
+    session = Mock()
+    actions = []
+
+    def pending(module: str, cancel: threading.Event, **args: Any) -> dict[str, Any]:
+        actions.append(args["action"])
+        if args["action"] != blocked:
+            return {"physics_dt": 0.005}
+        started.set()
+        cancel.wait()
+        stopped.set()
+        return {"steps": 3, "physics_dt": 0.005}
+
+    session.invoke_cancellable.side_effect = pending
+    server = create_server(session, PLUGIN_CAPS, tmp_path, include_registry=False)
+
+    async def interrupt() -> None:
+        task = asyncio.create_task(
+            server.call_tool(
+                "execute_capability",
+                {
+                    "capability": "fr3_hand_pick_place",
+                    "robot": "arm",
+                    "command": "pick",
+                },
+            )
+        )
+        while not started.is_set():
+            if task.done():
+                await task
+                pytest.fail("Tool returned before stepping")
+            await asyncio.sleep(0.001)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.to_thread(stopped.wait)
+
+    asyncio.run(interrupt())
+    order = ["command", "status", "step"]
+    assert actions == order[: order.index(blocked) + 1]
+    session.invoke.assert_not_called()

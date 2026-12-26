@@ -282,8 +282,13 @@ class RigidObjectGroup(BatchEntity):
         data = self.body_data
         if self.is_non_dynamic or not data.default_physical_properties_initialized:
             return
-        env, objects, _ = self._selected_indices(env_ids)
+        env, objects, rows = self._selected_indices(env_ids)
         if not env:
+            return
+        if data.body_view.is_newton_backend:
+            data.body_view._restore_newton_properties(
+                rows, data.default_mass, data.default_inertia, data.default_com_pose
+            )
             return
         env_index = torch.as_tensor(env, dtype=torch.long, device=self.device)
         obj_index = torch.as_tensor(objects, dtype=torch.long, device=self.device)

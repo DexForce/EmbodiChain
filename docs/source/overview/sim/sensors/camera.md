@@ -74,6 +74,29 @@ Retrieve sensor data using camera.get_data(). The data is returned as a dictiona
 
 *Note: `B` represents the number of environments (batch size).*
 
+## Highlight a selection in one view
+
+Use a unified Vulkan pipeline, for example `RenderCfg(renderer="fast-rt",
+pipeline_residency="lazy")`. For a preview camera set
+`CameraCfg(independent_selection=True, ...)` before creation. This allocates
+one framebuffer per view. Keep the default on training sensors to preserve
+batching. A pooled selection cannot address a subset of one shared target.
+
+Pass render IDs paired with mesh indices. Index
+`-1` selects every mesh. An empty selection clears the overlay.
+
+```python
+ids = block.get_render_ids(env_ids=[0])[0].tolist()
+preview.set_overlay_selection([(int(i), -1) for i in ids], env_ids=[0])
+preview.set_overlay_selection([], env_ids=[0])
+```
+
+For stereo cameras, set `eye="left"` or `eye="right"` to affect one view.
+To customize the overlay, provide `highlight_color`, `outline_color`
+(straight RGBA), `outline_width` (0–24 pixels) and `occluded_alpha_scale`
+(0–1) together. Custom selection changes the chosen RGB output even with
+helpers hidden. Keep training and recording cameras separate.
+
 ## Gaussian & Render Pipeline Controls
 
 When rendering 3D Gaussian Splatting scenes:

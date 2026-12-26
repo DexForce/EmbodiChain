@@ -417,6 +417,44 @@ def test_diff_mujoco_env_precision_and_named_param_gradients(precision: str) -> 
         env.close()
 
 
+def test_gravity_axis_gradients_are_per_world_and_leave_other_axes_unchanged() -> None:
+    from dexsim.engine.newton_physics import MuJoCoAdjointCfg
+
+    adjoint = MuJoCoAdjointCfg.for_verification(
+        trainable_params=("gravity",), params_batched=True, use_forward_cuda_graph=False
+    )
+    params = (
+        DiffPhysicsParamSpec("gravity", "z", bounds=(-12.0, -6.0)),
+        DiffPhysicsParamSpec("gravity", 0, batched=False),
+    )
+    env = _DiffCartpoleMuJoCoEnv(num_envs=3, adjoint_cfg=adjoint, params=params)
+    try:
+        dyn = env.mujoco_dynamics
+        state = dyn.default_mujoco_state().clone()
+        state[:, 1] = torch.tensor([0.20, 0.21, 0.22], device=env.device)
+        targets = torch.zeros((3, 1), device=env.device)
+        defaults = env.default_physics_params()
+        assert defaults["gravity:z"].shape == (3,)
+        assert defaults["gravity:0"].ndim == 0
+        z = torch.tensor([-9.8, -8.9, -7.7], device=env.device, requires_grad=True)
+
+        def step(g: torch.Tensor) -> torch.Tensor:
+            patch = env._param_binding.build_step_params({"gravity:z": g})
+            torch.testing.assert_close(
+                patch["gravity"][:, :2], torch.zeros((3, 2), device=env.device)
+            )
+            result, _ = dyn.step_mujoco(state, target=targets, params=patch)
+            return result[:, 3]
+
+        (grad,) = torch.autograd.grad(step(z).sum(), z)
+        with torch.no_grad():
+            fd = (step(z + 0.01) - step(z - 0.01)) / 0.02
+        assert torch.all(fd.abs() > 1e-5)
+        torch.testing.assert_close(grad, fd, rtol=0.01, atol=1e-5)
+    finally:
+        env.close()
+
+
 def test_batched_contact_force_mass_gradients_match_finite_difference() -> None:
     import warp as wp
     from dexsim.engine.newton_physics import MuJoCoAdjointCfg

@@ -152,6 +152,15 @@ use three inertia values per selected body. `set_com_pose()` uses one local
 `xyz + xyzw` pose per selection. Runtime write support depends on the backend
 and the prepared object's topology.
 
+### Static Newton terrain
+
+For a single-valued terrain surface use a static `RigidObjectCfg` with
+`MeshCfg(collision=MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=0.05), ...)`. Resolution is positive XY spacing in
+metres. The height map cannot represent overhangs. After preparation,
+`terrain.get_collision_shapes()` returns the sampled contact grid as an
+actor-local triangle mesh, including the solver's cell diagonals.
+
 ### Geometry & Body Type
 
 Choose the actor type and geometry when declaring the asset. Actor type is
@@ -160,6 +169,64 @@ Explicit composed visuals retain their
 prepared scale. Use `get_vertices()` and `get_triangles()` for mesh queries,
 and `get_collision_shapes()` to inspect the resolved collision geometry.
 `is_static` and `is_non_dynamic` describe the body's runtime actor type.
+
+### Edit Newton contact material
+
+After `sim.prepare()`, call the manager between steps. Omit `link_name`
+for a rigid object. Supply the asset-defined collision link for a robot.
+
+```python
+sim.set_newton_contact_properties("block", env_ids=[0], dynamic_friction=0.25)
+sim.set_newton_contact_properties(
+    "press", link_name="finger", env_ids=[0], dynamic_friction=0.8
+)
+```
+
+Only explicitly supplied fields change. The edit applies to every collision
+shape of each selected body or link. Existing contacts respond on
+the next physics step. The method returns the number of updated replicas.
+The solver must support the requested material fields. A missing collider,
+a field controlled by a registered schedule, or an unsupported field fails
+before writes. Set `condim`, `priority`, `solref` and collision masks before
+building the scene. Explicit pair settings can override a shape value.
+
+For N selected environments and L links, supply a scalar, one value per
+environment `(N,)` or `(N, 1)`, a common set of link values `(1, L)`, or
+an `(N, L)` tensor. Append a final axis of length five for `solimp`.
+The row order follows `env_ids`. A rigid body has one column. A single
+shared body requires all environments and has just one physical row.
+
+```python
+import torch
+
+rows = torch.tensor([3, 0], device=sim.device)
+sim.set_newton_contact_properties(
+    "block", env_ids=rows, dynamic_friction=[0.25, 0.75]
+)
+out = torch.empty((2, 1), device=sim.device)
+sim.get_newton_contact_properties(
+    "block", env_ids=rows, out={"dynamic_friction": out}
+)
+```
+
+`get_newton_contact_properties` reads live values from the first collision
+shape of each body or link. Request fields by their setter names. With no
+`fields` or `out` argument it returns a dictionary containing `dynamic_friction`.
+Reuse contiguous output tensors to avoid allocating results in a loop.
+GPU writes synchronize the selected values for validation and retention
+across scene rebuilds. Pass the same row and link order to reuse the index map.
+
+For MuJoCo diagnostics, `sim.get_newton_solver_friction("block", env_ids=rows)`
+reads the primary geom directly from the active solver. The CPU float32
+snapshot has shape `(N, 1, 3)` in sliding, torsional and rolling order.
+It synchronizes CUDA and must run outside graph capture. Explicit contact
+pairs can override the geom values.
+
+Newton resets restore changed mass, inertia and local centre-of-mass
+properties only on the selected rows. In pure MuJoCo with sleeping enabled,
+edits to local shapes or inertial properties can wake every tree in the
+affected worlds. Shared shapes or edits with unknown ownership can wake
+all worlds.
 
 ### Collision & Filtering
 

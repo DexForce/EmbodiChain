@@ -189,10 +189,10 @@ def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
         SimpleNamespace(robot=robot),
         profile,
         TrackingOptions(),
-        '<robot><link name="empty"/></robot>',
     )
     assert robot.root_props.self_collision_enabled
     assert robot.attrs.material_props.dynamic_friction == 0.83
+    assert set(robot.link_attrs) == {"foot"}
     assert robot.link_attrs["foot"].attrs.material_props.dynamic_friction == 0.7
     assert dict(zip(robot.init_qpos_joint_names, robot.init_qpos, strict=True)) == dict(
         zip(profile.joint_names, profile.rest, strict=True)
