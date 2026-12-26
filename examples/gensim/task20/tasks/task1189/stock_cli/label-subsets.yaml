@@ -1,0 +1,42 @@
+franka:
+  d60f5ca05d82ea02208b339b2c6461c7-291f8dd3f1c379402d250b03570ab9ec.pt:
+    source_pose_count: 3071
+    selected_float32_sha256: dc03d2e9101847f07ec2df42fae0e1ee85d61b4def2c493f8d75bda2a9cc1979
+    source_file_sha256: 85bcbbab1d804dfb40dcb908ffd373b5adad6e7003d4a882629e55cbd54c3409
+    selected_file_sha256: 04261c79328d73b11debc28bf4f647c5f8548d28b5555f0b58116806132fd004
+    indices:
+    - 3013
+    - 721
+    - 597
+  d60f5ca05d82ea02208b339b2c6461c7-c6add0808a501f67d1b3f9cb293d9dd7.pt:
+    source_pose_count: 3107
+    selected_float32_sha256: 22045b4be8315d5f8926bff9df35215267acbbb51729ff2a77be6df54c8d222b
+    source_file_sha256: 16311ccd2ad96fde4d0379434ce3c3748320961afdecd053db27b5c1f3e198ca
+    selected_file_sha256: 863ef37519499a96e644774465a249c711bf2c954a5770bec1db47435e97dde9
+    indices:
+    - 612
+ur10:
+  d60f5ca05d82ea02208b339b2c6461c7-9eb6600fcf32bb452585b8edab2646e8.pt:
+    source_pose_count: 3157
+    selected_float32_sha256: 7fe13fcb179b4e3b1c261bf0d02a743d57c11a4743c5994f7ec74e0461114010
+    source_file_sha256: 66d70856c845127b8a885a282d5f41c32da02578dd3152f4fa8e5d120453e7a5
+    selected_file_sha256: eec0c75957d477f36353a91a6ab028ba6329fa393dbf5241df4d4d1e5cf92e00
+    indices:
+    - 443
+  d60f5ca05d82ea02208b339b2c6461c7-aa1028334b58de57dcf5efbaa0f83da7.pt:
+    source_pose_count: 3106
+    selected_float32_sha256: cf2a05945ce6c0cfd39f25e06049bf3223c85d3bc191dd85861c23eba66baad7
+    source_file_sha256: d1aa17d31295cb7e7742e41a85713acbda5ea82cc979dbbbaaa12497ea3e73d8
+    selected_file_sha256: c4b989f347528d788dfa4d022f1c2e0db33265f04dab7ec12432cdf2c5f0324b
+    indices:
+    - 2985
+    - 305
+    - 658
+tianji:
+  86c55e364a62503bb596091649a96627-c134fd2e0711d55e5f59de0e7e2daba9.pt:
+    source_pose_count: 3941
+    selected_float32_sha256: 471ba515814e99a27f2ce00e59fdaaeaa6feeea15693138c353e35a3a2c3e3f8
+    source_file_sha256: 84f167bf0ad21470c73467c8eaa0b133b0aac481c1b953cb2fd57017b42f82b2
+    selected_file_sha256: cb759fb4e8b93c8eed9597c1b261752604d08d6a767e3a8981f80abc9afb4053
+    indices:
+    - 3257

@@ -1,0 +1,16 @@
+base: frozen-assets/TianjiMarvin/robot_with_ee_acd.urdf
+output: robot_with_ee_acd-shoulder-root.urdf
+sha256: 9087bbfeede4d0064b743a854c78e12d7adb33a491df72945a470aa7ebaa16d6
+joint_origins:
+  - joint: SHOULDER_PITCH_L_J1
+    before: "0.2215 2.9142E-05 1.121"
+    after: "0 2.9142E-05 1.121"
+  - joint: SHOULDER_PITCH_R_J1
+    before: "-0.2215 2.9142E-05 1.121"
+    after: "0 2.9142E-05 1.121"
+  - joint: TORSO_TO_LEFT_ARM_CONNECTOR
+    before: "2.9142E-05 0 -1.121"
+    after: "2.9142E-05 0.2215 -1.121"
+  - joint: TORSO_TO_RIGHT_ARM_CONNECTOR
+    before: "2.9142E-05 0 -1.121"
+    after: "2.9142E-05 -0.2215 -1.121"

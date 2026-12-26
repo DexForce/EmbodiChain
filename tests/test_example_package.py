@@ -77,10 +77,18 @@ def test_new_example_and_resources_are_packaged_without_registration(
     (root / "new_family/__pycache__/demo.pyc").write_bytes(b"cache")
     (root / ".hidden").mkdir()
     (root / ".hidden/secret.py").write_text("hidden")
+    for name in ("assets/mesh.glb", "runs/diagnostics/data.parquet"):
+        generated = root / "gensim/task20" / name
+        generated.parent.mkdir(parents=True)
+        generated.write_bytes(b"local data")
+    (root / "gensim/task20/sources.yaml").write_text("repository: test\n")
     monkeypatch.setattr(package_setup, "THIS_DIR", tmp_path)
     monkeypatch.setattr(package_setup, "EXAMPLES_DIR", root)
     files = {destination: sources for destination, sources in get_example_data_files()}
     assert files == {
+        "share/embodichain/examples/gensim/task20": [
+            "examples/gensim/task20/sources.yaml"
+        ],
         "share/embodichain/examples/new_family": ["examples/new_family/demo.py"],
         "share/embodichain/examples/new_family/configs": [
             "examples/new_family/configs/default.yaml"

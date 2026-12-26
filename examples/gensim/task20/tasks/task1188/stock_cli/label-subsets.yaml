@@ -1,0 +1,138 @@
+franka:
+  d60f5ca05d82ea02208b339b2c6461c7-3eb1be4d150fdd24553b965ce41d39fe.pt:
+    source_pose_count: 6542
+    selected_float32_sha256: 98ffc7360c377b08159c84ed138c3749b3554c6ce503a6431866517542b2d2cd
+    source_file_sha256: c7fc284a3db9429ce4bf27919cde76a2aa8e95d512b3441226e2d26c468afef3
+    selected_file_sha256: 8064f5773deb6669e8a857ceabadcc34f2e8c03031707f45e82e0b5c0a8e4a3d
+    indices:
+    - 4796
+  d60f5ca05d82ea02208b339b2c6461c7-4322beea2a357b9485dd2441b047fca1.pt:
+    source_pose_count: 3442
+    selected_float32_sha256: d8aeda4994dccb72307752e440c26898d252f43c73ffaf9fe4254878bde9ab6e
+    source_file_sha256: 5a720fd2f01dbfd492439743987f404e2a55a3f287d95fd78b0946b467c89461
+    selected_file_sha256: f1f8f8144ad0d7fdb19f019f072e6a4d5c35fc1cfba267e5e6c5ed3f0e311ac4
+    indices:
+    - 90
+    - 106
+    - 249
+    - 365
+    - 423
+    - 434
+    - 452
+    - 474
+    - 538
+    - 559
+    - 590
+    - 606
+    - 631
+    - 796
+    - 798
+    - 813
+    - 857
+    - 861
+    - 887
+    - 898
+    - 911
+    - 927
+    - 947
+    - 976
+    - 1012
+    - 1097
+    - 1115
+    - 1133
+    - 1146
+    - 1291
+    - 1296
+    - 1304
+    - 1363
+    - 1364
+    - 1519
+    - 1521
+    - 1523
+    - 1537
+    - 1549
+    - 1601
+    - 1606
+    - 1621
+    - 1653
+    - 1684
+    - 1718
+    - 1736
+    - 1744
+    - 1747
+    - 1804
+    - 1846
+    - 1861
+    - 1904
+    - 1940
+    - 1947
+    - 2007
+    - 2017
+    - 2035
+    - 2058
+    - 2126
+    - 2127
+    - 2167
+    - 2192
+    - 2328
+    - 2523
+    - 2540
+    - 2541
+    - 2543
+    - 2685
+    - 2697
+    - 2698
+    - 2707
+    - 2798
+    - 2869
+    - 2879
+    - 2895
+    - 3362
+  d60f5ca05d82ea02208b339b2c6461c7-52f34ffa4c4d1609b3a02ef4a5a1422f.pt:
+    source_pose_count: 3388
+    selected_float32_sha256: bdb60cc9531f984315331e5f916af3f5afb86c970c1c99c8e6f6e391a5ef0511
+    source_file_sha256: 9a6bb40a7a69a1067451b51522b0c22d87b82973f3783714f6878c4d7d54d827
+    selected_file_sha256: c87ca48d808d7342d8741fa5c4163ce0ca17027d38fcfec48b8095ed60463b31
+    indices:
+    - 421
+ur10:
+  d60f5ca05d82ea02208b339b2c6461c7-620c56bee340e35b8f9140ba4edc0578.pt:
+    source_pose_count: 5219
+    selected_float32_sha256: ce8dc6d2e96aed73d3a2bb912e984fafb7e48ccf400b8da16157622981643cae
+    source_file_sha256: aa3e4db24e3dd85aba4ba6bbd3c3d3fe4653c511a6d05a4cec26a34f6740b01b
+    selected_file_sha256: 605d9e2595d5eeab4410ea5639a8a4b073c8bb5c8c988ee13b45df7ca0c0b454
+    indices:
+    - 1565
+    - 5209
+  d60f5ca05d82ea02208b339b2c6461c7-735f54873c212fd9919c7902ad954a91.pt:
+    source_pose_count: 6429
+    selected_float32_sha256: 9d8833710e7c9f599130559a928396737c65d7a8bdaf5e4cf9b0f2c3e948cddc
+    source_file_sha256: c10365f6850a19ecedf2c35b5f960b87c5a03b866187101845f1af4bfc270998
+    selected_file_sha256: c7a872535a29aa6d3013fb976a7c4a14c91d33b51439df7f87fb443ae3e836b0
+    indices:
+    - 1172
+  d60f5ca05d82ea02208b339b2c6461c7-bb7be73fd07d44661284095e724a803e.pt:
+    source_pose_count: 5164
+    selected_float32_sha256: bc67d84de06c676aa30cd71c633884d7b7a8cea0ca8fe8ed302db6e15bab25ab
+    source_file_sha256: 68661e1804eed6886d71329b402d39394e6bd85da51c50391651badaca8b9c0e
+    selected_file_sha256: 4812675bf6b2eeeb23492457c0696d7e3ed6fb9712ef4c273e567a830c007c41
+    indices:
+    - 1295
+tianji:
+  86c55e364a62503bb596091649a96627-2d9ec9e28ef9a7e1ba66bbecd937eb44.pt:
+    source_pose_count: 1823
+    selected_float32_sha256: 46ce6f2453a4e93785958b4f395b1e0ffa44e04b48006f09e4b4bc768119f2d6
+    source_file_sha256: 9dd22e3c5e3cb2f7469e0b57063d7a8544c9914b5e09134e001c884eed3e1722
+    selected_file_sha256: dfebc2412cfcd04e5ab570451872d63b4688db96e530c89085d892d5e071fab6
+    indices:
+    - 1618
+  86c55e364a62503bb596091649a96627-6e87dedef9e5dc0cf3471c7c151a1cf4.pt:
+    source_pose_count: 992
+    selected_float32_sha256: f9db0ee6db92ab80b3dd979a6f5fdddf57b8f93edba85af16a493acae2a22bf7
+    source_file_sha256: d8c6160e1dd11a80570d994725602ce4703804ba9acb0b60199a71373c1f1f48
+    selected_file_sha256: d8c6160e1dd11a80570d994725602ce4703804ba9acb0b60199a71373c1f1f48
+  86c55e364a62503bb596091649a96627-7427dec1798791d4804b3537e19908ca.pt:
+    source_pose_count: 1791
+    selected_float32_sha256: e4a94e893bdab528581b95ff4b68675a1e429bc040c58162043c4fdfc588def3
+    source_file_sha256: 267c31e40359f15db3ec3dcd0b4e5d62009db29b04947dee2ccda842d0ebe524
+    selected_file_sha256: 267c31e40359f15db3ec3dcd0b4e5d62009db29b04947dee2ccda842d0ebe524
