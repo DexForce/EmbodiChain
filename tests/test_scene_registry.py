@@ -55,6 +55,9 @@ def test_official_scene_catalog_metadata_and_invariants(
     specs = sr.list_scene_specs()
     scene_ids = {spec.scene_id for spec in specs}
     assert {
+        "robocasa-kitchen",
+        "industrial-assembly-workbench",
+        "locomotion-terrain-course",
         "kitchen-appliance-workcell",
         "cabinet-storage-workcell",
         "tabletop-four-bases",
@@ -100,7 +103,9 @@ def test_scene_filtering_and_compatibility_rejection(
     interactive_ids = {s.scene_id for s in sr.list_scene_specs(interactive=True)}
     assert interactive_ids == {
         "cabinet-storage-workcell",
+        "industrial-assembly-workbench",
         "kitchen-appliance-workcell",
+        "robocasa-kitchen",
         "tabletop-four-bases",
     }
 
@@ -302,4 +307,94 @@ main(["playground", "demo", "info", "rp1-carry-step"])
     )
     assert "kitchen-appliance-workcell" in result.stdout
     assert "rp1-carry-step" in result.stdout
+    assert result.stderr == ""
+
+
+def test_scene_params_fingerprint_anchor_euler_and_extended_compatibility(
+    isolated_scene_registry: dict[str, list[Any]],
+) -> None:
+    """SceneParamSpec validation, fingerprints, anchor Euler conversion, and extended checks."""
+    assembly = sr.get_scene_spec("industrial-assembly-workbench")
+    resolved = sr.validate_scene_params(
+        assembly, {"hole_shape": "hex", "clearance_mm": 1.5, "part_count": 3}
+    )
+    assert resolved["hole_shape"] == "hex"
+    assert resolved["clearance_mm"] == pytest.approx(1.5)
+    assert resolved["part_count"] == 3
+    assert resolved["include_drawer"] is True
+
+    with pytest.raises(ValueError, match="Unknown parameter"):
+        sr.validate_scene_params(assembly, {"bogus_param": 1})
+    with pytest.raises(ValueError, match="must be one of"):
+        sr.validate_scene_params(assembly, {"hole_shape": "triangle"})
+    with pytest.raises(ValueError, match="exceeds maximum"):
+        sr.validate_scene_params(assembly, {"clearance_mm": 25.0})
+
+    fp_a = assembly.fingerprint(params={"hole_shape": "round"}, seed=0)
+    fp_a_repeat = assembly.fingerprint(params={"hole_shape": "round"}, seed=0)
+    fp_b = assembly.fingerprint(params={"hole_shape": "hex"}, seed=0)
+    fp_c = assembly.fingerprint(params={"hole_shape": "round"}, seed=7)
+    assert fp_a == fp_a_repeat
+    assert fp_a != fp_b
+    assert fp_a != fp_c
+
+    mount = assembly.anchor_map()["robot_mount_front"]
+    euler = mount.to_euler_xyz_deg()
+    assert euler == pytest.approx((0.0, 0.0, 90.0), abs=1e-3)
+
+    bad_pack = sr.check_scene_compatibility(
+        assembly,
+        presentation_pack="nonexistent-pack",
+        expansion_preset="nonexistent-preset",
+        params={"hole_shape": "bad-shape"},
+    )
+    assert not bad_pack.compatible
+    assert any("presentation pack" in r for r in bad_pack.reasons)
+    assert any("expansion preset" in r for r in bad_pack.reasons)
+    assert any("hole_shape" in r for r in bad_pack.reasons)
+
+
+def test_extensions_scenes_runtime_providers_never_import_policy_or_playground() -> (
+    None
+):
+    """Importing official scene providers must remain isolated from policy/playground/tasks."""
+    root = Path(__file__).resolve().parents[1]
+    script = """
+import importlib.abc
+import sys
+
+class RejectForbiddenDeps(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.startswith((
+            "embodichain.lab.policy",
+            "embodichain.extensions.playground",
+            "embodichain.extensions.tasks",
+        )):
+            raise AssertionError("extensions.scenes imported forbidden module: " + fullname)
+
+sys.meta_path.insert(0, RejectForbiddenDeps())
+from embodichain.scene_registry import get_scene_spec
+from embodichain.lab.sim.scene.provider import resolve_scene_provider
+
+for sid in (
+    "robocasa-kitchen",
+    "industrial-assembly-workbench",
+    "locomotion-terrain-course",
+    "kitchen-appliance-workcell",
+    "cabinet-storage-workcell",
+    "tabletop-four-bases",
+    "demo-studio",
+):
+    prov = resolve_scene_provider(get_scene_spec(sid))
+    assert prov is not None
+"""
+    env = {"PYTHONPATH": f"{root}:{root / 'extensions' / 'src'}"}
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     assert result.stderr == ""

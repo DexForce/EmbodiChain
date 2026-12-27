@@ -136,7 +136,7 @@ using the file-owned `physics` backend (never switching backends), supports
 `entity_overrides`, `offline`, and `data_root`, merges task-level entities by
 UID while rejecting duplicate UIDs, and resolves `embodiment.anchor` against
 the scene's named `SceneAnchorSpec` entries to fill `init_pos`/`init_rot`
-(explicit `overrides.init_pos`/`init_rot` retain precedence). This is not
+(combining `embodiment.anchor` with `overrides.init_pos`/`init_rot` fails closed). This is not
 coupled to Task Program: an import-registered handwritten-demo task can reuse
 an embodiment's simulation robot and sensor suite while keeping its events,
 observations, objects, and Python demo logic task-local. Ordinary component

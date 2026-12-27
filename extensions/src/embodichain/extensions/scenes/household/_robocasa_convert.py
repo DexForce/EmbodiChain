@@ -239,12 +239,35 @@ def _scene_cache_dir(data_root: Path, preset: str) -> Path:
     return data_root / "robocasa365_scenes" / f"v1-{preset}"
 
 
+def _hide_nonvisual_robocasa_prims(usd_path: Path, model: Any) -> None:
+    """Mark collision-only and alpha=0 region prims invisible while preserving physics."""
+    from pxr import Usd, UsdGeom, UsdPhysics
+
+    stage = Usd.Stage.Open(str(usd_path))
+    geom_alpha: dict[str, float] = {}
+    geom_group: dict[str, int] = {}
+    for gid in range(model.ngeom):
+        gname = model.geom(gid).name
+        if gname:
+            geom_alpha[gname] = float(model.geom_rgba[gid, 3])
+            geom_group[gname] = int(model.geom_group[gid])
+
+    for prim in stage.Traverse():
+        if not prim.IsA(UsdGeom.Gprim):
+            continue
+        name = prim.GetDisplayName() or prim.GetName()
+        is_region = "_reg_" in name or name.endswith("_reg")
+        is_collision_only = prim.HasAPI(UsdPhysics.CollisionAPI) and (
+            geom_group.get(name, 1) == 0 or geom_alpha.get(name, 1.0) <= 1e-3
+        )
+        is_transparent_helper = geom_alpha.get(name, 1.0) <= 1e-3
+        if is_region or is_collision_only or is_transparent_helper:
+            UsdGeom.Imageable(prim).CreatePurposeAttr(UsdGeom.Tokens.guide)
+            UsdGeom.Imageable(prim).MakeInvisible()
+    stage.GetRootLayer().Save()
+
+
 def _find_converter_python(robocasa_cache_root: Path, sources_mod: Any) -> Path:
-    # Reuse any pre-installed converter-py312 venv inside the robocasa365 cache
-    # to avoid re-creating venvs when already provisioned.
-    for candidate in sorted(robocasa_cache_root.glob("v1-*/converter-py*/bin/python")):
-        if candidate.is_file():
-            return candidate.resolve()
     bundle_cache = robocasa_cache_root / sources_mod._BUNDLE_VERSION
     bundle_cache.mkdir(parents=True, exist_ok=True)
     return sources_mod._converter(bundle_cache)
@@ -326,6 +349,50 @@ def prepare_robocasa_robot_free_scene(
         xml_raw, ep_meta, states, _actions = prepare_mod._read_episode(
             members.__getitem__, task_spec["episode"], task
         )
+        # Extract the robot's TRUE in-room initial floor pose from episode states[0]
+        # before stripping robot bodies, since MJCF default body pos can be outside
+        # the room prior to applying mobilebase0 slide joints.
+        spawn_pos_from_state: list[float] | None = None
+        spawn_quat_from_state: list[float] | None = None
+        try:
+            full_xml = deepcopy(xml_raw)
+            full_files = {
+                "/".join(prepare_mod._source_asset(filename))
+                for node in full_xml.iter()
+                if (filename := node.get("file")) is not None
+            }
+            assets_dir = bundle_cache / "assets"
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            sources_mod._cache_assets(
+                full_files, assets_dir, working / "staging_full", pool
+            )
+            prepare_mod._resolve_source_files(
+                full_xml, assets_dir / "robocasa", assets_dir / "robosuite"
+            )
+            full_model = mj.MjModel.from_xml_string(
+                ET.tostring(full_xml, encoding="unicode")
+            )
+            full_data = mj.MjData(full_model)
+            if len(states) > 0 and states.shape[1] >= 1 + full_model.nq:
+                full_data.qpos[:] = states[0, 1 : 1 + full_model.nq]
+                mj.mj_forward(full_model, full_data)
+                for candidate_name in (
+                    "robot0_base",
+                    "mobilebase0_base",
+                    "mobilebase0_support",
+                ):
+                    bid = mj.mj_name2id(
+                        full_model, mj.mjtObj.mjOBJ_BODY, candidate_name
+                    )
+                    if bid >= 0:
+                        pos = full_data.xpos[bid]
+                        w, x, y, z = map(float, full_data.xquat[bid])
+                        spawn_pos_from_state = [float(pos[0]), float(pos[1]), 0.0]
+                        spawn_quat_from_state = [x, y, z, w]
+                        break
+        except Exception:
+            spawn_pos_from_state = None
+
         cleaned_xml, strip_summary = strip_robot_from_mjcf(xml_raw)
 
         # Resolve only remaining non-robot asset references from RoboCasa cache.
@@ -369,6 +436,7 @@ def prepare_robocasa_robot_free_scene(
         converted_model = mj.MjModel.from_xml_path(str(source_xml))
         converted_usd = bundle / "KitchenScene.usdc"
         prepare_mod._normalise_usd(converted_usd, converted_model)
+        _hide_nonvisual_robocasa_prims(converted_usd, converted_model)
 
         # Compute accurate world positions of fixtures and free objects via mj_forward.
         mj_data = mj.MjData(converted_model)
@@ -384,9 +452,29 @@ def prepare_robocasa_robot_free_scene(
                     {"uid": bname, "pos": pos, "quat_xyzw": [x, y, z, w]}
                 )
 
+        # Compute room interior floor bounds from floor_* geoms in converted_model
+        # so spawn anchors and overview cameras are guaranteed strictly inside walls.
+        floor_min = np.array([np.inf, np.inf], dtype=np.float64)
+        floor_max = np.array([-np.inf, -np.inf], dtype=np.float64)
+        for gid in range(converted_model.ngeom):
+            gname = (converted_model.geom(gid).name or "").lower()
+            if "floor" in gname and "backing" not in gname:
+                gpos = mj_data.geom_xpos[gid][:2]
+                gsize = converted_model.geom_size[gid][:2]
+                floor_min = np.minimum(floor_min, gpos - gsize)
+                floor_max = np.maximum(floor_max, gpos + gsize)
+        has_floor_bounds = bool(
+            np.isfinite(floor_min).all() and np.isfinite(floor_max).all()
+        )
+        room_center = (
+            ((floor_min + floor_max) * 0.5).tolist()
+            if has_floor_bounds
+            else [float(focus_pos[0]), float(focus_pos[1])]
+        )
+
         # Compute fixture target point if available for camera framing.
         fixture_refs = ep_meta.get("fixture_refs", {})
-        focus_pos = [0.0, 0.0, 0.9]
+        focus_pos = [room_center[0], room_center[1], 0.9]
         for ref_name in fixture_refs.values():
             if not isinstance(ref_name, str):
                 continue
@@ -395,19 +483,59 @@ def prepare_robocasa_robot_free_scene(
                     focus_pos = mj_data.xpos[bid].tolist()
                     break
 
-        spawn_pos = strip_summary["robot_spawn_pos"]
-        spawn_quat = strip_summary["robot_spawn_quat_xyzw"]
-        # Frame camera slightly behind and above the robot mount looking toward focus.
-        cam_eye = [
-            float(spawn_pos[0]) + 1.15,
-            float(spawn_pos[1]) - 1.35,
-            1.85,
-        ]
-        cam_target = [
-            float(focus_pos[0]),
-            float(focus_pos[1]),
-            max(0.85, float(focus_pos[2])),
-        ]
+        spawn_pos = spawn_pos_from_state or strip_summary["robot_spawn_pos"]
+        spawn_quat = spawn_quat_from_state or strip_summary["robot_spawn_quat_xyzw"]
+        if has_floor_bounds:
+            in_room = (
+                floor_min[0] + 0.3 <= spawn_pos[0] <= floor_max[0] - 0.3
+                and floor_min[1] + 0.3 <= spawn_pos[1] <= floor_max[1] - 0.3
+            )
+            if not in_room:
+                # Place robot mount 1.1 m in front of focus_pos toward room center.
+                vec_x = room_center[0] - float(focus_pos[0])
+                vec_y = room_center[1] - float(focus_pos[1])
+                vlen = max(float(np.hypot(vec_x, vec_y)), 1e-3)
+                sx = float(
+                    np.clip(
+                        float(focus_pos[0]) + (vec_x / vlen) * 1.15,
+                        floor_min[0] + 0.6,
+                        floor_max[0] - 0.6,
+                    )
+                )
+                sy = float(
+                    np.clip(
+                        float(focus_pos[1]) + (vec_y / vlen) * 1.15,
+                        floor_min[1] + 0.6,
+                        floor_max[1] - 0.6,
+                    )
+                )
+                spawn_pos = [sx, sy, 0.0]
+
+        # Frame camera strictly inside the kitchen room overlooking island & fixture.
+        if has_floor_bounds:
+            cam_x = float(
+                np.clip(
+                    room_center[0] * 0.65 + float(focus_pos[0]) * 0.35 - 0.85,
+                    floor_min[0] + 0.55,
+                    floor_max[0] - 0.55,
+                )
+            )
+            cam_y = float(
+                np.clip(
+                    room_center[1] * 0.65 + float(focus_pos[1]) * 0.35 - 1.15,
+                    floor_min[1] + 0.55,
+                    floor_max[1] - 0.55,
+                )
+            )
+            cam_eye = [cam_x, cam_y, 2.05]
+            cam_target = [
+                float(focus_pos[0]) * 0.6 + room_center[0] * 0.4,
+                float(focus_pos[1]) * 0.6 + room_center[1] * 0.4,
+                0.95,
+            ]
+        else:
+            cam_eye = [float(spawn_pos[0]) + 0.6, float(spawn_pos[1]) - 0.8, 1.85]
+            cam_target = [float(focus_pos[0]), float(focus_pos[1]), 0.95]
 
         scene_meta = {
             "schema": "embodichain.robocasa-scene/v1",

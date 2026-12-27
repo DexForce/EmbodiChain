@@ -41,7 +41,7 @@ def build_presentation_bundle(
     pack_id: str | None,
     *,
     artifact_paths: Mapping[str, Path],
-    room_offset: tuple[float, float, float] = (0.0, 0.0, 0.0),
+    room_offset: tuple[float, float, float] = (0.0, 0.0, -0.004),
 ) -> tuple[Any | None, tuple[Any, ...]]:
     """Build ``(presentation_fragment, lights)`` for a visual presentation pack."""
     from embodichain.lab.sim.cfg import LightCfg, VisualObjectCfg
@@ -53,17 +53,17 @@ def build_presentation_bundle(
             LightCfg(
                 uid="outdoor_sun",
                 light_type="sun",
-                color=(1.0, 0.97, 0.90),
-                intensity=2.6,
-                direction=(-0.45, 0.35, -1.0),
+                color=(1.0, 0.96, 0.88),
+                intensity=2.8,
+                direction=(-0.68, 0.42, -0.62),
             ),
             LightCfg(
                 uid="outdoor_sky_fill",
                 light_type="point",
                 color=(0.76, 0.86, 1.0),
-                intensity=8.0,
-                radius=24.0,
-                init_pos=(4.0, -4.0, 6.0),
+                intensity=7.5,
+                radius=28.0,
+                init_pos=(6.0, -6.0, 8.0),
             ),
         )
         return None, lights

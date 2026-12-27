@@ -687,9 +687,66 @@ def test_playground_demo_info_and_run_dispatch(
             ["run", "--scene", "demo-studio", "--demo", "rp1-carry-step"]
         )
     assert exc_info.value.code == 2
-    assert "either --scene or --demo" in capsys.readouterr().err
+    assert "only one of --scene, --gensim, or --demo" in capsys.readouterr().err
 
     with pytest.raises(SystemExit) as exc_info:
         playground_cli.main(["run", "g1-flat-ppo-newton", "--viser"])
     assert exc_info.value.code == 2
     assert "--viser is supported" in capsys.readouterr().err
+
+
+def test_playground_scene_info_validate_and_export_gensim_cli(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CLI exposes scene params/regions/presets, contract validation flags, and export-gensim."""
+    cli.main(
+        ["playground", "scene", "info", "locomotion-terrain-course", "--no-cache-check"]
+    )
+    info_text = capsys.readouterr().out
+    assert "Fingerprint:" in info_text
+    assert "Parameters (" in info_text
+    assert "Semantic Regions (" in info_text
+    assert "Expansion Presets (" in info_text
+    assert "Presentation Packs (" in info_text
+
+    export_dir = tmp_path / "locomotion_export"
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "export-gensim",
+            "locomotion-terrain-course",
+            "--output",
+            str(export_dir),
+            "--seed",
+            "3",
+            "--offline",
+            "--json",
+        ]
+    )
+    exported = json.loads(capsys.readouterr().out)
+    assert exported["scene_id"] == "locomotion-terrain-course"
+    assert (export_dir / "scene_config.json").is_file()
+    assert (export_dir / "scene_graph.json").is_file()
+    assert (export_dir / "terrain.npz").is_file()
+
+    cli.main(
+        [
+            "playground",
+            "scene",
+            "validate",
+            "locomotion-terrain-course",
+            "--check-expansion",
+            "--check-gym",
+            "--check-gensim-export",
+            "--offline",
+            "--json",
+        ]
+    )
+    val_report = json.loads(capsys.readouterr().out)
+    assert val_report["passed"] is True
+    names = {c["name"]: c["status"] for c in val_report["checks"]}
+    assert names["contract.gym_adapter"] == "passed"
+    assert names["contract.expansion"] == "passed"
+    assert names["contract.gensim_export_roundtrip"] == "passed"

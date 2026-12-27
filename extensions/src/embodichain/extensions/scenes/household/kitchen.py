@@ -199,19 +199,19 @@ class RobocasaKitchenSceneProvider:
                 "main_counter",
                 size=(1.96, 0.72, counter_h),
                 center_xy=(0.0, 0.40),
-                base_color=[0.84, 0.81, 0.76, 1.0],
+                base_color=[0.74, 0.62, 0.48, 1.0],
             ),
             make_counter_cfg(
                 "side_counter",
                 size=(0.68, 1.18, counter_h),
                 center_xy=(-1.32, -0.25),
-                base_color=[0.80, 0.77, 0.72, 1.0],
+                base_color=[0.70, 0.58, 0.45, 1.0],
             ),
             make_counter_cfg(
                 "island_counter",
                 size=(1.16, 0.56, counter_h),
                 center_xy=(0.25, -1.45),
-                base_color=[0.74, 0.72, 0.69, 1.0],
+                base_color=[0.46, 0.52, 0.58, 1.0],
             ),
             make_static_box_cfg(
                 "backsplash_wall",

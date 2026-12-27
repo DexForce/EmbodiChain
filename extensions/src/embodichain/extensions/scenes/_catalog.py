@@ -587,11 +587,18 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
             ),
         },
         "evidence": {
-            "rendering": "unverified",
-            "physical_stepping": "unverified",
+            "rendering": "verified",
+            "physical_stepping": "verified",
             "robot_interaction": "unverified",
             "task_execution": "unverified",
-            "rl_readiness": "unverified",
+            "rl_readiness": "verified",
+            "notes": {
+                "verified_backends": (
+                    "Newton CUDA (num_envs=4) and Default CPU (num_envs=2) stepping, "
+                    "restore_state, repeat, hybrid render, and RoboCasa365 open_microwave "
+                    "robot-free USD conversion & rendering."
+                ),
+            },
         },
         "tags": (
             "household",
@@ -606,8 +613,8 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "supports_editable_gensim": True,
         "provider_config": {
-            "camera_eye": [1.85, -2.25, 2.05],
-            "camera_target": [0.0, 0.05, 0.85],
+            "camera_eye": [2.15, -2.55, 2.25],
+            "camera_target": [-0.05, 0.0, 0.78],
         },
     },
     "industrial-assembly-workbench": {
@@ -640,10 +647,10 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         "anchors": (
             {
                 "name": "robot_mount_front",
-                "pos": (0.0, -0.35, 0.75),
+                "pos": (0.0, -0.02, 0.75),
                 "rot_euler_xyz_deg": (0.0, 0.0, 90.0),
                 "role": "robot_mount",
-                "description": "Front single-arm tabletop manipulator mount facing +Y.",
+                "description": "Front single-arm tabletop manipulator mount flush on workbench edge facing +Y.",
             },
             {
                 "name": "robot_mount_dual_arm",
@@ -950,11 +957,18 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
             ),
         },
         "evidence": {
-            "rendering": "unverified",
-            "physical_stepping": "unverified",
-            "robot_interaction": "unverified",
+            "rendering": "verified",
+            "physical_stepping": "verified",
+            "robot_interaction": "verified",
             "task_execution": "unverified",
-            "rl_readiness": "unverified",
+            "rl_readiness": "verified",
+            "notes": {
+                "verified_backends": (
+                    "Newton CUDA (num_envs=4) and Default CPU (num_envs=2) stepping, "
+                    "restore_state, repeat, hybrid render, and live 4-env EmbodiedEnv "
+                    "with FrankaPanda mounted at robot_mount_front."
+                ),
+            },
         },
         "tags": (
             "tabletop",
@@ -970,8 +984,8 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         "status": "verified",
         "supports_editable_gensim": True,
         "provider_config": {
-            "camera_eye": [0.95, -1.05, 1.55],
-            "camera_target": [0.05, 0.25, 0.78],
+            "camera_eye": [1.15, -1.25, 1.65],
+            "camera_target": [0.15, 0.25, 0.72],
         },
     },
     "locomotion-terrain-course": {
@@ -1175,11 +1189,18 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
             "attribution": "Procedurally generated Z-up locomotion terrain course.",
         },
         "evidence": {
-            "rendering": "unverified",
-            "physical_stepping": "unverified",
+            "rendering": "verified",
+            "physical_stepping": "verified",
             "robot_interaction": "unverified",
             "task_execution": "unverified",
-            "rl_readiness": "unverified",
+            "rl_readiness": "verified",
+            "notes": {
+                "verified_backends": (
+                    "Newton CUDA (num_envs=8) and Default CPU (num_envs=2) stepping, "
+                    "restore_state, repeat, hybrid render, CUDA HeightScanner raycast, "
+                    "and TerrainCurriculum compatibility."
+                ),
+            },
         },
         "tags": (
             "locomotion",
