@@ -319,8 +319,8 @@ class NmgOfflinePlanner(OfflinePlanner):
         a_lim = torch.tensor(
             c.limits.acceleration_rad_s2, dtype=torch.float32, device=dev
         )
-        roll_v = v_lim if (condition_limits or retime_mode == "none") else None
-        roll_a = a_lim if (condition_limits or retime_mode == "none") else None
+        roll_v = v_lim if condition_limits else None
+        roll_a = a_lim if condition_limits else None
 
         goal_mask = _goal_mask_for_case(c, dev)
         goal_count = torch.full(

@@ -50,7 +50,9 @@ __all__ = [
     "SuiteSpec",
     "TrackSpec",
     "available_builtin_suites",
+    "default_methods_for_robot",
     "load_suite",
+    "parse_scene_spec",
     "stable_config_sha256",
 ]
 

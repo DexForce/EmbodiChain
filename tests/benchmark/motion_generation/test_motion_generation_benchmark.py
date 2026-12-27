@@ -1001,6 +1001,51 @@ def test_nmg_nominal_defaults_to_unretimed_and_separates_geometric_verdict() -> 
     nom_summary = summarize_method_outcomes("s", "piper", nom_spec, [res])
     assert nom_summary.limits_satisfied_rate is None
 
+    # Verify nmg_nominal and nmg_offline feed identical limit args to rollout() on 0.25x tight limits
+    tight_case = MotionCase(
+        case_id="nominal_vs_offline_tight",
+        robot_id="piper",
+        track="tight_limits",
+        stratum="interior",
+        seed=24,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q1.unsqueeze(1),
+        goal_position=fk1.tcp_position.unsqueeze(1),
+        goal_quaternion=fk1.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=MotionLimitSpec(
+            tuple(0.25 * v for v in robot.velocity_limit_rad_s),
+            tuple(0.25 * a for a in robot.acceleration_limit_rad_s2),
+            scale_tag="tight_0.25x",
+        ),
+    )
+    seen_rollout_kwargs: list[tuple[object, object]] = []
+
+    def _recording_rollout(*args, **kwargs):
+        seen_rollout_kwargs.append(
+            (kwargs.get("velocity_limit"), kwargs.get("acceleration_limit"))
+        )
+        return SimpleNamespace(
+            positions=torch.stack((q0, 0.5 * (q0 + q1), q1), dim=1),
+            lengths=torch.tensor([3]),
+            arrival_indices=torch.tensor([[2]]),
+            success=torch.tensor([True]),
+        )
+
+    off_planner = create_offline_planner(
+        MethodSpec(id="nmg_offline", adapter="nmg_offline", mode="offline"), ctx
+    )
+    planner._model = SimpleNamespace(rollout=_recording_rollout)
+    off_planner._model = SimpleNamespace(rollout=_recording_rollout)
+    _ = planner.plan(tight_case)
+    _ = off_planner.plan(tight_case)
+    assert seen_rollout_kwargs == [(None, None), (None, None)]
+
 
 def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
     tmp_path: Path,
@@ -1063,8 +1108,10 @@ def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
 @pytest.mark.gpu
 def test_curobo_multi_env_pure_pose_goal_reaches_all_replicated_arenas() -> None:
     """Verify CuroboOfflinePlanner EEF_MOVE transforms policy-reference poses into each replicated env world."""
-    if not torch.cuda.is_available():
-        pytest.skip("CUDA required for cuRobo")
+    import importlib.util
+
+    if not torch.cuda.is_available() or importlib.util.find_spec("curobo") is None:
+        pytest.skip("CUDA + cuRobo required for cuRobo multi-env pose test")
     from dataclasses import replace
 
     from embodichain.extensions.benchmarks.motion_generation.planners import (
