@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import gymnasium as gym
 import torch
@@ -39,11 +39,9 @@ from embodichain.extensions.models.dynamics.rwm import (
     TransitionReplay,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
+from embodichain.extensions.robots.motion import TrackingProfile
 from ._clearance import ActorCostCfg, SelfClearance
 from ._task import MotionTrackingTask
-
-if TYPE_CHECKING:
-    from embodichain.extensions.robots.motion import TrackingProfile
 
 __all__ = [
     "MotionModelCfg",
