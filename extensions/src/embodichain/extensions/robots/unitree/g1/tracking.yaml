@@ -72,3 +72,19 @@ negated_joints:
 - right_shoulder_yaw_joint
 - right_wrist_roll_joint
 - right_wrist_yaw_joint
+
+# Approximate collision capsules [start link, end link, radius in metres].
+clearance:
+  left_leg:
+    - [left_hip_roll_link, left_knee_link, 0.045]
+    - [left_knee_link, left_ankle_roll_link, 0.04]
+  right_leg:
+    - [right_hip_roll_link, right_knee_link, 0.045]
+    - [right_knee_link, right_ankle_roll_link, 0.04]
+  left_arm:
+    - [left_shoulder_roll_link, left_elbow_link, 0.04]
+    - [left_elbow_link, left_wrist_yaw_link, 0.035]
+  right_arm:
+    - [right_shoulder_roll_link, right_elbow_link, 0.04]
+    - [right_elbow_link, right_wrist_yaw_link, 0.035]
+  trunk: [[pelvis, torso_link, 0.115]]

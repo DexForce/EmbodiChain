@@ -21,6 +21,7 @@ from __future__ import annotations
 from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
 from embodichain.extensions.robots.motion import TrackingProfile, load_tracking_profile
 from embodichain.utils import configclass
+from ._curriculum import CurriculumCfg
 from ._task import MotionTrackingCfg
 
 __all__: list[str] = []
@@ -30,6 +31,10 @@ __all__: list[str] = []
 class TrackingOptions:
     """Motion source, controls and reset settings for the physical environment."""
 
+    compact_motion: bool = False
+    start_gap: float = 0.0
+    enable_self_collision: bool = False
+    curriculum: CurriculumCfg = CurriculumCfg()
     motion_path: str = ""
     quaternion_order: str = "xyzw"
     reference_displacement: bool = True
@@ -50,6 +55,10 @@ class TrackingOptions:
     task: MotionTrackingCfg = MotionTrackingCfg()
 
     def __post_init__(self) -> None:
+        if isinstance(self.curriculum, dict):
+            self.curriculum = CurriculumCfg(**self.curriculum)
+        if not 0 <= self.start_gap < float("inf"):
+            raise ValueError("Start clearance must be finite and nonnegative")
         if isinstance(self.task, dict):
             self.task = MotionTrackingCfg(**self.task)
         if isinstance(self.sampler, dict):

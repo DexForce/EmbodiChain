@@ -67,6 +67,7 @@ def evaluate(
     clips: str | list[str] | None = None,
     quaternion_order: str | None = None,
     seed: int = 10000,
+    start_gap: float | None = None,
     mode: str = "quality",
     num_envs: int | None = None,
     reference_policy: str | None = None,
@@ -125,6 +126,7 @@ def evaluate(
         trajectories=trajectories,
         quaternion_order=quaternion_order,
         seed=seed,
+        start_gap=start_gap,
         mode=mode,
         max_steps=max_steps,
     )
@@ -186,6 +188,11 @@ def main() -> None:
         help="Comma-separated evaluation clips; defaults to the checkpoint selection.",
     )
     parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
+    parser.add_argument(
+        "--start-gap",
+        type=float,
+        help="Minimum leg clearance at reset in metres, 0 for raw starts",
+    )
     parser.add_argument("--seed", type=int, default=10000)
     parser.add_argument(
         "--mode", choices=("quality", "physics-regression"), default="quality"

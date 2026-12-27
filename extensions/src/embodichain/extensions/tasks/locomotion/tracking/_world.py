@@ -51,6 +51,9 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         hidden_dims=tuple(cfg["hidden_dims"]),
         normalization_epsilon=cfg["normalization_epsilon"],
         amp_bfloat16=cfg["amp_bfloat16"],
+        semi_implicit=cfg.get("semi_implicit"),
+        body_loss=cfg.get("body_loss", 0.0),
+        body_links=env.profile.tracked_links if cfg.get("body_loss") else (),
     )
     return build_transition_model(
         env.urdf,
@@ -111,6 +114,8 @@ def measure(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
+    if getattr(env, "curriculum", None) is not None:
+        noise.masked_fill_(env.curriculum.exam_mask[:, None], 0)
     step = env.measured_step(before, action + noise)
     if "policy_action" in replay.extra_fields:
         step.extras["policy_action"] = step.policy_action

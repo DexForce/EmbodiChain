@@ -101,6 +101,7 @@ class TrackingProfile(MotionProfile):
     absolute_joints: tuple[str, ...] = ()
     model_weights: tuple[float, ...] = ()
     floor: dict | None = None
+    clearance: dict | None = None
     head: str | None = None
     head_geometry: tuple[float, ...] = ()
 

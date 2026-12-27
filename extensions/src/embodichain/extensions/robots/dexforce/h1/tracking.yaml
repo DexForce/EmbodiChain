@@ -210,3 +210,19 @@ floor:
   collision_props:
     rest_offset: 0.001
     contact_offset: 0.002
+
+# Approximate collision capsules [start link, end link, radius in metres].
+clearance:
+  left_leg:
+    - [l_hip_z_link, l_knee_y_link, 0.05]
+    - [l_knee_y_link, l_ankle_x_link, 0.045]
+  right_leg:
+    - [r_hip_z_link, r_knee_y_link, 0.05]
+    - [r_knee_y_link, r_ankle_x_link, 0.045]
+  left_arm:
+    - [l_shoulder_z_link, l_elbow_y_link, 0.045]
+    - [l_elbow_y_link, l_wrist_z_link, 0.04]
+  right_arm:
+    - [r_shoulder_z_link, r_elbow_y_link, 0.045]
+    - [r_elbow_y_link, r_wrist_z_link, 0.04]
+  trunk: [[waist_z_link, torso_link, 0.13]]

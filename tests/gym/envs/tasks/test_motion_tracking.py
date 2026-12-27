@@ -295,6 +295,37 @@ def test_reference_residual_bias_and_robot_relative_goal():
     )
 
 
+def test_initial_separation_preserves_clear_rows_and_unrelated_joints():
+    from embodichain.extensions.tasks.locomotion.tracking._start_state import (
+        LegSeparator,
+    )
+
+    parts = ['<robot name="slider"><link name="body"/>']
+    for name in ("alpha", "beta", "unrelated"):
+        parts.append(
+            f'<link name="{name}"/><joint name="{name}" type="prismatic"><parent link="body"/><child link="{name}"/><axis xyz="1 0 0"/><limit lower="-1" upper="1"/></joint>'
+        )
+    kin = TreeKinematics("".join(parts) + "</robot>", ["unrelated", "beta", "alpha"])
+    profile = SimpleNamespace(
+        tracked_links=("beta", "alpha"),
+        clearance={
+            "left_leg": [("alpha", "alpha", 0.05)],
+            "right_leg": [("beta", "beta", 0.05)],
+        },
+    )
+    separator = LegSeparator(kin, profile, 0.01)
+    q = torch.tensor([[0.23, -0.04, 0.04], [0.18, -0.08, 0.08], [0.34, 0.0, 0.0]])
+    original = q.clone()
+    with torch.inference_mode():
+        result = separator.project(q)
+    assert torch.equal(q, original) and torch.equal(result[1], q[1])
+    assert torch.equal(result[:, 0], q[:, 0])
+    assert ((result[:, 1] - result[:, 2]).abs() >= 0.11).all()
+    torch.testing.assert_close(
+        result[0, 1:], torch.tensor([-0.056, 0.056]), atol=1e-5, rtol=0.0
+    )
+
+
 def test_tracking_diagnostics_distinguish_alignment_and_failure_conditions():
     task, ref = task_and_state()
     state = {k: v.clone() for k, v in ref.items()}

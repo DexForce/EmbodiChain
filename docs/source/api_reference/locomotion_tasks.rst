@@ -203,3 +203,16 @@ Implementation reference
 
 .. automodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.prediction
    :members:
+
+.. rubric:: Training-clip screening
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.screening
+
+.. autosummary::
+
+   screen_checkpoint
+   ~embodichain.extensions.tasks.locomotion.tracking.evaluation.ranking.compare_screen
+
+.. autofunction:: screen_checkpoint
+
+.. autofunction:: embodichain.extensions.tasks.locomotion.tracking.evaluation.ranking.compare_screen

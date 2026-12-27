@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TypeVar
 import math
 
@@ -122,6 +122,9 @@ class MotionTrackingTask:
     ``reference_weight`` selects each joint's reference contribution: zero
     uses the configured resting pose; one adds a reference-relative residual.
     """
+
+    # An eager evaluation may inspect the pre-reset FK without a second solve.
+    observe_links: Callable[[LinkKinematics], None] | None = None
 
     reward_names = (
         "body_pos",
@@ -435,6 +438,15 @@ class MotionTrackingTask:
     ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         """Compute weighted tracking terms and the duration-scaled total reward."""
         errors = self.tracking_errors(state, reference, links, reference_links)
+        return self._reward_from_errors(state, action, previous_action, errors)
+
+    def _reward_from_errors(
+        self,
+        state: State,
+        action: torch.Tensor,
+        previous_action: torch.Tensor,
+        errors: dict[str, torch.Tensor],
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
         values = [
             weight * torch.exp(-error / (scale * scale))
             for weight, scale, error in zip(
@@ -465,19 +477,16 @@ class MotionTrackingTask:
     ) -> dict[str, torch.Tensor | dict[str, torch.Tensor]]:
         """Evaluate a physical transition, reusing its link kinematics."""
         links = self.links(state)
-        reward, terms = self.reward(
-            state,
-            reference,
-            action,
-            previous_action,
-            links=links,
-            reference_links=self.links(reference),
-        )
+        if self.observe_links is not None:
+            self.observe_links(links)
+        errors = self.tracking_errors(state, reference, links, self.links(reference))
+        reward, terms = self._reward_from_errors(state, action, previous_action, errors)
         failed, continuation = self.termination(state, reference)
         goal, critic_goal = self.goals(state, reference, future)
         return {
             "reward": reward,
             "reward_terms": terms,
+            "tracking_errors": errors,
             "failed": failed,
             "continuation": continuation,
             "observation": self.observation(state, action, encoder_bias, reference),

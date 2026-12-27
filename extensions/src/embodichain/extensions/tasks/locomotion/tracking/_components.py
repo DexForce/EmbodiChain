@@ -10,12 +10,15 @@ from typing import TypeVar
 
 from embodichain.learning.rl.utils.config import OptimizerCfg
 from embodichain.utils import configclass
+from ._clearance import ActorCostCfg
 
 __all__: list[str] = []
 
 
 @configclass
 class WorldModelCfg:
+    semi_implicit: float | None = None
+    body_loss: float = 0.0
     kind: str = "kinematic"
     hidden_dims: list[int] = [2048, 2048, 2048]
     hidden_norm: str | None = None
@@ -29,6 +32,14 @@ class WorldModelCfg:
 
     def __post_init__(self) -> None:
         path = "workflow.method.world_model"
+        if not 0 <= self.body_loss < float("inf") or (
+            self.semi_implicit is not None
+            and (
+                type(self.semi_implicit) not in (float, int)
+                or not 0 < self.semi_implicit <= 1
+            )
+        ):
+            raise ValueError("Invalid world model integration or body loss")
         if self.kind not in ("structured", "kinematic"):
             raise ValueError(f"{path}.kind must be structured or kinematic")
         norms = ("layer", "rms") if self.kind == "structured" else (None,)
@@ -119,6 +130,7 @@ class AugmentationCfg:
 @configclass
 class SymmetryCfg:
     tie_actor: bool = False
+    average_actor: bool = False
 
 
 @configclass
@@ -154,12 +166,33 @@ class ActorMultiplierCfg:
 
 @configclass
 class LRScheduleCfg:
+    adaptive: bool = False
+    phases: list[dict] = []
     counter: str = "collections"
     final_fraction: float = 0.03
     decay_steps: int = 250000
     actor_multiplier: ActorMultiplierCfg = ActorMultiplierCfg()
 
     def __post_init__(self) -> None:
+        previous = -1
+        for phase in self.phases:
+            if (
+                not isinstance(phase, dict)
+                or not {"start", "decay_steps", "final_fraction"} <= phase.keys()
+                or phase.keys()
+                - {"start", "decay_steps", "final_fraction", "critic_epochs"}
+                or any(type(phase[key]) is not int for key in ("start", "decay_steps"))
+                or phase["start"] <= previous
+                or phase["decay_steps"] < 1
+                or type(phase["final_fraction"]) not in (int, float)
+                or not 0 < phase["final_fraction"] <= 1
+                or type(phase.get("critic_epochs", 1)) is not int
+                or phase.get("critic_epochs", 1) < 1
+                or self.adaptive
+                or self.counter != "policy_updates"
+            ):
+                raise ValueError("Invalid ordered policy learning-rate phases")
+            previous = phase["start"]
         if self.counter not in ("collections", "policy_updates"):
             raise ValueError(
                 "workflow.method.lr_schedule.counter must be collections or policy_updates"
@@ -171,7 +204,92 @@ class LRScheduleCfg:
 
 
 @configclass
+class ArchiveCfg:
+    share: float = 0.0
+    capacity: int = 16384
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.share < 1 or self.capacity < 1:
+            raise ValueError("Invalid historical replay budget")
+
+
+@configclass
+class StartCfg:
+    """Disjoint actor sampling budgets. Unfilled draws keep their replay rows."""
+
+    memory_share: float = 0.0
+    priority_share: float = 0.0
+    exam_share: float = 0.0
+    exam_start: int = 2000
+    deployment_share: float = 0.0
+    deployment_start: int = 3000
+    capacity: int = 131072
+
+    def __post_init__(self) -> None:
+        shares = (
+            self.memory_share,
+            self.priority_share,
+            self.exam_share,
+            self.deployment_share,
+        )
+        if (
+            min(shares) < 0
+            or max(shares) > 1
+            or self.memory_share + self.priority_share + self.exam_share > 1
+            or min(self.exam_start, self.deployment_start) < 0
+            or self.capacity < 1
+        ):
+            raise ValueError("Invalid actor start shares, capacity or activation step")
+
+
+@configclass
+class ScreenCfg:
+    every: int = 0
+    first: int = 500
+    batch: int = 2048
+    segment: int = 500
+    pre_roll: int = 100
+    graph: bool = True
+
+    def __post_init__(self) -> None:
+        if (
+            min(self.first, self.every, self.segment, self.pre_roll) < 0
+            or self.batch < 1
+        ):
+            raise ValueError("Invalid world-model screening schedule")
+
+
+@configclass
+class SnapshotCfg:
+    count: int = 0
+    interval: int = 100
+
+    def __post_init__(self) -> None:
+        if self.count < 0 or self.interval <= 0:
+            raise ValueError("Invalid policy snapshot window")
+
+
+@configclass
+class SOAPCfg:
+    enabled: bool = False
+    precondition_every: int = 50
+    encoder_lr_multiplier: float = 0.1
+
+    def __post_init__(self) -> None:
+        if self.precondition_every <= 0 or not 0 < self.encoder_lr_multiplier < float(
+            "inf"
+        ):
+            raise ValueError("Invalid SOAP refresh or encoder rate")
+
+
+@configclass
 class MethodCfg:
+    soap: SOAPCfg = SOAPCfg()
+    archive: ArchiveCfg = ArchiveCfg()
+    starts: StartCfg = StartCfg()
+    screen: ScreenCfg = ScreenCfg()
+    snapshots: SnapshotCfg = SnapshotCfg()
+    actor_cost: ActorCostCfg = ActorCostCfg()
     world_model: WorldModelCfg = WorldModelCfg()
     muon: MuonCfg = MuonCfg()
     sampling: SamplingCfg = SamplingCfg()

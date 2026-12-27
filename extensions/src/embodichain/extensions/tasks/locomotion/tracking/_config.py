@@ -246,6 +246,9 @@ def deployment(recipe: dict) -> Deployment:
         if flow.get(key) is not None:
             options[key] = flow[key]
     options.setdefault("gamma", recipe["algorithm"]["cfg"]["gamma"])
+    if options.get("curriculum", {}).get("kind", "none") != "none":
+        # Practice truncates explicitly. First-frame exams run until failure or clip end.
+        gym["max_episode_steps"] = 2**31 - 1
     return Deployment(gym, corpus)
 
 
@@ -262,13 +265,38 @@ def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:
         )
 
 
-def _validate_components(config: dict) -> None:
+def _validate_components(config: dict, opts: dict) -> None:
     flow = config["workflow"]
     method = flow["method"]
     wm = method["world_model"]
+    from ._curriculum import CurriculumCfg
+
+    curriculum = CurriculumCfg(**opts.get("curriculum", {}))
+    if method["symmetry"]["average_actor"] and method["symmetry"]["tie_actor"]:
+        raise ValueError("Choose either tied weights or actor reflection averaging")
+    starts, screen = method["starts"], method["screen"]
+    if starts["deployment_share"] and not screen["every"]:
+        raise ValueError("Deployment starts require world-model screening")
+    if starts["exam_share"] and curriculum.kind != "exam":
+        raise ValueError("Exam starts require a physical exam curriculum")
+    if method["lr_schedule"]["adaptive"] and (
+        not screen["every"] or curriculum.kind == "none"
+    ):
+        raise ValueError("Adaptive rates require physical practice and screening")
+    if method["snapshots"]["count"] and method["ema"]["evaluation"] == "ema":
+        raise ValueError("Select either snapshot averaging or EMA for evaluation")
+    if curriculum.kind != "none" and opts.get("fixed_clip_assignment"):
+        raise ValueError("A curriculum requires dynamic reset assignment")
     policy = config["policy"]["cfg"]
     algorithm = config["algorithm"]["cfg"]
     muon = method["muon"]
+    if method["soap"]["enabled"] and (
+        muon["actor_encoder"]
+        or muon["actor_decoder"]
+        or algorithm["optimizer"]["name"].lower() != "adam"
+        or algorithm["optimizer"]["kwargs"]["weight_decay"]
+    ):
+        raise ValueError("SOAP requires Adam without weight decay or actor Muon")
     _validate_optimizer(
         wm["optimizer"],
         "workflow.method.world_model.optimizer",
@@ -324,7 +352,7 @@ def validate_recipe(config: dict, gym: dict) -> None:
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
-    _validate_components(config)
+    _validate_components(config, deployment_options(gym))
     window_counts(w["method"], w["wm_batch"])
     clip = w.get("action_adjoint_max_norm", 0.0)
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
