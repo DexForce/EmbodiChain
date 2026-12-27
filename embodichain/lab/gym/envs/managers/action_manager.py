@@ -335,6 +335,42 @@ class ActionManager(ManagerBase):
             dtype=np.float32,
         )
 
+    @cached_property
+    def _calibrated_request_layout(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Map flat absolute requests to encoder columns without caching row limits."""
+        columns = [
+            i for term in self._terms.values() for i in term.controlled_joint_ids
+        ]
+
+        def parameter(name: str, default: float) -> torch.Tensor:
+            return torch.cat(
+                [
+                    torch.as_tensor(
+                        desc.term.metadata.get(name, default), dtype=self._action.dtype
+                    ).expand(desc.term.action_dim)
+                    for desc in self._descriptors
+                ]
+            ).to(self._action.device)
+
+        return (
+            torch.tensor(columns, device=self._action.device, dtype=torch.long),
+            parameter("scale", 1.0),
+            parameter("offset", 0.0),
+        )
+
+    def _validate_calibrated_request(self, action: torch.Tensor) -> None:
+        """Check raw requests in encoder space before recording or processing them."""
+        columns, scale, offset = self._calibrated_request_layout
+        limits = self._env.calibration.encoder_limits.index_select(1, columns)
+        encoder = action.to(self._action) * scale + offset
+        low, high = limits.unbind(-1)
+        if not (torch.isfinite(encoder) & (encoder >= low) & (encoder <= high)).all():
+            raise ValueError(
+                "Policy rollout actions must remain within live encoder bounds."
+            )
+
     def process_action(self, action: torch.Tensor) -> None:
         """Validate, store, and distribute one complete flat policy action.
 

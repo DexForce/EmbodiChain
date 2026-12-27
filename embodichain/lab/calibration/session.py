@@ -388,27 +388,7 @@ class CalibrationSession:
             )
 
             if _requires_mujoco_reset(self.sim.spawn_result):
-                from embodichain.lab.sim.objects.backends.scene import (
-                    _write_mujoco_articulations,
-                )
-
-                # The packed prefix is calibrated. Carry other world members
-                # through the same solver write, including during rollback.
-                names = list(self.robots)
-                names.extend(
-                    uid
-                    for uid in self.sim.get_robot_uid_list()
-                    if uid not in self.robots
-                )
-                names.extend(self.sim.get_articulation_uid_list())
-                batch = self.sim._newton_articulation_reset_batch(names, ids)
-                robots = list(self.robots.values())
-                _write_mujoco_articulations(
-                    batch,
-                    robots,
-                    robots[0]._resolve_env_ids(ids),
-                    [states[uid] for uid in self.robots],
-                )
+                self.sim._write_mujoco_world_states(states, ids)
                 return
         for uid, values in states.items():
             self.robots[uid].set_state(
