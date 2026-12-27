@@ -123,10 +123,12 @@ class Practice:
         if self.screen is None:
             actor = ema.module if ema is not None else session.policy.actor
             self.screen = MotionScreen(session.env, session.model, actor, cfg)
-        bank = self.starts.banks.get("deployment") if self.starts else None
-        if bank is not None:
-            bank.frames.fill_(-1)
-        outcome = self.screen.run(bank.insert if bank else None)
+        store = (
+            self.starts.begin_screen(session.workflow["horizon"])
+            if self.starts
+            else None
+        )
+        outcome = self.screen.run(store)
         if course is not None:
             course.observe_screen(outcome.risk, outcome.peak_frame)
         if self.starts:

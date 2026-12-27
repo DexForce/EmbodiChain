@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import torch
@@ -33,7 +34,13 @@ class _Bank:
         self.rows = torch.zeros(cap, sum(self.widths), device=m.device)
         self.winner = torch.empty_like(self.frames)
 
-    def insert(self, sample: MotionModelStart) -> None:
+    def insert(
+        self,
+        sample: MotionModelStart,
+        *,
+        priority: torch.Tensor | None = None,
+        best: torch.Tensor | None = None,
+    ) -> None:
         # One write per slot. The greatest valid row ID wins collisions deterministically.
         valid = (
             sample.valid & (sample.frame >= 0) & (sample.frame < self.motion.num_frames)
@@ -51,6 +58,13 @@ class _Bank:
         idx = valid.nonzero().flatten()
         clips = self.motion.clip_ids(sample.frame[idx])
         slot = clips % len(self.frames)
+        if priority is not None and best is not None:
+            # One independent random key per candidate implements a uniform
+            # reservoir across all windows and chunks, regardless of arrival order.
+            keys = priority[idx]
+            best.scatter_reduce_(0, slot, keys, "amax")
+            take = keys == best[slot]
+            slot, idx = slot[take], idx[take]
         self.winner[slot] = -1
         self.winner.scatter_reduce_(0, slot, idx, "amax")
         keep = self.winner[slot] == idx
@@ -114,6 +128,23 @@ class ActorStarts:
         ):
             if enabled:
                 self.banks[name] = _Bank(cfg["capacity"], env)
+
+    def begin_screen(self, horizon: int) -> Callable[[MotionModelStart], None] | None:
+        """Prefer starts that can sustain a full rollout and keep short clips eligible."""
+        bank = self.banks.get("deployment")
+        if bank is None:
+            return None
+        bank.frames.fill_(-1)
+        best = bank.rows.new_full(bank.frames.shape, -1.0)
+
+        def store(sample: MotionModelStart) -> None:
+            full = bank.motion.remaining(sample.frame) >= horizon
+            priority = torch.rand(
+                sample.frame.shape, device=bank.frames.device, generator=self.rng
+            )
+            bank.insert(sample, priority=priority + full.float(), best=best)
+
+        return store
 
     @torch.no_grad()
     def mix(self, start: MotionModelStart, updates: int) -> MotionModelStart:

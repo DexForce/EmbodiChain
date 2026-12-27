@@ -80,7 +80,9 @@ An early collection checkpoint leaves the configured schedule intact. Screens re
 EmbodiChain measures phases in actor updates so a paused run can resume on
 another GPU. Clip weights for memory use predicted risk. The physical sampler
 uses the corpus cluster prior when present. Empty banks retain fresh replay
-starts. Only physical paths descended from frame zero can certify passage of
+starts. One predicted start per clip is sampled uniformly among candidates
+with a full rollout remaining, falling back to shorter candidates when needed.
+Only physical paths descended from frame zero can certify passage of
 a segment. Screen evidence expires separately and cannot count as a pass.
 Only verified same-source, same-group, equal-length `_M` pairs share evidence.
 

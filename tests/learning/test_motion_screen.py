@@ -230,3 +230,18 @@ def test_actor_start_resume_restores_draws_and_rejects_wrong_frame_ownership(env
     saved["risk"][0] = torch.nan
     with pytest.raises(ValueError, match="risk"):
         restored.load_state_dict(saved)
+
+
+def test_prediction_memory_samples_the_whole_clip_and_keeps_short_clips(env):
+    cfg = StartCfg(deployment_share=0.25).to_dict()
+    starts = ActorStarts(env, cfg, seed=123)
+    choices = set()
+    for _ in range(24):
+        store = starts.begin_screen(4)
+        store(_starts(env, [1, 12]))
+        store(_starts(env, [2]))
+        store(_starts(env, [4, 5]))
+        pool = starts.banks["deployment"]
+        choices.add(int(pool.frames[0]))
+        assert pool.frames[2] == 12
+    assert choices == {1, 2}
