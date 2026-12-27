@@ -2,7 +2,6 @@
 # At 10 Hz and damping ratio 2, armature = Kp / omega^2 and Kd = 4 Kp / omega.
 # Action scales use 25% of rated torque at rest.
 torso: waist_yaw_link
-motion_path: LAFAN1RP1/motion.npz
 tracked_links:
   [base_link, left_hip_roll_link, left_knee_link, left_ankle_roll_link, right_hip_roll_link, right_knee_link,
     right_ankle_roll_link, waist_yaw_link, left_shoulder_roll_link, left_elbow_link, left_wrist_pitch_link,

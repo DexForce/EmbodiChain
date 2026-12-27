@@ -35,7 +35,7 @@ import torch
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.data_pipeline.retargeting import load_bvh, retarget
 from embodichain.compute.motion import RetargetRig, ANKLES, FRAMES, HIPS
-from embodichain.extensions.robots._motion import load_retarget_rig
+from embodichain.extensions.robots.motion import load_retarget_rig
 from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
 
 __all__: list[str] = []
@@ -283,9 +283,7 @@ def main() -> None:
     dev = torch.device(args.device)
     if args.bvh_map and args.source_urdf:
         p.error("--source-urdf requires --source-profile")
-    a = args.bvh_map or load_retarget_rig(
-        args.source_profile, source=args.source, asset=args.source_urdf
-    )
+    a = args.bvh_map or load_retarget_rig(args.source_profile, asset=args.source_urdf)
     b = load_retarget_rig(args.target_profile, asset=args.target_urdf)
     source = (
         _human(args.source, a)

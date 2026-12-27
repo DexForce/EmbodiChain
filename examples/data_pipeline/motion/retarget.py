@@ -22,7 +22,7 @@ import argparse
 from pathlib import Path
 
 from embodichain.data_pipeline.retargeting import retarget
-from embodichain.extensions.robots._motion import load_retarget_rig
+from embodichain.extensions.robots.motion import load_retarget_rig
 
 __all__: list[str] = []
 
@@ -39,7 +39,7 @@ def main() -> None:
     parser.add_argument(
         "--source-urdf",
         type=Path,
-        help="Use this robot model instead of the prepared or profile asset",
+        help="Use this robot model instead of the source profile asset",
     )
     parser.add_argument(
         "--target-urdf", type=Path, help="Override the destination profile asset"
@@ -66,9 +66,7 @@ def main() -> None:
         args.source,
         args.output,
         source_profile=args.bvh_map
-        or load_retarget_rig(
-            args.source_profile, source=args.source, asset=args.source_urdf
-        ),
+        or load_retarget_rig(args.source_profile, asset=args.source_urdf),
         target_profile=load_retarget_rig(args.target_profile, asset=args.target_urdf),
         device=args.device,
         batch_frames=args.batch_frames,

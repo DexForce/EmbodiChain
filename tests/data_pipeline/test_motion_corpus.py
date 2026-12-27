@@ -27,12 +27,12 @@ import numpy as np
 import pytest
 import torch
 
-from embodichain.data_pipeline.datasets.motion.corpus import (
+from embodichain.data_pipeline.datasets.motion import (
+    ConvertedSplit,
+    MotionLibrary,
+    MotionCorpus,
     build_corpus,
-    read_manifest,
-    MotionSplit,
 )
-from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionCorpus
 from embodichain.data_pipeline.datasets.motion.sources import pack_clips
 from embodichain.data_pipeline.datasets.motion.sources.party import (
     party_clips,
@@ -87,26 +87,59 @@ def test_selection_covers_rare_cluster_and_reuses_clip_plan(tmp_path):
         "heldout": {"ground": {"path": "test.npz"}},
     }
     root = tmp_path / "corpus"
-    build_corpus(config, tmp_path, root, ("joint",))
-    manifest = read_manifest(root)
+    corpus = build_corpus(config, tmp_path, root, ("joint",))
     motion = MotionLibrary.from_npz(
         root / "train/motion.npz", ["joint"], quaternion_order="xyzw"
     )
     assert motion.names == ("base/walk", "pool/a", "pool/rare")
-    MotionSplit(root / "train", manifest["train"]).verify(
-        motion.content_digest, motion.names
-    )
+    corpus.train.verify(motion.content_digest, motion.names)
     with pytest.raises(ValueError, match="does not match"):
-        MotionSplit(root / "heldout", manifest["heldout"]).verify(
-            motion.content_digest, motion.names
-        )
+        corpus.heldout.verify(motion.content_digest, motion.names)
     # Another robot would pick b as its rare clip if selection were re-fitted.
     _archive(tmp_path / "pool.npz", ["a", "b", "rare"], [1, 0, 1])
     other = build_corpus(
         config, tmp_path, tmp_path / "other", ("joint",), selection=root
     )
-    assert [r["name"] for r in other["train"]["clips"]] == list(motion.names)
-    assert other["train"]["content_digest"] != motion.content_digest
+    assert other.train.names == motion.names
+    assert other.train.content_digest != motion.content_digest
+
+
+def test_converted_manifest_preserves_selection_and_checks_target_leakage(tmp_path):
+    _archive(tmp_path / "train.npz", ["left", "right"], [0.6, 0.7])
+    _archive(tmp_path / "test.npz", ["jump"], [0.8])
+    corpus = build_corpus(
+        {"train": {"a": {"path": "train.npz"}}, "heldout": {"b": {"path": "test.npz"}}},
+        tmp_path,
+        tmp_path / "source",
+        ("joint",),
+    )
+    target = tmp_path / "target"
+    target.mkdir()
+    results = {
+        key: ConvertedSplit(key, bank.names, bank.frames, bank.names)
+        for key, bank in corpus.splits()
+    }
+    train = results["train"]
+    for change in (dict(names=train.names[::-1]), dict(frames=(1, 1))):
+        with pytest.raises(ValueError, match="layout"):
+            corpus.write_retargeted(
+                target, dict(results, train=train._replace(**change)), provenance={}
+            )
+    with pytest.raises(ValueError, match="pose_sha256"):
+        corpus.write_retargeted(
+            target,
+            dict(
+                results,
+                heldout=results["heldout"]._replace(pose_digests=train.names[:1]),
+            ),
+            provenance={},
+        )
+    assert not (target / "manifest.json").exists()
+    corpus.write_retargeted(target, results, provenance={"solver": "test"})
+    converted = MotionCorpus(target)
+    assert converted.train.groups == corpus.train.groups
+    assert converted.train.content_digest == "train" != corpus.train.content_digest
+    assert converted.digest != corpus.digest
 
 
 @pytest.mark.parametrize("leak", ["cut", "renamed", "recording", "opposite_sign"])
@@ -157,14 +190,11 @@ def test_train_only_preserves_packed_bytes_and_rejects_wrong_catalog(tmp_path):
     }
     config = {"train": {"base": source}}
     root = tmp_path / "corpus"
-    build_corpus(config, tmp_path, root, ("joint",))
-    manifest = read_manifest(root)
-    assert "heldout" not in manifest and not (root / "heldout").exists()
+    corpus = build_corpus(config, tmp_path, root, ("joint",))
+    assert corpus.heldout is None and not (root / "heldout").exists()
     assert (root / "train/motion.npz").read_bytes() == path.read_bytes()
     motion = MotionLibrary.from_npz(path, ["joint"], quaternion_order="xyzw")
-    MotionSplit(root / "train", manifest["train"]).verify(
-        motion.content_digest, motion.names
-    )
+    corpus.train.verify(motion.content_digest, motion.names)
     with pytest.raises(ValueError, match="splits differ"):
         build_corpus(
             dict(config, heldout={"test": source}),

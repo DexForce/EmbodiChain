@@ -13,13 +13,14 @@ import torch
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
     KinematicWorldModelCfg,
+    build_transition_model,
     TransitionReplay,
 )
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.utils.registration import build_env
 
 if TYPE_CHECKING:
-    from ..motion_tracking import MotionTrackingEnv, _MeasuredStep
+    from .motion_tracking import MotionTrackingEnv, MeasuredStep
 
 __all__: list[str] = []
 
@@ -39,47 +40,26 @@ def build_measured_env(gym: dict, flow: dict) -> MotionTrackingEnv:
     return build_env(gym["id"], base_env_cfg=cfg)
 
 
-def model_error_weights(
-    joint_weights: tuple[float, ...], device: torch.device
-) -> tuple[float, ...] | None:
-    """Normalize joint penalties for position and velocity after the root channels."""
-    if not joint_weights:
-        return None
-    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
-    w = w / w.mean()
-    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
-
-
 def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
     """Keep the kinematic baseline and compact dynamics on the same state layout."""
-    model_type, config_type = KinematicWorldModel, KinematicWorldModelCfg
-    options = {}
-    if cfg["kind"] == "structured":
-        from embodichain.extensions.models.dynamics.rwm._structured import (
-            StructuredCfg,
-            StructuredModel,
-        )
-
-        model_type, config_type = StructuredModel, StructuredCfg
-        options.update(hidden_norm=cfg["hidden_norm"], substeps=env.solver_steps)
-    options["step_dt"] = env.step_dt
-    model = model_type(
+    settings = KinematicWorldModelCfg(
+        joint_names=env.names,
+        resting_position=tuple(env.rest.tolist()),
+        action_dim=env.task.dof,
+        context_dim=env.context_dim,
+        step_dt=env.step_dt,
+        hidden_dims=tuple(cfg["hidden_dims"]),
+        normalization_epsilon=cfg["normalization_epsilon"],
+        amp_bfloat16=cfg["amp_bfloat16"],
+    )
+    return build_transition_model(
         env.urdf,
-        config_type(
-            **options,
-            joint_names=env.names,
-            resting_position=tuple(env.rest.tolist()),
-            action_dim=env.task.dof,
-            context_dim=env.context_dim,
-            hidden_dims=tuple(cfg["hidden_dims"]),
-            normalization_epsilon=cfg["normalization_epsilon"],
-            amp_bfloat16=cfg["amp_bfloat16"],
-        ),
-    ).to(env.device)
-    if cfg["kind"] == "kinematic":
-        # A resumed fit may enter a full graph before its first normalization update.
-        model._geometry(model.resting_position.device)
-    return model
+        settings,
+        device=env.device,
+        kind=cfg["kind"],
+        hidden_norm=cfg.get("hidden_norm"),
+        substeps=env.solver_steps,
+    )
 
 
 def build_replay(
@@ -122,7 +102,7 @@ def measure(
     action: torch.Tensor,
     flow: dict,
     generator: torch.Generator | None,
-) -> _MeasuredStep:
+) -> MeasuredStep:
     """Apply the same exploration and record pre-reset successors in both paths."""
     noise = (
         torch.randn(
@@ -131,7 +111,7 @@ def measure(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
-    step = env._measured_step(before, action + noise)
+    step = env.measured_step(before, action + noise)
     if "policy_action" in replay.extra_fields:
         step.extras["policy_action"] = step.policy_action
     replay.append(

@@ -870,6 +870,7 @@ topics:
   - embodichain/data_pipeline/runtime.py
   - embodichain/compute/motion.py
   - embodichain/data_pipeline/datasets/motion/
+  - examples/data_pipeline/motion/
   - embodichain/data_pipeline/retargeting/
   - embodichain/lab/sim/motion/solvers/retargeting/
   - embodichain/data_pipeline/datasets/online_data.py

@@ -35,11 +35,11 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
     unpack_robot_state,
 )
 from embodichain.lab.gym.utils.registration import build_env
-from ..._deployment import deployment_options, resolve_options
+from .._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionSplit
 from .metrics import clip_metrics
-from ..storage.identity import identity, motion_identity, verify_deployment
+from .._storage.identity import identity, motion_identity, verify_deployment
 from .protocol import (
     contact_protocol,
     contact_reference_task,
@@ -48,10 +48,10 @@ from .protocol import (
     summarize_tracking,
     contact_scores,
 )
-from ...motion_tracking import MotionTrackingEnv
-from ..storage.metadata import write_run_metadata
+from ..motion_tracking import MotionTrackingEnv
+from .._storage.metadata import write_run_metadata
 
-__all__: list[str] = []
+__all__ = ["prepare_evaluation", "score"]
 
 
 def prepare_evaluation(gym: dict) -> dict:

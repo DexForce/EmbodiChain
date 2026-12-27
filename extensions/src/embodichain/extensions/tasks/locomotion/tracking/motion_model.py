@@ -46,7 +46,19 @@ __all__ = [
     "MotionModelStart",
     "MotionModelEnv",
     "replay_motion_starts",
+    "model_error_weights",
 ]
+
+
+def model_error_weights(
+    joint_weights: tuple[float, ...], device: torch.device
+) -> tuple[float, ...] | None:
+    """Normalize joint penalties for position and velocity after the root channels."""
+    if not joint_weights:
+        return None
+    w = torch.tensor(joint_weights, device=device).clamp(0.25, 4)
+    w = w / w.mean()
+    return tuple(torch.cat((w.new_ones(12), w, w)).cpu().tolist())
 
 
 @dataclass(frozen=True)

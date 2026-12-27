@@ -227,7 +227,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
                 "dependencies": (
                     "NVIDIA GPU",
                     "LAFAN1G1/motion.npz",
-                    "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf",
+                    "UnitreeG1Motion/g1_29dof_rev_1_0.urdf",
                 ),
             },
             "artifact_source": {

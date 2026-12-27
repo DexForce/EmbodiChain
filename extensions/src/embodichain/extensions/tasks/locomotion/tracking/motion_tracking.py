@@ -37,10 +37,10 @@ from ._deployment import resolve_options
 from ._scene import configure_scene
 from ._task import MotionTrackingTask
 
-__all__ = ["MotionTrackingEnv"]
+__all__ = ["MotionTrackingEnv", "MeasuredStep"]
 
 
-class _MeasuredStep(NamedTuple):
+class MeasuredStep(NamedTuple):
     """One owned transition before automatic reset, in model coordinates."""
 
     state: torch.Tensor
@@ -58,9 +58,7 @@ class _MeasuredStep(NamedTuple):
     max_episode_steps=500,
     supports_rl=True,
     supports_handwritten_demo=False,
-    resource_export={
-        "func": f"{__package__}._training.evaluation.protocol:export_evaluation"
-    },
+    resource_export={"func": f"{__package__}.evaluation.protocol:export_evaluation"},
 )
 class MotionTrackingEnv(EmbodiedEnv):
     """Track reference motion using a robot profile and a Newton solver."""
@@ -130,7 +128,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             xy_feedback=options.xy_feedback,
         )
 
-    def _reference_action(self, frame: torch.Tensor) -> torch.Tensor:
+    def reference_action(self, frame: torch.Tensor) -> torch.Tensor:
         """Convert the next reference to residual or absolute policy coordinates."""
         task = self.task
         target = self.motion.future(frame, task.future_offsets.new_ones(1))["q"][:, 0]
@@ -140,9 +138,9 @@ class MotionTrackingEnv(EmbodiedEnv):
             * (1 - task.reference_weight)
         )
 
-    def _measured_step(
+    def measured_step(
         self, start: dict[str, Any], action: torch.Tensor
-    ) -> _MeasuredStep:
+    ) -> MeasuredStep:
         """Capture the successor before Gym resets completed rows."""
         _, reward, terminated, truncated, info = self.step(action)
         state = pack_robot_state(start["state"])
@@ -152,7 +150,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         successor = after["state"]
         action = after["action"]
         control = after["setpoint_action"]
-        return _MeasuredStep(
+        return MeasuredStep(
             state,
             control,
             pack_robot_state(successor),
@@ -282,7 +280,7 @@ class MotionTrackingEnv(EmbodiedEnv):
     def capture_transition_start(self) -> dict[str, Any]:
         """Capture owned pre-action state, reference progress and physical context.
 
-        Pass this snapshot to ``_measured_step`` to record the physical successor
+        Pass this snapshot to ``measured_step`` to record the physical successor
         before automatic reset, even on a terminal transition.
         """
         return {

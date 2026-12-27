@@ -30,7 +30,7 @@ if TYPE_CHECKING:
         KinematicWorldModel,
         TransitionReplay,
     )
-    from ...motion_tracking import MotionTrackingEnv
+    from ..motion_tracking import MotionTrackingEnv
 
 __all__: list[str] = []
 
@@ -104,7 +104,7 @@ def load_prediction(
     env: MotionTrackingEnv, saved: dict, *, collect_steps: int, seed: int
 ) -> tuple[KinematicWorldModel, torch.nn.Module, TransitionReplay]:
     """Restore the frozen networks with a fresh, evaluation-sized measurement buffer."""
-    from ..world import build_model, build_replay
+    from .._world import build_model, build_replay
 
     model = build_model(env, saved["config"]["workflow"]["method"]["world_model"])
     model.load_state_dict(saved["model"]["model"])

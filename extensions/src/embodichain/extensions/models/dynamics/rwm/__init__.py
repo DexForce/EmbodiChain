@@ -23,6 +23,7 @@ from typing import Any
 
 __all__ = [
     "KinematicWorldModelCfg",
+    "build_transition_model",
     "KinematicWorldModel",
     "RobotWorldModelCfg",
     "RobotWorldModel",
@@ -36,6 +37,7 @@ __all__ = [
 
 _EXPORT_MODULES = {
     "KinematicWorldModelCfg": "kinematic",
+    "build_transition_model": "kinematic",
     "KinematicWorldModel": "kinematic",
     "RobotWorldModelCfg": "model",
     "RobotWorldModel": "model",

@@ -1,4 +1,3 @@
-motion_path: LAFAN1H1/motion.npz
 torso: torso_link
 head: head_y_link
 head_geometry:

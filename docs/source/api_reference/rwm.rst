@@ -21,6 +21,7 @@ initialize simulation or import example helpers.
 
    KinematicWorldModelCfg
    KinematicWorldModel
+   build_transition_model
    RobotWorldModelCfg
    RobotWorldModel
    frozen_world_model
@@ -29,6 +30,8 @@ initialize simulation or import example helpers.
    RWMPredictor
    TransitionReplay
    build_rwm_trainer
+
+.. autofunction:: build_transition_model
 
 .. autoclass:: KinematicWorldModelCfg
 
@@ -136,6 +139,7 @@ are included in checkpoint identity.
 
    KinematicWorldModelCfg
    KinematicWorldModel
+   build_transition_model
    heading_state_increment
    integrate_heading_state
 

@@ -28,14 +28,14 @@ import pytest
 import torch
 import yaml
 
-from embodichain.data_pipeline.datasets.motion.corpus import (
+from embodichain.data_pipeline.datasets.motion import (
+    MotionLibrary,
+    MotionCorpus,
     build_corpus,
-    read_manifest,
 )
-from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionCorpus
 from embodichain.data_pipeline.retargeting import load_bvh, retarget
 from embodichain.compute.motion import RetargetRig, FRAMES, Feet, FittedClip
-from embodichain.extensions.robots._motion import (
+from embodichain.extensions.robots.motion import (
     load_retarget_rig,
     load_motion_profile,
 )
@@ -233,7 +233,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         **dict(kwargs, source_profile=rig.replace(capsule_length="total")),
     )
     assert inspections == [0, 1, 0, 1]
-    manifest = read_manifest(out)
+    manifest = json.loads((out / "manifest.json").read_text())
     corpus = MotionCorpus(out)
     for split, bank in (("train", corpus.train), ("heldout", corpus.heldout)):
         item = manifest[split]
@@ -810,10 +810,10 @@ def test_compact_fortran_archive_is_shared_by_training_and_retargeting(
         np.testing.assert_array_equal(library.positions(), p)
 
 
-def test_retarget_profile_uses_prepared_geometry_without_tracking(
+def test_offline_rig_requires_explicit_geometry_without_configured_asset(
     tmp_path, monkeypatch
 ):
-    from embodichain.extensions.robots import _motion
+    from embodichain.extensions.robots import motion
 
     folder = tmp_path / "vendor/test"
     folder.mkdir(parents=True)
@@ -823,20 +823,15 @@ def test_retarget_profile_uses_prepared_geometry_without_tracking(
     (folder / "retargeting.yaml").write_text(
         yaml.safe_dump(dict(frames=dict(zip(FRAMES, FRAMES)), speed_limit=2.0))
     )
-    monkeypatch.setattr(_motion, "files", lambda _: tmp_path)
-    (tmp_path / "preparation.json").write_text('{"robot_file":"local.urdf"}')
-    local = tmp_path / "local.urdf"
+    monkeypatch.setattr(motion, "files", lambda _: tmp_path)
+    with pytest.raises(ValueError, match="URDF asset"):
+        load_retarget_rig("vendor/test")
     override = tmp_path / "explicit.urdf"
-    for asset in (local, override):
-        asset.write_text("<robot/>")
-    assert load_retarget_rig("vendor/test", source=tmp_path).asset == local
-    assert (
-        load_retarget_rig("vendor/test", source=tmp_path, asset=override).asset
-        == override
-    )
-    local.unlink()
+    override.write_text("<robot/>")
+    assert load_retarget_rig("vendor/test", asset=override).asset == override
+    override.unlink()
     with pytest.raises(FileNotFoundError):
-        load_retarget_rig("vendor/test", source=tmp_path)
+        load_retarget_rig("vendor/test", asset=override)
 
 
 def test_bvh_cache_uses_one_calibration_and_rejects_changed_input(

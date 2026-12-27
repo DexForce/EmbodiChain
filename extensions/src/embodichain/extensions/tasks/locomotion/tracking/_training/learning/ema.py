@@ -33,34 +33,3 @@ def update_ema(
     """Average successful projected steps, excluding failed optimizer attempts."""
     if ema is not None and not skipped:
         ema.update_parameters(actor)
-
-
-def evaluation_weights(
-    policy: dict, cfg: dict, ema: dict | None, updates: int, skipped: int
-) -> dict:
-    """Validate EMA state and select exactly the same actor for exports and full runs."""
-    if not 0 <= skipped <= updates or cfg["enabled"] != (ema is not None):
-        raise ValueError("Averaged actor state differs from the training recipe")
-    if ema is None:
-        return policy
-    successful = updates - skipped
-    expected = {
-        "module." + k.removeprefix("actor."): k
-        for k in policy
-        if k.startswith("actor.")
-    }
-    if (
-        not expected
-        or ema.keys() != expected.keys() | {"n_averaged"}
-        or ema["n_averaged"].item() != successful
-    ):
-        raise ValueError(
-            "Averaged actor parameters, buffers or successful update count differ"
-        )
-    weights = policy.copy()
-    for key, live in expected.items():
-        if ema[key].shape != policy[live].shape or ema[key].dtype != policy[live].dtype:
-            raise ValueError(f"Averaged actor tensor mismatch for {live}")
-        if successful and cfg["evaluation"] == "ema":
-            weights[live] = ema[key]
-    return weights

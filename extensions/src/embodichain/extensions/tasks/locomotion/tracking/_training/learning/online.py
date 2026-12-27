@@ -44,7 +44,8 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.utils.optimizer import build_optimizer
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from .ema import evaluation_weights, update_ema
+from ..._storage.checkpoint import evaluation_weights
+from .ema import update_ema
 from .execution import run_graph, stage_path, compile_path
 
 __all__: list[str] = []

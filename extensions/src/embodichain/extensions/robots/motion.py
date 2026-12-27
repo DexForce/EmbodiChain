@@ -24,7 +24,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import xml.etree.ElementTree as ET
 from dataclasses import MISSING, asdict
-import json
 import math
 import os
 import re
@@ -40,7 +39,14 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
 
 
-__all__: list[str] = []
+__all__ = [
+    "MotionProfile",
+    "TrackingProfile",
+    "load_motion_profile",
+    "load_retarget_rig",
+    "load_tracking_profile",
+    "source_collision_overrides",
+]
 
 
 @configclass
@@ -95,7 +101,6 @@ class TrackingProfile(MotionProfile):
     absolute_joints: tuple[str, ...] = ()
     model_weights: tuple[float, ...] = ()
     floor: dict | None = None
-    motion_path: str | None = None
     head: str | None = None
     head_geometry: tuple[float, ...] = ()
 
@@ -312,24 +317,12 @@ def load_tracking_profile(key: str) -> TrackingProfile:
     return profile
 
 
-def load_retarget_rig(
-    key: str, *, asset: Path | None = None, source: Path | None = None
-) -> RetargetRig:
-    """Prefer explicit geometry, then the model declared by a prepared source."""
+def load_retarget_rig(key: str, *, asset: Path | None = None) -> RetargetRig:
+    """Resolve the configured robot geometry or an explicit local URDF override."""
     from embodichain.data import get_data_path
     from embodichain.compute.motion import RetargetRig
 
     profile = load_motion_profile(key)
-    if asset is None and source is not None:
-        spec = source / "preparation.json"
-        if spec.is_file():
-            local = json.loads(spec.read_text(encoding="utf-8")).get("robot_file")
-            if local:
-                asset = (source / local).resolve()
-                if not asset.is_relative_to(source.resolve()):
-                    raise ValueError(
-                        "Prepared robot_file must be inside the source directory"
-                    )
     if asset is None:
         if not profile.replay_asset:
             raise ValueError("Retargeting requires a URDF asset")

@@ -31,7 +31,7 @@ from embodichain.data_pipeline.datasets.motion.sources.party import (
     party_recording,
 )
 from embodichain.data_pipeline.datasets.motion.sources.any4hdmi import benchmark_clips
-from embodichain.extensions.robots._motion import load_motion_profile
+from embodichain.extensions.robots.motion import load_motion_profile
 
 __all__: list[str] = []
 
@@ -109,7 +109,7 @@ def main() -> None:
         pack_clips(clips, joints, args.output, recording=recording)
         return
     config = args.config or Path(__file__).parent / "datasets" / f"{args.preset}.yaml"
-    manifest = build_corpus(
+    corpus = build_corpus(
         yaml.safe_load(config.read_text(encoding="utf-8")),
         args.root,
         args.output,
@@ -117,15 +117,14 @@ def main() -> None:
         selection=args.selection,
         preset=args.preset or "custom",
     )
-    for key in manifest["sources"]:
-        rows = manifest[key]["clips"]
+    for key, split in corpus.splits():
         print(
             key,
-            len(rows),
+            len(split.names),
             "clips",
-            sum(r["frames"] for r in rows),
+            sum(split.frames),
             "frames",
-            manifest[key]["content_digest"],
+            split.content_digest,
         )
 
 

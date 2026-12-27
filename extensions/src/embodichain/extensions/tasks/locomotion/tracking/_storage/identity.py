@@ -12,7 +12,7 @@ from xml.etree import ElementTree as ET
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ...motion_tracking import MotionTrackingEnv
+    from ..motion_tracking import MotionTrackingEnv
 
 __all__: list[str] = []
 

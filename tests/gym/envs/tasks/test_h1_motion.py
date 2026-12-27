@@ -27,7 +27,7 @@ import pytest
 import torch
 
 from embodichain.data_pipeline.datasets import MotionLibrary
-from embodichain.extensions.robots._motion import load_tracking_profile
+from embodichain.extensions.robots.motion import load_tracking_profile
 from embodichain.lab.gym.utils.registration import get_env_spec
 
 
@@ -84,7 +84,7 @@ def test_h1_history_and_same_step_reset(tmp_path: Path) -> None:
 
 
 def _exercise(motion: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
         deployment,
     )

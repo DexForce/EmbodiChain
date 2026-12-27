@@ -123,15 +123,14 @@ Select `g1-supermimic` explicitly to track whole-body reference motions.
 Running with `--robot UnitreeG1` alone still selects the Newton velocity policy.
 SuperMimic uses a CUDA GPU and the Newton backend with MuJoCo Warp at 50 Hz.
 
-Prepare the G1 motion library and robot once. Keep `EMBODICHAIN_DATA_ROOT`
-set to the same directory for all commands. Skip the first command if that
-directory already contains `LAFAN1G1/motion.npz` and the matching
-`LAFAN1G1/robot/` assets. See the
+Prepare the motion library once, then cache the policy and its independent
+`UnitreeG1Motion` asset. Keep `EMBODICHAIN_DATA_ROOT` set to the same directory.
+Skip the first command if it already contains `LAFAN1G1/motion.npz`. See the
 [motion data guide](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking#prepare-the-motion-data)
 for sources, notices and offline preparation.
 
 ```bash
-embodichain run-example learning/motion_tracking/prepare_lafan1.py
+embodichain run-example data_pipeline/motion/prepare_lafan1.py
 embodichain playground prepare g1-supermimic
 
 # Check the first five seconds of each clip.

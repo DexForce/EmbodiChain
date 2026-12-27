@@ -171,6 +171,9 @@ Task-specific turn windows belong to the tracking evaluation protocol.
 Motion corpora and source formats
 ---------------------------------
 
+``build_corpus`` returns a validated ``MotionCorpus``. Iterate ``splits()``
+to inspect clip names and frame counts. ``write_retargeted`` accepts a
+``ConvertedSplit`` for each split and checks target layout and pose isolation.
 Use ``MotionCorpus`` and ``MotionSplit.verify`` to bind archive identity and
 ordered clip names to the training checkpoint and held-out evaluation.
 ``MotionSplit.sources`` and ``MotionSplit.groups`` follow the order of

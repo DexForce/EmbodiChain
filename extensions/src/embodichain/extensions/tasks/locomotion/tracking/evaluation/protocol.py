@@ -30,7 +30,7 @@ import torch
 from embodichain.utils import configclass
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from ..._task import MotionTrackingCfg, MotionTrackingTask
+from .._task import MotionTrackingCfg, MotionTrackingTask
 from .metrics import summary
 
 __all__: list[str] = []

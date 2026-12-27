@@ -18,12 +18,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 import hashlib
 import json
 from pathlib import Path
 import re
 import shutil
 from tempfile import TemporaryDirectory
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -38,7 +40,16 @@ from .archive import (
     validate_states,
 )
 
-__all__ = ["MotionCorpus", "MotionSplit", "build_corpus", "read_manifest"]
+__all__ = ["MotionCorpus", "MotionSplit", "build_corpus", "ConvertedSplit"]
+
+
+class ConvertedSplit(NamedTuple):
+    """Verified output identity in archive order, before corpus publication."""
+
+    content_digest: str
+    names: tuple[str, ...]
+    frames: tuple[int, ...]
+    pose_digests: tuple[str, ...]
 
 
 class MotionSplit:
@@ -46,9 +57,11 @@ class MotionSplit:
 
     def __init__(self, directory: Path, split: dict) -> None:
         self.path = directory / "motion.npz"
+        self.candidate_digest = split["candidate_digest"]
         self.content_digest = split["content_digest"]
         rows = split["clips"]
         self.names = tuple(r["name"] for r in rows)
+        self.frames = tuple(r["frames"] for r in rows)
         self.sources = tuple(r["source"] for r in rows)
         self.groups = tuple(r["group"] for r in rows)
 
@@ -79,8 +92,12 @@ class MotionCorpus:
 
     def __init__(self, root: Path) -> None:
         root = root.expanduser().resolve()
-        manifest = read_manifest(root)
-        self.sampling, self.evaluation = _settings(manifest)
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+        self.sampling, self.evaluation = _validate_manifest(manifest)
+        # Do not retain one JSON dictionary per clip throughout training.
+        self._metadata = {
+            k: v for k, v in manifest.items() if k not in ("train", "heldout")
+        }
         self.train = MotionSplit(root / "train", manifest["train"])
         self.heldout = (
             MotionSplit(root / "heldout", manifest["heldout"])
@@ -92,16 +109,56 @@ class MotionCorpus:
         # clips. The same selected tensors alone do not identify an experiment.
         identity = [
             (
-                manifest[key]["candidate_digest"],
-                manifest[key]["content_digest"],
-                [(r["name"], r["source"], r["group"]) for r in manifest[key]["clips"]],
+                split.candidate_digest,
+                split.content_digest,
+                list(zip(split.names, split.sources, split.groups, strict=True)),
             )
-            for key in ("train", "heldout")
-            if key in manifest
+            for _, split in self.splits()
         ]
         self.digest = hashlib.sha256(
             json.dumps(identity, ensure_ascii=False).encode()
         ).hexdigest()
+
+    def splits(self) -> Iterator[tuple[str, MotionSplit]]:
+        """Iterate the training split and any paired held-out split in order."""
+        yield "train", self.train
+        if self.heldout is not None:
+            yield "heldout", self.heldout
+
+    def write_retargeted(
+        self, directory: Path, results: dict[str, ConvertedSplit], *, provenance: dict
+    ) -> None:
+        """Bind converted poses to the original selection without changing its labels."""
+        if results.keys() != self._metadata["sources"].keys():
+            raise ValueError("Retargeted splits differ from reference selection")
+        manifest = dict(self._metadata, retargeting=provenance)
+        for key, split in self.splits():
+            result = results[key]
+            if (result.names, result.frames) != (split.names, split.frames):
+                raise ValueError(f"Retargeted clip layout differs in {key}")
+            manifest[key] = dict(
+                candidate_digest=split.candidate_digest,
+                source_digest=split.content_digest,
+                content_digest=result.content_digest,
+                clips=[
+                    dict(
+                        name=name,
+                        source=source,
+                        group=group,
+                        frames=length,
+                        pose_sha256=digest,
+                    )
+                    for name, source, group, length, digest in zip(
+                        split.names,
+                        split.sources,
+                        split.groups,
+                        split.frames,
+                        result.pose_digests,
+                        strict=True,
+                    )
+                ],
+            )
+        _write_manifest(directory, manifest)
 
     def verify_pair(self, digest: str | None) -> None:
         """Require the candidate pool and held-out split bound at training time."""
@@ -118,31 +175,61 @@ def _check_split(train: list[dict], heldout: list[dict]) -> None:
             )
 
 
-def read_manifest(root: Path) -> dict:
-    """Validate the split before using it for replay or evaluation."""
-    manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
-    if not {"sampling", "evaluation"} <= manifest.keys():
+def _validate_manifest(manifest: dict) -> tuple[dict, str]:
+    """Use the same split, leakage and sampling rules for readers and writers."""
+    if (
+        not isinstance(manifest, dict)
+        or not {"sampling", "evaluation"} <= manifest.keys()
+    ):
         raise ValueError(
             "Rebuild the motion corpus with explicit sampling and evaluation settings"
         )
     expected = {"train", "heldout"} if "heldout" in manifest else {"train"}
-    if set(manifest["sources"]) != expected:
+    sources = manifest.get("sources")
+    if (
+        not isinstance(sources, dict)
+        or sources.keys() != expected
+        or "train" not in manifest
+    ):
         raise ValueError("Inconsistent held-out motion split")
-    for key in manifest["sources"]:
-        rows = manifest[key]["clips"]
+    for key, pool in sources.items():
+        split = manifest[key]
+        if not isinstance(pool, dict) or not isinstance(split, dict):
+            raise ValueError(f"Invalid motion corpus split: {key}")
+        rows = split.get("clips")
         if (
-            not rows
-            or not manifest[key].get("candidate_digest")
-            or len({r["name"] for r in rows}) != len(rows)
-            or any(
-                not r.get("group") or r.get("source") not in manifest["sources"][key]
-                for r in rows
-            )
+            not isinstance(rows, list)
+            or not rows
+            or not split.get("content_digest")
+            or not split.get("candidate_digest")
         ):
             raise ValueError(f"Invalid motion corpus split: {key}")
+        names = set()
+        for row in rows:
+            if (
+                not isinstance(row, dict)
+                or not all(
+                    isinstance(row.get(field), str) and row[field]
+                    for field in ("name", "group", "source", "pose_sha256")
+                )
+                or type(row.get("frames")) is not int
+                or row["frames"] < 2
+                or row["source"] not in pool
+                or row["name"] in names
+            ):
+                raise ValueError(f"Invalid motion corpus split: {key}")
+            names.add(row["name"])
     if "heldout" in manifest:
         _check_split(manifest["train"]["clips"], manifest["heldout"]["clips"])
-    return manifest
+    return _settings(manifest)
+
+
+def _write_manifest(root: Path, manifest: dict) -> None:
+    _validate_manifest(manifest)
+    (root / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+        encoding="utf-8",
+    )
 
 
 def _positions(values: np.ndarray) -> np.ndarray:
@@ -158,7 +245,7 @@ def _build_split(
     root: Path,
     destination: Path,
     joints: tuple[str, ...],
-    plan: list[dict] | None,
+    plan: MotionSplit | None,
     heldout: list[dict],
     *,
     work: Path,
@@ -166,6 +253,7 @@ def _build_split(
 ) -> dict:
     positions, velocities, rows = [], [], []
     candidates_hash = hashlib.sha256()
+    wanted = set(plan.names) if plan is not None else set()
     # An unfiltered train-only archive already has the required layout. Preserve
     # its exact states, clip IDs and digest, including the LAFAN1 scoring names.
     single = (
@@ -259,7 +347,6 @@ def _build_split(
         elif plan is None:
             indices = range(len(names))
         else:
-            wanted = {r["name"] for r in plan}
             indices = [
                 i for i, name in enumerate(names) if f"{source}/{name}" in wanted
             ]
@@ -276,8 +363,10 @@ def _build_split(
             rows.append(candidates[i])
         del pos, vel
     if plan is not None:
-        for row, expected in zip(rows, plan, strict=True):
-            if any(row[k] != expected[k] for k in ("name", "group", "frames")):
+        for row, name, group, length in zip(
+            rows, plan.names, plan.groups, plan.frames, strict=True
+        ):
+            if (row["name"], row["group"], row["frames"]) != (name, group, length):
                 raise ValueError(
                     f"Retargeted clips differ from reference selection at {row['name']}"
                 )
@@ -303,7 +392,7 @@ def build_corpus(
     *,
     selection: Path | None = None,
     preset: str = "custom",
-) -> dict:
+) -> MotionCorpus:
     """Select whole clips only on the training side and publish both splits together."""
     if output.exists():
         raise FileExistsError(output)
@@ -330,8 +419,8 @@ def build_corpus(
                 raise ValueError("Selection is only allowed on training sources")
             if "clusters" in spec and "limit" not in spec:
                 raise ValueError("Offline clustering requires a clip limit")
-    plan = read_manifest(selection) if selection else None
-    if plan and ("heldout" in config) != ("heldout" in plan):
+    plan = dict(MotionCorpus(selection).splits()) if selection else {}
+    if plan and config.keys() != plan.keys():
         raise ValueError("Retargeted splits differ from reference selection")
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as tmp:
@@ -346,14 +435,13 @@ def build_corpus(
                 root,
                 stage / key,
                 joints,
-                plan[key]["clips"] if plan else None,
+                plan.get(key),
                 manifest.get("heldout", {}).get("clips", []),
                 work=Path(tmp),
                 train_only="heldout" not in config,
             )
         manifest["sources"] = config
-        (stage / "manifest.json").write_text(
-            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        _write_manifest(stage, manifest)
         stage.rename(output)
-    return manifest
+    del manifest
+    return MotionCorpus(output)

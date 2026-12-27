@@ -13,7 +13,7 @@ import torch
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
 from embodichain.learning.sl import SupervisedLearner
-from ..components import window_counts
+from ..._components import window_counts
 from .ema import build_ema
 from .optimizers import HiddenMuon, bind_parameters, install
 from .sampling import WindowGraph, tilted_frames

@@ -25,12 +25,14 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training import workflow
+from embodichain.extensions.tasks.locomotion.tracking import workflow
 from embodichain.extensions.tasks.locomotion.tracking._training.loop import (
     run_loop,
+)
+from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
     save_weights,
 )
 from embodichain.learning.rl.train import train_from_config
@@ -53,7 +55,7 @@ def test_tracking_recipe_budget_and_observability(
     robot: str, name: str, updates: int
 ) -> None:
     """Every selector uses physical collections and the same snapshot interval."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         validate_recipe,
         deployment,
     )
@@ -62,7 +64,7 @@ def test_tracking_recipe_budget_and_observability(
         OnlineModelBasedScheduleCfg,
     )
 
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
 
@@ -119,7 +121,7 @@ def test_effective_rollout_config(
     robot: str, batch: int, default_clip: float, tmp_path: Path
 ) -> None:
     """A YAML-only override must reach the actual APG configuration and saved recipe."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
@@ -149,7 +151,7 @@ def test_effective_rollout_config(
 
 def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -> None:
     """A custom deployment and nested learner overrides must retain their settings."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
         deployment,
     )
@@ -224,7 +226,7 @@ def test_h1_mirror_without_randomization_context() -> None:
         Mirror,
     )
 
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
 
     profile = load_tracking_profile("dexforce/h1")
     mirror = Mirror(profile.reflection(), torch.device("cpu"))
@@ -326,7 +328,7 @@ def test_train_rl_ablation_changes_one_component(
     tmp_path, resolved_session, preset, example, component, change
 ):
     """The packaged examples must preserve the whole baseline, including betas and LR units."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
 
@@ -354,7 +356,7 @@ def test_train_rl_ablation_changes_one_component(
 )
 def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
         validate_recipe,
         deployment,
@@ -404,7 +406,7 @@ def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     ],
 )
 def test_invalid_component_reports_yaml_path(tmp_path, invalid, path):
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
         deployment,
         validate_recipe,
@@ -537,7 +539,7 @@ def test_tilt_priority_stops_at_clip_boundary():
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
 def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
@@ -799,7 +801,7 @@ def test_resume_repairs_metrics_before_prefill(tmp_path, tail):
 def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
     """Dispatch a downloaded H1 run with a step cap and retain its Hub identity."""
     from embodichain.data.assets import policy_assets
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
         physical,
         runner,
     )
@@ -865,30 +867,39 @@ def test_pretrained_h1_headless_control_steps(tmp_path, monkeypatch):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
 def test_restored_kinematic_model_can_compile_before_normalization() -> None:
     """A resumed fit can skip normalization on its first update."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.components import (
-        WorldModelCfg,
-    )
-    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
-        build_model,
+    from embodichain.extensions.models.dynamics.rwm import (
+        KinematicWorldModel,
+        KinematicWorldModelCfg,
+        build_transition_model,
     )
 
     fixture = Path(__file__).parents[1] / "fixtures/kinematics/seven_dof.urdf"
-    env = SimpleNamespace(
-        urdf=fixture.read_text(),
-        names=tuple(f"j{i}" for i in range(7)),
-        rest=torch.zeros(7),
-        task=SimpleNamespace(dof=7),
+    cfg = KinematicWorldModelCfg(
+        joint_names=tuple(f"j{i}" for i in range(7)),
+        resting_position=(0.0,) * 7,
+        action_dim=7,
         context_dim=0,
-        step_dt=0.02,
-        device=torch.device("cuda"),
+        hidden_dims=(32,),
     )
-    cfg = WorldModelCfg(hidden_dims=[32], amp_bfloat16=False).to_dict()
-    model = build_model(env, cfg)
-    state = torch.zeros(4, model.state_dim, device=env.device)
-    state[:, 3:12] = torch.eye(3, device=env.device).flatten()
-    action = torch.randn(4, 7, device=env.device)
+
+    device = torch.device("cuda")
+
+    def build() -> KinematicWorldModel:
+        return build_transition_model(
+            fixture.read_text(),
+            cfg,
+            device=device,
+            kind="kinematic",
+            substeps=4,
+            hidden_norm=None,
+        )
+
+    model = build()
+    state = torch.zeros(4, model.state_dim, device=device)
+    state[:, 3:12] = torch.eye(3, device=device).flatten()
+    action = torch.randn(4, 7, device=device)
     model.update_normalization(state, action, state)
-    restored = build_model(env, cfg)
+    restored = build()
     restored.load_state_dict(model.state_dict())
     compiled = torch.compile(restored, backend="eager", fullgraph=True)
     torch.testing.assert_close(compiled(state, action), model(state, action))
@@ -1274,7 +1285,7 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
 
 def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch):
     """Bind an asymmetric three-axis test rig without changing the trainer."""
-    from embodichain.extensions.robots import _motion
+    from embodichain.extensions.robots import motion
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         Mirror,
     )
@@ -1289,8 +1300,8 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
         "drives: {stiffness: {a: 2, mid: 3, b: 2}}\n"
         "mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\nabsolute_joints: [mid]\n"
     )
-    monkeypatch.setattr(_motion, "files", lambda _: tmp_path)
-    profile = _motion.load_tracking_profile("vendor/test_rig")
+    monkeypatch.setattr(motion, "files", lambda _: tmp_path)
+    profile = motion.load_tracking_profile("vendor/test_rig")
     mirror = Mirror(profile.reflection(), torch.device("cpu"))
     assert mirror.joints(torch.tensor([7.0, 8.0, 9.0])).tolist() == [-9, 8, -7]
     assert profile.reference_weights(False) == [1.0, 0.0, 1.0]
@@ -1311,7 +1322,7 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
     source.write_text(
         source.read_text().replace("mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\n", "")
     )
-    asymmetric = _motion.load_tracking_profile("vendor/test_rig")
+    asymmetric = motion.load_tracking_profile("vendor/test_rig")
     assert asymmetric.reference_weights(False) == [1.0, 0.0, 1.0]
     with pytest.raises(ValueError, match="mirror_pairs"):
         asymmetric.reflection()
@@ -1320,7 +1331,7 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
 @pytest.mark.parametrize("poll", [1, 64])
 def test_rollout_cannot_restart_a_terminal_clip(poll):
     """Exercise asynchronous endings, padded rows and an early diagnostic limit."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         rollout,
     )
 

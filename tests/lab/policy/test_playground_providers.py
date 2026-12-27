@@ -293,7 +293,7 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
     official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The G1 export has no run manifest and must reach the per-clip evaluator."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
         runner,
     )
 

@@ -87,16 +87,20 @@ world-model transition collection remains with the learning workflow.
 Importers own take grouping. The builder consumes explicit recording maps and treats names as opaque.
 `datasets/motion/corpus.py` builds named splits, checks isolation and publishes
 a robot-specific manifest with sampling and evaluation defaults. Consumers
-use `MotionCorpus` and `MotionSplit.verify` from `datasets.motion`. Bind `MotionCorpus.digest` to the candidate pools, both splits and their source and recording metadata. The tracking
-example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
+use `MotionCorpus` and `MotionSplit.verify` from `datasets.motion`. Bind `MotionCorpus.digest` to the candidate pools, both splits and their source and recording metadata. The data example
+owns the pinned YAMLs under `examples/data_pipeline/motion/datasets/`.
+`build_corpus` returns `MotionCorpus`. Iterate `splits()` in source order
+and publish `ConvertedSplit` records via `write_retargeted`. Keep all manifest
+validation and serialization inside the dataset package.
 
 `retargeting/_pipeline.py` publishes conversions of a selected corpus,
 single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
 on spawned workers and separates source geometry checks from target results.
 Keep assembly in source order. `compute/motion.py` defines rig and clip records.
 The solver must not import dataset or conversion modules. BVH decoding uses a fixed mapping and clip-relative ground.
-Cache hits need no solver. `extensions/src/embodichain/extensions/robots/_motion.py`
+Cache hits need no solver. `extensions/src/embodichain/extensions/robots/motion.py`
 combines `motion.yaml` with `retargeting.yaml` offline. Use `tracking.yaml` only for task controls and scoring.
+Resolve URDFs through registered robot assets or explicit overrides. Motion directories never select geometry.
 `lab/sim/motion/solvers/retargeting/` owns `RetargetSolver`, including FK,
 target mapping, Newton IK, swept contact projection and bounded local repair.
 Keep robot differences in the rig. `_support.py` separates sole clearance

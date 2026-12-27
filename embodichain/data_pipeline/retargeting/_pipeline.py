@@ -35,7 +35,11 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import torch
 
-from embodichain.data_pipeline.datasets.motion.corpus import read_manifest, MotionSplit
+from embodichain.data_pipeline.datasets.motion import (
+    ConvertedSplit,
+    MotionCorpus,
+    MotionSplit,
+)
 from embodichain.data_pipeline.datasets.motion.archive import (
     packed_digest,
     write_archive,
@@ -65,7 +69,7 @@ def _fingerprint(profile: RetargetRig | bytes) -> str:
 
 
 def _clips(
-    root: Path, profile: RetargetRig | bytes, work: Path, split: dict | None
+    root: Path, profile: RetargetRig | bytes, work: Path, split: MotionSplit | None
 ) -> Iterator[tuple[str, np.ndarray | Path]]:
     if isinstance(profile, bytes):
         files = sorted(root.glob("*.bvh")) if root.is_dir() else [root]
@@ -82,17 +86,14 @@ def _clips(
     validate_states(pos, vel)
     ends = lengths.cumsum()
     if split is not None:
-        MotionSplit(root, split).verify(
+        split.verify(
             packed_digest(pos, vel, names, lengths.tolist(), profile.joints),
             tuple(names),
         )
-    for i, (name, stop, n) in enumerate(zip(names, ends, lengths, strict=True)):
-        x = pos[stop - n : stop]
-        if split is not None:
-            row = split["clips"][i]
-            if n != row["frames"]:
-                raise ValueError(f"Source manifest drift at {name}")
-        yield name, x
+        if tuple(lengths) != split.frames:
+            raise ValueError("Source manifest drift in clip lengths")
+    for name, stop, n in zip(names, ends, lengths, strict=True):
+        yield name, pos[stop - n : stop]
 
 
 def _convert_split(
@@ -105,11 +106,12 @@ def _convert_split(
     pool: ProcessPoolExecutor | None,
     workers: int,
     meta: dict,
-    split: dict | None,
+    split: MotionSplit | None,
     cache: Path | None,
     progress: Callable[[str], None] | None,
-) -> None:
+) -> ConvertedSplit:
     names, lengths, quality = [], [], {}
+    poses = []
     joints = target.joints
     counts = dict(clip_hits=0, source_hits=0, solves=0)
     tasks = jobs(
@@ -175,7 +177,7 @@ def _convert_split(
             p.tofile(positions)
             v.tofile(velocities)
             if split is not None:
-                split["clips"][len(names)]["pose_sha256"] = pose_digest(p)
+                poses.append(pose_digest(p))
             names.append(name)
             lengths.append(len(p))
             if progress:
@@ -184,9 +186,6 @@ def _convert_split(
     pos = np.memmap(work / "pos", mode="r", dtype="f4", shape=(total, len(joints) + 7))
     vel = np.memmap(work / "vel", mode="r", dtype="f4", shape=(total, len(joints) + 6))
     digest = packed_digest(pos, vel, names, lengths, joints)
-    if split is not None:
-        split["source_digest"] = split["content_digest"]
-        split["content_digest"] = digest
     write_archive(dest / "motion.npz", pos, vel, lengths, names, joints)
     trace = np.memmap(work / "corrections", mode="r", dtype="f4", shape=(len(pos), 2))
     np.savez_compressed(
@@ -207,6 +206,7 @@ def _convert_split(
         if set(groups) != set(names):
             raise ValueError("Recording groups must match the source clips")
         shutil.copyfile(root / "groups.json", dest / "groups.json")
+    return ConvertedSplit(digest, tuple(names), tuple(lengths), tuple(poses))
 
 
 def retarget(
@@ -246,7 +246,7 @@ def retarget(
     ):
         raise ValueError("Keep output outside the source and cache outside the output")
     plan = (
-        read_manifest(source)
+        MotionCorpus(source)
         if isinstance(source_profile, RetargetRig)
         and (source / "manifest.json").is_file()
         else None
@@ -288,11 +288,12 @@ def retarget(
         stage = Path(scratch) / "result"
         if plan:
             stage.mkdir()
-        for split in plan["sources"] if plan else ("",):
+        results = {}
+        for key, split in plan.splits() if plan else (("", None),):
             with TemporaryDirectory(dir=scratch) as work:
-                _convert_split(
-                    source / split,
-                    stage / split,
+                results[key] = _convert_split(
+                    source / key,
+                    stage / key,
                     Path(work),
                     profile,
                     target_profile,
@@ -300,7 +301,7 @@ def retarget(
                     pool,
                     workers,
                     meta,
-                    plan[split] if plan else None,
+                    split,
                     cache,
                     progress,
                 )
@@ -311,11 +312,7 @@ def retarget(
             quaternion_order="xyzw",
         )
         if plan:
-            plan["retargeting"] = meta
-            (stage / "manifest.json").write_text(
-                json.dumps(plan, indent=2, ensure_ascii=False)
-            )
-            read_manifest(stage)
+            plan.write_retargeted(stage, results, provenance=meta)
         else:
             (stage / "retargeting.json").write_text(json.dumps(meta, sort_keys=True))
         if (source / "SOURCES.md").is_file():

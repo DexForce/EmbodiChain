@@ -24,17 +24,17 @@ from embodichain.utils.utility import load_config
 
 import pytest
 
-from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+from embodichain.extensions.tasks.locomotion.tracking._config import (
     compose,
     deployment,
     validate_recipe,
 )
 
-from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
     training_digest,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
     SCHEMA,
     load_evaluation_state,
 )
@@ -175,7 +175,7 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
 
 def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
     from types import SimpleNamespace
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
     from embodichain.extensions.tasks.locomotion.tracking._scene import configure_scene
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         TrackingOptions,
@@ -214,8 +214,8 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     """Changing the reference-relative convention must invalidate a saved policy."""
     from types import SimpleNamespace
     import torch
-    from embodichain.extensions.robots._motion import load_tracking_profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    from embodichain.extensions.robots.motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
         identity,
         verify_deployment,
     )
@@ -343,7 +343,7 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
         )
         with pytest.raises(ValueError, match="Averaged actor"):
             load_evaluation_state(path)
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.runner import (
         evaluate,
     )
 
@@ -462,7 +462,15 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
             train={
                 "content_digest": "test",
                 "candidate_digest": "test",
-                "clips": [{"name": "walk", "source": "gait", "group": "take"}],
+                "clips": [
+                    {
+                        "name": "walk",
+                        "source": "gait",
+                        "group": "take",
+                        "frames": 12,
+                        "pose_sha256": "hash",
+                    }
+                ],
             },
         )
         (tmp_path / "manifest.json").write_text(json.dumps(manifest))
@@ -501,7 +509,7 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
 
 
 def test_generalization_reports_each_source_including_early_terminations():
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.metrics import (
         by_source,
     )
 
@@ -538,7 +546,7 @@ def test_generalization_reports_each_source_including_early_terminations():
 def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
     tmp_path, monkeypatch
 ):
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
         runner,
     )
     from embodichain.data_pipeline.datasets.motion import MotionLibrary, build_corpus

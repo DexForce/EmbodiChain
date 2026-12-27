@@ -35,7 +35,7 @@ from examples.learning.motion_tracking import (
     h1_onnx,
     replay,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
     contact_protocol,
     export_evaluation,
     contact_score,
@@ -43,11 +43,11 @@ from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.proto
     summarize_tracking,
     turn_scores,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+from embodichain.extensions.tasks.locomotion.tracking._config import (
     compose,
     deployment,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
     physical,
 )
 
@@ -240,7 +240,7 @@ def test_final_only_timing_needs_only_last_policy(tmp_path, monkeypatch) -> None
 
 
 def test_evaluation_disables_training_events_before_build() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.physical import (
         prepare_evaluation,
     )
 
@@ -444,10 +444,10 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
 
 
 def test_contact_requires_declared_feet_and_head() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
         contact_reference_task,
     )
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
 
     with pytest.raises(ValueError, match="head geometry and feet"):
         contact_reference_task(
@@ -456,7 +456,7 @@ def test_contact_requires_declared_feet_and_head() -> None:
 
 
 def test_usable_terminal_successor_is_measured_but_does_not_complete() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.metrics import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.metrics import (
         clip_metrics,
     )
 
@@ -482,7 +482,7 @@ def test_tracking_discount_rejects_singular_sampling_normalization() -> None:
 
 
 def test_drift_uses_vector_differences_and_reached_frames() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.drift import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.drift import (
         root_drift,
         summarize_drift,
     )
@@ -551,7 +551,7 @@ def test_signed_turn_and_strict_gate() -> None:
     def summary(clips, *, full=True):
         return summarize_tracking(clips, [8] * 51, full=full, protocol=protocol)
 
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.protocol import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.protocol import (
         checkpoint_rank,
     )
 
@@ -583,8 +583,8 @@ def test_portable_replay_frame_origin(tmp_path, h1: bool) -> None:
     path = tmp_path / "recording.npz"
     dof = 31 if h1 else 29
     x = np.zeros((3, 1, 18 + 2 * dof))
-    from embodichain.extensions.robots._motion import load_tracking_profile
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.robots.motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         record_trajectory,
     )
 
@@ -613,7 +613,7 @@ def test_h1_training_boundaries(tmp_path) -> None:
     import subprocess
 
     from embodichain.data_pipeline.datasets import MotionLibrary
-    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.robots.motion import load_tracking_profile
 
     joints = load_tracking_profile("dexforce/h1").joint_names
 
@@ -636,11 +636,11 @@ def test_h1_training_boundaries(tmp_path) -> None:
 
 
 def _train_and_resume(directory: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
         load_evaluation_state,
     )
 
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (

@@ -28,9 +28,9 @@ import time
 import torch
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
-from .config import Deployment, compose, deployment, validate_recipe
+from ._config import preset_names, Deployment, compose, deployment, validate_recipe
 
-__all__: list[str] = []
+__all__ = ["train", "preset_names", "evaluate_checkpoint"]
 
 
 def _prepare(
@@ -149,7 +149,7 @@ def train(
             raise ValueError(
                 "This output directory already has an active training process"
             ) from exc
-        from .session import MotionTraining
+        from ._training.session import MotionTraining
 
         session = MotionTraining(recipe, resolved, directory, resume=resume)
         try:

@@ -29,8 +29,8 @@ from embodichain.data_pipeline.datasets.motion import MotionCorpus
 from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
-from .._deployment import TrackingOptions, deployment_options
-from .components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
+from ._deployment import TrackingOptions, deployment_options
+from ._components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
 from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
@@ -226,10 +226,12 @@ def deployment(recipe: dict) -> Deployment:
     flow = recipe["workflow"]
     _merge_defaults(options, flow["task_options"])
     if flow.get("corpus"):
+        # The corpus replaces the deployment's default archive. Explicit
+        # recipe inputs and deployment-level subsets still conflict.
         if any(
-            flow.get(k) is not None or k in options
+            flow.get(k) is not None
             for k in ("motion_path", "clips", "quaternion_order")
-        ):
+        ) or {"clips", "quaternion_order"}.intersection(options):
             raise ValueError(
                 "A corpus owns its motion path, complete clip selection and XYZW order"
             )
@@ -318,7 +320,7 @@ def validate_recipe(config: dict, gym: dict) -> None:
             raise ValueError(
                 f"Motion training requires {path}.name={expected!r}, got {name!r}"
             )
-    from .._task import MotionTrackingCfg
+    from ._task import MotionTrackingCfg
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]

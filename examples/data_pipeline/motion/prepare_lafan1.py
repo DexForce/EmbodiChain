@@ -23,11 +23,11 @@ import json
 from pathlib import Path
 import shutil
 
-from embodichain.data_pipeline.datasets import MotionLibrary
+from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
-from embodichain.extensions.robots.locomotion_profiles import (
-    load_locomotion_robot_profile,
-)
+from embodichain.extensions.robots.motion import load_motion_profile
+
+__all__: list[str] = []
 
 _REPOSITORY = "lvhaidong/LAFAN1_Retargeting_Dataset"
 _REVISION = "ce1572906efe6157840e8474d5a0d7aa87481e74"
@@ -43,7 +43,6 @@ def _download_source(cache_dir: Path | None) -> Path:
             revision=_REVISION,
             allow_patterns=[
                 "g1/*.csv",
-                "robot_description/g1/**",
                 "README*",
                 "LICENSE*",
                 "license*",
@@ -85,13 +84,7 @@ Preparation resamples the 30 Hz G1 joint trajectories to 50 Hz, estimates veloci
 and stores the root orientation in XYZW order. Clip names and joint names are recorded
 in `motion.npz`.
 
-## Robot description
-
-`robot/` is copied from the input's `robot_description/g1/`. The upstream root
-`LICENSE` names Unitree Robotics and contains BSD 3-Clause terms. Available input
-README and license files are copied unchanged into `sources/retargeting/`; robot-local
-notices remain alongside the copied files. The upstream README identifies the motion-data
-license separately from the robot and code notices.
+Available upstream README and license files are copied unchanged into sources/retargeting/.
 """,
         encoding="utf-8",
     )
@@ -103,7 +96,7 @@ def main() -> None:
         "--source",
         type=Path,
         help=(
-            "Use an existing root containing g1/ and robot_description/g1/. "
+            "Use an existing root containing g1/ CSV files. "
             "Otherwise download the pinned public dataset revision."
         ),
     )
@@ -120,14 +113,10 @@ def main() -> None:
         else _download_source(args.cache_dir)
     )
     args.output = args.output.expanduser()
-    names = load_locomotion_robot_profile("UnitreeG1")["robot"]["joint_names"]
-    robot = source / "robot_description/g1"
-    if not (robot / "g1_29dof_rev_1_0.urdf").is_file():
-        parser.error(f"G1 robot description is missing from {robot}")
+    names = load_motion_profile("unitree/g1").joint_names
     library = MotionLibrary.from_csv(sorted((source / "g1").glob("*.csv")), names)
     args.output.mkdir(parents=True, exist_ok=True)
     library.save_npz(args.output / "motion.npz")
-    shutil.copytree(robot, args.output / "robot", dirs_exist_ok=True)
     _preserve_sources(source, args.output, args.source is None)
     metadata = {
         "source": (
@@ -142,7 +131,6 @@ def main() -> None:
         "fps": library.fps,
         "quaternion_order": "xyzw",
         "motion_file": "motion.npz",
-        "robot_file": "robot/g1_29dof_rev_1_0.urdf",
         "source_notices": "sources/retargeting",
     }
     (args.output / "preparation.json").write_text(

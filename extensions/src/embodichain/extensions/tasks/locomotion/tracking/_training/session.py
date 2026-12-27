@@ -34,22 +34,21 @@ from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 from embodichain.learning.rl.policies import build_policy
 
 from embodichain.learning.rl.env import build_learning_env
-from ..motion_model import replay_motion_starts
-from .config import Deployment
-from .storage.identity import training_identity
+from ..motion_model import model_error_weights, replay_motion_starts
+from .._config import Deployment
+from .._storage.identity import training_identity
 from .learning.online import OnlineWorld, build_algorithm
 from .learning.method import TrackingMethod
-from .world import (
+from .._world import (
     build_model,
     build_replay,
     build_measured_env,
     measure,
-    model_error_weights,
     exploration_generator,
 )
 from .loop import run_loop, save_json
-from .storage.checkpoint import TrackingCheckpoints
-from .storage.metadata import TrainingLog, write_run_metadata
+from .._storage.checkpoint import TrackingCheckpoints
+from .._storage.metadata import TrainingLog, write_run_metadata
 
 __all__: list[str] = []
 
@@ -289,7 +288,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def evaluate(self, label: str, cap: int | None = None) -> dict:
         """Score the exported actor with the physical deployment."""
         started = time.perf_counter()
-        from .evaluation.physical import evaluate_isolated
+        from ..evaluation.physical import evaluate_isolated
 
         evaluation = evaluate_isolated(
             self._export_policy(), self.output / f"evaluation-{label}.json", cap

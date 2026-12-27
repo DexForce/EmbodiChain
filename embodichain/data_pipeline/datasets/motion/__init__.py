@@ -20,12 +20,13 @@ from __future__ import annotations
 
 from .library import MotionLibrary
 from .sampling import MotionStartSampler, MotionStartSamplerCfg
-from .corpus import MotionCorpus, MotionSplit, build_corpus
+from .corpus import ConvertedSplit, MotionCorpus, MotionSplit, build_corpus
 
 __all__ = [
     "MotionLibrary",
     "MotionStartSampler",
     "MotionStartSamplerCfg",
+    "ConvertedSplit",
     "MotionCorpus",
     "MotionSplit",
     "build_corpus",

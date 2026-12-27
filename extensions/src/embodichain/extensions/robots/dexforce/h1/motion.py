@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from ..._motion import load_motion_profile, source_collision_overrides
+from ...motion import load_motion_profile, source_collision_overrides
 from embodichain.lab.sim.cfg import (
     JointDrivePropertiesCfg,
 )

@@ -30,6 +30,8 @@ root, run a short training and evaluation check on one CUDA device.
 
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    ex=examples/learning/motion_tracking
+   embodichain data download --name UnitreeG1Motion
+   embodichain run-example data_pipeline/motion/prepare_lafan1.py
    out=outputs/g1-check
    python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v2 --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
    python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
@@ -46,7 +48,7 @@ Select a dataset and evaluate unseen motions
 
 Choose a dataset independently of the robot, learning preset and physics
 backend. The default deployment uses LAFAN1. Use the following build options
-in ``examples/learning/motion_tracking/prepare_mixture.py``.
+in ``examples/data_pipeline/motion/prepare_mixture.py``.
 
 .. list-table::
    :header-rows: 1
@@ -69,7 +71,7 @@ in ``examples/learning/motion_tracking/prepare_mixture.py``.
      - Optional independent held-out split
 
 The pinned source revisions and import commands are in
-``examples/learning/motion_tracking/datasets/README.md``. Prepare separate
+``examples/data_pipeline/motion/README.md``. Prepare separate
 50 Hz XYZW archives for each robot in the deployment's joint order.
 The standard recipes verify clip counts, frame totals and name digests.
 The custom example combines LAFAN1 and selected kneeling motions and
@@ -82,10 +84,9 @@ Select clips once, then use ``retarget.py`` between any two of
 recording IDs, splits and clip boundaries. Each robot's ``retargeting.yaml``
 maps semantic links, signed joints and IK parameters. The converter uses
 batched Newton IK and checks swept contacts at 200 Hz. A failed clip
-prevents publication. A prepared source can declare a relative URDF in
-``preparation.json`` under ``robot_file``. An explicit ``--source-urdf``
-takes priority. Use ``--target-urdf`` to override the destination model.
-By default each side uses its motion profile when no local model is declared.
+prevents publication. The robot profile selects each URDF. Override the
+geometry with ``--source-urdf`` or ``--target-urdf`` when needed.
+The G1 asset ``UnitreeG1Motion`` is independent of the motion archive.
 
 Use a new output directory for each build. A shared ``--cache`` reuses
 source checks across targets and completed conversions on repeated runs.
@@ -98,10 +99,11 @@ For paired comparisons run
 
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    ex=examples/learning/motion_tracking
+   prep=examples/data_pipeline/motion
    root=outputs/mixed-data
-   python "$ex/prepare_mixture.py" --profile unitree/g1 --config "$ex/datasets/custom.yaml" --root "$root/sources/g1" --output "$root/g1"
-   python "$ex/retarget.py" --source-profile unitree/g1 --target-profile dexforce/h1 --source "$root/g1" --output "$root/h1" --cache "$root/cache"
-   python "$ex/retarget.py" --source-profile unitree/g1 --target-profile roboparty/rp1 --source "$root/g1" --output "$root/rp1" --cache "$root/cache"
+   python "$prep/prepare_mixture.py" --profile unitree/g1 --config "$prep/datasets/custom.yaml" --root "$root/sources/g1" --output "$root/g1"
+   python "$prep/retarget.py" --source-profile unitree/g1 --target-profile dexforce/h1 --source "$root/g1" --output "$root/h1" --cache "$root/cache"
+   python "$prep/retarget.py" --source-profile unitree/g1 --target-profile roboparty/rp1 --source "$root/g1" --output "$root/rp1" --cache "$root/cache"
 
 For a BVH file or directory, use ``--bvh-map`` in place of
 ``--source-profile``. Customize the example map for the recording's axes,
@@ -112,7 +114,7 @@ toe height. Add the resulting raw motion archive to a custom recipe.
 
 .. code-block:: bash
 
-   python "$ex/retarget.py" --bvh-map "$ex/datasets/lafan_bvh.yaml" --source recordings --target-profile unitree/g1 --output "$root/sources/g1/human"
+   python "$prep/retarget.py" --bvh-map "$prep/datasets/lafan_bvh.yaml" --source recordings --target-profile unitree/g1 --output "$root/sources/g1/human"
 
 For each 50 Hz NPZ, supply ``names``, ``lengths``, ``fps``, ``qpos``
 (world XYZ, XYZW, joints) and ``qvel`` (world linear, world angular, joints).
@@ -214,8 +216,8 @@ Put geometry, floating root, ordered joints, resting positions, speed limits
 and optional foot pads in ``robots/<vendor>/<model>/motion.yaml``.
 Offline conversion also needs ``retargeting.yaml`` with semantic frames,
 seeds and constraints. For training, add a floating-base embodiment and
-``tracking.yaml`` with drives, reference data, tracked links and optional reflection. Select that
-profile and embodiment in a deployment, reference ``env.mujoco_warp.yaml`` for MuJoCo
+``tracking.yaml`` with drives, tracked links and optional reflection. Select that
+profile, embodiment and default ``motion_path`` in a deployment. Use ``env.mujoco_warp.yaml`` for MuJoCo
 Warp or ``env.dexuni.yaml`` for DexUni, and list it in ``catalog.yaml``.
 Use a motion archive with the same joint order and control period.
 All three methods use normalized task reward for scoring and time to threshold.

@@ -26,18 +26,18 @@ from typing import Any
 
 import torch
 
-from ..._deployment import deployment_options
-from ..storage.checkpoint import load_evaluation_state
-from ..storage.identity import training_digest
+from .._deployment import deployment_options
+from .._storage.checkpoint import load_evaluation_state
+from .._storage.identity import training_digest
 
-__all__: list[str] = []
+__all__ = ["evaluate", "main"]
 
 
 def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
     """Pair published actor weights with the deployment declared by their provider."""
     from embodichain.policy_registry import get_policy_spec
     from embodichain.utils.utility import load_config
-    from ..config import compose, deployment
+    from .._config import compose, deployment
 
     provider = get_policy_spec(policy_id).provider_config
     inference = provider["motion_inference"]
@@ -83,7 +83,7 @@ def evaluate(
     gym = state["gym_config"]
     options = deployment_options(gym)
     if expected_robot is not None:
-        from embodichain.extensions.robots._motion import load_tracking_profile
+        from embodichain.extensions.robots.motion import load_tracking_profile
 
         robot = load_tracking_profile(options["profile"]).robot
         if robot != expected_robot:
@@ -165,6 +165,7 @@ def evaluate(
 
 
 def main() -> None:
+    """Run one standalone evaluation from the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("--output", type=Path, required=True)

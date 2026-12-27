@@ -21,19 +21,54 @@ from __future__ import annotations
 from copy import deepcopy
 from pathlib import Path
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 import torch
 
 from .identity import canonical_recipe
-from ..learning.ema import evaluation_weights
-from ..loop import save_weights
 
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
-from embodichain.learning.rl.checkpoint import _capture_rng, _restore_rng
+from embodichain.learning.rl.checkpoint import _atomic_write, _capture_rng, _restore_rng
+
+if TYPE_CHECKING:
+    from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 
 __all__: list[str] = []
 
 SCHEMA = 8
+
+
+def save_weights(path: Path, state: dict) -> None:
+    _atomic_write(path, lambda stream: torch.save(state, stream))
+
+
+def evaluation_weights(
+    policy: dict, cfg: dict, ema: dict | None, updates: int, skipped: int
+) -> dict:
+    """Validate EMA state and select exactly the same actor for exports and full runs."""
+    if not 0 <= skipped <= updates or cfg["enabled"] != (ema is not None):
+        raise ValueError("Averaged actor state differs from the training recipe")
+    if ema is None:
+        return policy
+    successful = updates - skipped
+    expected = {
+        "module." + k.removeprefix("actor."): k
+        for k in policy
+        if k.startswith("actor.")
+    }
+    if (
+        not expected
+        or ema.keys() != expected.keys() | {"n_averaged"}
+        or ema["n_averaged"].item() != successful
+    ):
+        raise ValueError(
+            "Averaged actor parameters, buffers or successful update count differ"
+        )
+    weights = policy.copy()
+    for key, live in expected.items():
+        if ema[key].shape != policy[live].shape or ema[key].dtype != policy[live].dtype:
+            raise ValueError(f"Averaged actor tensor mismatch for {live}")
+        if successful and cfg["evaluation"] == "ema":
+            weights[live] = ema[key]
+    return weights
 
 
 def check_schema(state: dict) -> None:

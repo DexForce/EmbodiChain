@@ -76,6 +76,7 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
             "AgilexPiperX",
             "DexforceH1",
             "FlexivRizon4SMenagerie",
+            "UnitreeG1Motion",
             "FrankaRj45",
             "FrankaRopePads",
             "RoboPartyRP1",
@@ -236,6 +237,32 @@ def test_pour_water_assets_are_visible_to_configs_and_download_cli(
 
 
 @pytest.mark.no_sim
+def test_unitree_motion_geometry_is_checked_without_a_motion_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+    from hashlib import sha256
+    from embodichain.extensions.robots.unitree.g1 import assets
+
+    install = get_data_class("UnitreeG1Motion")._install_files
+    payload = b"verified model"
+    sources = {"meshes/link.STL": sha256(payload).hexdigest()}
+    responses = iter([payload, b"bad", payload])
+    monkeypatch.setattr(
+        assets, "urlopen", lambda url, timeout: BytesIO(next(responses))
+    )
+    install(tmp_path, sources)
+    mesh = tmp_path / "meshes/link.STL"
+    assert mesh.read_bytes() == payload
+    install(tmp_path, sources)  # Cache hit consumes no response.
+    mesh.write_bytes(b"corrupt")
+    with pytest.raises(RuntimeError, match="integrity mismatch"):
+        install(tmp_path, sources)
+    assert mesh.read_bytes() == b"corrupt"
+    install(tmp_path, sources)
+    assert mesh.read_bytes() == payload
+
+
 def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> None:
     """Users see all public robot assets without exposing helper classes."""
     registry = download.get_registry()

@@ -28,7 +28,7 @@ import pytest
 import trimesh
 
 from embodichain.data import get_data_path
-from embodichain.extensions.robots import DexforceH1Cfg, _motion
+from embodichain.extensions.robots import DexforceH1Cfg, motion as robot_motion
 from embodichain.extensions.robots._catalog import ROBOT_CONFIGS
 from embodichain.extensions.robots.dexforce.h1 import _appearance, motion
 from embodichain.lab.sim.cfg import RobotCfg
@@ -153,7 +153,7 @@ def test_h1_motion_collisions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         if link.find("visual") is not None and link.find("collision") is None
     }
     assert len(visual_only) == 13
-    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(robot_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
     box = motion.h1_motion_robot_cfg()
     spheres = motion.h1_motion_robot_cfg(foot_collision="spheres")
     for cfg in (box, spheres):
@@ -196,7 +196,7 @@ def test_h1_sphere_contacts_without_visual_assets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The physics-only training URDF must work in an empty data root."""
-    monkeypatch.setattr(_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
+    monkeypatch.setattr(robot_motion, "EMBODICHAIN_DEFAULT_DATA_ROOT", tmp_path)
     source = tmp_path / "h1.urdf"
     source.write_bytes(
         (
@@ -273,7 +273,7 @@ def _check_geometry(foot_collision: Literal["box", "spheres"]) -> None:
             expected[mjtGeom.mjGEOM_SPHERE] = 20
         assert Counter(mjtGeom(int(kind)) for kind in model.geom_type) == expected
         if foot_collision == "spheres":
-            from embodichain.extensions.robots._motion import load_retarget_rig
+            from embodichain.extensions.robots.motion import load_retarget_rig
             from embodichain.lab.sim.motion.solvers.retargeting._projection import (
                 collision_model,
             )

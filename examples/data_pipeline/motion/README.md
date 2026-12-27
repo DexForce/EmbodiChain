@@ -1,4 +1,4 @@
-# Prepare a tracking dataset
+# Build and retarget motion datasets
 
 All three robots use the same split definitions. Prepare a separate 50 Hz
 archive for each morphology. A method preset chooses the learning recipe
@@ -17,14 +17,48 @@ The manifest also records the actual float32 state digest. Names identify
 the selection across robots. Differences in retargeting or reprocessing can
 change the states. Use the same states for a paired algorithm comparison.
 
+## Prepare LAFAN1
+
+```bash
+embodichain run-example data_pipeline/motion/prepare_lafan1.py
+```
+
+The entry downloads the fixed public source revision and prepares
+`$EMBODICHAIN_DATA_ROOT/LAFAN1G1/`:
+
+| Output | Contents |
+|---|---|
+| `motion.npz` | 40 clips, 441,140 frames, 29 joints, 50 Hz, XYZW root quaternions and world-frame velocities |
+| `preparation.json` | Source revision, clip/frame/joint counts and preparation parameters |
+| `SOURCES.md`, `sources/retargeting/` | Source URLs, revision and upstream notices |
+
+The data sources are:
+
+- Original motion capture: [Ubisoft La Forge LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset), under [CC BY-NC-ND 4.0](https://github.com/ubisoft/ubisoft-laforge-animation-dataset/blob/master/license.txt).
+- G1 retargeting project: [Unitree Robotics LAFAN1 Retargeting Dataset](https://www.modelscope.cn/datasets/unitreerobotics/LAFAN1_Retargeting_Dataset).
+- Download mirror: [lvhaidong/LAFAN1_Retargeting_Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/tree/ce1572906efe6157840e8474d5a0d7aa87481e74), fixed at revision `ce1572906efe6157840e8474d5a0d7aa87481e74`.
+
+Preparation resamples the supplied 30 Hz joint trajectories to 50 Hz on the local
+machine and retains their source notices. Pass `--source DIR` to read
+`DIR/g1/*.csv` offline or `--cache-dir DIR` to choose a download cache.
+
+Geometry is resolved independently. Training, replay and IK use the registered
+`UnitreeG1Motion` asset from [Unitree's G1 description](https://github.com/unitreerobotics/unitree_ros/tree/adb48c7910ef8404ca34a07df95fc3acbb09f318/robots/g1_description).
+The asset includes the 29-DoF URDF, its 35 referenced meshes and the upstream
+BSD 3-Clause license. To populate the cache before going offline, run
+`embodichain data download --name UnitreeG1Motion`. For a local installation,
+place the URDF and `meshes/` under `$EMBODICHAIN_DATA_ROOT/UnitreeG1Motion/`.
+Packing CSV files requires only the ordered joint names.
+
 ## Build and use a preset
 
 Run from the EmbodiChain checkout. Use a new output directory for each
 build. Set `EMBODICHAIN_DATA_ROOT` to the parent of the existing
-[LAFAN1 archives](../README.md). These commands work with LAFAN1 alone.
+[LAFAN1 archives](#prepare-lafan1). These commands work with LAFAN1 alone.
 
 ```bash
-ex=examples/learning/motion_tracking
+ex=examples/data_pipeline/motion
+tracking=examples/learning/motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 data="$PWD/outputs/tracking-data"
 src="$data/sources/g1"
@@ -44,11 +78,11 @@ robot=g1
 method=blinkmimic   # supermimic, blinkmimic or xmimic_v2
 bank="$data/$tier/$robot"
 run="outputs/$tier-$robot-$method"
-python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method" \
+python "$tracking/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method" \
   --corpus "$bank" --output "$run" --no-evaluate-final
-python "$ex/evaluate.py" "$run/last.pt" --output "$run/in-library.json" --num-envs 128
+python "$tracking/evaluate.py" "$run/last.pt" --output "$run/in-library.json" --num-envs 128
 if [ -f "$bank/heldout/motion.npz" ]; then
-  python "$ex/evaluate.py" "$run/last.pt" --generalization "$bank" \
+  python "$tracking/evaluate.py" "$run/last.pt" --generalization "$bank" \
     --output "$run/heldout.json" --num-envs 128
 fi
 ```
@@ -154,7 +188,7 @@ and termination rules. Keep the held-out set out of model selection.
 
 ## Custom data
 
-Copy [custom.yaml](custom.yaml). Each named source specifies a 50 Hz XYZW
+Copy [custom.yaml](datasets/custom.yaml). Each named source specifies a 50 Hz XYZW
 `motion.npz` relative to `--root` in the input profile's joint order.
 The example combines LAFAN1 with 24 of 32 kneeling clips and holds out
 24 crawling clips. Use the variables from [setup](#build-and-use-a-preset)
@@ -247,6 +281,12 @@ print(motions.num_clips, motions.num_frames, corpus.sampling, corpus.evaluation)
 print(corpus.digest, split.names[0], split.sources[0], split.groups[0])
 ```
 
+`build_corpus` returns a validated `MotionCorpus`. Its `splits()` iterator yields
+`(name, split)` pairs in train then held-out order. A converted corpus uses
+the same protocol. `MotionCorpus.write_retargeted` checks the complete ordered
+layout, preserves source groups and candidate identities, and rejects overlap
+between converted poses before the staged output is published.
+
 ## Retarget motion
 
 Run the converter once per target after selecting clips. Any ordered pair
@@ -263,10 +303,9 @@ for profile in dexforce/h1 roboparty/rp1; do
 done
 ```
 
-For a prepared source, the converter and benchmark read `robot_file` relative
-to the directory containing `preparation.json`. A missing declared file fails
-the conversion. Use `--source-urdf PATH` to override it or `--target-urdf PATH`
-to select target geometry. Otherwise the robot profile supplies the asset.
+The converter and benchmark resolve both robots through their own profiles.
+Use `--source-urdf PATH` or `--target-urdf PATH` for local geometry.
+A motion directory only supplies trajectories and provenance.
 Keep the selected model's links, joint order and calibration consistent.
 
 Each worker owns a solver on the same GPU. Reduce `--workers` (default 1)
@@ -286,7 +325,7 @@ support recovery and contact projection.
 
 ### Human motion
 
-Use an authorized BVH recording. The [example mapping](lafan_bvh.yaml)
+Use an authorized BVH recording. The [example mapping](datasets/lafan_bvh.yaml)
 matches the LAFAN1 hierarchy. Change its joint names, signed right-handed
 world axes and meters per input unit for other recordings. The importer
 requires one root, three rotation channels per joint (degrees, declared
@@ -318,11 +357,16 @@ Place the robot files under `extensions/src/embodichain/extensions/robots/<vendo
 |---|---|---|
 | `motion.yaml` | Robot ID, floating root, URDF (`replay_asset`), ordered `joint_names`, `rest`, optional `max_velocity` and foot pads | Packing, retargeting and training |
 | `retargeting.yaml` | Semantic frames, signed seeds, fitting weights and constraints | Offline retargeting |
-| `tracking.yaml` | Tracking links, torso, action scales, drives, references and optional reflection | Motion Tracking |
+| `tracking.yaml` | Tracking links, torso, action scales, drives and optional reflection | Motion Tracking |
 
 Use an explicit ordered joint list for a new model. An existing locomotion
 profile can supply joint order and rates, as for G1. The offline tools work
 without a task, checkpoint, tracking weights or scoring configuration.
+The public `embodichain.extensions.robots.motion` API provides
+`load_motion_profile(key)`, `load_retarget_rig(key, asset=...)` and
+`load_tracking_profile(key)`. Select a default archive in a task deployment
+with `env.extensions.motion_tracking.motion_path`. See the
+[training guide](../../learning/motion_tracking/README.md).
 Python callers can construct `embodichain.compute.motion.RetargetRig`
 directly and pass it to `embodichain.data_pipeline.retargeting.retarget`.
 

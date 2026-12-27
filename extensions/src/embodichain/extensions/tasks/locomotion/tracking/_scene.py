@@ -26,7 +26,7 @@ from embodichain.lab.sim.cfg import (
     JointDrivePropertiesCfg,
     RigidBodyPhysicsCfg,
 )
-from embodichain.extensions.robots._motion import (
+from embodichain.extensions.robots.motion import (
     TrackingProfile,
     source_collision_overrides,
 )

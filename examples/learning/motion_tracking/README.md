@@ -59,41 +59,25 @@ replay. Without it, assets use `~/.cache/embodichain_data`.
 
 ## Prepare the motion data
 
+Run these once before offline G1 training. The first command caches the robot
+and the second builds the 50 Hz archive from motion CSVs. For other datasets
+use the [data preparation guide](../../data_pipeline/motion/README.md#prepare-lafan1).
+
 ```bash
-embodichain run-example learning/motion_tracking/prepare_lafan1.py
+embodichain data download --name UnitreeG1Motion
+embodichain run-example data_pipeline/motion/prepare_lafan1.py
 ```
-
-The entry downloads the fixed public source revision and prepares
-`$EMBODICHAIN_DATA_ROOT/LAFAN1G1/`:
-
-| Output | Contents |
-|---|---|
-| `motion.npz` | 40 clips, 441,140 frames, 29 joints, 50 Hz, XYZW root quaternions and world-frame velocities |
-| `robot/` | G1 URDF, meshes and robot-local notices |
-| `preparation.json` | Source revision, clip/frame/joint counts and preparation parameters |
-| `SOURCES.md`, `sources/retargeting/` | Source URLs, revision and upstream notices |
-
-The data sources are:
-
-- Original motion capture: [Ubisoft La Forge LAFAN1](https://github.com/ubisoft/ubisoft-laforge-animation-dataset), under [CC BY-NC-ND 4.0](https://github.com/ubisoft/ubisoft-laforge-animation-dataset/blob/master/license.txt).
-- G1 retargeting project: [Unitree Robotics LAFAN1 Retargeting Dataset](https://www.modelscope.cn/datasets/unitreerobotics/LAFAN1_Retargeting_Dataset).
-- Download mirror: [lvhaidong/LAFAN1_Retargeting_Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset/tree/ce1572906efe6157840e8474d5a0d7aa87481e74), fixed at revision `ce1572906efe6157840e8474d5a0d7aa87481e74`.
-
-Preparation resamples the supplied 30 Hz joint trajectories to 50 Hz on the local
-machine and retains their source notices. The robot description retains its
-upstream BSD 3-Clause notice. `--source` accepts an existing source directory;
-`--cache-dir` selects a Hugging Face download cache.
 
 ## Choose a dataset
 
 Use the default LAFAN1 deployment for regression. For larger banks or a
-held-out split, follow the [dataset guide](datasets/README.md) to prepare
-`lafan1`, `mixed`, `bones_seed` or a [custom recipe](datasets/README.md#custom-data).
+held-out split, follow the [dataset guide](../../data_pipeline/motion/README.md) to prepare
+`lafan1`, `mixed`, `bones_seed` or a [custom recipe](../../data_pipeline/motion/README.md#custom-data).
 Pass the prepared robot directory to `train.py --corpus`. Use the same
 directory with `evaluate.py --generalization` to score its held-out clips.
 A relative `workflow.corpus` in a recipe resolves from that YAML file.
 Build new manifests from the prepared archives when changing the dataset
-[settings](datasets/README.md#sampling-and-evaluation).
+[settings](../../data_pipeline/motion/README.md#sampling-and-evaluation).
 
 ## Retarget motion
 
@@ -106,7 +90,7 @@ even if the name and duration stay the same.
 ```bash
 for profile in dexforce/h1 roboparty/rp1; do
   robot=${profile#*/}
-  embodichain run-example learning/motion_tracking/retarget.py \
+  embodichain run-example data_pipeline/motion/retarget.py \
     --source-profile unitree/g1 --target-profile "$profile" \
     --source "$EMBODICHAIN_DATA_ROOT/LAFAN1G1" \
     --output "$EMBODICHAIN_DATA_ROOT/LAFAN1${robot^^}" --device cuda:0
@@ -114,10 +98,19 @@ done
 ```
 
 For human motion supply a BVH file or directory and a [skeleton
-map](datasets/lafan_bvh.yaml). See [source formats, reverse conversions,
-quality checks and adding another robot](datasets/README.md#retarget-motion).
+map](../../data_pipeline/motion/datasets/lafan_bvh.yaml). See [source formats, reverse conversions,
+quality checks and adding another robot](../../data_pipeline/motion/README.md#retarget-motion).
 The offline Newton IK step is separate from the training physics choice.
 Training and evaluation load the same `motion.npz` without IK.
+
+### Python entry points
+
+Import `train` and `preset_names` from
+`embodichain.extensions.tasks.locomotion.tracking.workflow`.
+Use `tracking.evaluation.runner.evaluate` for a frozen policy and
+`tracking.evaluation.prediction.evaluate_world_model` for fresh prediction
+windows. `MotionTrackingEnv.reference_action` and `measured_step` expose the
+same control convention and pre-reset transition used by online collection.
 
 ## Environment and physical state
 
@@ -194,8 +187,9 @@ workflow:
 ```
 
 Task settings come from the expanded deployment. A single owner, either the
-physical component or the deployment, supplies `env`. The robot profile owns
-the reference archive and control calibration. Set `workflow.motion_path`
+physical component or the deployment, supplies `env`. The deployment selects the
+default archive with `env.extensions.motion_tracking.motion_path`. The
+robot profile supplies control calibration. Set `workflow.motion_path`
 or `--motion-path` for an alternate matching archive. The actor and critic live under `policy.cfg` and their base optimizers
 under `algorithm.cfg`.
 

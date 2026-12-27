@@ -67,14 +67,14 @@ Bind them with `train-rl --gym-config`. The robot keys select Newton with MuJoCo
 (`env.mujoco_warp.yaml`). Keys ending in `_dexuni` select Newton with DexUni
 (`env.dexuni.yaml`).
 A deployment also selects a floating embodiment and a robot-owned
-`robots/<vendor>/<model>/motion.yaml` layout plus a `tracking.yaml` profile. Read `robots/_motion.py`
+`robots/<vendor>/<model>/motion.yaml` layout plus a `tracking.yaml` profile. Read `robots/motion.py`
 for drive tables, foot collision pads, joint order and optional signed symmetry.
-`_deployment.py` resolves options. `_scene.py` configures managed actions.
+The deployment also sets `motion_path`. `_deployment.py` resolves options. `_scene.py` configures managed actions.
 `MotionTrackingEnv` owns the Gym lifecycle and pre-reset measurements.
 PPO and model-based recipes use the same physical task registration.
 
 The optional `workflow.corpus` binds the complete training split built by
-`examples/learning/motion_tracking/prepare_mixture.py`. Dataset selection and
+`examples/data_pipeline/motion/prepare_mixture.py`. Dataset selection and
 recording isolation live in `data_pipeline/datasets/motion/corpus.py`.
 Use the public `MotionCorpus` splits and their defaults for training and
 evaluation. `motion/sampling.py` records actual termination bins before reset. These
@@ -106,11 +106,11 @@ Self-contained checkpoints bind the policy to the observation settings and
 deployment. Training and evaluation require the saved identity, configuration
 and policy. Under `env.extensions.motion_tracking.task`, `future_offsets` and
 `align_body_velocity_heading` control preview timing and the reward frame.
-`_training/evaluation/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
+`evaluation/drift.py` owns the [drift metrics](../../../docs/source/overview/rl/model_based.md#measuring-drift)
 used by the shared physical RWM evaluator.
 
 The tracking package registers the `motion_tracking` workflow for `train-rl`
-and `eval-policy`. Under `tracking/_training/`, `config.py` expands compact
+and `eval-policy`. Under `tracking/`, `_config.py` expands compact
 selectors and validates all model-based recipes. The registry resolves a
 unique `workflow.preset` without an explicit policy block. Prefill covers
 both the deployed history and the world-model horizon. `trainer.gym_config` picks
@@ -119,11 +119,11 @@ the deployment. `trainer.num_envs` counts physical worlds and
 `checkpoint_every` and `eval_every` all count collections. `workflow.py` maps
 an absolute policy update request to a physical collection target.
 
-`session.py` builds the measured and imagined environments. `learning/method.py`
+`_training/session.py` builds the measured and imagined environments. `_training/learning/method.py`
 applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
-residuals are enabled. `storage/identity.py` binds controls to the robot.
-`storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
+residuals are enabled. `_storage/identity.py` binds controls to the robot.
+`_storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
 loads schema 8 artifacts and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
@@ -133,7 +133,7 @@ and checkpoint ranking. Every deployment ranks by completion, coverage
 and normalized task return. Optional `contact_return` only affects contact
 qualification. `prepare_evaluation` removes training perturbations before
 the physical evaluator and PPO instantiate the task. The evaluator detects signed turns with
-`_training/evaluation/protocol.py::signed_turn_windows`.
+`evaluation/protocol.py::signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects
@@ -144,7 +144,7 @@ between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
 process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 
-`loop.py` and `storage/checkpoint.py` share logging,
+`_training/loop.py` and `_storage/checkpoint.py` share logging,
 policy snapshots, trainer state and run manifests across deployments.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. All deployments refill measured replay.
@@ -171,11 +171,11 @@ Physical collection starts its own CUDA graph step before copying measured data
 into Replay. Partial-reset features use dynamic compilation without CUDA graph
 capture; full-batch task analytics retain the selected compilation mode.
 Baseline motion recipes use fused Adam on CUDA and ordinary Adam on CPU.
-`components.py` owns the typed `workflow.method` and `workflow.execution`
-defaults and component checks. `config.py` merges preset and recipe overrides.
+`_components.py` owns the typed `workflow.method` and `workflow.execution`
+defaults and component checks. `_config.py` merges preset and recipe overrides.
 Nested task defaults fill only missing deployment leaves. The input selector
 `workflow.preset` becomes `workflow.source_preset` in the resolved configuration.
-`storage/identity.py` owns the effective learning settings and curve digest.
+`_storage/identity.py` owns the effective learning settings and curve digest.
 Resume checks these settings, the LR counter and ordered optimizer groups.
 Execution switches are invocation-local. Positive priority and mirroring
 fractions must round to at least one window each.
@@ -188,7 +188,7 @@ Both sampling paths use the same transition validity and gather operations.
 `replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
 `execution.py` owns capture boundaries and fallback reporting.
 `ema.py` selects the evaluation actor and buffers. Both evaluators use
-`storage/checkpoint.py:load_evaluation_state`. EMA follows successful
+`_storage/checkpoint.py:load_evaluation_state`. EMA follows successful
 projected actor updates. Collection uses live weights. For paired ablations,
 `session.py` isolates policy initialization, replay starts and exploration.
 Restore those random streams with the training state.
@@ -217,7 +217,7 @@ marks the result as a partial-horizon evaluation. Evaluation records its own
 hardware, software, precision and data provenance.
 
 `evaluate_world_model.py` loads a frozen online checkpoint and collects fresh
-physical episodes under policy or reference-PD control. `_training/world.py`
+physical episodes under policy or reference-PD control. `_world.py`
 shares model construction, physical stepping and replay storage with training.
 `evaluation/rollout.py:load_prediction` restores the frozen networks and
 allocates only the requested evaluation buffer. It requires no training
@@ -232,9 +232,10 @@ Use `retarget.py` for cross-robot and BVH reference conversion. See the
 [offline data contract](../data-pipeline/data-pipeline.md#reference-motions)
 and the [comparison guide](../../../examples/learning/motion_tracking/README.md#compare-g1-h1-and-rp1).
 
-The motion example's `prepare_lafan1.py` downloads the pinned G1 retargeting
+`examples/data_pipeline/motion/prepare_lafan1.py` downloads the pinned G1 retargeting
 source and preserves original-data, retargeting-project and download-mirror
-notices. `download_pretrained.py` resolves a model revision once and downloads
+notices. The `UnitreeG1Motion` asset supplies geometry independently.
+`download_pretrained.py` resolves a model revision once and downloads
 the G1 (default) or H1 inference bundle from `DexForceAI/embodichain_model`.
 The record stores the immutable revision. G1 includes the learned dynamics
 model. The H1 policy lives under `policies/dexforce-h1-motion-rwm-dexuni`

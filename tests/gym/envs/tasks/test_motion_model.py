@@ -140,10 +140,10 @@ def _physical_fixture():
 
 def test_frozen_prediction_uses_evaluation_capacity_and_saved_precision():
     """A shorter evaluation must never construct the training window sampler."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.rollout import (
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
         load_prediction,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.world import (
+    from embodichain.extensions.tasks.locomotion.tracking._world import (
         build_model,
     )
 
@@ -194,7 +194,7 @@ def test_frozen_prediction_uses_evaluation_capacity_and_saved_precision():
 
 def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
     """Changing model construction or window draws must not shift a paired policy."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.config import (
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (

@@ -187,6 +187,7 @@ def test_catalog_commands_match_cli_and_scene_preparation(
     (g1,) = catalog["g1-supermimic"]["launches"]
     assert g1["run"] == "embodichain playground run g1-supermimic --headless"
     assert "LAFAN1G1/motion.npz" in g1["dependencies"]
+    assert "UnitreeG1Motion/g1_29dof_rev_1_0.urdf" in g1["dependencies"]
     rp = catalog["rp1-partymimic-sparse5"]
     assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
         (scene, mode)
