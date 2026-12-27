@@ -4458,6 +4458,9 @@ class EmbodiedEnv(BaseEnv):
             raise ValueError(f"Policy rollout action must have shape {expected}.")
         if not bool(torch.isfinite(action).all()):
             raise ValueError("Policy rollout actions must contain only finite values.")
+        if getattr(self, "calibration", None) is not None:
+            self.action_manager._validate_calibrated_request(action)
+            return
         space = self.action_manager.single_action_space
         low = torch.as_tensor(space.low, dtype=action.dtype, device=action.device)
         high = torch.as_tensor(space.high, dtype=action.dtype, device=action.device)

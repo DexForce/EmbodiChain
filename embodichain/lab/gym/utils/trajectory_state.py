@@ -205,13 +205,7 @@ def restore_trajectory_state(
             "Recorded cable state is an observation, not a solver-history "
             "checkpoint. Reset the episode and replay its commands instead."
         )
-    for robot, robot_states in _robot_states(env, states):
-        robot.set_local_pose(robot_states["root_pose"])
-        # Include mimic columns because disabled physics cannot propagate targets.
-        robot.set_qpos(robot_states["qpos"], target=False)
-        if "qvel" in robot_states.keys():
-            robot.set_qvel(robot_states["qvel"], target=False)
-
+    actors = _robot_states(env, states)
     if "articulations" in states.keys():
         articulation_states = states["articulations"]
         trajectory_uids = set(articulation_states.keys())
@@ -221,16 +215,24 @@ def restore_trajectory_state(
                 f"Trajectory articulation '{uid}' is not present in the scene; skipping."
             )
         for uid in trajectory_uids & scene_uids:
-            articulation = env.sim._articulations[uid]
-            entity_states = articulation_states[uid]
-            articulation.set_local_pose(entity_states["root_pose"])
-            articulation.set_qpos(entity_states["qpos"], target=False)
-            if "qvel" in entity_states.keys():
-                articulation.set_qvel(entity_states["qvel"], target=False)
+            actors.append((env.sim._articulations[uid], articulation_states[uid]))
         for uid in scene_uids - trajectory_uids:
             logger.log_warning(
                 f"Scene articulation '{uid}' is not in the trajectory; leaving initial state."
             )
+
+    sparse = False
+    if getattr(getattr(env.sim, "physics", None), "name", None) == "newton":
+        from embodichain.lab.sim.objects.backends.newton import _requires_mujoco_reset
+
+        sparse = _requires_mujoco_reset(env.sim.spawn_result)
+    if not sparse:
+        for obj, state in actors:
+            obj.set_local_pose(state["root_pose"])
+            # Disabled physics cannot propagate mimic targets.
+            obj.set_qpos(state["qpos"], target=False)
+            if "qvel" in state.keys():
+                obj.set_qvel(state["qvel"], target=False)
 
     if "rigid_objects" in states.keys():
         rigid_states = states["rigid_objects"]
@@ -253,6 +255,22 @@ def restore_trajectory_state(
             logger.log_warning(
                 f"Scene rigid object '{uid}' is not in the trajectory; leaving initial state."
             )
+
+    if sparse:
+        # MuJoCo ingests the entire world on clear, after the free bodies
+        # above have been restored. Individual current-state writes are illegal.
+        restored = {}
+        for obj, state in actors:
+            restored[obj.uid] = {
+                "root_pose": state["root_pose"].to(obj.device),
+                "qpos": state["qpos"].to(obj.device),
+                "qvel": (
+                    state["qvel"].to(obj.device)
+                    if "qvel" in state.keys()
+                    else obj.get_qvel()
+                ),
+            }
+        env.sim._write_mujoco_world_states(restored)
 
 
 def _raw_entity_observation_cfg(name: str, uid: str, quantity: str) -> ObservationCfg:

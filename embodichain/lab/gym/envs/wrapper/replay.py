@@ -371,12 +371,18 @@ class ReplayWrapper(gym.Wrapper):
         if self._cable_replay:
             self._validate_cable_reset_state()
         else:
-            self.env.sim.enable_physics(False)
-            restore_trajectory_state(self.env, self._trajectory["states"][:, 0])
-            if self._fluid_reader is not None:
-                self._fluid_reader.apply(
-                    self.env, torch.zeros(self.env.num_envs, dtype=torch.long)
-                )
+            sim = self.env.sim
+            was_enabled = getattr(sim, "physics_enabled", True)
+            sim.enable_physics(False)
+            try:
+                restore_trajectory_state(self.env, self._trajectory["states"][:, 0])
+                if self._fluid_reader is not None:
+                    self._fluid_reader.apply(
+                        self.env, torch.zeros(self.env.num_envs, dtype=torch.long)
+                    )
+            except BaseException:
+                sim.enable_physics(was_enabled)
+                raise
         if self._mode == "dynamic":
             self.env.sim.enable_physics(True)
             self.env._replay_no_auto_reset = True

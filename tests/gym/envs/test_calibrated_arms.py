@@ -153,12 +153,26 @@ def _configuration(
 @pytest.mark.gpu
 @pytest.mark.parametrize("interval", [1, 0])
 def test_newton_reset_clears_both_arms_only_in_selected_world(
-    interval: int, monkeypatch: pytest.MonkeyPatch
+    interval: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A Newton solver owns all articulations of a world together."""
     pytest.importorskip("newton")
     pytest.importorskip("mujoco_warp")
-    env = EmbodiedEnv(_configuration(newton=True, interval=interval))
+    cfg = _configuration(newton=True, interval=interval)
+    cfg.record_trajectory = interval == 0
+    cfg.trajectory_auto_save = False
+    if interval == 0:
+        from embodichain.lab.sim.cfg import ArticulationCfg
+
+        cfg.articulation = [
+            ArticulationCfg(
+                uid="drawer",
+                fpath=cfg.robot.fpath,
+                init_pos=(0, 0.9, 0.5),
+                init_qpos=[0.0],
+            )
+        ]
+    env = EmbodiedEnv(cfg)
     try:
         env.reset(seed=42)
         if interval:
@@ -191,6 +205,29 @@ def test_newton_reset_clears_both_arms_only_in_selected_world(
                 zero, abs=1e-6
             )
         assert env.calibration.metadata(0) == untouched
+
+        if interval == 0:
+            env.reset(seed=42)
+            command = torch.full_like(env.robot.get_qpos(), 0.02)
+            env.step(ControllerAction(command))
+            path = tmp_path / "sparse.pt"
+            env.save_trajectory(str(path))
+            data = load_trajectory(path)
+            # Recorded velocities can differ from those produced by reset.
+            data["states"]["robots", "west", "qvel"][1, 0, 0] = 0.05
+            data["states"]["articulations", "drawer", "qpos"][0, 0, 0] = 0.08
+            replay = ReplayWrapper(env, data, mode="dynamic")
+            replay.reset()
+            assert env.sim.physics_enabled
+            assert env.robots["west"].get_qvel()[:, 0].tolist() == pytest.approx(
+                [0.0, 0.05], abs=1e-6
+            )
+            drawer = env.sim.get_articulation("drawer")
+            assert drawer.get_qpos()[:, 0].tolist() == pytest.approx(
+                [0.08, 0.0], abs=1e-6
+            )
+            replay.step(None)
+            torch.testing.assert_close(env.robot.get_qpos(target=True), command)
     finally:
         env.close()
 
@@ -348,6 +385,55 @@ class TestCalibratedArms:
         env.reset(options={"reset_ids": [1]})
         with pytest.raises(ValueError, match="mismatch"):
             env.calibration.reset([1], replay={1: {**saved, "profile": "wrong"}})
+
+
+@pytest.mark.requires_sim
+def test_calibrated_policy_requests_round_trip_live_encoder_limits(
+    tmp_path: Path,
+) -> None:
+    """Record unscaled requests and replay near-limit physical targets in two worlds."""
+    cfg = _configuration(managed=True)
+    cfg.expert_trajectory.use_action_manager = True
+    cfg.rollout_action_semantics = "policy_request"
+    cfg.actions.east.params.update(scale=-0.5, offset=0.005)
+    # Policy slices need not follow the profile's west/east joint order.
+    cfg.actions = {"east": cfg.actions.east, "west": cfg.actions.west}
+    cfg.record_trajectory = True
+    cfg.trajectory_auto_save = False
+    env = EmbodiedEnv(cfg)
+    try:
+        env.reset(seed=42)
+        west, east = env.robots["west"], env.robots["east"]
+        # The sliders start at encoder zero. Both near-limit targets in
+        # the first world encode outside the original [-0.15, 0.15] interval.
+        zeros = torch.cat([west.get_qpos(), east.get_qpos()], dim=1)
+        physical = torch.tensor([[-0.149, 0.149], [0.08, 0.0]])
+        encoder = physical - zeros
+        expected = torch.stack(((encoder[:, 1] - 0.005) / -0.5, encoder[:, 0]), dim=1)
+        env.step(ControllerAction(encoder))
+        path = tmp_path / "requests.pt"
+        env.save_trajectory(str(path))
+        data = load_trajectory(path)
+        torch.testing.assert_close(data["actions"][:, 0], expected)
+        torch.testing.assert_close(west.get_qpos(target=True), physical[:, :1])
+        torch.testing.assert_close(east.get_qpos(target=True), physical[:, 1:])
+
+        replay = ReplayWrapper(env, data, mode="dynamic")
+        replay.reset()
+        replay.step(None)
+        torch.testing.assert_close(west.get_qpos(target=True), physical[:, :1])
+        torch.testing.assert_close(east.get_qpos(target=True), physical[:, 1:])
+        # Only the second world's limit changes. A cached or row-zero
+        # action space would accept this otherwise legal request.
+        west.set_qpos_limits(torch.tensor([[[-0.15, 0.05]]]), env_ids=[1])
+        request = expected.clone()
+        request[0].zero_()
+        before = env.get_raw_action_history(1).clone()
+        with pytest.raises(ValueError, match="bounds"):
+            env._preprocess_action(request)
+        torch.testing.assert_close(env.get_raw_action_history(1), before)
+    finally:
+        env.close()
 
 
 @pytest.mark.requires_sim
