@@ -65,6 +65,13 @@ def _row_finite(tensor: torch.Tensor) -> torch.Tensor:
     return finite.flatten(1).all(dim=1)
 
 
+def _empty_invalid_like(tensor: torch.Tensor) -> torch.Tensor:
+    """Create a failed-row sentinel tensor (NaN for floats, 0/False otherwise)."""
+    if tensor.is_floating_point() or tensor.is_complex():
+        return torch.full_like(tensor, float("nan"))
+    return torch.zeros_like(tensor)
+
+
 @configclass
 class GradientMPCCfg:
     """Hyperparameters for :class:`GradientMPCPlanner`.
@@ -425,7 +432,6 @@ class GradientMPCPlanner:
             masked_loss.sum().backward()
 
             with torch.no_grad():
-                any_valid = any_valid | valid
                 grad_ok = valid.clone()
                 if params.grad is not None:
                     grad_ok = grad_ok & _row_finite(params.grad)
@@ -433,13 +439,59 @@ class GradientMPCPlanner:
                     if av.grad is not None:
                         grad_ok = grad_ok & _row_finite(av.grad)
 
+                # Evaluate rollback guards against the PREVIOUS best before
+                # overwriting any best_* state with the current iterate.
+                has_prev_best = any_valid
+                invalid_step = (
+                    (~grad_ok)
+                    if guard.rollback_on_invalid
+                    else torch.zeros(num_envs, dtype=torch.bool, device=device)
+                )
+                metric_bad = torch.zeros(num_envs, dtype=torch.bool, device=device)
+                if (
+                    it >= guard.rollback_after_iter
+                    and guard.rollback_metric_key is not None
+                    and guard.rollback_metric_key in metrics
+                    and (
+                        guard.rollback_abs_threshold is not None
+                        or guard.rollback_delta_threshold is not None
+                    )
+                ):
+                    cur_m = (
+                        metrics[guard.rollback_metric_key].detach().to(device=device)
+                    )
+                    cond = torch.ones(num_envs, dtype=torch.bool, device=device)
+                    if guard.rollback_abs_threshold is not None:
+                        cond = cond & (cur_m > guard.rollback_abs_threshold)
+                    if guard.rollback_delta_threshold is not None:
+                        if guard.rollback_metric_key in best_metrics:
+                            prev_best_m = best_metrics[guard.rollback_metric_key]
+                            cond = (
+                                cond
+                                & has_prev_best
+                                & (cur_m > prev_best_m + guard.rollback_delta_threshold)
+                            )
+                        else:
+                            cond = torch.zeros(
+                                num_envs, dtype=torch.bool, device=device
+                            )
+                    metric_bad = cond
+
+                derailed = invalid_step | metric_bad
+                rollback_mask = derailed & has_prev_best
+                eligible = grad_ok & (~metric_bad)
+                step_grad_ok = grad_ok & (~rollback_mask)
+                any_valid = any_valid | eligible
+
                 if params.grad is not None:
-                    g_mask = _broadcast_env_mask(grad_ok, params.grad)
+                    g_mask = _broadcast_env_mask(step_grad_ok, params.grad)
                     params.grad.copy_(
                         torch.where(g_mask, params.grad, torch.zeros_like(params.grad))
                     )
                     g_norms = (
-                        params.grad.flatten(1).norm(dim=1, keepdim=True).clamp(min=1e-6)
+                        params.grad.abs().clamp(min=1e-6)
+                        if params.grad.ndim == 1
+                        else params.grad.flatten(1).norm(dim=1).clamp(min=1e-6)
                     )
                     scale = (guard.max_grad_norm / g_norms).clamp(max=1.0)
                     params.grad.mul_(
@@ -448,7 +500,7 @@ class GradientMPCPlanner:
 
                 for av in aux_vars.values():
                     if av.grad is not None:
-                        a_mask = _broadcast_env_mask(grad_ok, av.grad)
+                        a_mask = _broadcast_env_mask(step_grad_ok, av.grad)
                         av.grad.copy_(
                             torch.where(a_mask, av.grad, torch.zeros_like(av.grad))
                         )
@@ -460,23 +512,32 @@ class GradientMPCPlanner:
                 elif isinstance(controls, torch.Tensor):
                     ctrl_tensor = controls
 
-                improved = valid & (per_env_loss.detach() < best_loss)
+                if ctrl_tensor is not None and best_controls is None:
+                    best_controls = _empty_invalid_like(ctrl_tensor.detach())
+                for mk, mv in metrics.items():
+                    if (
+                        isinstance(mv, torch.Tensor)
+                        and mv.ndim >= 1
+                        and mv.shape[0] == num_envs
+                        and mk not in best_metrics
+                    ):
+                        best_metrics[mk] = _empty_invalid_like(
+                            mv.detach().to(device=device)
+                        )
+
+                improved = eligible & (per_env_loss.detach() < best_loss)
                 best_loss = torch.where(improved, per_env_loss.detach(), best_loss)
                 best_params = torch.where(
                     _broadcast_env_mask(improved, best_params),
                     p_clamped.detach(),
                     best_params,
                 )
-                if ctrl_tensor is not None:
-                    ctrl_d = ctrl_tensor.detach()
-                    if best_controls is None:
-                        best_controls = ctrl_d.clone()
-                    else:
-                        best_controls = torch.where(
-                            _broadcast_env_mask(improved, best_controls),
-                            ctrl_d,
-                            best_controls,
-                        )
+                if ctrl_tensor is not None and best_controls is not None:
+                    best_controls = torch.where(
+                        _broadcast_env_mask(improved, best_controls),
+                        ctrl_tensor.detach(),
+                        best_controls,
+                    )
                 for k, av in aux_vars.items():
                     best_aux[k] = torch.where(
                         _broadcast_env_mask(improved, best_aux[k]),
@@ -484,54 +545,17 @@ class GradientMPCPlanner:
                         best_aux[k],
                     )
                 for mk, mv in metrics.items():
-                    if (
-                        isinstance(mv, torch.Tensor)
-                        and mv.ndim >= 1
-                        and mv.shape[0] == num_envs
-                    ):
+                    if mk in best_metrics and isinstance(mv, torch.Tensor):
                         mv_d = mv.detach().to(device=device)
-                        if mk not in best_metrics:
-                            best_metrics[mk] = mv_d.clone()
-                        else:
-                            best_metrics[mk] = torch.where(
-                                _broadcast_env_mask(improved, best_metrics[mk]),
-                                mv_d,
-                                best_metrics[mk],
-                            )
+                        best_metrics[mk] = torch.where(
+                            _broadcast_env_mask(improved, best_metrics[mk]),
+                            mv_d,
+                            best_metrics[mk],
+                        )
 
             optimizer.step()
 
             with torch.no_grad():
-                has_best = torch.isfinite(best_loss)
-                derailed = (
-                    (~grad_ok)
-                    if guard.rollback_on_invalid
-                    else torch.zeros(num_envs, dtype=torch.bool, device=device)
-                )
-                if (
-                    it >= guard.rollback_after_iter
-                    and guard.rollback_metric_key is not None
-                    and guard.rollback_metric_key in metrics
-                    and guard.rollback_metric_key in best_metrics
-                ):
-                    cur_m = (
-                        metrics[guard.rollback_metric_key].detach().to(device=device)
-                    )
-                    best_m = best_metrics[guard.rollback_metric_key]
-                    metric_bad = torch.ones(num_envs, dtype=torch.bool, device=device)
-                    if guard.rollback_abs_threshold is not None:
-                        metric_bad = metric_bad & (cur_m > guard.rollback_abs_threshold)
-                    if guard.rollback_delta_threshold is not None:
-                        metric_bad = metric_bad & (
-                            cur_m > best_m + guard.rollback_delta_threshold
-                        )
-                    if (
-                        guard.rollback_abs_threshold is not None
-                        or guard.rollback_delta_threshold is not None
-                    ):
-                        derailed = derailed | metric_bad
-
-                rollback_mask = derailed & has_best
                 params.copy_(
                     torch.where(
                         _broadcast_env_mask(rollback_mask, params),

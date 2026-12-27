@@ -171,6 +171,90 @@ def test_dynamics_view_body_velocities_and_adjoint_valid() -> None:
     assert view.adjoint_valid(state_no_flag).tolist() == [True, True]
 
 
+def test_session_rollout_accumulates_adjoint_valid_across_intervals() -> None:
+    """An invalid earlier sub-interval must stay invalid across multi-interval advance()."""
+    session = _build_mock_dynamics_session(num_envs=2, invalid_step=0, invalid_env=0)
+    session.intervals = 2
+    controls = torch.ones((2, 1, 2), requires_grad=True)
+
+    ro = session.rollout(session.initial_state(), controls)
+
+    assert ro.valid.tolist() == [False, True]
+    assert ro.final_state.history["adjoint_valid"].tolist() == [False, True]
+    # 1 control step * 2 intervals * dt=0.02 * u=1.0 == 0.04
+    torch.testing.assert_close(
+        ro.final_state.physical["joint_q"], torch.full((2, 2), 0.04)
+    )
+    (grad,) = torch.autograd.grad(ro.final_state.physical["joint_q"].sum(), controls)
+    torch.testing.assert_close(grad, torch.full((2, 1, 2), 0.04))
+
+
+@pytest.mark.parametrize("num_envs", [1, 2])
+def test_session_ndm_device_fallback_and_flattened_joint_f(num_envs: int) -> None:
+    """NeRD-like providers lacking .device and requiring flat joint_f work in rollout()."""
+    dofs_per_env = 2
+    seen_shapes: list[tuple[int, ...]] = []
+
+    # Mimics _FunctionalNeRD: no .device attribute on service; device lives on solver.binding.
+    nerd_service = SimpleNamespace(
+        solver=SimpleNamespace(binding=SimpleNamespace(device=torch.device("cpu")))
+    )
+
+    def _functional_step(state, control, parameters=None, dt=0.02, publish=False):
+        assert set(control) == {"joint_f"}
+        force = control["joint_f"]
+        seen_shapes.append(tuple(force.shape))
+        expected = (num_envs * dofs_per_env,)
+        if force.shape != expected:
+            raise ValueError(f"Expected flat joint_f {expected}, got {force.shape}.")
+        return _FakeState(
+            physical={"joint_q": state.physical["joint_q"] + force * dt},
+            history={"states_embedding": torch.zeros((num_envs, 1, 4))},
+            valid_history_lengths=torch.ones((num_envs,), dtype=torch.long),
+        )
+
+    session = DifferentiableDynamicsSession.__new__(DifferentiableDynamicsSession)
+    session.mode = "ndm"
+    session.intervals = 1
+    session.dt = 0.02
+    session.arenas = tuple(f"arena_{i}" for i in range(num_envs))
+    session.revision = 1
+    session.binding = None
+    session.service = nerd_service
+    session._dynamics_view = None
+    session._controlled_joints = ()
+    session._controlled_slot_to_col = None
+    session._controlled_num_joints = 0
+    session._num_actuators = 0
+    session._target_indices = None
+    session._compute_impulse = False
+    scene = SimpleNamespace(
+        topology_revision=1,
+        functional_dynamics=nerd_service,
+        functional_step=_functional_step,
+    )
+    session.scene = scene
+    session.sim = SimpleNamespace(num_envs=num_envs, spawn_result=scene)
+    session.initial = _FakeState(
+        physical={"joint_q": torch.zeros((num_envs * dofs_per_env,))},
+        history={"states_embedding": torch.zeros((num_envs, 1, 4))},
+        valid_history_lengths=torch.zeros((num_envs,), dtype=torch.long),
+    )
+
+    assert session.device == torch.device("cpu")
+    controls = torch.ones((num_envs, 3, dofs_per_env), requires_grad=True)
+    ro = session.rollout(session.initial_state(), controls)
+
+    assert seen_shapes == [(num_envs * dofs_per_env,)] * 3
+    assert ro.valid.tolist() == [True] * num_envs
+    torch.testing.assert_close(
+        ro.final_state.physical["joint_q"],
+        torch.full((num_envs * dofs_per_env,), 0.06),
+    )
+    (grad,) = torch.autograd.grad(ro.final_state.physical["joint_q"].sum(), controls)
+    torch.testing.assert_close(grad, torch.full_like(controls, 0.02))
+
+
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
 def test_gpu_dynamics_session_and_traj_opt_end_to_end(tmp_path: Path) -> None:

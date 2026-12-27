@@ -25,6 +25,13 @@ __all__ = [
 ]
 
 
+def _empty_invalid_like(tensor: torch.Tensor) -> torch.Tensor:
+    """Create a failed-row sentinel tensor (NaN for floats, 0/False otherwise)."""
+    if tensor.is_floating_point() or tensor.is_complex():
+        return torch.full_like(tensor, float("nan"))
+    return torch.zeros_like(tensor)
+
+
 def _clamp_optional(
     tensor: torch.Tensor,
     low: torch.Tensor | float | None,
@@ -304,7 +311,21 @@ class SamplingMPCPlanner:
         param_low: torch.Tensor | None = None,
         param_high: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Shift the nominal sampling mean forward for the next receding tick."""
+        """Shift the nominal sampling mean forward for the next receding tick.
+
+        Args:
+            shift_fn: Callable mapping nominal parameters ``(N_ctrl, ...)`` to
+                shifted parameters of the same shape.
+            param_low: Optional lower clamp bound applied after shifting.
+            param_high: Optional upper clamp bound applied after shifting.
+
+        Returns:
+            Detached copy of the shifted nominal sampling mean.
+
+        Raises:
+            RuntimeError: If :meth:`reset` has not been called.
+            ValueError: If ``shift_fn`` changes the parameter tensor shape.
+        """
         if self._mean_params is None:
             raise RuntimeError("SamplingMPCPlanner.reset() must be called first.")
         with torch.no_grad():
@@ -532,13 +553,12 @@ class SamplingMPCPlanner:
                 )
                 round_elite_c = c_view[env_arange, round_best_idx]
                 if elite_controls is None:
-                    elite_controls = round_elite_c.clone()
-                else:
-                    elite_controls = torch.where(
-                        improved.view((n_ctrl,) + (1,) * (elite_controls.ndim - 1)),
-                        round_elite_c,
-                        elite_controls,
-                    )
+                    elite_controls = _empty_invalid_like(round_elite_c)
+                elite_controls = torch.where(
+                    improved.view((n_ctrl,) + (1,) * (elite_controls.ndim - 1)),
+                    round_elite_c,
+                    elite_controls,
+                )
 
             for mk, mv in metrics_flat.items():
                 if (
@@ -553,15 +573,12 @@ class SamplingMPCPlanner:
                     )
                     round_elite_m = m_view[env_arange, round_best_idx]
                     if mk not in elite_metrics:
-                        elite_metrics[mk] = round_elite_m.clone()
-                    else:
-                        elite_metrics[mk] = torch.where(
-                            improved.view(
-                                (n_ctrl,) + (1,) * (elite_metrics[mk].ndim - 1)
-                            ),
-                            round_elite_m,
-                            elite_metrics[mk],
-                        )
+                        elite_metrics[mk] = _empty_invalid_like(round_elite_m)
+                    elite_metrics[mk] = torch.where(
+                        improved.view((n_ctrl,) + (1,) * (elite_metrics[mk].ndim - 1)),
+                        round_elite_m,
+                        elite_metrics[mk],
+                    )
 
             if cfg.update_rule == "elite":
                 mean_params = torch.where(
@@ -665,6 +682,13 @@ class SamplingMPCPlanner:
                     c0,
                     best_cost,
                 )
+
+        if final_controls is not None:
+            final_controls = torch.where(
+                any_valid_ever.view((n_ctrl,) + (1,) * (final_controls.ndim - 1)),
+                final_controls,
+                _empty_invalid_like(final_controls),
+            )
 
         self._mean_params = final_params.detach().clone()
         self._mean_aux = {k: v.detach().clone() for k, v in final_aux.items()}

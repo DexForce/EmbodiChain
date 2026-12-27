@@ -242,9 +242,17 @@ class DifferentiableDynamicsSession:
     def device(self) -> torch.device:
         """Compute device hosting functional state tensors."""
         if self.service is not None:
-            return torch.device(self.service.device)
+            svc_device = getattr(self.service, "device", None)
+            if svc_device is None:
+                solver = getattr(self.service, "solver", None)
+                binding = getattr(solver, "binding", None)
+                svc_device = getattr(binding, "device", None)
+            if svc_device is not None:
+                return torch.device(svc_device)
         if self.initial.physical:
             return next(iter(self.initial.physical.values())).device
+        if self.initial.history:
+            return next(iter(self.initial.history.values())).device
         return torch.device("cpu")
 
     def initial_state(self) -> FunctionalSolverState:
@@ -428,17 +436,40 @@ class DifferentiableDynamicsSession:
             self.binding.build_step_params() if self.binding is not None else None
         )
         impulse = None
+        step_valid: torch.Tensor | None = None
         for _ in range(self.intervals):
             # The provider already advances all configured solver substeps.
             state = self.scene.functional_step(
                 state, control, parameters=parameters, dt=self.dt, publish=False
             )
+            raw_valid = state.history.get("adjoint_valid")
+            if raw_valid is not None:
+                v_bool = raw_valid.detach().to(dtype=torch.bool)
+                step_valid = (
+                    v_bool
+                    if step_valid is None
+                    else (step_valid & v_bool.to(device=step_valid.device))
+                )
             if self._compute_impulse:
                 from dexsim.engine.newton_physics import DifferentiableContactView
 
                 force = DifferentiableContactView.from_state(state).normal_force
                 delta = force.detach().sum(-1) * self.dt
                 impulse = delta if impulse is None else impulse + delta
+        if step_valid is not None and self.intervals > 1:
+            new_history = dict(state.history)
+            ref_valid = state.history.get("adjoint_valid")
+            if ref_valid is not None:
+                new_history["adjoint_valid"] = step_valid.to(
+                    device=ref_valid.device, dtype=ref_valid.dtype
+                )
+            else:
+                new_history["adjoint_valid"] = step_valid
+            state = type(state)(
+                physical=state.physical,
+                history=new_history,
+                valid_history_lengths=state.valid_history_lengths,
+            )
         return state, {} if impulse is None else {"contact_impulse": impulse}
 
     def rollout(
@@ -462,7 +493,8 @@ class DifferentiableDynamicsSession:
             controls: Control source:
 
                 - A ``(num_envs, H, C)`` tensor (dispatched as ``{"target": ...}``
-                  in ``dynamics`` mode or ``{"joint_f": ...}`` in ``ndm`` mode);
+                  in ``dynamics`` mode or flattened model-order ``{"joint_f": ...}``
+                  of shape ``(num_envs * C,)`` in ``ndm`` mode);
                 - A sequence of length ``H`` of control mappings accepted by
                   :meth:`advance`; or
                 - A callable ``(step_idx, state) -> control_mapping`` paired
@@ -509,19 +541,24 @@ class DifferentiableDynamicsSession:
                 )
             h = h_inferred
             if self.mode == "dynamics":
-                field_key = "target"
+
+                def control_getter(
+                    step: int, _state: FunctionalSolverState
+                ) -> Mapping[str, torch.Tensor]:
+                    return {"target": controls[:, step, :]}
+
             elif self.mode == "ndm":
-                field_key = "joint_f"
+
+                def control_getter(
+                    step: int, _state: FunctionalSolverState
+                ) -> Mapping[str, torch.Tensor]:
+                    return {"joint_f": controls[:, step, :].reshape(-1)}
+
             else:
                 raise ValueError(
                     f"Tensor controls are only supported in 'dynamics' or 'ndm' "
                     f"mode, got {self.mode!r}. Pass control mappings for kinematics."
                 )
-
-            def control_getter(
-                step: int, _state: FunctionalSolverState
-            ) -> Mapping[str, torch.Tensor]:
-                return {field_key: controls[:, step, :]}
 
         elif callable(controls):
             if type(horizon_steps) is not int or horizon_steps < 1:
@@ -575,7 +612,20 @@ class DifferentiableDynamicsSession:
     def functional_state_from_mujoco(
         self, mj_state: torch.Tensor
     ) -> FunctionalSolverState:
-        """Convert batched MuJoCo ``(num_envs, nq + nv)`` state to ``FunctionalSolverState``."""
+        """Convert batched MuJoCo ``(num_envs, nq + nv)`` state to ``FunctionalSolverState``.
+
+        Args:
+            mj_state: Batched MuJoCo generalized state tensor of shape
+                ``(num_envs, nq + nv)``.
+
+        Returns:
+            Detached ``FunctionalSolverState`` aligned with this session's
+            Newton topology and initial history buffers.
+
+        Raises:
+            RuntimeError: If this session is not in ``dynamics`` mode with the
+                DexUni ``pure_mujoco`` provider or if the scene changed.
+        """
         self.check_current()
         if self.mode != "dynamics" or self.service is None:
             raise RuntimeError(
@@ -630,7 +680,18 @@ class DifferentiableDynamicsSession:
         *,
         reset_state: FunctionalSolverState | None = None,
     ) -> FunctionalSolverState:
-        """Reset selected environment rows in ``state`` without touching live sim."""
+        """Reset selected environment rows in ``state`` without touching live sim.
+
+        Args:
+            state: Current batched functional solver state.
+            ids: 1-D integer tensor of environment indices to reset.
+            rows: Tuple of Python environment indices matching ``ids``.
+            reset_state: Optional detached template state used instead of
+                ``self.initial``.
+
+        Returns:
+            Updated ``FunctionalSolverState`` with only the selected rows reset.
+        """
         self.check_current()
         template = self.initial if reset_state is None else reset_state
         if len(rows) == len(self.arenas):
@@ -665,7 +726,19 @@ class DifferentiableDynamicsSession:
         *,
         reset_state: FunctionalSolverState | None = None,
     ) -> FunctionalSolverState:
-        """Reset done rows purely on-device with zero CPU-GPU syncs."""
+        """Reset done rows purely on-device with zero CPU-GPU syncs.
+
+        Args:
+            state: Current batched functional solver state.
+            done_mask: Boolean tensor of shape ``(num_envs,)`` marking rows to
+                reset from ``reset_state`` (or ``self.initial``).
+            reset_state: Optional detached template state used instead of
+                ``self.initial``.
+
+        Returns:
+            Updated ``FunctionalSolverState`` with masked rows replaced
+            branchlessly via ``torch.where``.
+        """
         self.check_current()
         template = self.initial if reset_state is None else reset_state
         merged_physical: dict[str, torch.Tensor] = {}

@@ -259,7 +259,16 @@ def _solve_open_loop_forces(
                 extract_control_tensor=lambda _c, a: a[0],
             )
         )
-        assert res.best_controls is not None
+        if res.best_controls is None or not bool(res.valid_mask.all()):
+            failed = [
+                targets[i].label
+                for i, ok in enumerate(res.valid_mask.detach().cpu().tolist())
+                if not ok
+            ]
+            raise RuntimeError(
+                "Open-loop trajectory optimization failed to find valid "
+                f"solutions for: {failed}"
+            )
         return res.best_controls.detach().cpu().numpy()
 
 
@@ -523,7 +532,16 @@ def _run_closed_loop_mpc(
             step_res = planner.plan(plan_state, prob, horizon_steps=rem)
             if step > 0:
                 tick_ms_list.append(step_res.elapsed_ms)
-            assert step_res.action is not None
+            if step_res.action is None or not bool(step_res.valid_mask.all()):
+                failed = [
+                    targets[i].label
+                    for i, ok in enumerate(step_res.valid_mask.detach().cpu().tolist())
+                    if not ok
+                ]
+                raise RuntimeError(
+                    f"Closed-loop {method.upper()} MPC failed at step {step} "
+                    f"for targets: {failed}"
+                )
             cmd_f = step_res.action
             executed_forces[:, step, :] = cmd_f.detach().cpu().numpy()
             applied_f = (
@@ -668,7 +686,19 @@ def run_ballistic_mpc_benchmark(
     disturb_dv: tuple[float, float, float] = DEFAULT_DISTURBANCE_DV_M_S,
     output_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Compare Open-Loop TrajOpt, GradientMPC, DIAL-MPC, and MPPI on 8 spots."""
+    """Compare Open-Loop TrajOpt, GradientMPC, DIAL-MPC, and MPPI on 8 spots.
+
+    Args:
+        targets: Tuple of 3D ballistic targets evaluated in parallel.
+        num_samples: Monte-Carlo particles per target for DIAL-MPC and MPPI.
+        disturb_step: Launch control step index where the impulse is injected.
+        disturb_dv: Unmodeled velocity disturbance ``(vx, vy, vz)`` in m/s.
+        output_dir: Optional directory for ``summary.json`` and
+            ``mpc_comparison.png``.
+
+    Returns:
+        Summary dictionary comparing nominal and disturbed accuracy and timing.
+    """
     print("[1/4] Solving offline Open-Loop TrajOpt baseline (8 spots)...", flush=True)
     open_forces = _solve_open_loop_forces(targets)
 
@@ -710,8 +740,18 @@ def run_ballistic_mpc_benchmark(
     )
     for m in ("open_loop", "gradient", "dial", "mppi"):
         rn, rd = nominal[m], disturbed[m]
+        nom_str = (
+            f"{rn['mean_dr_cm']:6.2f} cm"
+            if rn["mean_dr_cm"] is not None
+            else "   missed"
+        )
+        dis_str = (
+            f"{rd['mean_dr_cm']:6.2f} cm"
+            if rd["mean_dr_cm"] is not None
+            else "   missed"
+        )
         print(
-            f"  {m:12s} | {rn['mean_dr_cm']:6.2f} cm    | {rd['mean_dr_cm']:6.2f} cm      | "
+            f"  {m:12s} | {nom_str:12s} | {dis_str:14s} | "
             f"{rd['swish_count']:2d}/{len(targets):<8d} | {rd['mean_tick_ms']:6.1f} ms",
             flush=True,
         )

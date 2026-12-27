@@ -228,14 +228,28 @@ class TrajOptProblem:
 class TrajOptResult:
     """Outputs produced by :meth:`DifferentiableTrajectoryOptimizer.optimize`.
 
+    Rows where ``valid_mask[i]`` is ``False`` never achieved a valid, finite,
+    non-derailed optimization step; for those failed rows, ``best_loss[i]`` is
+    ``+inf``, floating-point tensors in ``best_params``, ``best_controls``,
+    ``best_aux_params``, and ``best_metrics`` contain ``NaN``, and non-floating
+    metric tensors contain ``False`` / ``0``.
+
     Attributes:
-        best_params: Per-environment best clamped primary parameters ``(B, ...)``.
-        best_controls: Per-environment best decoded control tensor ``(B, H, C)``,
-            or ``None`` when controls are non-tensor and no extractor was given.
-        best_loss: Per-environment best objective values ``(B,)``.
+        best_params: Per-environment best clamped primary parameters ``(B, ...)``
+            (``NaN`` for rows where ``valid_mask`` is ``False``).
+        best_controls: Per-environment best decoded control tensor ``(B, H, C)``
+            (``NaN`` for rows where ``valid_mask`` is ``False``), or ``None``
+            when controls are non-tensor and no extractor was given.
+        best_loss: Per-environment best objective values ``(B,)`` (``+inf`` for
+            rows where ``valid_mask`` is ``False``).
+        valid_mask: Per-environment boolean mask ``(B,)`` indicating whether
+            each row achieved at least one eligible (valid adjoint, finite loss
+            and gradients, non-derailed) solution.
         best_metrics: Per-environment metric tensors captured at each
-            environment's best iteration.
-        best_aux_params: Per-environment best auxiliary parameter tensors.
+            environment's best iteration (``NaN`` / ``False`` / ``0`` for rows
+            where ``valid_mask`` is ``False``).
+        best_aux_params: Per-environment best auxiliary parameter tensors
+            (``NaN`` for rows where ``valid_mask`` is ``False``).
         history: Per-iteration JSON-serializable convergence summary.
         snapshot_iters: Sorted iteration indices saved in ``snapshot_controls``.
         snapshot_controls: Stacked ``(S, B, H, C)`` float32 array of control
@@ -252,6 +266,7 @@ class TrajOptResult:
     snapshot_iters: tuple[int, ...]
     snapshot_controls: np.ndarray | None
     elapsed_s: float
+    valid_mask: torch.Tensor
 
     def to_npz_dict(self) -> dict[str, np.ndarray]:
         """Serialize core numeric optimization results into a NumPy archive dict.
@@ -262,6 +277,7 @@ class TrajOptResult:
         out: dict[str, np.ndarray] = {
             "best_params": self.best_params.detach().cpu().numpy().astype(np.float32),
             "best_loss": self.best_loss.detach().cpu().numpy().astype(np.float32),
+            "valid_mask": self.valid_mask.detach().cpu().numpy().astype(np.bool_),
             "snapshot_iters": np.asarray(self.snapshot_iters, dtype=np.int32),
         }
         if self.best_controls is not None:
@@ -313,6 +329,13 @@ def _row_finite(tensor: torch.Tensor) -> torch.Tensor:
     if finite.ndim == 1:
         return finite
     return finite.flatten(1).all(dim=1)
+
+
+def _empty_invalid_like(tensor: torch.Tensor) -> torch.Tensor:
+    """Create a failed-row sentinel tensor (NaN for floats, 0/False otherwise)."""
+    if tensor.is_floating_point() or tensor.is_complex():
+        return torch.full_like(tensor, float("nan"))
+    return torch.zeros_like(tensor)
 
 
 class DifferentiableTrajectoryOptimizer:
@@ -417,14 +440,15 @@ class DifferentiableTrajectoryOptimizer:
         if cfg.snapshot_iters and (cfg.num_iters - 1) not in snap_set:
             snap_set.append(cfg.num_iters - 1)
 
+        valid_mask = torch.zeros((num_envs,), dtype=torch.bool, device=device)
         best_loss = torch.full(
             (num_envs,), float("inf"), dtype=params.dtype, device=device
         )
-        best_params = params.detach().clone()
+        best_params = _empty_invalid_like(params.detach())
         best_controls: torch.Tensor | None = None
         best_metrics: dict[str, torch.Tensor] = {}
         best_aux: dict[str, torch.Tensor] = {
-            k: v.detach().clone() for k, v in aux_vars.items()
+            k: _empty_invalid_like(v.detach()) for k, v in aux_vars.items()
         }
 
         history: list[dict[str, Any]] = []
@@ -476,13 +500,58 @@ class DifferentiableTrajectoryOptimizer:
                     if av.grad is not None:
                         grad_ok = grad_ok & _row_finite(av.grad)
 
+                # Evaluate rollback conditions against the PREVIOUS best before
+                # any best_* fields can be overwritten by the current iterate.
+                has_prev_best = valid_mask
+                invalid_step = (
+                    (~grad_ok)
+                    if guard.rollback_on_invalid
+                    else torch.zeros(num_envs, dtype=torch.bool, device=device)
+                )
+                metric_bad = torch.zeros(num_envs, dtype=torch.bool, device=device)
+                if (
+                    it >= guard.rollback_after_iter
+                    and guard.rollback_metric_key is not None
+                    and guard.rollback_metric_key in metrics
+                    and (
+                        guard.rollback_abs_threshold is not None
+                        or guard.rollback_delta_threshold is not None
+                    )
+                ):
+                    cur_m = (
+                        metrics[guard.rollback_metric_key].detach().to(device=device)
+                    )
+                    cond = torch.ones(num_envs, dtype=torch.bool, device=device)
+                    if guard.rollback_abs_threshold is not None:
+                        cond = cond & (cur_m > guard.rollback_abs_threshold)
+                    if guard.rollback_delta_threshold is not None:
+                        if guard.rollback_metric_key in best_metrics:
+                            prev_best_m = best_metrics[guard.rollback_metric_key]
+                            cond = (
+                                cond
+                                & has_prev_best
+                                & (cur_m > prev_best_m + guard.rollback_delta_threshold)
+                            )
+                        else:
+                            cond = torch.zeros(
+                                num_envs, dtype=torch.bool, device=device
+                            )
+                    metric_bad = cond
+
+                derailed = invalid_step | metric_bad
+                rollback_mask = derailed & has_prev_best
+                eligible = grad_ok & (~metric_bad)
+                step_grad_ok = grad_ok & (~rollback_mask)
+
                 if params.grad is not None:
-                    g_mask = _broadcast_env_mask(grad_ok, params.grad)
+                    g_mask = _broadcast_env_mask(step_grad_ok, params.grad)
                     params.grad.copy_(
                         torch.where(g_mask, params.grad, torch.zeros_like(params.grad))
                     )
                     g_norms = (
-                        params.grad.flatten(1).norm(dim=1, keepdim=True).clamp(min=1e-6)
+                        params.grad.abs().clamp(min=1e-6)
+                        if params.grad.ndim == 1
+                        else params.grad.flatten(1).norm(dim=1).clamp(min=1e-6)
                     )
                     scale = (guard.max_grad_norm / g_norms).clamp(max=1.0)
                     params.grad.mul_(
@@ -491,7 +560,7 @@ class DifferentiableTrajectoryOptimizer:
 
                 for av in aux_vars.values():
                     if av.grad is not None:
-                        a_mask = _broadcast_env_mask(grad_ok, av.grad)
+                        a_mask = _broadcast_env_mask(step_grad_ok, av.grad)
                         av.grad.copy_(
                             torch.where(a_mask, av.grad, torch.zeros_like(av.grad))
                         )
@@ -503,7 +572,21 @@ class DifferentiableTrajectoryOptimizer:
                 elif isinstance(controls, torch.Tensor):
                     ctrl_tensor = controls
 
-                improved = valid & (per_env_loss.detach() < best_loss)
+                if ctrl_tensor is not None and best_controls is None:
+                    best_controls = _empty_invalid_like(ctrl_tensor.detach())
+                for mk, mv in metrics.items():
+                    if (
+                        isinstance(mv, torch.Tensor)
+                        and mv.ndim >= 1
+                        and mv.shape[0] == num_envs
+                        and mk not in best_metrics
+                    ):
+                        best_metrics[mk] = _empty_invalid_like(
+                            mv.detach().to(device=device)
+                        )
+
+                improved = eligible & (per_env_loss.detach() < best_loss)
+                valid_mask = valid_mask | eligible
                 if bool(improved.any()):
                     best_loss = torch.where(improved, per_env_loss.detach(), best_loss)
                     best_params = torch.where(
@@ -511,15 +594,12 @@ class DifferentiableTrajectoryOptimizer:
                         p_clamped.detach(),
                         best_params,
                     )
-                    if ctrl_tensor is not None:
-                        if best_controls is None:
-                            best_controls = ctrl_tensor.detach().clone()
-                        else:
-                            best_controls = torch.where(
-                                _broadcast_env_mask(improved, best_controls),
-                                ctrl_tensor.detach(),
-                                best_controls,
-                            )
+                    if ctrl_tensor is not None and best_controls is not None:
+                        best_controls = torch.where(
+                            _broadcast_env_mask(improved, best_controls),
+                            ctrl_tensor.detach(),
+                            best_controls,
+                        )
                     for k, av in aux_vars.items():
                         best_aux[k] = torch.where(
                             _broadcast_env_mask(improved, best_aux[k]),
@@ -527,22 +607,13 @@ class DifferentiableTrajectoryOptimizer:
                             best_aux[k],
                         )
                     for mk, mv in metrics.items():
-                        if (
-                            isinstance(mv, torch.Tensor)
-                            and mv.ndim >= 1
-                            and mv.shape[0] == num_envs
-                        ):
+                        if mk in best_metrics and isinstance(mv, torch.Tensor):
                             mv_d = mv.detach().to(device=device)
-                            if mk not in best_metrics:
-                                best_metrics[mk] = mv_d.clone()
-                            else:
-                                best_metrics[mk] = torch.where(
-                                    _broadcast_env_mask(improved, best_metrics[mk]),
-                                    mv_d,
-                                    best_metrics[mk],
-                                )
-                elif ctrl_tensor is not None and best_controls is None:
-                    best_controls = ctrl_tensor.detach().clone()
+                            best_metrics[mk] = torch.where(
+                                _broadcast_env_mask(improved, best_metrics[mk]),
+                                mv_d,
+                                best_metrics[mk],
+                            )
 
                 row: dict[str, Any] = {
                     "iter": it,
@@ -552,7 +623,7 @@ class DifferentiableTrajectoryOptimizer:
                     "best_loss": [
                         round(float(x), 5) for x in best_loss.detach().cpu().tolist()
                     ],
-                    "valid_count": int(valid.sum().item()),
+                    "valid_count": int(eligible.sum().item()),
                 }
                 for mk in problem.history_metric_keys:
                     if mk in metrics and metrics[mk].ndim == 1:
@@ -586,36 +657,6 @@ class DifferentiableTrajectoryOptimizer:
                 scheduler.step()
 
             with torch.no_grad():
-                has_best = torch.isfinite(best_loss)
-                derailed = (
-                    (~grad_ok)
-                    if guard.rollback_on_invalid
-                    else torch.zeros(num_envs, dtype=torch.bool, device=device)
-                )
-                if (
-                    it >= guard.rollback_after_iter
-                    and guard.rollback_metric_key is not None
-                    and guard.rollback_metric_key in metrics
-                    and guard.rollback_metric_key in best_metrics
-                ):
-                    cur_m = (
-                        metrics[guard.rollback_metric_key].detach().to(device=device)
-                    )
-                    best_m = best_metrics[guard.rollback_metric_key]
-                    metric_bad = torch.ones(num_envs, dtype=torch.bool, device=device)
-                    if guard.rollback_abs_threshold is not None:
-                        metric_bad = metric_bad & (cur_m > guard.rollback_abs_threshold)
-                    if guard.rollback_delta_threshold is not None:
-                        metric_bad = metric_bad & (
-                            cur_m > best_m + guard.rollback_delta_threshold
-                        )
-                    if (
-                        guard.rollback_abs_threshold is not None
-                        or guard.rollback_delta_threshold is not None
-                    ):
-                        derailed = derailed | metric_bad
-
-                rollback_mask = derailed & has_best
                 if bool(rollback_mask.any()):
                     params.copy_(
                         torch.where(
@@ -642,7 +683,7 @@ class DifferentiableTrajectoryOptimizer:
             if cfg.log_interval > 0 and (
                 it % cfg.log_interval == 0 or it == cfg.num_iters - 1
             ):
-                finite_losses = best_loss[torch.isfinite(best_loss)]
+                finite_losses = best_loss[valid_mask]
                 mean_l = (
                     float(finite_losses.mean().item())
                     if finite_losses.numel() > 0
@@ -650,7 +691,7 @@ class DifferentiableTrajectoryOptimizer:
                 )
                 print(
                     f"[DiffTrajOpt iter {it:3d}/{cfg.num_iters}] "
-                    f"mean_best_loss={mean_l:.4f} | valid={int(valid.sum().item())}/{num_envs} "
+                    f"mean_best_loss={mean_l:.4f} | valid={int(eligible.sum().item())}/{num_envs} "
                     f"({time.perf_counter() - t0:.1f}s)",
                     flush=True,
                 )
@@ -669,6 +710,7 @@ class DifferentiableTrajectoryOptimizer:
             snapshot_iters=tuple(snapshot_iters_saved),
             snapshot_controls=snapshot_arr,
             elapsed_s=elapsed,
+            valid_mask=valid_mask,
         )
 
     def optimize_multi_seed(
@@ -794,6 +836,7 @@ class DifferentiableTrajectoryOptimizer:
                 else None
             ),
             elapsed_s=full_res.elapsed_s,
+            valid_mask=full_res.valid_mask.index_select(0, idx_t),
         )
         return selected, winners
 

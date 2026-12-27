@@ -119,7 +119,14 @@ class MPCPlannerProtocol(Protocol):
         *,
         aux_params: Mapping[str, torch.Tensor] | None = None,
     ) -> None:
-        """Initialize or reset the planner's nominal warm-start parameters."""
+        """Initialize or reset the planner's nominal warm-start parameters.
+
+        Args:
+            initial_params: Initial nominal parameter tensor of shape
+                ``(N_ctrl, ...)``.
+            aux_params: Optional mapping of auxiliary parameter tensors with
+                leading dimension ``N_ctrl``.
+        """
 
     def shift(
         self,
@@ -128,7 +135,17 @@ class MPCPlannerProtocol(Protocol):
         param_low: torch.Tensor | None = None,
         param_high: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Advance the nominal warm-start parameters by one receding step."""
+        """Advance the nominal warm-start parameters by one receding step.
+
+        Args:
+            shift_fn: Callable mapping nominal parameters ``(N_ctrl, ...)`` to
+                shifted parameters of the same shape.
+            param_low: Optional lower clamp bound applied after shifting.
+            param_high: Optional upper clamp bound applied after shifting.
+
+        Returns:
+            Detached copy of the shifted nominal parameters.
+        """
 
     def plan(
         self,
@@ -139,7 +156,21 @@ class MPCPlannerProtocol(Protocol):
         horizon_steps: int | None = None,
         shift_fn: Callable[[torch.Tensor], torch.Tensor] | None = None,
     ) -> MPCStepResult:
-        """Solve one online MPC tick from ``current_state``."""
+        """Solve one online MPC tick from ``current_state``.
+
+        Args:
+            current_state: Current detached ``FunctionalSolverState`` aligned
+                with the planning session.
+            problem: Task-specific decode and rollout-cost callbacks.
+            num_iters: Optional override for the per-tick iteration budget.
+            horizon_steps: Optional override for ``problem.horizon_steps``.
+            shift_fn: Optional warm-start shift function invoked before
+                subsequent ticks.
+
+        Returns:
+            :class:`MPCStepResult` containing the immediate control action,
+            planned trajectory, updated warm-start parameters, and metrics.
+        """
 
 
 def state_from_mujoco_repeated(
@@ -213,6 +244,54 @@ def state_from_mujoco_repeated(
     return session.state_from_mujoco(repeated)
 
 
+def _repeat_world_batched(
+    tensor: torch.Tensor,
+    n_ctrl: int,
+    repeats: int,
+    name: str,
+    *,
+    expected_leading: int | None = None,
+) -> torch.Tensor:
+    """Repeat flat world-ordered or env-batched state tensors per world.
+
+    Newton stores ``joint_q``/``joint_qd`` and ``body_q``/``body_qd`` in flat
+    world-major order ``(n_ctrl * per_world, *tail)``. Reshaping to
+    ``(n_ctrl, per_world, *tail)`` before repeating dimension ``0`` preserves
+    each world's contiguous slice (``[q0, q1] -> [q0, q1, q0, q1]`` instead of
+    ``[q0, q0, q1, q1]``) while handling per-env tensors (``per_world == 1``)
+    identically.
+    """
+    t = tensor.detach()
+    if t.ndim < 1:
+        raise ValueError(
+            f"State tensor {name!r} must have at least 1 dimension, "
+            f"got {tuple(t.shape)}."
+        )
+    if t.shape[0] == 0:
+        out = t.clone()
+    else:
+        if t.shape[0] % n_ctrl != 0:
+            raise ValueError(
+                f"State tensor {name!r} leading dim {t.shape[0]} is not "
+                f"divisible by n_ctrl={n_ctrl} "
+                f"(session.num_envs={n_ctrl * repeats}, repeats={repeats})."
+            )
+        per_world = t.shape[0] // n_ctrl
+        tail = t.shape[1:]
+        out = (
+            t.reshape(n_ctrl, per_world, *tail)
+            .repeat_interleave(repeats, dim=0)
+            .reshape(n_ctrl * repeats * per_world, *tail)
+            .clone()
+        )
+    if expected_leading is not None and out.shape[0] != expected_leading:
+        raise ValueError(
+            f"Broadcast state tensor {name!r} leading dim {out.shape[0]} does "
+            f"not match session template leading dim {expected_leading}."
+        )
+    return out
+
+
 def broadcast_functional_state(
     session: DifferentiableDynamicsSession,
     state: FunctionalSolverState,
@@ -225,8 +304,10 @@ def broadcast_functional_state(
 
     In ``dynamics`` mode (when ``state.history`` carries ``"mujoco_state"``),
     rebuilds the full solver state via :func:`state_from_mujoco_repeated` so
-    Newton body/joint buffers remain exact. Otherwise repeats leading batch
-    dimensions of every tensor in ``state.physical`` and ``state.history``.
+    Newton body/joint buffers remain exact. Otherwise preserves flat Newton
+    world-major layout across ``state.physical`` (tiling each world's
+    contiguous joint/body block rather than repeating individual scalar DOFs)
+    and repeats leading environment dimensions of ``state.history``.
 
     Args:
         session: Planning session with ``session.num_envs == N_ctrl * repeats``.
@@ -240,9 +321,19 @@ def broadcast_functional_state(
 
     Returns:
         Detached ``FunctionalSolverState`` matching ``session.num_envs``.
+
+    Raises:
+        ValueError: If ``repeats < 1``, ``session.num_envs`` is not divisible
+            by ``repeats``, or state buffer shapes are incompatible with
+            world-major broadcasting.
     """
     if type(repeats) is not int or repeats < 1:
         raise ValueError(f"repeats must be an integer >= 1, got {repeats!r}.")
+    if session.num_envs % repeats != 0:
+        raise ValueError(
+            f"session.num_envs={session.num_envs} must be divisible by repeats={repeats}."
+        )
+    n_ctrl = session.num_envs // repeats
     history = getattr(state, "history", None) or {}
     if getattr(session, "mode", None) == "dynamics" and "mujoco_state" in history:
         return state_from_mujoco_repeated(
@@ -262,17 +353,55 @@ def broadcast_functional_state(
                 else state.valid_history_lengths.detach().clone()
             ),
         )
+    template = getattr(session, "initial", None)
+    template_physical = (
+        getattr(template, "physical", None) if template is not None else None
+    )
+    template_history = (
+        getattr(template, "history", None) if template is not None else None
+    )
+    physical = {
+        k: _repeat_world_batched(
+            v,
+            n_ctrl,
+            repeats,
+            f"physical[{k!r}]",
+            expected_leading=(
+                int(template_physical[k].shape[0])
+                if isinstance(template_physical, Mapping) and k in template_physical
+                else None
+            ),
+        )
+        for k, v in state.physical.items()
+    }
+    repeated_history = {
+        k: _repeat_world_batched(
+            v,
+            n_ctrl,
+            repeats,
+            f"history[{k!r}]",
+            expected_leading=(
+                int(template_history[k].shape[0])
+                if isinstance(template_history, Mapping) and k in template_history
+                else None
+            ),
+        )
+        for k, v in history.items()
+    }
+    raw_lengths = getattr(state, "valid_history_lengths", None)
+    repeated_lengths = (
+        None
+        if raw_lengths is None
+        else _repeat_world_batched(
+            raw_lengths,
+            n_ctrl,
+            repeats,
+            "valid_history_lengths",
+            expected_leading=session.num_envs,
+        )
+    )
     return type(state)(
-        physical={
-            k: v.detach().repeat_interleave(repeats, dim=0)
-            for k, v in state.physical.items()
-        },
-        history={
-            k: v.detach().repeat_interleave(repeats, dim=0) for k, v in history.items()
-        },
-        valid_history_lengths=(
-            None
-            if getattr(state, "valid_history_lengths", None) is None
-            else state.valid_history_lengths.detach().repeat_interleave(repeats, dim=0)
-        ),
+        physical=physical,
+        history=repeated_history,
+        valid_history_lengths=repeated_lengths,
     )

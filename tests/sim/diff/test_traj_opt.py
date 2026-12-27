@@ -298,3 +298,199 @@ def test_traj_opt_cfg_validation_contracts() -> None:
     cfg = DifferentiableTrajOptCfg(guard={"max_grad_norm": 1.5})  # type: ignore[arg-type]
     assert isinstance(cfg.guard, BatchedOptGuardCfg)
     assert cfg.guard.max_grad_norm == 1.5
+
+
+@pytest.mark.parametrize("num_envs", [1, 2])
+def test_optimizer_supports_rank1_flat_batch_params(num_envs: int) -> None:
+    """Rank-1 (B,) initial_params must clip gradients cleanly without IndexError."""
+    session = _AnalyticRolloutSession(num_envs=num_envs, dt=0.1)
+    targets = torch.linspace(0.5, 1.0, num_envs)
+
+    def _decode(p: torch.Tensor):
+        # Expand (B,) scalar gain into (B, H=4, D=1) controls.
+        return p.view(num_envs, 1, 1).expand(num_envs, 4, 1), None
+
+    def _evaluate(rollout: DifferentiableRollout, _dec, _aux):
+        pred = rollout.final_state[:, 0]
+        err = (pred - targets).square()
+        return err, {"dist": (pred - targets).abs()}
+
+    problem = TrajOptProblem(
+        initial_state=torch.zeros((num_envs, 1)),
+        initial_params=torch.zeros((num_envs,)),
+        decode_controls=_decode,
+        evaluate_rollout=_evaluate,
+    )
+    res = DifferentiableTrajectoryOptimizer(
+        session,  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(num_iters=80, lr=0.2),
+    ).optimize(problem)
+
+    assert bool(res.valid_mask.all())
+    assert res.best_params.shape == (num_envs,)
+    assert float(res.best_loss.max().item()) < 1e-4
+
+
+def test_guard_evaluates_nan_grad_and_metric_spike_before_updating_best() -> None:
+    """NaN-grad or metric-spiked lower-loss iterates must not overwrite best_params/metrics."""
+    num_envs, horizon, dof = 2, 2, 1
+    targets = torch.tensor([[1.0], [1.0]])
+
+    # --- Case A: lower finite loss with NaN gradient on env 0 at iter 1 ---
+    class _FiniteLossNaNGrad(torch.autograd.Function):
+        @staticmethod
+        def forward(ctx, x: torch.Tensor) -> torch.Tensor:
+            return x * 0.5
+
+        @staticmethod
+        def backward(ctx, grad_out: torch.Tensor) -> torch.Tensor:
+            return torch.full_like(grad_out, float("nan"))
+
+    session_a = _AnalyticRolloutSession(num_envs=num_envs, dt=0.5)
+    seen_params_a: list[torch.Tensor] = []
+
+    def _decode_a(p: torch.Tensor):
+        seen_params_a.append(p.detach().clone())
+        return p, None
+
+    def _eval_a(rollout: DifferentiableRollout, _dec, _aux):
+        it = len(seen_params_a) - 1
+        err = ((rollout.final_state - targets) ** 2).sum(dim=-1)
+        if it == 1:
+            # Finite lower loss on env 0 whose backward produces NaN gradient.
+            bad_loss_0 = _FiniteLossNaNGrad.apply(err[0])
+            assert bad_loss_0 is not None
+            err = torch.stack([bad_loss_0, err[1]])
+        return err, {"dist": torch.sqrt(err.detach().clamp(min=0.0) + 1e-8)}
+
+    res_a = DifferentiableTrajectoryOptimizer(
+        session_a,  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(
+            num_iters=60,
+            lr=0.12,
+            guard=BatchedOptGuardCfg(rollback_on_invalid=True),
+        ),
+    ).optimize(
+        TrajOptProblem(
+            initial_state=torch.zeros((num_envs, dof)),
+            initial_params=torch.zeros((num_envs, horizon, dof)),
+            decode_controls=_decode_a,
+            evaluate_rollout=_eval_a,
+        )
+    )
+    # Iter 1 must be counted invalid for env 0 and roll env 0 back to iter 0's best (0.0).
+    assert res_a.history[1]["valid_count"] == 1
+    torch.testing.assert_close(seen_params_a[2][0], seen_params_a[0][0])
+    assert bool(res_a.valid_mask.all())
+    assert float(res_a.best_loss.max().item()) < 1e-3
+
+    # --- Case B: lower loss with monitored metric spike from ~0 to 5.0 at iter 2 ---
+    session_b = _AnalyticRolloutSession(num_envs=num_envs, dt=0.5)
+    seen_params_b: list[torch.Tensor] = []
+
+    def _decode_b(p: torch.Tensor):
+        seen_params_b.append(p.detach().clone())
+        return p, None
+
+    def _eval_b(rollout: DifferentiableRollout, _dec, _aux):
+        it = len(seen_params_b) - 1
+        err = ((rollout.final_state - targets) ** 2).sum(dim=-1)
+        dist = torch.sqrt(err.detach() + 1e-8)
+        if it == 2:
+            # Lower loss than iter 1, but monitored metric spikes to 5.0 -> must trigger rollback!
+            dist = torch.stack([torch.tensor(5.0), dist[1]])
+        return err, {"dist": dist}
+
+    res_b = DifferentiableTrajectoryOptimizer(
+        session_b,  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(
+            num_iters=60,
+            lr=0.12,
+            guard=BatchedOptGuardCfg(
+                rollback_on_invalid=True,
+                rollback_after_iter=2,
+                rollback_metric_key="dist",
+                rollback_abs_threshold=2.0,
+                rollback_delta_threshold=0.5,
+            ),
+        ),
+    ).optimize(
+        TrajOptProblem(
+            initial_state=torch.zeros((num_envs, dof)),
+            initial_params=torch.zeros((num_envs, horizon, dof)),
+            decode_controls=_decode_b,
+            evaluate_rollout=_eval_b,
+        )
+    )
+    # Iter 2's spike must NOT replace iter 1's best, so iter 3 receives iter 1's params.
+    assert res_b.history[2]["valid_count"] == 1
+    torch.testing.assert_close(seen_params_b[3][0], seen_params_b[1][0])
+    assert bool(res_b.valid_mask.all())
+    assert float(res_b.best_loss.max().item()) < 1e-3
+    assert float(res_b.best_metrics["dist"][0].item()) < 0.1
+
+
+def test_result_valid_mask_and_failed_row_sentinels() -> None:
+    """Cover both entirely-invalid batches and permanently-invalid rows alongside valid rows."""
+    num_envs, horizon, dof = 2, 3, 2
+    targets = torch.tensor([[0.6, -0.3], [-0.4, 0.5]])
+
+    def _make_problem() -> TrajOptProblem:
+        return TrajOptProblem(
+            initial_state=torch.zeros((num_envs, dof)),
+            initial_params=torch.ones((num_envs, horizon, dof)) * 0.2,
+            decode_controls=lambda p: (p, None),
+            evaluate_rollout=lambda ro, _d, aux: (
+                (
+                    (ro.final_state * torch.exp(aux["log_s"]).unsqueeze(-1) - targets)
+                    ** 2
+                ).sum(dim=-1),
+                {
+                    "opt_pos": ro.final_state.detach(),
+                    "flag": torch.ones((num_envs,), dtype=torch.bool),
+                },
+            ),
+            aux_params={"log_s": torch.zeros((num_envs,))},
+        )
+
+    # 1. Entirely invalid batch (no row ever succeeds).
+    all_invalid_rule = {(it, env): True for it in range(10) for env in range(num_envs)}
+    res_all_bad = DifferentiableTrajectoryOptimizer(
+        _AnalyticRolloutSession(num_envs=num_envs, dt=0.1, invalid_rule=all_invalid_rule),  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(num_iters=10, lr=0.2),
+    ).optimize(_make_problem())
+
+    assert res_all_bad.valid_mask.tolist() == [False, False]
+    assert torch.isinf(res_all_bad.best_loss).all()
+    assert torch.isnan(res_all_bad.best_params).all()
+    assert res_all_bad.best_controls is not None
+    assert torch.isnan(res_all_bad.best_controls).all()
+    assert torch.isnan(res_all_bad.best_aux_params["log_s"]).all()
+    assert "opt_pos" in res_all_bad.best_metrics
+    assert torch.isnan(res_all_bad.best_metrics["opt_pos"]).all()
+    assert res_all_bad.best_metrics["flag"].tolist() == [False, False]
+    npz = res_all_bad.to_npz_dict()
+    assert npz["valid_mask"].tolist() == [False, False]
+
+    # 2. Mixed batch: env 0 permanently invalid, env 1 converges cleanly.
+    env0_bad_rule = {(it, 0): True for it in range(30)}
+    res_mixed = DifferentiableTrajectoryOptimizer(
+        _AnalyticRolloutSession(num_envs=num_envs, dt=0.1, invalid_rule=env0_bad_rule),  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(num_iters=30, lr=0.25),
+    ).optimize(_make_problem())
+
+    assert res_mixed.valid_mask.tolist() == [False, True]
+    assert math.isinf(float(res_mixed.best_loss[0].item()))
+    assert torch.isnan(res_mixed.best_params[0]).all()
+    assert res_mixed.best_controls is not None
+    assert torch.isnan(res_mixed.best_controls[0]).all()
+    assert torch.isnan(res_mixed.best_aux_params["log_s"][0]).all()
+    assert torch.isnan(res_mixed.best_metrics["opt_pos"][0]).all()
+    assert not bool(res_mixed.best_metrics["flag"][0].item())
+
+    # Env 1 must have clean, finite, converged outputs.
+    assert float(res_mixed.best_loss[1].item()) < 1e-3
+    assert torch.isfinite(res_mixed.best_params[1]).all()
+    assert torch.isfinite(res_mixed.best_controls[1]).all()
+    assert torch.isfinite(res_mixed.best_metrics["opt_pos"][1]).all()
+    assert bool(res_mixed.best_metrics["flag"][1].item())

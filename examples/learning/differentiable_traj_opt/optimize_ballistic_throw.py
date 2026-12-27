@@ -28,6 +28,7 @@ Run::
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass
 import json
 import math
@@ -264,8 +265,9 @@ def _replay_full_flight_parity(
 def _maybe_save_summary_plot(
     output_dir: Path,
     history: list[dict[str, Any]],
-    traj_local: np.ndarray,
+    traj_local: np.ndarray | None,
     targets: tuple[ThrowTarget, ...],
+    valid_indices: Sequence[int] | None = None,
 ) -> Path | None:
     try:
         import matplotlib
@@ -286,17 +288,22 @@ def _maybe_save_summary_plot(
     ax1.set_yscale("log")
     ax1.set_xlabel("Iteration")
     ax1.set_ylabel("Predicted target error [cm]")
-    ax1.set_title("Batched DexUni Adjoint Convergence (8 targets)")
+    ax1.set_title(f"Batched DexUni Adjoint Convergence ({len(targets)} targets)")
     ax1.grid(True, alpha=0.3)
     ax1.legend(fontsize=7, ncol=2)
 
     ax2 = fig.add_subplot(1, 2, 2, projection="3d")
-    for i, tgt in enumerate(targets):
-        p = traj_local[:, i, :]
-        mask = p[:, 2] >= 0.4
-        ax2.plot(p[mask, 0], p[mask, 1], p[mask, 2], lw=1.8)
-        tx, ty, tz = tgt.local_xyz()
-        ax2.scatter([tx], [ty], [tz], s=36, marker="o")
+    if traj_local is not None:
+        replayed_ids = (
+            list(range(len(targets))) if valid_indices is None else list(valid_indices)
+        )
+        for col, env_idx in enumerate(replayed_ids):
+            tgt = targets[env_idx]
+            p = traj_local[:, col, :]
+            mask = p[:, 2] >= 0.4
+            ax2.plot(p[mask, 0], p[mask, 1], p[mask, 2], lw=1.8)
+            tx, ty, tz = tgt.local_xyz()
+            ax2.scatter([tx], [ty], [tz], s=36, marker="o")
     ax2.set_xlabel("X [m]")
     ax2.set_ylabel("Y [m]")
     ax2.set_zlabel("Z [m]")
@@ -471,27 +478,105 @@ def run_ballistic_throw_example(
         )
         res = DifferentiableTrajectoryOptimizer(session, opt_cfg).optimize(problem)
 
-    assert res.best_controls is not None
-    best_forces = res.best_controls.detach().cpu().numpy()
-    opt_pos_local = res.best_metrics["opt_pos"].detach().cpu().numpy()
-    opt_vel = res.best_metrics["opt_vel"].detach().cpu().numpy()
+    valid_mask_np = res.valid_mask.detach().cpu().numpy().astype(bool)
+    valid_indices = [i for i, ok in enumerate(valid_mask_np) if ok]
+    has_replay_inputs = (
+        bool(valid_indices)
+        and res.best_controls is not None
+        and "opt_pos" in res.best_metrics
+        and "opt_vel" in res.best_metrics
+    )
 
-    replay = _replay_full_flight_parity(targets, best_forces, opt_pos_local, opt_vel)
+    replay_traj: np.ndarray | None = None
+    target_rows: list[dict[str, Any]] = []
+    if has_replay_inputs:
+        assert res.best_controls is not None
+        best_forces = res.best_controls.detach().cpu().numpy()
+        opt_pos_local = res.best_metrics["opt_pos"].detach().cpu().numpy()
+        opt_vel = res.best_metrics["opt_vel"].detach().cpu().numpy()
+        valid_targets = tuple(targets[i] for i in valid_indices)
+        replay = _replay_full_flight_parity(
+            valid_targets,
+            best_forces[valid_indices],
+            opt_pos_local[valid_indices],
+            opt_vel[valid_indices],
+        )
+        replay_traj = replay["traj_local"]
+        replayed_by_env = {
+            valid_indices[pos]: {**row, "env": valid_indices[pos], "optimized": True}
+            for pos, row in enumerate(replay["targets"])
+        }
+        for i, tgt in enumerate(targets):
+            if i in replayed_by_env:
+                target_rows.append(replayed_by_env[i])
+            else:
+                target_rows.append(
+                    {
+                        "env": i,
+                        "label": tgt.label,
+                        "optimized": False,
+                        "crossing_radial_error_cm": None,
+                        "entry_angle_deg": None,
+                        "apex_z_m": None,
+                        "parity_pos_err_mm": None,
+                        "parity_vel_err_m_s": None,
+                        "parity_passed": False,
+                    }
+                )
+        parity_all_passed = bool(valid_mask_np.all()) and replay["parity_all_passed"]
+        max_pos_err_m: float | None = round(replay["max_pos_err_m"], 6)
+        max_vel_err_m_s: float | None = round(replay["max_vel_err_m_s"], 6)
+    else:
+        for i, tgt in enumerate(targets):
+            target_rows.append(
+                {
+                    "env": i,
+                    "label": tgt.label,
+                    "optimized": False,
+                    "crossing_radial_error_cm": None,
+                    "entry_angle_deg": None,
+                    "apex_z_m": None,
+                    "parity_pos_err_mm": None,
+                    "parity_vel_err_m_s": None,
+                    "parity_passed": False,
+                }
+            )
+        parity_all_passed = False
+        max_pos_err_m = None
+        max_vel_err_m_s = None
+
     summary = {
         "num_targets": num_envs,
+        "valid_targets": len(valid_indices),
         "num_iters": num_iters,
         "optimization_time_s": round(res.elapsed_s, 2),
-        "parity_all_passed": replay["parity_all_passed"],
-        "max_parity_pos_err_m": round(replay["max_pos_err_m"], 6),
-        "max_parity_vel_err_m_s": round(replay["max_vel_err_m_s"], 6),
-        "targets": replay["targets"],
+        "parity_all_passed": parity_all_passed,
+        "max_parity_pos_err_m": max_pos_err_m,
+        "max_parity_vel_err_m_s": max_vel_err_m_s,
+        "targets": target_rows,
     }
 
     print("\n=== Independent Full-Flight DexUni Replay & Parity ===")
-    for row in replay["targets"]:
+    for row in target_rows:
+        if not row["optimized"]:
+            print(
+                f"  [{row['env']}] {row['label']:28s} | FAILED (no valid optimization rollout)",
+                flush=True,
+            )
+            continue
+        dr_str = (
+            f"{row['crossing_radial_error_cm']:5.2f} cm"
+            if row["crossing_radial_error_cm"] is not None
+            else "  missed"
+        )
+        entry_str = (
+            f"{row['entry_angle_deg']:4.1f} deg"
+            if row["entry_angle_deg"] is not None
+            else "     N/A"
+        )
         print(
-            f"  [{row['env']}] {row['label']:28s} | dr={row['crossing_radial_error_cm']:5.2f} cm "
-            f"| entry={row['entry_angle_deg']:4.1f} deg | apex={row['apex_z_m']:.2f} m "
+            f"  [{row['env']}] {row['label']:28s} | dr={dr_str} "
+            f"| entry={entry_str} | apex={row['apex_z_m']:.2f} m "
             f"| parity_v={row['parity_vel_err_m_s']:.5f} m/s",
             flush=True,
         )
@@ -503,7 +588,11 @@ def run_ballistic_throw_example(
             json.dumps(summary, indent=2), encoding="utf-8"
         )
         plot_path = _maybe_save_summary_plot(
-            output_dir, res.history, replay["traj_local"], targets
+            output_dir,
+            res.history,
+            replay_traj,
+            targets,
+            valid_indices=valid_indices,
         )
         print(
             f"[DONE] Saved results.npz & summary.json"

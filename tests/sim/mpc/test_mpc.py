@@ -337,6 +337,118 @@ def test_mpc_config_and_state_helper_validation() -> None:
         )
 
 
+def test_broadcast_functional_state_preserves_flat_newton_world_order() -> None:
+    """Flat world-major joint/body buffers must repeat per world, not per element."""
+    # Single plant world with 2 DOFs and 3 bodies broadcast to 3 parallel rollouts.
+    session_1 = _LinearPointMassSession(num_envs=3)
+    st_1 = _MockState(
+        physical={
+            "joint_q": torch.tensor([1.0, 2.0]),
+            "joint_qd": torch.tensor([10.0, 20.0]),
+            "body_q": torch.arange(3 * 7, dtype=torch.float32).reshape(3, 7),
+            "body_qd": torch.arange(3 * 6, dtype=torch.float32).reshape(3, 6),
+        },
+        history={"states_embedding": torch.tensor([[[1.0, 2.0]]])},
+        valid_history_lengths=torch.tensor([5]),
+    )
+    b1 = broadcast_functional_state(session_1, st_1, 3)
+    torch.testing.assert_close(
+        b1.physical["joint_q"], torch.tensor([1.0, 2.0, 1.0, 2.0, 1.0, 2.0])
+    )
+    torch.testing.assert_close(
+        b1.physical["joint_qd"], torch.tensor([10.0, 20.0, 10.0, 20.0, 10.0, 20.0])
+    )
+    assert b1.physical["body_q"].shape == (9, 7)
+    torch.testing.assert_close(b1.physical["body_q"][0:3], st_1.physical["body_q"])
+    torch.testing.assert_close(b1.physical["body_q"][3:6], st_1.physical["body_q"])
+    torch.testing.assert_close(b1.physical["body_q"][6:9], st_1.physical["body_q"])
+    assert b1.history["states_embedding"].shape == (3, 1, 2)
+    assert b1.valid_history_lengths is not None
+    assert b1.valid_history_lengths.tolist() == [5, 5, 5]
+
+    # Two plant worlds with 2 DOFs each broadcast with repeats=2 -> [w0, w0, w1, w1].
+    session_2 = _LinearPointMassSession(num_envs=4)
+    st_2 = _MockState(
+        physical={
+            "joint_q": torch.tensor([1.0, 2.0, 3.0, 4.0]),
+            "body_q": torch.arange(4 * 7, dtype=torch.float32).reshape(4, 7),
+        }
+    )
+    b2 = broadcast_functional_state(session_2, st_2, 2)
+    torch.testing.assert_close(
+        b2.physical["joint_q"],
+        torch.tensor([1.0, 2.0, 1.0, 2.0, 3.0, 4.0, 3.0, 4.0]),
+    )
+    torch.testing.assert_close(b2.physical["body_q"][0:2], st_2.physical["body_q"][0:2])
+    torch.testing.assert_close(b2.physical["body_q"][2:4], st_2.physical["body_q"][0:2])
+    torch.testing.assert_close(b2.physical["body_q"][4:6], st_2.physical["body_q"][2:4])
+    torch.testing.assert_close(b2.physical["body_q"][6:8], st_2.physical["body_q"][2:4])
+
+    # Non-divisible leading dimensions raise cleanly instead of silently misaligning.
+    with pytest.raises(ValueError, match="divisible"):
+        broadcast_functional_state(
+            _LinearPointMassSession(num_envs=4),
+            _MockState(physical={"joint_q": torch.zeros(3)}),
+            2,
+        )
+
+
+def test_gradient_mpc_supports_rank1_params_and_guards_before_best_update() -> None:
+    """GradientMPC handles rank-1 (B,) params and checks rollback before updating best."""
+    num_envs = 2
+    session = _LinearPointMassSession(num_envs=num_envs, dt=0.1)
+    target = torch.tensor([[0.5, 0.0], [-0.5, 0.0]])
+    seen_p: list[torch.Tensor] = []
+
+    def _decode(p: torch.Tensor) -> tuple[torch.Tensor, None]:
+        seen_p.append(p.detach().clone())
+        # Rank-1 (B,) scalar acceleration along X, zero along Y over H=3 steps.
+        acc = (
+            torch.stack([p, torch.zeros_like(p)], dim=-1).unsqueeze(1).expand(-1, 3, -1)
+        )
+        return acc, None
+
+    def _evaluate(
+        rollout: DifferentiableRollout, _aux: None, _aux_vars: dict[str, torch.Tensor]
+    ) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        it = len(seen_p) - 1
+        pos = rollout.final_state.physical["pos"]
+        err = ((pos - target) ** 2).sum(dim=-1)
+        dist = torch.norm(pos - target, dim=-1).detach()
+        if it == 2:
+            # Lower loss with metric spike on env 0 -> must not overwrite best_metrics/params.
+            dist = torch.stack([torch.tensor(5.0), dist[1]])
+        return err, {"dist": dist}
+
+    planner = GradientMPCPlanner(
+        session,
+        GradientMPCCfg(
+            num_iters=12,
+            lr=0.4,
+            guard=BatchedOptGuardCfg(
+                rollback_on_invalid=True,
+                rollback_after_iter=2,
+                rollback_metric_key="dist",
+                rollback_abs_threshold=2.0,
+                rollback_delta_threshold=0.5,
+            ),
+        ),
+    )
+    planner.reset(torch.zeros((num_envs,)))
+    st = _MockState(
+        physical={"pos": torch.zeros((num_envs, 2)), "vel": torch.zeros((num_envs, 2))}
+    )
+    res = planner.plan(
+        st, MPCProblem(decode_controls=_decode, evaluate_rollout=_evaluate)
+    )
+
+    assert bool(res.valid_mask.all())
+    assert res.params.shape == (num_envs,)
+    # Iter 3 must see iter 1's best for env 0 after iter 2's spike rolled back.
+    torch.testing.assert_close(seen_p[3][0], seen_p[1][0])
+    assert float(res.metrics["dist"][0].item()) < 0.5
+
+
 @pytest.mark.gpu
 def test_gpu_dexuni_mpc_ball_throw_recovers_from_mid_launch_impulse() -> None:
     """Real CUDA DexUni closed-loop GradientMPC + DIAL-MPC recover from impulse."""

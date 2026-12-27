@@ -462,7 +462,18 @@ class BSplineTrajectoryParam:
         device: torch.device | str | None = None,
         dtype: torch.dtype | None = None,
     ) -> BSplineTrajectoryParam:
-        """Move or cast the cached basis matrix and return ``self``."""
+        """Move or cast the cached basis matrix and clear cached shift matrices.
+
+        Args:
+            device: Target PyTorch device. When ``None``, preserves the current
+                device.
+            dtype: Target floating-point dtype. When ``None``, preserves the
+                current dtype.
+
+        Returns:
+            This :class:`BSplineTrajectoryParam` instance (``self``) for method
+            chaining.
+        """
         self._basis = self._basis.to(device=device, dtype=dtype)
         self._shift_cache.clear()
         return self
