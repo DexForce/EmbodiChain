@@ -112,6 +112,8 @@ def evaluate(
         training = state["identity"]["motion"]
         corpus.verify_pair(state["identity"].get("corpus_digest"))
         corpus.train.verify(training["content_digest"], training["names"])
+        for _, split in corpus.splits():
+            split.verify_archive(tuple(state["identity"]["joints"]))
         heldout = corpus.heldout
         options.update(clips=None, quaternion_order="xyzw")
         gym["env"]["extensions"].pop("motion_evaluation", None)

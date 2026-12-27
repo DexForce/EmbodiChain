@@ -575,6 +575,7 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
     tmp_path, monkeypatch
 ):
     from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
+        physical,
         runner,
     )
     from embodichain.data_pipeline.datasets.motion import MotionLibrary, build_corpus
@@ -610,6 +611,7 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
     state = dict(
         gym_config=resolved.gym,
         identity=dict(
+            joints=("q",),
             corpus_digest=corpus.digest,
             motion=dict(
                 names=corpus.train.names, content_digest=corpus.train.content_digest
@@ -622,6 +624,36 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
         runner.evaluate(
             tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
         )
+
+    def unexpected_scoring(*args, **kwargs):
+        pytest.fail("Changed archives must be rejected before physical scoring")
+
+    monkeypatch.setattr(physical, "evaluate", unexpected_scoring)
+
+    def evaluate_pair():
+        runner.evaluate(
+            tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "b"
+        )
+
+    for _, split in corpus.splits():
+        split.verify_archive(state["identity"]["joints"])
+        original = split.path.read_bytes()
+        with np.load(split.path) as archive:
+            arrays = dict(archive)
+        # The packed digest assumes 50 Hz, so the stored rate needs its own check.
+        np.savez(split.path, **dict(arrays, fps=25))
+        with pytest.raises(ValueError, match="layout differs"):
+            evaluate_pair()
+        # Change only a velocity. Names, poses, lengths and manifest still match.
+        arrays["qvel"][0, 0] += 1
+        np.savez(split.path, **arrays)
+        with pytest.raises(ValueError, match="split does not match"):
+            evaluate_pair()
+        split.path.write_bytes(original)
+    corpus.train.path.unlink()
+    with pytest.raises(FileNotFoundError):
+        evaluate_pair()
+    assert not (tmp_path / "result").exists()
 
 
 def test_curriculum_ablation_validates_effective_sources() -> None:

@@ -9,6 +9,7 @@ train:
     names_sha256: 8c19389a77b7dd9a79048c67da3666b066364254b3fd55b525b757b40f60f1ea
   bones_10k:
     path: bones_10k/motion.npz
+    groups: bones_10k/groups.json
     count: 10000
     frames: 6638817
     names_sha256: 8c6293d0b46c9862d3d827cbd58f621038143dee4a2e266b1a4e6fcfa08e6b11
