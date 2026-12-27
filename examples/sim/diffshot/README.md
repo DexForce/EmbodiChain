@@ -40,6 +40,21 @@ and fixed-base mocap root support).
     `embodichain.lab.sim.mpc.GradientMPCPlanner` (Refs `#1481`), recovering from
     an unmodeled early-lift shooting-arm actuator perturbation into pure hollow-rim
     swishes with full parity & rim-clearance reporting.
+- **`diff_hands_studio.py`** *(G1 Native Rubber Hand vs. USD-composed InspireHand flagship studio showcase)*:
+  - Non-destructively composes `UnitreeG1Locomotion/g1.usda` with dual
+    `InspireLeftHand`/`InspireRightHand` URDFs into OpenUSD (deactivating
+    native rubber hands & capsules, preserving all 26 two-tone COLLADA visual
+    meshes and attaching 6 real `.stl` `CONVEX_MESH` palm + 5-fingertip contact
+    meshes per hand so `shape_collision_filter_pairs = 903 < 1024` stays in
+    100% `pure_mujoco` GPU analytic adjoint + CUDA Graph mode).
+  - Optimizes both hand variants on the same `R-Elbow (2.25 m, -18°)` spot
+    (4 parallel GPU seeds, zero scripted ball velocity), validates both in the
+    16-segment hollow-rim full-court replay (`0.45 cm` Native vs. `1.01 cm`
+    InspireHand pure swish, `~49.5 mm` rim clearance, `~1e-5 m/s` parity), and
+    renders 4-beat `1920×1080 @ 30 fps` Offline RT cuts (`spp=32`, full-res
+    OptiX denoising, 4–8 bounces, ACES, live 240 Hz `CableObject` net) plus a
+    2×4 side-by-side comparison contact sheet in the sunlit **EmbodiChain
+    Performance Studio**.
 - **`arena_assets.py`** & **`director_demo.py`** *(native DexSim RT/OptiX film renderer)*:
   - Supports two native EmbodiChain offline path-tracing visual themes:
     - `--theme arena`: dramatic indoor NBA stadium with bleachers, LED ribbons,
@@ -82,4 +97,8 @@ python -m examples.sim.diffshot.director_demo --pass compare --theme studio \
 python -m examples.sim.diffshot.director_demo --pass all --theme arena \
   --renderer rt --spp 16 --data-dir outputs/diffshot_overhead_v2_data \
   --output outputs/diffshot_director_demo
+
+# 6. Two-hand G1 (Native Rubber Hand vs. USD-composed InspireHand) flagship studio showcase
+python -m examples.sim.diffshot.diff_hands_studio --hand both --stage all \
+  --width 1920 --height 1080 --spp 32 --output outputs/diffshot_hands_studio
 ```
