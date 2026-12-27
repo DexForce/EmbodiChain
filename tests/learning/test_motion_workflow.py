@@ -1595,7 +1595,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
         clock.policy_updates = 100 * i
         with torch.no_grad():
             actor.weight.fill_(-i)
-            ema.module.weight.fill_(i)
+            ema.module.weight.fill_(63 if i == 65 else i)
             ema.module.obs_norm.mean.fill_(i)
             ema.module.count.fill_(i)
         plan.after(run, {"apg/skipped_update": float(i == 60)})
@@ -1603,7 +1603,10 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     run.practice = Practice(run)
     run.practice.load_state_dict(plan.state_dict())
     result = run.evaluation_weights()
-    assert result["actor.weight"].item() == pytest.approx((40 + 45 + 50 + 55 + 65) / 5)
+    # This five-snapshot sum distinguishes direct CPU division from the
+    # reciprocal multiplication used by the FP32 CUDA policy export.
+    expected = torch.tensor(40 + 45 + 50 + 55 + 63, dtype=torch.float32) * 0.2
+    assert result["actor.weight"].item() == expected.item()
     assert result["actor.obs_norm.mean"].item() == 65
     assert result["actor.count"].item() == 65
     assert actor.weight.item() == -65

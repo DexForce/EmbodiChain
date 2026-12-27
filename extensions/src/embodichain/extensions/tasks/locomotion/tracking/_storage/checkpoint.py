@@ -124,11 +124,13 @@ def evaluation_weights(
         if not tensors[0].is_floating_point() or "_norm." in k:
             result[name] = tensors[-1]
         else:
-            # A fixed sum order also keeps CPU reloads and GPU exports aligned.
+            # Match the CUDA export on CPU. Even with the same sum order,
+            # division by a non-power-of-two count can differ by one ULP
+            # from multiplication by its rounded reciprocal.
             average = tensors[0].clone()
             for tensor in tensors[1:]:
                 average.add_(tensor)
-            result[name] = average.div_(len(tensors))
+            result[name] = average.mul_(1.0 / len(tensors))
     return result
 
 
