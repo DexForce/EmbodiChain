@@ -84,6 +84,8 @@ class RobotWorldModelObjective:
     arithmetic and may contain nonfinite padding. This supervised objective
     does not create rewards, continuation probabilities or policy gradients.
     The last-step diagnostic weights each window by its valid transition count.
+    An optional kinematic model body loss contributes only to the optimizer
+    objective. First and last step metrics remain pure state-prediction MSE.
     """
 
     def __init__(
@@ -187,18 +189,7 @@ class RobotWorldModelObjective:
         # A learner's autocast covers the objective, so explicitly keep error
         # transport, logarithms and normalization in physical FP32 arithmetic.
         with torch.autocast(state.device.type, enabled=False):
-            error = model.state_error(predicted, target)
-            scale = model.error_scale()
-            if self.error_floor is not None:
-                scale = scale.clamp_min(self.error_floor)
-            per_feature = (error / scale).square()
-            squared = per_feature.mean(-1)
-            if self.error_weights:
-                if len(self.error_weights) != error.shape[-1]:
-                    raise ValueError("Error weights must match the increment width")
-                weighted = (per_feature * error.new_tensor(self.error_weights)).mean(-1)
-            else:
-                weighted = squared
+            squared, weighted = self._step_losses(model, predicted, target)
             count = valid.sum() if self.temporal_reduction == "mean" else valid.shape[0]
             loss = weighted.sum() / count
             lengths = valid.sum(1)
@@ -220,6 +211,33 @@ class RobotWorldModelObjective:
             },
             weight=float(count),
         )
+
+    def _step_losses(
+        self,
+        model: RobotWorldModel | KinematicWorldModel,
+        predicted: torch.Tensor,
+        target: torch.Tensor,
+        weights: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        error = model.state_error(predicted, target)
+        scale = model.error_scale()
+        if self.error_floor is not None:
+            scale = scale.clamp_min(self.error_floor)
+        per_feature = (error / scale).square()
+        squared = per_feature.mean(-1)
+        weighted = squared
+        if self.error_weights:
+            if len(self.error_weights) != error.shape[-1]:
+                raise ValueError("Error weights must match the increment width")
+            # Captured callers stage these constants on the device before recording.
+            if weights is None:
+                weights = error.new_tensor(self.error_weights)
+            weighted = (per_feature * weights).mean(-1)
+        if isinstance(model, KinematicWorldModel) and model.cfg.body_loss:
+            weighted = weighted + model.cfg.body_loss * model._body_error(
+                predicted, target
+            )
+        return squared, weighted
 
     def _complete_loss(
         self,
@@ -243,21 +261,7 @@ class RobotWorldModelObjective:
         predicted = torch.stack(predictions, 1).flatten(0, 1)
         target = target.flatten(0, 1)
         with torch.autocast(state.device.type, enabled=False):
-            error = model.state_error(predicted, target)
-            scale = model.error_scale()
-            if self.error_floor is not None:
-                scale = scale.clamp_min(self.error_floor)
-            per_feature = (error / scale).square()
-            squared = per_feature.mean(-1)
-            if self.error_weights:
-                if len(self.error_weights) != error.shape[-1]:
-                    raise ValueError("Error weights must match the increment width")
-                # Capture callers stage these constants on the device before recording.
-                if weights is None:
-                    weights = error.new_tensor(self.error_weights)
-                weighted = (per_feature * weights).mean(-1)
-            else:
-                weighted = squared
+            squared, weighted = self._step_losses(model, predicted, target, weights)
             count = actions.shape[0] * (
                 actions.shape[1] if self.temporal_reduction == "mean" else 1
             )

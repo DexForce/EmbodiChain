@@ -121,6 +121,9 @@ class KinematicWorldModelCfg:
 
     Joint order, resting pose and action semantics form checkpoint identity.
     The default three 2048-wide SiLU layers match the G1 integration baseline.
+    Set ``semi_implicit`` to the fraction of the new velocity in the drift
+    to predict residual position increments. A positive ``body_loss`` adds
+    displacement-normalized position error on ``body_links`` in world axes.
     """
 
     joint_names: tuple[str, ...] = ()
@@ -132,6 +135,9 @@ class KinematicWorldModelCfg:
     action_semantics: str = "normalized_joint_position_setpoint"
     normalization_epsilon: float = 1e-3
     amp_bfloat16: bool = False
+    semi_implicit: float | None = None
+    body_loss: float = 0.0
+    body_links: tuple[str, ...] = ()
 
 
 class KinematicWorldModel(nn.Module):
@@ -162,6 +168,10 @@ class KinematicWorldModel(nn.Module):
             or any(type(w) is not int or w < 1 for w in cfg.hidden_dims)
             or not 0 < cfg.step_dt < float("inf")
             or not cfg.action_semantics
+            or (cfg.semi_implicit is not None and not 0 < cfg.semi_implicit <= 1.0)
+            or not 0 <= cfg.body_loss < float("inf")
+            or bool(cfg.body_loss) != bool(cfg.body_links)
+            or len(set(cfg.body_links)) != len(cfg.body_links)
         ):
             raise ValueError("Invalid kinematic world model configuration")
         self.cfg, self.urdf = cfg, urdf
@@ -182,8 +192,22 @@ class KinematicWorldModel(nn.Module):
         self.output_normalizer = EmpiricalNormalizer(
             self.increment_dim, 1e-4, variance_epsilon=True
         )
+        self.semi_implicit = self._drift_weight()
+        if self.semi_implicit is not None:
+            self.increment_normalizer = EmpiricalNormalizer(
+                self.increment_dim, 1e-4, variance_epsilon=True
+            )
+        if cfg.body_loss:
+            self.register_buffer(
+                "body_indices", tree.link_indices(cfg.body_links), persistent=False
+            )
+            self.register_buffer("body_squared_sum", torch.zeros(()))
+            self.register_buffer("body_count", torch.zeros((), dtype=torch.long))
         self._build_network()
         self._statistics_frozen = False
+
+    def _drift_weight(self) -> float | None:
+        return self.cfg.semi_implicit
 
     def _input_features(self) -> int:
         return self.feature_dim
@@ -262,7 +286,32 @@ class KinematicWorldModel(nn.Module):
     ) -> torch.Tensor:
         return self.features(state) if features is None else features
 
+    def _correct(
+        self, state: torch.Tensor, delta: torch.Tensor, direction: float
+    ) -> torch.Tensor:
+        # Remove the velocity drift when fitting residuals, add the same
+        # drift when predicting. Work in the model's own increment frames.
+        _, r, v, w, q, qd = _parts(state)
+        dp, dr, dv, dw, dq, dqd = delta.split(
+            (3, 3, 3, 3, q.shape[-1], q.shape[-1]), -1
+        )
+        a = self.semi_implicit
+        dt = direction * self.cfg.step_dt
+        return torch.cat(
+            (
+                dp + dt * (_body(heading_rotation(r), v) + a * dv),
+                dr + dt * (_body(r, w) + a * dw),
+                dv,
+                dw,
+                dq + dt * (qd + a * dqd),
+                dqd,
+            ),
+            -1,
+        )
+
     def _integrate(self, state: torch.Tensor, increment: torch.Tensor) -> torch.Tensor:
+        if self.semi_implicit is not None:
+            increment = self._correct(state, increment, 1.0)
         return integrate_heading_state(state, increment)
 
     def forward(
@@ -310,10 +359,31 @@ class KinematicWorldModel(nn.Module):
         self.input_normalizer.update(
             self.inputs(state, action, context).reshape(-1, self.input_dim)
         )
-        self._update_output(heading_state_increment(state, next_state), state)
-
-    def _update_output(self, increment: torch.Tensor, state: torch.Tensor) -> None:
+        increment = heading_state_increment(state, next_state)
+        if self.semi_implicit is not None:
+            self.increment_normalizer.update(increment.reshape(-1, self.increment_dim))
+            increment = self._correct(state, increment, -1.0)
         self.output_normalizer.update(increment.reshape(-1, self.increment_dim))
+        if self.cfg.body_loss:
+            displacement = self._positions(next_state) - self._positions(state)
+            self.body_squared_sum.add_(displacement.square().sum())
+            self.body_count.add_(displacement.numel())
+
+    def _positions(self, state: torch.Tensor) -> torch.Tensor:
+        tree, _ = self._geometry(state.device)
+        p, r, v, w, q, qd = _parts(state)
+        return tree.evaluate(p, r, q, v, w, qd).position.index_select(
+            -2, self.body_indices
+        )
+
+    def _body_error(
+        self, predicted: torch.Tensor, target: torch.Tensor
+    ) -> torch.Tensor:
+        # Estimate the one-step displacement RMS exclusively from measurements.
+        # The 1 mm floor bounds the penalty on stationary training batches.
+        scale2 = (self.body_squared_sum / self.body_count.clamp_min(1)).clamp_min(1e-6)
+        difference = self._positions(predicted) - self._positions(target.detach())
+        return difference.square().mean((-1, -2)) / scale2
 
     def state_error(
         self, predicted: torch.Tensor, target: torch.Tensor
@@ -323,13 +393,21 @@ class KinematicWorldModel(nn.Module):
 
     def error_scale(self) -> torch.Tensor:
         """Return measured increment scales including the quadratic epsilon."""
+        if self.semi_implicit is not None:
+            return self.increment_normalizer.scale
         return self.output_normalizer.scale
 
     def get_extra_state(self) -> dict[str, Any]:
         """Save geometry and state/control identity beside trainable weights."""
+        config = self.cfg.to_dict()
+        if self.cfg.semi_implicit is None:
+            config.pop("semi_implicit")
+        if not self.cfg.body_loss:
+            config.pop("body_loss")
+            config.pop("body_links")
         return {
             "format": "kinematic-world-model-v1",
-            "config": self.cfg.to_dict(),
+            "config": config,
             "urdf": self.urdf,
         }
 
@@ -363,10 +441,13 @@ def build_transition_model(
         settings = StructuredCfg(
             **asdict(cfg), hidden_norm=hidden_norm, substeps=substeps
         )
-        return StructuredModel(urdf, settings).to(device)
-    if kind != "kinematic" or hidden_norm is not None:
+        model = StructuredModel(urdf, settings).to(device)
+        if not cfg.body_loss:
+            return model
+    elif kind == "kinematic" and hidden_norm is None:
+        model = KinematicWorldModel(urdf, cfg).to(device)
+    else:
         raise ValueError("Expected kinematic dynamics without hidden normalization")
-    model = KinematicWorldModel(urdf, cfg).to(device)
     # A resumed fit may enter a full graph before its first normalization update.
     model._geometry(model.resting_position.device)
     return model

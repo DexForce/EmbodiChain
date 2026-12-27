@@ -43,7 +43,7 @@ URDF = """<robot name="one"><link name="base"/><link name="arm"/>
 <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-3" upper="3"/></joint></robot>"""
 
 
-def model_and_state():
+def model_and_state(**options):
     model = KinematicWorldModel(
         URDF,
         KinematicWorldModelCfg(
@@ -52,6 +52,7 @@ def model_and_state():
             action_dim=1,
             context_dim=0,
             hidden_dims=(16, 16),
+            **options,
         ),
     )
     state = torch.zeros(2, 20)
@@ -214,3 +215,47 @@ def test_structured_drift_and_loss_statistics(norm: str) -> None:
     torch.testing.assert_close(model(state, action), target)
     model(state, action).sum().backward()
     assert model.net[-1].weight.grad.abs().sum() > 0
+
+
+def test_kinematic_velocity_drift_separates_residual_and_full_statistics() -> None:
+    model, state = model_and_state(semi_implicit=0.75)
+    state[:, 12] = 1
+    state[:, 19] = 2
+    target = state.clone()
+    target[:, 0] = 0.02
+    target[:, 18] = 0.1
+    target[:, 19] = 6
+    action = torch.zeros(2, 1)
+    model.update_normalization(state, action, target)
+    torch.testing.assert_close(model.output_normalizer.mean[0, -2], torch.tensor(0.0))
+    torch.testing.assert_close(
+        model.increment_normalizer.mean[0, -2], torch.tensor(0.1)
+    )
+    torch.testing.assert_close(model(state, action), target, atol=2e-6, rtol=1e-5)
+
+
+def test_world_body_error_uses_measured_displacement_and_ignores_padding() -> None:
+    model, state = model_and_state(body_loss=2.0, body_links=("arm",))
+    action = torch.zeros(2, 1)
+    target = state.clone()
+    target[:, 0] = 0.02
+    model.update_normalization(state, action, target)
+    # A one-step translation in x changes one of three position coordinates.
+    torch.testing.assert_close(model._body_error(state, target), torch.ones(2))
+    actions = action[:, None].expand(-1, 2, -1)
+    expected = state[:, None].expand(-1, 2, -1).clone()
+    objective = RobotWorldModelObjective(error_floor=1.0)
+    dense = objective._complete_loss(model, state, actions, None, expected)[0]
+    mask = torch.tensor([[True, True], [True, False]])
+    expected[~mask] = torch.nan
+    result = objective.compute_loss(
+        model,
+        SupervisedBatch(
+            {"initial_state": state, "actions": actions}, expected, {"valid": mask}
+        ),
+    )
+    # The model predicts roughly one and two displacements respectively.
+    torch.testing.assert_close(dense, torch.tensor(5.0), atol=0.002, rtol=0)
+    torch.testing.assert_close(result.loss, torch.tensor(4.0), atol=0.002, rtol=0)
+    result.loss.backward()
+    assert torch.isfinite(model.net[-1].weight.grad).all()

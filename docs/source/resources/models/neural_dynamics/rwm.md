@@ -113,10 +113,13 @@ from the rotation-logarithm branch cut at pi.
 Fit a model to controlled accelerations and check multi-step predictions and
 action gradients with the [RWM fitting example](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/rwm).
 The [motion tracking workflow](../../task/locomotion/tracking.rst) fits a
-world model from measured simulator transitions. The G1 SuperMimic and H1
-RWM recipes use `KinematicWorldModel`. BlinkMimic and XMimic v2 learn
-velocity and pose corrections with a compact model. Both robots share the
-same training and evaluation entry points. See the
+world model from measured simulator transitions. SuperMimic uses the kinematic model.
+MimicNow enables semi-implicit integration and a body-position loss on
+tracked links. BlinkMimic, BlinkMimic 2 and XMimic v2 use structured
+dynamics. All three robots share the same training and evaluation entry
+points. Frozen risk screening uses a saved policy and dynamics on training
+motions. Predictions may inform practice and actor starts. World-model
+fitting uses measured transitions only. See the
 [motion tracking examples](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking).
 
 ### Run the controlled fitting example
