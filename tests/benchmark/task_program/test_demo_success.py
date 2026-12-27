@@ -695,12 +695,10 @@ def test_gym_runner_closes_environment_when_seed_reset_fails(tmp_path: Path) -> 
     assert closed == [env]
 
 
-def test_gym_runner_flushes_cleanup_without_closing_when_factory_fails(
+def test_gym_runner_propagates_factory_failure_without_closing(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     factory_error = LookupError("synthetic factory failure")
-    cleanup_calls: list[str] = []
     close_calls: list[object] = []
 
     def fail_factory(
@@ -708,11 +706,6 @@ def test_gym_runner_flushes_cleanup_without_closing_when_factory_fails(
         task_program_path: str | Path,
     ) -> _FakeEnv:
         raise factory_error
-
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: cleanup_calls.append("flush_cleanup_queue"),
-    )
 
     with pytest.raises(LookupError, match="synthetic factory failure") as error:
         run_gym_demo_success_benchmark(
@@ -729,92 +722,28 @@ def test_gym_runner_flushes_cleanup_without_closing_when_factory_fails(
         )
 
     assert error.value is factory_error
-    assert cleanup_calls == ["flush_cleanup_queue"]
     assert close_calls == []
 
 
-def test_gym_runner_preserves_factory_error_when_cleanup_flush_also_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    factory_error = LookupError("synthetic factory failure")
-    cleanup_calls: list[str] = []
-    close_calls: list[object] = []
-
-    def fail_factory(
-        launcher_args: argparse.Namespace,
-        task_program_path: str | Path,
-    ) -> _FakeEnv:
-        raise factory_error
-
-    def fail_cleanup() -> None:
-        cleanup_calls.append("flush_cleanup_queue")
-        raise RuntimeError("synthetic cleanup failure")
-
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        fail_cleanup,
+def test_default_gym_environment_closer_closes_the_outer_wrapper() -> None:
+    calls = []
+    env = argparse.Namespace(
+        close=lambda: calls.append("wrapper"),
+        unwrapped=argparse.Namespace(close=lambda: calls.append("inner")),
     )
-
-    with pytest.raises(LookupError, match="synthetic factory failure") as error:
-        run_gym_demo_success_benchmark(
-            DemoSuccessCase("cube", (3,)),
-            launcher_args=argparse.Namespace(
-                gym_config="gym.json",
-                action_config=None,
-            ),
-            task_program_path=tmp_path / "program.yaml",
-            raw_json_path=tmp_path / "raw.json",
-            report_path=tmp_path / "report.md",
-            environment_factory=fail_factory,
-            environment_closer=close_calls.append,
-        )
-
-    assert error.value is factory_error
-    assert error.value.__notes__ == [
-        "Benchmark environment construction cleanup also failed: "
-        "RuntimeError: synthetic cleanup failure"
-    ]
-    assert cleanup_calls == ["flush_cleanup_queue"]
-    assert close_calls == []
-
-
-def test_default_gym_environment_closer_uses_unwrapped_target_and_flushes_cleanup(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[object] = []
-
-    class _UnwrappedEnv:
-        def close(self, *, exit_process: bool) -> None:
-            calls.append(("close", exit_process))
-
-    env = argparse.Namespace(unwrapped=_UnwrappedEnv())
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: calls.append("flush_cleanup_queue"),
-    )
-
     demo_success_module._close_gym_demo_success_environment(env)
-
-    assert calls == [("close", False), "flush_cleanup_queue"]
+    assert calls == ["wrapper"]
 
 
 def test_gym_runner_preserves_body_error_when_default_close_also_fails(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    close_calls: list[bool] = []
-    cleanup_calls: list[str] = []
-
-    class _CloseFailureTarget:
-        def close(self, *, exit_process: bool) -> None:
-            close_calls.append(exit_process)
-            raise RuntimeError("synthetic close failure")
+    close_calls = []
 
     class _BodyFailureEnv(_FakeEnv):
-        def __init__(self) -> None:
-            super().__init__()
-            self.unwrapped = _CloseFailureTarget()
+        def close(self) -> None:
+            close_calls.append(self)
+            raise RuntimeError("synthetic close failure")
 
         def reset(self, **kwargs: object) -> None:
             super().reset(**kwargs)
@@ -822,10 +751,6 @@ def test_gym_runner_preserves_body_error_when_default_close_also_fails(
                 raise LookupError("synthetic benchmark body failure")
 
     env = _BodyFailureEnv()
-    monkeypatch.setattr(
-        "embodichain.lab.sim.sim_manager.SimulationManager.flush_cleanup_queue",
-        lambda: cleanup_calls.append("flush_cleanup_queue"),
-    )
 
     with pytest.raises(LookupError, match="synthetic benchmark body failure") as error:
         run_gym_demo_success_benchmark(
@@ -844,8 +769,7 @@ def test_gym_runner_preserves_body_error_when_default_close_also_fails(
         "Benchmark environment cleanup also failed: "
         "RuntimeError: synthetic close failure"
     ]
-    assert close_calls == [False]
-    assert cleanup_calls == ["flush_cleanup_queue"]
+    assert close_calls == [env]
 
 
 def test_gym_environment_builder_uses_standard_public_config_pipeline(

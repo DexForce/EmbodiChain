@@ -186,6 +186,7 @@ def _create_parser() -> argparse.ArgumentParser:
         description="Run configured Repeated Pick/Place trajectory candidates."
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     add_seed_arg_to_parser(parser, default=None, scope="task environment")
     parser.add_argument(
         "--task-config",

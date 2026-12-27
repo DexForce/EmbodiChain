@@ -3,7 +3,7 @@
 `embodichain.learning.sl` owns common supervised optimizer updates and offline
 training orchestration. Shared MLPs and feature normalization remain in
 `learning.models`; concrete model families and their model-specific adapters live
-in the bundled `embodichain.extensions.models` extension. Generic numerical state and geometry
+in the checkout’s `embodichain.extensions.models` extension. Generic numerical state and geometry
 operations remain in `compute`; source storage belongs to data adapters.
 
 Interactive imitation learning in `embodichain.learning.il` owns DAgger action
@@ -15,6 +15,12 @@ allocation are explicit variants. Optional `DaggerPhaseController` activation is
 based on committed learner updates and persists through the same training-state
 participant contract. See [DAgger contracts](dagger.md) for ownership,
 recovery, expert coverage and ACT target boundaries.
+
+The [Panda comparison](../../../examples/learning/dagger/streaming/README.md)
+runs the same bounded reaching problem with expert-only BC, standard DAgger
+and `StreamingDaggerTrainer` using `ODSDaggerCollector`. The runnable
+example owns the worker factory, target sampler and held-out evaluation.
+The docs replay uses a frozen run and the same viewer as a live invocation.
 
 ## Entry points
 

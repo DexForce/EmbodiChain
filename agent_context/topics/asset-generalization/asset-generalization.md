@@ -115,9 +115,8 @@ checks and incomplete programs cannot save data. Asset provenance is attached
 before the ordinary commit/discard reset. The batch-switch reset consumes old
 buffers before applying the replacement event and seeds new recording state
 afterward. One final close drains the shared recorders and discards uncommitted
-buffers; cleanup drains only after successful host frames unwind.
-Construction/execution errors preserve their original exception and require
-caller-owned deferred cleanup after traceback release.
+buffers. The environment releases its own world synchronously. Construction
+or execution errors retain their original exception when cleanup also fails.
 
 `record_trajectory=True` explicitly enables accepted-episode trajectory files
 in the default collection factory. Each invocation scopes dataset, camera and

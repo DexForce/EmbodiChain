@@ -178,8 +178,7 @@ def _measure(
         }
         return stats, outputs
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def main() -> None:

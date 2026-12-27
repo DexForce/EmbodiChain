@@ -4,7 +4,7 @@ For the fixed-input dual-UR5 table/cube reproduction, use the
 [scripted pick/place example](scripted_pick_place/README.md). It requires no live
 model services, rebuilds its inputs/deployment in each new process, and saves
 the semantic-graph frontend, execution verdict and complete worker wall time.
-Its recorded result is pickup success followed by placement verification failure.
+Check the current execution report for pickup and placement outcomes.
 
 ```bash
 embodichain run-example gensim/scripted_pick_place --output outputs/gensim-scripted-a

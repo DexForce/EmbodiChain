@@ -731,38 +731,37 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="fast-rt"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        cfg = DualArmRobotCfg.from_dict(
+            {
+                "base_robot": "ur5",
+                "mount": {"preset": "side_by_side", "separation": 0.6},
+                "init_qpos": [
+                    0.0,
+                    0.0,
+                    -1.57,
+                    -1.57,
+                    1.57,
+                    1.57,
+                    -1.57,
+                    -1.57,
+                    -1.57,
+                    -1.57,
+                    0.0,
+                    0.0,
+                ],
+            }
+        )
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_viewer()
 
-    cfg = DualArmRobotCfg.from_dict(
-        {
-            "base_robot": "ur5",
-            "mount": {"preset": "side_by_side", "separation": 0.6},
-            "init_qpos": [
-                0.0,
-                0.0,
-                -1.57,
-                -1.57,
-                1.57,
-                1.57,
-                -1.57,
-                -1.57,
-                -1.57,
-                -1.57,
-                0.0,
-                0.0,
-            ],
-        }
-    )
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_viewer()
+        # Round-trip check: from_dict(to_dict()) reproduces the cfg.
+        cfg2 = DualArmRobotCfg.from_dict(cfg.to_dict())
+        assert cfg2.base_robot == cfg.base_robot
+        assert cfg2.control_parts == cfg.control_parts
+        print(f"DualArm robot added ({cfg.base_robot}); round-trip OK.")
 
-    # Round-trip check: from_dict(to_dict()) reproduces the cfg.
-    cfg2 = DualArmRobotCfg.from_dict(cfg.to_dict())
-    assert cfg2.base_robot == cfg.base_robot
-    assert cfg2.control_parts == cfg.control_parts
-    print(f"DualArm robot added ({cfg.base_robot}); round-trip OK.")
+        from IPython import embed
 
-    from IPython import embed
-
-    embed()  # noqa: F401
+        embed()  # noqa: F401

@@ -186,11 +186,9 @@ def test_training_resolves_packaged_gym_components_from_outside_checkout(
         train_from_config(str(config_path))
 
 
-@pytest.mark.parametrize(
-    "absolute_reference", [False, True], ids=["relative", "absolute"]
-)
+@pytest.mark.parametrize("binding", ["relative", "absolute", "explicit"])
 def test_training_preserves_config_symlink_suffixes_and_components(
-    tmp_path, monkeypatch, absolute_reference: bool
+    tmp_path, monkeypatch, binding: str
 ) -> None:
     from embodichain.learning.rl.train import _freeze_gym_config
 
@@ -222,11 +220,15 @@ def test_training_preserves_config_symlink_suffixes_and_components(
         )
 
     agent_target = tmp_path / "agent-data"
-    gym_ref = gym_link if absolute_reference else gym_link.relative_to(tmp_path)
+    gym_ref = gym_link.relative_to(tmp_path) if binding == "relative" else gym_link
+    explicit = binding == "explicit"
     agent_target.write_text(
         json.dumps(
             {
-                "trainer": {"gym_config": str(gym_ref), "device": "cpu"},
+                "trainer": {
+                    "gym_config": None if explicit else str(gym_ref),
+                    "device": "cpu",
+                },
                 "policy": {},
                 "algorithm": {},
             }
@@ -249,7 +251,7 @@ def test_training_preserves_config_symlink_suffixes_and_components(
     with pytest.raises(
         RuntimeError, match="symlink deployment reached the simulator boundary"
     ):
-        train_from_config(str(agent_link))
+        train_from_config(str(agent_link), gym_config="gym.yaml" if explicit else None)
 
     assert _freeze_gym_config(gym_config, gym_link)["max_episode_steps"] == 23
 

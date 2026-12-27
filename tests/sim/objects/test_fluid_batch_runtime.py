@@ -104,8 +104,7 @@ def _run_fluid_partial_reset():
         assert torch.isfinite(fluid.data.particle_state_w).all()
     finally:
         fluid = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def test_fluid_partial_reset_preserves_other_world():

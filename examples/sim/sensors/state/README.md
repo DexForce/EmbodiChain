@@ -11,8 +11,7 @@ python -m pip install matplotlib
 python -m examples.sim.sensors.state.run --output /tmp/sensor-state
 ```
 
-The example uses the Default physics backend on CPU and needs no window or native
-renderer. Install `ffmpeg` for MP4 export or pass `--no-video` for PNG only.
+The example uses Newton with DexUni on CPU and renders offscreen. Install `ffmpeg` for MP4 export or pass `--no-video` for PNG only.
 
 The built-in `JointEncoder` and `FrameTransform` are constructed through
 `SensorCfg.from_dict` and read after each completed physics step. The same revolute joint
@@ -30,7 +29,8 @@ The command writes `preview.png` and `preview.mp4` to the selected directory.
 python -m examples.sim.sensors.state.inertial --output /tmp/sensor-inertial
 ```
 
-This uses Default CPU and finite differences. Three cubes are measured at rest,
+This uses Newton with DexUni on CPU and finite differences.
+Pass `--backend default` to compare with the Default backend. Three cubes are measured at rest,
 in free fall, and spinning around Z with a sensor 0.18 m off the rotation axis.
 PVA shows arena-frame vertical acceleration and IMU shows local angular
 velocity and specific force. Specific force is near zero in free fall and near
@@ -47,7 +47,7 @@ python -m examples.sim.sensors.state.inertial --source auto --output /tmp/inerti
 ```
 
 Native measurements require a CUDA runtime and a DexSim SDK with Newton
-MuJoCo Warp acceleration reports. The example selects
+MuJoCo Warp acceleration reports. For `native` and `auto` on Newton CUDA, the example selects
 `solver_type="mujoco_warp"` and `rne_mode="last_substep"`. Native acquisition
 requires a dynamic rigid body. Explicit `native` rejects unsupported targets
 or backends. `auto` selects native when available and uses finite differences

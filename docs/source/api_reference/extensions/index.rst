@@ -1,7 +1,7 @@
 Extensions
 ==========
 
-The ``embodichain-extensions`` wheel provides these packages under
+The ``embodichain-extensions`` source package provides these packages under
 ``embodichain.extensions``. Follow the
 :ref:`installation instructions <official-task-environments>` to install
 the matching SDK and extensions.

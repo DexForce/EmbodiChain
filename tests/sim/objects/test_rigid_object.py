@@ -87,8 +87,7 @@ def test_static_friction_preserves_selected_rows_across_rebuild(backend: str) ->
         torch.testing.assert_close(surface.get_friction(), expected)
     finally:
         surface = extra = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.requires_sim
@@ -125,8 +124,7 @@ def test_ground_configuration_changes_live_collision(backend: str, change: str) 
             assert height == pytest.approx(0.55, abs=0.02)
     finally:
         falling = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda:0"])
@@ -192,9 +190,8 @@ def test_rigid_state_writes_do_not_advance_other_bodies(device: str) -> None:
         expected[:, 7:] = 0.0
         assert_states()
     finally:
-        sim.destroy(exit_process=False)
         del target, other
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _make_test_com_pose(device: torch.device) -> torch.Tensor:
@@ -294,8 +291,7 @@ class BaseRigidObjectTest:
 
     @staticmethod
     def _destroy_sim(sim: SimulationManager, physics: str) -> None:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
         if physics == "newton":
             _teardown_newton_physics()
 
@@ -1451,8 +1447,7 @@ class TestRigidObjectNewtonMujoco:
         self.sim.prepare()
 
     def teardown_method(self):
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
         _teardown_newton_physics()
 
     def test_clear_dynamics_persists_across_mujoco_step(self):

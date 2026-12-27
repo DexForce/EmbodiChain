@@ -82,8 +82,7 @@ class TestNeuralIKSolver:
 
     def teardown_method(self):
         if self.sim is not None:
-            self.sim.destroy()
-            SimulationManager.flush_cleanup_queue()
+            self.sim.close()
         self.sim = None
         self.robot = None
 

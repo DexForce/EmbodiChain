@@ -100,6 +100,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Path to training config file (.json, .yaml, or .yml).",
     )
     parser.add_argument(
+        "--gym-config",
+        help="Bind an agent with trainer.gym_config: null to a deployment.",
+    )
+    parser.add_argument(
         "--distributed",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -438,6 +442,7 @@ def train_from_config(
     num_envs: int | None = None,
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
+    gym_config: str | Path | None = None,
 ) -> dict[str, object] | None:
     """Run training from a config file path.
 
@@ -456,6 +461,7 @@ def train_from_config(
         num_envs: Optional workflow batch override.
         eval_cap: Diagnostic evaluation limit in frames.
         wm_checkpoint: Initial world model for a compatible workflow.
+        gym_config: Deployment for a workflow template with an unbound Gym config.
 
     Returns:
         The trainer summary for lightweight or differentiable simulator
@@ -477,6 +483,14 @@ def train_from_config(
 
     trainer_cfg = cfg_data["trainer"]
     workflow = resolve_workflow(cfg_data)
+    if gym_config is not None:
+        if trainer_cfg.get("gym_config", False) is not None:
+            raise ValueError(
+                "--gym-config requires an agent with trainer.gym_config: null"
+            )
+        trainer_cfg["gym_config"] = str(resolve_config_path(gym_config).absolute())
+    elif trainer_cfg.get("gym_config", False) is None:
+        raise ValueError("Bind this agent to a deployment with --gym-config")
     if workflow is not None:
         if (
             profile
@@ -707,7 +721,7 @@ def train_from_config(
             renderer=renderer,
             gpu_id=gpu_id,
             seed=effective_seed,
-            config_dir=Path(config_path).resolve().parent,
+            config_dir=Path(config_path).parent,
             profiler=profiler,
             trainer_events=(*train_event_cfg.values(), *eval_event_cfg.values()),
         )
@@ -1089,6 +1103,7 @@ def cli(argv: Sequence[str] | None = None) -> None:
         num_envs=args.num_envs,
         eval_cap=args.eval_cap,
         wm_checkpoint=args.wm_checkpoint,
+        gym_config=args.gym_config,
     )
 
 

@@ -227,7 +227,7 @@ External providers use the public imports `embodichain.planner_registry` and
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-The official `embodichain-extensions` wheel registers `nmg` through the
+The local `extensions/` project registers `nmg` through the
 `embodichain.neural_providers` entry point group in `extensions/pyproject.toml`.
 Explicit `register_neural_provider()` registrations take precedence. Discovery
 reads metadata and only loads the requested factory. Install both editable

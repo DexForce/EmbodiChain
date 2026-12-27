@@ -343,10 +343,13 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     requires_grad: bool = False
     """Whether to finalize the Newton model with differentiable state enabled.
 
-    Requires Semi-implicit, DexUni with an enabled MuJoCo adjoint, or a
-    direct/named provider supporting gradients. The native solver validates
-    scene support during model creation. Newton step capture is disabled in
-    gradient mode. The analytic adjoint controls its own forward CUDA graph.
+    Supports functional kinematics (``mode="kinematics"``) and legacy Warp
+    callbacks with the default or any non-CHA Newton solver, rigid-body
+    dynamics (``mode="dynamics"``) with CUDA DexUni and an enabled MuJoCo
+    adjoint, or a direct/named provider supporting gradients (``mode="ndm"``).
+    The native solver validates scene support during model creation. Newton
+    step capture is disabled in gradient mode. The analytic adjoint controls
+    its own forward CUDA graph.
     """
 
     enable_joint_wrenches: bool = False
@@ -628,17 +631,6 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             if torch_device.type != "cuda":
                 raise ValueError("DexUni MuJoCo adjoint requires a CUDA device.")
             solver_cfg = _align_mujoco_adjoint_capacity(solver_cfg)
-        elif (
-            self.requires_grad
-            and solver_name in builtin_types
-            and solver_name != "semi_implicit"
-        ):
-            logger.log_error(
-                "Newton gradient mode requires an explicit "
-                "solver_type='semi_implicit', DexUni with an enabled MuJoCo "
-                "adjoint, or a provider supporting gradients; "
-                "the default does not select a differentiable solver."
-            )
 
         collision_pipeline_cfg = None
         if self.collision_cfg is not None:

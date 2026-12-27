@@ -377,7 +377,7 @@ Datasets and models use `neural_dynamics/nerd/<robot>/v1`, where `<robot>` is
 `cartpole` or `ant`. Raw assets use `demo/nerd/reference_assets/v1`; the verified
 archive includes the URDF/XML, attribution and license. These downloaded
 payloads are stored outside Git and the wheel. The model implementation and its
-third-party license ship in the matching `embodichain-extensions` wheel.
+third-party license ship in the matching `embodichain-extensions` source package.
 
 Dataset manifests publish trajectory-level train/validation/test splits and
 physical provenance. Trajectories have T+1 states and T effort/contact inputs;

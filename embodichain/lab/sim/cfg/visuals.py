@@ -353,7 +353,7 @@ class GaussianRenderCfg:
     """Native Gaussian rendering configuration; disabled for existing scenes.
 
     Supports CUDA Gaussian splatting (``approach="splatting"``) as well as
-    DexSim 0.7.0+ ray-traced approaches (``"hybrid_ray_tracing"`` and
+    ray-traced approaches (``"hybrid_ray_tracing"`` and
     ``"ray_tracing"``), optional RTX Lambert relighting and indirect lighting,
     cumulative-opacity depth thresholding, and differentiable capture budgets.
 
@@ -534,7 +534,7 @@ class GaussianRenderCfg:
 
         Raises:
             RuntimeError: If the installed DexSim build lacks Gaussian rendering support.
-            NotImplementedError: If requested DexSim 0.7.0+ options are unavailable in the SDK.
+            NotImplementedError: If requested Gaussian rendering options are unavailable in the SDK.
         """
         self.__post_init__()
         if not self.enabled:

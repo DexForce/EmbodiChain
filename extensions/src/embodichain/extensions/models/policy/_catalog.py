@@ -201,7 +201,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "supports_viewer": False,
             "supports_headless": True,
             "scene_mode": "task_env",
-            "default_task_id": "UnitreeG1MotionRL-v1",
+            "default_task_id": "MotionTrackingRL-v1",
         },
         "interface": {
             "kind": "reference_clip",
@@ -217,9 +217,11 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "source": "official",
         "provider_config": {
             "session_backend": "native_gym",
-            # The inference export predates run-manifest.json. The registered
-            # workflow restores the actual scene and policy from weights.pt.
-            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/g1_motion/agents/model_based_full.yaml",
+            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
+            "motion_inference": {
+                "reference_displacement": False,
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml",
+            },
             "playground_setup": {
                 "downloads": ("motion_inference",),
                 "dependencies": (
@@ -267,7 +269,7 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
             "supports_viewer": False,
             "supports_headless": True,
             "scene_mode": "task_env",
-            "default_task_id": "DexForceH1MotionRL-v1",
+            "default_task_id": "MotionTrackingRL-v1",
         },
         "interface": {
             "kind": "reference_clip",
@@ -281,6 +283,12 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         "default_for_robot": True,
         "provider_config": {
             "pretrained_model_id": _H1_MOTION,
+            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
+            "motion_inference": {
+                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.h1.dexuni.yaml",
+                "reference_displacement": False,
+                "physics": "01067aff2c01d40cefbeaceec7b8ca96ba00e67fcf495a7a39460287dbe9b3bf",
+            },
             "playground_setup": {"dependencies": ("NVIDIA GPU", "LAFAN1H1/motion.npz")},
         },
     },

@@ -559,9 +559,10 @@ class GraspValidator:
 
     def close(self) -> None:
         """Release physics resources and the temporary mounting URDF."""
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
-        self.temp.cleanup()
+        try:
+            self.sim.close()
+        finally:
+            self.temp.cleanup()
 
     @cached_property
     def calibration(self) -> GripperOpeningCalibration:

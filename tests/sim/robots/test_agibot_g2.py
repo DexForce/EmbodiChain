@@ -284,12 +284,10 @@ class _AgibotG2Simulation:
         )
 
     def teardown_method(self) -> None:
-        from embodichain.lab.sim import SimulationManager
 
         if hasattr(self, "sim"):
-            self.sim.destroy(exit_process=False)
+            self.sim.close()
             del self.sim
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     def test_native_fk_and_mimic_commands_remain_finite(self) -> None:

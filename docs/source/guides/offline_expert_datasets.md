@@ -9,7 +9,7 @@ loading PyTorch. Numeric scans use NumPy/PyArrow; video decoding uses PyAV.
 These lightweight imports do not change the dependencies of a normal SDK install.
 
 Task language is authored before collection. See {doc}`expert_task_language`
-for overall and segment instructions, and {doc}`/tutorial/data_expansion` for
+for overall and segment instructions, and {doc}`/guides/data_expansion` for
 collection. Export to the independently installed LeRobot 0.6.1 runtime is
 covered in {doc}`lerobot_export`.
 

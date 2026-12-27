@@ -1452,27 +1452,21 @@ class BaseEnv(gym.Env):
         if not initializing:
             yield self._profiler.report
 
-    def close(self, *, exit_process: bool | None = None) -> None:
+    def close(self) -> None:
         """Finalize the environment and synchronously close its simulation.
 
         Gymnasium also calls this on context exit. Repeated calls do not write
         data or tear down native resources twice. A previous failure is reported
-        again. Normal closure returns to the caller regardless of the legacy
-        simulator exit setting.
-
-        Args:
-            exit_process: Only an explicit True requests legacy process exit
-                after successful environment cleanup. Omit for normal use.
+        again. Closing always returns control to Python.
         """
         # Gymnasium wrappers call close() from their own __exit__. Preserve the
         # active exception there as well as when closing an unwrapped environment.
-        self._close_owned_resources(sys.exception(), exit_process=exit_process)
+        self._close_owned_resources(sys.exception())
 
     def _close_owned_resources(
         self,
         failure: BaseException | None,
         *,
-        exit_process: bool | None = None,
         initializing: bool = False,
     ) -> None:
         with self._close_lock:
@@ -1505,10 +1499,7 @@ class BaseEnv(gym.Env):
                 errors[0].__cause__ = cause
 
             try:
-                if exit_process is True and not errors and failure is None:
-                    self.sim.destroy(exit_process=True)
-                else:
-                    self.sim.close()
+                self.sim.close()
             except BaseException as error:
                 errors.append(error)
 

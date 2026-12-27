@@ -16,6 +16,11 @@ config device. Omission preserves the backend default. Environment tensors
 use `sim.device`; `gpu_id` selects the render GPU and fills an unindexed CUDA
 device, not a separate environment tensor device.
 
+Native threading is internal to the manager. When converting to
+`dexsim.WorldConfig`, retain DexSim's default thread mode and set
+`cpu_num=1` for both backends. The native zero value selects an automatic
+CPU budget. These settings do not configure Newton solver parallelism.
+
 `DefaultPhysicsCfg.cache_material` controls native material reuse.
 `DefaultPhysicsCfg.num_substeps` divides each manager physics interval into
 native integration steps (default one). Manager time, control/observer intervals

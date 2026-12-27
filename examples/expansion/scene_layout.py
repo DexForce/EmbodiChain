@@ -392,7 +392,7 @@ def _run(output: Path, seed: int) -> dict[str, Any]:
     if "XDG_RUNTIME_DIR" not in os.environ:
         os.environ["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="embodichain-xdg-")
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import DefaultPhysicsCfg, RenderCfg, LightCfg
+    from embodichain.lab.sim.cfg import LightCfg, NewtonPhysicsCfg, RenderCfg
     from embodichain.lab.visualization import VisualizationCfg
     from embodichain.lab.sim.scene import (
         SceneView,
@@ -418,7 +418,7 @@ def _run(output: Path, seed: int) -> dict[str, Any]:
             headless=True,
             device="cpu",
             num_envs=4,
-            physics_cfg=DefaultPhysicsCfg(),
+            physics_cfg=NewtonPhysicsCfg(),
             render_cfg=RenderCfg(renderer="hybrid"),
             visualization=VisualizationCfg(backend="none"),
         )

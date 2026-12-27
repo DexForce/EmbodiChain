@@ -39,7 +39,9 @@ profile:
       hand_interp_steps: 44
       grasp_settle_steps: 100
       fixed_object_to_eef:
-        position: [0.035870254, 0.0204655528, 0.0321167707]
+        # Grasp the cylindrical bottle body (matching integration.fluid.yaml)
+        # so the wrist stays clear of CobotMagic's q5 ~ 0 singularity at pour height.
+        position: [0.035870254, 0.0204655528, -0.010]
         rotation_matrix:
         - [-0.0530918874, 0.4963395894, 0.8665033579]
         - [-0.0525476672, -0.8679134846, 0.493927747]

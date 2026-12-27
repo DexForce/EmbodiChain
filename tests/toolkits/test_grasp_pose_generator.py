@@ -260,8 +260,7 @@ def test_grasp_pose_generator():
         assert grasp_xpos.shape == torch.Size([1, 4, 4])
         assert grab_traj.shape == torch.Size([1, 200, 8])
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 if __name__ == "__main__":

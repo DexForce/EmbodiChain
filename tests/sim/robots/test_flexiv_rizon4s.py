@@ -273,10 +273,8 @@ class TestFlexivRizon4SDynamics:
         )
 
     def teardown_method(self) -> None:
-        from embodichain.lab.sim import SimulationManager
 
-        self.sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_source_dynamics_and_tuned_drives_hold_and_move_under_gravity(self) -> None:
         """Native drives retain source limits/inertials and apply tuned damping."""

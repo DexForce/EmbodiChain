@@ -20,7 +20,7 @@ Learning Workflows
 ------------------
 
 * **Imitation learning** fits a policy to expert actions. Use
-  :doc:`/tutorial/data_expansion` to generate offline demonstrations or
+  :doc:`/guides/data_expansion` to generate offline demonstrations or
   :doc:`/features/online_data` to stream expert labels during training.
 * **Model-free reinforcement learning** uses sampled rewards to update a
   policy with PPO or GRPO. See :doc:`/overview/rl/model_free`.

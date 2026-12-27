@@ -6,7 +6,7 @@ Cartpole and Ant are the supported reference systems. Teacher collection and
 historical trainer comparisons remain private support workflows.
 
 Reusable networks, physical codecs, committed trajectory readers and the NeRD
-SL recipe live in `embodichain.extensions.models.dynamics.nerd`, in the optional `embodichain-extensions` wheel.
+SL recipe live in `embodichain.extensions.models.dynamics.nerd`, in the optional `embodichain-extensions` source package.
 Core `embodichain.learning.sl` owns the optimizer and training lifecycle; shared
 MLPs remain in `embodichain.learning.models`. The runtime model package does not
 import this example or simulation.

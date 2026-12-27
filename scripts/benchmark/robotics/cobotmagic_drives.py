@@ -1001,8 +1001,7 @@ def run_all_benchmarks(output: Path, profiles: list[str]) -> None:
         _write_report(output / "report.md", rows)
         print(f"Markdown report saved: {output / 'report.md'}", flush=True)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def main() -> int:

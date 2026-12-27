@@ -27,7 +27,6 @@ def _probe(source: str = "task_program") -> None:
     import torch
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.utility import load_config
     from embodichain.lab.expansion.program import (
         collect_program_batch,
@@ -305,9 +304,8 @@ def _probe(source: str = "task_program") -> None:
         print("qualified:", result.accepted, result.lengths, flush=True)
     finally:
         if env is not None:
-            env.close(exit_process=False)
+            env.close()
         env = None
-        SimulationManager.flush_cleanup_queue()
 
 
 @pytest.mark.requires_sim
@@ -343,7 +341,6 @@ def test_native_task_program_two_rows_one_world(source, native_grasp_probe):
         env={
             **os.environ,
             "PYTHONPATH": str(root),
-            "EMBODICHAIN_SIM_EXIT_PROCESS": "0",
         },
         capture_output=True,
         text=True,
@@ -389,7 +386,6 @@ def test_native_engine_keeps_distinct_recipes_with_equal_physical_parameters(
         ),
         env={
             **os.environ,
-            "EMBODICHAIN_SIM_EXIT_PROCESS": "0",
             "OMP_NUM_THREADS": "1",
             "MKL_NUM_THREADS": "1",
         },

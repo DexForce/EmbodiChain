@@ -97,12 +97,13 @@ def _write_test_wheel(tmp_path: Path, requirements: list[str]) -> Path:
 
 def test_official_task_registration_belongs_to_optional_distribution() -> None:
     core = _read_project_metadata()["project"]
-    assert core["optional-dependencies"]["extensions"] == ["embodichain-extensions"]
+    assert "extensions" not in core["optional-dependencies"]
     assert "embodichain.tasks" not in core["entry-points"]
     assert "official_robots" not in core["entry-points"]["embodichain.assets"]
     metadata_path = _REPOSITORY_ROOT / "extensions/pyproject.toml"
     with metadata_path.open("rb") as stream:
         extensions = tomllib.load(stream)["project"]
+    assert "Private :: Do Not Upload" in extensions["classifiers"]
     assert extensions["entry-points"]["embodichain.tasks"] == {
         "official_tasks": "embodichain.extensions.tasks"
     }
@@ -142,12 +143,10 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
         "extensions/LICENSE",
         "extensions/NOTICE",
         "extensions/README.md",
-        "extensions/licenses/YamI2rt-MIT.txt",
     ):
         destination = checkout / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_REPOSITORY_ROOT / name, destination)
-    shutil.copytree(_REPOSITORY_ROOT / "licenses", checkout / "licenses")
 
     (checkout / "embodichain/extensions/tasks").mkdir(parents=True)
     extension_root = checkout / "extensions/src/embodichain/extensions"

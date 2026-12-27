@@ -24,7 +24,6 @@ configures materialized sources. Failed source resolution/configuration stays
 pending. A later preparation retries incomplete runtime, facade, render or
 camera work without unnecessarily recommitting topology. Revision markers
 advance after success; never mark a partially constructed facade bound.
-`init_gpu_physics()` and `finalize_newton_physics()` are aliases for `prepare()`.
 
 `BaseEnv._setup_scene()` assembles the scene headlessly and propagates the
 environment count; the environment prepares before metadata-dependent setup.
@@ -106,14 +105,12 @@ clear unwound traceback frames retaining child views before teardown and
 preserve the primary error. Keep borrowed views in a function that returns
 before context exit. A Python `with` statement does not create a new scope.
 
-Outside a context, legacy `destroy()` honors `EMBODICHAIN_SIM_EXIT_PROCESS`
-(default immediate exit). `destroy(exit_process=False)` queues one request
-per instance. A subsequent `close()` claims only that request. Reserve
-`flush_cleanup_queue()` for legacy hosts owning all deferred requests.
-[Gym environments](../env-framework/env-framework.md) close their own manager.
-Registry removal checks object identity after ID reuse.
+The owner closes its own simulation synchronously. No global drain or process
+exit is involved. [Gym environments](../env-framework/env-framework.md) close
+their own manager. Registry removal checks object identity after ID reuse.
 
-`_deferred_destroy()` stops recording/window rendering, calls
+`_release_resources()` stops visualization and unregisters this instance even
+on failure. `_release_world()` stops recording/window rendering, calls
 `PhysicsBackend.prepare_for_teardown()`, and drops facade data/material references
 before running GC while parents still live. Collect newly unreachable wrapper
 cycles before closing Scene; a collection before dropping those references can

@@ -29,7 +29,7 @@ also collects augmented trajectories may add a separate expansion declaration:
    ``scene_binding``, resource defaults, action options, effect monitors, and
    runtime services;
 3. a reusable environment component (for example
-   ``envs/default.yaml`` and ``envs/newton.yaml``) owns the
+   ``envs/newton.yaml`` and ``envs/default.yaml``) owns the
    physical scene and ordinary Gym environment values;
 4. an embodiment component owns one robot, its sensors, and optional semantic
    skill profile;
@@ -51,8 +51,8 @@ In a source checkout, the official repeated Pick/Place example is a complete
 reference. Its physical backends live under ``envs/``; the UR5 deployment additionally
 references ``expansion/repeated_pick_place.yaml`` through ``expansion.config``:
 
-* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml``
-  and ``envs/newton.yaml``;
+* ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/newton.yaml``
+  and ``envs/default.yaml``;
 * ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task_program/``;
 * ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml``;
 * ``embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml``;
@@ -111,9 +111,9 @@ Compose the deployment
 
 The reusable environment owns physical simulation entities and ordinary
 environment values, including its explicit physics backend. Here is the complete
-Default environment used by the Quickstart:
+Newton environment used by the Quickstart. Its ``solver_cfg`` selects DexUni.
 
-.. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/default.yaml
+.. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/envs/newton.yaml
    :language: yaml
 
 The complete Franka deployment selects environment variants, Task Program
@@ -201,23 +201,20 @@ actions.
 Run through the environment entry point
 ---------------------------------------
 
-Run the complete configuration with the normal environment CLI:
+Download :download:`the checked short transfer <../overview/task_program/examples/short_transfer.yaml>`
+as ``program.yaml``. Use the Franka deployment and select its Newton variant
+for both physical grasp preparation and execution.
 
 .. code-block:: bash
 
-   embodichain run-task \
-     --gym_config \
-     embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
-     --headless
+   TASK=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
+   embodichain affordance precompute-grasp-cache --gym-config "$TASK" --physics newton
+   embodichain run-task --gym_config "$TASK" --physics newton \
+     --task-program program.yaml --num_envs 1 --max_episodes 1 \
+     --seed 7 --headless --filter_dataset_saving
 
-To select another compatible program while keeping the trusted integration:
-
-.. code-block:: bash
-
-   embodichain run-task \
-     --gym_config path/to/task.ur5.yaml \
-     --task-program path/to/program.yaml \
-     --headless
+To try another compatible program, change ``--task-program`` while keeping
+the deployment and backend fixed.
 
 The adapter produces lazy ``DemoSegment`` actions. The normal demo executor,
 not the semantic package, calls ``env.step()`` and owns recording and reset.

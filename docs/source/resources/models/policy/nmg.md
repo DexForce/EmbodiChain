@@ -9,14 +9,13 @@ to train a policy for each robot using its kinematics without demonstrations.
 The official `embodichain-extensions` package supplies
 `embodichain.extensions.models.policy.nmg` for Franka FR3, PiPER V100,
 UR5 and Tianji Marvin.
-Install the matching SDK and extensions together.
+Install the matching SDK and extensions from the repository root. Reinstall
+after updating the extension entry points.
 
 ```bash
-python -m pip install 'embodichain[extensions]'
+python -m pip install -e . -e ./extensions
 ```
 
-For a checkout, use `python -m pip install -e . -e ./extensions` from the
-repository root. Reinstall after updating the extension entry points.
 The extension registers `provider="nmg"` through `embodichain.neural_providers`.
 The core SDK supplies the provider protocol and graph executor. A core-only
 installation can still use other registered providers.

@@ -555,7 +555,7 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
     This helper is intentionally invoked by the child process below. DexSim can
     abort during interpreter teardown after a successful in-process episode.
     """
-    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
 
     _initialize_child_sim_engine()
@@ -589,8 +589,7 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
             return execute_demo_episode(env).to_metadata()
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _assert_transfer_constraint_evidence(

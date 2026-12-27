@@ -30,10 +30,10 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter
-import traceback
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.material import VisualMaterialCfg
 
 __all__ = ["main", "cli"]
@@ -329,23 +329,13 @@ def _render_materials(
     skipped: list[dict[str, str]],
 ) -> list[dict[str, Any]]:
     """Capture one fixed studio scene, optionally retaining its native viewer."""
-    from embodichain.data import get_default_material_info
-    import cv2
-    import numpy as np
-    import dexsim.render as render
-    from importlib.metadata import version
-    from embodichain.lab.sim import (
-        SimulationManager,
-        SimulationManagerCfg,
-        VisualMaterialCfg,
-    )
+    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
     from embodichain.lab.sim.cfg import DenoisingCfg, RenderCfg
-    from embodichain.data.assets.materials import DefaultMaterials
 
     args.output.mkdir(parents=True, exist_ok=True)
     from embodichain.lab.visualization import visualization_cfg_from_args
 
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             headless=True,
             visualization=visualization_cfg_from_args(args),
@@ -363,7 +353,25 @@ def _render_materials(
                 denoising=DenoisingCfg(window="optix", offscreen="optix"),
             ),
         )
-    )
+    ) as sim:
+        return _capture_materials(sim, args, configs, skipped)
+
+
+def _capture_materials(
+    sim: SimulationManager,
+    args: argparse.Namespace,
+    configs: list[VisualMaterialCfg],
+    skipped: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    """Keep borrowed camera and material handles inside the simulation scope."""
+    from embodichain.data import get_default_material_info
+    import cv2
+    import numpy as np
+    import dexsim.render as render
+    from importlib.metadata import version
+    from embodichain.lab.sim import VisualMaterialCfg
+    from embodichain.data.assets.materials import DefaultMaterials
+
     world, env = sim.get_world(), sim.get_env()
     camera = sample = inner = native = material = None
     reference_files = None
@@ -680,11 +688,8 @@ def _render_materials(
             if camera is not None:
                 camera.close_camera()
         finally:
-            try:
-                sim.destroy(exit_process=False)
-            finally:
-                if reference_files is not None:
-                    reference_files.cleanup()
+            if reference_files is not None:
+                reference_files.cleanup()
     return rows
 
 
@@ -715,39 +720,7 @@ def main(args: argparse.Namespace) -> None:
     configs, skipped = _select_materials(args)
     for item in skipped:
         print(f"Skipping {item['name']}: {item['reason']}", file=sys.stderr)
-    from embodichain.lab.sim import SimulationManager
-
-    failure: BaseException | None = None
-    try:
-        rows = _render_materials(args, configs, skipped)
-    except BaseException as error:
-        # Native views in unwound frames must be released before deferred World
-        # destruction. Preserve the original error while clearing its views.
-        pending = [error]
-        seen: set[int] = set()
-        while pending:
-            current = pending.pop()
-            if id(current) in seen:
-                continue
-            seen.add(id(current))
-            traceback.clear_frames(current.__traceback__)
-            pending.extend(
-                cause
-                for cause in (current.__cause__, current.__context__)
-                if cause is not None
-            )
-        failure = error.with_traceback(None)
-    try:
-        SimulationManager.flush_cleanup_queue()
-    except BaseException as error:
-        if failure is None:
-            raise
-        print(
-            f"Deferred preview cleanup failed after {failure!r}: {error!r}",
-            file=sys.stderr,
-        )
-    if failure is not None:
-        raise failure
+    rows = _render_materials(args, configs, skipped)
     if args.gallery:
         _write_galleries(args.output, rows, args.renderer)
 

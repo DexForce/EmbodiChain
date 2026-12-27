@@ -4,9 +4,8 @@
 
 Start from the {doc}`quickstart` and keep the built-in Franka deployment.
 Unless stated otherwise, edit your local `program.yaml` and use the complete
-no-save command in Quickstart step 3. The complete starting files are
-{download}`two_moves.yaml <examples/two_moves.yaml>` and
-{download}`two_moves_checked.yaml <examples/two_moves_checked.yaml>`.
+no-save command in Quickstart step 3. Use the checked
+{download}`short transfer <examples/short_transfer.yaml>` for Newton with DexUni.
 Keep `program_id` matched to the integration and use its semantic entity names.
 
 ## Change repetition count or execution order
@@ -19,7 +18,7 @@ individual calls. With one Pick and one Place, count 2 produces four segments.
 Swap entire pose entries, including their orientations. If using acceptance
 checks, swap `rest_pose.values` in the same way. Update the root instruction.
 
-The {download}`two-move program <examples/two_moves.yaml>` is the complete
+The {download}`two-move program <examples/short_transfer.yaml>` is the complete
 worked example. Reordering `program.repeat.body` changes actual execution order; preserve
 physical prerequisites such as picking before placing. Cyclic targets are
 selected by the nearest enclosing repeat iteration, not by a global call counter.
@@ -93,9 +92,9 @@ See {doc}`/guides/expert_task_language` for overrides and training consumption.
 
 **Edit:** add `post` and `validators` to the Place segment in `program.yaml`, and
 provide separate resting targets. Use the complete
-{download}`checked program <examples/two_moves_checked.yaml>`:
+{download}`checked program <examples/short_transfer.yaml>`:
 
-```{literalinclude} examples/two_moves_checked.yaml
+```{literalinclude} examples/short_transfer.yaml
 :language: yaml
 :start-at:     post:
 ```

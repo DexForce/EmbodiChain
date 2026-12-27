@@ -24,7 +24,7 @@ from typing import NamedTuple, TYPE_CHECKING
 
 import numpy as np
 
-from .. import _tracking as profile
+from . import _layout as profile
 
 if TYPE_CHECKING:
     import mujoco as mj
@@ -105,7 +105,7 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
                 physics_dt=profile.PHYSICS_DT,
                 num_substeps=1,
                 use_cuda_graph=False,
-                solver_cfg={"solver_type": "dexuni"},
+                solver_cfg={"solver_type": "mujoco_warp"},
             ),
         )
     )
@@ -115,8 +115,7 @@ def build_model(urdf: Path | None) -> tuple[mj.MjModel, tuple[str, ...]]:
         backend = get_newton_backend(sim.get_world())
         model = copy(backend.mujoco_solver.mj_model)
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
     profile.validate_model(model)
     for group, columns in groups.items():
         if profile.JOINTS[columns] != tuple(robot.control_parts[group]):

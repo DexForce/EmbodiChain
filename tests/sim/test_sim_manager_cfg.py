@@ -17,21 +17,28 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 import torch
+from dexsim.types import ThreadMode
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     DefaultPhysicsCfg,
     NewtonPhysicsCfg,
     PhysicsBackendCfg,
+    RenderCfg,
     WindowCameraPoseCfg,
     WindowCaptureCfg,
 )
-from embodichain.lab.sim.physics import DefaultPhysicsBackend, NewtonPhysicsBackend
+from embodichain.lab.sim.physics import (
+    DefaultPhysicsBackend,
+    NewtonPhysicsBackend,
+    make_physics_backend,
+)
 from embodichain.lab.sim.physics import newton as newton_physics
 from embodichain.lab.sim import sim_manager
 
@@ -117,12 +124,47 @@ def test_simulation_manager_cfg_initializes_window_capture() -> None:
     assert cfg.window_capture.hotkey.name == "SCANCODE_C"
 
 
-def test_simulation_manager_cfg_has_no_scene_construction_switch() -> None:
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("scene_construction", "legacy"),
+        ("thread_mode", ThreadMode.RENDER_SHARE_ENGINE),
+        ("cpu_num", 1),
+    ],
+)
+def test_simulation_manager_cfg_rejects_removed_options(
+    field: str, value: object
+) -> None:
     cfg = SimulationManagerCfg()
+    assert not hasattr(cfg, field)
+    assert field not in cfg.to_dict()
+    with pytest.raises(TypeError, match=field):
+        SimulationManagerCfg(**{field: value})
 
-    assert "scene_construction" not in cfg.to_dict()
-    with pytest.raises(TypeError, match="scene_construction"):
-        SimulationManagerCfg(scene_construction="legacy")
+
+def test_old_thread_arguments_cannot_bind_to_arena_settings() -> None:
+    with pytest.raises(TypeError):
+        SimulationManagerCfg(640, 480, True, None, 0, ThreadMode.RENDER_SHARE_ENGINE, 1)
+
+
+@pytest.mark.parametrize("backend", [DefaultPhysicsCfg, NewtonPhysicsCfg])
+def test_world_keeps_native_thread_policy(
+    backend: type[PhysicsBackendCfg], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(SimulationManager, "_get_process_renderer", lambda: None)
+    cfg = SimulationManagerCfg(
+        headless=True,
+        render_cfg=RenderCfg(renderer="no-render"),
+        physics_cfg=backend(device="cpu"),
+    )
+    manager = object.__new__(SimulationManager)
+    manager._material_cache_dir = tmp_path
+    manager.physics = make_physics_backend(cfg.physics_cfg, manager)
+
+    world = manager._convert_sim_config(cfg)
+
+    assert world.thread_mode == ThreadMode.RENDER_SHARE_ENGINE
+    assert world.cpu_num == 1
 
 
 def test_newton_physics_cfg_uses_device() -> None:
@@ -196,12 +238,18 @@ def test_registered_builtin_cannot_bypass_gradient_or_identity_guards(monkeypatc
         lambda name: name if name == "nerd" else normalize(name),
     )
 
-    with pytest.raises(RuntimeError, match="gradient mode"):
+    mjwarp_grad = NewtonPhysicsCfg(
+        requires_grad=True,
+        solver_cfg=RegisteredNewtonSolverCfg(
+            "mjwarp", options={"use_mujoco_cpu": True}
+        ),
+    ).to_dexsim_cfg(0)
+    assert mjwarp_grad.requires_grad is True
+    assert mjwarp_grad.use_cuda_graph is False
+    with pytest.raises(ValueError, match="requires_grad=False"):
         NewtonPhysicsCfg(
             requires_grad=True,
-            solver_cfg=RegisteredNewtonSolverCfg(
-                "mjwarp", options={"use_mujoco_cpu": True}
-            ),
+            solver_cfg=RegisteredNewtonSolverCfg("dexuni", options={"kernel": "cha"}),
         ).to_dexsim_cfg(0)
     with pytest.raises(ValueError, match="cannot override"):
         NewtonPhysicsCfg(
@@ -266,12 +314,16 @@ def test_newton_physics_cfg_requires_dexsim_dexuni_api(
 
 
 @pytest.mark.no_sim
-@pytest.mark.parametrize("solver_cfg", [None, {}])
-def test_newton_gradient_mode_rejects_default_solver(solver_cfg) -> None:
+@pytest.mark.parametrize(
+    "solver_cfg",
+    [None, {}, {"solver_type": "mujoco_warp"}, {"solver_type": "semi_implicit"}],
+)
+def test_newton_gradient_mode_allows_non_cha_solvers(solver_cfg) -> None:
     cfg = NewtonPhysicsCfg(solver_cfg=solver_cfg, requires_grad=True)
 
-    with pytest.raises(RuntimeError, match="explicit.*semi_implicit"):
-        cfg.to_dexsim_cfg(gpu_id=0)
+    native = cfg.to_dexsim_cfg(gpu_id=0)
+    assert native.requires_grad is True
+    assert native.use_cuda_graph is False
 
 
 def test_adjoint_requires_a_capable_sdk(monkeypatch) -> None:
@@ -329,10 +381,12 @@ def test_newton_dexuni_adjoint_requires_matching_gradient_mode() -> None:
         NewtonPhysicsCfg(
             device="cpu", requires_grad=True, solver_cfg={"adjoint": {}}
         ).to_dexsim_cfg(0)
-    with pytest.raises(RuntimeError, match="gradient mode"):
-        NewtonPhysicsCfg(
-            requires_grad=True, solver_cfg={"adjoint": {"enabled": False}}
-        ).to_dexsim_cfg(0)
+    disabled = NewtonPhysicsCfg(
+        requires_grad=True, solver_cfg={"adjoint": {"enabled": False}}
+    ).to_dexsim_cfg(0)
+    assert disabled.requires_grad is True
+    assert disabled.use_cuda_graph is False
+    assert disabled.solver_cfg.adjoint.enabled is False
 
 
 def test_newton_physics_cfg_passes_warp_log_suppression() -> None:

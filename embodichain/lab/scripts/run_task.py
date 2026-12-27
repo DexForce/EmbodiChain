@@ -1862,8 +1862,7 @@ def main(
         file=sys.stdout,
     )
 
-    # Log the trajectory save location before cli() tears down the sim and, by
-    # default, os._exit()s the process.
+    # Read the run ID while the environment still owns the recorder.
     if getattr(args, "record_trajectory", False):
         save_dir = args.trajectory_save_dir
         if save_dir is None:

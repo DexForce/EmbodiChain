@@ -2,8 +2,8 @@
 
 Official task environments for [EmbodiChain](https://github.com/DexForce/EmbodiChain).
 
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 The `embodichain.tasks` entry point registers the official task environments.
 
 ## Browse the official tasks
@@ -349,13 +349,8 @@ paths must use the task-first locations:
 
 ## Installation
 
-Install the `extensions` extra to use the official task packages.
-
-```bash
-pip install 'embodichain[extensions]'
-```
-
-For editable development, follow the [extension installation guide](../../../../README.md).
+Follow the [checkout installation guide](../../../../README.md#develop-from-a-checkout)
+to install both projects from the same revision.
 
 The `official_tasks` entry point in the `embodichain.tasks` group discovers
 the official task package. Paths beginning with `embodichain/extensions/tasks/configs/`

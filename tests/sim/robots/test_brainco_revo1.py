@@ -226,12 +226,10 @@ class TestRevo1Simulation:
         )
 
     def teardown_method(self) -> None:
-        from embodichain.lab.sim import SimulationManager
 
         if hasattr(self, "sim"):
-            self.sim.destroy()
+            self.sim.close()
             del self.sim
-        SimulationManager.flush_cleanup_queue()
         gc.collect()
 
     @pytest.mark.parametrize("selection", ("left", "right", "w1"))

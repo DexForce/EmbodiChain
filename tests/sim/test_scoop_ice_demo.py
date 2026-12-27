@@ -181,8 +181,7 @@ def _run_scoop_case(seed: int) -> None:
         print(f"seed={seed}: retained {count} ice cubes")
         assert count > 0
     finally:
-        sim.destroy(exit_process=False)
-        demo.SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 @pytest.mark.parametrize("has_native_renderer", [False, True])

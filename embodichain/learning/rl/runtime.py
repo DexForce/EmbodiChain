@@ -242,6 +242,7 @@ def _build_gym_environment(
     config_dir: str | Path | None = None,
     profiler: EnvProfilerCfg | None = None,
     trainer_events: Sequence[EventCfg] = (),
+    resolved_gym: dict[str, Any] | None = None,
 ) -> _GymEnvironmentRuntime:
     """Build a Gym environment for training or policy-only inference."""
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
@@ -251,10 +252,9 @@ def _build_gym_environment(
 
     trainer_cfg = config["trainer"]
     gym_config_path = _resolve_config_reference(
-        trainer_cfg["gym_config"],
-        base_dir=config_dir,
+        trainer_cfg["gym_config"], base_dir=config_dir
     )
-    gym_config = load_config(gym_config_path)
+    gym_config = load_config(gym_config_path) if resolved_gym is None else resolved_gym
     env_cfg = config_to_cfg(
         gym_config, manager_modules=get_manager_modules(), source_path=gym_config_path
     )
@@ -335,6 +335,7 @@ def build_gym_policy_runtime(
     profiler: EnvProfilerCfg | None = None,
     simulation_device: torch.device | None = None,
     trainer_events: Sequence[EventCfg] = (),
+    resolved_gym: dict[str, Any] | None = None,
 ) -> PolicyRuntime:
     """Build a simulator task and the Policy declared by its training config.
 
@@ -353,6 +354,8 @@ def build_gym_policy_runtime(
         simulation_device: Optional simulation device distinct from the policy.
         trainer_events: Active training and evaluation events, resolved before
             the first World so their cameras can reserve the process renderer.
+        resolved_gym: In-memory Gym configuration for evaluation. Relative assets
+            still use the training configuration's Gym path as their base.
 
     Returns:
         The constructed environment, policy and resolved task configuration.
@@ -369,6 +372,7 @@ def build_gym_policy_runtime(
         config_dir=config_dir,
         profiler=profiler,
         trainer_events=trainer_events,
+        resolved_gym=resolved_gym,
     )
     env = task.env
     with ExitStack() as resources:

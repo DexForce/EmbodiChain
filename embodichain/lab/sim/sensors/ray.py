@@ -278,7 +278,7 @@ def _build_ray_scene(
 
     def topology_is_current() -> bool:
         owner = manager_ref()
-        if owner is None or getattr(owner, "_is_pending_kill", False):
+        if owner is None or getattr(owner, "_closed", False):
             return False
         result = owner.spawn_result
         return (

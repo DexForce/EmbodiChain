@@ -68,15 +68,15 @@ Retrieve sensor data using camera.get_data(). The data is returned as a dictiona
 | :--- | :--- | :--- | :--- |
 | `color` | `torch.uint8` | `(B, H, W, 4)` | RGBA image data. |
 | `depth` | `torch.float32` | `(B, H, W)` | Depth map in meters. |
-| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs (includes 3DGS Entity IDs on DexSim 0.7.0+, matching `get_render_ids()`). |
-| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors (includes 3DGS world-space normals on DexSim 0.7.0+). |
+| `mask` | `torch.int32` | `(B, H, W)` | Segmentation mask / Instance IDs (includes 3DGS Entity IDs matching `get_render_ids()`). |
+| `normal` | `torch.float32` | `(B, H, W, 3)` | Surface normal vectors (includes 3DGS world-space normals). |
 | `position` | `torch.float32` | `(B, H, W, 3)` | 3D Position map (OpenGL coords). |
 
 *Note: `B` represents the number of environments (batch size).*
 
 ## Gaussian & Render Pipeline Controls
 
-When rendering 3D Gaussian Splatting scenes on DexSim 0.7.0+:
+When rendering 3D Gaussian Splatting scenes:
 
 - **Per-camera sort mode** (`approach="splatting"` only): configure
   `CameraCfg(gaussian_sort_mode="depth" | "radial")` or switch at runtime with

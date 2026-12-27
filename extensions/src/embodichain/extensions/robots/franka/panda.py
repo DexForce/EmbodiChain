@@ -84,16 +84,15 @@ if __name__ == "__main__":
         physics_cfg=physics_cfg_for_backend(args.physics),
         render_cfg=RenderCfg(renderer="hybrid"),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.open_window()
 
-    cfg = FrankaPandaCfg.from_dict({"robot_type": "panda"})
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.open_window()
+        from IPython import embed
 
-    from IPython import embed
-
-    embed()  # noqa: F401
+        embed()  # noqa: F401
 
 
 def create_franka_native_hand_cfg(
@@ -101,6 +100,7 @@ def create_franka_native_hand_cfg(
 ) -> RobotCfg:
     """Resolve the official explicit FR3/hand assembly without creating a Gym."""
     from pathlib import Path
+
     from embodichain.extensions.tasks.configs import get_config_path
     from embodichain.lab.gym.utils.composition import resolve_gym_components
     from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg

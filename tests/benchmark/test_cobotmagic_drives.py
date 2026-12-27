@@ -59,7 +59,7 @@ def test_inertia_audit_rejects_nonphysical_mass_or_tensor(
     assert _audit_urdf(path)["valid"] is expected
 
 
-def test_imported_benchmark_drains_cleanup_after_preparation_failure(
+def test_imported_benchmark_closes_simulation_after_preparation_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A benchmark host must not retain queued native worlds after an error."""
@@ -80,13 +80,8 @@ def test_imported_benchmark_drains_cleanup_after_preparation_failure(
         def prepare(self) -> None:
             raise RuntimeError("injected prepare failure")
 
-        def destroy(self, *, exit_process: bool) -> None:
-            assert exit_process is False
-            events.append("destroy")
-
-        @staticmethod
-        def flush_cleanup_queue() -> None:
-            events.append("flush")
+        def close(self) -> None:
+            events.append("close")
 
     monkeypatch.setattr(sim, "SimulationManager", FakeManager)
     monkeypatch.setattr(data, "get_data_path", lambda path: path)
@@ -96,7 +91,7 @@ def test_imported_benchmark_drains_cleanup_after_preparation_failure(
     )
     with pytest.raises(RuntimeError, match="injected prepare failure"):
         run_all_benchmarks(tmp_path, ["configured"])
-    assert events == ["destroy", "flush"]
+    assert events == ["close"]
 
 
 def test_tracking_metrics_detect_velocity_violation_despite_perfect_positions() -> None:

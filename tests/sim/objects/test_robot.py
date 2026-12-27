@@ -695,10 +695,8 @@ class BaseRobotTest:
     def teardown_class(cls):
         """Clean up resources after each test class."""
         if hasattr(cls, "sim"):
-            cls.sim.destroy()
-            import embodichain.lab.sim as om
+            cls.sim.close()
 
-            om.SimulationManager.flush_cleanup_queue()
             del cls.sim
             import gc
 
@@ -776,10 +774,8 @@ class TestRobotNewton:
         self.sim.prepare()
 
     def teardown_method(self):
-        self.sim.destroy()
-        import embodichain.lab.sim as om
+        self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         _teardown_newton_physics()
         import gc
 

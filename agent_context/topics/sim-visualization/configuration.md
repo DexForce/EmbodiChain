@@ -147,7 +147,6 @@ processing then runs before physics, so a new IK target survives subsequent
 preview pose holding. Asset preview retains its original controller default.
 
 Pure headless preview without a step limit exits after loading; `--max-steps`
-provides bounded stepping for any frontend. The launcher queues destruction
-without process exit and clears unwound failure frames before draining cleanup
-outside the exception handler. Laboratory package exports are lazy so preview
+provides bounded stepping for any frontend. The launcher owns the manager context and releases
+borrowed native views before closing its world. Laboratory package exports are lazy so preview
 help does not import simulation or concrete robot modules.

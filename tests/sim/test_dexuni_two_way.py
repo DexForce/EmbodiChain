@@ -161,8 +161,7 @@ def _grip(path: Path, coupling: str, use_cuda_graph: bool) -> torch.Tensor:
         )
         return qpos
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _assert_two_way_grip(path: Path, use_cuda_graph: bool) -> None:
@@ -194,7 +193,6 @@ def _assert_two_way_grip_batch(
         finally:
             gc.collect()
             try:
-                SimulationManager.flush_cleanup_queue()
                 teardown_newton_physics()
                 assert not SimulationManager._instances
                 assert dexsim.get_world_num() == 0

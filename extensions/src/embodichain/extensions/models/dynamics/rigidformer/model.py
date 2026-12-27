@@ -107,7 +107,8 @@ class RigidFormerModel(nn.Module):
         except ImportError as exc:
             raise ImportError(
                 "RigidFormer requires einops and roma. Install the official extensions "
-                "with pip install 'embodichain[extensions]'."
+                "with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             ) from exc
         self.network = CUT3RDynamicsModel(deepcopy(self.reference_config))
         for module in self.network.modules():

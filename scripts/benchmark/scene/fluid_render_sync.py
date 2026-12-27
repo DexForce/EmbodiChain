@@ -344,8 +344,7 @@ def _benchmark_native(
         return perf_rows, metric_rows
     finally:
         fluid = camera = None
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _write_report(

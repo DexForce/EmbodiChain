@@ -17,7 +17,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from embodichain.lab.sim._lifecycle import _CleanupQueue, _clear_failure_frames
+from embodichain.lab.sim._lifecycle import _clear_failure_frames
 from embodichain.lab.sim.cfg.fluid import FluidObjectCfg
 from embodichain.lab.sim.objects.fluid import FluidObject
 
@@ -75,7 +75,6 @@ from dexsim.types import (
     ActorType,
     Backend,
     Renderer,
-    ThreadMode,
 )
 from dexsim.core import TASK_RETURN
 from dexsim.engine import Material, ObjectManipulator
@@ -243,158 +242,11 @@ def _initialize_warp_runtime(physics_cfg: PhysicsBackendCfg) -> None:
         wp.init()
 
 
-def _invert_rigid_transform(matrix: np.ndarray) -> np.ndarray:
-    """Return the exact float64 SE(3) inverse of a 4x4 rigid transform."""
-    mat = np.asarray(matrix, dtype=np.float64)
-    rot_t = mat[:3, :3].T
-    inv = np.eye(4, dtype=np.float64)
-    inv[:3, :3] = rot_t
-    inv[:3, 3] = -(rot_t @ mat[:3, 3])
-    return inv
-
-
-def _orthonormalize_rigid(matrix: np.ndarray) -> np.ndarray:
-    """Project a 4x4 rigid transform onto SO(3) x R^3 to avoid float32 drift."""
-    mat = np.asarray(matrix, dtype=np.float64)
-    u, _, vt = np.linalg.svd(mat[:3, :3])
-    rot = u @ vt
-    if np.linalg.det(rot) < 0.0:
-        u[:, -1] *= -1.0
-        rot = u @ vt
-    out = np.eye(4, dtype=np.float64)
-    out[:3, :3] = rot
-    out[:3, 3] = mat[:3, 3]
-    return out
-
-
-@dataclass(frozen=True)
-class _GaussianTargetRecord:
-    """Resolved native Gaussian capture handle paired with its managed owner."""
-
-    handle: Any
-    visual: VisualObject | None = None
-    env_id: int | None = None
-    element_index: int | None = None
-
-
-class _ManagedGaussianPoseBinding:
-    """Wrap DexSim's GaussianPoseBinding so fitted poses persist in EmbodiChain.
-
-    Delegates differentiable capture, layout, capability, and snapshot APIs to
-    the underlying native binding, while ``apply_object_poses(...)`` updates
-    the owning :class:`VisualObject` (or per-element transform on multi-element
-    visual objects) and synchronizes render state so subsequent renders do not
-    overwrite fitted transforms.
-    """
-
-    def __init__(
-        self,
-        sim: SimulationManager,
-        binding: Any,
-        records: tuple[_GaussianTargetRecord, ...],
-    ) -> None:
-        self._sim = sim
-        self._binding = binding
-        self._records = records
-
-    @property
-    def native_binding(self) -> Any:
-        """Return the underlying DexSim ``GaussianPoseBinding`` instance."""
-        return self._binding
-
-    def apply_object_poses(self, world_poses: Any) -> Any:
-        """Publish detached fitted world poses and sync managed EmbodiChain owners."""
-        receipt = self._binding.apply_object_poses(world_poses)
-        raw_poses = getattr(receipt, "world_poses", None)
-        if raw_poses is None:
-            if hasattr(world_poses, "detach"):
-                raw_poses = world_poses.detach().cpu().numpy()
-            else:
-                raw_poses = world_poses
-        matrices = np.asarray(raw_poses, dtype=np.float64)
-        if matrices.ndim == 2:
-            matrices = matrices[None, :, :]
-
-        scene = self._sim._spawn_scene.builder.result
-        arena_names = getattr(self._sim._spawn_scene, "arena_names", ())
-        owner_updates: dict[int, tuple[VisualObject, list[tuple[int, np.ndarray]]]] = {}
-        updated_managed = False
-
-        def _queue_owner_update(
-            visual: VisualObject, env_id: int, matrix: np.ndarray
-        ) -> None:
-            key = id(visual)
-            if key not in owner_updates:
-                owner_updates[key] = (visual, [])
-            owner_updates[key][1].append((env_id, matrix))
-
-        for idx, rec in enumerate(self._records):
-            if rec.visual is None or rec.env_id is None:
-                continue
-            updated_managed = True
-            if scene is not None and rec.env_id < len(arena_names):
-                arena_root = np.asarray(
-                    scene.get_arena(arena_names[rec.env_id])
-                    .get_root_node()
-                    .get_world_pose(),
-                    dtype=np.float64,
-                )
-            else:
-                arena_root = np.eye(4, dtype=np.float64)
-            arena_local = _invert_rigid_transform(arena_root) @ matrices[idx]
-            if rec.element_index is None:
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(arena_local)
-                )
-                continue
-            visual_binding = getattr(rec.visual, "_visual_binding", None)
-            if visual_binding is None:
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(arena_local)
-                )
-                continue
-            if len(visual_binding.elements) == 1:
-                elem_local = visual_binding.get_gaussian_local_pose(
-                    rec.element_index, rec.env_id
-                ).astype(np.float64)
-                owner_local = arena_local @ _invert_rigid_transform(elem_local)
-                _queue_owner_update(
-                    rec.visual, rec.env_id, _orthonormalize_rigid(owner_local)
-                )
-            else:
-                owner_local = (
-                    rec.visual.get_local_pose(to_matrix=True, env_ids=[rec.env_id])[0]
-                    .detach()
-                    .cpu()
-                    .numpy()
-                    .astype(np.float64)
-                )
-                elem_local = _orthonormalize_rigid(
-                    _invert_rigid_transform(owner_local) @ arena_local
-                )
-                visual_binding.set_gaussian_local_pose(
-                    rec.element_index, rec.env_id, elem_local
-                )
-
-        for visual, entries in owner_updates.values():
-            env_ids = [env for env, _ in entries]
-            pose_tensor = torch.as_tensor(
-                np.stack([mat for _, mat in entries], axis=0),
-                dtype=torch.float32,
-                device=visual.device,
-            )
-            visual.set_local_pose(pose_tensor, env_ids=env_ids)
-
-        if updated_managed:
-            self._sim.sync_render_state()
-        return receipt
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._binding, name)
-
-    def __repr__(self) -> str:
-        return f"_ManagedGaussianPoseBinding({self._binding!r})"
-
+from embodichain.lab.sim.diff.gaussian_capture import (
+    GaussianCaptureBinding,
+    GaussianPoseBinding,
+    _GaussianTargetRecord,
+)
 
 # Deformable objects are Newton particle sets. The Default implementation is
 # deliberately absent so stale soft/cloth configurations fail at declaration.
@@ -419,7 +271,11 @@ _DEFORMABLE_BACKEND_IMPLEMENTATIONS = {
 
 @configclass
 class SimulationManagerCfg:
-    """Global robot simulation configuration."""
+    """Configure the simulation world, physics, rendering and visualization.
+
+    Pass ``num_envs`` and all subsequent parameters by keyword. Native engine
+    thread settings are managed internally.
+    """
 
     def __init__(
         self,
@@ -428,8 +284,7 @@ class SimulationManagerCfg:
         headless: bool = False,
         render_cfg: RenderCfg | None = None,
         gpu_id: int = 0,
-        thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE,
-        cpu_num: int = 1,
+        *,
         num_envs: int = 1,
         arena_space: float = 5.0,
         enable_entity_gizmo: bool = True,
@@ -466,8 +321,6 @@ class SimulationManagerCfg:
         self.web = web
         self.render_cfg = RenderCfg() if render_cfg is None else render_cfg
         self.gpu_id = gpu_id
-        self.thread_mode = thread_mode
-        self.cpu_num = cpu_num
         self.num_envs = num_envs
         self.arena_space = arena_space
         self.arena_collision_policy = arena_collision_policy
@@ -582,16 +435,6 @@ class SimulationManagerCfg:
     
     Note: it will affect the gpu physics device if using gpu physics.
     """
-
-    thread_mode: ThreadMode = ThreadMode.RENDER_SHARE_ENGINE
-    """The threading mode for the simulation engine.
-    
-    - RENDER_SHARE_ENGINE: The rendering thread shares the same thread with the simulation engine.
-    - RENDER_SCENE_SHARE_ENGINE: The rendering thread and scene update thread share the same thread with the simulation engine.
-    """
-
-    cpu_num: int = 1
-    """The number of CPU threads to use for the simulation engine."""
 
     num_envs: int = 1
     """The number of parallel environments (arenas) to simulate."""
@@ -779,9 +622,8 @@ class SimulationManager:
     # DexSim NoRender uses the 17-bit EntityManager node allocator.
     _NO_RENDER_SCENE_NODE_CAPACITY = 131071
 
-    _cleanup_queue = _CleanupQueue()
     _registry_lock = threading.RLock()
-    _is_pending_kill = False
+    _closed = False
     _DEFAULT_PLANE_GIZMO_TARGET_ID = (1 << 64) - 1
 
     # Compatibility overrides for pre-registry factories. New extensions use
@@ -821,7 +663,7 @@ class SimulationManager:
         """Construct the simulation World with a fixed renderer selection.
 
         Construction rolls back its own resources on failure, including when
-        used as a context manager. Other managers and deferred tasks survive.
+        used as a context manager. Other managers remain live.
 
         Args:
             sim_config: Simulation, physics and rendering configuration.
@@ -851,7 +693,7 @@ class SimulationManager:
                 SimulationManager.reset(self.instance_id)
 
     def _require_open(self) -> None:
-        if self._is_pending_kill:
+        if self._closed:
             raise RuntimeError("SimulationManager is closing or already closed.")
 
     def __enter__(self) -> SimulationManager:
@@ -1643,12 +1485,13 @@ class SimulationManager:
         win_config = dexsim.WindowsConfig()
         win_config.width = sim_config.width
         win_config.height = sim_config.height
-        world_config.cpu_num = sim_config.cpu_num
+        # Keep DexSim's native thread mode and pin the CPU budget to one.
+        # Leaving cpu_num at zero would auto-size it from the host.
+        world_config.cpu_num = 1
         world_config.win_config = win_config
         world_config.open_windows = not sim_config.headless
         self.is_window_opened = not sim_config.headless
         world_config.backend = Backend.VULKAN
-        world_config.thread_mode = sim_config.thread_mode
         world_config.cache_path = str(self._material_cache_dir)
 
         if sim_config.visualization.backend == "dexsim-web":
@@ -2579,22 +2422,6 @@ class SimulationManager:
         """Whether physics is enabled through this manager's owned runtime API."""
         return getattr(self, "_physics_enabled", True)
 
-    def init_gpu_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
-
-    def finalize_newton_physics(self) -> None:
-        """Prepare the Spawn-owned physics runtime.
-
-        This backwards-compatible alias now has the same backend-neutral
-        behavior as :meth:`prepare`.
-        """
-        self.prepare()
-
     def render_camera_group(self, group_ids: list[int]) -> None:
         """Synchronize physics state and render camera groups.
 
@@ -2981,16 +2808,18 @@ class SimulationManager:
         *,
         env_ids: Sequence[int] | None = None,
         element_id: str | None = None,
-    ) -> Any:
+    ) -> GaussianCaptureBinding:
         """Bind Gaussian visuals (or cameras only) for differentiable CUDA capture.
 
-        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_capture()`` so callers can
-        pass EmbodiChain :class:`VisualObject` facades (or their UIDs) directly
-        instead of looking up internal native handles. Synchronizes staged
-        visual transforms before creating the binding.
+        Returns a managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+        so callers can pass EmbodiChain :class:`VisualObject` facades (or UIDs),
+        :class:`~embodichain.lab.sim.diff.GaussianCameras` / :class:`Camera`
+        sensors, and :class:`~embodichain.lab.sim.diff.GaussianAttributeOverride`
+        entries without importing DexSim internals. Synchronizes staged visual
+        transforms before creating the binding.
 
         .. attention::
-            Differentiable capture requires DexSim 0.7.0+ with CUDA PyTorch and
+            Differentiable capture requires a supporting DexSim build with CUDA PyTorch and
             ``GaussianRenderCfg(enabled=True, approach="splatting")``. Pass
             ``targets=()`` for camera-only optimization.
 
@@ -3004,9 +2833,9 @@ class SimulationManager:
                 owns multiple Gaussian elements.
 
         Returns:
-            DexSim ``GaussianCaptureBinding`` supporting ``capture(...)``,
-            ``snapshot()``, ``layout``, ``capabilities``, and
-            ``initial_object_to_world(...)``.
+            Managed :class:`~embodichain.lab.sim.diff.GaussianCaptureBinding`
+            supporting ``capture(...)``, ``snapshot()``, ``layout``,
+            ``capabilities``, and ``initial_object_to_world(...)``.
 
         Raises:
             RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
@@ -3033,10 +2862,11 @@ class SimulationManager:
                 "Differentiable Gaussian capture currently requires approach='splatting'."
             )
         self.sync_render_state()
-        resolved = self._resolve_gaussian_capture_targets(
+        records = self._resolve_gaussian_capture_records(
             targets, env_ids=env_ids, element_id=element_id
         )
-        return binder(resolved)
+        native_binding = binder(tuple(rec.handle for rec in records))
+        return GaussianCaptureBinding(self, native_binding, records)
 
     def bind_gaussian_poses(
         self,
@@ -3044,10 +2874,10 @@ class SimulationManager:
         *,
         env_ids: Sequence[int] | None = None,
         element_id: str | None = None,
-    ) -> Any:
+    ) -> GaussianPoseBinding:
         """Bind Gaussian-only visual roots for differentiable pose fitting.
 
-        Wraps DexSim 0.7.0+'s ``Scene.bind_gaussian_poses()``. Use the returned
+        Wraps DexSim's ``Scene.bind_gaussian_poses()``. Use the returned
         binding's ``capture(...)`` during optimization and
         ``apply_object_poses(...)`` to publish fitted detached transforms.
         For managed :class:`VisualObject` targets, ``apply_object_poses(...)``
@@ -3065,7 +2895,8 @@ class SimulationManager:
                 owns multiple Gaussian elements.
 
         Returns:
-            Managed wrapper around DexSim's ``GaussianPoseBinding`` instance.
+            Managed :class:`~embodichain.lab.sim.diff.GaussianPoseBinding`
+            instance.
 
         Raises:
             RuntimeError: If the scene is unprepared or Gaussian rendering is disabled.
@@ -3098,7 +2929,7 @@ class SimulationManager:
         if not records:
             raise ValueError("bind_gaussian_poses() requires at least one target.")
         native_binding = binder(tuple(rec.handle for rec in records))
-        return _ManagedGaussianPoseBinding(self, native_binding, records)
+        return GaussianPoseBinding(self, native_binding, records)
 
     def update(
         self,
@@ -7922,26 +7753,13 @@ class SimulationManager:
                 raise TimeoutError(message)
             logger.log_warning(message)
 
-    def _request_close(self) -> None:
-        self._is_pending_kill = True
-        try:
-            self.stop_visualization()
-        except Exception as error:
-            # Continue teardown even if an optional viewer failed to stop.
-            _clear_failure_frames(error)
-            self._close_error = error
-        finally:
-            self._web_camera_group = None
-
     def close(self) -> None:
-        """Release this manager synchronously without exiting Python.
+        """Release this manager synchronously and return to the caller.
 
-        A successful close is idempotent. A failure is reported on subsequent
-        calls without retrying a partially completed native teardown. This also
-        completes a previously deferred :meth:`destroy` for this manager alone.
-
-        Release borrowed Scene views and stop consumers before closing. Prefer
-        a context manager around a function that owns those views.
+        A successful close is idempotent. A failed close reports its error
+        again without repeating a partially completed native teardown.
+        Release borrowed Scene views and stop consumers before closing.
+        Prefer a context manager around a function that owns those views.
 
         Raises:
             TimeoutError: If native Worlds remain after closing the last manager.
@@ -7951,13 +7769,13 @@ class SimulationManager:
                 if self._close_error is not None:
                     raise self._close_error
                 return
-            if not self._is_pending_kill:
-                self._request_close()
-            elif not self._entered:
-                self._cleanup_queue.discard(self._finish_close)
-            self._finish_close()
-            # The destruction frame must unwind before post-World collection.
+
+            # Claim ownership before callbacks can re-enter close().
+            self._closed = True
+            self._is_constructed = False
             try:
+                self._release_resources()
+                # Let the teardown frame release its native references first.
                 gc.collect()
                 if not SimulationManager._instances:
                     self.wait_scene_destruction(raise_on_timeout=True)
@@ -7965,53 +7783,28 @@ class SimulationManager:
                 self._close_error = error
                 raise
 
-    def destroy(self, exit_process: bool | None = None) -> None:
-        """Queue legacy process-level teardown. Prefer :meth:`close` in new code.
-
-        Args:
-            exit_process: If true, immediately exit the process with status zero.
-                Outside a context, the default reads EMBODICHAIN_SIM_EXIT_PROCESS
-                (enabled by default). Inside a context, the owner closes on exit.
-                If false, the host must call :meth:`flush_cleanup_queue` once all
-                borrowed views have gone out of scope, or call :meth:`close`.
-        """
-        with self._close_lock:
-            if self._is_pending_kill:
-                return
-            self._request_close()
-            # A nested owner (e.g. Gym) can still use the legacy API. The
-            # surrounding context owns teardown and must return to Python.
-            if self._entered and exit_process is not True:
-                return
-            self._cleanup_queue.put(self._finish_close)
-        if exit_process is None:
-            value = os.getenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1").strip().lower()
-            exit_process = value not in ("0", "false", "no", "off")
-        if exit_process:
-            os._exit(0)
-
-    def _finish_close(self) -> None:
-        """Consume a direct or deferred request exactly once."""
-        with self._close_lock:
-            if self._closed:
-                return
-            self._closed = True
-            self._is_constructed = False
+    def _release_resources(self) -> None:
+        """Stop consumers before releasing their backing Scene and World."""
+        viewer_error = None
+        try:
             try:
-                self._deferred_destroy()
+                self.stop_visualization()
             except BaseException as error:
-                if self._close_error is not None:
-                    error.add_note(
-                        f"Viewer shutdown also failed: {self._close_error!r}"
-                    )
-                self._close_error = error
-                self._unregister()
-                raise
-            if self._close_error is not None:
-                raise self._close_error
+                _clear_failure_frames(error)
+                viewer_error = error
+            self._web_camera_group = None
+            self._release_world()
+        except BaseException as error:
+            if viewer_error is not None:
+                error.add_note(f"Viewer shutdown also failed: {viewer_error!r}")
+            raise
+        finally:
+            self._unregister()
+        if viewer_error is not None:
+            raise viewer_error
 
-    def _deferred_destroy(self) -> None:
-        """Destroy all simulated assets and release resources."""
+    def _release_world(self) -> None:
+        """Release child references before their owning native resources."""
         # Release caller-retained group callbacks and native meshes before arenas.
         for group in tuple(getattr(self, "_marker_groups", {}).values()):
             group.remove()
@@ -8153,47 +7946,6 @@ class SimulationManager:
         self._markers.clear()
         self._gizmos.clear()
         self._constraints.clear()
-
-        self._unregister()
-
-    @staticmethod
-    def flush_cleanup_queue() -> None:
-        """Run pending destruction tasks and wait for their scenes to disappear.
-
-        An empty queue means that no manager requested destruction.  In that
-        case, returning immediately is important: other managers may still own
-        live worlds, and waiting for the global world count to reach zero would
-        block until the timeout even though there is nothing to clean up.
-        """
-        drained_task = False
-        failures: list[Exception] = []
-        while True:
-            try:
-                task = SimulationManager._cleanup_queue.get_nowait()
-            except queue.Empty:
-                break
-
-            drained_task = True
-            try:
-                task()
-            except Exception as error:
-                failures.append(error)
-
-        if not drained_task:
-            return
-
-        # All destruction frames have unwound. Collect once for the batch.
-        gc.collect()
-
-        # Other live managers still own native worlds; their world count must
-        # not be mistaken for an incomplete teardown of the drained tasks.
-        if not SimulationManager._instances:
-            SimulationManager.wait_scene_destruction()
-        if failures:
-            failure = RuntimeError(f"Error during delayed destruction: {failures[0]}")
-            for error in failures[1:]:
-                failure.add_note(f"Additional cleanup failure: {error!r}")
-            raise failure from failures[0]
 
 
 def get_physics_scene(instance_id: int = 0):

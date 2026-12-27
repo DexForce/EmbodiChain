@@ -26,7 +26,7 @@ import numpy as np
 import torch
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import MarkerCfg
+from embodichain.lab.sim.cfg import MarkerCfg, NewtonPhysicsCfg
 from embodichain.lab.sim.objects import Robot
 from embodichain.lab.visualization import (
     add_viser_args_to_parser,
@@ -72,6 +72,7 @@ def workspace_scene(
     window = {"width": 1080, "height": 1080} if reference_pose else {}
     with SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=NewtonPhysicsCfg(),
             headless=False,
             sim_device=args.sim_device,
             visualization=visualization_cfg_from_args(args),

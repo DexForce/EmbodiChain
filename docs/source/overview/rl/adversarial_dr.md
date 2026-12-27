@@ -314,7 +314,7 @@ finally:
 
 The table shows mean episode return (higher is better) from one short run
 per method at [revision b3de905](https://github.com/DexForce/EmbodiChain/commit/b3de905335890a989bc9d2a9a3b80144bad8073e)
-with DexSim 0.7.0 and PyTorch 2.11.0. Each run used training seed 17,
+with PyTorch 2.11.0. Each run used training seed 17,
 2,560 transitions and zero skipped updates. Evaluation used seed 123.
 All scored episodes lasted 64 control steps.
 

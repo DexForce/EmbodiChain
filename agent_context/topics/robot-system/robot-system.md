@@ -121,7 +121,9 @@ attachment. G1 SuperMimic uses a standalone inference checkpoint and the
 packaged G1 recipe through `MotionPolicyProvider` (`native_gym`). DexForce H1
 uses a run manifest through `RLBundleProvider`. Both use the native headless
 motion workflow with per-clip step caps, a separate prepared motion library
-and per-clip metrics.
+and per-clip metrics. For published reference policies, `motion_inference`
+in the policy catalog declares the observation mode and any required physics
+digest. Explicit checkpoint overrides use their own saved deployment.
 
 For finite scenarios, `ScenePlaygroundSession` in
 `embodichain/lab/policy/playground.py` bounds one rollout and writes the

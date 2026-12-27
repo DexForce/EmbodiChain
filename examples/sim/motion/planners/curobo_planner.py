@@ -82,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_sim_args_to_parser(parser)
     # cuRobo requires CUDA independently of the selected physics backend.
-    parser.set_defaults(device="cuda", arena_space=2.0, num_envs=1)
+    parser.set_defaults(physics="newton", device="cuda", arena_space=2.0, num_envs=1)
     # Backward-compatible aliases used by older versions of this example.
     parser.add_argument(
         "--step-repeat",

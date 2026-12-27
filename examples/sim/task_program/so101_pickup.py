@@ -44,11 +44,15 @@ def main() -> int:
                 "tasks",
                 "manipulation",
                 "repeated_pick_place",
-                "task.so101_follower.yaml",
+                "task.so101_follower.dexuni.yaml",
             )
         )
     )
     data = load_config(path)
+    # Put the cube on the arm's centreline so the five-axis arm can approach
+    # it vertically. Keep the deployment's grasp policy and lift requirements.
+    cube_cfg = next(obj for obj in data["rigid_object"] if obj["uid"] == "cube")
+    cube_cfg["init_pos"][1] = 0.0
     set_seed(data["seed"])
     data["headless"] = args.headless
     cfg = config_to_cfg(data, source_path=path)

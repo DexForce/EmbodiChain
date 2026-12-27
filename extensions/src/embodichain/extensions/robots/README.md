@@ -1,7 +1,7 @@
 # embodichain.extensions.robots
 
-Install the matching `embodichain-extensions` wheel with
-`pip install 'embodichain[extensions]'`.
+From the repository root, install the SDK and official extensions with
+`python -m pip install -e . -e ./extensions`.
 Official robot configurations are registered through `embodichain.robots`.
 
 ```python
@@ -302,15 +302,8 @@ Robot selectors use exact catalog IDs such as `FrankaPanda`, `CobotMagic`,
 `URRobot`, and `ur5`. Old aliases such as `franka_panda`, `cobotmagic`, and
 `ur`, as well as unregistered `Cfg`-suffixed spellings, are no longer accepted.
 
-Install the release with the official extensions extra, or use the
-development installer from a checkout.
-
-```bash
-pip install 'embodichain[extensions]'
-# From a development checkout
-python scripts/install_dev.py
-```
-
+From the checkout root, run `python scripts/install_dev.py` to install both
+projects in editable mode.
 
 ## Flexiv Rizon 4S with application-selected tools
 

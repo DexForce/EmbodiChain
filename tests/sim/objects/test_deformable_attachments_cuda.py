@@ -179,8 +179,7 @@ def _check_mount(graph: bool, joint_file: Path, feedback: float) -> None:
             sim.update(step=2)
             assert sim.physics.cuda_graph_status == "captured"
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _check_controls(graph: bool) -> None:
@@ -276,8 +275,7 @@ def _check_controls(graph: bool) -> None:
         if graph:
             assert sim.physics.cuda_graph_status == "captured"
     finally:
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
 
 
 def _deformable_key(case: str, graph: bool) -> str:
@@ -365,7 +363,6 @@ def _run_deformable_batch(
         finally:
             gc.collect()
             try:
-                SimulationManager.flush_cleanup_queue()
                 teardown_newton_physics()
                 assert not SimulationManager._instances
                 assert dexsim.get_world_num() == 0

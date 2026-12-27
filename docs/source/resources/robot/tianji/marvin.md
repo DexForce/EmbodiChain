@@ -43,17 +43,20 @@ The arm-only configuration has 14 control DOFs.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import TianjiMarvinCfg
 
-config = SimulationManagerCfg(headless=False, device="cpu", num_envs=1)
-sim = SimulationManager(config)
-
-robot = sim.add_robot(
-    cfg=TianjiMarvinCfg.from_dict({"with_gripper": True})
+sim_cfg = SimulationManagerCfg(
+    headless=False, num_envs=1, physics_cfg=NewtonPhysicsCfg(device="cpu")
 )
+with SimulationManager(sim_cfg) as sim:
+    robot = sim.add_robot(
+        cfg=TianjiMarvinCfg.from_dict({"with_gripper": True})
+    )
+    sim.prepare()
 
-# Explicitly advance physics when the application is ready.
-sim.update(step=1)
+    # Explicitly advance physics when the application is ready.
+    sim.update(step=1)
 ```
 
 Use the arm-only model when the task supplies its own end effectors:

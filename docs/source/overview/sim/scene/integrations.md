@@ -22,7 +22,7 @@ the scene geometry and layout strategies:
 
 The image/edit pipelines do not need to construct a `SceneRecipe`. That API is
 the explicit configuration-based route shown in the
-[usage workflows](workflows.md). See [Scene Engine](../../../features/generative_sim/scene_engine.md)
+[usage workflows](workflows.md). See [Scene Engine](../../generative_sim/scene_engine.md)
 and the [adapter reference](../../../api_reference/embodichain/embodichain.gen_sim.scene_adapters.rst)
 for generation commands and adapter APIs.
 
@@ -94,9 +94,11 @@ through reset before retrying. See the
 and [simulation host reference](../../../api_reference/embodichain/embodichain.lab.task_program.integrations.simulation.scene_expansion.rst)
 for the callback and restoration contracts.
 
+(expansion-scene-feasibility)=
 ## Expansion Engine and scene/robot feasibility
 
-`embodichain/lab/expansion/` adapts these services to augmentation and offline
+The [Expansion Engine](../../generative_sim/expansion_engine.rst) uses these
+services for [layout sampling](../../generative_sim/expansion/scene.md) and offline
 collection. In particular, `scene.py` applies joint scene/robot candidates;
 `_gym_prepare.py` captures physical and parameter baselines; `visual.py` publishes
 saved measured states through `restore_render_state` with physics disabled.

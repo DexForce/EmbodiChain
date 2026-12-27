@@ -1,8 +1,8 @@
 MCP and DexSim session API
 ==========================
 
-See :doc:`../../guides/mcp` to connect a client and
-:doc:`../../features/mcp/index` for the tool request and response.
+See :doc:`../../guides/mcp` to connect a client and inspect the tool request
+and response contract.
 
 Server lifecycle
 ----------------

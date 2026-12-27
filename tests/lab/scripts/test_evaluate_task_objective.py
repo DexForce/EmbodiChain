@@ -135,10 +135,10 @@ def test_snapshot_serializes_native_simulation_enums() -> None:
     from embodichain.lab.scripts.evaluate_task_objective import _json_value
 
     cfg = SimulationManagerCfg()
-    assert _json_value(cfg.thread_mode) == {
-        "enum": "dexsim.cuda.pybind.types:ThreadMode",
-        "name": "RENDER_SHARE_ENGINE",
-        "value": 0,
+    assert _json_value(cfg.window_capture.hotkey) == {
+        "enum": "dexsim.cuda.pybind.types:InputKey",
+        "name": "SCANCODE_C",
+        "value": 6,
     }
 
 
@@ -148,7 +148,6 @@ def runner_case(monkeypatch, tmp_path):
     import gymnasium as gym
     from types import SimpleNamespace
     from embodichain.lab.gym.utils import gym_utils, registration
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.scripts import evaluate_task_objective as runner
     from embodichain.utils import configclass
 
@@ -168,9 +167,6 @@ def runner_case(monkeypatch, tmp_path):
         gym_utils,
         "build_env_cfg_from_args",
         lambda *a, **k: (cfg, {"id": "Fixture-v0"}, {"max_episode_steps": 8}),
-    )
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: events.append("drain")
     )
     args = argparse.Namespace(
         num_envs=1,

@@ -342,9 +342,8 @@ def _accept_case(case: dict[str, Any], output: Path) -> dict[str, Any]:
     finally:
         if sim is not None:
             try:
-                sim.destroy(exit_process=False)
                 imported = camera = asset = None
-                SimulationManager.flush_cleanup_queue()
+                sim.close()
             except Exception as error:
                 record["teardown_error"] = f"{type(error).__name__}: {error}"
                 record["status"] = "failed"

@@ -206,9 +206,8 @@ def test_exported_usd_texture_matches_native_gltf(tmp_path: Path) -> None:
         for label, actual in images.items():
             assert np.abs(actual - expected)[foreground].mean() < 4.0, label
     finally:
-        sim.destroy(exit_process=False)
         imported_assets.clear()
         visuals.clear()
         imported = camera = item = None
-        SimulationManager.flush_cleanup_queue()
+        sim.close()
     assert all(not path.exists() for path in texture_files)

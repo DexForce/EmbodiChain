@@ -917,8 +917,7 @@ def run_native_probe(
         )
     finally:
         if sim is not None:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+            sim.close()
     return result
 
 

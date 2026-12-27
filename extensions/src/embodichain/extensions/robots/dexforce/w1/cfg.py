@@ -418,19 +418,17 @@ if __name__ == "__main__":
         num_envs=4,
         physics_cfg=physics_cfg_for_backend(args.physics),
     )
-    sim = SimulationManager(config)
+    with SimulationManager(config) as sim:
+        cfg = DexforceW1Cfg.from_dict({"uid": "dexforce_w1", "version": "v021"})
 
-    cfg = DexforceW1Cfg.from_dict({"uid": "dexforce_w1", "version": "v021"})
+        robot = sim.add_robot(cfg=cfg)
+        sim.prepare()
+        sim.update(step=1)
+        print("DexforceW1 robot added to the simulation.", flush=True)
+        sim.open_window()
+        from IPython import embed
 
-    robot = sim.add_robot(cfg=cfg)
-    sim.prepare()
-    sim.update(step=1)
-    print("DexforceW1 robot added to the simulation.", flush=True)
-    sim.open_window()
-    from IPython import embed
-
-    embed()  # noqa: E702
-    sim.destroy()
+        embed()  # noqa: E702
 
 
 __all__ = ["DexforceW1Cfg"]

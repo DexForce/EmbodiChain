@@ -163,5 +163,4 @@ def test_atomic_move_end_effector_uses_curobo_v2():
         _play_trajectory(sim, robot, trajectory)
         assert _position_error(robot, target) < POS_TOL
     finally:
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

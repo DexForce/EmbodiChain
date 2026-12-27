@@ -203,17 +203,12 @@ class CuroboOfflinePlanner(OfflinePlanner):
         return True, None
 
     def _destroy_sim(self) -> None:
-        from embodichain.lab.sim import SimulationManager
-
         for gen in self._generators.values():
             if hasattr(gen, "close"):
                 gen.close()
         self._generators.clear()
         if self._sim is not None:
-            try:
-                self._sim.destroy(exit_process=False)
-            finally:
-                SimulationManager.flush_cleanup_queue()
+            self._sim.close()
         self._sim = None
         self._sim_robot = None
         self._sim_batch_size = None
@@ -238,7 +233,7 @@ class CuroboOfflinePlanner(OfflinePlanner):
         )
         robot_cfg = build_sim_robot_cfg(self.context.robot)
         self._sim_robot = self._sim.add_robot(cfg=robot_cfg)
-        self._sim.init_gpu_physics()
+        self._sim.prepare()
         self._sim_batch_size = batch_size
         return self._sim_robot
 

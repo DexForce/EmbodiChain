@@ -50,6 +50,7 @@ the initial scene, then call `prepare()` before reading or writing state.
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
+    NewtonPhysicsCfg,
     MassPropertiesCfg,
     RenderCfg,
     RigidBodyPhysicsCfg,
@@ -60,7 +61,7 @@ from embodichain.lab.sim.shapes import CubeCfg
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         num_envs=2,
         render_cfg=RenderCfg(renderer="no-render"),
     )
@@ -184,8 +185,8 @@ share one assignment across the selection. See
 `sim.get_rigid_object(uid)` retrieves the logical batch. `get_user_ids()`
 returns physical engine user IDs for its instances, while `get_render_ids()`
 returns per-environment render entity IDs matching camera `mask` outputs
-(including composed mesh/Gaussian companions and USD-native Gaussian visuals on
-DexSim 0.7.0+). `reset(env_ids=...)` restores the
+(including composed mesh/Gaussian companions and USD-native Gaussian visuals).
+`reset(env_ids=...)` restores the
 selected initial poses and captured mass properties and materials, then clears
 dynamics. Use `sim.remove_asset(uid)` or `sim.replace_rigid_object(cfg)` for
 topology changes supported by the current scene. Use the replacement's returned
@@ -214,6 +215,6 @@ linear_velocity = cube.body_data.lin_vel.clone()
 
 ## Related Topics
 
-- {doc}`Create Scene </tutorial/create_scene>` for a complete rendered setup.
+- {doc}`Record a scene video </tutorial/data/video>` for a complete rendered setup.
 - {doc}`sim_rigid_object_group` for batched collections with a member axis.
 - {doc}`sensors/contact_sensor` for selecting contact targets and observing forces.
