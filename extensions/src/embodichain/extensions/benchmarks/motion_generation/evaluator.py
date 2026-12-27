@@ -1,18 +1,5 @@
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 """Unified trajectory and closed-loop online evaluator for Motion Generation Benchmark."""
 
@@ -143,9 +130,11 @@ def _evaluate_common(
     valid_steps: torch.Tensor,
     reported_success: torch.Tensor,
     timing_is_solved: bool,
+    reported_unreachable: torch.Tensor | None = None,
     plan_latency_ms: float | None = None,
     step_latencies_ms: tuple[float, ...] | None = None,
     first_completion_step: torch.Tensor | None = None,
+    switch_sample_index: int | None = None,
 ) -> list[CaseOutcome]:
     dev = positions.device
     kin = robot.kinematics(device=dev, dtype=torch.float32)
@@ -169,6 +158,11 @@ def _evaluate_common(
     tcp_quat_cpu = fk_all.tcp_quaternion.detach().cpu()
     valid_steps_list = [int(v) for v in valid_steps.detach().cpu().tolist()]
     rep_ok_list = [bool(v) for v in reported_success.detach().cpu().tolist()]
+    rep_unreach_list = (
+        [bool(v) for v in reported_unreachable.detach().cpu().tolist()]
+        if reported_unreachable is not None
+        else [False] * b
+    )
     reachable_list = [bool(v) for v in case.reachable.detach().cpu().tolist()]
     min_self_list = [
         float(v) for v in collisions.min_self_clearance_m.detach().cpu().tolist()
@@ -211,6 +205,7 @@ def _evaluate_common(
             dt_row64[0] = 0.0
         vel_row = vel_cpu[row, :l_cnt] if vel_cpu is not None else None
         rep_ok = rep_ok_list[row]
+        rep_unreach = rep_unreach_list[row]
         is_reachable = reachable_list[row]
 
         finite = bool(
@@ -250,11 +245,11 @@ def _evaluate_common(
                     hold_max_pos_drift_mm=None,
                     tcp_excursion_mm=0.0,
                     joint_bounds_satisfied=False,
-                    velocity_satisfied=False,
-                    acceleration_satisfied=False,
+                    velocity_satisfied=False if timing_is_solved else None,
+                    acceleration_satisfied=False if timing_is_solved else None,
                     limits_satisfied=False,
-                    max_vel_ratio=float("inf"),
-                    max_acc_ratio=float("inf"),
+                    max_vel_ratio=float("inf") if timing_is_solved else None,
+                    max_acc_ratio=float("inf") if timing_is_solved else None,
                     jerk_rms_rad_s3=None,
                     self_collision_free=False,
                     min_self_clearance_mm=float("-inf"),
@@ -266,6 +261,8 @@ def _evaluate_common(
                     plan_latency_ms=plan_latency_ms,
                     step_p50_ms=step_p50,
                     step_p99_ms=step_p99,
+                    timing_is_solved=timing_is_solved,
+                    reported_unreachable=rep_unreach,
                 )
             )
             continue
@@ -284,40 +281,49 @@ def _evaluate_common(
         joint_bounds_ok = bool(
             ((q_row64 >= lower - 1e-4) & (q_row64 <= upper + 1e-4)).all().item()
         )
-        vel_fd, acc_fd, jerk_fd, zero_jump = _compact_divided_differences(
-            q_row64, dt_row64
-        )
-        if zero_jump:
-            max_vel_ratio = float("inf")
-            max_acc_ratio = float("inf")
-            vel_ok = False
-            acc_ok = False
+        if not timing_is_solved:
+            max_vel_ratio: float | None = None
+            max_acc_ratio: float | None = None
+            vel_ok: bool | None = None
+            acc_ok: bool | None = None
             jerk_rms: float | None = None
+            limits_ok = joint_bounds_ok
         else:
-            max_vel_ratio = (
-                float((vel_fd.abs() / v_lim.unsqueeze(0)).amax().item())
-                if vel_fd.numel() > 0
-                else 0.0
+            vel_fd, acc_fd, jerk_fd, zero_jump = _compact_divided_differences(
+                q_row64, dt_row64
             )
-            if vel_row is not None and vel_row.numel() > 0:
-                rep_v_ratio = float(
-                    (vel_row.to(torch.float64).abs() / v_lim.unsqueeze(0)).amax().item()
+            if zero_jump:
+                max_vel_ratio = float("inf")
+                max_acc_ratio = float("inf")
+                vel_ok = False
+                acc_ok = False
+                jerk_rms = None
+            else:
+                max_vel_ratio = (
+                    float((vel_fd.abs() / v_lim.unsqueeze(0)).amax().item())
+                    if vel_fd.numel() > 0
+                    else 0.0
                 )
-                max_vel_ratio = max(max_vel_ratio, rep_v_ratio)
-            max_acc_ratio = (
-                float((acc_fd.abs() / a_lim.unsqueeze(0)).amax().item())
-                if acc_fd.numel() > 0
-                else 0.0
-            )
-            vel_ok = timing_is_solved and (max_vel_ratio <= 1.0 + tol.limit_rel_tol)
-            acc_ok = timing_is_solved and (max_acc_ratio <= 1.0 + tol.limit_rel_tol)
-            jerk_rms = (
-                float(torch.sqrt((jerk_fd * jerk_fd).mean()).item())
-                if jerk_fd.numel() > 0 and timing_is_solved
-                else None
-            )
-
-        limits_ok = joint_bounds_ok and vel_ok and acc_ok
+                if vel_row is not None and vel_row.numel() > 0:
+                    rep_v_ratio = float(
+                        (vel_row.to(torch.float64).abs() / v_lim.unsqueeze(0))
+                        .amax()
+                        .item()
+                    )
+                    max_vel_ratio = max(max_vel_ratio, rep_v_ratio)
+                max_acc_ratio = (
+                    float((acc_fd.abs() / a_lim.unsqueeze(0)).amax().item())
+                    if acc_fd.numel() > 0
+                    else 0.0
+                )
+                vel_ok = max_vel_ratio <= 1.0 + tol.limit_rel_tol
+                acc_ok = max_acc_ratio <= 1.0 + tol.limit_rel_tol
+                jerk_rms = (
+                    float(torch.sqrt((jerk_fd * jerk_fd).mean()).item())
+                    if jerk_fd.numel() > 0
+                    else None
+                )
+            limits_ok = bool(joint_bounds_ok and vel_ok and acc_ok)
 
         # Collision verdicts
         min_self_m = min_self_list[row]
@@ -341,8 +347,12 @@ def _evaluate_common(
         )
         active_goal_indices = list(range(start_goal_k, case.num_goals))
 
-        cursor = int(case.switch_step) if case.switch_step is not None else 0
-        cursor = min(cursor, l_cnt - 1)
+        if switch_sample_index is not None:
+            cursor = max(0, int(switch_sample_index))
+        elif case.switch_step is not None:
+            cursor = max(0, int(case.switch_step))
+        else:
+            cursor = 0
         completed_count = 0
         arrival_indices: list[int] = []
         wp_pos_errs_mm: list[float] = []
@@ -367,7 +377,7 @@ def _evaluate_common(
                 sat &= r_err <= tol.orientation_rad
             if j_err is not None:
                 sat &= j_err <= tol.joint_rad
-            if stop_req:
+            if stop_req and timing_is_solved:
                 sat &= speeds <= tol.stop_velocity_rad_s
 
             search_from = cursor if ord_idx == 0 else min(cursor + 1, l_cnt)
@@ -430,8 +440,10 @@ def _evaluate_common(
             terminal_geom_ok = terminal_geom_ok and bool(
                 (j_last[0] <= tol.joint_rad).item()
             )
-        terminal_speed_ok = (not case.goal_stop_required[k_last]) or (
-            final_speed <= tol.stop_velocity_rad_s
+        terminal_speed_ok = (
+            (not timing_is_solved)
+            or (not case.goal_stop_required[k_last])
+            or (final_speed <= tol.stop_velocity_rad_s)
         )
         terminal_held = is_reachable and terminal_geom_ok and terminal_speed_ok
 
@@ -478,7 +490,15 @@ def _evaluate_common(
                     )
                 if j_win is not None:
                     geom_all = geom_all and bool((j_win <= tol.joint_rad).all().item())
-                hold_stable = geom_all and (hold_max_speed <= tol.stop_velocity_rad_s)
+                held_duration_s = float(dt_row64[comp_idx + 1 :].sum().item())
+                duration_covered = (held_duration_s + 1e-5) >= float(
+                    case.hold_duration_s
+                )
+                hold_stable = (
+                    duration_covered
+                    and geom_all
+                    and (hold_max_speed <= tol.stop_velocity_rad_s)
+                )
 
         # Overall primary verdict & transparent single root-cause failure code
         failure_reason: str | None = None
@@ -489,10 +509,12 @@ def _evaluate_common(
                 failure_reason = "env_collision"
             elif not joint_bounds_ok:
                 failure_reason = "joint_limit"
-            elif not vel_ok:
+            elif timing_is_solved and not vel_ok:
                 failure_reason = "velocity_limit"
-            elif not acc_ok:
+            elif timing_is_solved and not acc_ok:
                 failure_reason = "acceleration_limit"
+            elif rep_unreach:
+                failure_reason = "false_unreachable_rejection"
             elif not goals_reached:
                 failure_reason = "planner_failed" if not rep_ok else "goal_unreached"
             elif not terminal_held:
@@ -503,16 +525,26 @@ def _evaluate_common(
         else:
             if rep_ok:
                 failure_reason = "false_positive_unreachable"
+            elif mode == "online" and not rep_unreach:
+                failure_reason = "unreachable_timeout"
+            elif (
+                mode == "offline"
+                and reported_unreachable is not None
+                and not rep_unreach
+            ):
+                failure_reason = "unreachable_not_rejected"
             elif not self_ok:
                 failure_reason = "self_collision"
             elif not env_ok:
                 failure_reason = "env_collision"
             elif not joint_bounds_ok:
                 failure_reason = "joint_limit"
-            elif not vel_ok:
+            elif timing_is_solved and not vel_ok:
                 failure_reason = "velocity_limit"
-            elif not acc_ok:
+            elif timing_is_solved and not acc_ok:
                 failure_reason = "acceleration_limit"
+            elif timing_is_solved and (final_speed > tol.stop_velocity_rad_s):
+                failure_reason = "terminal_drift"
             success = failure_reason is None
 
         duration_s = float(dt_row64.sum().item()) if timing_is_solved else None
@@ -572,6 +604,8 @@ def _evaluate_common(
                 plan_latency_ms=plan_latency_ms,
                 step_p50_ms=step_p50,
                 step_p99_ms=step_p99,
+                timing_is_solved=timing_is_solved,
+                reported_unreachable=rep_unreach,
             )
         )
     return outcomes
@@ -596,6 +630,7 @@ def evaluate_offline_output(
         valid_steps=output.valid_steps,
         reported_success=output.reported_success,
         timing_is_solved=output.timing_is_solved,
+        reported_unreachable=output.reported_unreachable,
         plan_latency_ms=output.plan_wall_time_ms,
     )
 
@@ -619,6 +654,8 @@ def evaluate_online_trace(
         valid_steps=trace.valid_steps,
         reported_success=trace.reported_success,
         timing_is_solved=True,
+        reported_unreachable=trace.reported_unreachable,
         step_latencies_ms=trace.step_latencies_ms,
         first_completion_step=trace.first_completion_step,
+        switch_sample_index=trace.switch_sample_index,
     )

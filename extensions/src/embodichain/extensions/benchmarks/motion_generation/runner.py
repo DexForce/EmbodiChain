@@ -205,9 +205,11 @@ def run_online_case(
     final_goal_slot = c.num_goals - 1
 
     sample_cursor = 0
+    switch_sample_index: int | None = None
     for tick in range(max_ticks):
         if c.switch_step is not None and tick == c.switch_step:
             goal_idx = torch.maximum(goal_idx, one_idx)
+            switch_sample_index = sample_cursor
 
         fk = kin.forward(q)
         sat = _goal_satisfied_mask(
@@ -333,6 +335,9 @@ def run_online_case(
     ).unsqueeze(0)
     time_deltas.masked_fill_(step_cols >= valid_steps.unsqueeze(1), 0.0)
 
+    if c.switch_step is not None and switch_sample_index is None:
+        switch_sample_index = sample_cursor + 1
+
     return OnlineRolloutTrace(
         positions=positions,
         velocities=velocities,
@@ -342,6 +347,7 @@ def run_online_case(
         reported_unreachable=rejected,
         first_completion_step=first_comp_sample,
         step_latencies_ms=tuple(latencies_ms),
+        switch_sample_index=switch_sample_index,
     )
 
 
@@ -410,6 +416,7 @@ def run_benchmark(
             control_dt_s=robot.control_dt_s,
             online_sample_dt_s=suite.online_sample_dt_s,
             compile=compile,
+            tolerances=suite.tolerances,
         )
         if compile and filtered_cases:
             context.kinematics.enable_compile(

@@ -1,18 +1,5 @@
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 """Second-order kinodynamically bounded analytical-Jacobian DLS / Joint-PD reactive baseline."""
 
@@ -156,13 +143,31 @@ class DlsServoOnlineController(OnlineController):
             )
             any_cart = True
 
-        # Unreachable geometric pre-check on position-constrained rows
-        pos_norm = torch.linalg.vector_norm(target.target_position, dim=-1)
-        unreachable = (
+        # Unreachable geometric pre-check on position- or joint-constrained rows
+        pos_tol = float(self.context.tolerances.position_m)
+        joint_tol = float(self.context.tolerances.joint_rad)
+        pos_norm = torch.linalg.vector_norm(
+            torch.nan_to_num(target.target_position, nan=0.0), dim=-1
+        )
+        cart_unreach = (
             target.valid
             & target.modality_position_required
-            & (pos_norm > self.context.robot.reach_radius_bound_m + 1e-3)
+            & (
+                (~torch.isfinite(target.target_position).all(dim=-1))
+                | (pos_norm > self.context.robot.reach_radius_bound_m + pos_tol + 1e-4)
+            )
         )
+        safe_q_check = torch.nan_to_num(target.target_qpos, nan=0.0)
+        joint_unreach = (
+            target.valid
+            & target.modality_joint_required
+            & (
+                (~torch.isfinite(target.target_qpos))
+                | (safe_q_check < kin.lower.unsqueeze(0) - joint_tol)
+                | (safe_q_check > kin.upper.unsqueeze(0) + joint_tol)
+            ).any(dim=-1)
+        )
+        unreachable = cart_unreach | joint_unreach
         active = target.valid & (~unreachable)
 
         # Desired joint velocity for joint-modality rows

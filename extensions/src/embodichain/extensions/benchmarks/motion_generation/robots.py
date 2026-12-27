@@ -1,18 +1,5 @@
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 """Zero-simulator 5-robot kinematics, MorphIt collision spheres, and lazy Sim configs."""
 
@@ -909,7 +896,6 @@ def build_sim_robot_cfg(robot: BenchmarkRobot) -> Any:
     """
     from embodichain.extensions.robots import (
         CobotMagicCfg,
-        DexforceW1Cfg,
         FrankaCfg,
         TianjiMarvinCfg,
         URRobotCfg,
@@ -1040,17 +1026,6 @@ def build_sim_robot_cfg(robot: BenchmarkRobot) -> Any:
 
     if rid == "tianji_left":
         cfg = TianjiMarvinCfg.from_dict({"uid": "bench_tianji_left"})
-        cfg.control_parts["arm"] = list(robot.joint_names)
-        cfg.solver_cfg["arm"] = PytorchSolverCfg(
-            root_link_name=robot.policy_reference_link,
-            end_link_name=robot.tcp_link,
-            tcp=tcp_mat.tolist(),
-            num_samples=16,
-        )
-        return cfg
-
-    if rid == "w1":
-        cfg = DexforceW1Cfg.from_dict({"uid": "bench_w1"})
         cfg.control_parts["arm"] = list(robot.joint_names)
         cfg.solver_cfg["arm"] = PytorchSolverCfg(
             root_link_name=robot.policy_reference_link,

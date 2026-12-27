@@ -322,10 +322,29 @@ def compare_reports(
                 "suite_name": cand["suite_name"],
                 "method_id": cand["method_id"],
                 "mode": cand["mode"],
-                "corpus_match": (
-                    candidate_summary.get("corpus_digests", {}).get(cand["suite_name"])
-                    == reference_summary.get("corpus_digests", {}).get(
-                        cand["suite_name"]
+                "corpus_match": bool(
+                    (
+                        candidate_summary.get("corpus_digests", {}).get(
+                            cand["suite_name"]
+                        )
+                        == reference_summary.get("corpus_digests", {}).get(
+                            cand["suite_name"]
+                        )
+                    )
+                    and (cand.get("num_rows") == ref.get("num_rows"))
+                    and (
+                        (
+                            cand.get("evaluated_cases_sha256")
+                            == ref.get("evaluated_cases_sha256")
+                        )
+                        if (
+                            cand.get("evaluated_cases_sha256") is not None
+                            and ref.get("evaluated_cases_sha256") is not None
+                        )
+                        else (
+                            sorted(cand.get("by_track", {}).keys())
+                            == sorted(ref.get("by_track", {}).keys())
+                        )
                     )
                 ),
                 "success_rate_delta": cand["success_rate"] - ref["success_rate"],

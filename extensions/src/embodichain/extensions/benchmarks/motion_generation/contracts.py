@@ -361,6 +361,7 @@ class OfflinePlanOutput:
     accelerations: torch.Tensor | None = None  # (B, T, D)
     plan_wall_time_ms: float = 0.0
     timing_is_solved: bool = True
+    reported_unreachable: torch.Tensor | None = None  # (B,) bool
 
 
 @dataclass(frozen=True)
@@ -400,6 +401,7 @@ class OnlineRolloutTrace:
     reported_unreachable: torch.Tensor  # (B,) bool
     first_completion_step: torch.Tensor  # (B,) int64, -1 if never completed
     step_latencies_ms: tuple[float, ...]
+    switch_sample_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -434,11 +436,11 @@ class CaseOutcome:
     hold_max_pos_drift_mm: float | None
     tcp_excursion_mm: float
     joint_bounds_satisfied: bool
-    velocity_satisfied: bool
-    acceleration_satisfied: bool
+    velocity_satisfied: bool | None
+    acceleration_satisfied: bool | None
     limits_satisfied: bool
-    max_vel_ratio: float
-    max_acc_ratio: float
+    max_vel_ratio: float | None
+    max_acc_ratio: float | None
     jerk_rms_rad_s3: float | None
     self_collision_free: bool
     min_self_clearance_mm: float
@@ -450,6 +452,8 @@ class CaseOutcome:
     plan_latency_ms: float | None = None
     step_p50_ms: float | None = None
     step_p99_ms: float | None = None
+    timing_is_solved: bool = True
+    reported_unreachable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         raw = asdict(self)
@@ -489,6 +493,7 @@ class MethodSummary:
     mean_step_p99_ms: float | None
     by_track: dict[str, dict[str, Any]] = field(default_factory=dict)
     by_limit_scale: dict[str, dict[str, Any]] = field(default_factory=dict)
+    evaluated_cases_sha256: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

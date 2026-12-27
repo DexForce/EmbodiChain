@@ -242,6 +242,23 @@ class CuroboOfflinePlanner(OfflinePlanner):
         self._sim_batch_size = batch_size
         return self._sim_robot
 
+    def _policy_ref_to_sim_world(
+        self, robot: Any, device: torch.device
+    ) -> torch.Tensor:
+        """Return ``(B, 4, 4)`` transform mapping benchmark policy-reference poses to simulator-world poses."""
+        part_base_world = (
+            robot.get_control_part_base_pose("arm", to_matrix=True)
+            .detach()
+            .to(device=device, dtype=torch.float32)
+        )
+        off = self.context.robot.policy_reference_offset
+        ref_offset = torch.eye(4, dtype=torch.float32, device=device)
+        ref_offset[:3, :3] = quat_to_rotmat(
+            torch.tensor(off[3:7], dtype=torch.float32, device=device)
+        )
+        ref_offset[:3, 3] = torch.tensor(off[:3], dtype=torch.float32, device=device)
+        return torch.matmul(part_base_world, ref_offset.unsqueeze(0))
+
     def _policy_ref_to_curobo_base(self, robot: Any) -> torch.Tensor:
         """Transform from benchmark policy reference frame to cuRobo's URDF root frame."""
         sim_base = (
@@ -367,6 +384,7 @@ class CuroboOfflinePlanner(OfflinePlanner):
         alive = torch.ones((c.batch_size,), dtype=torch.bool, device=dev)
 
         if all_pure_pose:
+            world_from_ref = self._policy_ref_to_sim_world(self._sim_robot, dev)
             targets = []
             for k in range(c.num_goals):
                 mat = (
@@ -377,7 +395,8 @@ class CuroboOfflinePlanner(OfflinePlanner):
                 )
                 mat[:, :3, 3] = c.goal_position[:, k]
                 mat[:, :3, :3] = quat_to_rotmat(c.goal_quaternion[:, k])
-                targets.append(PlanState(xpos=mat, move_type=MoveType.EEF_MOVE))
+                world_mat = torch.bmm(world_from_ref, mat)
+                targets.append(PlanState(xpos=world_mat, move_type=MoveType.EEF_MOVE))
         elif all_pure_joint:
             targets = [
                 PlanState(qpos=c.goal_qpos[:, k], move_type=MoveType.JOINT_MOVE)

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
 name: tianji_left_standard
 robot_id: tianji_left
 seed: 3326

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
 name: franka_standard
 robot_id: franka
 seed: 3026

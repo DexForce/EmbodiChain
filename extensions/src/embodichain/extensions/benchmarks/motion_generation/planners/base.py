@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import torch
@@ -31,6 +31,7 @@ from ..contracts import (
     OfflinePlanOutput,
     OnlineStepCommand,
     OnlineTarget,
+    ToleranceSpec,
 )
 from ..robots import BenchmarkRobot, BenchmarkRobotKinematics
 
@@ -50,6 +51,7 @@ class PlannerContext:
     control_dt_s: float
     online_sample_dt_s: float | None = None
     compile: bool = False
+    tolerances: ToleranceSpec = field(default_factory=ToleranceSpec)
 
     @property
     def kinematics(self) -> BenchmarkRobotKinematics:

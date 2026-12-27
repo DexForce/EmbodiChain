@@ -15,10 +15,15 @@
 # ----------------------------------------------------------------------------
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from embodichain.extensions.robots.franka.cfg import FrankaCfg
 from embodichain.utils import configclass
 
-__all__ = ["FrankaPandaCfg"]
+if TYPE_CHECKING:
+    from embodichain.lab.sim.cfg import RobotCfg
+
+__all__ = ["FrankaPandaCfg", "create_franka_native_hand_cfg"]
 
 
 @configclass
@@ -91,7 +96,9 @@ if __name__ == "__main__":
     embed()  # noqa: F401
 
 
-def create_franka_native_hand_cfg(overrides: dict[str, object] | None = None):
+def create_franka_native_hand_cfg(
+    overrides: dict[str, object] | None = None,
+) -> RobotCfg:
     """Resolve the official explicit FR3/hand assembly without creating a Gym."""
     from pathlib import Path
     from embodichain.extensions.tasks.configs import get_config_path

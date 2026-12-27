@@ -1,18 +1,5 @@
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 """Unified NMG Offline Planning and Online Reactive benchmark adapters."""
 
@@ -321,7 +308,8 @@ class NmgOfflinePlanner(OfflinePlanner):
         kin = self.context.kinematics
         c = case.to(device=dev, dtype=torch.float32)
 
-        retime_mode = str(self.spec.params.get("retime", "diff_toppra"))
+        default_retime = "none" if self.spec.adapter == "nmg_nominal" else "diff_toppra"
+        retime_mode = str(self.spec.params.get("retime", default_retime))
         sample_dt = float(self.spec.params.get("sample_dt", 0.01))
         condition_limits = bool(
             self.spec.params.get("condition_rollout_on_limits", False)
@@ -558,15 +546,41 @@ class NmgOnlineController(OnlineController):
             "tcp_position": tcp_pos,
             "tcp_quaternion": tcp_quat,
         }
+        kin = self.context.kinematics
+        pos_tol = float(self.context.tolerances.position_m)
+        joint_tol = float(self.context.tolerances.joint_rad)
+        pos_norm = torch.linalg.vector_norm(
+            torch.nan_to_num(target.target_position, nan=0.0), dim=-1
+        )
+        cart_unreach = (
+            target.valid
+            & target.modality_position_required
+            & (
+                (~torch.isfinite(target.target_position).all(dim=-1))
+                | (pos_norm > self.context.robot.reach_radius_bound_m + pos_tol + 1e-4)
+            )
+        )
+        safe_q_tgt = torch.nan_to_num(target.target_qpos, nan=0.0)
+        joint_unreach = (
+            target.valid
+            & target.modality_joint_required
+            & (
+                (~torch.isfinite(target.target_qpos))
+                | (safe_q_tgt < kin.lower.unsqueeze(0) - joint_tol)
+                | (safe_q_tgt > kin.upper.unsqueeze(0) + joint_tol)
+            ).any(dim=-1)
+        )
+        pre_unreach = cart_unreach | joint_unreach
+
         tgt_map: dict[str, torch.Tensor | bool] = {
             "target_position": target.target_position,
             "target_quaternion": target.target_quaternion,
-            "target_joint_position": torch.nan_to_num(target.target_qpos, nan=0.0),
+            "target_joint_position": safe_q_tgt,
             "position_required": target.modality_position_required,
             "orientation_required": target.modality_orientation_required,
             "joint_required": target.modality_joint_required,
             "stop_required": target.stop_required,
-            "valid": target.valid,
+            "valid": target.valid & (~pre_unreach),
         }
         l_key = (limits.velocity_rad_s, limits.acceleration_rad_s2)
         if (
@@ -600,7 +614,12 @@ class NmgOnlineController(OnlineController):
             if cmd.joint_velocity_samples is not None
             else cmd.joint_velocity_target
         )
-        unreachable = getattr(cmd, "unreachable", None)
+        cmd_unreach = getattr(cmd, "unreachable", None)
+        unreachable = (
+            pre_unreach | cmd_unreach.to(device=dev, dtype=torch.bool)
+            if cmd_unreach is not None
+            else pre_unreach
+        )
         feasible = getattr(cmd, "kinodynamically_feasible", None)
         return (
             OnlineStepCommand(

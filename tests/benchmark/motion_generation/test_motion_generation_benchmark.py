@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import sys
 
 import pytest
 import torch
@@ -683,3 +682,455 @@ def test_collision_audit_rejects_unsupported_external_esdf_path() -> None:
         evaluate_trajectory_collisions(
             kin, q, torch.tensor([3, 3], dtype=torch.int64), scene=scene
         )
+
+
+def test_online_unreachable_requires_explicit_rejection_and_rest() -> None:
+    """Verify online unreachable verdicts reject mere timeouts and unbraked rollouts."""
+    from embodichain.extensions.benchmarks.motion_generation.contracts import (
+        OnlineRolloutTrace,
+    )
+
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q1 = (q0 + 0.05).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk1 = kin.forward(q1)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+    unreach_case = MotionCase(
+        case_id="online_unreach_verdict",
+        robot_id="piper",
+        track="unreachable",
+        stratum="out_of_reach",
+        seed=7,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("position",),
+        goal_qpos=torch.full((1, 1, robot.dof), float("nan")),
+        goal_position=torch.tensor([[[5.0, 0.0, 5.0]]]),
+        goal_quaternion=torch.tensor([[[0.0, 0.0, 0.0, 1.0]]]),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([False]),
+        limits=limits,
+    )
+
+    # 1. Mere timeout without reported_unreachable must fail
+    timeout_trace = OnlineRolloutTrace(
+        positions=torch.stack((q0, q0), dim=1),
+        velocities=torch.zeros((1, 2, robot.dof)),
+        time_deltas=torch.tensor([[0.0, 0.05]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([False]),
+        reported_unreachable=torch.tensor([False]),
+        first_completion_step=torch.tensor([-1]),
+        step_latencies_ms=(1.0,),
+    )
+    (o_timeout,) = evaluate_online_trace(
+        unreach_case, timeout_trace, robot, method_id="timeout_ctrl"
+    )
+    assert not o_timeout.success
+    assert o_timeout.failure_reason == "unreachable_timeout"
+
+    # 2. Explicit rejection while still moving (not at rest) must fail
+    moving_vel = torch.zeros((1, 2, robot.dof))
+    moving_vel[:, -1, 0] = 0.25
+    unbraked_trace = OnlineRolloutTrace(
+        positions=torch.stack((q0, q0 + 0.0125), dim=1),
+        velocities=moving_vel,
+        time_deltas=torch.tensor([[0.0, 0.05]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([False]),
+        reported_unreachable=torch.tensor([True]),
+        first_completion_step=torch.tensor([-1]),
+        step_latencies_ms=(1.0,),
+    )
+    (o_unbraked,) = evaluate_online_trace(
+        unreach_case, unbraked_trace, robot, method_id="unbraked_ctrl"
+    )
+    assert not o_unbraked.success
+    assert o_unbraked.failure_reason == "terminal_drift"
+
+    # 3. Explicit rejection cleanly braked to rest passes
+    clean_trace = OnlineRolloutTrace(
+        positions=torch.stack((q0, q0), dim=1),
+        velocities=torch.zeros((1, 2, robot.dof)),
+        time_deltas=torch.tensor([[0.0, 0.05]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([False]),
+        reported_unreachable=torch.tensor([True]),
+        first_completion_step=torch.tensor([-1]),
+        step_latencies_ms=(1.0,),
+    )
+    (o_clean,) = evaluate_online_trace(
+        unreach_case, clean_trace, robot, method_id="clean_ctrl"
+    )
+    assert o_clean.success
+    assert o_clean.reported_unreachable
+
+    # 4. False unreachable rejection on a reachable target must fail
+    reach_case = MotionCase(
+        case_id="false_reject_test",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=8,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("pose",),
+        goal_qpos=q1.unsqueeze(1),
+        goal_position=fk1.tcp_position.unsqueeze(1),
+        goal_quaternion=fk1.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+    (o_false_rej,) = evaluate_online_trace(
+        reach_case, clean_trace, robot, method_id="lazy_ctrl"
+    )
+    assert not o_false_rej.success
+    assert o_false_rej.failure_reason == "false_unreachable_rejection"
+
+
+def test_hold_stability_requires_full_post_completion_hold_duration() -> None:
+    """Last-sample arrival with zero elapsed hold time must fail hold_stability."""
+    from embodichain.extensions.benchmarks.motion_generation.contracts import (
+        OnlineRolloutTrace,
+    )
+
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q1 = (q0 + 0.04).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk1 = kin.forward(q1)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+    hold_case = MotionCase(
+        case_id="late_arrival_hold",
+        robot_id="piper",
+        track="hold_stability",
+        stratum="motion_then_hold",
+        seed=12,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q1.unsqueeze(1),
+        goal_position=fk1.tcp_position.unsqueeze(1),
+        goal_quaternion=fk1.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+        hold_duration_s=0.25,
+    )
+    # Arrives on the very last sample (index 2) with 0.0 s remaining hold window
+    late_trace = OnlineRolloutTrace(
+        positions=torch.stack((q0, 0.5 * (q0 + q1), q1), dim=1),
+        velocities=torch.zeros((1, 3, robot.dof)),
+        time_deltas=torch.tensor([[0.0, 0.05, 0.05]]),
+        valid_steps=torch.tensor([3]),
+        reported_success=torch.tensor([True]),
+        reported_unreachable=torch.tensor([False]),
+        first_completion_step=torch.tensor([2]),
+        step_latencies_ms=(1.0, 1.0),
+    )
+    (o_late,) = evaluate_online_trace(
+        hold_case, late_trace, robot, method_id="late_ctrl"
+    )
+    assert o_late.goals_reached
+    assert o_late.hold_checked
+    assert o_late.hold_stable is False
+    assert not o_late.success
+    assert o_late.failure_reason == "hold_unstable"
+
+
+def test_dynamic_switch_with_substeps_uses_actual_switch_sample_index() -> None:
+    """Pre-switch substeps touching goal 1 before switch_step must not be credited."""
+    from embodichain.extensions.benchmarks.motion_generation.contracts import (
+        OnlineStepCommand,
+        OnlineTarget,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.planners import (
+        OnlineController,
+        PlannerContext,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.runner import (
+        run_online_case,
+    )
+
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q_goal1 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q_away = (q_goal1 + 0.06).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk_goal1 = kin.forward(q_goal1)
+    fk_away = kin.forward(q_away)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+
+    class _SubstepPreSwitchController(OnlineController):
+        def reset(self, case: MotionCase) -> int:
+            return 0
+
+        def step(
+            self,
+            q: torch.Tensor,
+            dq: torch.Tensor,
+            tcp_pos: torch.Tensor,
+            tcp_quat: torch.Tensor,
+            target: OnlineTarget,
+            limits: MotionLimitSpec,
+            state: int,
+        ) -> tuple[OnlineStepCommand, int]:
+            # Tick 0 sits at q_goal1 (before switch_step=2), then moves away to q_away!
+            dest = q_goal1 if state == 0 else q_away
+            sub_pos = torch.stack(
+                [q + ((i + 1) / 5.0) * (dest - q) for i in range(5)], dim=1
+            )
+            sub_vel = torch.zeros_like(sub_pos)
+            return OnlineStepCommand(position=sub_pos, velocity=sub_vel), state + 1
+
+    sw_case = MotionCase(
+        case_id="substep_switch",
+        robot_id="piper",
+        track="dynamic_switch",
+        stratum="mid_flight",
+        seed=19,
+        batch_size=1,
+        num_goals=2,
+        start_qpos=q_goal1,
+        start_qvel=torch.zeros_like(q_goal1),
+        goal_modalities=("joint", "joint"),
+        goal_qpos=torch.stack((q_away, q_goal1), dim=1),
+        goal_position=torch.stack((fk_away.tcp_position, fk_goal1.tcp_position), dim=1),
+        goal_quaternion=torch.stack(
+            (fk_away.tcp_quaternion, fk_goal1.tcp_quaternion), dim=1
+        ),
+        goal_stop_required=(True, True),
+        reachable=torch.tensor([True]),
+        limits=limits,
+        switch_step=2,
+    )
+    ctx = PlannerContext(
+        robot=robot,
+        device=torch.device("cpu"),
+        control_dt_s=0.05,
+        online_sample_dt_s=0.01,
+    )
+    ctrl = _SubstepPreSwitchController(
+        MethodSpec(id="sub_ctrl", adapter="dls_servo", mode="online"), ctx
+    )
+    trace = run_online_case(ctrl, sw_case, ctx, max_steps_per_goal=4)
+    assert trace.switch_sample_index == 10  # 2 control ticks * 5 substeps/tick
+    (outcome,) = evaluate_online_trace(sw_case, trace, robot, method_id="sub_ctrl")
+    assert not outcome.goals_reached
+    assert not outcome.success
+
+
+def test_nmg_nominal_defaults_to_unretimed_and_separates_geometric_verdict() -> None:
+    """nmg_nominal defaults to retime='none' and evaluates geometry without fake velocity_limit failures."""
+    from types import SimpleNamespace
+    from embodichain.extensions.benchmarks.motion_generation.planners import (
+        PlannerContext,
+        create_offline_planner,
+    )
+
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q1 = (q0 + 0.08).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk1 = kin.forward(q1)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+    case = MotionCase(
+        case_id="nominal_geom",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=23,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q1.unsqueeze(1),
+        goal_position=fk1.tcp_position.unsqueeze(1),
+        goal_quaternion=fk1.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+    ctx = PlannerContext(
+        robot=robot, device=torch.device("cpu"), control_dt_s=robot.control_dt_s
+    )
+    planner = create_offline_planner(
+        MethodSpec(id="nmg_nominal", adapter="nmg_nominal", mode="offline"), ctx
+    )
+    planner._model = SimpleNamespace(
+        rollout=lambda *args, **kwargs: SimpleNamespace(
+            positions=torch.stack((q0, 0.5 * (q0 + q1), q1), dim=1),
+            lengths=torch.tensor([3]),
+            arrival_indices=torch.tensor([[2]]),
+            success=torch.tensor([True]),
+        )
+    )
+    out = planner.plan(case)
+    assert out.timing_is_solved is False
+    (res,) = evaluate_offline_output(case, out, robot, method_id="nmg_nominal")
+    assert res.timing_is_solved is False
+    assert res.success
+    assert res.failure_reason is None
+    assert res.velocity_satisfied is None
+    assert res.trajectory_duration_s is None
+
+
+def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
+    tmp_path: Path,
+) -> None:
+    """compare_reports must report corpus_match=False when comparing different --tracks subsets."""
+    from dataclasses import MISSING
+
+    suite = SuiteSpec(
+        name="subset_cmp",
+        robot_id="piper",
+        seed=31,
+        warmup_cases=0,
+        tracks=(
+            TrackSpec(
+                id="reaching",
+                kind="reaching",
+                batch_size=2,
+                modalities=("joint",),
+                modes=("offline",),
+            ),
+            TrackSpec(
+                id="unreachable",
+                kind="unreachable",
+                batch_size=2,
+                modalities=("position",),
+                modes=("offline",),
+            ),
+        ),
+        methods=(
+            MethodSpec(id="toppra", adapter="toppra", mode="offline", role="baseline"),
+        ),
+    )
+    # Exercise standard @configclass methods
+    suite.validate()
+    assert suite.to_dict()["name"] == "subset_cmp"
+    replaced = suite.replace(warmup_cases=3)
+    assert replaced.warmup_cases == 3 and suite.warmup_cases == 0
+    incomplete = MethodSpec()
+    assert incomplete.id is MISSING
+    with pytest.raises(TypeError):
+        incomplete.validate()
+
+    full_rep = run_benchmark(
+        [suite], device="cpu", corpus_root=tmp_path / "corpora"
+    ).to_summary_dict()
+    sub_rep = run_benchmark(
+        [suite],
+        device="cpu",
+        tracks=("reaching",),
+        corpus_root=tmp_path / "corpora",
+    ).to_summary_dict()
+
+    same_cmp = compare_reports(full_rep, full_rep)
+    assert same_cmp["deltas"][0]["corpus_match"] is True
+
+    sub_cmp = compare_reports(sub_rep, full_rep)
+    assert sub_cmp["deltas"][0]["corpus_match"] is False
+
+
+@pytest.mark.gpu
+def test_curobo_multi_env_pure_pose_goal_reaches_all_replicated_arenas() -> None:
+    """Verify CuroboOfflinePlanner EEF_MOVE transforms policy-reference poses into each replicated env world."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required for cuRobo")
+    from dataclasses import replace
+
+    from embodichain.extensions.benchmarks.motion_generation.planners import (
+        PlannerContext,
+        create_offline_planner,
+    )
+
+    dev = torch.device("cuda")
+    # Exercise batch_size=2 (arena_space=2.0) AND non-identity policy_reference_offset (45 deg yaw + translation)!
+    base_franka = resolve_benchmark_robot("franka")
+    robot = replace(
+        resolve_benchmark_robot(
+            replace(
+                base_franka.spec,
+                policy_reference_offset=(
+                    0.10,
+                    -0.05,
+                    0.04,
+                    0.0,
+                    0.0,
+                    0.3826834323650898,
+                    0.9238795325112867,
+                ),
+            )
+        ),
+        robot_id="franka",
+    )
+    kin = robot.kinematics(device=dev)
+    q_ready = torch.tensor(
+        [0.0, -0.4, 0.0, -1.9, 0.0, 1.5, 0.7], dtype=torch.float32, device=dev
+    )
+    q0 = torch.stack((q_ready, q_ready), dim=0)
+    q_goal = torch.stack(
+        (
+            q_ready
+            + torch.tensor([0.15, 0.05, -0.10, 0.10, 0.0, -0.10, 0.10], device=dev),
+            q_ready
+            + torch.tensor([-0.15, -0.05, 0.10, -0.10, 0.0, 0.10, -0.10], device=dev),
+        ),
+        dim=0,
+    )
+    fk_goal = kin.forward(q_goal)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+    case = MotionCase(
+        case_id="curobo_multi_env_pose",
+        robot_id="franka",
+        track="reaching",
+        stratum="interior",
+        seed=42,
+        batch_size=2,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("pose",),
+        goal_qpos=q_goal.unsqueeze(1),
+        goal_position=fk_goal.tcp_position.unsqueeze(1),
+        goal_quaternion=fk_goal.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True, True], device=dev),
+        limits=limits,
+    )
+    ctx = PlannerContext(robot=robot, device=dev, control_dt_s=robot.control_dt_s)
+    curobo = create_offline_planner(
+        MethodSpec(id="curobo", adapter="curobo", mode="offline"), ctx
+    )
+    try:
+        out = curobo.plan(case)
+        res = evaluate_offline_output(case, out, robot, method_id="curobo")
+    finally:
+        curobo.close()
+
+    assert len(res) == 2
+    for idx_r, r in enumerate(res):
+        assert r.goals_reached, (
+            f"env {idx_r} failed EEF_MOVE pose goal: pos_err={r.final_pos_err_mm} mm, "
+            f"rot_err={r.final_rot_err_deg} deg, reason={r.failure_reason}"
+        )
+        assert r.success, f"env {idx_r} failed verdict: {r.failure_reason}"

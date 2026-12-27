@@ -19,13 +19,18 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, field
 import hashlib
 import json
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from embodichain.utils.configclass import (
+    _validate as _configclass_validate,
+    configclass,
+)
 
 from .contracts import (
     AlgorithmRole,
@@ -38,7 +43,7 @@ from .contracts import (
     ToleranceSpec,
     VALID_MODALITIES,
 )
-from .robots import BUILTIN_ROBOT_IDS, canonical_robot_id
+from .robots import canonical_robot_id
 
 __all__ = [
     "MethodSpec",
@@ -113,18 +118,18 @@ def parse_scene_spec(data: Mapping[str, Any] | None) -> SceneSpec | None:
     )
 
 
-@dataclass(frozen=True)
+@configclass
 class MethodSpec:
     """One configured offline planner or online reactive controller."""
 
-    id: str
-    adapter: str
-    mode: ExecutionMode
+    id: str = MISSING  # type: ignore[assignment]
+    adapter: str = MISSING  # type: ignore[assignment]
+    mode: ExecutionMode = MISSING  # type: ignore[assignment]
     role: AlgorithmRole = "candidate"
     enabled: bool = True
     params: dict[str, Any] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
         if not self.id or not self.adapter:
             raise ValueError("MethodSpec requires non-empty id and adapter")
         if self.mode not in ("offline", "online"):
@@ -134,13 +139,22 @@ class MethodSpec:
         if self.role not in ("candidate", "baseline", "diagnostic"):
             raise ValueError(f"Invalid MethodSpec role: {self.role!r}")
 
+    def __post_init__(self) -> None:
+        if MISSING in (self.id, self.adapter, self.mode):
+            return
+        self._check_invariants()
 
-@dataclass(frozen=True)
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
+
+
+@configclass
 class TrackSpec:
     """Declarative case-generation parameters for one benchmark track."""
 
-    id: str
-    kind: str
+    id: str = MISSING  # type: ignore[assignment]
+    kind: str = MISSING  # type: ignore[assignment]
     batch_size: int = 8
     batches_per_stratum: int = 1
     modalities: tuple[GoalModality, ...] = VALID_MODALITIES
@@ -154,7 +168,7 @@ class TrackSpec:
     modes: tuple[ExecutionMode, ...] = ("offline", "online")
     scene: SceneSpec | None = None
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
         if not self.id or self.kind not in _VALID_TRACK_KINDS:
             raise ValueError(
                 f"TrackSpec kind must be one of {sorted(_VALID_TRACK_KINDS)} (got {self.kind!r})"
@@ -170,13 +184,22 @@ class TrackSpec:
         if not self.modes or any(m not in ("offline", "online") for m in self.modes):
             raise ValueError(f"Invalid track modes: {self.modes}")
 
+    def __post_init__(self) -> None:
+        if MISSING in (self.id, self.kind):
+            return
+        self._check_invariants()
 
-@dataclass(frozen=True)
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
+
+
+@configclass
 class SuiteSpec:
     """Complete benchmark suite configuration for one robot."""
 
-    name: str
-    robot_id: str
+    name: str = MISSING  # type: ignore[assignment]
+    robot_id: str = MISSING  # type: ignore[assignment]
     seed: int = 2026
     description: str = ""
     tolerances: ToleranceSpec = field(default_factory=ToleranceSpec)
@@ -186,19 +209,31 @@ class SuiteSpec:
     tracks: tuple[TrackSpec, ...] = ()
     methods: tuple[MethodSpec, ...] = ()
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
         if not self.name:
             raise ValueError("SuiteSpec requires a non-empty name")
-        canonical = canonical_robot_id(self.robot_id)
-        object.__setattr__(self, "robot_id", canonical)
+        self.robot_id = canonical_robot_id(self.robot_id)
         if not self.tracks:
             raise ValueError(f"Suite {self.name!r} defines no tracks")
+        for t in self.tracks:
+            t.validate()
+        for m in self.methods:
+            m.validate()
         track_ids = [t.id for t in self.tracks]
         if len(track_ids) != len(set(track_ids)):
             raise ValueError(f"Suite {self.name!r} has duplicate track IDs")
         method_ids = [m.id for m in self.methods]
         if len(method_ids) != len(set(method_ids)):
             raise ValueError(f"Suite {self.name!r} has duplicate method IDs")
+
+    def __post_init__(self) -> None:
+        if MISSING in (self.name, self.robot_id):
+            return
+        self._check_invariants()
+
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
 
     @property
     def corpus_signature(self) -> dict[str, Any]:
