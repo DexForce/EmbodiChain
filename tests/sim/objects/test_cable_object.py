@@ -331,6 +331,7 @@ def _usd_import_manager() -> SimulationManager:
     # Keep the SDK's descriptor inventory and add_scene traversal without
     # allocating a native World or particle solver.
     builder = object.__new__(SceneBuilder)
+    builder.world = SimpleNamespace()
     builder.backend = "newton"
     builder.scene_desc = SceneDesc(name="usd_particle_regression")
     builder.result = None
