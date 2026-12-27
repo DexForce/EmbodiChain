@@ -52,7 +52,7 @@ def test_scalar_and_batch_queries_own_storage():
     assert library.frame(torch.tensor([0]))["q"][0, 0] == 0
 
 
-def test_archive_selection_and_explicit_quaternion_order(tmp_path):
+def test_archive_selection_and_explicit_quaternion_order(tmp_path, monkeypatch):
     qpos, qvel = data()
     qpos[:, 3:7] = [1, 0, 0, 0]
     path = tmp_path / "motions.npz"
@@ -66,13 +66,17 @@ def test_archive_selection_and_explicit_quaternion_order(tmp_path):
         fps=50,
         joint_names=["hinge"],
     )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert MotionLibrary.clip_count("~/motions.npz") == 2
     library = MotionLibrary.from_npz(
-        path, ["hinge"], quaternion_order="wxyz", clips=["b"]
+        "~/motions.npz", ["hinge"], quaternion_order="wxyz", clips=["b"]
     )
     state = library.frame(torch.tensor([0]))
     assert library.names == ("b",) and library.num_frames == 2
     torch.testing.assert_close(state["quat"], torch.tensor([[0.0, 0.0, 0.0, 1.0]]))
     assert state["pos"][0, 0] == 3
+    library.save_npz("~/selected.npz")
+    assert MotionLibrary.clip_count(tmp_path / "selected.npz") == 1
     with pytest.raises(ValueError, match="joint order"):
         MotionLibrary.from_npz(path, ["other"], quaternion_order="wxyz")
 

@@ -73,7 +73,7 @@ def read_archive(
     """
     if quaternion_order not in ("xyzw", "wxyz"):
         raise ValueError("Quaternion order must be xyzw or wxyz")
-    with np.load(path, allow_pickle=False) as data:
+    with np.load(Path(path).expanduser(), allow_pickle=False) as data:
         if (
             "quaternion_order" in data
             and str(data["quaternion_order"]) != quaternion_order
@@ -212,7 +212,7 @@ def write_archive(
     """Write validated XYZW arrays directly, including memory-mapped splits."""
     save = np.savez_compressed if compressed else np.savez
     save(
-        path,
+        path.expanduser(),
         qpos=pos,
         qvel=vel,
         lengths=lengths,

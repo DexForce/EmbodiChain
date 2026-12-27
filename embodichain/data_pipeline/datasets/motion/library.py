@@ -152,7 +152,7 @@ class MotionLibrary:
     @staticmethod
     def clip_count(path: str | Path) -> int:
         """Read only the clip count to size evaluation batches before loading states."""
-        with np.load(path, allow_pickle=False) as archive:
+        with np.load(Path(path).expanduser(), allow_pickle=False) as archive:
             return len(archive["lengths"])
 
     @classmethod
