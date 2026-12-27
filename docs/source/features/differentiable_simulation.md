@@ -9,7 +9,7 @@ task parameters can optimize directly against physical and task losses.
 flowchart LR
     Loss["Task loss / policy objective"]
     Loss --> Layers["Standalone layers<br/>FK · IK · TOPPRA · B-Splines<br/>(no simulator)"]
-    Loss --> Session["DifferentiableDynamicsSession<br/>DifferentiableTrajectoryOptimizer<br/>(Gym-free rollout & TrajOpt)"]
+    Loss --> Session["DifferentiableDynamicsSession<br/>DifferentiableTrajectoryOptimizer · GPU MPC<br/>(Gym-free rollout, TrajOpt, Gradient/DIAL/MPPI)"]
     Loss --> Env["DifferentiableEnv / learning_env<br/>DifferentiableTrainer · APG · SHAC · AHAC"]
     Session --> Dyn
     Env --> Kin["mode: kinematics<br/>Owned Newton FK"]
@@ -36,6 +36,7 @@ Pick the entry point that matches where gradients must flow:
 | Prototype analytic policy gradients on kinematic rollouts | `DifferentiableEnv` (`mode: kinematics`) or legacy Warp callbacks | CPU or CUDA + `NewtonPhysicsCfg(requires_grad=True)` (any non-CHA Newton solver) | {doc}`/overview/gym/differentiable_env` |
 | Backpropagate through joint drives, frictional contacts, and physics parameters | `DifferentiableEnv` (`mode: dynamics`) + `DifferentiableTrainer` (`APG` / `APGActorCritic`) | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/model_based` |
 | Optimize batched open-loop or contact-implicit trajectories without a Gym environment | `DifferentiableDynamicsSession` + `DifferentiableTrajectoryOptimizer` + `BSplineTrajectoryParam` | CUDA + DexUni `pure_mujoco` analytic adjoint (or CPU/CUDA `kinematics`) | {doc}`/api_reference/public_api` & {doc}`/api_reference/embodichain/embodichain.compute` |
+| Run closed-loop GPU receding- or shrinking-horizon MPC (Gradient, DIAL-MPC, MPPI) | `GradientMPCPlanner` / `SamplingMPCPlanner` + `BSplineTrajectoryParam.shift()` | CUDA + `DifferentiableDynamicsSession` (`dynamics`, `ndm`, or `kinematics`) | {doc}`/api_reference/embodichain/embodichain.lab.sim.mpc` & {doc}`/api_reference/embodichain/embodichain.compute` |
 | Optimize worst-case physical parameters alongside policy updates | `Grad-AdvDR` over bounded `env.differentiation.params` | CUDA + DexUni `pure_mujoco` analytic adjoint | {doc}`/overview/rl/adversarial_dr` |
 | Train with analytic gradients through a learned dynamics model | `DifferentiableEnv` (`mode: ndm`) or lightweight `learning_env` (`MotionModelEnv` / `NeRDTransition`) | PyTorch GPU/CPU with exported dynamics model | {doc}`/overview/rl/model_based` |
 | Fit object pose or appearance gains from rendered images | `SimulationManager.bind_gaussian_capture()` / `bind_gaussian_poses()` | CUDA + DexSim (`approach="splatting"`) | {doc}`gaussian_splatting` |

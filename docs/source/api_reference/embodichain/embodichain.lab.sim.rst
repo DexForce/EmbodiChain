@@ -28,6 +28,7 @@ utilities that wire all of these together.
    robots
    sensors
    motion
+   mpc
    atomic_skills
    types
    utility
@@ -124,6 +125,14 @@ Robot Motion
    :maxdepth: 1
 
    embodichain.lab.sim.motion
+
+Model Predictive Control (MPC)
+------------------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   embodichain.lab.sim.mpc
 
 Atomic Skills
 --------------

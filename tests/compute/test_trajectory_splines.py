@@ -13,10 +13,12 @@ from embodichain.compute.trajectory import (
     BSplineTrajectorySpec,
     DirectTrajectoryParam,
     TrajectoryParamProtocol,
+    bspline_knot_shift_matrix,
     cubic_bspline_basis,
     eval_cubic_bspline,
     knot_hold_penalty,
     knot_smoothness_penalty,
+    shift_bspline_knots,
     trajectory_velocity_penalty,
 )
 
@@ -176,3 +178,115 @@ def test_spline_validation_contracts() -> None:
         knot_smoothness_penalty(torch.zeros((1, 2, 3)))
     with pytest.raises(ValueError, match="dt must be positive"):
         trajectory_velocity_penalty(torch.zeros((1, 4, 2)), dt=0.0)
+
+
+def test_bspline_shift_preserves_constants_and_shifts_smooth_trajectories() -> None:
+    spec = BSplineTrajectorySpec(
+        num_steps=16,
+        num_knots=6,
+        start_repeat=1,
+        end_repeat=2,
+    )
+    param = BSplineTrajectoryParam(spec, dtype=torch.float64)
+
+    # Constant knots must be preserved identically under both repeat and linear padding.
+    const_knots = torch.full((2, 6, 3), 1.75, dtype=torch.float64)
+    for pad_mode in ("repeat", "linear"):
+        shifted = param.shift(const_knots, shift_steps=2, pad_mode=pad_mode)
+        torch.testing.assert_close(shifted, const_knots, rtol=1e-11, atol=1e-11)
+
+    # Unclamped linear ramp shifts exactly under pad_mode="linear".
+    lin_param = BSplineTrajectoryParam(
+        BSplineTrajectorySpec(num_steps=16, num_knots=6, start_repeat=0, end_repeat=0),
+        dtype=torch.float64,
+    )
+    t_knots = torch.linspace(0.0, 1.0, 6, dtype=torch.float64).view(1, 6, 1)
+    lin_orig, _ = lin_param.evaluate(t_knots)
+    lin_shifted_k = lin_param.shift(t_knots, shift_steps=2, pad_mode="linear")
+    lin_shifted, _ = lin_param.evaluate(lin_shifted_k)
+    torch.testing.assert_close(
+        lin_shifted[:, :-2, :], lin_orig[:, 2:, :], rtol=2e-2, atol=1e-2
+    )
+
+    # Clamped smooth quadratic trajectory projected via shift beats unshifted knots in L2.
+    knots = torch.cat([t_knots, 0.5 * (t_knots**2) - 0.2 * t_knots], dim=-1)
+    orig_traj, _ = param.evaluate(knots)
+    shifted_knots = param.shift(knots, shift_steps=2, pad_mode="repeat")
+    shifted_traj, _ = param.evaluate(shifted_knots)
+    target_shifted = torch.cat(
+        [orig_traj[:, 2:, :], orig_traj[:, -1:, :].expand(-1, 2, -1)], dim=1
+    )
+    shifted_err = (shifted_traj - target_shifted).abs().max()
+    unshifted_err = (orig_traj - target_shifted).abs().max()
+    assert float(shifted_err) < 0.06
+    assert float(shifted_err) < 0.4 * float(unshifted_err)
+    # Repeat tail padding holds the terminal value smoothly.
+    torch.testing.assert_close(
+        shifted_traj[:, -1, :], orig_traj[:, -1, :], rtol=2e-2, atol=2e-2
+    )
+
+    # Functional shift helper matches cached method and preserves gradients.
+    k_grad = knots.clone().requires_grad_(True)
+    fn_shifted = shift_bspline_knots(
+        k_grad,
+        shift_steps=2,
+        num_steps=16,
+        start_repeat=1,
+        end_repeat=2,
+        pad_mode="repeat",
+    )
+    torch.testing.assert_close(fn_shifted, shifted_knots, rtol=1e-12, atol=1e-12)
+    fn_shifted.square().sum().backward()
+    assert k_grad.grad is not None and torch.isfinite(k_grad.grad).all()
+
+    # shift_steps == 0 returns identity matrix.
+    eye = bspline_knot_shift_matrix(16, 6, shift_steps=0, dtype=torch.float64)
+    torch.testing.assert_close(eye, torch.eye(6, dtype=torch.float64))
+
+
+def test_bspline_evaluate_slice_and_continuous_evaluate_at() -> None:
+    spec = BSplineTrajectorySpec(
+        num_steps=11,
+        num_knots=5,
+        start_repeat=2,
+        end_repeat=2,
+        pin_start_indices=(0,),
+    )
+    param = BSplineTrajectoryParam(spec, dtype=torch.float64)
+    knots = torch.linspace(-0.5, 1.2, 2 * 5 * 3, dtype=torch.float64).reshape(2, 5, 3)
+    start_val = torch.tensor([[0.1, 0.2, 0.3], [-0.4, 0.0, 0.5]], dtype=torch.float64)
+
+    full_traj, _ = param.evaluate(knots, start_values=start_val)
+    suffix_traj, _ = param.evaluate(
+        knots, start_values=start_val, start_step=4, horizon_steps=5
+    )
+    assert suffix_traj.shape == (2, 5, 3)
+    torch.testing.assert_close(suffix_traj, full_traj[:, 4:9, :])
+
+    # Continuous evaluation at grid fractions i / (T - 1) must match discrete grid identically.
+    grid_t = torch.linspace(0.0, 1.0, 11, dtype=torch.float64)
+    cont_traj, _ = param.evaluate_at(knots, grid_t, start_values=start_val)
+    torch.testing.assert_close(cont_traj, full_traj, rtol=1e-12, atol=1e-12)
+
+    # Scalar query + clamp_time=True safely clamps out-of-range times to endpoints.
+    val_end, _ = param.evaluate_at(knots, 1.5, start_values=start_val, clamp_time=True)
+    assert val_end.shape == (2, 3)
+    torch.testing.assert_close(val_end, full_traj[:, -1, :], rtol=1e-12, atol=1e-12)
+    with pytest.raises(ValueError, match="clamp_time=False"):
+        param.evaluate_at(knots, 1.2, start_values=start_val, clamp_time=False)
+
+
+def test_direct_trajectory_param_shift_and_slice() -> None:
+    param = DirectTrajectoryParam()
+    seq = torch.tensor([[[0.0], [1.0], [2.0], [3.0]]], dtype=torch.float64)
+    sub, _ = param.evaluate(seq, start_step=1, horizon_steps=2)
+    torch.testing.assert_close(sub, torch.tensor([[[1.0], [2.0]]], dtype=torch.float64))
+
+    rep = param.shift(seq, shift_steps=1, pad_mode="repeat")
+    torch.testing.assert_close(
+        rep, torch.tensor([[[1.0], [2.0], [3.0], [3.0]]], dtype=torch.float64)
+    )
+    lin = param.shift(seq, shift_steps=2, pad_mode="linear")
+    torch.testing.assert_close(
+        lin, torch.tensor([[[2.0], [3.0], [4.0], [5.0]]], dtype=torch.float64)
+    )

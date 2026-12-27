@@ -40,10 +40,12 @@ from .splines import (
     BSplineTrajectorySpec,
     DirectTrajectoryParam,
     TrajectoryParamProtocol,
+    bspline_knot_shift_matrix,
     cubic_bspline_basis,
     eval_cubic_bspline,
     knot_hold_penalty,
     knot_smoothness_penalty,
+    shift_bspline_knots,
     trajectory_velocity_penalty,
 )
 from .timing import (
@@ -74,9 +76,11 @@ __all__ = [
     "BSplineTrajectorySpec",
     "DirectTrajectoryParam",
     "TrajectoryParamProtocol",
+    "bspline_knot_shift_matrix",
     "cubic_bspline_basis",
     "eval_cubic_bspline",
     "knot_hold_penalty",
     "knot_smoothness_penalty",
+    "shift_bspline_knots",
     "trajectory_velocity_penalty",
 ]

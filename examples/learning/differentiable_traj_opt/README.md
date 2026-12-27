@@ -44,3 +44,19 @@ in stock EmbodiChain `main`). Typical runtime is under 10 seconds on a single GP
   and replay parity metrics.
 - `summary.png`: log-scale convergence curves and 3D replayed trajectories
   (generated automatically when Matplotlib is installed).
+
+## Closed-Loop GPU MPC Benchmark (`mpc_ballistic_throw.py`)
+
+Closes the feedback loop on the exact same 8 basketball targets using
+`embodichain.lab.sim.mpc` (`GradientMPCPlanner` and `SamplingMPCPlanner` for
+**DIAL-MPC** and **MPPI**), comparing open-loop trajectory optimization against
+shrinking-horizon closed-loop MPC under both nominal launches and an unexpected
+mid-launch velocity impulse (`dv = (0.0, +0.55, -0.45) m/s` at step `4`):
+
+```bash
+embodichain run-example learning/differentiable_traj_opt/mpc_ballistic_throw \
+  --output outputs/mpc_ballistic_demo
+```
+
+Writes `summary.json` and `mpc_comparison.png` (nominal vs. disturbed crossing
+errors and 3D disturbance-recovery arcs).

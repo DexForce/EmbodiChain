@@ -187,6 +187,8 @@ for raw per-step control sequences.
    DirectTrajectoryParam
    cubic_bspline_basis
    eval_cubic_bspline
+   bspline_knot_shift_matrix
+   shift_bspline_knots
    knot_smoothness_penalty
    knot_hold_penalty
    trajectory_velocity_penalty
@@ -210,6 +212,10 @@ for raw per-step control sequences.
 .. autofunction:: cubic_bspline_basis
 
 .. autofunction:: eval_cubic_bspline
+
+.. autofunction:: bspline_knot_shift_matrix
+
+.. autofunction:: shift_bspline_knots
 
 .. autofunction:: knot_smoothness_penalty
 

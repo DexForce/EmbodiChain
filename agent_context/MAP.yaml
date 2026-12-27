@@ -587,7 +587,8 @@ topics:
   keywords: [differentiable, gradient, apg, autograd, warp tape, requires_grad, semi_implicit,
     DifferentiableEnv, DifferentiationCfg, DifferentiationSpec, DifferentiableEnvProtocol, DifferentiableHoverEnv, NewtonStepFunc,
     DifferentiableDynamicsSession, DifferentiableRollout, DifferentiableTrajectoryOptimizer, DifferentiableTrajOptCfg, BatchedOptGuardCfg, TrajOptProblem, TrajOptResult, verify_trajectory_parity, ParityReport,
-    BSplineTrajectoryParam, BSplineTrajectorySpec, DirectTrajectoryParam, cubic_bspline_basis, quaternion, xyzw]
+    GradientMPCPlanner, GradientMPCCfg, SamplingMPCPlanner, SamplingMPCCfg, MPCProblem, MPCStepResult, MPCPlannerProtocol, broadcast_functional_state, state_from_mujoco_repeated, DIAL-MPC, MPPI,
+    BSplineTrajectoryParam, BSplineTrajectorySpec, DirectTrajectoryParam, cubic_bspline_basis, bspline_knot_shift_matrix, shift_bspline_knots, quaternion, xyzw]
   paths: [topics/differentiable-env/differentiable-env.md]
   source_of_truth:
   - embodichain/lab/gym/envs/differentiable_env.py
@@ -596,8 +597,9 @@ topics:
   - embodichain/lab/sim/cfg/simulation.py
   - embodichain/lab/sim/cfg/physics.py
   - embodichain/lab/sim/diff/
+  - embodichain/lab/sim/mpc/
   - extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py
-  watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
+  watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py, tests/sim/mpc/]
   user_docs:
   - docs/source/features/differentiable_simulation.md
   - docs/source/overview/rl/model_based.md

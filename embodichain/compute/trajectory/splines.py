@@ -12,7 +12,7 @@ differentiable control loops.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 import torch
 
@@ -21,10 +21,12 @@ __all__ = [
     "BSplineTrajectorySpec",
     "DirectTrajectoryParam",
     "TrajectoryParamProtocol",
+    "bspline_knot_shift_matrix",
     "cubic_bspline_basis",
     "eval_cubic_bspline",
     "knot_hold_penalty",
     "knot_smoothness_penalty",
+    "shift_bspline_knots",
     "trajectory_velocity_penalty",
 ]
 
@@ -113,6 +115,53 @@ def _pin_knot_zero(
     return torch.cat([k0, params[:, 1:, :]], dim=1)
 
 
+def _bspline_s_bounds(
+    num_knots: int, *, start_repeat: int = 0, end_repeat: int = 0
+) -> tuple[float, float, int]:
+    m = num_knots + start_repeat + end_repeat
+    s_min = float(max(0, start_repeat - 1))
+    last_orig = start_repeat + num_knots - 1
+    s_max = float(last_orig + min(1, end_repeat))
+    return s_min, s_max, m
+
+
+def _cubic_bspline_basis_at_s(
+    s: torch.Tensor,
+    num_knots: int,
+    *,
+    start_repeat: int = 0,
+    end_repeat: int = 0,
+) -> torch.Tensor:
+    _, _, m = _bspline_s_bounds(
+        num_knots, start_repeat=start_repeat, end_repeat=end_repeat
+    )
+    centers = torch.arange(m, device=s.device, dtype=s.dtype)
+    u = torch.abs(s.unsqueeze(-1) - centers.unsqueeze(0))
+    w = torch.zeros_like(u)
+    m1 = u < 1.0
+    m2 = (u >= 1.0) & (u < 2.0)
+    w[m1] = (2.0 / 3.0) - u[m1] ** 2 + 0.5 * u[m1] ** 3
+    w[m2] = ((2.0 - u[m2]) ** 3) / 6.0
+    return w / w.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+
+
+def _effective_bspline_basis(
+    basis: torch.Tensor,
+    num_knots: int,
+    *,
+    start_repeat: int = 0,
+    end_repeat: int = 0,
+) -> torch.Tensor:
+    """Fold repeated boundary columns of ``basis`` into a ``(T, num_knots)`` matrix."""
+    if start_repeat == 0 and end_repeat == 0:
+        return basis
+    cols: list[torch.Tensor] = [basis[:, : start_repeat + 1].sum(dim=1, keepdim=True)]
+    if num_knots > 2:
+        cols.append(basis[:, start_repeat + 1 : start_repeat + num_knots - 1])
+    cols.append(basis[:, start_repeat + num_knots - 1 :].sum(dim=1, keepdim=True))
+    return torch.cat(cols, dim=1)
+
+
 def cubic_bspline_basis(
     num_steps: int,
     num_knots: int,
@@ -160,19 +209,135 @@ def cubic_bspline_basis(
             f"end_repeat must be a non-negative integer, got {end_repeat!r}."
         )
 
-    m = num_knots + start_repeat + end_repeat
-    s_min = float(max(0, start_repeat - 1))
-    last_orig = start_repeat + num_knots - 1
-    s_max = float(last_orig + min(1, end_repeat))
+    s_min, s_max, _ = _bspline_s_bounds(
+        num_knots, start_repeat=start_repeat, end_repeat=end_repeat
+    )
     s = torch.linspace(s_min, s_max, num_steps, device=device, dtype=dtype)
-    centers = torch.arange(m, device=device, dtype=dtype)
-    u = torch.abs(s.unsqueeze(1) - centers.unsqueeze(0))
-    w = torch.zeros_like(u)
-    m1 = u < 1.0
-    m2 = (u >= 1.0) & (u < 2.0)
-    w[m1] = (2.0 / 3.0) - u[m1] ** 2 + 0.5 * u[m1] ** 3
-    w[m2] = ((2.0 - u[m2]) ** 3) / 6.0
-    return w / w.sum(dim=-1, keepdim=True).clamp(min=1e-6)
+    return _cubic_bspline_basis_at_s(
+        s, num_knots, start_repeat=start_repeat, end_repeat=end_repeat
+    )
+
+
+def bspline_knot_shift_matrix(
+    num_steps: int,
+    num_knots: int,
+    shift_steps: int = 1,
+    *,
+    start_repeat: int = 0,
+    end_repeat: int = 0,
+    pad_mode: Literal["repeat", "linear"] = "repeat",
+    device: torch.device | str | None = None,
+    dtype: torch.dtype = torch.float32,
+) -> torch.Tensor:
+    """Build a ``(num_knots, num_knots)`` least-squares MPC warm-start shift matrix.
+
+    Projects the discrete trajectory shifted forward by ``shift_steps`` control
+    steps back onto ``num_knots`` cubic B-spline control points so receding-horizon
+    MPC can warm-start each planning tick with a single matrix multiply and zero
+    host synchronization.
+
+    Args:
+        num_steps: Horizon length ``T >= 1`` on which the spline is evaluated.
+        num_knots: Number of optimizable control knots ``K >= 2``.
+        shift_steps: Non-negative number of control steps to advance the horizon.
+        start_repeat: Leading repetitions of knot ``0``.
+        end_repeat: Trailing repetitions of knot ``K - 1``.
+        pad_mode: Tail extrapolation policy for steps beyond ``T - 1``:
+            ``"repeat"`` holds the terminal control sample (box-bound safe);
+            ``"linear"`` extrapolates using the final step slope.
+        device: Target PyTorch device. Defaults to CPU.
+        dtype: Floating-point dtype for the returned matrix.
+
+    Returns:
+        Projection matrix of shape ``(num_knots, num_knots)`` mapping old knots
+        to shifted knots via ``torch.einsum("ij,bjd->bid", mat, knots)``.
+
+    Raises:
+        ValueError: If arguments are out of range or ``pad_mode`` is invalid.
+    """
+    if type(num_steps) is not int or num_steps < 1:
+        raise ValueError(f"num_steps must be an integer >= 1, got {num_steps!r}.")
+    if type(num_knots) is not int or num_knots < 2:
+        raise ValueError(f"num_knots must be an integer >= 2, got {num_knots!r}.")
+    if type(shift_steps) is not int or shift_steps < 0:
+        raise ValueError(
+            f"shift_steps must be a non-negative integer, got {shift_steps!r}."
+        )
+    if pad_mode not in ("repeat", "linear"):
+        raise ValueError(f"pad_mode must be 'repeat' or 'linear', got {pad_mode!r}.")
+
+    if shift_steps == 0:
+        return torch.eye(num_knots, device=device, dtype=dtype)
+
+    basis64 = cubic_bspline_basis(
+        num_steps,
+        num_knots,
+        start_repeat=start_repeat,
+        end_repeat=end_repeat,
+        device=device,
+        dtype=torch.float64,
+    )
+    b_eff = _effective_bspline_basis(
+        basis64, num_knots, start_repeat=start_repeat, end_repeat=end_repeat
+    )
+    s_pad = torch.zeros(
+        (num_steps, num_steps), device=b_eff.device, dtype=torch.float64
+    )
+    for i in range(num_steps):
+        src = i + shift_steps
+        if src < num_steps:
+            s_pad[i, src] = 1.0
+        elif pad_mode == "repeat" or num_steps == 1:
+            s_pad[i, num_steps - 1] = 1.0
+        else:
+            delta = float(src - (num_steps - 1))
+            s_pad[i, num_steps - 1] = 1.0 + delta
+            s_pad[i, num_steps - 2] = -delta
+
+    m_shift = torch.linalg.pinv(b_eff) @ (s_pad @ b_eff)
+    return m_shift.to(dtype=dtype)
+
+
+def shift_bspline_knots(
+    knots: torch.Tensor,
+    shift_steps: int = 1,
+    *,
+    num_steps: int,
+    start_repeat: int = 0,
+    end_repeat: int = 0,
+    pad_mode: Literal["repeat", "linear"] = "repeat",
+    low: torch.Tensor | None = None,
+    high: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Shift batched cubic B-spline control knots forward for MPC warm-starting.
+
+    Args:
+        knots: Control knots tensor of shape ``(B, K, D)``.
+        shift_steps: Number of control steps to shift forward (``>= 0``).
+        num_steps: Discrete evaluation horizon ``T >= 1``.
+        start_repeat: Leading repetitions of knot ``0``.
+        end_repeat: Trailing repetitions of knot ``K - 1``.
+        pad_mode: Tail padding policy (``"repeat"`` or ``"linear"``).
+        low: Optional lower clamp bound broadcastable to ``knots``.
+        high: Optional upper clamp bound broadcastable to ``knots``.
+
+    Returns:
+        Shifted control knots tensor of shape ``(B, K, D)``.
+    """
+    if knots.ndim != 3:
+        raise ValueError(f"knots must have shape (B, K, D), got {tuple(knots.shape)}.")
+    mat = bspline_knot_shift_matrix(
+        num_steps,
+        int(knots.shape[1]),
+        shift_steps=shift_steps,
+        start_repeat=start_repeat,
+        end_repeat=end_repeat,
+        pad_mode=pad_mode,
+        device=knots.device,
+        dtype=knots.dtype,
+    )
+    shifted = torch.einsum("ij,bjd->bid", mat, knots)
+    return _clamp_bounds(shifted, low, high)
 
 
 def eval_cubic_bspline(
@@ -285,6 +450,7 @@ class BSplineTrajectoryParam:
             device=device,
             dtype=dtype,
         )
+        self._shift_cache: dict[tuple[int, str], torch.Tensor] = {}
 
     @property
     def basis(self) -> torch.Tensor:
@@ -298,6 +464,7 @@ class BSplineTrajectoryParam:
     ) -> BSplineTrajectoryParam:
         """Move or cast the cached basis matrix and return ``self``."""
         self._basis = self._basis.to(device=device, dtype=dtype)
+        self._shift_cache.clear()
         return self
 
     def evaluate(
@@ -307,6 +474,8 @@ class BSplineTrajectoryParam:
         start_values: torch.Tensor | None = None,
         low: torch.Tensor | None = None,
         high: torch.Tensor | None = None,
+        start_step: int = 0,
+        horizon_steps: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Clamp, pin, and evaluate batched control knots into a trajectory.
 
@@ -316,28 +485,167 @@ class BSplineTrajectoryParam:
                 when ``spec.pin_start_indices`` is non-empty.
             low: Optional lower bound broadcastable to ``params``.
             high: Optional upper bound broadcastable to ``params``.
+            start_step: Optional starting step index ``0 <= start_step < num_steps``
+                to evaluate a suffix window (ideal for shrinking-horizon MPC).
+            horizon_steps: Optional number of steps starting at ``start_step``.
+                Defaults to ``num_steps - start_step``.
 
         Returns:
             Tuple ``(trajectory, effective_knots)`` with shapes
-            ``(B, num_steps, D)`` and ``(B, num_knots, D)``.
+            ``(B, horizon_steps, D)`` and ``(B, num_knots, D)``.
 
         Raises:
-            ValueError: If ``params`` shape does not match ``spec.num_knots``.
+            ValueError: If ``params`` shape or slice range is invalid.
         """
         if params.ndim != 3 or params.shape[1] != self.spec.num_knots:
             raise ValueError(
                 f"Expected params shape (B, {self.spec.num_knots}, D), "
                 f"got {tuple(params.shape)}."
             )
+        if type(start_step) is not int or not (0 <= start_step < self.spec.num_steps):
+            raise ValueError(
+                f"start_step must satisfy 0 <= start_step < {self.spec.num_steps}, "
+                f"got {start_step!r}."
+            )
+        max_h = self.spec.num_steps - start_step
+        h = max_h if horizon_steps is None else horizon_steps
+        if type(h) is not int or not (1 <= h <= max_h):
+            raise ValueError(
+                f"horizon_steps must satisfy 1 <= horizon_steps <= {max_h}, got {h!r}."
+            )
         clamped = _clamp_bounds(params, low, high)
         effective = _pin_knot_zero(clamped, self.spec.pin_start_indices, start_values)
+        basis_slice = self._basis[start_step : start_step + h]
         traj = eval_cubic_bspline(
             effective,
-            self._basis,
+            basis_slice,
             start_repeat=self.spec.start_repeat,
             end_repeat=self.spec.end_repeat,
         )
         return traj, effective
+
+    def evaluate_at(
+        self,
+        params: torch.Tensor,
+        t_norm: float | torch.Tensor,
+        *,
+        start_values: torch.Tensor | None = None,
+        low: torch.Tensor | None = None,
+        high: torch.Tensor | None = None,
+        clamp_time: bool = True,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Evaluate batched cubic B-spline controls at arbitrary normalized times.
+
+        Useful for asynchronous or multi-rate MPC executors querying a spline at
+        continuous time fractions ``t_norm`` in ``[0, 1]``.
+
+        Args:
+            params: Control knots tensor of shape ``(B, num_knots, D)``.
+            t_norm: Scalar float, 0-D tensor, or 1-D tensor ``(Q,)`` of
+                normalized query times in ``[0, 1]``.
+            start_values: Optional reference values for pinned knot-0 DOFs.
+            low: Optional lower clamp bound broadcastable to ``params``.
+            high: Optional upper clamp bound broadcastable to ``params``.
+            clamp_time: If ``True`` (default), clamps ``t_norm`` into ``[0, 1]``
+                so lagging asynchronous executors hold the terminal control
+                smoothly; if ``False``, raises on out-of-range times.
+
+        Returns:
+            Tuple ``(values, effective_knots)`` where ``values`` has shape
+            ``(B, D)`` for scalar ``t_norm`` or ``(B, Q, D)`` for 1-D ``t_norm``.
+        """
+        if params.ndim != 3 or params.shape[1] != self.spec.num_knots:
+            raise ValueError(
+                f"Expected params shape (B, {self.spec.num_knots}, D), "
+                f"got {tuple(params.shape)}."
+            )
+        t_tensor = torch.as_tensor(t_norm, device=params.device, dtype=params.dtype)
+        is_scalar = t_tensor.ndim == 0
+        if t_tensor.ndim > 1:
+            raise ValueError(
+                f"t_norm must be a scalar or 1-D tensor, got shape {tuple(t_tensor.shape)}."
+            )
+        t_1d = t_tensor.reshape(1) if is_scalar else t_tensor
+        if t_1d.numel() == 0:
+            raise ValueError("t_norm must contain at least one query time.")
+        if clamp_time:
+            t_1d = t_1d.clamp(0.0, 1.0)
+        elif bool(((t_1d < 0.0) | (t_1d > 1.0)).any()):
+            raise ValueError("t_norm values must lie in [0, 1] when clamp_time=False.")
+
+        clamped = _clamp_bounds(params, low, high)
+        effective = _pin_knot_zero(clamped, self.spec.pin_start_indices, start_values)
+        s_min, s_max, _ = _bspline_s_bounds(
+            self.spec.num_knots,
+            start_repeat=self.spec.start_repeat,
+            end_repeat=self.spec.end_repeat,
+        )
+        s = s_min + t_1d * (s_max - s_min)
+        basis = _cubic_bspline_basis_at_s(
+            s,
+            self.spec.num_knots,
+            start_repeat=self.spec.start_repeat,
+            end_repeat=self.spec.end_repeat,
+        )
+        vals = eval_cubic_bspline(
+            effective,
+            basis,
+            start_repeat=self.spec.start_repeat,
+            end_repeat=self.spec.end_repeat,
+        )
+        if is_scalar:
+            vals = vals[:, 0, :]
+        return vals, effective
+
+    def shift(
+        self,
+        params: torch.Tensor,
+        shift_steps: int = 1,
+        *,
+        pad_mode: Literal["repeat", "linear"] = "repeat",
+        low: torch.Tensor | None = None,
+        high: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Warm-start shift batched knots forward by ``shift_steps`` control steps.
+
+        Caches the least-squares ``(K, K)`` projection matrix on this spline's
+        device so repeated receding-horizon shifts execute as a single matmul.
+
+        Args:
+            params: Control knots tensor of shape ``(B, num_knots, D)``.
+            shift_steps: Non-negative number of control steps to shift forward.
+            pad_mode: Tail extrapolation mode (``"repeat"`` or ``"linear"``).
+            low: Optional lower clamp bound broadcastable to ``params``.
+            high: Optional upper clamp bound broadcastable to ``params``.
+
+        Returns:
+            Shifted control knots tensor of shape ``(B, num_knots, D)``.
+        """
+        if params.ndim != 3 or params.shape[1] != self.spec.num_knots:
+            raise ValueError(
+                f"Expected params shape (B, {self.spec.num_knots}, D), "
+                f"got {tuple(params.shape)}."
+            )
+        key = (int(shift_steps), pad_mode)
+        mat = self._shift_cache.get(key)
+        if mat is None:
+            mat = bspline_knot_shift_matrix(
+                self.spec.num_steps,
+                self.spec.num_knots,
+                shift_steps=shift_steps,
+                start_repeat=self.spec.start_repeat,
+                end_repeat=self.spec.end_repeat,
+                pad_mode=pad_mode,
+                device=self._basis.device,
+                dtype=self._basis.dtype,
+            )
+            self._shift_cache[key] = mat
+        shifted = torch.einsum(
+            "ij,bjd->bid",
+            mat.to(device=params.device, dtype=params.dtype),
+            params,
+        )
+        return _clamp_bounds(shifted, low, high)
 
 
 class DirectTrajectoryParam:
@@ -362,6 +670,8 @@ class DirectTrajectoryParam:
         start_values: torch.Tensor | None = None,
         low: torch.Tensor | None = None,
         high: torch.Tensor | None = None,
+        start_step: int = 0,
+        horizon_steps: int | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Clamp and optionally pin step 0 of a ``(B, T, D)`` control sequence.
 
@@ -370,17 +680,87 @@ class DirectTrajectoryParam:
             start_values: Optional reference values ``(B, D)`` or ``(B, 1, D)``.
             low: Optional lower bound broadcastable to ``params``.
             high: Optional upper bound broadcastable to ``params``.
+            start_step: Optional starting step index ``0 <= start_step < T``.
+            horizon_steps: Optional window length starting at ``start_step``.
 
         Returns:
-            Tuple ``(effective_controls, effective_controls)``.
+            Tuple ``(trajectory_slice, effective_controls)``.
         """
         if params.ndim != 3:
             raise ValueError(
                 f"Expected params shape (B, T, D), got {tuple(params.shape)}."
             )
+        total_steps = int(params.shape[1])
+        if type(start_step) is not int or not (0 <= start_step < total_steps):
+            raise ValueError(
+                f"start_step must satisfy 0 <= start_step < {total_steps}, "
+                f"got {start_step!r}."
+            )
+        max_h = total_steps - start_step
+        h = max_h if horizon_steps is None else horizon_steps
+        if type(h) is not int or not (1 <= h <= max_h):
+            raise ValueError(
+                f"horizon_steps must satisfy 1 <= horizon_steps <= {max_h}, got {h!r}."
+            )
         clamped = _clamp_bounds(params, low, high)
         effective = _pin_knot_zero(clamped, self.pin_start_indices, start_values)
-        return effective, effective
+        return effective[:, start_step : start_step + h, :], effective
+
+    def shift(
+        self,
+        params: torch.Tensor,
+        shift_steps: int = 1,
+        *,
+        pad_mode: Literal["repeat", "linear"] = "repeat",
+        low: torch.Tensor | None = None,
+        high: torch.Tensor | None = None,
+    ) -> torch.Tensor:
+        """Shift a ``(B, T, D)`` direct control sequence forward for MPC warm-start.
+
+        Args:
+            params: Per-step control sequence of shape ``(B, T, D)``.
+            shift_steps: Non-negative number of control steps to shift forward.
+            pad_mode: Tail padding policy (``"repeat"`` or ``"linear"``).
+            low: Optional lower clamp bound broadcastable to ``params``.
+            high: Optional upper clamp bound broadcastable to ``params``.
+
+        Returns:
+            Shifted control sequence of shape ``(B, T, D)``.
+        """
+        if params.ndim != 3 or params.shape[1] < 1:
+            raise ValueError(
+                f"Expected params shape (B, T, D) with T >= 1, got {tuple(params.shape)}."
+            )
+        if type(shift_steps) is not int or shift_steps < 0:
+            raise ValueError(
+                f"shift_steps must be a non-negative integer, got {shift_steps!r}."
+            )
+        if pad_mode not in ("repeat", "linear"):
+            raise ValueError(
+                f"pad_mode must be 'repeat' or 'linear', got {pad_mode!r}."
+            )
+        if shift_steps == 0:
+            return _clamp_bounds(params, low, high)
+        total = int(params.shape[1])
+        tail_count = min(shift_steps, total)
+        last = params[:, -1:, :]
+        if pad_mode == "repeat" or total == 1:
+            tail = last.expand(-1, tail_count, -1)
+        else:
+            slope = params[:, -1:, :] - params[:, -2:-1, :]
+            start_offset = max(1, shift_steps - total + 1)
+            offsets = torch.arange(
+                start_offset,
+                start_offset + tail_count,
+                device=params.device,
+                dtype=params.dtype,
+            ).view(1, tail_count, 1)
+            tail = last + offsets * slope
+        if shift_steps >= total:
+            shifted = tail
+        else:
+            shifted = torch.cat([params[:, shift_steps:, :], tail], dim=1)
+        return _clamp_bounds(shifted, low, high)
 
 
 def _prepare_channel_weights(

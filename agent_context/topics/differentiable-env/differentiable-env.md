@@ -87,14 +87,23 @@ against any prepared `SimulationManager` configured with `NewtonPhysicsCfg` and
   read-only differentiable accessors including `body_poses()`,
   `body_velocities()`, and `adjoint_valid()`.
 - `embodichain.compute.trajectory.splines` (`BSplineTrajectoryParam`,
-  `BSplineTrajectorySpec`, `DirectTrajectoryParam`, `knot_smoothness_penalty`,
-  `knot_hold_penalty`, `trajectory_velocity_penalty`) provides pure-PyTorch
-  batched trajectory parameterizations (including end-clamped B-splines and
-  knot-0 DOF pinning) with zero `lab`/`dexsim` dependencies.
+  `BSplineTrajectorySpec`, `DirectTrajectoryParam`, `bspline_knot_shift_matrix`,
+  `shift_bspline_knots`, `knot_smoothness_penalty`, `knot_hold_penalty`,
+  `trajectory_velocity_penalty`) provides pure-PyTorch batched trajectory
+  parameterizations (including end-clamped B-splines, knot-0 DOF pinning,
+  warm-start shifting via `.shift()`, suffix slicing, and continuous-time
+  `.evaluate_at()`) with zero `lab`/`dexsim` dependencies.
 - `DifferentiableTrajectoryOptimizer` + `BatchedOptGuardCfg` runs batched Adam
   with per-env `adjoint_valid`/NaN gradient isolation, per-env L2 gradient
   clipping, best-so-far tracking, derailment rollback, convergence snapshots,
   and deterministic `optimize_multi_seed()` warm-start diversity.
+- `embodichain.lab.sim.mpc` provides closed-loop receding- and shrinking-horizon
+  GPU MPC planners sharing `MPCProblem` / `MPCStepResult` / `MPCPlannerProtocol`:
+  `GradientMPCPlanner` (zero-CPU-sync first-order adjoint MPC with warm-start
+  momentum decay and `BatchedOptGuardCfg`) and `SamplingMPCPlanner` (GPU-parallel
+  `MPPI`, `DIAL-MPC` dual-level annealing, and `elite` selection under
+  `torch.no_grad()`), plus `broadcast_functional_state` /
+  `state_from_mujoco_repeated` for multi-arena state replication.
 - `verify_trajectory_parity()` compares canonical-frame optimized rollout
   states against rotated world-frame full-scene replay states (`ParityReport`).
 
@@ -193,9 +202,11 @@ Newton dynamics.
 
 - `tests/compute/test_trajectory_splines.py` for pure-PyTorch B-spline
   parameterization and regularization penalties
-- `tests/sim/diff/test_dynamics_session.py` and `tests/sim/diff/test_traj_opt.py`
-  for `DifferentiableDynamicsSession`, `DifferentiableTrajectoryOptimizer`,
-  `BatchedOptGuardCfg`, and `verify_trajectory_parity`
+- `tests/sim/diff/test_dynamics_session.py`, `tests/sim/diff/test_traj_opt.py`,
+  and `tests/sim/mpc/test_mpc.py` for `DifferentiableDynamicsSession`,
+  `DifferentiableTrajectoryOptimizer`, `BatchedOptGuardCfg`,
+  `GradientMPCPlanner`, `SamplingMPCPlanner` (MPPI/DIAL-MPC), and
+  `verify_trajectory_parity`
 - `tests/gym/envs/test_differentiable_embodied_env.py` for legacy callbacks
 - `tests/gym/envs/test_differentiable_gym.py` for real functional scenes
 - `tests/gym/envs/tasks/test_motion_model.py` and `tests/learning/test_nerd_env.py`
