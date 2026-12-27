@@ -207,7 +207,10 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
     task. The default reward replaces its hard conditions with soft gates, so
     that it has a gradient where the Isaac Lab reward is flat: the fingertip
     force thresholds, the gain over the best error that pays a step, and the
-    joint speed limit, which Isaac Lab charges once when it ends the episode.
+    joint speed limit, which Isaac Lab charges once when it ends the episode;
+    for the lift task it also adds smooth reach/lift potential progress,
+    opposed-finger force engagement, and a broad-range held-target term so
+    analytic gradients guide grasping and full-gravity lifting smoothly.
     With the option the best error is kept as in Isaac Lab: it moves only on a
     paid step, to the error of that step.
     """
@@ -708,7 +711,6 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
-        del previous
         rng = self.get_generator("differentiation")
         x = self.dynamics_view.mujoco_state(successor)
         q, v, position, quat, linear = self._split(x)
@@ -768,7 +770,21 @@ class DiffKukaAllegroEnv(DifferentiableEnv):
                 + 10.0 * grasp * near * (1.0 - torch.tanh(angle / 0.5))
             )
         else:
-            reward = reward + 10.0 * grasp * near.square()
+            prev_x = self.dynamics_view.mujoco_state(previous)
+            pq, pv, ppos, _, _ = self._split(prev_x)
+            psites, _ = self._sites(pq, pv)
+            prev_reach = (psites - ppos[:, None]).norm(dim=2).amax(dim=1)
+            prev_dist = (ppos - goal[:, :3]).norm(dim=1)
+            f_thumb = grip[:, 3] / (grip[:, 3] + 0.5)
+            f_other = grip[:, :3].amax(dim=1) / (grip[:, :3].amax(dim=1) + 0.5)
+            reward = (
+                reward
+                + 10.0 * grasp * near.square()
+                + 20.0 * (prev_reach - reach) * (1.0 - grasp.detach())
+                + 120.0 * grasp * (prev_dist - distance)
+                + 0.5 * f_thumb * f_other
+                + 6.0 * grasp * (1.0 - torch.tanh(distance / 0.20))
+            )
         reward = reward / 30.0
 
         success = task["success"] | hit
