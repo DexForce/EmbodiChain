@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 
 __all__: list[str] = []
@@ -46,3 +48,44 @@ def update_ema(
     """Average successful projected steps, excluding failed optimizer attempts."""
     if ema is not None and not skipped:
         ema.update_parameters(actor)
+
+
+def actor_for(session: Any, source: str) -> torch.nn.Module:
+    """Use an explicit policy for exams, model predictions or snapshot capture."""
+    if source == "live":
+        return session.policy.actor
+    if source == "ema" and session.learning.ema is not None:
+        return session.learning.ema.module
+    raise ValueError(f"Unavailable actor source {source!r}")
+
+
+class ActorSnapshots:
+    """Keep a bounded trailing window of successful actor updates."""
+
+    def __init__(self, cfg: dict, device: torch.device) -> None:
+        self.cfg = cfg
+        self.device = device
+        self._window: list[dict[str, torch.Tensor]] = []
+
+    def update(self, session: Any, *, skipped: bool) -> None:
+        count = self.cfg["count"]
+        if (
+            not count
+            or skipped
+            or session.schedule.policy_updates % self.cfg["interval"]
+        ):
+            return
+        actor = actor_for(session, self.cfg["source"])
+        self._window.append({k: v.clone() for k, v in actor.state_dict().items()})
+        del self._window[:-count]
+
+    def state_dict(self) -> list[dict[str, torch.Tensor]]:
+        return self._window
+
+    def validate_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        if not isinstance(state, list) or len(state) > self.cfg["count"]:
+            raise ValueError("Invalid actor snapshot window")
+
+    def load_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        self.validate_state_dict(state)
+        self._window = [{k: v.to(self.device) for k, v in s.items()} for s in state]

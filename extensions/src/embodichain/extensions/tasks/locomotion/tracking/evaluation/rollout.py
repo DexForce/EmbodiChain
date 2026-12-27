@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import hashlib
+import os
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
 
@@ -77,6 +79,21 @@ def record_trajectory(
         joint_names=env.names,
         tracked_link_names=env.profile.tracked_links,
     )
+
+
+def load_scored_checkpoint(
+    path: Path, load: Callable[[Path], dict]
+) -> tuple[dict, str]:
+    """Map and fingerprint the same checkpoint while training replaces latest.pt."""
+    with path.open("rb") as stream:
+        # torch.load(mmap=True) requires a path. Pin the open inode on Linux
+        # and reject a concurrent replacement elsewhere before scoring.
+        pinned = Path(f"/proc/self/fd/{stream.fileno()}")
+        source = pinned if pinned.is_file() else path
+        state = load(source)
+        if not os.path.samestat(os.fstat(stream.fileno()), source.stat()):
+            raise ValueError("Checkpoint changed while loading. Use a fixed snapshot.")
+        return state, hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def load_policy(env: Any, weights: dict) -> torch.nn.Module:

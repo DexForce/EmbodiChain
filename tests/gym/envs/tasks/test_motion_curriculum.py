@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Real traversal, prediction and measured-state contracts for motion curricula."""
 
@@ -113,7 +101,7 @@ def test_exam_roles_change_only_on_reset_and_track_actual_outcomes():
     assert stats["falls"] == 1 and stats["timeouts"] == 2
     assert c.passes.sum() == 1 and c.falls.sum() == 1
     repeats = c.sample(ids[3:])
-    assert torch.equal(repeats, frames[0].expand(3))
+    assert ((repeats >= frames[0]) & (repeats < c.motion.ends[clips[0]] - 1)).all()
     c.set_progress(4)
     c.sample(ids[:2])
     assert torch.equal(c.exam_mask, ids < 3)
@@ -159,7 +147,7 @@ def test_screen_and_physics_assign_boundary_failure_to_same_origin():
     _step(c, torch.tensor([2]), fall=torch.tensor([True]))
     assert (
         c.falls.nonzero().flatten().tolist()
-        == c._risk.nonzero().flatten().tolist()
+        == c.state_dict()["buffers"]["risk"].nonzero().flatten().tolist()
         == [0]
     )
 
@@ -232,8 +220,8 @@ def test_carry_keeps_one_consistent_real_state_and_resumes_deterministically():
         _step(twin, frames + 1)
     twin.sample(ids)
     assert twin.restore_rows(ids) is None
-    snap["buffers"]["carry_data"][0, 0] = float("nan")
-    with pytest.raises(ValueError, match="carry_data"):
+    snap["carry"]["rows"][0, 0] = float("nan")
+    with pytest.raises(ValueError, match="start cache rows"):
         twin.load_state_dict(snap)
 
 
@@ -272,3 +260,26 @@ def test_practice_bank_sees_clean_history_but_only_exam_policy_is_noise_free():
     )
     assert torch.equal(env._history[:2], env.clean_history[:2])
     assert (env._history[2:] != env.clean_history[2:]).all()
+
+
+def test_review_retires_only_after_a_clean_head_crossing_and_reopens_on_failure():
+    c = _course(
+        16,
+        kind="review",
+        review_share=1.0,
+        reverse_share=0.0,
+        carry_slots=0,
+        refresh_steps=1,
+    )
+    ids = torch.arange(16)
+    c.observe_screen(torch.tensor([0.8, 0.0, 0.0]), c.motion.starts)
+    assert (c.sample(ids) == 0).all()
+    _step(c, torch.full_like(ids, 2))
+    c.sample(ids)
+    assert c.statistics()["review"] == 16
+    # Reopen the bin on a fresh screen. A simultaneous fall outranks a pass.
+    c.observe_screen(torch.tensor([0.8, 0.0, 0.0]), c.motion.starts)
+    assert (c.sample(ids) == 0).all()
+    _step(c, torch.full_like(ids, 2), fall=ids == 0)
+    assert (c.sample(ids) == 0).all()
+    assert c.statistics()["review"] == 48

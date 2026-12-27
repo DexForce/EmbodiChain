@@ -206,6 +206,10 @@ Implementation reference
 
 .. rubric:: Training-clip screening
 
+Compare the same frozen training checkpoint and motion split. A projected
+start requires identical leg clearance settings and capsule geometry.
+The scorer fingerprints the file it loaded, including during checkpoint rotation.
+
 .. currentmodule:: embodichain.extensions.tasks.locomotion.tracking.evaluation.screening
 
 .. autosummary::

@@ -46,6 +46,8 @@ class WindowGraph:
         priority: torch.Tensor | None,
         hard: int,
         flip: int,
+        capture: bool = True,
+        reserve: bool = False,
     ) -> None:
         self.sampler = replay.window_sampler(
             batch,
@@ -55,6 +57,12 @@ class WindowGraph:
         )
         self.flip = flip
         self.mirror = mirror
+        self.uniform = batch - hard if reserve and hard else 0
+        self.capture = capture
+        if not capture:
+            self.filter = self.sampler.select
+            self.fetch = self._fetch
+            return
         self.filter = CUDAGraphCallable(
             self.sampler.select,
             device=replay.device,
@@ -71,6 +79,8 @@ class WindowGraph:
     @property
     def graph_status(self) -> str:
         """Require capture of both selection and data gathering."""
+        if not self.capture:
+            return "eager"
         if self.filter.is_captured and self.fetch.is_captured:
             return "cuda_graph"
         return "eager (warming up)"
@@ -79,6 +89,12 @@ class WindowGraph:
         self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
     ) -> dict[str, torch.Tensor]:
         data = self.sampler.fetch(rows, envs, order)
+        if self.uniform:
+            # Selection places uniform windows first. Track those destinations
+            # through the replay shuffle so the archive cannot replace hard rows.
+            data["uniform_rows"] = torch.nonzero_static(
+                order < self.uniform, size=self.uniform
+            ).flatten()
         if self.flip:
             self.mirror.augment(data, self.flip)
         return data

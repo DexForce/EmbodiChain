@@ -33,14 +33,14 @@ if TYPE_CHECKING:
 
 __all__: list[str] = []
 
-SCHEMA = 8
+SCHEMA = 9
 
 
 def save_weights(path: Path, state: dict) -> None:
     _atomic_write(path, lambda stream: torch.save(state, stream))
 
 
-def evaluation_weights(
+def _ema_weights(
     policy: dict, cfg: dict, ema: dict | None, updates: int, skipped: int
 ) -> dict:
     """Validate EMA state and select exactly the same actor for exports and full runs."""
@@ -76,7 +76,7 @@ def check_schema(state: dict) -> None:
     if state.get("schema") != SCHEMA:
         raise ValueError(
             f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
-            "Use the original training revision to evaluate or resume schema 7 artifacts."
+            "Use the original training revision to evaluate or resume older artifacts."
         )
 
 
@@ -85,8 +85,26 @@ def _check_recipe(state: dict) -> None:
         raise ValueError("Saved learning configuration and training identity differ")
 
 
-def snapshot_average(policy: dict, snapshots: list[dict], count: int) -> dict:
-    """Use the available trailing snapshots and the most recent nonfloating buffers."""
+def evaluation_weights(
+    policy: dict,
+    method: dict,
+    ema: dict | None,
+    updates: int,
+    skipped: int,
+    snapshots: list[dict] | None,
+) -> dict:
+    """Use one actor for training exports and offline evaluation of full states.
+
+    Until a window is available, use the configured live or EMA actor. Retain
+    the last snapshot's normalizers because moments fitted to different data
+    distributions cannot be pooled by averaging their standard deviations.
+    """
+    policy = _ema_weights(policy, method["ema"], ema, updates, skipped)
+    count = method["snapshots"]["count"]
+    if snapshots is None:
+        if count:
+            raise ValueError("Missing actor snapshot window")
+        return policy
     if len(snapshots) > count:
         raise ValueError("Too many actor snapshots")
     if not snapshots:
@@ -103,28 +121,26 @@ def snapshot_average(policy: dict, snapshots: list[dict], count: int) -> dict:
             for t in tensors
         ):
             raise ValueError("Inconsistent actor snapshot shapes or precision")
-        result[name] = (
-            torch.stack(tensors).mean(0)
-            if tensors[0].is_floating_point()
-            else tensors[-1]
-        )
+        if not tensors[0].is_floating_point() or "_norm." in k:
+            result[name] = tensors[-1]
+        else:
+            # A fixed sum order also keeps CPU reloads and GPU exports aligned.
+            average = tensors[0].clone()
+            for tensor in tensors[1:]:
+                average.add_(tensor)
+            result[name] = average.div_(len(tensors))
     return result
 
 
 def _checkpoint_weights(state: dict) -> dict:
     """A skipped optimizer step never contributes to the averaged actor."""
-    weights = evaluation_weights(
+    return evaluation_weights(
         state["policy"],
-        state["config"]["workflow"]["method"]["ema"],
+        state["config"]["workflow"]["method"],
         state.get("ema"),
         state["num_updates"],
         state["trainer"]["num_skipped_updates"],
-    )
-    count = state["config"]["workflow"]["method"].get("snapshots", {}).get("count", 0)
-    return (
-        snapshot_average(weights, state["practice"]["snapshots"], count)
-        if count
-        else weights
+        state.get("practice", {}).get("snapshots"),
     )
 
 

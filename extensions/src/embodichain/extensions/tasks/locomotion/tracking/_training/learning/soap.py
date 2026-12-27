@@ -31,7 +31,7 @@ class ActorSOAP(torch.optim.Optimizer):
 
     APG owns clipping and rejection of nonfinite updates. Vectors and axes wider
     than 4096 keep their original coordinates. The first moment stays in model
-    coordinates, the diagonal second moment follows each basis permutation.
+    coordinates. Refreshes propagate the diagonal second moment into the new basis.
     All statistics and refresh counters belong to the optimizer checkpoint.
     """
 
@@ -111,8 +111,17 @@ class ActorSOAP(torch.optim.Optimizer):
                 # One subspace iteration, ordered by estimated eigenvalue.
                 product = gram @ basis
                 order = (basis * product).sum(0).argsort(descending=True)
-                basis = torch.linalg.qr(product.index_select(1, order)).Q
-                state["variance"] = state["variance"].index_select(axis, order)
+                next_basis = torch.linalg.qr(product.index_select(1, order)).Q
+                # QR rotates the axes as well as permuting them. Propagate the
+                # diagonal covariance without constructing its full Kronecker
+                # product. A permutation alone can leave a zero denominator
+                # under a nonzero projected first moment.
+                overlap = (next_basis.T @ basis).square_()
+                variance = state["variance"]
+                state["variance"] = (
+                    overlap @ variance if axis == 0 else variance @ overlap.T
+                )
+                basis = next_basis
             state["bases"][axis] = basis
 
     @torch.no_grad()
@@ -156,4 +165,9 @@ class ActorSOAP(torch.optim.Optimizer):
                 parameter.add_(direction, alpha=-group["lr"])
                 refresh = step == 1 or step % group["precondition_every"] == 0
                 self._update_factors(state, gradient, 1 - beta2, refresh)
+                if step == 1 and bases:
+                    # The first update is plain Adam. Its diagonal second moment
+                    # cannot be reused after the initial rotation. At this point
+                    # the complete gradient history consists of this one sample.
+                    variance.copy_(_project(gradient, bases).square().mul_(1 - beta2))
         return loss

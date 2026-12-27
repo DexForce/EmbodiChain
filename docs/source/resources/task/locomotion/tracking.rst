@@ -136,7 +136,7 @@ naming rules. Only training sources accept
 .. code-block:: bash
 
    python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic \
-     --corpus "$root/g1" --output outputs/g1-mixed --no-evaluate-final
+ --corpus "$root/g1" --output outputs/g1-mixed --no-evaluate-final
    python "$ex/evaluate.py" outputs/g1-mixed/last.pt --generalization "$root/g1" \
      --num-envs 24 --output outputs/g1-mixed/heldout.json
 
@@ -187,16 +187,19 @@ From the checkout root, set ``bank`` to the prepared G1 corpus directory.
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    bank=outputs/mixed/g1
    out=outputs/g1-mimicnow
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent mimicnow      --corpus "$bank" --seed 0 --max-wall-seconds 900 --output "$out"
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent mimicnow  --corpus "$bank" --seed 0 --output "$out"
    python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
-   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"      --fraction 0.15 --output "$out/screen.json"
+   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"  --fraction 0.15 --output "$out/screen.json"
 
+For a timed run add ``--max-wall-seconds 900`` to the training command.
 The wall limit is checked between collections. Check ``wall_seconds_to_export``
 and ``budget_overrun_seconds`` before comparing runs. Screening, construction,
 refill and saving count toward this time. Final physical evaluation is separate.
 Use ``--segment 0`` for uninterrupted predictions. A paired comparison
 requires the same complete training checkpoint, initial gap and training
-motions. Set ``--start-gap 0`` on both commands to evaluate raw starts.
+motions. Each scorer binds the digest to the open checkpoint. Preserve a
+copy for cross-command comparisons during training. Nonzero gap comparisons
+also require matching capsule geometry. Set ``--start-gap 0`` on both commands to evaluate raw starts.
 The report distinguishes motion-level and recording-level recall, false
 alarms, localization errors and the best attainable recall at the budget.
 Peak risk ranks clips. Practice uses the first predicted failure across all
@@ -210,7 +213,14 @@ historical model windows and per-motion actor starts. A differentiable
 clearance cost affects the actor objective. BlinkMimic 2 begins physical
 full-clip attempts at 2,000 policy updates and adds predicted starts at
 3,000. Its default 6,500 policy updates correspond to 16,250 collections.
-The original reward remains the physical score. Both presets are
+Exam selection mixes boundary uncertainty, real failures and uniform draws.
+The full-clip share changes with predicted failures. Both exam and screening
+actors can be configured independently of the evaluation actor. The default
+BlinkMimic 2 export averages the five most recent EMA snapshots, taken
+500 policy updates apart, and retains the newest normalization statistics.
+Training checkpoint schema 9 stores only occupied start rows and preserves
+the original fallback update on resume. Use older artifacts with the revision
+that created them. The original reward remains the physical score. Both presets are
 EmbodiChain adaptations. See the
 `configuration and ablation examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md>`_
 for the independent sampling shares and export rules.

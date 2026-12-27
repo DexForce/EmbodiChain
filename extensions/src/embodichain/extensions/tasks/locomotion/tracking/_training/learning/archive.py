@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Bounded long-term memory for the world's measured, complete training windows."""
 
@@ -24,6 +12,8 @@ from typing import Any
 import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
+
+from ..._components import archive_count
 
 __all__: list[str] = []
 
@@ -48,7 +38,7 @@ class WindowArchive:
         share: float,
     ) -> None:
         self._batch = batch
-        self._count = max(1, int(batch * share))
+        self._count = archive_count(batch, share)
         self._block = min(batch, 8, max(1, capacity // 24))
         levels = min(6, capacity // self._block)
         self._slots = capacity // (levels * self._block)
@@ -87,7 +77,9 @@ class WindowArchive:
         self._writes[level] += 1
 
     @torch.no_grad()
-    def mix(self, windows: dict[str, torch.Tensor]) -> None:
+    def mix(
+        self, windows: dict[str, torch.Tensor], *, available: torch.Tensor | None = None
+    ) -> None:
         """Inject older rows once, before mirroring. All inputs must be intact."""
         fresh = torch.cat([windows[k][: self._block] for k in self._widths], -1)
         size = self.size
@@ -95,7 +87,10 @@ class WindowArchive:
             count = min(self._count, size)
             kw = dict(generator=self._generator, device=self._data.device)
             src = torch.randint(size, (count,), **kw)
-            dst = torch.randperm(self._batch, **kw)[:count]
+            if available is None:
+                dst = torch.randperm(self._batch, **kw)[:count]
+            else:
+                dst = available[torch.randperm(len(available), **kw)[:count]]
             old = self._data.index_select(0, src).split(list(self._widths.values()), -1)
             for name, payload in zip(self._widths, old, strict=True):
                 windows[name].index_copy_(0, dst, payload)

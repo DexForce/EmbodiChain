@@ -16,7 +16,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
 )
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from ._components import ScreenCfg
-from ._start_state import LegSeparator
+from ._start_state import LegSeparator, start_positions
 from .motion_model import MotionModelStart
 
 __all__: list[str] = []
@@ -54,7 +54,7 @@ class MotionScreen:
         self.context_dim = env.context_dim
         self.friction = getattr(env, "nominal_friction", 1.0)
         self.separator = (
-            LegSeparator(env.kin, env.profile, env.motion_cfg.start_gap)
+            LegSeparator(self.task.kinematics, env.profile, env.motion_cfg.start_gap)
             if env.motion_cfg.start_gap
             else None
         )
@@ -93,14 +93,8 @@ class MotionScreen:
         nxt = unpack_robot_state(predicted)
         obs = task.observation(nxt, action, bias, successor)
         history = torch.cat((history[:, 1:], obs[:, None]), 1)
-        height = (
-            nxt["pos"][:, 2] - successor["pos"][:, 2]
-        ).abs() / task.cfg.height_threshold
-        tilt = (
-            nxt["rot"][:, 2, 2] - successor["rot"][:, 2, 2]
-        ).abs() / task.cfg.tilt_threshold
+        risk = task.failure_margin(nxt, successor)
         body = task.tracking_errors(nxt, successor)["body_pos"].sqrt()
-        risk = torch.maximum(height, tilt)
         finite = (
             torch.isfinite(history).all((1, 2))
             & torch.isfinite(action).all(1)
@@ -135,10 +129,13 @@ class MotionScreen:
             frame, begin, end = (m.starts[clip] + x for x in (origin, begin, end))
             initial = m.frame(frame)
             state = initial.copy()
-            if self.separator is not None:
-                rows = origin == 0
-                state["q"] = state["q"].clone()
-                state["q"][rows] = self.separator.project(state["q"][rows])
+            state["q"] = start_positions(
+                initial["q"],
+                task.kinematics.position_limits,
+                self.separator,
+                origin == 0,
+            )
+            clip_last = m.ends[clip] - 1
             packed = pack_robot_state(state)
             zero = torch.zeros_like(state["q"])
             context = packed.new_zeros(self.batch, self.context_dim)
@@ -164,7 +161,7 @@ class MotionScreen:
                 worst = torch.where(better, margin, worst)
                 where = torch.where(better, frame, where)
                 error = torch.where(score, torch.maximum(error, dist), error)
-                active = active & (frame < end) & (margin <= 1)
+                active = active & (margin <= 1)
                 if store is not None and i % 16 == 0:
                     store(
                         MotionModelStart(
@@ -173,9 +170,11 @@ class MotionScreen:
                             frame,
                             history,
                             action,
-                            active & (frame >= begin),
+                            active & (frame >= begin) & (frame < clip_last),
                         )
                     )
+                # A window endpoint can still start an imagined rollout.
+                active = active & (frame < end)
             clip = clip[:n]
             previous = risk[clip]
             risk.scatter_reduce_(0, clip, worst[:n], "amax")

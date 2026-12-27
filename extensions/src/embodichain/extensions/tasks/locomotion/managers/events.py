@@ -66,6 +66,10 @@ def _randomize_torso_com(
     """Publish the same torso offset to the solver and the replay context."""
     offsets = torch.rand((len(ids), 3), generator=generator, device=env.device)
     env._com_offset[ids] = (2 * offsets - 1) * offsets.new_tensor([0.025, 0.05, 0.05])
+    if env.motion_cfg.randomize_com_once and env.curriculum is not None:
+        # Exams acquire rows in index order, only at reset. Their physical world
+        # stays nominal even when a row later switches from practice to exams.
+        env._com_offset[: env.curriculum.nominal_rows].zero_()
     com = env._default_torso_com[ids].clone()
     com[:, :, :3] += env._com_offset[ids, None]
     env.robot.set_com_pose(com, link_names=[env.profile.torso], env_ids=ids)

@@ -6,48 +6,55 @@
 
 from __future__ import annotations
 
+import random
 from collections.abc import Callable
 from typing import Any
 
 import torch
 
+from ..._start_cache import StartCache
 from ...motion_model import MotionModelStart
 
 __all__: list[str] = []
 
 
-class _Bank:
-    """Keep a single measured or model-generated start per motion in bounded storage."""
+class _Bank(StartCache):
+    """Keep a random start per clip, preferring a complete rollout over tails."""
 
-    def __init__(self, capacity: int, env: Any) -> None:
+    def __init__(
+        self, capacity: int, env: Any, horizon: int, rng: torch.Generator
+    ) -> None:
         task = env.task
-        self.motion = m = env.motion
-        cap = min(m.num_clips, capacity)
-        self.frames = m.starts.new_full((cap,), -1)
-        self.shape = task.cfg.history_steps, task.observation_dim
-        self.widths = (
-            18 + 2 * task.dof,
-            env.context_dim,
-            self.shape[0] * self.shape[1],
-            task.dof,
+        super().__init__(
+            min(env.motion.num_clips, capacity),
+            env.motion,
+            (task.cfg.history_steps, task.observation_dim),
+            dof=task.dof,
+            context_dim=env.context_dim,
+            rank_dtype=torch.float32,
         )
-        self.rows = torch.zeros(cap, sum(self.widths), device=m.device)
-        self.winner = torch.empty_like(self.frames)
+        self.horizon = horizon
+        self.rng = rng
+
+    def validate_state_dict(self, state: dict[str, torch.Tensor]) -> None:
+        self._validate_rows(state)
+        remaining = self.motion.remaining(state["frames"].to(self.frame.device))
+        rank = state["rank"].to(self.frame.device)
+        if (
+            (rank < 0) | (rank > 2) | ((rank >= 1) != (remaining >= self.horizon))
+        ).any():
+            raise ValueError("Invalid actor memory rank")
 
     def insert(
-        self,
-        sample: MotionModelStart,
-        *,
-        priority: torch.Tensor | None = None,
-        best: torch.Tensor | None = None,
+        self, sample: MotionModelStart, mask: torch.Tensor | None = None
     ) -> None:
-        # One write per slot. The greatest valid row ID wins collisions deterministically.
-        valid = (
-            sample.valid & (sample.frame >= 0) & (sample.frame < self.motion.num_frames)
-        )
-        valid &= (
-            self.motion.remaining(sample.frame.clamp(0, self.motion.num_frames - 1)) > 0
-        )
+        m = self.motion
+        frame = sample.frame
+        clips = m.clip_ids(frame.clamp(0, m.num_frames - 1))
+        remaining = m.ends[clips] - frame - 1
+        valid = sample.valid & (frame >= 0) & (frame < m.num_frames) & (remaining > 0)
+        if mask is not None:
+            valid &= mask
         for value in (
             sample.state,
             sample.history,
@@ -55,27 +62,28 @@ class _Bank:
             sample.previous_action,
         ):
             valid &= torch.isfinite(value).flatten(1).all(1)
-        idx = valid.nonzero().flatten()
-        clips = self.motion.clip_ids(sample.frame[idx])
-        slot = clips % len(self.frames)
-        if priority is not None and best is not None:
-            # One independent random key per candidate implements a uniform
-            # reservoir across all windows and chunks, regardless of arrival order.
-            keys = priority[idx]
-            best.scatter_reduce_(0, slot, keys, "amax")
-            take = keys == best[slot]
-            slot, idx = slot[take], idx[take]
-        self.winner[slot] = -1
-        self.winner.scatter_reduce_(0, slot, idx, "amax")
-        keep = self.winner[slot] == idx
-        slot, idx = slot[keep], idx[keep]
-        self.frames[slot] = sample.frame[idx]
-        self.rows[slot] = torch.cat(
+        slot = clips % self.capacity
+        # Independent keys sample uniformly across all insertions. Full starts
+        # outrank short ones even if the final frame is inserted much later.
+        key = torch.rand(frame.shape, device=frame.device, generator=self.rng)
+        key = torch.where(valid, key + (remaining >= self.horizon).float(), -1)
+        self.rank.scatter_reduce_(0, slot, key, "amax")
+        row = torch.arange(len(frame), device=frame.device)
+        chosen = valid & (self.rank[slot] == key)
+        self.winner.scatter_reduce_(
+            0, slot, torch.where(chosen, row, -1), "amax", include_self=False
+        )
+        idx = (self.winner[slot] == row).nonzero().flatten()
+        if not len(idx):
+            return
+        dst = slot[idx]
+        self.frame[dst] = frame[idx]
+        self.allocate()[dst] = torch.cat(
             (
                 sample.state[idx],
+                sample.previous_action[idx],
                 sample.context[idx],
                 sample.history[idx].flatten(1),
-                sample.previous_action[idx],
             ),
             -1,
         )
@@ -85,40 +93,69 @@ class _Bank:
         dest: MotionModelStart,
         offset: int,
         count: int,
-        rng: torch.Generator,
         weights: torch.Tensor | None = None,
+        source_ids: torch.Tensor | None = None,
     ) -> None:
         """Empty banks leave the replay draw intact, including at startup."""
-        if count <= 0:
+        if count <= 0 or self.data is None:
             return
-        filled = self.frames >= 0
+        filled = self.frame >= 0
         mass = filled.float()
         if weights is not None:
-            mass *= weights[self.motion.clip_ids(self.frames.clamp_min(0))]
+            mass *= weights[self.motion.clip_ids(self.frame.clamp_min(0))]
+        if source_ids is not None:
+            # Give each represented source equal probability, even in a
+            # partially filled bank or after direct-mapped slot collisions.
+            sources = source_ids[self.motion.clip_ids(self.frame.clamp_min(0))]
+            sizes = torch.zeros_like(source_ids, dtype=mass.dtype)
+            sizes.scatter_add_(0, sources, mass)
+            mass /= sizes[sources].clamp_min(1)
         cdf = mass.cumsum(0)
         ids = torch.searchsorted(
             cdf,
-            torch.rand(count, device=self.frames.device, generator=rng) * cdf[-1],
+            torch.rand(count, device=self.frame.device, generator=self.rng) * cdf[-1],
             right=True,
         ).clamp_max(len(cdf) - 1)
         valid = filled[ids]
-        dst = torch.arange(offset, offset + count, device=self.frames.device)[valid]
-        src = ids[valid]
-        state, context, history, action = self.rows[src].split(self.widths, -1)
-        dest.frame[dst] = self.frames[src]
-        dest.state[dst] = state
-        dest.context[dst] = context
-        dest.history[dst] = history.reshape(len(dst), *self.shape)
-        dest.previous_action[dst] = action
+        dst = slice(offset, offset + count)
+        state, action, context, history = self.data[ids].split(self.widths, -1)
+        dest.frame[dst] = torch.where(valid, self.frame[ids], dest.frame[dst])
+        dest.state[dst] = torch.where(valid[:, None], state, dest.state[dst])
+        dest.context[dst] = torch.where(valid[:, None], context, dest.context[dst])
+        dest.history[dst] = torch.where(
+            valid[:, None, None], history.reshape(count, *self.shape), dest.history[dst]
+        )
+        dest.previous_action[dst] = torch.where(
+            valid[:, None], action, dest.previous_action[dst]
+        )
+        dest.valid[dst] |= valid
 
 
 class ActorStarts:
     """Mix long-term clip memory, risk priorities and distinct exam/practice origins."""
 
-    def __init__(self, env: Any, cfg: dict, seed: int) -> None:
+    def __init__(
+        self,
+        env: Any,
+        cfg: dict,
+        seed: int,
+        *,
+        horizon: int,
+        source_ids: torch.Tensor | None = None,
+    ) -> None:
         self.cfg = cfg
         self.rng = torch.Generator(device=env.device).manual_seed(seed + 41)
+        self.rounding = random.Random(seed + 42)
         self.risk = torch.zeros_like(env.motion.starts, dtype=torch.float32)
+        self.source_ids = None
+        if source_ids is not None:
+            if (
+                source_ids.shape != self.risk.shape
+                or source_ids.dtype != torch.long
+                or ((source_ids < 0) | (source_ids >= len(source_ids))).any()
+            ):
+                raise ValueError("Expected one source index per motion clip")
+            self.source_ids = source_ids.to(env.device)
         self.banks = {}
         for name, enabled in (
             ("memory", cfg["memory_share"] or cfg["priority_share"]),
@@ -127,24 +164,37 @@ class ActorStarts:
             ("deployment", cfg["deployment_share"]),
         ):
             if enabled:
-                self.banks[name] = _Bank(cfg["capacity"], env)
+                self.banks[name] = _Bank(cfg["capacity"], env, horizon, self.rng)
 
-    def begin_screen(self, horizon: int) -> Callable[[MotionModelStart], None] | None:
-        """Prefer starts that can sustain a full rollout and keep short clips eligible."""
+    def begin_screen(self) -> Callable[[MotionModelStart], None] | None:
+        """Rebuild only the prediction reservoir for the current policy."""
         bank = self.banks.get("deployment")
         if bank is None:
             return None
-        bank.frames.fill_(-1)
-        best = bank.rows.new_full(bank.frames.shape, -1.0)
+        bank.frame.fill_(-1)
+        bank.rank.fill_(-1)
+        return bank.insert
 
-        def store(sample: MotionModelStart) -> None:
-            full = bank.motion.remaining(sample.frame) >= horizon
-            priority = torch.rand(
-                sample.frame.shape, device=bank.frames.device, generator=self.rng
-            )
-            bank.insert(sample, priority=priority + full.float(), best=best)
+    @torch.no_grad()
+    def record(
+        self, sample: MotionModelStart, exam: torch.Tensor, updates: int
+    ) -> None:
+        """Record measured pre-action states only when the exam mixture is active."""
+        if updates >= self.cfg["exam_start"] and "exam" in self.banks:
+            self.banks["exam"].insert(sample, exam)
+            self.banks["practice"].insert(sample, ~exam)
 
-        return store
+    def _counts(self, size: int, *shares: float) -> list[int]:
+        # Systematic rounding avoids starving small batches without drawing
+        # CUDA scalars to the host. A shared offset keeps quotas disjoint.
+        offset = self.rounding.random()
+        counts = []
+        for share in shares:
+            offset += size * share
+            count = int(offset)
+            counts.append(count)
+            offset -= count
+        return counts
 
     @torch.no_grad()
     def mix(self, start: MotionModelStart, updates: int) -> MotionModelStart:
@@ -153,35 +203,39 @@ class ActorStarts:
         if "memory" in banks:
             banks["memory"].insert(start)
         deployment = (
-            int(n * cfg["deployment_share"])
+            self._counts(n, cfg["deployment_share"])[0]
             if updates >= cfg["deployment_start"]
             else 0
         )
         real = n - deployment
         if deployment:
-            banks["deployment"].replace(start, real, deployment, self.rng)
-        exam = int(real * cfg["exam_share"]) if updates >= cfg["exam_start"] else 0
-        memory = int(real * cfg["memory_share"])
-        priority = int(real * cfg["priority_share"])
+            banks["deployment"].replace(start, real, deployment)
+        use_exam = cfg["exam_share"] and updates >= cfg["exam_start"]
+        memory, priority, exam = self._counts(
+            real,
+            cfg["memory_share"],
+            cfg["priority_share"],
+            cfg["exam_share"] if use_exam else 0,
+        )
         if memory + priority:
-            banks["memory"].replace(start, 0, memory, self.rng)
-            banks["memory"].replace(
-                start, memory, priority, self.rng, 1e-3 + self.risk.square()
-            )
+            banks["memory"].replace(start, 0, memory, source_ids=self.source_ids)
+            if priority:
+                banks["memory"].replace(
+                    start, memory, priority, 1e-3 + self.risk.square()
+                )
         offset = memory + priority
-        if exam:
-            banks["exam"].replace(start, offset, exam, self.rng)
-            banks["practice"].replace(
-                start, offset + exam, real - offset - exam, self.rng
-            )
+        if use_exam:
+            banks["exam"].replace(start, offset, exam)
+            banks["practice"].replace(start, offset + exam, real - offset - exam)
         return start
 
     def state_dict(self) -> dict:
-        """Persist actual populated rows and the sampling stream."""
+        """Persist actual populated rows and the sampling streams."""
         return dict(
             rng=self.rng.get_state(),
-            risk=self.risk,
-            banks={k: (v.frames, v.rows) for k, v in self.banks.items()},
+            rounding=self.rounding.getstate(),
+            risk=self.risk.clone(),
+            banks={k: v.state_dict() for k, v in self.banks.items()},
         )
 
     def validate_state_dict(self, state: dict) -> None:
@@ -193,30 +247,14 @@ class ActorStarts:
         ):
             raise ValueError("Invalid actor memory identity or risk")
         torch.Generator(device=self.rng.device).set_state(state["rng"].cpu())
+        random.Random(0).setstate(state["rounding"])
         for name, bank in self.banks.items():
-            frames, rows = state["banks"][name]
-            if (
-                frames.dtype != torch.long
-                or rows.dtype != bank.rows.dtype
-                or frames.shape != bank.frames.shape
-                or rows.shape != bank.rows.shape
-                or (frames < -1).any()
-                or (frames >= bank.motion.num_frames).any()
-                or not torch.isfinite(rows).all()
-            ):
-                raise ValueError("Invalid actor memory rows")
-            frame = frames.to(bank.frames.device)
-            idx = (frame >= 0).nonzero().flatten()
-            if (bank.motion.remaining(frame[idx]) < 1).any() or not torch.equal(
-                bank.motion.clip_ids(frame[idx]) % len(frame), idx
-            ):
-                raise ValueError("Invalid actor memory frame ownership")
+            bank.validate_state_dict(state["banks"][name])
 
     def load_state_dict(self, state: dict) -> None:
         self.validate_state_dict(state)
         self.rng.set_state(state["rng"].cpu())
+        self.rounding.setstate(state["rounding"])
         self.risk.copy_(state["risk"])
         for name, bank in self.banks.items():
-            frames, rows = state["banks"][name]
-            bank.frames.copy_(frames)
-            bank.rows.copy_(rows)
+            bank.load_state_dict(state["banks"][name])

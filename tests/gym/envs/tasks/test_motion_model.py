@@ -127,6 +127,7 @@ def _physical_fixture():
         single_observation_space=source.single_observation_space,
         single_action_space=source.single_action_space,
         motion_cfg=SimpleNamespace(observation_noise=False),
+        curriculum=None,
         profile=SimpleNamespace(model_weights=()),
         policy_dimensions=dict(
             history_dim=task.observation_dim * task.cfg.history_steps,
@@ -1208,6 +1209,7 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
         profile=SimpleNamespace(root="pelvis", torso="torso_link"),
         _root_com=torch.zeros(3, 3),
         _torso_com_initialized=False,
+        curriculum=None,
         robot=Mock(),
         sim=Mock(),
         device="cpu",
@@ -1238,6 +1240,16 @@ def test_partial_reset_keeps_initial_com_and_resamples_other_context() -> None:
     ):
         assert torch.equal(old[[0, 2]], new[[0, 2]]) and not torch.equal(old[1], new[1])
     assert not env._root_com.any()
+    env._torso_com_initialized = False
+    env.curriculum = SimpleNamespace(nominal_rows=2)
+    randomize_motion_context(env, torch.arange(3))
+    initial = env._com_offset.clone()
+    assert not initial[:2].any() and initial[2].any()
+    torch.testing.assert_close(
+        env.robot.set_com_pose.call_args.args[0][:, 0, :3], initial
+    )
+    randomize_motion_context(env, torch.tensor([1]))
+    assert torch.equal(initial, env._com_offset)
     env.motion_cfg.randomize_com_once = False
     env.profile.root = env.profile.torso
     randomize_motion_context(env, torch.tensor([0]))

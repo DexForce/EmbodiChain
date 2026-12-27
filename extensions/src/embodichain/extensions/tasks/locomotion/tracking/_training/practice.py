@@ -14,6 +14,8 @@ import torch
 
 from .._components import ScreenCfg
 from .._screen import MotionScreen
+from ..motion_model import MotionModelStart
+from .learning.ema import ActorSnapshots, actor_for
 from .learning.starts import ActorStarts
 
 __all__: list[str] = []
@@ -41,30 +43,132 @@ def mirror_pairs(split: Any) -> torch.Tensor:
     return torch.tensor(pairs, dtype=torch.long).reshape(-1, 2)
 
 
-class Practice:
-    """Apply an optional lesson only between completed optimizer updates."""
+class ProgressClock:
+    """Track measured difficulty independently of the consumers of its milestones."""
 
-    def __init__(self, session: Any) -> None:
+    def __init__(self, flow: dict) -> None:
+        self.peak = 0
+        self.t0 = self.t1 = None
+        self.fallback = max(
+            1, math.ceil(flow["collections"] * flow["updates_per_collect"] * 0.8)
+        )
+
+    def observe(self, course: Any, updates: int, first: int, wall_limit: float) -> None:
+        fallback = updates >= self.fallback or time.perf_counter() >= wall_limit
+        if self.t1 or (updates % 50 and not fallback):
+            return
+        active = int(course.active_clips())
+        self.peak = max(self.peak, active)
+        if updates >= first and active < 0.95 * self.peak and not self.t0:
+            self.t0 = updates
+        if (self.t0 and active < 0.82 * self.peak) or fallback:
+            self.t1 = updates
+            self.t0 = self.t0 or updates
+
+    def rate(self, updates: int) -> float:
+        """State-triggered boost, cosine taper, then inverse-time tail."""
+        if not self.t1:
+            return 3.0
+        u = min(1.0, max(0.0, (updates - self.t1) / (0.2 * self.t1)))
+        return (2.0 + math.cos(math.pi * u)) * min(1.0, 1.2 * self.t1 / max(updates, 1))
+
+    def state_dict(self) -> dict:
+        return dict(peak=self.peak, t0=self.t0, t1=self.t1, fallback=self.fallback)
+
+    def validate_state_dict(self, state: dict) -> None:
+        if not (
+            type(state["fallback"]) is int
+            and state["fallback"] > 0
+            and type(state["peak"]) is int
+            and state["peak"] >= 0
+            and all(
+                t is None or (type(t) is int and t > 0)
+                for t in (state["t0"], state["t1"])
+            )
+            and (not state["t1"] or (state["t0"] and state["t1"] >= state["t0"]))
+        ):
+            raise ValueError("Invalid practice clock")
+
+    def load_state_dict(self, state: dict) -> None:
+        self.validate_state_dict(state)
+        self.peak, self.t0, self.t1 = state["peak"], state["t0"], state["t1"]
+        self.fallback = state["fallback"]
+
+
+class PhysicalCollection:
+    """Select exam actions and preserve pre-reset origins for measured starts."""
+
+    def __init__(self, session: Any, starts: ActorStarts | None) -> None:
+        self.course = session.env.curriculum
+        self.starts = starts if starts is not None and "exam" in starts.banks else None
+        self.origins = None
+
+    def actions(
+        self, session: Any, obs: torch.Tensor, action: torch.Tensor
+    ) -> torch.Tensor:
+        course = self.course
+        if course is None:
+            return action
+        updates = session.schedule.policy_updates
+        course.set_progress(updates)
+        cfg = course.cfg
+        if cfg.kind != "exam" or updates < cfg.exam_start:
+            return action
+        if self.starts is not None and updates >= self.starts.cfg["exam_start"]:
+            self.origins = course.exam_mask.clone(), session.env.clean_history.clone()
+        if cfg.actor == "live" or not updates:
+            return action
+        return torch.where(
+            course.exam_mask[:, None], actor_for(session, cfg.actor)(obs), action
+        )
+
+    def record(self, before: dict, step: Any, updates: int) -> None:
+        if self.origins is None:
+            return
+        exam, history = self.origins
+        self.origins = None
+        start = MotionModelStart(
+            step.state,
+            before["context"],
+            before["frame"],
+            history,
+            before["previous_action"],
+            step.extras["usable"],
+        )
+        self.starts.record(start, exam, updates)
+
+
+class Practice:
+    """Coordinate independent components only at the specified update boundaries."""
+
+    def __init__(self, session: Any, sources: tuple[str, ...] = ()) -> None:
         flow = session.workflow
         method = flow["method"]
         self.screen_cfg = ScreenCfg(**method["screen"])
         self.screen = None
-        self.snapshots: list[dict[str, torch.Tensor]] = []
-        self.window = method["snapshots"]
-        self.peak = 0
-        self.t0 = self.t1 = None
+        self.snapshots = ActorSnapshots(method["snapshots"], session.env.device)
+        self.clock = ProgressClock(flow)
         self.last_screen = 0
         self.adaptive = method["lr_schedule"]["adaptive"]
         self.wall_fallback = math.inf
         self.deadline = math.inf
-        self.fallback = max(
-            1, math.ceil(flow["collections"] * flow["updates_per_collect"] * 0.8)
-        )
         self.starts = None
         if any(v for k, v in method["starts"].items() if k.endswith("_share")):
-            self.starts = ActorStarts(session.env, method["starts"], flow["seed"])
+            source_ids = None
+            if sources and method["starts"]["balance_sources"]:
+                groups = {source: i for i, source in enumerate(sorted(set(sources)))}
+                source_ids = torch.tensor(
+                    [groups[s] for s in sources], device=session.env.device
+                )
+            self.starts = ActorStarts(
+                session.env,
+                method["starts"],
+                flow["seed"],
+                horizon=flow["horizon"],
+                source_ids=source_ids,
+            )
+        self.collection = PhysicalCollection(session, self.starts)
         self.cost = method["actor_cost"]
-        self.device = session.env.device
 
     def before(self, session: Any) -> None:
         updates = session.schedule.policy_updates
@@ -75,61 +179,34 @@ class Practice:
                 else 0.0
             )
         if self.adaptive:
-            session.learning.boost = self.rate(updates)
-
-    def rate(self, updates: int) -> float:
-        """State-triggered boost, cosine taper, then inverse-time tail."""
-        if not self.t1:
-            return 3.0
-        u = min(1.0, max(0.0, (updates - self.t1) / (0.2 * self.t1)))
-        return (2.0 + math.cos(math.pi * u)) * min(1.0, 1.2 * self.t1 / max(updates, 1))
+            session.learning.boost = self.clock.rate(updates)
 
     @torch.no_grad()
     def after(self, session: Any, stats: dict) -> None:
         updates = session.schedule.policy_updates
         course = session.env.curriculum
-        if (
-            self.window["count"]
-            and updates % self.window["interval"] == 0
-            and not stats.get("apg/skipped_update", 0)
-        ):
-            self.snapshots.append(
-                {
-                    k: v.detach().clone()
-                    for k, v in session.policy.actor.state_dict().items()
-                }
-            )
-            del self.snapshots[: -self.window["count"]]
+        self.snapshots.update(session, skipped=bool(stats.get("apg/skipped_update", 0)))
         cfg = self.screen_cfg
-        fallback = updates >= self.fallback or time.perf_counter() >= self.wall_fallback
-        if self.adaptive and not self.t1 and (updates % 50 == 0 or fallback):
-            active = int(course.active_clips())
-            self.peak = max(self.peak, active)
-            if updates >= cfg.first and active < 0.95 * self.peak and not self.t0:
-                self.t0 = updates
-            if (self.t0 and active < 0.82 * self.peak) or fallback:
-                self.t1 = updates
-                self.t0 = self.t0 or updates
+        triggered = cfg.every and cfg.trigger == "physical"
+        if self.adaptive or triggered:
+            self.clock.observe(
+                course, updates, cfg.first if triggered else 0, self.wall_fallback
+            )
         if (
             not cfg.every
-            or (updates < cfg.first and not (self.adaptive and self.t1))
+            or (not self.clock.t0 if triggered else updates < cfg.first)
             or time.perf_counter() >= self.deadline
-            or (self.adaptive and not self.t0)
             or (self.last_screen and updates - self.last_screen < cfg.every)
         ):
             return
         start = time.perf_counter()
-        ema = session.learning.ema
         if self.screen is None:
-            actor = ema.module if ema is not None else session.policy.actor
+            actor = actor_for(session, cfg.actor)
             self.screen = MotionScreen(session.env, session.model, actor, cfg)
-        store = (
-            self.starts.begin_screen(session.workflow["horizon"])
-            if self.starts
-            else None
-        )
+        store = self.starts.begin_screen() if self.starts else None
         outcome = self.screen.run(store)
         if course is not None:
+            course.set_progress(updates)
             course.observe_screen(outcome.risk, outcome.practice_frame)
         if self.starts:
             self.starts.risk.copy_(outcome.risk)
@@ -143,39 +220,26 @@ class Practice:
                 predicted_failures=failures,
                 seconds=elapsed,
                 policy_updates=updates,
-                t0=self.t0,
-                t1=self.t1,
+                t0=self.clock.t0,
+                t1=self.clock.t1,
             ),
         )
 
     def state_dict(self) -> dict:
         return dict(
-            peak=self.peak,
-            t0=self.t0,
-            t1=self.t1,
+            **self.clock.state_dict(),
             last_screen=self.last_screen,
-            snapshots=self.snapshots,
+            snapshots=self.snapshots.state_dict(),
         )
 
     def validate_state_dict(self, state: dict) -> None:
-        if not (
-            type(state["last_screen"]) is int
-            and state["last_screen"] >= 0
-            and type(state["peak"]) is int
-            and state["peak"] >= 0
-            and all(
-                t is None or (type(t) is int and t > 0)
-                for t in (state["t0"], state["t1"])
-            )
-            and (not state["t1"] or (state["t0"] and state["t1"] >= state["t0"]))
-            and len(state["snapshots"]) <= self.window["count"]
-        ):
-            raise ValueError("Invalid practice clock or actor snapshot count")
+        if type(state["last_screen"]) is not int or state["last_screen"] < 0:
+            raise ValueError("Invalid screening progress")
+        self.clock.validate_state_dict(state)
+        self.snapshots.validate_state_dict(state["snapshots"])
 
     def load_state_dict(self, state: dict) -> None:
         self.validate_state_dict(state)
-        self.t0, self.t1 = state["t0"], state["t1"]
-        self.last_screen, self.peak = state["last_screen"], state["peak"]
-        self.snapshots = [
-            {k: v.to(self.device) for k, v in s.items()} for s in state["snapshots"]
-        ]
+        self.clock.load_state_dict(state)
+        self.last_screen = state["last_screen"]
+        self.snapshots.load_state_dict(state["snapshots"])

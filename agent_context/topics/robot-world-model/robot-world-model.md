@@ -124,7 +124,7 @@ applies the method's model, mirroring, window selection, optimizer and decay
 rules. All deployments honor profile `absolute_joints` unless full reference
 residuals are enabled. `_storage/identity.py` binds controls to the robot.
 `_storage/checkpoint.py` persists the resolved deployment. `evaluation/runner.py`
-loads schema 8 artifacts and records the training identity for curve comparisons.
+loads schema 9 artifacts and records the training identity for curve comparisons.
 `evaluation/physical.py` collects the same pre-reset successors for task and
 contact scoring. `evaluation/protocol.py` reads the optional contact score, library
 counts and anchor path from `env.extensions.motion_evaluation` independently
@@ -187,9 +187,11 @@ Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
 Both sampling paths use the same transition validity and gather operations.
 `replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
 `execution.py` owns capture boundaries and fallback reporting.
-`ema.py` selects the evaluation actor and buffers. Both evaluators use
+`ema.py` owns actor averaging and snapshot capture. Training exports and
+both evaluators apply the same selection rule in `_storage/checkpoint.py`.
+Both evaluators use
 `_storage/checkpoint.py:load_evaluation_state`. EMA follows successful
-projected actor updates. Collection uses live weights. For paired ablations,
+projected actor updates. Ordinary collection uses live weights. Exam and screening actors are explicit. For paired ablations,
 `session.py` isolates policy initialization, replay starts and exploration.
 Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
@@ -197,8 +199,10 @@ setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.
 Full checkpoints include EMA state when enabled. For the MimicNow and
 BlinkMimic 2 presets, keep physical evidence in `tracking/_curriculum.py`,
-model windows and actor starts in separate `_training/learning/` stores,
-and schedules in `_training/practice.py`. Only measured transitions can
+review and exam sampling in `_review.py` and `_exam.py`, and sparse
+state storage in `_start_cache.py`. Keep model windows and actor starts
+in separate `_training/learning/` stores. `_training/practice.py` owns
+collection roles and the measured progress clock. Only measured transitions can
 train the world model. `evaluation/screening.py` audits a frozen model
 on the training split. Never use held-out outcomes as practice signals.
 Use the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md)

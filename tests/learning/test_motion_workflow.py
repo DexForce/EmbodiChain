@@ -539,6 +539,7 @@ def test_tilt_priority_stops_at_clip_boundary():
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
 def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
+    from embodichain.extensions.models.dynamics.rwm import TransitionReplay
     from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
@@ -571,7 +572,8 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
         model=model, optimizer=torch.optim.Adam(model.parameters())
     )
     method = TrackingMethod(cfg["workflow"])
-    method.bind(SimpleNamespace(device=torch.device("cpu")), actor, algo, learner, None)
+    replay = TransitionReplay(method.horizon, 1, 4, 4)
+    method.bind(SimpleNamespace(device=replay.device), actor, algo, learner, replay)
     mu, adam = algo.optimizer.param_groups
     assert mu["params"] == [actor.encoder[1].weight]
     assert set(adam["params"]) == set(actor.parameters()) - {actor.encoder[1].weight}
@@ -1102,6 +1104,75 @@ def test_soap_uses_actor_groups_and_resumes_across_basis_refresh(
             torch.testing.assert_close(basis.T @ basis, torch.eye(basis.shape[0]))
 
 
+def test_soap_preserves_adam_for_a_single_active_gradient_coordinate():
+    """Changing basis must not lose variance along the sole active direction."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.soap import (
+        ActorSOAP,
+    )
+
+    actor = torch.nn.Module()
+    actor.encoder = torch.nn.Linear(2, 2, bias=False)
+    actor.decoder = torch.nn.Linear(2, 2, bias=False)
+    weight = actor.decoder.weight
+    weight.detach().zero_()
+    reference = torch.nn.Parameter(torch.zeros_like(weight))
+    settings = dict(lr=0.0006, betas=(0.9, 0.95))
+    adam = torch.optim.Adam([reference], **settings)
+    soap = ActorSOAP(actor, torch.optim.Adam(actor.parameters(), **settings))
+    for value in (0.1, 0.0):
+        weight.grad = reference.grad = torch.diag(torch.tensor([0.0, value]))
+        adam.step()
+        soap.step()
+        torch.testing.assert_close(weight, reference, rtol=1e-6, atol=1e-9)
+
+
+def test_soap_rotates_second_moments_on_subsequent_refreshes():
+    """Compare repeated QR refreshes against an explicit 4-by-4 covariance."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.soap import (
+        ActorSOAP,
+    )
+
+    actor = torch.nn.Module()
+    actor.encoder = torch.nn.Linear(2, 2, bias=False)
+    actor.decoder = torch.nn.Linear(2, 2, bias=False)
+    weight = actor.decoder.weight
+    weight.detach().zero_()
+    lr, b1, b2 = 0.0006, 0.9, 0.95
+    optimizer = ActorSOAP(
+        actor,
+        torch.optim.Adam(actor.parameters(), lr=lr, betas=(b1, b2)),
+        precondition_every=2,
+    )
+    # Rotate both axes without directly exciting (0, 0). A stale variance in
+    # that component can make momentum explode on the following zero gradient.
+    weight.grad = torch.diag(torch.tensor([0.0, 0.1]))
+    optimizer.step()
+    target = -lr * weight.grad.sign()
+    mean = (1 - b1) * weight.grad.flatten()
+    covariance = torch.diag((1 - b2) * weight.grad.flatten().square())
+    for step in range(2, 8):
+        gradient = (
+            torch.tensor([[0.0, 0.1], [0.1, 0.1]])
+            if step % 2 == 0
+            else torch.zeros_like(weight)
+        )
+        bases = optimizer.state[weight]["bases"]
+        rotation = torch.kron(bases[0].contiguous(), bases[1].contiguous())
+        mean = b1 * mean + (1 - b1) * gradient.flatten()
+        covariance = b2 * covariance + (1 - b2) * torch.outer(
+            gradient.flatten(), gradient.flatten()
+        )
+        variance = (rotation.T @ covariance @ rotation).diagonal()
+        covariance = rotation @ torch.diag(variance) @ rotation.T
+        update = (rotation.T @ mean / (1 - b1**step)) / (
+            (variance / (1 - b2**step)).sqrt() + 1e-8
+        )
+        target -= lr * (rotation @ update).reshape_as(weight)
+        weight.grad = gradient
+        optimizer.step()
+        torch.testing.assert_close(weight, target, rtol=1e-5, atol=1e-9)
+
+
 @pytest.mark.parametrize("average", [False, True])
 def test_actor_commutes_with_mirror_after_optimizer_update(average) -> None:
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
@@ -1324,6 +1395,7 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
     cfg = {"enabled": True, "evaluation": "ema"}
     world.workflow = {"method": {"ema": cfg, "snapshots": {"count": 0}}}
     world.learning = SimpleNamespace(ema=ema)
+    world.practice = SimpleNamespace(snapshots=SimpleNamespace(state_dict=list))
 
     initial = policy.actor.weight.detach().clone()
     for i in range(4):
@@ -1465,7 +1537,7 @@ def test_recipe_uses_verified_mirror_pairs_only():
     assert mirror_pairs(split).tolist() == [[0, 1]]
 
 
-def test_blink_second_generation_phases_and_checkpoint_average():
+def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
         TrackingMethod,
     )
@@ -1473,14 +1545,22 @@ def test_blink_second_generation_phases_and_checkpoint_average():
         Practice,
     )
     from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
-        snapshot_average,
+        load_evaluation_state,
+        SCHEMA,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
     )
     from embodichain.extensions.tasks.locomotion.tracking._config import compose
 
     spec = dict(
         trainer={"gym_config": _deployment("g1")}, workflow={"preset": "blinkmimic_v2"}
     )
-    flow = compose(spec, Path.cwd())["workflow"]
+    config = compose(spec, Path.cwd())
+    flow = config["workflow"]
+    assert config["algorithm"]["cfg"]["optimizer"]["learning_rate"] == pytest.approx(
+        0.00064
+    )
     assert flow["collections"] * flow["updates_per_collect"] == 6500
     method = TrackingMethod(flow)
     method.boost = 1.0
@@ -1494,31 +1574,60 @@ def test_blink_second_generation_phases_and_checkpoint_average():
         method.update_rates(clock, [(opt, [1.0])], opt)
         assert method.algorithm.cfg.critic_epochs == epochs
     assert opt.param_groups[0]["lr"] == pytest.approx(0.3)
-    run = SimpleNamespace(
-        workflow=flow,
-        env=SimpleNamespace(device="cpu", curriculum=None),
-        policy=SimpleNamespace(actor=actor),
-        schedule=clock,
-    )
+    policy = torch.nn.Module()
+    policy.actor = actor
+    policy.critic = torch.nn.Linear(1, 1)
+    actor.obs_norm = torch.nn.Module()
+    actor.obs_norm.register_buffer("mean", torch.zeros(1))
+    ema = torch.optim.swa_utils.AveragedModel(actor)
+    run = object.__new__(MotionTraining)
+    run.workflow = flow
+    run.env = SimpleNamespace(device="cpu", curriculum=None)
+    run.policy = policy
+    run.learning = SimpleNamespace(ema=ema)
+    run.schedule = clock
+    run.trainer = SimpleNamespace(num_updates=6500, num_skipped_updates=1)
     flow["method"]["starts"].update(deployment_share=0.0, exam_share=0.0)
     flow["method"]["screen"]["every"] = 0
     plan = Practice(run)
-    for i in range(1, 8):
+    # Intervening updates and a skipped step on the boundary must be ignored.
+    for i in range(34, 66):
         clock.policy_updates = 100 * i
         with torch.no_grad():
-            actor.weight.fill_(i)
-        plan.after(run, {"apg/skipped_update": float(i == 6)})
-    resumed = Practice(run)
-    resumed.load_state_dict(plan.state_dict())
-    policy = {
-        "actor.weight": actor.weight,
-        "actor.count": actor.count,
-        "critic.bias": torch.tensor(3.0),
-    }
-    result = snapshot_average(policy, resumed.snapshots, 5)
-    assert result["actor.weight"].item() == pytest.approx((2 + 3 + 4 + 5 + 7) / 5)
-    assert result["actor.count"].item() == 10
-    assert result["critic.bias"].item() == 3 and actor.weight.item() == 7
+            actor.weight.fill_(-i)
+            ema.module.weight.fill_(i)
+            ema.module.obs_norm.mean.fill_(i)
+            ema.module.count.fill_(i)
+        plan.after(run, {"apg/skipped_update": float(i == 60)})
+    ema.n_averaged.fill_(6499)
+    run.practice = Practice(run)
+    run.practice.load_state_dict(plan.state_dict())
+    result = run.evaluation_weights()
+    assert result["actor.weight"].item() == pytest.approx((40 + 45 + 50 + 55 + 65) / 5)
+    assert result["actor.obs_norm.mean"].item() == 65
+    assert result["actor.count"].item() == 65
+    assert actor.weight.item() == -65
+    torch.testing.assert_close(result["critic.bias"], policy.critic.bias)
+    state = dict(
+        schema=SCHEMA,
+        purpose="training",
+        method="blinkmimic_v2",
+        run_id="test",
+        num_updates=6500,
+        schedule={"iterations": 16250},
+        identity={"training": canonical_recipe(config)},
+        gym_config={},
+        config=config,
+        trainer={"num_skipped_updates": 1},
+        policy=policy.state_dict(),
+        ema=ema.state_dict(),
+        practice=plan.state_dict(),
+    )
+    path = tmp_path / "latest.pt"
+    save_weights(path, state)
+    torch.testing.assert_close(
+        load_evaluation_state(path)["policy"], result, rtol=0, atol=0
+    )
 
 
 def test_mimicnow_clock_triggers_only_on_measured_evidence():
@@ -1537,7 +1646,9 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
     flow["method"]["starts"].update(memory_share=0.0, priority_share=0.0)
     evidence = iter([100, 94, 81])
     course = SimpleNamespace(
-        active_clips=lambda: next(evidence), observe_screen=lambda *args: None
+        active_clips=lambda: next(evidence),
+        set_progress=lambda _: None,
+        observe_screen=lambda *args: None,
     )
     run = SimpleNamespace(
         workflow=flow,
@@ -1548,6 +1659,11 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
         record=lambda *args: None,
     )
     plan = Practice(run)
+    flow["collections"] = 6000
+    resumed = Practice(run)
+    assert resumed.clock.fallback == 1920
+    resumed.load_state_dict(plan.state_dict())
+    assert resumed.clock.fallback == 19200
     plan.screen = SimpleNamespace(
         run=lambda store: SimpleNamespace(
             risk=torch.ones(200), practice_frame=torch.zeros(200, dtype=torch.long)
@@ -1556,10 +1672,15 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
     for update in (450, 500, 550):
         run.schedule.policy_updates = update
         plan.after(run, {})
-    assert (plan.peak, plan.t0, plan.t1, plan.last_screen) == (100, 500, 550, 500)
-    assert plan.rate(550) == pytest.approx(3)
-    assert plan.rate(660) == pytest.approx(1)
-    assert plan.rate(1320) == pytest.approx(0.5)
+    assert (plan.clock.peak, plan.clock.t0, plan.clock.t1, plan.last_screen) == (
+        100,
+        500,
+        550,
+        500,
+    )
+    assert plan.clock.rate(550) == pytest.approx(3)
+    assert plan.clock.rate(660) == pytest.approx(1)
+    assert plan.clock.rate(1320) == pytest.approx(0.5)
 
 
 def test_actor_ema_preserves_discrete_reflection_indices():

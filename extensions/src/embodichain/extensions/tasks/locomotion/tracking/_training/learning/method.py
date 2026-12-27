@@ -110,11 +110,10 @@ class TrackingMethod:
             optimizer.register_step_post_hook(lambda *_: self.tied.project())
 
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
-        self.replay = replay
         sampling = self.cfg["sampling"]
-        self.priority = None
+        priority = None
         if self.hard:
-            self.priority = tilted_frames(
+            priority = tilted_frames(
                 env.motion, sampling["lookahead"], sampling["tilt_threshold"]
             )
         archive = self.cfg["archive"]
@@ -123,40 +122,33 @@ class TrackingMethod:
             if archive["share"]
             else None
         )
-        self._windows = None
-        if env.device.type == "cuda" and self.execution["replay_cuda_graph"]:
-            self._windows = WindowGraph(
-                replay,
-                self.batch,
-                self.horizon,
-                mirror=self.mirror,
-                priority=self.priority,
-                hard=self.hard,
-                flip=self.flip if self.archive is None else 0,
-            )
+        self._windows = WindowGraph(
+            replay,
+            self.batch,
+            self.horizon,
+            mirror=self.mirror if self.archive is None else None,
+            priority=priority,
+            hard=self.hard,
+            flip=self.flip if self.archive is None else 0,
+            capture=env.device.type == "cuda" and self.execution["replay_cuda_graph"],
+            reserve=self.archive is not None,
+        )
 
     @property
     def replay_status(self) -> str:
         """Report graph coverage for the complete-window sampler."""
-        return self._windows.graph_status if self._windows is not None else "eager"
+        return self._windows.graph_status
 
     def windows(self) -> dict[str, torch.Tensor]:
         """Select intact rows before augmentation and measured-data statistics."""
-        if self._windows is not None:
-            windows = self._windows()
-            if self.archive is None:
-                return windows
-        else:
-            windows = self.replay.sample_complete_windows(
-                self.batch,
-                self.horizon,
-                preferred_frames=self.priority,
-                preferred_count=self.hard,
-            )
+        windows = self._windows()
         if self.archive is not None:
-            self.archive.mix(windows)
-        if self.flip:
-            self.mirror.augment(windows, self.flip)
+            # Graph outputs are reused on replay. Do not remove the captured
+            # lookup from the original mapping or mutate the lookup itself.
+            windows = windows.copy()
+            self.archive.mix(windows, available=windows.pop("uniform_rows", None))
+            if self.flip:
+                self.mirror.augment(windows, self.flip)
         return windows
 
     def update_rates(

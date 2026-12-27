@@ -129,7 +129,13 @@ def _override(
         ):
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"{field} must be a string or null")
-        elif isinstance(default, float):
+        elif field == "workflow.method.world_model.semi_implicit" and value is None:
+            base[key] = None
+            continue
+        elif (
+            isinstance(default, float)
+            or field == "workflow.method.world_model.semi_implicit"
+        ):
             if type(value) not in (float, int) or not math.isfinite(value):
                 raise ValueError(f"{field} must be a finite number")
             value = float(value)
@@ -275,16 +281,29 @@ def _validate_components(config: dict, opts: dict) -> None:
     if method["symmetry"]["average_actor"] and method["symmetry"]["tie_actor"]:
         raise ValueError("Choose either tied weights or actor reflection averaging")
     starts, screen = method["starts"], method["screen"]
-    if starts["deployment_share"] and not screen["every"]:
-        raise ValueError("Deployment starts require world-model screening")
+    if (starts["deployment_share"] or starts["priority_share"]) and not screen["every"]:
+        raise ValueError("Deployment and priority starts require world-model screening")
+    if curriculum.exam_risk_ramp and (curriculum.kind != "exam" or not screen["every"]):
+        raise ValueError("The risk-based exam share requires exams and screening")
     if starts["exam_share"] and curriculum.kind != "exam":
         raise ValueError("Exam starts require a physical exam curriculum")
-    if method["lr_schedule"]["adaptive"] and (
-        not screen["every"] or curriculum.kind == "none"
+    physical_clock = screen["every"] and screen["trigger"] == "physical"
+    if (
+        method["lr_schedule"]["adaptive"] or physical_clock
+    ) and curriculum.kind == "none":
+        raise ValueError("Physical progress requires a physical practice curriculum")
+    snapshots = method["snapshots"]
+    for label, source, enabled in (
+        ("exams", curriculum.actor, curriculum.kind == "exam"),
+        ("screen", screen["actor"], screen["every"]),
+        ("snapshots", snapshots["source"], snapshots["count"]),
     ):
-        raise ValueError("Adaptive rates require physical practice and screening")
-    if method["snapshots"]["count"] and method["ema"]["evaluation"] == "ema":
-        raise ValueError("Select either snapshot averaging or EMA for evaluation")
+        if source not in ("live", "ema") or (
+            enabled and source == "ema" and not method["ema"]["enabled"]
+        ):
+            raise ValueError(
+                f"{label} actor must be live or ema (requires enabled EMA)"
+            )
     if curriculum.kind != "none" and opts.get("fixed_clip_assignment"):
         raise ValueError("A curriculum requires dynamic reset assignment")
     policy = config["policy"]["cfg"]

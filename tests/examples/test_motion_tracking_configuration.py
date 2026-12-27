@@ -243,6 +243,11 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     saved = {"identity": identity(env)}
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    original = profile.clearance["left_leg"][0][-1]
+    profile.clearance["left_leg"][0][-1] += 0.02
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    profile.clearance["left_leg"][0][-1] = original
     env.scale *= 2
     with pytest.raises(ValueError, match="controls differ"):
         verify_deployment(saved, identity(env))
@@ -291,6 +296,29 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         workflow.env.start_sampler,
     ):
         assert owner.mock_calls == []
+
+
+def test_scored_checkpoint_identifies_loaded_weights_during_atomic_replacement(
+    tmp_path,
+):
+    import hashlib
+    import torch
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation.rollout import (
+        load_scored_checkpoint,
+    )
+
+    latest, new = tmp_path / "latest.pt", tmp_path / "next.pt"
+    torch.save({"actor": torch.tensor([1])}, latest)
+    torch.save({"actor": torch.tensor([2])}, new)
+    expected = hashlib.sha256(latest.read_bytes()).hexdigest()
+
+    def load(path):
+        state = torch.load(path, weights_only=True, mmap=True)
+        new.replace(latest)
+        return state
+
+    state, digest = load_scored_checkpoint(latest, load)
+    assert state["actor"].item() == 1 and digest == expected
 
 
 def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
@@ -588,8 +616,38 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
             ),
         ),
     )
+    (tmp_path / "checkpoint").touch()
     monkeypatch.setattr(runner, "load_evaluation_state", lambda _: state)
     with pytest.raises(ValueError, match="paired training corpus"):
         runner.evaluate(
             tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
         )
+
+
+def test_curriculum_ablation_validates_effective_sources() -> None:
+    trainer = {"gym_config": f"{_ROOT}/env.g1.mujoco_warp.yaml"}
+
+    def resolve(preset, **method):
+        recipe = compose(
+            dict(trainer=trainer, workflow=dict(preset=preset, method=method)),
+            Path.cwd(),
+        )
+        validate_recipe(recipe, deployment(recipe).gym)
+        return recipe["workflow"]["method"]
+
+    settings = resolve(
+        "mimicnow",
+        world_model={"semi_implicit": None},
+        screen={"every": 0},
+        starts={"priority_share": 0.0},
+    )
+    assert settings["world_model"]["semi_implicit"] is None
+    assert settings["lr_schedule"]["adaptive"]
+    with pytest.raises(ValueError, match="priority starts"):
+        resolve("blinkmimic", starts={"priority_share": 0.1})
+    with pytest.raises(ValueError, match="requires enabled EMA"):
+        resolve("supermimic", screen={"every": 250, "actor": "ema"})
+    method = resolve(
+        "blinkmimic_v2", snapshots={"source": "live"}, screen={"actor": "live"}
+    )
+    assert method["ema"]["evaluation"] == "ema"

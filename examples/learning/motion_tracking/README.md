@@ -236,6 +236,8 @@ Supplying both fields is an error.
 Priority and mirror fractions each reserve `round(workflow.wm_batch * fraction)`
 windows. Increase `wm_batch` if a positive fraction rounds to zero. For
 example, a priority fraction of 0.25 needs at least three windows per batch.
+Historical replay can replace only non-priority slots and the two quotas
+must fit in the same batch. Apply mirror augmentation after mixing.
 
 ### Pair the random draws
 
@@ -486,9 +488,9 @@ valid evaluations can publish or replace `best.pt`. Both compact methods
 save numbered policies every 500 collections. SuperMimic leaves periodic saving
 disabled by default. For a SuperMimic curve, use a bound recipe with
 `workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 8 records the resolved components and optimizer parameter names.
-Execution settings may change on resume. Use the producing revision to
-evaluate or resume schema 7 artifacts. They lack the explicit component settings.
+Schema 9 records calibration, component settings, optimizer groups, practice
+milestones and sparse start banks. Execution settings may change on resume.
+Use the producing revision to evaluate or resume older checkpoints.
 
 #### Add a tracking deployment
 

@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+from functools import partial
 import json
 from pathlib import Path
 from typing import Any
@@ -29,6 +29,7 @@ import torch
 from .._deployment import deployment_options
 from .._storage.checkpoint import load_evaluation_state
 from .._storage.identity import training_digest
+from .rollout import load_scored_checkpoint
 
 __all__ = ["evaluate", "main"]
 
@@ -76,11 +77,12 @@ def evaluate(
     """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
     if max_steps is not None and max_steps < 1:
         raise ValueError("--max-steps must be positive")
-    state = (
-        _registered_actor(checkpoint, reference_policy)
+    loader = (
+        partial(_registered_actor, policy_id=reference_policy)
         if reference_policy is not None
-        else load_evaluation_state(checkpoint)
+        else load_evaluation_state
     )
+    state, digest = load_scored_checkpoint(checkpoint, loader)
     gym = state["gym_config"]
     options = deployment_options(gym)
     if expected_robot is not None:
@@ -160,8 +162,7 @@ def evaluate(
     )
     report["identity"]["simulation"] = gym["physics_config"]
     report["checkpoint"] = str(checkpoint)
-    with checkpoint.open("rb") as stream:
-        report["checkpoint_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+    report["checkpoint_sha256"] = digest
     output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 

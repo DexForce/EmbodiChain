@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 from copy import deepcopy
-import hashlib
 import json
 from pathlib import Path
 import time
@@ -22,7 +21,7 @@ from .._storage.checkpoint import load_evaluation_state
 from .._storage.identity import identity, verify_deployment
 from .._world import build_measured_env, build_model
 from .physical import prepare_evaluation
-from .rollout import load_policy
+from .rollout import load_policy, load_scored_checkpoint
 
 __all__ = ["screen_checkpoint"]
 
@@ -52,7 +51,7 @@ def screen_checkpoint(
         metres, elapsed prediction time and identity for matched physical scoring.
     """
     cfg = ScreenCfg(batch=batch, segment=segment, pre_roll=pre_roll, graph=graph)
-    state = load_evaluation_state(checkpoint)
+    state, checkpoint_digest = load_scored_checkpoint(checkpoint, load_evaluation_state)
     if state["purpose"] != "training":
         raise ValueError("Screening requires a full training checkpoint with dynamics")
     gym, flow = deepcopy(state["gym_config"]), deepcopy(state["config"]["workflow"])
@@ -96,13 +95,12 @@ def screen_checkpoint(
             result.body_error.tolist(),
         )
         seconds = time.perf_counter() - start
-        with checkpoint.open("rb") as stream:
-            checkpoint_digest = hashlib.file_digest(stream, "sha256").hexdigest()
         return dict(
             checkpoint_sha256=checkpoint_digest,
             corpus_digest=digest,
             motion_digest=m.content_digest,
             start_gap=env.motion_cfg.start_gap,
+            clearance=env.profile.clearance if env.motion_cfg.start_gap else None,
             full_horizon=True,
             segment=segment,
             pre_roll=pre_roll,

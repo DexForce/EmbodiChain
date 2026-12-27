@@ -121,7 +121,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 if self.env.curriculum is not None:
                     self.env.curriculum.set_mirror_pairs(mirror_pairs(corpus.train))
             self.env.reset(seed=flow["seed"])
-            self._setup_learning()
+            self._setup_learning(corpus.train.sources if corpus is not None else ())
             self.identity = training_identity(
                 self.env,
                 gym,
@@ -147,7 +147,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     f"Policy {name} differs from the motion task: {configured} != {value}"
                 )
 
-    def _setup_learning(self) -> None:
+    def _setup_learning(self, sources: tuple[str, ...] = ()) -> None:
         """Preserve the recipe's random draw order independently of the simulator."""
         self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
@@ -169,7 +169,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 ),
                 "exploration": exploration_generator(e.device, flow["seed"]),
             }
-        self.practice = Practice(self)
+        self.practice = Practice(self, sources)
         self.phase_times["screen"] = 0.0
         if flow["method"]["symmetry"]["average_actor"]:
             block["cfg"]["reflection"] = actor_reflection(
@@ -244,25 +244,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
-        course = self.env.curriculum
-        if course is not None:
-            course.set_progress(self.schedule.policy_updates)
         before = self.env.capture_transition_start()
         obs = self.env.policy_observation()
         self.policy.update_actor_normalization(obs)
         if self.learning.tied is not None:
             self.learning.tied.normalize(self.policy.actor)
-        action = self.policy.actor(obs)
-        exam = None
-        if course is not None and course.cfg.kind == "exam":
-            exam = course.exam_mask.clone()
-            history = self.env.clean_history.clone()
-            if self.learning.ema is not None and self.schedule.policy_updates >= max(
-                1, course.cfg.exam_start
-            ):
-                action = torch.where(
-                    exam[:, None], self.learning.ema.module(obs), action
-                )
+        collection = self.practice.collection
+        action = collection.actions(self, obs, self.policy.actor(obs))
         step = measure(
             self.env,
             self.replay,
@@ -271,19 +259,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.workflow,
             self.paired_generators.get("exploration"),
         )
-        starts = self.practice.starts
-        if exam is not None and starts is not None and "exam" in starts.banks:
-            for name, mask in (("exam", exam), ("practice", ~exam)):
-                starts.banks[name].insert(
-                    MotionModelStart(
-                        step.state,
-                        before["context"],
-                        before["frame"],
-                        history,
-                        before["previous_action"],
-                        mask & step.extras["usable"],
-                    )
-                )
+        collection.record(before, step, self.schedule.policy_updates)
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
             "step_reward": step.reward.mean(),

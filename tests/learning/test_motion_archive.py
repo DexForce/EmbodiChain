@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """The world model sees intact windows even after FIFO history expires."""
 
@@ -83,3 +71,53 @@ def test_method_archives_real_windows_before_augmentation_and_survives_fifo_wrap
     snap["data"][0, 0, 0] = float("inf")
     with pytest.raises(ValueError, match="historical replay data"):
         restored.validate_state_dict(snap)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_archive_preserves_shuffled_priority_quota(device):
+    replay = TransitionReplay(
+        4, 1, 1, 1, device=device, extra_fields={"frame": (None, torch.long)}
+    )
+    flow = dict(
+        wm_batch=8,
+        wm_horizon=1,
+        execution=dict(replay_cuda_graph=True),
+        method=dict(
+            sampling=dict(priority_fraction=1.0, lookahead=0, tilt_threshold=0.3),
+            augmentation=dict(mirror_fraction=0.0),
+            archive=dict(share=0.5, capacity=192),
+        ),
+    )
+    with pytest.raises(ValueError, match="Priority and archive"):
+        TrackingMethod(flow)
+    flow["method"]["sampling"]["priority_fraction"] = 0.5
+    learner = TrackingMethod(flow)
+    # Only frame one has a tilted reference.
+    rotations = torch.eye(3, device=device).repeat(2, 1, 1)
+    rotations[1, 1, 1] = rotations[1, 2, 2] = -1
+    motion = SimpleNamespace(
+        num_frames=2,
+        device=device,
+        frame=lambda f: {"rot": rotations[f]},
+        ends=torch.tensor([2], device=device),
+        clip_ids=torch.zeros_like,
+    )
+    learner._bind_sampling(SimpleNamespace(device=replay.device, motion=motion), replay)
+
+    def fill(values):
+        for value in values:
+            state = torch.tensor([[float(value)]], device=device)
+            frame = torch.tensor([int(value == 1)], device=device)
+            replay.append(state, state, state, extras={"frame": frame})
+
+    fill([0] * 4)
+    learner.windows()
+    old = learner.archive.state_dict()
+    fill([1, 2, 1, 2])
+    for _ in range(5):
+        learner.archive.load_state_dict(old)
+        windows = learner.windows()
+        # The archive owns four slots, leaving four preferred starts and
+        # no unreserved slots for the non-tilted, current value two.
+        assert windows["state"].flatten().sort().values.tolist() == [0] * 4 + [1] * 4
+    assert learner.replay_status == ("cuda_graph" if device == "cuda" else "eager")

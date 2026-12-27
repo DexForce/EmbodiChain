@@ -42,6 +42,8 @@ def identity(env: MotionTrackingEnv) -> dict:
         drives=profile.drives,
         links=(profile.root, profile.torso, profile.tracked_links),
         contact=(profile.head, profile.feet, profile.head_geometry),
+        # Evaluation may enable projection even on a raw-start training run.
+        clearance=deepcopy(profile.clearance),
         step_dt=env.step_dt,
         solver_steps=env.solver_steps,
         observation=dict(
@@ -127,15 +129,6 @@ def training_identity(
         "gym": gym,
         "reflection": reflection,
         "model_weights": env.profile.model_weights,
-        "clearance": (
-            env.profile.clearance
-            if (
-                env.motion_cfg.start_gap
-                or config["workflow"]["method"]["actor_cost"]["leg_weight"]
-                or config["workflow"]["method"]["actor_cost"]["body_weight"]
-            )
-            else None
-        ),
         "motion": motion_identity(env.motion),
         "corpus_digest": corpus_digest,
         "training": canonical_recipe(config),

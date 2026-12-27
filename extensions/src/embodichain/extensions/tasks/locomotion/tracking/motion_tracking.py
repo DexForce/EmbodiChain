@@ -36,6 +36,7 @@ from embodichain.utils.math import matrix_from_quat, quat_from_matrix
 from ._curriculum import MotionCurriculum
 from ._deployment import resolve_options
 from ._scene import configure_scene
+from ._start_state import LegSeparator, start_positions
 from ._task import MotionTrackingTask
 
 __all__ = ["MotionTrackingEnv", "MeasuredStep"]
@@ -120,8 +121,6 @@ class MotionTrackingEnv(EmbodiedEnv):
         )
         self._separator = None
         if options.start_gap:
-            from ._start_state import LegSeparator
-
             self._separator = LegSeparator(self.kin, self.profile, options.start_gap)
         self.task = MotionTrackingTask(
             self.kin,
@@ -425,9 +424,9 @@ class MotionTrackingEnv(EmbodiedEnv):
             state["w"] = state["w"] + velocity[:, 3:]
         if self._separator is not None:
             first = frames == self.motion.starts[self.motion.clip_ids(frames)]
-            first_ids = first.nonzero().flatten()
-            if len(first_ids):
-                state["q"][first_ids] = self._separator.project(state["q"][first_ids])
+            state["q"] = start_positions(
+                state["q"], self.kin.position_limits, self._separator, first
+            )
         carry = course.restore_rows(ids) if course is not None else None
         if carry is not None:
             local, measured, action, context, history = carry
@@ -613,14 +612,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         self._tracking_errors = analytics["tracking_errors"]
         self._reference_pos = reference["pos"]
         if self.curriculum is not None:
-            task = self.task.cfg
-            measured = analytics["state"]
-            self._margin = torch.maximum(
-                (measured["pos"][:, 2] - reference["pos"][:, 2]).abs()
-                / task.height_threshold,
-                (measured["rot"][:, 2, 2] - reference["rot"][:, 2, 2]).abs()
-                / task.tilt_threshold,
-            )
+            self._margin = self.task.failure_margin(analytics["state"], reference)
         self._transition_valid = analytics["valid"]
         self._transition_state = analytics["state"]
         # Reset invokes another compiled function. Keep mutable episode fields

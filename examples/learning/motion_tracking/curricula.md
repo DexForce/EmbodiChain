@@ -21,10 +21,17 @@ robot=g1
 bank=outputs/mixed/$robot
 method=mimicnow
 out=outputs/$robot-$method
-python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method"   --corpus "$bank" --output "$out" --seed 0 --max-wall-seconds 900
+python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method"  --corpus "$bank" --output "$out" --seed 0
 python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
-python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"   --fraction 0.15 --output "$out/screen.json"
+python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
 ```
+
+This runs the full recipe with 4,096 physical worlds. For a comparison at
+equal interaction counts, set `workflow.checkpoint_every: 1250` in both
+recipes and preserve a copy of each full checkpoint at 16,250 collections.
+MimicNow then continues to 60,000. The 64 prefill steps count toward
+physical transitions in both runs. For BONES-SEED timed runs add
+`--max-wall-seconds 900` to the training command.
 
 Use a fresh output directory for each run. For a smoke test use a small
 archive and add `--num-envs 32 --iterations 8 --no-evaluate-final`.
@@ -34,7 +41,11 @@ with up to 100 steps of preceding context. A failure during that context
 also counts. Compare the **same full checkpoint** in both commands.
 A policy-only export lacks the dynamics needed by the screen. Use
 `--historical` with an earlier whole-clip physics report from the same run.
-Keep the training manifest and archive accessible at their saved paths.
+Keep the training manifest and archive accessible at their saved paths. Each
+scorer hashes the same open file used for loading. Use an immutable copy
+if training might replace `latest.pt` between commands. A nonzero initial
+gap also requires identical capsule geometry. All simulated joint starts
+respect the physical limits. The reference remains unchanged.
 The held-out set is only for `evaluate.py --generalization "$bank"` after selection.
 
 `--max-wall-seconds` is a soft limit. The CLI includes imports and construction,
@@ -55,11 +66,11 @@ Full training checkpoints are tied to the recipe and implementation revision.
 | Setting | `mimicnow` | `blinkmimic_v2` |
 | --- | --- | --- |
 | Default budget | 60,000 collections, 24,000 actor updates | 16,250 collections, 6,500 actor updates |
-| Physical starts | 60% difficult review, 20% reverse practice, 20% base when candidates exist | Start exams after 2,000 policy updates. The target share grows from 50% to 90% by 4,500 as rows reset |
+| Physical starts | 60% difficult review, 20% reverse practice and 20% base when candidates exist. Ordinary episodes have a 1,000-step limit | Start exams after 2,000 policy updates. At each screen, 50 or more predicted failures set the target to 50% and zero sets it to 90%. Intermediate targets round to 10 percentage points |
 | Model fitting | Kinematic model, 0.625 integration coefficient, normalized body loss, 15% older windows | Structured dynamics, mirrored windows and hidden-layer Muon |
-| Imagined starts | 25% per-motion memory and 10% risk-weighted memory | 90% exam and 10% practice among real starts after 2,000 updates. From 3,000, reserve 25% of all starts for clean predictions |
-| Actor | Reflection averaging, SOAP, differentiable capsule gaps, twin critics | Predicted failure cost of 3 after 2,000 updates. One critic epoch from 3,000 |
-| Evaluation actor | EMA with approximately 150-update half-life | Mean of the most recent five snapshots at 100-update intervals, live actor until the first snapshot |
+| Imagined starts | 25% memory balanced by training source when labels exist and 10% risk-weighted memory | 90% exam and 10% practice among real starts after 2,000 updates. From 3,000, reserve 25% of all starts for clean predictions |
+| Actor | 1,024 starts, reflection averaging, SOAP, differentiable capsule gaps, twin critics with two epochs | 2,048 starts, base rate 0.00064 and predicted failure cost of 3 after 2,000 updates. One critic epoch from 3,000 |
+| Evaluation actor | EMA with approximately 150-update half-life and current normalization | Mean of the last five EMA snapshots at 500-update intervals. Keep the last normalization statistics. Use EMA until the first snapshot |
 
 Both recipes enable physical self-collision, a 1 cm initial leg clearance
 target and compact training references. Joint limits can prevent the full
@@ -78,13 +89,56 @@ boost, respectively. It samples this count every 50 policy updates and uses
 an 80% fallback on the configured training budget or the invocation wall limit.
 An early collection checkpoint leaves the configured schedule intact. Screens repeat every 500 policy updates.
 EmbodiChain measures phases in actor updates so a paused run can resume on
-another GPU. Clip weights for memory use predicted risk. The physical sampler
+another GPU. Resume restores the original update fallback even if a new
+absolute collection target is used. The wall limit belongs to each invocation.
+To disable screening in the MimicNow preset set `screen.every: 0` and
+`starts.priority_share: 0`. The adaptive learning rate can still use real
+practice. Set `world_model.semi_implicit: null` to remove the integration term.
+For periodic screening independent of physical milestones set
+`screen.trigger: periodic`. The physical sampler
 uses the corpus cluster prior when present. Empty banks retain fresh replay
 starts. One predicted start per clip is sampled uniformly among candidates
 with a full rollout remaining, falling back to shorter candidates when needed.
+Memory and measured exam banks also prefer starts with a full horizon.
+Only occupied rows are serialized. The bank allocates its payload at
+first use. Stochastic rounding preserves small-batch shares in expectation.
 Only physical paths descended from frame zero can certify passage of
 a segment. Screen evidence expires separately and cannot count as a pass.
+Local success promotes a target to practice from the beginning. A clean
+frame-zero crossing retires it. A later fall or a fresh warning reopens it.
 Only verified same-source, same-group, equal-length `_M` pairs share evidence.
+
+### Full-clip exams
+
+The second BlinkMimic preset uses the EMA actor for exams and predictions.
+Select live or EMA weights independently with `task_options.curriculum.actor`,
+`method.screen.actor` and `method.snapshots.source`. Each active EMA path
+requires `method.ema.enabled`. The exam sampler targets 60% near the failure
+boundary, 20% by observed failure rate and 20% uniform. Empty sources spill
+into the next one. Measured and predicted margins lose precision with age.
+A real pass clears a predicted failure for practice. For remaining failures,
+sample a clip uniformly and a frame from 50 frames before failure to the
+last frame with a successor. The exam share changes at row resets. Set
+`curriculum.exam_risk_ramp: false` for an update-based ramp without a screen.
+Also set `starts.deployment_share: 0` when disabling predicted starts.
+
+The one-time COM draw reserves the maximum exam rows with nominal COM from
+initialization. Practice in those rows also uses nominal COM. In review mode,
+a restored state inherits the destination world's fixed COM when
+`randomize_com_once` is enabled. Friction, encoder bias, previous action and
+observation history come from the recorded state.
+
+### Scope of the adaptations
+
+The presets retain EC controls, replay, critic and update schedule. MimicNow
+uses the shared residual action without reference velocity feed-forward.
+It uses five dynamics fits per policy update throughout, with no dedicated
+local-search worlds. The policy optimizer transports diagonal variances when
+its basis rotates. BlinkMimic 2 obtains nominal starts from periodic full-clip
+predictions. Its training exams disable action noise and change assignments
+at reset without refilling the entire replay buffer. Both use the same
+physical evaluation protocol. Measure these recipes separately from any
+upstream reproduction.
 
 ## Isolate a change
 

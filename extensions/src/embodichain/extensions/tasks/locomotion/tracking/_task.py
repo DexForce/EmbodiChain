@@ -110,8 +110,18 @@ class MotionTrackingCfg:
             or any(x <= 0 for x in self.reward_scales)
         ):
             raise ValueError("Tracking requires eight weights and six positive scales")
-        if min(self.height_temperature, self.tilt_temperature) <= 0:
-            raise ValueError("Soft termination temperatures must be positive")
+        if not all(
+            math.isfinite(x) and x > 0
+            for x in (
+                self.height_threshold,
+                self.tilt_threshold,
+                self.height_temperature,
+                self.tilt_temperature,
+            )
+        ):
+            raise ValueError(
+                "Termination thresholds and temperatures must be positive and finite"
+            )
 
 
 class MotionTrackingTask:
@@ -495,6 +505,30 @@ class MotionTrackingTask:
             "features": self.features(state, links),
         }
 
+    @staticmethod
+    def _fall_errors(
+        state: State, reference: State
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        return (
+            (state["pos"][..., 2] - reference["pos"][..., 2]).abs(),
+            (state["rot"][..., 2, 2] - reference["rot"][..., 2, 2]).abs(),
+        )
+
+    def _failure_masks(
+        self, height: torch.Tensor, tilt: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        return {
+            "height": height > self.cfg.height_threshold,
+            "tilt": tilt > self.cfg.tilt_threshold,
+        }
+
+    def failure_margin(self, state: State, reference: State) -> torch.Tensor:
+        """Maximum fraction of the height and tilt limits reached by each row."""
+        height, tilt = self._fall_errors(state, reference)
+        return torch.maximum(
+            height / self.cfg.height_threshold, tilt / self.cfg.tilt_threshold
+        )
+
     def failure_reasons(
         self, state: State, reference: State
     ) -> dict[str, torch.Tensor]:
@@ -503,21 +537,16 @@ class MotionTrackingTask:
         Tilt is the absolute difference between the two root rotations' vertical
         axis dot products with world up, matching the termination criterion.
         """
-        return {
-            "height": (state["pos"][..., 2] - reference["pos"][..., 2]).abs()
-            > self.cfg.height_threshold,
-            "tilt": (state["rot"][..., 2, 2] - reference["rot"][..., 2, 2]).abs()
-            > self.cfg.tilt_threshold,
-        }
+        return self._failure_masks(*self._fall_errors(state, reference))
 
     def termination(
         self, state: State, reference: State
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return hard failure and differentiable continuation probability."""
-        height = (state["pos"][..., 2] - reference["pos"][..., 2]).abs()
-        tilt = (state["rot"][..., 2, 2] - reference["rot"][..., 2, 2]).abs()
+        height, tilt = self._fall_errors(state, reference)
         c = self.cfg
-        hard = (height > c.height_threshold) | (tilt > c.tilt_threshold)
+        reasons = self._failure_masks(height, tilt)
+        hard = reasons["height"] | reasons["tilt"]
         continuation = torch.sigmoid(
             (c.height_threshold - height) / c.height_temperature
         ) * torch.sigmoid((c.tilt_threshold - tilt) / c.tilt_temperature)

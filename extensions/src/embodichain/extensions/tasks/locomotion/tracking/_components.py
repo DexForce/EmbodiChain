@@ -105,15 +105,20 @@ def window_counts(method: dict, batch: int) -> tuple[int, int]:
             )
         return slots
 
-    return (
-        count(
-            method["sampling"].get("priority_fraction", 0.0),
-            "sampling.priority_fraction",
-        ),
-        count(
-            method["augmentation"]["mirror_fraction"], "augmentation.mirror_fraction"
-        ),
+    priority = count(
+        method["sampling"].get("priority_fraction", 0.0),
+        "sampling.priority_fraction",
     )
+    if priority + archive_count(batch, method["archive"]["share"]) > batch:
+        raise ValueError("Priority and archive quotas exceed workflow.wm_batch")
+    return priority, count(
+        method["augmentation"]["mirror_fraction"], "augmentation.mirror_fraction"
+    )
+
+
+def archive_count(batch: int, share: float) -> int:
+    """Reserve at least one historical row when the archive is enabled."""
+    return max(1, int(batch * share)) if share else 0
 
 
 @configclass
@@ -217,6 +222,7 @@ class ArchiveCfg:
 class StartCfg:
     """Disjoint actor sampling budgets. Unfilled draws keep their replay rows."""
 
+    balance_sources: bool = False
     memory_share: float = 0.0
     priority_share: float = 0.0
     exam_share: float = 0.0
@@ -244,6 +250,8 @@ class StartCfg:
 
 @configclass
 class ScreenCfg:
+    actor: str = "live"
+    trigger: str = "periodic"
     every: int = 0
     first: int = 500
     batch: int = 2048
@@ -253,7 +261,8 @@ class ScreenCfg:
 
     def __post_init__(self) -> None:
         if (
-            min(self.first, self.every, self.segment, self.pre_roll) < 0
+            self.trigger not in ("periodic", "physical")
+            or min(self.first, self.every, self.segment, self.pre_roll) < 0
             or self.batch < 1
         ):
             raise ValueError("Invalid world-model screening schedule")
@@ -261,6 +270,7 @@ class ScreenCfg:
 
 @configclass
 class SnapshotCfg:
+    source: str = "live"
     count: int = 0
     interval: int = 100
 

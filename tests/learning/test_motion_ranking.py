@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Pair world-model screening with training-library physical observations."""
 
@@ -34,6 +22,9 @@ def _reports():
         motion_digest="train",
         corpus_digest="bank",
         start_gap=0.01,
+        clearance=dict(
+            left_leg=[["hip", "knee", 0.05]], right_leg=[["hip_r", "knee_r", 0.05]]
+        ),
         full_horizon=True,
         seconds=1.0,
         clips=[
@@ -59,7 +50,10 @@ def _reports():
         seconds=10.0,
         iteration=20,
         training=dict(run_id="pilot"),
-        protocol=dict(start_gap=0.01),
+        protocol=dict(
+            start_gap=0.01,
+            contact_proxies=dict(clearance=deepcopy(screen["clearance"])),
+        ),
         identity=dict(motion="train"),
         evaluation_dataset=dict(clips=names, frames=[10] * len(names)),
         reset=dict(assigned_start_frames=list(range(0, 50, 10)), start_gap=0.01),
@@ -110,6 +104,17 @@ def test_screen_does_not_treat_corrupt_physics_as_a_fall_or_a_clean_clip():
     assert summary["screen"]["recall"] is None
     assert summary["screen"]["false_alarms"] == 2
     assert summary["screen"]["localization_mae_frames"] is None
+
+
+def test_projected_screen_rejects_changed_leg_geometry():
+    screen, physics = _reports()
+    physics["protocol"]["contact_proxies"]["clearance"]["left_leg"][0][-1] += 0.02
+    with pytest.raises(ValueError, match="clearance geometry"):
+        compare_screen(screen, physics)
+    screen["start_gap"] = physics["protocol"]["start_gap"] = physics["reset"][
+        "start_gap"
+    ] = 0.0
+    assert compare_screen(screen, physics)["clips"]["failures"] == 3
 
 
 def test_screen_rejects_mismatched_physics_and_future_history():
