@@ -352,7 +352,8 @@ not orchestrate multiple experiments or qualify kinematic playback.
   recording's joint layout, action schema, calibration and initial physical
   poses. Sparse Newton/MuJoCo replay restores recorded joint positions and
   velocities for robots and other articulations in one world write after free
-  bodies. A failed initial restore returns physics to its previous setting.
+  bodies. The restore preserves the existing drive targets and efforts.
+  A failed initial restore returns physics to its previous setting.
   A single recorded row can initialize multiple destination rows.
   The wrapper owns the full reset. Use `calibration_replay` on the unwrapped
   environment for a selected-row reset.

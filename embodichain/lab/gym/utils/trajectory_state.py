@@ -261,9 +261,16 @@ def restore_trajectory_state(
         # above have been restored. Individual current-state writes are illegal.
         restored = {}
         for obj, state in actors:
+            # Match target=False writes. A solver clear would otherwise
+            # hold measured positions and zero unrecorded drive fields.
+            low, high = obj.body_data.qpos_limits.unbind(-1)
             restored[obj.uid] = {
                 "root_pose": state["root_pose"].to(obj.device),
-                "qpos": state["qpos"].to(obj.device),
+                "root_velocity": obj.body_data.root_vel,
+                "target_qpos": obj.get_qpos(target=True),
+                "target_qvel": obj.get_qvel(target=True),
+                "qf": obj.get_qf(),
+                "qpos": state["qpos"].to(low).clamp(low, high),
                 "qvel": (
                     state["qvel"].to(obj.device)
                     if "qvel" in state.keys()
