@@ -55,23 +55,21 @@ from embodichain.lab.sim.sensors import ContactSensorCfg
 from embodichain.lab.sim.shapes import CubeCfg, PlaneCfg, SphereCfg
 
 from .diff_overhead_16spot import (
+    DiffShotSpot,
     NUM_KNOTS,
     OVERHEAD_16_SPOTS,
+    PELVIS_HEIGHT_M,
     UPPER_DOF_COUNT,
+    UPPER_START_IDX,
+    _ball_contact_attrs,
     _build_stable_warmstart_knots,
     _compute_ball_init_pelvis,
     _compute_stable_overhead_loss,
+    _robot_contact_attrs,
+    _shared_mujoco_options,
     _shooting_drive_maps_stable,
     _stable_upper_bounds,
     build_stable_shot_pocket_qpos,
-)
-from .diff_traj_opt import (
-    DiffShotSpot,
-    PELVIS_HEIGHT_M,
-    UPPER_START_IDX,
-    _ball_contact_attrs,
-    _robot_contact_attrs,
-    _shared_mujoco_options,
 )
 from .scene import (
     DiffShotSceneCfg,
@@ -86,6 +84,7 @@ from .scoring import (
     SHOT_TYPE_RIM_IN,
     SHOT_TYPE_SWISH,
     ShotScoreTracker,
+    compute_min_rim_clearance_m,
 )
 
 __all__ = [
@@ -719,6 +718,9 @@ def _replay_g1_hollow_rim(
                         "scored": bool(scored[i]),
                         "shot_type": _SHOT_LABELS.get(int(shot_types[i]), "UNKNOWN"),
                         "rim_crossing_dr_cm": dr_cm,
+                        "min_rim_clearance_mm": round(
+                            compute_min_rim_clearance_m(p_seq, hoop) * 1000.0, 2
+                        ),
                     }
                 )
 

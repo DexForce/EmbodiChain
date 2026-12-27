@@ -80,8 +80,12 @@ from .arena_assets import (
     build_offline_rt_render_cfg,
     ensure_arena_textures,
 )
-from .diff_generalization import LEVEL1_16_SPOTS
-from .diff_traj_opt import DiffShotSpot, PELVIS_HEIGHT_M, _shooting_drive_maps
+from .diff_overhead_16spot import (
+    DiffShotSpot,
+    OVERHEAD_16_SPOTS,
+    PELVIS_HEIGHT_M,
+    _shooting_drive_maps,
+)
 from .scene import DiffShotSceneCfg, build_hoop_rim_cfg, resolve_unitree_g1_source
 from .scoring import HoopGeometryCfg
 
@@ -89,6 +93,7 @@ __all__ = [
     "DirectorCamera",
     "assemble_final_film",
     "render_bullettime_cable_act",
+    "render_compare_cut",
     "render_hero_acts",
     "render_lookdev_stills",
     "render_wall_act",
@@ -364,7 +369,7 @@ def _draw_opening_title(
     f2 = _font(44, bold=True)
     f3 = _font(21, bold=False)
     is_v2 = bool(meta and meta.get("shot_style") == "overhead_jumpshot_v2")
-    l1 = "EMBODICHAIN  ×  DEXSIM MR !1815"
+    l1 = "EMBODICHAIN  ×  DEXUNI ADJOINT"
     l2 = (
         "16-Spot Overhead Jump-Shot Optimization"
         if is_v2
@@ -537,7 +542,7 @@ def _draw_end_card(
 
     lines = [
         (
-            "EMBODICHAIN  ×  DEXSIM MR !1815",
+            "EMBODICHAIN  ×  DEXUNI ADJOINT",
             _font(28, bold=True),
             (85, 220, 255, a),
             h // 2 - 178,
@@ -620,7 +625,7 @@ def _load_director_data(data_dir: Path) -> dict[str, Any]:
     if "spots" in meta and meta["spots"]:
         spots = tuple(DiffShotSpot(**s) for s in meta["spots"])
     else:
-        spots = LEVEL1_16_SPOTS
+        spots = OVERHEAD_16_SPOTS
     return {
         "snapshot_iters": rec["snapshot_iters"].tolist(),
         "snapshot_rec_ball": rec["snapshot_rec_ball"],  # (S, T+1, 16, 7)
@@ -649,10 +654,11 @@ def _build_showcase_sim(
     cable_seg_half_lens: np.ndarray | None = None,
     spots: tuple[DiffShotSpot, ...] | None = None,
     hoop: HoopGeometryCfg | None = None,
+    theme: str = "arena",
 ) -> tuple[SimulationManager, dict[str, Any]]:
-    """Build a firefly-clean indoor NBA arena configured for Offline Path Tracing."""
+    """Build a firefly-clean indoor basketball arena/studio for Offline Path Tracing."""
     hoop_cfg = hoop or HoopGeometryCfg()
-    active_spots = spots or LEVEL1_16_SPOTS
+    active_spots = spots or OVERHEAD_16_SPOTS
     g1_path, profile = resolve_unitree_g1_source()
     joint_names = tuple(profile["robot"]["joint_names"])
     drives = _shooting_drive_maps(joint_names, profile["robot"])
@@ -668,6 +674,7 @@ def _build_showcase_sim(
         for s in active_spots
     ]
 
+    exposure = 1.05 if theme == "studio" else 0.92
     sim_cfg = SimulationManagerCfg(
         width=width,
         height=height,
@@ -688,18 +695,19 @@ def _build_showcase_sim(
             solver_cfg={"solver_type": "semi_implicit"},
         ),
         render_cfg=build_offline_rt_render_cfg(
-            renderer=renderer, spp=spp, exposure=0.92
+            renderer=renderer, spp=spp, exposure=exposure
         ),
     )
 
     sim = SimulationManager(sim_cfg)
-    add_enriched_arena_lighting(sim)
+    add_enriched_arena_lighting(sim, theme=theme)
     add_enriched_arena_visuals(
         sim,
         hoop_cfg,
-        spot_positions_xy=spot_xy if num_envs == 1 else None,
+        spot_positions_xy=spot_xy if (num_envs == 1 and theme != "studio") else None,
         textures=textures,
         include_static_net=(cable_seg_half_lens is None),
+        theme=theme,
     )
 
     # Optional 168-segment replay visual net driven by recorded DexUni CableObject poses
@@ -903,7 +911,7 @@ def _select_progression_snaps(report_l1: list[dict[str, Any]]) -> list[int]:
 
 
 def _wave_start_delays_s(
-    spots: tuple[DiffShotSpot, ...] = LEVEL1_16_SPOTS,
+    spots: tuple[DiffShotSpot, ...] = OVERHEAD_16_SPOTS,
 ) -> dict[int, float]:
     """Consistent left-to-right stadium wave launch delays (+0.13s stagger)."""
     wave_order = sorted(
@@ -1114,6 +1122,7 @@ def render_bullettime_cable_act(
     spp: int = 16,
     width: int = 1920,
     height: int = 1080,
+    theme: str = "arena",
 ) -> Path:
     """Render Act 3C (0.22x Bullet-Time Rim Orbit) with LIVE DexUni CableObject tube net."""
     import imageio.v2 as imageio
@@ -1170,18 +1179,19 @@ def render_bullettime_cable_act(
                 },
             ),
             render_cfg=build_offline_rt_render_cfg(
-                renderer=renderer, spp=spp, exposure=0.92
+                renderer=renderer, spp=spp, exposure=1.05 if theme == "studio" else 0.92
             ),
         )
     )
 
-    add_enriched_arena_lighting(sim)
+    add_enriched_arena_lighting(sim, theme=theme)
     add_enriched_arena_visuals(
         sim,
         hoop,
-        spot_positions_xy=spot_xy,
+        spot_positions_xy=spot_xy if theme != "studio" else None,
         textures=textures,
         include_static_net=False,
+        theme=theme,
     )
 
     phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
@@ -1419,6 +1429,7 @@ def render_lookdev_stills(
     spp: int = 24,
     width: int = 1920,
     height: int = 1080,
+    theme: str = "arena",
 ) -> None:
     """Render 4 Full-HD offline RT look-dev stills to verify materials, lighting & framing."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1441,6 +1452,7 @@ def render_lookdev_stills(
         num_arc_pools=4,
         beads_per_arc=12,
         spots=spots,
+        theme=theme,
     )
     with sim:
         dev = torch.device(sim.device)
@@ -1561,6 +1573,7 @@ def render_wall_act(
     spp: int = 12,
     width: int = 1920,
     height: int = 1080,
+    theme: str = "arena",
 ) -> Path:
     """Render Act 1: 16 parallel arenas evolving together across optimization snapshots."""
     import imageio.v2 as imageio
@@ -1589,6 +1602,7 @@ def render_wall_act(
         num_robots_per_env=1,
         num_balls_per_env=1,
         spots=spots,
+        theme=theme,
     )
 
     frames: list[np.ndarray] = []
@@ -1736,7 +1750,7 @@ def render_wall_act(
                 comp = _draw_top_pill(
                     comp,
                     f"ACT I · 16-ARENA GPU PARALLEL CONVERGENCE  (ITER {it_num:3d} / {snap_iters[-1]})",
-                    f"16 distinct half-court spots ({min_d:.2f}m–{max_d:.2f}m, -62° to +62°) optimized in one batched MR !1815 pass",
+                    f"16 distinct half-court spots ({min_d:.2f}m–{max_d:.2f}m, -62° to +62°) optimized in one batched DexUni adjoint pass",
                     badge=f"MAKES: {makes_so_far:2d} / 16",
                     badge_rgb=badge_col,
                 )
@@ -1777,6 +1791,7 @@ def render_hero_acts(
     spp: int = 16,
     width: int = 1920,
     height: int = 1080,
+    theme: str = "arena",
 ) -> dict[str, Path]:
     """Render Acts 0, 2, 3, and 4 at Full-HD 1080p offline path tracing."""
     import imageio.v2 as imageio
@@ -1823,6 +1838,7 @@ def render_hero_acts(
         num_trail_beads=16,
         cable_seg_half_lens=cable_half_lens,
         spots=spots,
+        theme=theme,
     )
 
     out_paths: dict[str, Path] = {}
@@ -2337,6 +2353,222 @@ def render_hero_acts(
 # ----------------------------------------------------------------------------
 
 
+def render_compare_cut(
+    data_dir: Path,
+    output_dir: Path,
+    *,
+    renderer: str = "rt",
+    spp: int = 12,
+    width: int = 1920,
+    height: int = 1080,
+    theme: str = "studio",
+) -> Path:
+    """Render a compact ~19s 4-beat Before/After comparison film in native DexSim RT.
+
+    Showcases a single hero Unitree G1 spot through 4 crisp beats:
+      1. Beat 1 (Iter 0, Unoptimized): wide court view showing the initial low/off-target miss.
+      2. Beat 2 (Converged, 0.40x): close-up orbit on G1's hands & overhead contact release.
+      3. Beat 3 (Converged): wide broadcast tracking shot of the full high-arc swish.
+      4. Beat 4 (Converged, 0.22x): rim close-up with LIVE 240 Hz DexUni ``CableObject`` net.
+    """
+    import imageio.v2 as imageio
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    data = _load_director_data(data_dir)
+    spots = data["spots"]
+    snap_ball = data["snapshot_rec_ball"]  # (S, T+1, N, 7)
+    snap_qpos = data["snapshot_rec_qpos"]  # (S, T+1, N, 29)
+    snap_score = data["snapshot_score_step"]  # (S, N)
+    root_poses = data["robot_root_pose"]  # (N, 7)
+    report = data["report"]
+
+    hero_i, hero_info = _pick_hero_spot(report)
+    hero_spot = spots[hero_i]
+    hero_root = root_poses[hero_i]
+    hero_sc = int(snap_score[-1, hero_i]) if snap_score[-1, hero_i] > 0 else 56
+    rb_init = snap_ball[0, :, hero_i]
+    rq_init = snap_qpos[0, :, hero_i]
+    rb_opt = snap_ball[-1, :, hero_i]
+    rq_opt = snap_qpos[-1, :, hero_i]
+    dr_cm = (hero_info.get("crossing_radial_error_m") or 0.01) * 100.0
+    ent_d = hero_info.get("entry_angle_deg") or 49.0
+
+    t0 = time.perf_counter()
+    sim, h = _build_showcase_sim(
+        num_envs=1,
+        width=width,
+        height=height,
+        renderer=renderer,
+        spp=spp,
+        num_robots_per_env=1,
+        num_balls_per_env=1,
+        spots=spots,
+        theme=theme,
+    )
+    beat_frames: list[list[np.ndarray]] = [[], [], []]
+    with sim:
+        dev = torch.device(sim.device)
+        robot = h["robots"][0]
+        ball = h["balls"][0]
+        dcam: DirectorCamera = h["director"]
+        cam = h["cam"]
+
+        rx, ry = float(hero_root[0]), float(hero_root[1])
+        side_sign = -1.0 if ry >= 0.0 else 1.0
+        # Warm up 1 RT frame
+        robot.set_state(
+            env_ids=[0],
+            root_pose=_pose7_to_tensor(hero_root, dev),
+            qpos=_pose7_to_tensor(rq_init[0], dev),
+            clear_dynamics=True,
+        )
+        ball.set_local_pose(_pose7_to_tensor(rb_init[0], dev))
+        dcam.aim(
+            (rx - 1.6, ry + side_sign * 4.5, 2.2), (-0.7, 0.0, 1.9), fov_x_deg=56.0
+        )
+        _ = _capture_rgb(sim, cam)
+
+        # Beat 1: Iter 0 unoptimized miss (120 frames = 4.0s)
+        n_b1 = 120
+        for f in range(n_b1):
+            p = f / max(1, n_b1 - 1)
+            sim_t = p * min(float(len(rb_init) - 2), 68.0)
+            robot.set_state(
+                env_ids=[0],
+                root_pose=_pose7_to_tensor(hero_root, dev),
+                qpos=_pose7_to_tensor(_interp_qpos(rq_init, sim_t), dev),
+                clear_dynamics=True,
+            )
+            ball.set_local_pose(
+                _pose7_to_tensor(_interp_ball_pose(rb_init, sim_t), dev)
+            )
+            eye = np.array([rx - 2.4 + 0.5 * p, ry + side_sign * 5.8, 2.05 + 0.15 * p])
+            tgt = np.array([0.48 * rx, 0.30 * ry, 1.78 + 0.15 * p])
+            dcam.aim(eye, tgt, fov_x_deg=60.0)
+            fr = _capture_rgb(sim, cam)[0]
+            fr = _draw_top_pill(
+                fr,
+                f"BEFORE OPTIMIZATION · ITER 0 ({hero_spot.label})",
+                "Initial unoptimized Unitree G1 overhead stroke · 100% physical DexUni rollout",
+                badge="ITER 0 · MISS",
+                badge_rgb=(255, 100, 85),
+            )
+            beat_frames[0].append(fr)
+            if f == int(n_b1 * 0.45):
+                Image.fromarray(fr).save(output_dir / "compare_beat1_miss.png")
+
+        # Beat 2: Converged close-up slow-mo release (105 frames = 3.5s)
+        n_b2 = 105
+        for f in range(n_b2):
+            p = f / max(1, n_b2 - 1)
+            sim_t = 1.0 + p * 16.0
+            robot.set_state(
+                env_ids=[0],
+                root_pose=_pose7_to_tensor(hero_root, dev),
+                qpos=_pose7_to_tensor(_interp_qpos(rq_opt, sim_t), dev),
+                clear_dynamics=True,
+            )
+            bp = _interp_ball_pose(rb_opt, sim_t)
+            ball.set_local_pose(_pose7_to_tensor(bp, dev))
+            ang_c = math.radians(side_sign * (62.0 + 34.0 * _smootherstep(p)))
+            eye = np.array(
+                [
+                    rx + 1.95 * math.cos(ang_c),
+                    ry + 1.95 * math.sin(ang_c),
+                    1.55 + 0.25 * _smootherstep(p),
+                ]
+            )
+            tgt = np.array(
+                [
+                    rx + 0.28,
+                    ry + 0.12 * (bp[1] - ry),
+                    1.42 + 0.35 * _smootherstep(p),
+                ]
+            )
+            dcam.aim(eye, tgt, fov_x_deg=48.0)
+            fr = _capture_rgb(sim, cam)[0]
+            fr = _draw_top_pill(
+                fr,
+                "AFTER DEXUNI ADJOINT · CONTACT RELEASE (0.40×)",
+                "17-DOF upper-body B-spline optimized via GPU analytic adjoint · zero scripted velocity",
+                badge="DEXUNI ADJOINT",
+                badge_rgb=(60, 210, 255),
+            )
+            beat_frames[1].append(fr)
+            if f == int(n_b2 * 0.48):
+                Image.fromarray(fr).save(output_dir / "compare_beat2_release.png")
+
+        # Beat 3: Converged wide tracking arc (125 frames = 4.2s)
+        n_b3 = 125
+        for f in range(n_b3):
+            p = f / max(1, n_b3 - 1)
+            sim_t = p * min(float(len(rb_opt) - 2), float(hero_sc + 14))
+            robot.set_state(
+                env_ids=[0],
+                root_pose=_pose7_to_tensor(hero_root, dev),
+                qpos=_pose7_to_tensor(_interp_qpos(rq_opt, sim_t), dev),
+                clear_dynamics=True,
+            )
+            bp = _interp_ball_pose(rb_opt, sim_t)
+            ball.set_local_pose(_pose7_to_tensor(bp, dev))
+            eye = np.array([rx - 2.3 + 0.6 * p, ry + side_sign * 5.9, 2.15 + 0.20 * p])
+            tgt = np.array([0.45 * rx + 0.25 * bp[0], 0.25 * ry, 1.88 + 0.30 * p])
+            dcam.aim(eye, tgt, fov_x_deg=60.0)
+            fr = _capture_rgb(sim, cam)[0]
+            fr = _draw_top_pill(
+                fr,
+                f"AFTER DEXUNI ADJOINT · FULL ARC ({hero_spot.label})",
+                f"Radial error {dr_cm:.2f} cm · entry angle {ent_d:.1f}° · 16-segment hollow rim",
+                badge="PURE SWISH",
+                badge_rgb=(45, 240, 150),
+            )
+            beat_frames[2].append(fr)
+            if f == int(n_b3 * 0.45):
+                Image.fromarray(fr).save(output_dir / "compare_beat3_arc.png")
+
+    # Beat 4: Live 240 Hz DexUni CableObject deformable net bullet-time swish
+    p_bt = render_bullettime_cable_act(
+        data_dir,
+        output_dir,
+        renderer=renderer,
+        spp=spp,
+        width=width,
+        height=height,
+        theme=theme,
+    )
+    reader = imageio.get_reader(p_bt)
+    bt_frames = [fr for fr in reader]
+    reader.close()
+    if bt_frames:
+        Image.fromarray(bt_frames[len(bt_frames) // 2]).save(
+            output_dir / "compare_beat4_swish.png"
+        )
+
+    master = beat_frames[0]
+    for seg in (beat_frames[1], beat_frames[2], bt_frames):
+        if seg:
+            master = _cross_dissolve(master, seg, n_blend=8)
+
+    out_mp4 = output_dir / "diffshot_compare_1080p.mp4"
+    with imageio.get_writer(
+        out_mp4,
+        fps=30,
+        codec="libx264",
+        quality=9,
+        macro_block_size=None,
+        ffmpeg_params=["-pix_fmt", "yuv420p"],
+    ) as writer:
+        for fr in master:
+            writer.append_data(fr)
+
+    print(
+        f"[COMPARE CUT DONE] {len(master)} frames ({len(master) / 30.0:.1f}s @ 30fps, theme={theme}) "
+        f"in {time.perf_counter() - t0:.1f}s -> {out_mp4}",
+        flush=True,
+    )
+    return out_mp4
+
+
 def assemble_final_film(output_dir: Path) -> Path:
     """Stitch Acts 0..4 (combining Act 3A/3B + live Cable Act 3C) into the master 1080p MP4."""
     import imageio.v2 as imageio
@@ -2410,7 +2642,7 @@ def assemble_final_film(output_dir: Path) -> Path:
         d = ImageDraw.Draw(sheet)
         d.text(
             (20, 14),
-            "EmbodiChain × DexSim MR !1815 · 16-Spot Overhead Jump-Shot Director's Cut (Zero-Firefly RT + Cable Net)",
+            "EmbodiChain × DexUni Adjoint · 16-Spot Overhead Jump-Shot Director's Cut (Zero-Firefly RT + Cable Net)",
             fill=(235, 246, 255),
             font=_font(22, bold=True),
         )
@@ -2437,6 +2669,7 @@ def main(argv: list[str] | None = None) -> None:
         dest="render_pass",
         choices=(
             "all",
+            "compare",
             "lookdev",
             "cable_sim",
             "wall",
@@ -2445,6 +2678,12 @@ def main(argv: list[str] | None = None) -> None:
             "assemble",
         ),
         default="all",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=("arena", "studio"),
+        default="arena",
+        help="Arena aesthetic: 'arena' (dark NBA stadium) or 'studio' (bright EmbodiChain gym).",
     )
     parser.add_argument(
         "--data-dir",
@@ -2467,7 +2706,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--height", type=int, default=1080)
     args = parser.parse_args(argv)
 
-    if args.render_pass == "lookdev":
+    if args.render_pass == "compare":
+        render_compare_cut(
+            args.data_dir,
+            args.output,
+            renderer=args.renderer,
+            spp=args.spp,
+            width=args.width,
+            height=args.height,
+            theme=args.theme,
+        )
+    elif args.render_pass == "lookdev":
         render_lookdev_stills(
             args.data_dir,
             args.output,
@@ -2475,6 +2724,7 @@ def main(argv: list[str] | None = None) -> None:
             spp=max(args.spp, 24),
             width=args.width,
             height=args.height,
+            theme=args.theme,
         )
     elif args.render_pass == "cable_sim":
         simulate_wave_cable_net(args.data_dir, args.output)
@@ -2486,6 +2736,7 @@ def main(argv: list[str] | None = None) -> None:
             spp=args.wall_spp,
             width=args.width,
             height=args.height,
+            theme=args.theme,
         )
     elif args.render_pass == "hero":
         render_hero_acts(
@@ -2495,6 +2746,7 @@ def main(argv: list[str] | None = None) -> None:
             spp=args.spp,
             width=args.width,
             height=args.height,
+            theme=args.theme,
         )
     elif args.render_pass == "bullettime":
         render_bullettime_cable_act(
@@ -2504,6 +2756,7 @@ def main(argv: list[str] | None = None) -> None:
             spp=args.spp,
             width=args.width,
             height=args.height,
+            theme=args.theme,
         )
     elif args.render_pass == "assemble":
         assemble_final_film(args.output)
@@ -2518,6 +2771,8 @@ def main(argv: list[str] | None = None) -> None:
                     "examples.sim.diffshot.director_demo",
                     "--pass",
                     sub_pass,
+                    "--theme",
+                    args.theme,
                     "--data-dir",
                     str(args.data_dir),
                     "--output",

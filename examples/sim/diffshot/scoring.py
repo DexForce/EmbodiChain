@@ -20,7 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import math
+from typing import Any
 
+import numpy as np
 import torch
 
 from embodichain.utils import configclass
@@ -32,6 +34,8 @@ __all__ = [
     "SHOT_TYPE_SWISH",
     "SHOT_TYPE_RIM_IN",
     "SHOT_TYPE_BANK",
+    "audit_ballistic_shot",
+    "compute_min_rim_clearance_m",
     "sample_shooting_spots",
     "solve_ballistic_velocity",
     "solve_bank_shot_velocity",
@@ -481,3 +485,110 @@ def sample_shooting_spots(
     qw = torch.cos(half_yaw)
     root_pose = torch.stack((x, y, z, qx, qy, qz, qw), dim=-1)
     return root_pose, radii, azimuth
+
+
+def compute_min_rim_clearance_m(
+    ball_pos_xyz: np.ndarray,
+    hoop: HoopGeometryCfg,
+) -> float:
+    """Compute minimum signed surface clearance [m] between a basketball trajectory and rim torus.
+
+    Positive values indicate zero ball-to-rim overlap (clean swish clearance);
+    negative values indicate overlap/contact with the rim torus cross-section.
+
+    Args:
+        ball_pos_xyz: Ball center trajectory shaped ``(T, 3)`` or ``(3,)`` in world coordinates.
+        hoop: Regulation hoop geometry defining rim center, inner radius, tube radius,
+            and ball radius.
+
+    Returns:
+        Minimum signed surface clearance in metres across all samples in ``ball_pos_xyz``.
+    """
+    pts = np.asarray(ball_pos_xyz, dtype=np.float64).reshape(-1, 3)
+    rim_c = np.asarray(hoop.rim_center, dtype=np.float64)
+    ring_r = float(hoop.rim_inner_radius + hoop.rim_tube_radius)
+    combined_r = float(hoop.ball_radius + hoop.rim_tube_radius)
+    radial = np.hypot(pts[:, 0] - rim_c[0], pts[:, 1] - rim_c[1])
+    torus_dist = np.hypot(radial - ring_r, pts[:, 2] - rim_c[2])
+    return float((torus_dist - combined_r).min())
+
+
+def audit_ballistic_shot(
+    release_pos: Sequence[float] | np.ndarray,
+    release_vel: Sequence[float] | np.ndarray,
+    hoop: HoopGeometryCfg,
+    *,
+    gravity: float = 9.81,
+    samples_near_rim: int = 401,
+) -> dict[str, Any]:
+    """Audit an analytical ballistic arc against the regulation rim torus geometry.
+
+    Evaluates signed height error at the rim-center vertical plane, descending
+    rim-plane crossing radial error, entry angle, apex height, and minimum
+    surface clearance to the hoop rim torus.
+
+    Args:
+        release_pos: Ball center ``(3,)`` at release [m].
+        release_vel: Ball linear velocity ``(3,)`` at release [m/s].
+        hoop: Target hoop geometry.
+        gravity: Downward gravitational acceleration magnitude [m/s²].
+        samples_near_rim: Dense time samples around rim arrival for clearance search.
+
+    Returns:
+        Dictionary with ``signed_height_error_m``, ``crossing_radial_error_m``,
+        ``entry_angle_deg``, ``apex_z_m``, ``min_rim_clearance_m``, and
+        ``downward_through_rim``.
+    """
+    p0 = np.asarray(release_pos, dtype=np.float64).reshape(3)
+    v0 = np.asarray(release_vel, dtype=np.float64).reshape(3)
+    rim_c = np.asarray(hoop.rim_center, dtype=np.float64)
+    g = float(gravity)
+
+    d_xy = rim_c[:2] - p0[:2]
+    d_norm = float(np.linalg.norm(d_xy))
+    v_xy_norm = float(np.linalg.norm(v0[:2]))
+    t_center = d_norm / max(v_xy_norm, 1e-6)
+    z_at_center = float(p0[2] + v0[2] * t_center - 0.5 * g * t_center * t_center)
+    signed_height_err = z_at_center - float(rim_c[2])
+
+    # Descending root of z(t) = rim_z: 0.5*g*t^2 - v0_z*t + (rim_z - p0_z) = 0
+    disc = v0[2] * v0[2] - 2.0 * g * (rim_c[2] - p0[2])
+    apex_z = float(p0[2] + max(0.0, v0[2]) ** 2 / (2.0 * g))
+    t_cross: float | None = None
+    crossing_dr: float | None = None
+    entry_deg: float | None = None
+    if disc >= 0.0:
+        t_cand = (v0[2] + math.sqrt(disc)) / g
+        if t_cand > 0.0:
+            t_cross = float(t_cand)
+            p_cross = p0 + v0 * t_cross - np.array([0.0, 0.0, 0.5 * g * t_cross**2])
+            crossing_dr = float(np.linalg.norm(p_cross[:2] - rim_c[:2]))
+            vz_cross = float(v0[2] - g * t_cross)
+            entry_deg = float(math.degrees(math.atan2(-vz_cross, max(v_xy_norm, 1e-6))))
+
+    t_ref = t_cross if t_cross is not None else t_center
+    t_lo = max(0.0, t_ref - 0.16)
+    t_hi = t_ref + 0.16
+    ts = np.linspace(t_lo, t_hi, max(17, int(samples_near_rim)), dtype=np.float64)
+    arc = (
+        p0[None, :]
+        + ts[:, None] * v0[None, :]
+        - np.array([[0.0, 0.0, 0.5 * g]]) * (ts[:, None] ** 2)
+    )
+    min_clearance = compute_min_rim_clearance_m(arc, hoop)
+    swish_ok = bool(
+        t_cross is not None
+        and crossing_dr is not None
+        and crossing_dr < max(0.0, hoop.rim_inner_radius - hoop.ball_radius)
+        and min_clearance > 0.0
+        and entry_deg is not None
+        and entry_deg > 0.0
+    )
+    return {
+        "signed_height_error_m": signed_height_err,
+        "crossing_radial_error_m": crossing_dr,
+        "entry_angle_deg": entry_deg,
+        "apex_z_m": apex_z,
+        "min_rim_clearance_m": min_clearance,
+        "downward_through_rim": swish_ok,
+    }

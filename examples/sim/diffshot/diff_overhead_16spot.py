@@ -20,14 +20,15 @@ Scales the validated v2 asymmetric 17-DOF single-hand overhead shooting
 formulation (pinned upright waist, end-clamped cubic B-spline follow-through
 hold, heavily damped waist PD paired with crisp right-arm shooting authority,
 and per-env NaN-safe gradient guarding) across 16 half-court spots
-(``2.00 m .. 3.20 m``, ``-62 deg .. +62 deg``) in one batched DexSim MR !1815
-GPU analytic adjoint pass, recording physical 16-segment hollow-rim DexUni
-rollouts across optimization snapshots for the Director's Cut demo.
+(``2.00 m .. 3.20 m``, ``-62 deg .. +62 deg``) in one batched DexSim 0.7.1+
+DexUni GPU analytic adjoint pass, recording physical 16-segment hollow-rim
+DexUni rollouts across optimization snapshots for the Director's Cut demo.
 """
 
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
@@ -52,8 +53,12 @@ from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     JointDrivePropertiesCfg,
+    MassPropertiesCfg,
+    NewtonCollisionPropertiesCfg,
     NewtonPhysicsCfg,
+    NewtonRigidBodyMaterialCfg,
     RenderCfg,
+    RigidBodyPhysicsCfg,
     RigidObjectCfg,
     RobotCfg,
 )
@@ -69,15 +74,6 @@ from embodichain.lab.sim.diff import (
 from embodichain.lab.sim.sensors import ContactSensorCfg
 from embodichain.lab.sim.shapes import CubeCfg, PlaneCfg, SphereCfg
 
-from .diff_traj_opt import (
-    DiffShotSpot,
-    PELVIS_HEIGHT_M,
-    UPPER_START_IDX,
-    _ball_contact_attrs,
-    _robot_contact_attrs,
-    _shared_mujoco_options,
-    _shooting_drive_maps,
-)
 from .scene import (
     DiffShotSceneCfg,
     build_backboard_cfg,
@@ -92,17 +88,135 @@ from .scoring import (
     SHOT_TYPE_RIM_IN,
     SHOT_TYPE_SWISH,
     ShotScoreTracker,
+    compute_min_rim_clearance_m,
 )
 
 __all__ = [
+    "DiffShotSpot",
     "OVERHEAD_16_SPOTS",
+    "PELVIS_HEIGHT_M",
+    "UPPER_START_IDX",
     "build_stable_shot_pocket_qpos",
     "replay_and_record_overhead_16spots",
     "run_overhead_16spot_optimization",
 ]
 
+PELVIS_HEIGHT_M = 0.80
+UPPER_START_IDX = 12
 UPPER_DOF_COUNT = 17  # indices 12..28 inclusive
 NUM_KNOTS = 8  # [uk_0..uk_7, uk_7, uk_7] end-clamped cubic B-spline
+
+
+@dataclass(frozen=True)
+class DiffShotSpot:
+    """One court shooting spot relative to the regulation hoop."""
+
+    label: str
+    distance_m: float
+    azimuth_deg: float
+    lateral_aim_offset_m: float = 0.0
+    entry_angle_deg: float = 48.0
+
+
+def _shared_mujoco_options() -> dict[str, Any]:
+    """MuJoCo-Warp solver options shared verbatim by optimizer and court replay.
+
+    Uses ``cone="elliptic"`` so hand-ball friction is rotationally invariant
+    across all court azimuth angles (giving ``< 3e-4 m/s`` velocity parity
+    between robot-local optimization and full rotated court replay).
+    """
+    return {
+        "njmax": 512,
+        "nconmax": 128,
+        "integrator": "implicitfast",
+        "solver": "newton",
+        "cone": "elliptic",
+        "separate_worlds": True,
+        "use_mujoco_contacts": True,
+        "update_data_interval": 1,
+        "iterations": 35,
+        "ls_iterations": 18,
+    }
+
+
+def _robot_contact_attrs() -> RigidBodyPhysicsCfg:
+    """High-priority damped hand-ball contact properties shared by opt & replay."""
+    return RigidBodyPhysicsCfg(
+        collision_props=NewtonCollisionPropertiesCfg(condim=4, priority=2),
+        material_props=NewtonRigidBodyMaterialCfg(
+            dynamic_friction=1.25,
+            torsional_friction=0.03,
+            rolling_friction=0.004,
+            solref=(0.015, 0.90),
+            solimp=(0.95, 0.99, 0.001, 0.5, 2.0),
+            solmix=10.0,
+        ),
+    )
+
+
+def _ball_contact_attrs(hoop: HoopGeometryCfg) -> RigidBodyPhysicsCfg:
+    """Priority-1 basketball contact properties shared by opt & court replay.
+
+    Robot hands (priority 2) override hand-ball contact with damped grip;
+    floor/rim/backboard (priority 0) inherit basketball's lively ``solref=(0.015, 0.225)``.
+    """
+    return RigidBodyPhysicsCfg(
+        mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
+        collision_props=NewtonCollisionPropertiesCfg(condim=4, priority=1),
+        material_props=NewtonRigidBodyMaterialCfg(
+            dynamic_friction=1.05,
+            torsional_friction=0.02,
+            rolling_friction=0.002,
+            solref=(0.015, 0.225),
+            solimp=(0.95, 0.99, 0.001, 0.5, 2.0),
+            solmix=10.0,
+        ),
+    )
+
+
+def _shooting_drive_maps(
+    joint_names: tuple[str, ...], desc: dict[str, Any]
+) -> dict[str, dict[str, float]]:
+    """Shared base PD drive properties used identically in optimization and court replay."""
+    kp_base = dict(zip(joint_names, map(float, desc["stiffness"])))
+    kd_base = dict(zip(joint_names, map(float, desc["damping"])))
+    arm_base = dict(zip(joint_names, map(float, desc["armature"])))
+    eff_base = dict(zip(joint_names, map(float, desc["effort_limit"])))
+    vel_base = dict(zip(joint_names, map(float, desc["velocity_limit"])))
+
+    stiffness: dict[str, float] = {}
+    damping: dict[str, float] = {}
+    max_effort: dict[str, float] = {}
+    for idx, n in enumerate(joint_names):
+        if idx < UPPER_START_IDX:
+            stiffness[n] = kp_base[n] * 2.5
+            damping[n] = kd_base[n] * 2.0
+            max_effort[n] = eff_base[n]
+        elif idx < 15:
+            stiffness[n] = 240.0
+            damping[n] = 5.5
+            max_effort[n] = 200.0
+        elif "shoulder_pitch" in n or "elbow" in n:
+            stiffness[n] = 240.0
+            damping[n] = 3.8
+            max_effort[n] = 160.0
+        elif "shoulder" in n:
+            stiffness[n] = 140.0
+            damping[n] = 3.5
+            max_effort[n] = 100.0
+        else:
+            stiffness[n] = 80.0
+            damping[n] = 1.8
+            max_effort[n] = 50.0
+
+    return {
+        "stiffness": stiffness,
+        "damping": damping,
+        "armature": arm_base,
+        "max_effort": max_effort,
+        "max_velocity": vel_base,
+    }
+
 
 _SHOT_LABELS = {
     SHOT_TYPE_NONE: "MISS",
@@ -443,9 +557,10 @@ def run_overhead_16spot_optimization(
     snapshot_iters: tuple[int, ...] = (0, 15, 35, 70, 115, 179),
     warmstart_jitter_std: float = 0.0,
     seed: int = 42,
+    check_fd: bool = False,
     output_dir: Path,
 ) -> dict[str, Any]:
-    """Optimize 16 diverse half-court overhead jump shots simultaneously via MR !1815."""
+    """Optimize 16 diverse half-court overhead jump shots simultaneously via DexUni adjoint."""
     output_dir.mkdir(parents=True, exist_ok=True)
     hoop = HoopGeometryCfg()
     num_envs = len(spots)
@@ -719,6 +834,61 @@ def run_overhead_16spot_optimization(
         res = DifferentiableTrajectoryOptimizer(session, opt_cfg).optimize(
             problem, on_iter=_log_progress
         )
+
+        # Optional 1-DOF central finite-difference gradient check on shooting elbow knot
+        fd_check: dict[str, float] | None = None
+        if check_fd:
+            fd_eps = 1.0e-3
+            u_probe = u_init.detach().clone().requires_grad_(True)
+            aux_probe = {"log_tf": torch.log(init_tf).detach().clone()}
+            ctrl_p, aux_dec = _decode(u_probe)
+            ro_p = session.rollout(initial_state, ctrl_p, tail_states=3)
+            loss_p, _ = _evaluate(ro_p, aux_dec, aux_probe)
+            g_analytic = float(
+                torch.autograd.grad(loss_p[0], u_probe)[0][0, 3, 13].item()
+            )
+            with torch.no_grad():
+                u_plus = u_init.detach().clone()
+                u_plus[0, 3, 13] += fd_eps
+                c_plus, d_plus = _decode(u_plus)
+                l_plus, _ = _evaluate(
+                    session.rollout(initial_state, c_plus, tail_states=3),
+                    d_plus,
+                    aux_probe,
+                )
+                u_minus = u_init.detach().clone()
+                u_minus[0, 3, 13] -= fd_eps
+                c_minus, d_minus = _decode(u_minus)
+                l_minus, _ = _evaluate(
+                    session.rollout(initial_state, c_minus, tail_states=3),
+                    d_minus,
+                    aux_probe,
+                )
+            g_fd = float((l_plus[0] - l_minus[0]).item() / (2.0 * fd_eps))
+            rel = abs(1.0 - g_analytic / g_fd) if abs(g_fd) > 1e-8 else float("nan")
+            fd_check = {
+                "knot_index": 3,
+                "upper_dof_index": 13,
+                "eps_rad": fd_eps,
+                "analytic_grad": g_analytic,
+                "fd_grad": g_fd,
+                "relative_difference": rel,
+            }
+            print(
+                f"[FD CHECK spot 0 right_elbow knot 3] analytic={g_analytic:.6f} "
+                f"fd={g_fd:.6f} rel_diff={rel * 100.0:.3f}%",
+                flush=True,
+            )
+
+        valid_mask_np = res.valid_mask.detach().cpu().numpy().astype(bool)
+        valid_count = int(valid_mask_np.sum())
+        if valid_count < num_envs:
+            print(
+                f"[WARN] {num_envs - valid_count}/{num_envs} spots had no valid iteration "
+                f"(valid_mask={valid_mask_np.tolist()}).",
+                flush=True,
+            )
+
         history = [
             {
                 "iter": row["iter"],
@@ -731,6 +901,12 @@ def run_overhead_16spot_optimization(
         ]
         elapsed = res.elapsed_s
         assert res.best_controls is not None and res.snapshot_controls is not None
+        best_traj_np = res.best_controls.detach().cpu().numpy().astype(np.float32)
+        if not bool(valid_mask_np.all()):
+            with torch.no_grad():
+                warm_ctrl, _ = _decode(u_init)
+            warm_np = warm_ctrl.detach().cpu().numpy().astype(np.float32)
+            best_traj_np[~valid_mask_np] = warm_np[~valid_mask_np]
         np.savez_compressed(
             output_dir / "level1_16spots.npz",
             q0_all=np.asarray(q0_all, dtype=np.float32),
@@ -739,7 +915,8 @@ def run_overhead_16spot_optimization(
             .cpu()
             .numpy()
             .astype(np.float32),
-            best_traj=res.best_controls.detach().cpu().numpy().astype(np.float32),
+            valid_mask=valid_mask_np,
+            best_traj=best_traj_np,
             best_rim_err=res.best_metrics["rim_err"]
             .detach()
             .cpu()
@@ -763,14 +940,17 @@ def run_overhead_16spot_optimization(
             snapshot_iters=np.asarray(res.snapshot_iters, dtype=np.int32),
             snapshot_trajs=res.snapshot_controls,  # (S, 16, H, 29)
         )
-        meta = {
+        meta: dict[str, Any] = {
             "shot_style": "overhead_jumpshot_v2",
             "spots": [s.__dict__ for s in spots],
             "joint_names": list(joint_names),
             "horizon_steps": horizon_steps,
             "num_iters": num_iters,
+            "valid_count": valid_count,
+            "valid_mask": valid_mask_np.tolist(),
             "optimization_time_s": round(elapsed, 2),
             "snapshot_iters": list(res.snapshot_iters),
+            "fd_gradient_check": fd_check,
             "history": history,
         }
         (output_dir / "level1_16spots_meta.json").write_text(
@@ -1034,6 +1214,11 @@ def replay_and_record_overhead_16spots(
                     float(np.abs(q_i[-1, 12:] - q_i[-5, 12:]).max())
                 )
                 st_lbl = _SHOT_LABELS.get(int(shot_types[i]), "MISS")
+                rim_clear_mm = round(
+                    compute_min_rim_clearance_m(rec_ball_all[s_idx, :, i, :3], hoop)
+                    * 1000.0,
+                    2,
+                )
                 spot_rows.append(
                     {
                         "env": i,
@@ -1045,6 +1230,7 @@ def replay_and_record_overhead_16spots(
                         "score_step": int(score_steps_all[s_idx, i]),
                         "apex_z_m": round(float(peak_z[i]), 3),
                         "min_rim_dist_m": round(float(min_rim_d[i]), 4),
+                        "min_rim_clearance_mm": rim_clear_mm,
                         "crossing_radial_error_m": (
                             round(float(rad_err[i]), 4) if scored[i] else None
                         ),
@@ -1228,6 +1414,11 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--iters", type=int, default=180)
     parser.add_argument(
+        "--check-fd",
+        action="store_true",
+        help="Run a 1-DOF central finite-difference gradient check against the DexUni adjoint.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         default=Path("outputs/diffshot_overhead_v2_data"),
@@ -1235,28 +1426,30 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.stage == "opt":
-        run_overhead_16spot_optimization(num_iters=args.iters, output_dir=args.output)
+        run_overhead_16spot_optimization(
+            num_iters=args.iters, check_fd=args.check_fd, output_dir=args.output
+        )
     elif args.stage == "validate":
         replay_and_record_overhead_16spots(args.output)
     elif args.stage == "repair":
         repair_missed_overhead_spots(args.output, num_iters=args.iters)
     elif args.stage == "all":
         for sub in ("opt", "validate"):
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-u",
-                    "-m",
-                    "examples.sim.diffshot.diff_overhead_16spot",
-                    "--stage",
-                    sub,
-                    "--iters",
-                    str(args.iters),
-                    "--output",
-                    str(args.output),
-                ],
-                check=True,
-            )
+            cmd = [
+                sys.executable,
+                "-u",
+                "-m",
+                "examples.sim.diffshot.diff_overhead_16spot",
+                "--stage",
+                sub,
+                "--iters",
+                str(args.iters),
+                "--output",
+                str(args.output),
+            ]
+            if sub == "opt" and args.check_fd:
+                cmd.append("--check-fd")
+            subprocess.run(cmd, check=True)
 
 
 if __name__ == "__main__":

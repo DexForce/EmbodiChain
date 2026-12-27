@@ -67,7 +67,7 @@ __all__ = [
 ]
 
 ARENA_TEXTURE_CACHE_DIR = (
-    Path.home() / ".cache" / "embodichain" / "diffshot_arena_textures_v3"
+    Path.home() / ".cache" / "embodichain" / "diffshot_arena_textures_v4"
 )
 
 
@@ -294,15 +294,25 @@ def _generate_basketball_textures(cache_dir: Path) -> dict[str, str]:
 
 
 def _generate_arena_signage_textures(cache_dir: Path) -> dict[str, str]:
-    """Generate glowing courtside LED ribbon banners and a digital ``24`` shot clock."""
+    """Generate courtside LED ribbon, shot clock, jumbotron, and EmbodiChain studio banners."""
     ribbon_p = cache_dir / "led_ribbon.png"
     clock_p = cache_dir / "shot_clock_24.png"
     jumbo_p = cache_dir / "jumbotron_banner.png"
-    if ribbon_p.exists() and clock_p.exists() and jumbo_p.exists():
+    studio_wall_p = cache_dir / "studio_embodichain_wall.png"
+    studio_ec_p = cache_dir / "studio_ec_badge.png"
+    if (
+        ribbon_p.exists()
+        and clock_p.exists()
+        and jumbo_p.exists()
+        and studio_wall_p.exists()
+        and studio_ec_p.exists()
+    ):
         return {
             "ribbon": str(ribbon_p),
             "clock": str(clock_p),
             "jumbotron": str(jumbo_p),
+            "studio_wall": str(studio_wall_p),
+            "studio_ec": str(studio_ec_p),
         }
 
     # 1. Courtside LED ribbon banner
@@ -315,7 +325,7 @@ def _generate_arena_signage_textures(cache_dir: Path) -> dict[str, str]:
     f_sub = _load_font(44)
     r_draw.text(
         (56, 46),
-        "EMBODICHAIN   ·   DEXSIM MR !1815   ·   DIFFSHOT",
+        "EMBODICHAIN   ·   DEXUNI ADJOINT   ·   DIFFSHOT",
         fill=(240, 248, 255),
         font=f_big,
     )
@@ -368,10 +378,28 @@ def _generate_arena_signage_textures(cache_dir: Path) -> dict[str, str]:
     )
     j_img.transpose(Image.Transpose.ROTATE_180).save(jumbo_p)
 
+    # 4. Bright Studio Architectural Wall Branding ("EmbodiChain" on matte slate)
+    sw, sh = 1024, 256
+    s_img = Image.new("RGB", (sw, sh), (22, 34, 48))
+    s_draw = ImageDraw.Draw(s_img)
+    s_draw.rectangle([(0, sh - 18), (sw, sh)], fill=(0, 151, 146))
+    s_draw.text((92, 62), "EmbodiChain", fill=(248, 244, 224), font=_load_font(120))
+    s_img.transpose(Image.Transpose.ROTATE_180).save(studio_wall_p)
+
+    # 5. Studio End-Wall "EC" Banner
+    ew, eh = 512, 768
+    e_img = Image.new("RGB", (ew, eh), (12, 60, 88))
+    e_draw = ImageDraw.Draw(e_img)
+    e_draw.rectangle([(0, eh - 36), (ew, eh)], fill=(255, 175, 34))
+    e_draw.text((76, 235), "EC", fill=(250, 246, 228), font=_load_font(240))
+    e_img.transpose(Image.Transpose.ROTATE_180).save(studio_ec_p)
+
     return {
         "ribbon": str(ribbon_p),
         "clock": str(clock_p),
         "jumbotron": str(jumbo_p),
+        "studio_wall": str(studio_wall_p),
+        "studio_ec": str(studio_ec_p),
     }
 
 
@@ -438,9 +466,113 @@ def build_basketball_material(
     )
 
 
-def add_enriched_arena_lighting(sim: SimulationManager) -> None:
-    """Add firefly-minimized NBA indoor stadium rectangular softboxes and bowl fill."""
+def add_enriched_arena_lighting(
+    sim: SimulationManager,
+    *,
+    theme: str = "arena",
+) -> None:
+    """Add firefly-minimized overhead rectangular softboxes and fill lights.
+
+    Args:
+        sim: Target simulation manager.
+        theme: Visual environment style: ``"arena"`` (dramatic dark NBA stadium)
+            or ``"studio"`` (bright architectural EmbodiChain training gym).
+    """
     if not sim.has_native_renderer:
+        return
+
+    if theme == "studio":
+        # Bright architectural daylight gym softboxes (clean, even illumination, zero fireflies).
+        studio_softboxes = [
+            (
+                "studio_softbox_paint",
+                (-1.2, 0.0, 7.1),
+                (0.0, 0.0, -1.0),
+                4.4,
+                3.2,
+                62.0,
+                (1.0, 0.98, 0.94),
+            ),
+            (
+                "studio_softbox_mid_l",
+                (-3.8, 3.6, 7.1),
+                (0.05, -0.15, -1.0),
+                4.2,
+                3.0,
+                56.0,
+                (0.98, 0.98, 1.0),
+            ),
+            (
+                "studio_softbox_mid_r",
+                (-3.8, -3.6, 7.1),
+                (0.05, 0.15, -1.0),
+                4.2,
+                3.0,
+                56.0,
+                (0.98, 0.98, 1.0),
+            ),
+            (
+                "studio_softbox_back",
+                (-6.5, 0.0, 7.1),
+                (0.10, 0.0, -1.0),
+                4.6,
+                3.2,
+                54.0,
+                (0.97, 0.98, 1.0),
+            ),
+            (
+                "studio_softbox_hoop_key",
+                (-1.8, -2.4, 4.8),
+                (0.32, 0.42, -0.84),
+                3.4,
+                2.4,
+                48.0,
+                (1.0, 0.98, 0.93),
+            ),
+            (
+                "studio_softbox_hero_rim",
+                (-1.6, 3.2, 4.9),
+                (0.20, -0.52, -0.82),
+                3.6,
+                2.4,
+                44.0,
+                (0.92, 0.97, 1.0),
+            ),
+        ]
+        for uid, pos, direction, rw, rh, inten, col in studio_softboxes:
+            sim.add_light(
+                LightCfg(
+                    uid=uid,
+                    light_type="rect",
+                    init_pos=pos,
+                    direction=direction,
+                    rect_width=rw,
+                    rect_height=rh,
+                    color=col,
+                    intensity=inten,
+                    enable_shadow=True,
+                )
+            )
+        sim.add_light(
+            LightCfg(
+                uid="studio_daylight_fill",
+                light_type="direction",
+                direction=(-0.22, 0.30, -1.0),
+                color=(0.88, 0.94, 1.0),
+                intensity=1.65,
+                enable_shadow=False,
+            )
+        )
+        sim.add_light(
+            LightCfg(
+                uid="studio_bounce_fill",
+                light_type="direction",
+                direction=(0.30, -0.28, -0.88),
+                color=(1.0, 0.96, 0.90),
+                intensity=0.85,
+                enable_shadow=False,
+            )
+        )
         return
 
     # 1. Broad overhead & hoop-side NBA LED softbox banks (large area lights eliminate
@@ -572,6 +704,9 @@ def add_deformable_cable_net(
             dynamic_friction=0.22, ke=1.8e4, kd=80.0
         ),
     )
+    # Forward compatibility with dexsim-engine >= 0.7.1 CablePhysicsDesc.plasticity
+    if not hasattr(cable_attrs, "plasticity"):
+        setattr(cable_attrs, "plasticity", None)
 
     cables: list[Any] = []
     a_span = math.radians(132.0)
@@ -621,11 +756,25 @@ def add_enriched_arena_visuals(
     spot_positions_xy: list[tuple[float, float]] | None = None,
     textures: dict[str, dict[str, str]] | None = None,
     include_static_net: bool = True,
+    theme: str = "arena",
 ) -> dict[str, Any]:
-    """Build the full 360-degree NBA indoor stadium shell, hero glass hoop, and court props."""
+    """Build the full 360-degree indoor basketball environment, hero glass hoop, and props.
+
+    Args:
+        sim: Target simulation manager.
+        hoop: Regulation hoop geometry.
+        spot_positions_xy: Optional list of court ``(x, y)`` shooting-spot floor markers.
+        textures: Optional pre-generated texture dictionary from :func:`ensure_arena_textures`.
+        include_static_net: Whether to add a static woven net (set ``False`` when using
+            live or recorded DexUni ``CableObject`` net).
+        theme: Visual style: ``"arena"`` (dark NBA stadium with bleachers & jumbotron)
+            or ``"studio"`` (bright architectural EmbodiChain gym with aqua key,
+            warm maple planks, frosted daylight windows, and EmbodiChain/EC branding).
+    """
     if not sim.has_native_renderer:
         return {}
 
+    is_studio = theme == "studio"
     tex = textures or ensure_arena_textures()
     visuals: dict[str, Any] = {}
 
@@ -634,40 +783,40 @@ def add_enriched_arena_visuals(
         uid="nba_maple_hardwood",
         base_color=[1.0, 1.0, 1.0, 1.0],
         base_color_texture=tex["maple"]["albedo"],
-        roughness=0.18,
+        roughness=0.26 if is_studio else 0.18,
         roughness_texture=tex["maple"]["roughness"],
         normal_texture=tex["maple"]["normal"],
         metallic=0.0,
     )
     mat_apron = VisualMaterialCfg(
         uid="nba_court_apron",
-        base_color=[0.05, 0.075, 0.13, 1.0],
-        roughness=0.58,
-        metallic=0.04,
+        base_color=[0.74, 0.56, 0.36, 1.0] if is_studio else [0.05, 0.075, 0.13, 1.0],
+        roughness=0.38 if is_studio else 0.58,
+        metallic=0.0 if is_studio else 0.04,
     )
     mat_paint = VisualMaterialCfg(
         uid="nba_paint_key",
-        base_color=[0.09, 0.20, 0.44, 1.0],
-        roughness=0.22,
-        metallic=0.02,
+        base_color=[0.04, 0.59, 0.56, 1.0] if is_studio else [0.09, 0.20, 0.44, 1.0],
+        roughness=0.28 if is_studio else 0.22,
+        metallic=0.0 if is_studio else 0.02,
     )
     mat_line = VisualMaterialCfg(
         uid="nba_court_line",
-        base_color=[0.96, 0.97, 0.98, 1.0],
-        roughness=0.24,
+        base_color=[0.99, 0.97, 0.90, 1.0] if is_studio else [0.96, 0.97, 0.98, 1.0],
+        roughness=0.30 if is_studio else 0.24,
         metallic=0.0,
     )
     mat_gold_accent = VisualMaterialCfg(
         uid="nba_gold_line",
-        base_color=[0.94, 0.72, 0.22, 1.0],
-        roughness=0.26,
-        metallic=0.25,
+        base_color=[0.99, 0.97, 0.90, 1.0] if is_studio else [0.94, 0.72, 0.22, 1.0],
+        roughness=0.28 if is_studio else 0.26,
+        metallic=0.0 if is_studio else 0.25,
     )
     mat_rim = VisualMaterialCfg(
         uid="nba_breakaway_rim",
-        base_color=[0.92, 0.18, 0.04, 1.0],
-        roughness=0.18,
-        metallic=0.65,
+        base_color=[0.96, 0.22, 0.03, 1.0] if is_studio else [0.92, 0.18, 0.04, 1.0],
+        roughness=0.20 if is_studio else 0.18,
+        metallic=0.35 if is_studio else 0.65,
     )
     mat_glass = VisualMaterialCfg.from_preset(
         "GlassClearSurface", uid="nba_tempered_glass"
@@ -675,13 +824,15 @@ def add_enriched_arena_visuals(
     mat_steel = VisualMaterialCfg.from_preset("SteelBrushed", uid="nba_steel_brushed")
     mat_chrome = VisualMaterialCfg.from_preset("ChromePolished", uid="nba_chrome")
     mat_pad = VisualMaterialCfg.from_preset(
-        "RubberBlack", uid="nba_stanchion_pad", base_color=[0.07, 0.09, 0.14, 1.0]
+        "RubberBlack",
+        uid="nba_stanchion_pad",
+        base_color=[0.06, 0.13, 0.19, 1.0] if is_studio else [0.07, 0.09, 0.14, 1.0],
     )
     mat_wall = VisualMaterialCfg(
         uid="nba_arena_wall",
-        base_color=[0.06, 0.07, 0.10, 1.0],
-        roughness=0.84,
-        metallic=0.05,
+        base_color=[0.11, 0.15, 0.20, 1.0] if is_studio else [0.06, 0.07, 0.10, 1.0],
+        roughness=0.62 if is_studio else 0.84,
+        metallic=0.02 if is_studio else 0.05,
     )
     mat_bleacher = VisualMaterialCfg(
         uid="nba_bleacher_step",
@@ -931,27 +1082,28 @@ def add_enriched_arena_visuals(
         CubeCfg(size=[0.05, fw, bb_h], visual_material=mat_steel),
     )
 
-    # Crisp white/red border & shooter's target square on front glass surface
+    # Crisp border & shooter's target square on front glass surface
     fx_surf = bb_x - 0.002
+    mat_bb_border = mat_line if is_studio else mat_rim_led
     _add_vis(
         "bb_led_top",
         (fx_surf, ry, bb_z + bb_h * 0.5 - 0.032),
-        CubeCfg(size=[0.008, bb_w - 0.05, 0.022], visual_material=mat_rim_led),
+        CubeCfg(size=[0.008, bb_w - 0.05, 0.022], visual_material=mat_bb_border),
     )
     _add_vis(
         "bb_led_bot",
         (fx_surf, ry, bb_z - bb_h * 0.5 + 0.032),
-        CubeCfg(size=[0.008, bb_w - 0.05, 0.022], visual_material=mat_rim_led),
+        CubeCfg(size=[0.008, bb_w - 0.05, 0.022], visual_material=mat_bb_border),
     )
     _add_vis(
         "bb_led_l",
         (fx_surf, ry + bb_w * 0.5 - 0.032, bb_z),
-        CubeCfg(size=[0.008, 0.022, bb_h - 0.06], visual_material=mat_rim_led),
+        CubeCfg(size=[0.008, 0.022, bb_h - 0.06], visual_material=mat_bb_border),
     )
     _add_vis(
         "bb_led_r",
         (fx_surf, ry - bb_w * 0.5 + 0.032, bb_z),
-        CubeCfg(size=[0.008, 0.022, bb_h - 0.06], visual_material=mat_rim_led),
+        CubeCfg(size=[0.008, 0.022, bb_h - 0.06], visual_material=mat_bb_border),
     )
 
     sq_w, sq_h = 0.59, 0.45
@@ -1129,82 +1281,174 @@ def add_enriched_arena_visuals(
         CubeCfg(size=[21.2, 22.0, 0.3], visual_material=mat_wall),
     )
 
-    # Courtside LED Ribbon Boards (all oriented so the proven upright -X face looks onto the court!)
-    # Local -X rotated +90° around Z points -Y (into court from left sideline y=+6.65);
-    # local -X rotated -90° around Z points +Y (into court from right sideline y=-6.65).
-    _add_vis(
-        "led_ribbon_side_l",
-        (-3.2, 6.65, 0.46),
-        CubeCfg(size=[0.14, 11.4, 0.88], visual_material=mat_ribbon),
-        rot=(0.0, 0.0, 90.0),
-    )
-    _add_vis(
-        "led_ribbon_side_r",
-        (-3.2, -6.65, 0.46),
-        CubeCfg(size=[0.14, 11.4, 0.88], visual_material=mat_ribbon),
-        rot=(0.0, 0.0, -90.0),
-    )
-    _add_vis(
-        "led_ribbon_base_l",
-        (3.55, 3.65, 0.46),
-        CubeCfg(size=[0.14, 4.4, 0.88], visual_material=mat_ribbon),
-    )
-    _add_vis(
-        "led_ribbon_base_r",
-        (3.55, -3.65, 0.46),
-        CubeCfg(size=[0.14, 4.4, 0.88], visual_material=mat_ribbon),
-    )
+    if is_studio:
+        # Clean bright EmbodiChain architectural training gym (padded lower walls,
+        # aqua rail, frosted daylight windows, warm baseline wood slats, EmbodiChain/EC branding).
+        mat_studio_pad = VisualMaterialCfg(
+            uid="studio_wall_pad",
+            base_color=[0.09, 0.13, 0.18, 1.0],
+            roughness=0.55,
+            metallic=0.02,
+        )
+        mat_studio_rail = VisualMaterialCfg(
+            uid="studio_aqua_rail",
+            base_color=[0.02, 0.62, 0.58, 1.0],
+            roughness=0.28,
+            metallic=0.05,
+        )
+        mat_studio_win = VisualMaterialCfg(
+            uid="studio_frosted_window",
+            base_color=[0.88, 0.94, 1.0, 1.0],
+            emissive=[0.84, 0.92, 1.0],
+            emissive_intensity=1.65,
+            roughness=0.25,
+        )
+        mat_studio_slat = VisualMaterialCfg(
+            uid="studio_wood_slat",
+            base_color=[0.58, 0.35, 0.19, 1.0],
+            roughness=0.42,
+            metallic=0.0,
+        )
+        mat_studio_banner = VisualMaterialCfg(
+            uid="studio_wall_branding",
+            base_color=[1.0, 1.0, 1.0, 1.0],
+            base_color_texture=tex["signage"]["studio_wall"],
+            roughness=0.45,
+        )
+        mat_studio_ec = VisualMaterialCfg(
+            uid="studio_ec_banner",
+            base_color=[1.0, 1.0, 1.0, 1.0],
+            base_color_texture=tex["signage"]["studio_ec"],
+            roughness=0.42,
+        )
+        for sy_tag, sy in (("l", 1.0), ("r", -1.0)):
+            # Lower acoustic dark-navy wall padding + aqua trim rail
+            _add_vis(
+                f"studio_lower_pad_{sy_tag}",
+                (-2.1, sy * 9.55, 1.05),
+                CubeCfg(size=[21.0, 0.18, 2.10], visual_material=mat_studio_pad),
+            )
+            _add_vis(
+                f"studio_rail_{sy_tag}",
+                (-2.1, sy * 9.42, 2.16),
+                CubeCfg(size=[21.0, 0.08, 0.06], visual_material=mat_studio_rail),
+            )
+            # Vertical structural columns + tall frosted daylight studio windows + EmbodiChain signage
+            for idx, wx in enumerate((-10.2, -5.8, -1.4, 3.0)):
+                _add_vis(
+                    f"studio_col_{sy_tag}_{idx}",
+                    (wx - 2.15, sy * 9.38, 4.7),
+                    CubeCfg(size=[0.16, 0.24, 6.8], visual_material=mat_steel),
+                )
+                for p_i in range(4):
+                    _add_vis(
+                        f"studio_win_{sy_tag}_{idx}_{p_i}",
+                        (wx - 1.3 + p_i * 0.88, sy * 9.50, 5.45),
+                        CubeCfg(
+                            size=[0.78, 0.10, 3.15], visual_material=mat_studio_win
+                        ),
+                    )
+                _add_vis(
+                    f"studio_brand_{sy_tag}_{idx}",
+                    (wx, sy * 9.40, 2.95),
+                    CubeCfg(size=[0.06, 2.40, 0.62], visual_material=mat_studio_banner),
+                    rot=(0.0, 0.0, 90.0 if sy > 0 else -90.0),
+                )
+        # Warm vertical cedar wood slats + EC end-wall banners behind baseline
+        _add_vis(
+            "studio_base_lower_pad",
+            (7.85, 0.0, 1.12),
+            CubeCfg(size=[0.28, 19.6, 2.24], visual_material=mat_studio_pad),
+        )
+        for idx, by in enumerate(np.linspace(-8.4, 8.4, 29)):
+            _add_vis(
+                f"studio_base_slat_{idx}",
+                (7.92, float(by), 4.85),
+                CubeCfg(size=[0.10, 0.22, 6.6], visual_material=mat_studio_slat),
+            )
+        for idx, by in enumerate((-5.4, -3.1, 3.1, 5.4)):
+            _add_vis(
+                f"studio_ec_base_{idx}",
+                (7.72, float(by), 5.05),
+                CubeCfg(size=[0.06, 1.55, 2.45], visual_material=mat_studio_ec),
+            )
+    else:
+        # Courtside LED Ribbon Boards (all oriented so the proven upright -X face looks onto the court!)
+        # Local -X rotated +90° around Z points -Y (into court from left sideline y=+6.65);
+        # local -X rotated -90° around Z points +Y (into court from right sideline y=-6.65).
+        _add_vis(
+            "led_ribbon_side_l",
+            (-3.2, 6.65, 0.46),
+            CubeCfg(size=[0.14, 11.4, 0.88], visual_material=mat_ribbon),
+            rot=(0.0, 0.0, 90.0),
+        )
+        _add_vis(
+            "led_ribbon_side_r",
+            (-3.2, -6.65, 0.46),
+            CubeCfg(size=[0.14, 11.4, 0.88], visual_material=mat_ribbon),
+            rot=(0.0, 0.0, -90.0),
+        )
+        _add_vis(
+            "led_ribbon_base_l",
+            (3.55, 3.65, 0.46),
+            CubeCfg(size=[0.14, 4.4, 0.88], visual_material=mat_ribbon),
+        )
+        _add_vis(
+            "led_ribbon_base_r",
+            (3.55, -3.65, 0.46),
+            CubeCfg(size=[0.14, 4.4, 0.88], visual_material=mat_ribbon),
+        )
 
-    # Tiered Stadium Bleachers along both sidelines + behind baseline (5 risers each)
-    for tier in range(5):
-        tz = 0.55 + tier * 0.55
-        # Left & right sideline bleachers
-        ty = 7.45 + tier * 0.68
-        _add_vis(
-            f"bleacher_l_{tier}",
-            (-2.8, ty, tz * 0.5),
-            CubeCfg(size=[15.0, 0.66, tz], visual_material=mat_bleacher),
-        )
-        _add_vis(
-            f"bleacher_seat_l_{tier}",
-            (-2.8, ty - 0.18, tz + 0.16),
-            CubeCfg(size=[14.6, 0.28, 0.30], visual_material=mat_seat),
-        )
-        _add_vis(
-            f"bleacher_r_{tier}",
-            (-2.8, -ty, tz * 0.5),
-            CubeCfg(size=[15.0, 0.66, tz], visual_material=mat_bleacher),
-        )
-        _add_vis(
-            f"bleacher_seat_r_{tier}",
-            (-2.8, -(ty - 0.18), tz + 0.16),
-            CubeCfg(size=[14.6, 0.28, 0.30], visual_material=mat_seat),
-        )
-        # Subtle warm amber aisle step lights
-        _add_vis(
-            f"aisle_led_l_{tier}",
-            (-2.8, ty - 0.34, tz - 0.02),
-            CubeCfg(size=[0.55, 0.03, 0.04], visual_material=mat_aisle_glow),
-        )
-        _add_vis(
-            f"aisle_led_r_{tier}",
-            (-2.8, -(ty - 0.34), tz - 0.02),
-            CubeCfg(size=[0.55, 0.03, 0.04], visual_material=mat_aisle_glow),
-        )
-        # Behind-baseline bleachers
-        bx = 4.65 + tier * 0.72
-        _add_vis(
-            f"bleacher_b_{tier}",
-            (bx, 0.0, tz * 0.5),
-            CubeCfg(size=[0.70, 14.5, tz], visual_material=mat_bleacher),
-        )
-        _add_vis(
-            f"bleacher_seat_b_{tier}",
-            (bx - 0.18, 0.0, tz + 0.16),
-            CubeCfg(size=[0.28, 14.0, 0.30], visual_material=mat_seat),
-        )
+        # Tiered Stadium Bleachers along both sidelines + behind baseline (5 risers each)
+        for tier in range(5):
+            tz = 0.55 + tier * 0.55
+            # Left & right sideline bleachers
+            ty = 7.45 + tier * 0.68
+            _add_vis(
+                f"bleacher_l_{tier}",
+                (-2.8, ty, tz * 0.5),
+                CubeCfg(size=[15.0, 0.66, tz], visual_material=mat_bleacher),
+            )
+            _add_vis(
+                f"bleacher_seat_l_{tier}",
+                (-2.8, ty - 0.18, tz + 0.16),
+                CubeCfg(size=[14.6, 0.28, 0.30], visual_material=mat_seat),
+            )
+            _add_vis(
+                f"bleacher_r_{tier}",
+                (-2.8, -ty, tz * 0.5),
+                CubeCfg(size=[15.0, 0.66, tz], visual_material=mat_bleacher),
+            )
+            _add_vis(
+                f"bleacher_seat_r_{tier}",
+                (-2.8, -(ty - 0.18), tz + 0.16),
+                CubeCfg(size=[14.6, 0.28, 0.30], visual_material=mat_seat),
+            )
+            # Subtle warm amber aisle step lights
+            _add_vis(
+                f"aisle_led_l_{tier}",
+                (-2.8, ty - 0.34, tz - 0.02),
+                CubeCfg(size=[0.55, 0.03, 0.04], visual_material=mat_aisle_glow),
+            )
+            _add_vis(
+                f"aisle_led_r_{tier}",
+                (-2.8, -(ty - 0.34), tz - 0.02),
+                CubeCfg(size=[0.55, 0.03, 0.04], visual_material=mat_aisle_glow),
+            )
+            # Behind-baseline bleachers
+            bx = 4.65 + tier * 0.72
+            _add_vis(
+                f"bleacher_b_{tier}",
+                (bx, 0.0, tz * 0.5),
+                CubeCfg(size=[0.70, 14.5, tz], visual_material=mat_bleacher),
+            )
+            _add_vis(
+                f"bleacher_seat_b_{tier}",
+                (bx - 0.18, 0.0, tz + 0.16),
+                CubeCfg(size=[0.28, 14.0, 0.30], visual_material=mat_seat),
+            )
 
-    # Overhead Steel Roof Trusses + Glowing LED Light Banks + Suspended Jumbotron
+    # Overhead Steel Roof Trusses + Glowing LED Light Banks (+ Suspended Jumbotron in arena theme)
     for idx, tx in enumerate((-7.5, -4.5, -1.5, 1.5)):
         _add_vis(
             f"roof_truss_{idx}",
@@ -1230,51 +1474,56 @@ def add_enriched_arena_visuals(
             CubeCfg(size=[lw, lh, 0.03], visual_material=mat_led_light),
         )
 
-    # Center-hung Jumbotron high above half-court (visible in low-angle hero shots!)
-    _add_vis(
-        "jumbotron_body",
-        (-7.6, 0.0, 6.2),
-        CubeCfg(size=[1.4, 3.6, 1.85], visual_material=mat_pad),
-    )
-    _add_vis(
-        "jumbotron_front",
-        (-6.88, 0.0, 6.2),
-        CubeCfg(size=[0.04, 3.4, 1.68], visual_material=mat_jumbo),
-    )
-
-    # Sideline Basketball Rack with 5 spare pebbled leather basketballs (grounded scale!)
-    rack_x, rack_y = -0.9, -5.95
-    _add_vis(
-        "ball_rack_bar_top",
-        (rack_x, rack_y, 0.72),
-        CubeCfg(size=[1.45, 0.22, 0.035], visual_material=mat_steel),
-    )
-    _add_vis(
-        "ball_rack_bar_bot",
-        (rack_x, rack_y, 0.36),
-        CubeCfg(size=[1.45, 0.22, 0.035], visual_material=mat_steel),
-    )
-    _add_vis(
-        "ball_rack_leg_l",
-        (rack_x - 0.68, rack_y, 0.42),
-        CubeCfg(size=[0.045, 0.28, 0.84], visual_material=mat_steel),
-    )
-    _add_vis(
-        "ball_rack_leg_r",
-        (rack_x + 0.68, rack_y, 0.42),
-        CubeCfg(size=[0.045, 0.28, 0.84], visual_material=mat_steel),
-    )
-    mat_spare_ball = build_basketball_material(uid="spare_rack_ball_mat", textures=tex)
-    for k in range(5):
-        bx_k = rack_x - 0.54 + k * 0.27
+    if not is_studio:
+        # Center-hung Jumbotron high above half-court (visible in low-angle hero shots!)
         _add_vis(
-            f"rack_ball_{k}",
-            (bx_k, rack_y, 0.86),
-            SphereCfg(
-                radius=hoop.ball_radius, resolution=24, visual_material=mat_spare_ball
-            ),
-            rot=(k * 35.0, k * 55.0, k * 25.0),
+            "jumbotron_body",
+            (-7.6, 0.0, 6.2),
+            CubeCfg(size=[1.4, 3.6, 1.85], visual_material=mat_pad),
         )
+        _add_vis(
+            "jumbotron_front",
+            (-6.88, 0.0, 6.2),
+            CubeCfg(size=[0.04, 3.4, 1.68], visual_material=mat_jumbo),
+        )
+
+        # Sideline Basketball Rack with 5 spare pebbled leather basketballs (grounded scale!)
+        rack_x, rack_y = -0.9, -5.95
+        _add_vis(
+            "ball_rack_bar_top",
+            (rack_x, rack_y, 0.72),
+            CubeCfg(size=[1.45, 0.22, 0.035], visual_material=mat_steel),
+        )
+        _add_vis(
+            "ball_rack_bar_bot",
+            (rack_x, rack_y, 0.36),
+            CubeCfg(size=[1.45, 0.22, 0.035], visual_material=mat_steel),
+        )
+        _add_vis(
+            "ball_rack_leg_l",
+            (rack_x - 0.68, rack_y, 0.42),
+            CubeCfg(size=[0.045, 0.28, 0.84], visual_material=mat_steel),
+        )
+        _add_vis(
+            "ball_rack_leg_r",
+            (rack_x + 0.68, rack_y, 0.42),
+            CubeCfg(size=[0.045, 0.28, 0.84], visual_material=mat_steel),
+        )
+        mat_spare_ball = build_basketball_material(
+            uid="spare_rack_ball_mat", textures=tex
+        )
+        for k in range(5):
+            bx_k = rack_x - 0.54 + k * 0.27
+            _add_vis(
+                f"rack_ball_{k}",
+                (bx_k, rack_y, 0.86),
+                SphereCfg(
+                    radius=hoop.ball_radius,
+                    resolution=24,
+                    visual_material=mat_spare_ball,
+                ),
+                rot=(k * 35.0, k * 55.0, k * 25.0),
+            )
 
     # ------------------------------------------------------------------
     # 4. Glowing Floor Shooting-Spot Markers (all 16 spots highlighted on hardwood!)
