@@ -31,14 +31,13 @@ import yaml
 from embodichain.data_pipeline.datasets.motion.corpus import (
     build_corpus,
     read_manifest,
-    MotionSplit,
 )
-from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.data_pipeline.retargeting import load_bvh, retarget, RetargetRig
-from embodichain.data_pipeline.retargeting.types import FRAMES, Feet, FittedClip
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionCorpus
+from embodichain.data_pipeline.retargeting import load_bvh, retarget
+from embodichain.compute.motion import RetargetRig, FRAMES, Feet, FittedClip
 from embodichain.extensions.robots._motion import (
     load_retarget_rig,
-    load_tracking_profile,
+    load_motion_profile,
 )
 
 if TYPE_CHECKING:
@@ -94,12 +93,23 @@ def test_bvh_uses_declared_intrinsic_channels_and_interpolates_before_fk(
     bvh, mapping = _human(tmp_path)
     motion = load_bvh(bvh, mapping, torch.device("cpu"))
     np.testing.assert_allclose(
-        motion.positions[:, 0], [[0, 0, 1], [0.1, 0, 1], [0.2, 0, 1]], atol=1e-6
+        motion.positions[:, 0], [[0, 0, 0.8], [0.1, 0, 0.8], [0.2, 0, 0.8]], atol=1e-6
     )
     arm = FRAMES.index("left_shoulder")
     a = 0.18 / np.sqrt(2)
-    np.testing.assert_allclose(motion.positions[1, arm], [0.1 - a, a, 1.35], atol=1e-6)
+    np.testing.assert_allclose(motion.positions[1, arm], [0.1 - a, a, 1.15], atol=1e-6)
     np.testing.assert_allclose(motion.rotations[-1, 0, :, 0], [0, 1, 0], atol=1e-6)
+    lines = bvh.read_text().splitlines()
+    for i in (-2, -1):
+        fields = lines[i].split()
+        fields[2] = "300"
+        lines[i] = " ".join(fields)
+    bvh.write_text("\n".join(lines))
+    shifted = load_bvh(bvh, mapping, torch.device("cpu"))
+    torch.testing.assert_close(shifted.positions, motion.positions)
+    torch.testing.assert_close(shifted.reference, motion.reference)
+    torch.testing.assert_close(shifted.feet.points(), motion.feet.points())
+    torch.testing.assert_close(shifted.feet.height, motion.feet.height)
     bvh.write_text(bvh.read_text().replace("Frames: 2", "Frames: 3"))
     with pytest.raises(ValueError, match="frame count"):
         load_bvh(bvh, mapping, torch.device("cpu"))
@@ -224,12 +234,11 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     )
     assert inspections == [0, 1, 0, 1]
     manifest = read_manifest(out)
-    for split in config:
+    corpus = MotionCorpus(out)
+    for split, bank in (("train", corpus.train), ("heldout", corpus.heldout)):
         item = manifest[split]
-        lib = MotionLibrary.from_npz(
-            out / split / "motion.npz", rig.joints, quaternion_order="xyzw"
-        )
-        MotionSplit(out / label, item).verify(lib.content_digest, lib.names)
+        lib = MotionLibrary.from_npz(bank.path, rig.joints, quaternion_order="xyzw")
+        bank.verify(lib.content_digest, lib.names)
         with np.load(out / split / "corrections.npz") as trace:
             assert str(trace["content_digest"]) == lib.content_digest
             np.testing.assert_array_equal(
@@ -240,6 +249,15 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         assert lib.names == ("moves/" + split,)
     with pytest.raises(FileExistsError):
         retarget(root, out, **kwargs)
+    # A structurally valid cache entry can still contain an invalid rotation.
+    for cached in kwargs["cache"].glob("*.npz"):
+        with np.load(cached) as data:
+            packet = dict(data)
+        packet["qpos"][:, 3:7] = 0
+        np.savez(cached, **packet)
+    with pytest.raises(ValueError, match="quaternions"):
+        retarget(root, tmp_path / "invalid_rotation", **kwargs)
+    assert not (tmp_path / "invalid_rotation").exists()
     manifest["sources"]["../extra"] = {}
     (out / "manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="Inconsistent"):
@@ -261,11 +279,11 @@ def test_bidirectional_ik_keeps_separate_stances_and_physical_axes(
     from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 
     for key in (src, dst):
-        asset = Path(load_tracking_profile(key).replay_asset)
+        asset = Path(load_motion_profile(key).replay_asset)
         root = Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
         extracted = root / "extract" / asset.parts[0]
         if not (root / asset).is_file() and not any(extracted.rglob(asset.name)):
-            pytest.skip(f"Requires prepared tracking URDF {asset}")
+            pytest.skip(f"Requires prepared motion URDF {asset}")
     a, b = load_retarget_rig(src), load_retarget_rig(dst)
     root = tmp_path / "source"
     root.mkdir()
@@ -790,3 +808,93 @@ def test_compact_fortran_archive_is_shared_by_training_and_retargeting(
             target / "motion.npz", rig.joints, quaternion_order="xyzw"
         )
         np.testing.assert_array_equal(library.positions(), p)
+
+
+def test_retarget_profile_uses_prepared_geometry_without_tracking(
+    tmp_path, monkeypatch
+):
+    from embodichain.extensions.robots import _motion
+
+    folder = tmp_path / "vendor/test"
+    folder.mkdir(parents=True)
+    (folder / "motion.yaml").write_text(
+        "robot: Test\nroot: pelvis\njoint_names: [hinge]\nrest: [0.0]\n"
+    )
+    (folder / "retargeting.yaml").write_text(
+        yaml.safe_dump(dict(frames=dict(zip(FRAMES, FRAMES)), speed_limit=2.0))
+    )
+    monkeypatch.setattr(_motion, "files", lambda _: tmp_path)
+    (tmp_path / "preparation.json").write_text('{"robot_file":"local.urdf"}')
+    local = tmp_path / "local.urdf"
+    override = tmp_path / "explicit.urdf"
+    for asset in (local, override):
+        asset.write_text("<robot/>")
+    assert load_retarget_rig("vendor/test", source=tmp_path).asset == local
+    assert (
+        load_retarget_rig("vendor/test", source=tmp_path, asset=override).asset
+        == override
+    )
+    local.unlink()
+    with pytest.raises(FileNotFoundError):
+        load_retarget_rig("vendor/test", source=tmp_path)
+
+
+def test_bvh_cache_uses_one_calibration_and_rejects_changed_input(
+    tmp_path, monkeypatch
+):
+    """A long job must never cache newly decoded motions under a stale key."""
+    from embodichain.data_pipeline.retargeting import _pipeline, _jobs
+
+    source = tmp_path / "human"
+    source.mkdir()
+    bvh, mapping = _human(source)
+    other = source / "z.bvh"
+    other.write_bytes(bvh.read_bytes() + b"\n")
+    asset = tmp_path / "robot.urdf"
+    asset.write_text("<robot/>")
+    rig = RetargetRig(
+        asset=asset,
+        joints=("hinge",),
+        root="pelvis",
+        rest=(0.0,),
+        frames=dict(zip(FRAMES, FRAMES)),
+        speed_limit=2.0,
+    )
+
+    class Echo:
+        device = torch.device("cpu")
+
+        def clip(self, x, *, source_quality):
+            pos = np.zeros((len(x.positions), 8), dtype=np.float32)
+            pos[:, 6] = 1
+            pos[:, :3] = x.positions[:, 0].numpy()
+            return FittedClip(
+                pos,
+                np.zeros((len(pos), 7), np.float32),
+                {},
+                np.zeros((len(pos), 2), np.float32),
+            )
+
+    monkeypatch.setattr(_pipeline, "create_solver", lambda *_: Echo())
+    initial = mapping.read_bytes()
+
+    def recalibrate(message):
+        if message.startswith("[1]"):
+            mapping.write_bytes(initial.replace(b"0.01", b"0.02"))
+
+    kwargs = dict(
+        source_profile=mapping,
+        target_profile=rig,
+        device="cpu",
+        cache=tmp_path / "cache",
+    )
+    retarget(source, tmp_path / "first", progress=recalibrate, **kwargs)
+    mapping.write_bytes(initial)
+    out = retarget(source, tmp_path / "reuse", **kwargs)
+    with np.load(out / "motion.npz") as data:
+        np.testing.assert_allclose(data["qpos"][:, 2], 0.8)
+    job = next(_jobs.jobs(iter([("take", bvh)]), tmp_path, "id", "source", None))
+    bvh.write_bytes(other.read_bytes())
+    with pytest.raises(ValueError, match="changed after scheduling"):
+        _jobs.convert(job, Echo(), initial, save=True)
+    assert not job.result.exists()

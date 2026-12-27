@@ -70,13 +70,13 @@ def test_tracking_recipe_budget_and_observability(
     selector["trainer"]["gym_config"] = _deployment(robot)
     config = compose(selector, Path.cwd())
     trainer = config["trainer"]
-    validate_recipe(config, deployment(config))
+    validate_recipe(config, deployment(config).gym)
     flow = config["workflow"]
     from embodichain.extensions.tasks.locomotion.tracking._deployment import (
         deployment_options,
     )
 
-    options = deployment_options(deployment(config))
+    options = deployment_options(deployment(config).gym)
     assert options["reference_orientation_history"]
     assert options["full_reference_residual"] and not options["xy_feedback"]
     assert options["randomize_com_once"]
@@ -109,7 +109,7 @@ def test_tracking_recipe_budget_and_observability(
     optimizer = config["algorithm"]["cfg"]["optimizer"]
     optimizer["name"] = "sgd"
     with pytest.raises(ValueError, match="Adam"):
-        validate_recipe(config, deployment(config))
+        validate_recipe(config, deployment(config).gym)
 
 
 @pytest.mark.parametrize(
@@ -140,8 +140,8 @@ def test_effective_rollout_config(
             with pytest.raises(ValueError, match="action_adjoint_max_norm"):
                 workflow._prepare(config, **args)
             continue
-        _, gym = workflow._prepare(config, **args)
-        assert gym["num_envs"] == 128
+        _, resolved = workflow._prepare(config, **args)
+        assert resolved.gym["num_envs"] == 128
         assert config["workflow"]["learning_batch"] == batch
         cfg = trainer_config(config["workflow"])
         assert cfg.action_adjoint_max_norm == (default_clip if clip is None else clip)
@@ -162,7 +162,7 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
             ),
             Path.cwd(),
         )
-    )
+    ).gym
     gym["env"]["extensions"]["motion_tracking"].update(
         clips=["stand"],
         reference_displacement=False,
@@ -183,12 +183,12 @@ def test_override_preserves_explicit_deployment_and_learner_settings(tmp_path) -
     )
     config = compose(selector, tmp_path)
     flow = config["workflow"]
-    options = deployment(config)["env"]["extensions"]["motion_tracking"]
+    options = deployment(config).gym["env"]["extensions"]["motion_tracking"]
     assert options["task"] == {"tilt_threshold": 0.9, "history_steps": 4}
     restored = compose(json.loads(json.dumps(config)), tmp_path)
     assert restored == config
     assert canonical_recipe(restored) == canonical_recipe(config)
-    assert deployment(restored) == deployment(config)
+    assert deployment(restored).gym == deployment(config).gym
     assert options["clips"] == ["stand"] and flow["seed"] == 7
     assert Path(config["trainer"]["gym_config"]) == tmp_path / "custom.json"
     assert options["xy_feedback"] and not options["reference_displacement"]
@@ -260,8 +260,10 @@ def resolved_session(monkeypatch):
     from embodichain.extensions.tasks.locomotion.tracking._training import session
 
     class Session:
-        def __init__(self, config, gym, folder, *, resume):
-            self.inputs = dict(config=config, gym=gym, folder=folder, resume=resume)
+        def __init__(self, config, resolved, folder, *, resume):
+            self.inputs = dict(
+                config=config, gym=resolved.gym, folder=folder, resume=resume
+            )
 
         def run(self, *, cap, target):
             return dict(self.inputs, cap=cap, target=target)
@@ -366,7 +368,7 @@ def test_independent_sampling_and_resume_identity(tmp_path, key, override):
         ),
     )
     resolved = compose(recipe, tmp_path)
-    validate_recipe(resolved, deployment(resolved))
+    validate_recipe(resolved, deployment(resolved).gym)
     baseline = compose(
         dict(trainer=recipe["trainer"], workflow={"preset": "xmimic_v2"}), tmp_path
     )
@@ -414,7 +416,7 @@ def test_invalid_component_reports_yaml_path(tmp_path, invalid, path):
     )
     with pytest.raises(ValueError) as exc:
         resolved = compose(recipe, tmp_path)
-        validate_recipe(resolved, deployment(resolved))
+        validate_recipe(resolved, deployment(resolved).gym)
     assert "workflow.method." + path in str(exc.value)
 
 
@@ -436,9 +438,9 @@ def test_positive_fraction_needs_at_least_one_window(tmp_path, component, field)
         tmp_path,
     )
     with pytest.raises(ValueError, match=f"{field}.*wm_batch=2"):
-        workflow.validate_recipe(cfg, workflow.deployment(cfg))
+        workflow.validate_recipe(cfg, workflow.deployment(cfg).gym)
     cfg["workflow"]["wm_batch"] = 4
-    workflow.validate_recipe(cfg, workflow.deployment(cfg))
+    workflow.validate_recipe(cfg, workflow.deployment(cfg).gym)
 
 
 def test_execution_reports_disabled_compiler():
@@ -1279,9 +1281,11 @@ def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch
 
     folder = tmp_path / "vendor" / "test_rig"
     folder.mkdir(parents=True)
+    (folder / "motion.yaml").write_text(
+        "robot: Rig\nroot: base\njoint_names: [a, mid, b]\nrest: [0, 0, 0]\n"
+    )
     (folder / "tracking.yaml").write_text(
-        "robot: Rig\nroot: base\ntorso: trunk\ntracked_links: [base, tip]\n"
-        "joint_names: [a, mid, b]\nrest: [0, 0, 0]\nscale: [1, 2, 1]\n"
+        "torso: trunk\ntracked_links: [base, tip]\nscale: [1, 2, 1]\n"
         "drives: {stiffness: {a: 2, mid: 3, b: 2}}\n"
         "mirror_pairs: [[a,b]]\nnegated_joints: [a,b]\nabsolute_joints: [mid]\n"
     )

@@ -26,14 +26,14 @@ from scipy.spatial.transform import Rotation, Slerp
 import torch
 import yaml
 
-from .types import ANKLES, FRAMES, SIDES, Feet, LandmarkMotion
+from embodichain.compute.motion import ANKLES, FRAMES, SIDES, Feet, LandmarkMotion
 
 __all__ = ["load_bvh"]
 
 
-def _read(path: Path) -> dict[str, np.ndarray]:
+def _read(payload: bytes) -> dict[str, np.ndarray]:
     """Parse a single hierarchy; honor joint-specific intrinsic rotation orders."""
-    text = path.read_text(encoding="utf-8-sig")
+    text = payload.decode("utf-8-sig")
     header, body = re.split(r"(?m)^\s*MOTION\s*$", text)
     tokens = iter(re.findall(r"[{}]|[^\s{}]+", header))
     nodes = {}
@@ -132,7 +132,12 @@ def _read(path: Path) -> dict[str, np.ndarray]:
 
 def load_bvh(path: Path, mapping: Path, device: torch.device) -> LandmarkMotion:
     """Infer anatomical axes from named landmarks, independent of BVH bone rolls."""
-    cfg = yaml.safe_load(mapping.read_text())
+    return decode_bvh(path.read_bytes(), mapping.read_bytes(), device)
+
+
+def decode_bvh(payload: bytes, mapping: bytes, device: torch.device) -> LandmarkMotion:
+    """Decode precisely the motion and calibration bytes bound to this job."""
+    cfg = yaml.safe_load(mapping)
     names = cfg["frames"]
     expected = set(FRAMES) | {"left_toe", "right_toe"}
     if set(names) != expected or len(set(names.values())) != len(expected):
@@ -151,7 +156,7 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> LandmarkMotion:
     )
     if np.linalg.det(basis) != 1:
         raise ValueError("Expected right-handed BVH axes")
-    world = _read(path)
+    world = _read(payload)
     if missing := set(names.values()) - world.keys():
         raise ValueError(f"Missing BVH landmarks: {sorted(missing)}")
     points = {key: world[name] @ basis.T * scale for key, name in names.items()}
@@ -206,6 +211,11 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> LandmarkMotion:
         offset = np.where((toe[:, 2] < ankle[:, 2])[:, None], toe - ankle, 0.0)
         local.append(np.einsum("nji,nj->ni", foot, offset))
     low = np.stack(lows, 1)
+    # A BVH world origin is arbitrary. Use one ground plane for the entire
+    # clip so jumps, stance corrections and offline scoring share the same Z.
+    floor = np.quantile(low.min(1), 0.02)
+    p[..., 2] -= floor
+    reference[..., 2] -= floor
 
     def tensor(x: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(x, dtype=torch.float32, device=device)
@@ -219,6 +229,6 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> LandmarkMotion:
             tensor(p[:, ANKLES]),
             tensor(rotations[:, ANKLES]),
             tensor(np.stack(local, 1)),
-            tensor(low - np.quantile(low.min(1), 0.02)),
+            tensor(low - floor),
         ),
     )

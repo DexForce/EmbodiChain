@@ -21,7 +21,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal
 
-from ..._motion import load_tracking_profile, source_collision_overrides
+from ..._motion import load_motion_profile, source_collision_overrides
 from embodichain.lab.sim.cfg import (
     JointDrivePropertiesCfg,
 )
@@ -68,5 +68,5 @@ def h1_motion_robot_cfg(
     source = Path(cfg.fpath)
     cfg.link_attrs = source_collision_overrides(source.read_text())
     if foot_collision == "spheres":
-        cfg.fpath = str(load_tracking_profile("dexforce/h1").collision_asset(source))
+        cfg.fpath = str(load_motion_profile("dexforce/h1").collision_asset(source))
     return cfg

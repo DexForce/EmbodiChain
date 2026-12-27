@@ -273,6 +273,14 @@ pass. Failed solves retain their last iterate.
 Floating-root motion computation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+The following records describe geometry, floor-relative human landmarks,
+moving foot contacts and fitted trajectories. A solver can use them without
+loading a dataset, task deployment or conversion pipeline.
+
+.. automodule:: embodichain.compute.motion
+   :members:
+   :no-autosummary:
+
 ``TreeKinematics`` evaluates a URDF tree from an explicit joint order and world
 root-origin state. It supports fixed, revolute, continuous and prismatic
 joints, batches arbitrary leading tensor axes, and preserves input derivatives.

@@ -161,8 +161,6 @@ def test_motion_start_sampling_merges_duplicate_returns_and_restores_distributio
     assert sampler.scores[0] == pytest.approx(0.46)
     restored = MotionStartSampler(library, sampler.cfg)
     saved = sampler.state_dict()
-    # Omitted defaults must have the same identity as explicit zeros.
-    del saved["config"]["clusters"], saved["config"]["failure_fraction"]
     restored.load_state_dict(saved)
     with pytest.raises(ValueError, match="content differs"):
         MotionStartSampler(

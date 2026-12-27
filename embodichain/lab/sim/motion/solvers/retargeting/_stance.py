@@ -25,7 +25,7 @@ from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.data_pipeline.retargeting.types import HIPS, Feet
+from embodichain.compute.motion import HIPS, Feet
 from ._kinematics import Skeleton
 from ._support import _foot_shifts, support_weights
 

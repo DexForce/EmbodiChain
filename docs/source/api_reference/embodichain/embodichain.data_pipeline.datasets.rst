@@ -156,8 +156,7 @@ Reference motion clips
 explicit joint and quaternion conventions, resamples headerless CSV inputs and
 writes portable NPZ archives. Current and future queries return owned tensors;
 future offsets hold the endpoints of each clip instead of crossing boundaries.
-``signed_turn_windows`` identifies non-overlapping upright turns in a single
-50 Hz MuJoCo clip. It takes WXYZ rotations from the raw MuJoCo state.
+Task-specific turn windows belong to the tracking evaluation protocol.
 
 .. automodule:: embodichain.data_pipeline.datasets.motion
    :members:
@@ -174,6 +173,9 @@ Motion corpora and source formats
 
 Use ``MotionCorpus`` and ``MotionSplit.verify`` to bind archive identity and
 ordered clip names to the training checkpoint and held-out evaluation.
+``MotionSplit.sources`` and ``MotionSplit.groups`` follow the order of
+``MotionSplit.names``. Pair the corpus digest with the checkpoint and use
+``MotionCorpus.verify_pair`` to reject substitutions after selection.
 
 .. automodule:: embodichain.data_pipeline.datasets.motion.corpus
    :members:
@@ -197,11 +199,9 @@ Map a selected corpus, a single reference library or a BVH recording to
 a target rig. Rig resources are robot-owned. The returned directory
 contains portable 50 Hz archives for all tracking methods.
 
-.. automodule:: embodichain.data_pipeline.retargeting.types
-   :members:
-
-.. autoclass:: embodichain.data_pipeline.retargeting.RetargetRig
-   :no-index:
+Supply a :class:`~embodichain.compute.motion.RetargetRig` for robot input
+or a mapping file for BVH input. The solver and converter share the
+motion records in :mod:`embodichain.compute.motion`.
 
 .. autofunction:: embodichain.data_pipeline.retargeting.load_bvh
 

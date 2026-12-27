@@ -43,7 +43,7 @@ def _registered_actor(checkpoint: Path, policy_id: str) -> dict:
     inference = provider["motion_inference"]
     recipe = load_config(provider["train_config"])
     recipe["trainer"]["gym_config"] = inference["gym_config"]
-    gym = deployment(compose(recipe, Path.cwd()))
+    gym = deployment(compose(recipe, Path.cwd())).gym
     deployment_options(gym)["reference_displacement"] = inference[
         "reference_displacement"
     ]
@@ -107,6 +107,7 @@ def evaluate(
                 "This dataset has no held-out split. Omit --generalization for in-library evaluation."
             )
         training = state["identity"]["motion"]
+        corpus.verify_pair(state["identity"].get("corpus_digest"))
         corpus.train.verify(training["content_digest"], training["names"])
         heldout = corpus.heldout
         options.update(clips=None, quaternion_order="xyzw")
@@ -138,7 +139,10 @@ def evaluate(
         report["generalization"] = dict(
             train_digest=training["content_digest"],
             heldout_digest=heldout.content_digest,
-            by_source=by_source(report["clips"]),
+            corpus_digest=corpus.digest,
+            by_source=by_source(
+                report["clips"], dict(zip(heldout.names, heldout.sources, strict=True))
+            ),
         )
     if reference_policy is not None:
         report["reference_policy"] = reference_policy

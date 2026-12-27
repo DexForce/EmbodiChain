@@ -28,7 +28,7 @@ import time
 import torch
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
-from .config import compose, deployment, validate_recipe
+from .config import Deployment, compose, deployment, validate_recipe
 
 __all__: list[str] = []
 
@@ -42,7 +42,7 @@ def _prepare(
     resume: Path | None,
     wm_checkpoint: str | Path | None,
     collections: int | None = None,
-) -> tuple[int, dict]:
+) -> tuple[int, Deployment]:
     """Resolve native budgets before allocating a replay buffer or creating a scene."""
     if updates is not None and updates < 1 or num_envs is not None and num_envs < 1:
         raise ValueError("Expected a positive update target and environment count")
@@ -73,8 +73,8 @@ def _prepare(
         resume or flow.get("wm_checkpoint")
     ):
         raise ValueError("Fixed-model training requires --wm-checkpoint or --resume")
-    gym = deployment(recipe)
-    validate_recipe(recipe, gym)
+    resolved = deployment(recipe)
+    validate_recipe(recipe, resolved.gym)
     rate = flow["updates_per_collect"]
     if updates is not None:
         target = math.ceil(updates / rate - 1e-12)
@@ -82,7 +82,7 @@ def _prepare(
         target = flow["collections"] if collections is None else collections
     if not 1 <= target <= flow["collections"]:
         raise ValueError("Requested target is outside the physical collection budget")
-    return target, gym
+    return target, resolved
 
 
 def train(
@@ -123,7 +123,7 @@ def train(
     if eval_cap is not None:
         flow["eval_cap"] = eval_cap
     eval_cap = flow.get("eval_cap")
-    target, gym = _prepare(
+    target, resolved = _prepare(
         recipe,
         updates=updates,
         collections=collections,
@@ -151,7 +151,7 @@ def train(
             ) from exc
         from .session import MotionTraining
 
-        session = MotionTraining(recipe, gym, directory, resume=resume)
+        session = MotionTraining(recipe, resolved, directory, resume=resume)
         try:
             if not resume and flow.get("wm_checkpoint"):
                 state = torch.load(

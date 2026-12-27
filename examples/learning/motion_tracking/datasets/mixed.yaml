@@ -20,11 +20,13 @@ train:
     names_sha256: b35cd5e6ffb9a6c9865262b08bffc39f597641e90d81ae666564c3d32f4d9b34
   kneel_crawl:
     path: kneel_crawl/motion.npz
+    groups: kneel_crawl/groups.json
     count: 56
     frames: 88028
     names_sha256: e9c97179232dfc822ffcfcee2fb4059b7c2cc38f4acbf4b560427589e3fd16c8
   xtreme:
     path: xtreme/motion.npz
+    groups: xtreme/groups.json
     count: 14
     frames: 5890
     names_sha256: a959807bd648cac345a421689bf20f72252a15a8df7ed65be78975bedd811919

@@ -364,8 +364,8 @@ comparing runs. See the [drift metric definitions](../../../docs/source/overview
 ## Train and evaluate DexForce H1
 
 Use `env.h1.mujoco_warp.yaml` or `env.h1.dexuni.yaml`. Each H1 foot has ten
-5 mm contact spheres. Their centers, head shape and drive calibration are in
-`robots/dexforce/h1/tracking.yaml`. Keep the 1 mm ground rest offset with
+5 mm contact spheres. `robots/dexforce/h1/motion.yaml` defines their centers.
+The adjacent `tracking.yaml` provides head shape and drive calibration. Keep the 1 mm ground rest offset with
 these pads on both solvers. The shared scorer always records the task return
 in `normalized_return` for each clip and its macro average in `metrics.reward`.
 H1 adds `contact_return`, foot slip, head clearance, signed turns and challenge

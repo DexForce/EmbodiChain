@@ -32,9 +32,12 @@ from embodichain.data_pipeline.datasets.motion.corpus import (
     read_manifest,
     MotionSplit,
 )
-from embodichain.data_pipeline.datasets.motion import MotionLibrary
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionCorpus
 from embodichain.data_pipeline.datasets.motion.sources import pack_clips
-from embodichain.data_pipeline.datasets.motion.sources.party import party_clips
+from embodichain.data_pipeline.datasets.motion.sources.party import (
+    party_clips,
+    party_recording,
+)
 from embodichain.data_pipeline.datasets.motion.sources.any4hdmi import benchmark_clips
 
 
@@ -121,11 +124,23 @@ def test_holdout_leakage_rejected_before_selection(tmp_path, leak):
         states["qpos"][::2, 3:7] *= -1
         states["qpos"][:, 0] = -0.0
         np.savez(path, **states)
+    recording = party_recording()
+    (tmp_path / "training.json").write_text(
+        json.dumps({"walk": "walk", "take_p0": recording("take_p0")})
+    )
     test = {"path": "test.npz"}
+    if leak == "cut":
+        (tmp_path / "cuts.json").write_text(
+            json.dumps({"take_p1_M": recording("take_p1_M")})
+        )
+        test["groups"] = "cuts.json"
     if leak == "recording":
         (tmp_path / "groups.json").write_text(json.dumps({"dance": "take"}))
         test["groups"] = "groups.json"
-    config = {"train": {"a": {"path": "train.npz", "limit": 1}}, "heldout": {"b": test}}
+    config = {
+        "train": {"a": {"path": "train.npz", "limit": 1, "groups": "training.json"}},
+        "heldout": {"b": test},
+    }
     with pytest.raises(ValueError, match="overlap"):
         build_corpus(config, tmp_path, tmp_path / "out", ("joint",))
     assert not (tmp_path / "out").exists()
@@ -193,7 +208,12 @@ def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
     qa = tmp_path / "qa.json"
     qa.write_text(json.dumps([{"id": "10", "video": "original"}]))
     output = tmp_path / "packed"
-    pack_clips(benchmark_clips(tmp_path, ("joint",)), ("joint",), output, qa=qa)
+    pack_clips(
+        benchmark_clips(tmp_path, ("joint",)),
+        ("joint",),
+        output,
+        recording=party_recording(qa),
+    )
     with np.load(output / "motion.npz") as raw:
         assert raw["lengths"].tolist() == [6]
         np.testing.assert_array_equal(raw["qpos"][:, 6], 1)
@@ -212,7 +232,7 @@ def test_bones_indices_pin_catalog_and_convert_named_columns(tmp_path):
     import pyarrow.parquet as parquet
     from embodichain.data_pipeline.datasets.motion.sources.bones_seed import pack_bones
 
-    names = ["g1/csv/day/b.csv", "g1/csv/day/a.csv"]
+    names = ["g1/csv/day/a_M.csv", "g1/csv/day/a.csv"]
     meta = tmp_path / "metadata"
     meta.mkdir()
     parquet.write_table(
@@ -237,11 +257,43 @@ def test_bones_indices_pin_catalog_and_convert_named_columns(tmp_path):
     ).hexdigest()
     selection.write_text(f"# catalog-sha256 {digest}\n1\n0\n")
     pack_bones(tmp_path, selection, ("joint",), tmp_path / "packed", 1)
+    assert json.loads((tmp_path / "packed/groups.json").read_text()) == {
+        "a": "a",
+        "a_M": "a",
+    }
     with np.load(tmp_path / "packed/motion.npz") as raw:
-        assert raw["names"].tolist() == ["a", "b"]
+        assert raw["names"].tolist() == ["a", "a_M"]
         assert raw["lengths"].tolist() == [6, 6]
         np.testing.assert_allclose(raw["qpos"][[0, 6], 2], [1.25, 0.5])
         np.testing.assert_allclose(
             raw["qpos"][0, 5:], [2**-0.5, 2**-0.5, np.pi / 2], rtol=1e-6
         )
         np.testing.assert_allclose(raw["qvel"], 0, atol=1e-5)
+
+
+def test_corpus_binds_candidate_pool_and_paired_holdout(tmp_path):
+    """A discarded clustering candidate cannot become a paired test clip."""
+    for names, heights in [("ab", [1, 2]), ("a", [1]), ("b", [2]), ("c", [3])]:
+        _archive(tmp_path / f"{names}.npz", list(names), heights)
+
+    def build(pool, held):
+        path = tmp_path / (pool + held)
+        build_corpus(
+            dict(
+                train={"input": dict(path=pool + ".npz", limit=1, clusters=1)},
+                heldout={"test": dict(path=held + ".npz")},
+            ),
+            tmp_path,
+            path,
+            ("joint",),
+        )
+        return MotionCorpus(path)
+
+    trained = build("ab", "c")
+    trained.verify_pair(trained.digest)
+    plain = build("a", "c")
+    swapped = build("a", "b")
+    for source, other in ((trained, plain), (plain, swapped), (trained, swapped)):
+        other.train.verify(source.train.content_digest, source.train.names)
+        with pytest.raises(ValueError, match="paired training corpus"):
+            other.verify_pair(source.digest)

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 import hashlib
+import json
 import io
 import multiprocessing
 from pathlib import Path
@@ -153,4 +154,9 @@ def pack_bones(
         stage = tmp / "source"
         stage.mkdir()
         write_archive(stage / "motion.npz", pos, vel, lengths, names, joints)
+        # v004 mirror pairs share a recording even when only one side is selected.
+        groups = {name: name.removesuffix("_M") for name in names}
+        (stage / "groups.json").write_text(
+            json.dumps(groups, ensure_ascii=False), encoding="utf-8"
+        )
         stage.rename(output)

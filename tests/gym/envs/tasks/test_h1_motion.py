@@ -97,7 +97,7 @@ def _exercise(motion: str) -> None:
             {"trainer": {"gym_config": path}, "workflow": {"preset": "blinkmimic"}},
             Path.cwd(),
         )
-    )
+    ).gym
     gym["physics_config"].update(physics_dt=0.01, num_substeps=2)
     gym["env"]["sim_steps_per_control"] = 2
     gym["num_envs"] = 2

@@ -36,6 +36,14 @@ def main() -> None:
         "--bvh-map", type=Path, help="BVH axes, units and semantic names"
     )
     parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument(
+        "--source-urdf",
+        type=Path,
+        help="Use this robot model instead of the prepared or profile asset",
+    )
+    parser.add_argument(
+        "--target-urdf", type=Path, help="Override the destination profile asset"
+    )
     parser.add_argument("--target-profile", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument(
@@ -52,11 +60,16 @@ def main() -> None:
         "--cache", type=Path, help="Reuse completed clips across interrupted builds"
     )
     args = parser.parse_args()
+    if args.bvh_map and args.source_urdf:
+        parser.error("--source-urdf requires --source-profile")
     retarget(
         args.source,
         args.output,
-        source_profile=args.bvh_map or load_retarget_rig(args.source_profile),
-        target_profile=load_retarget_rig(args.target_profile),
+        source_profile=args.bvh_map
+        or load_retarget_rig(
+            args.source_profile, source=args.source, asset=args.source_urdf
+        ),
+        target_profile=load_retarget_rig(args.target_profile, asset=args.target_urdf),
         device=args.device,
         batch_frames=args.batch_frames,
         workers=args.workers,

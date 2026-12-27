@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from embodichain.data_pipeline.retargeting.types import Feet
+from embodichain.compute.motion import Feet
 
 import numpy as np
 from scipy.linalg import solveh_banded

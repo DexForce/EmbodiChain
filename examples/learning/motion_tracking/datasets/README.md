@@ -59,7 +59,7 @@ and scoring anchors. Omitting `--corpus` still runs the original deployment.
 The other presets use the [corpus sampling controls](#sampling-and-evaluation).
 The evaluator batches all clips, defaulting to at most 512 parallel environments.
 For large banks, run evaluation after training exits to release GPU memory.
-The full 47,334,592-frame G1 bank alone occupies about 12.5 GiB of device
+For an unfiltered single source, the builder validates disk-backed arrays in blocks and copies the original NPZ unchanged. Allow space for both the final file and uncompressed staging arrays. During training, the full 47,334,592-frame G1 bank alone occupies about 12.5 GiB of device
 memory in float32. Allow additional space for physics, replay and learning.
 Limit trajectory exports to selected clips. Use all clips for coverage.
 
@@ -98,7 +98,7 @@ line, such as `g1/csv/210531/jump_and_land_heavy_001__A001.csv`.
 The importer reads only selected CSV payloads, maps joints by header,
 converts centimetres and degrees to metres and radians, interprets the
 root as extrinsic XYZ and resamples each 120 Hz clip independently.
-It writes one uncompressed archive in sorted path order.
+It writes one uncompressed archive in sorted path order. Its `groups.json` pairs each v004 `_M` mirror with the original recording.
 
 ## Mixed training and transfer evaluation
 
@@ -124,7 +124,7 @@ pack --root "$PARTY/data/testsets/extreme_g1" --benchmark --kungfu-qa "$qa" --ou
 The five training sources are LAFAN1 (40), the published BONES-SEED diversity
 selection (10,000), KungfuAthlete (635), kneeling and crawling (56) and
 XtremeMotion (14). The 308 held-out Extreme clips come from separate
-KungfuAthlete source videos. The two `groups.json` files bind cuts to videos.
+KungfuAthlete source videos. The Party importer writes `groups.json` for each source. Pass `--kungfu-qa` on both sides to bind cuts to the same original video.
 
 Download the four frozen [MotionDecode benchmark splits](https://github.com/EGalahad/sim2real/blob/main/scripts/tracking_experiment/manifests/motiondecode.json)
 for evaluation only. Keep their source licenses. The benchmark importer
@@ -178,8 +178,9 @@ python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src" \
   less to the score. Use `--selection DIR` to reuse a selection on an
   independently prepared robot archive.
 - Set `groups: takes.json` to map every clip name to a recording ID when
-  cuts, views or mirrors share a take. By default the builder strips
-  trailing `_p<number>`, `_M` and `_mirror` suffixes. Shared recordings
+  cuts, views or mirrors share a take. Without a mapping, each exact clip name
+  identifies one recording. The Party importer groups trailing `_p<number>`,
+  `_M` and `_mirror` suffixes in its sidecar. Shared recordings
   and identical poses across splits fail validation before selection.
 - Omit `heldout` for training only. One unfiltered training source keeps
   the original names. Other builds prefix names with the source key.
@@ -188,8 +189,10 @@ python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src" \
 
 Set `workflow.corpus` relative to the training YAML file, or `--corpus`
 relative to the working directory. The corpus manifest carries the defaults.
-Rebuild earlier draft manifests from the prepared archives into a new
-directory before use. Raw recordings do not need to be converted again.
+Rebuild earlier draft manifests in a new output directory. Regenerate missing
+`groups.json` files with the corresponding source importer. Start a new run
+for the updated corpus. Earlier checkpoints lack the candidate and held-out
+identities required for paired evaluation and resume.
 
 The following top-level fields in the **dataset** recipe are also the
 defaults when omitted. Use `sampling: {}` for ordinary time-based resets.
@@ -197,10 +200,10 @@ Only choose `evaluation: deployment` if the deployed scoring anchors
 refer to this exact library. The LAFAN1 recipe uses those two settings.
 Held-out evaluation always uses full clips without deployment anchors.
 
-``yaml
+```yaml
 sampling: {clusters: 24, failure_fraction: 0.3}
 evaluation: full_clip
-``
+```
 
 With these defaults, the uniform share balances up to 24 motion clusters.
 With failure history, 30% of resets sample the bin before a recent physical
@@ -208,8 +211,11 @@ termination within the same clip. Timeouts and clip ends do not count as
 failures. Set `clusters` or `failure_fraction` to zero under
 `workflow.task_options.sampler` to disable either mechanism independently.
 
-Choose checkpoints on training data. `--generalization` verifies both
-digests, then scores each held-out clip from frame zero until completion
+Choose checkpoints on training data. `--generalization` checks the saved corpus
+digest, including the complete candidate pools, the selected training archive,
+the paired holdout, source labels and recording groups. Moving the same corpus
+to another directory is safe. A different candidate pool or holdout is rejected
+even if training states match. It scores each held-out clip from frame zero until completion
 or termination. Read coverage and completion alongside root and body RMSE
 in `generalization.by_source`. Errors include only the observed prefix.
 
@@ -229,7 +235,7 @@ rotation. Checkpoints still verify the exact float32 state digest.
 Inspect a split using the same public API as training. Set `corpus_dir` to the
 prepared robot directory and `joint_names` to the ordered deployment joints.
 
-``python
+```python
 from pathlib import Path
 from embodichain.data_pipeline.datasets.motion import MotionCorpus, MotionLibrary
 
@@ -238,7 +244,8 @@ split = corpus.train
 motions = MotionLibrary.from_npz(split.path, joint_names, quaternion_order="xyzw")
 split.verify(motions.content_digest, motions.names)
 print(motions.num_clips, motions.num_frames, corpus.sampling, corpus.evaluation)
-``
+print(corpus.digest, split.names[0], split.sources[0], split.groups[0])
+```
 
 ## Retarget motion
 
@@ -255,6 +262,12 @@ for profile in dexforce/h1 roboparty/rp1; do
     --device cuda:0 --workers 4 --cache "$data/cache"
 done
 ```
+
+For a prepared source, the converter and benchmark read `robot_file` relative
+to the directory containing `preparation.json`. A missing declared file fails
+the conversion. Use `--source-urdf PATH` to override it or `--target-urdf PATH`
+to select target geometry. Otherwise the robot profile supplies the asset.
+Keep the selected model's links, joint order and calibration consistent.
 
 Each worker owns a solver on the same GPU. Reduce `--workers` (default 1)
 or `--batch-frames` (default 1024) if memory is tight. Guard multi-process
@@ -281,7 +294,10 @@ intrinsic order), optional leading XYZ position channels and both toes.
 Root translation channels are absolute. Non-root translations add to the
 joint offset. It interpolates local rotations before FK, estimates a floor
 from the lowest ankle or toe, and uses shoulder and hip directions to
-recover heading. Clip a representative ground interval into the recording
+recover heading. The second percentile of the lowest foot height defines
+one floor for the clip. All landmarks, support corrections and benchmark
+measurements share this origin. Calibration is fixed at job creation.
+If a BVH changes between scheduling and decoding, restart the conversion. Clip a representative ground interval into the recording
 when it consists entirely of aerial motion.
 
 ```bash
@@ -296,14 +312,27 @@ a custom recipe. Provide recording groups for multiple cuts of one take.
 
 ### Add a robot
 
-Supply a robot preset with a local URDF, an ordered `tracking.yaml` and
-an adjacent `retargeting.yaml`. Map the 14 semantic frames in the example
+Place the robot files under `extensions/src/embodichain/extensions/robots/<vendor>/<model>/`.
+
+| File | Contents | Required for |
+|---|---|---|
+| `motion.yaml` | Robot ID, floating root, URDF (`replay_asset`), ordered `joint_names`, `rest`, optional `max_velocity` and foot pads | Packing, retargeting and training |
+| `retargeting.yaml` | Semantic frames, signed seeds, fitting weights and constraints | Offline retargeting |
+| `tracking.yaml` | Tracking links, torso, action scales, drives, references and optional reflection | Motion Tracking |
+
+Use an explicit ordered joint list for a new model. An existing locomotion
+profile can supply joint order and rates, as for G1. The offline tools work
+without a task, checkpoint, tracking weights or scoring configuration.
+Python callers can construct `embodichain.compute.motion.RetargetRig`
+directly and pass it to `embodichain.data_pipeline.retargeting.retarget`.
+
+Map the 14 semantic frames in the example
 profiles to distinct URDF links. The floating link represents pelvis or
 chest. Align the zero pose in X-forward, Z-up coordinates. Signed
 `seeds` map common axes to local scalar joints, with a leading minus
 for reversed direction. Unmapped joints start at rest. Provide drive speed
 limits or a positive `speed_limit` in radians/s. Ankle links use spherical
-or cylindrical collision pads. H1 uses the tracking profile's sphere
+or cylindrical collision pads. H1 uses the shared motion profile's sphere
 conversion and tip-to-tip capsule lengths. Validate a new asset with
 a neutral stance, turning, jumping and floor contact before building a bank.
 

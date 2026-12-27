@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from ._bvh import load_bvh
-from .types import FittedClip, RetargetRig
+from ._bvh import decode_bvh
+from embodichain.compute.motion import FittedClip, RetargetRig
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
@@ -111,7 +111,7 @@ def load(path: Path) -> FittedClip:
 
 
 def create_solver(
-    source: RetargetRig | Path, target: RetargetRig, device: str, batch: int
+    source: RetargetRig | bytes, target: RetargetRig, device: str, batch: int
 ) -> RetargetSolver:
     """Defer simulation and Newton imports until the first cache miss."""
     from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
@@ -122,7 +122,7 @@ def create_solver(
 
 
 def convert(
-    job: Job, solver: RetargetSolver, mapping: Path | None, *, save: bool
+    job: Job, solver: RetargetSolver, mapping: bytes | None, *, save: bool
 ) -> FittedClip:
     """Publish complete entries by rename. Never send a CUDA object over IPC."""
     item = job.path
@@ -134,7 +134,10 @@ def convert(
         if isinstance(item, Path):
             if mapping is None:
                 raise ValueError("BVH requires a landmark mapping")
-            item = load_bvh(item, mapping, solver.device)
+            payload = item.read_bytes()
+            if hashlib.sha256(payload).hexdigest() != job.digest:
+                raise ValueError("BVH file changed after scheduling")
+            item = decode_bvh(payload, mapping, solver.device)
         result = solver.clip(item, source_quality=job.checks)
     except (ValueError, RuntimeError) as exc:
         raise ValueError(f"Failed retargeting {job.name}: {exc}") from exc
@@ -160,16 +163,16 @@ def convert(
 
 
 _worker: RetargetSolver
-_mapping: Path | None
+_mapping: bytes | None
 
 
 def initialize(
-    source: RetargetRig | Path, target: RetargetRig, device: str, batch: int
+    source: RetargetRig | bytes, target: RetargetRig, device: str, batch: int
 ) -> None:
     """Create a private solver once per spawned child, across splits."""
     global _worker, _mapping
     _worker = create_solver(source, target, device, batch)
-    _mapping = source if isinstance(source, Path) else None
+    _mapping = source if isinstance(source, bytes) else None
 
 
 def _run(job: Job) -> None:

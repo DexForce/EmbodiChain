@@ -26,9 +26,12 @@ import yaml
 
 from embodichain.data_pipeline.datasets.motion import build_corpus
 from embodichain.data_pipeline.datasets.motion.sources import pack_clips
-from embodichain.data_pipeline.datasets.motion.sources.party import party_clips
+from embodichain.data_pipeline.datasets.motion.sources.party import (
+    party_clips,
+    party_recording,
+)
 from embodichain.data_pipeline.datasets.motion.sources.any4hdmi import benchmark_clips
-from embodichain.extensions.robots._motion import load_tracking_profile
+from embodichain.extensions.robots._motion import load_motion_profile
 
 __all__: list[str] = []
 
@@ -80,7 +83,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     torch.set_num_threads(4)
-    joints = load_tracking_profile(args.profile).joint_names
+    joints = load_motion_profile(args.profile).joint_names
     if args.selection and not (args.config or args.preset):
         parser.error("--selection requires --config or --preset")
     if args.kungfu_qa and not (args.party_glob or args.benchmark):
@@ -98,7 +101,12 @@ def main() -> None:
             if args.party_glob
             else benchmark_clips(args.root, joints)
         )
-        pack_clips(clips, joints, args.output, qa=args.kungfu_qa)
+        recording = (
+            party_recording(args.kungfu_qa)
+            if args.party_glob or args.kungfu_qa
+            else None
+        )
+        pack_clips(clips, joints, args.output, recording=recording)
         return
     config = args.config or Path(__file__).parent / "datasets" / f"{args.preset}.yaml"
     manifest = build_corpus(

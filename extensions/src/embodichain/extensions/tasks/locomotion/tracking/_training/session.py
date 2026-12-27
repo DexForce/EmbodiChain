@@ -35,6 +35,7 @@ from embodichain.learning.rl.policies import build_policy
 
 from embodichain.learning.rl.env import build_learning_env
 from ..motion_model import replay_motion_starts
+from .config import Deployment
 from .storage.identity import training_identity
 from .learning.online import OnlineWorld, build_algorithm
 from .learning.method import TrackingMethod
@@ -81,7 +82,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def __init__(
         self,
         config: dict[str, Any],
-        gym: dict,
+        deployment: Deployment,
         output: Path,
         *,
         resume: Path | None = None,
@@ -95,6 +96,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.workflow = config["workflow"]
         self.method = self.workflow["source_preset"] or "custom"
         self.run_id = uuid4().hex
+        gym, corpus = deployment
         self.gym_config = gym
         self.best = None
         self.training_s = 0.0
@@ -110,10 +112,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.env = build_measured_env(gym, flow)
         self.imagined = None
         try:
-            if flow.get("corpus"):
-                from embodichain.data_pipeline.datasets.motion import MotionCorpus
-
-                MotionCorpus(Path(flow["corpus"])).train.verify(
+            if corpus is not None:
+                corpus.train.verify(
                     self.env.motion.content_digest,
                     self.env.motion.names,
                 )
@@ -123,6 +123,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 self.env,
                 gym,
                 config,
+                corpus_digest=corpus.digest if corpus is not None else None,
                 reflection=self.learning.reflection,
                 model=self.model.cfg.to_dict(),
                 policy=self.policy.cfg.to_dict(),

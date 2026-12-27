@@ -868,6 +868,7 @@ topics:
   - embodichain/data_pipeline/configuration.py
   - embodichain/data_pipeline/real2sim/
   - embodichain/data_pipeline/runtime.py
+  - embodichain/compute/motion.py
   - embodichain/data_pipeline/datasets/motion/
   - embodichain/data_pipeline/retargeting/
   - embodichain/lab/sim/motion/solvers/retargeting/
@@ -891,7 +892,7 @@ topics:
   - embodichain/cli/dataset.py
   - tools/lerobot_export/
   - embodichain/lab/scripts/run_task.py
-  watch_paths: [embodichain/data_pipeline/, embodichain/lab/gym/envs/embodied_env.py, tests/data_pipeline/]
+  watch_paths: [embodichain/compute/motion.py, embodichain/data_pipeline/, embodichain/lab/gym/envs/embodied_env.py, tests/data_pipeline/]
   user_docs:
   - docs/source/features/online_data.md
   - docs/source/tutorial/advanced/ods.rst

@@ -47,14 +47,14 @@ from embodichain.data_pipeline.datasets.motion.archive import (
 if TYPE_CHECKING:
     from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
 from ._jobs import create_solver, convert, initialize, jobs, load, schedule
-from .types import RetargetRig
+from embodichain.compute.motion import RetargetRig
 
 __all__ = ["retarget"]
 
 
-def _fingerprint(profile: RetargetRig | Path) -> str:
-    if isinstance(profile, Path):
-        return hashlib.sha256(profile.read_bytes()).hexdigest()
+def _fingerprint(profile: RetargetRig | bytes) -> str:
+    if isinstance(profile, bytes):
+        return hashlib.sha256(profile).hexdigest()
     data = asdict(profile)
     path = data.pop("asset")
     h = hashlib.sha256(json.dumps(data, sort_keys=True).encode())
@@ -65,9 +65,9 @@ def _fingerprint(profile: RetargetRig | Path) -> str:
 
 
 def _clips(
-    root: Path, profile: RetargetRig | Path, work: Path, split: dict | None
+    root: Path, profile: RetargetRig | bytes, work: Path, split: dict | None
 ) -> Iterator[tuple[str, np.ndarray | Path]]:
-    if isinstance(profile, Path):
+    if isinstance(profile, bytes):
         files = sorted(root.glob("*.bvh")) if root.is_dir() else [root]
         if not files or any(f.suffix.lower() != ".bvh" for f in files):
             raise ValueError("Expected BVH file or directory")
@@ -99,7 +99,7 @@ def _convert_split(
     root: Path,
     dest: Path,
     work: Path,
-    profile: RetargetRig | Path,
+    profile: RetargetRig | bytes,
     target: RetargetRig,
     converter: Callable[[], RetargetSolver],
     pool: ProcessPoolExecutor | None,
@@ -156,7 +156,7 @@ def _convert_split(
                 p, v, metrics, corrections = convert(
                     job,
                     converter(),
-                    profile if isinstance(profile, Path) else None,
+                    profile if isinstance(profile, bytes) else None,
                     save=cache is not None,
                 )
             if (
@@ -164,13 +164,12 @@ def _convert_split(
                 or v.shape != (len(p), len(joints) + 6)
                 or corrections.shape != (len(p), 2)
                 or len(p) < 2
-                or any(
-                    a.dtype != np.float32 or not np.isfinite(a).all()
-                    for a in (p, v, corrections)
-                )
+                or any(a.dtype != np.float32 for a in (p, v, corrections))
+                or not np.isfinite(corrections).all()
                 or (job.frames and job.frames != len(p))
             ):
                 raise ValueError(f"Invalid conversion result for {name}")
+            validate_states(p, v)
             quality[name] = dict(metrics, source_sha256=job.digest)
             corrections.tofile(diagnostics)
             p.tofile(positions)
@@ -254,15 +253,20 @@ def retarget(
     )
     if workers < 1 or batch_frames < 1:
         raise ValueError("Expected positive workers and batch_frames")
-    args = (source_profile, target_profile, device, batch_frames)
+    profile = (
+        source_profile.read_bytes()
+        if isinstance(source_profile, Path)
+        else source_profile
+    )
+    args = (profile, target_profile, device, batch_frames)
 
     @lru_cache(maxsize=1)
     def converter() -> RetargetSolver:
         return create_solver(*args)
 
     meta = dict(
-        version=11,
-        source=_fingerprint(source_profile),
+        version=12,
+        source=_fingerprint(profile),
         target=_fingerprint(target_profile),
         device=str(torch.device(device)),
         batch_frames=batch_frames,
@@ -290,7 +294,7 @@ def retarget(
                     source / split,
                     stage / split,
                     Path(work),
-                    source_profile,
+                    profile,
                     target_profile,
                     converter,
                     pool,

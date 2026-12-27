@@ -205,7 +205,7 @@ class MotionStartSampler:
     def validate_state_dict(self, state: Mapping[str, Any]) -> None:
         """Validate saved bins and statistics before mutating the sampler."""
         if (
-            MotionStartSamplerCfg(**state["config"]) != self.cfg
+            state["config"] != self.cfg.to_dict()
             or tuple(state["names"]) != self.motion.names
             or state["lengths"] != self.motion.lengths.cpu().tolist()
             or state.get("content_digest") != self.motion.content_digest

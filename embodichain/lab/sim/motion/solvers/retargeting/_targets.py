@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import torch
 from embodichain.utils.math import quat_from_matrix
-from embodichain.data_pipeline.retargeting.types import (
+from embodichain.compute.motion import (
     ANKLES,
     FRAMES,
     HIPS,

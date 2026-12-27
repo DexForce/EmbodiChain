@@ -1,0 +1,16 @@
+replay_asset: LAFAN1G1/robot/g1_29dof_rev_1_0.urdf
+robot: UnitreeG1
+root: pelvis
+rest:
+  left_hip_pitch_joint: -0.312
+  left_knee_joint: 0.669
+  left_ankle_pitch_joint: -0.363
+  right_hip_pitch_joint: -0.312
+  right_knee_joint: 0.669
+  right_ankle_pitch_joint: -0.363
+  left_shoulder_pitch_joint: 0.2
+  left_shoulder_roll_joint: 0.2
+  left_elbow_joint: 0.6
+  right_shoulder_pitch_joint: 0.2
+  right_shoulder_roll_joint: -0.2
+  right_elbow_joint: 0.6

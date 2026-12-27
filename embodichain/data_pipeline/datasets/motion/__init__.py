@@ -18,13 +18,12 @@
 
 from __future__ import annotations
 
-from .library import MotionLibrary, signed_turn_windows
+from .library import MotionLibrary
 from .sampling import MotionStartSampler, MotionStartSamplerCfg
 from .corpus import MotionCorpus, MotionSplit, build_corpus
 
 __all__ = [
     "MotionLibrary",
-    "signed_turn_windows",
     "MotionStartSampler",
     "MotionStartSamplerCfg",
     "MotionCorpus",

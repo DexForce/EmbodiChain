@@ -11,8 +11,6 @@ import json
 from xml.etree import ElementTree as ET
 from typing import Any, TYPE_CHECKING
 
-from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
-
 if TYPE_CHECKING:
     from ...motion_tracking import MotionTrackingEnv
 
@@ -113,6 +111,7 @@ def training_identity(
     gym_config: dict,
     config: dict,
     *,
+    corpus_digest: str | None,
     reflection: tuple | None,
     model: dict,
     policy: dict,
@@ -129,20 +128,11 @@ def training_identity(
         "reflection": reflection,
         "model_weights": env.profile.model_weights,
         "motion": motion_identity(env.motion),
+        "corpus_digest": corpus_digest,
         "training": canonical_recipe(config),
         "wm": model,
         "policy": policy,
     }
-
-
-def verify_training_identity(saved: dict, current: dict) -> None:
-    """Compare effective sampler options, including omitted configuration defaults."""
-    task = saved.get("task", {})
-    if "sampler" in task:
-        effective = MotionStartSamplerCfg(**task["sampler"]).to_dict()
-        saved = dict(saved, task=dict(task, sampler=effective))
-    if saved != current:
-        raise ValueError("Training checkpoint recipe or task identity differs.")
 
 
 def training_digest(saved_identity: dict) -> str:

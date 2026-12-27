@@ -22,7 +22,9 @@ from copy import deepcopy
 from dataclasses import asdict
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
+
+from embodichain.data_pipeline.datasets.motion import MotionCorpus
 
 from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
@@ -205,7 +207,14 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
     return defaults
 
 
-def deployment(recipe: dict) -> dict:
+class Deployment(NamedTuple):
+    """One resolved gym config and its optional reference corpus."""
+
+    gym: dict
+    corpus: MotionCorpus | None
+
+
+def deployment(recipe: dict) -> Deployment:
     """Resolve the deployment and record the effective batch before saving the recipe."""
     trainer = recipe["trainer"]
     path = resolve_config_path(trainer["gym_config"]).absolute()
@@ -213,7 +222,7 @@ def deployment(recipe: dict) -> dict:
     gym = components.config
     gym["num_envs"] = trainer["num_envs"]
     options = deployment_options(gym)
-    resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
+    corpus = None
     flow = recipe["workflow"]
     _merge_defaults(options, flow["task_options"])
     if flow.get("corpus"):
@@ -224,19 +233,18 @@ def deployment(recipe: dict) -> dict:
             raise ValueError(
                 "A corpus owns its motion path, complete clip selection and XYZW order"
             )
-        from embodichain.data_pipeline.datasets.motion import MotionCorpus
-
         corpus = MotionCorpus(Path(flow["corpus"]))
         options["motion_path"] = str(corpus.train.path)
         if corpus.sampling:
             _merge_defaults(options, {"sampler": corpus.sampling})
         if corpus.evaluation == "full_clip":
             gym["env"]["extensions"].pop("motion_evaluation", None)
+    resolve_evaluation(gym["env"]["extensions"], components.env_owner_dir)
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:
             options[key] = flow[key]
     options.setdefault("gamma", recipe["algorithm"]["cfg"]["gamma"])
-    return gym
+    return Deployment(gym, corpus)
 
 
 def _validate_optimizer(block: dict, path: str, *, muon: bool = False) -> None:

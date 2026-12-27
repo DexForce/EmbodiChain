@@ -56,7 +56,7 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
         for solver in ("mujoco_warp", "dexuni"):
             selector["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.{solver}.yaml"
             config = compose(selector, Path.cwd())
-            gym = deployment(config)
+            gym = deployment(config).gym
             physics = gym["physics_config"]
             assert gym["physics"] == "newton"
             assert gym["headless"] and gym["renderer"] == "no-render"
@@ -80,7 +80,7 @@ def test_solver_selection_is_independent_of_profile_and_method(method):
 def test_supermimic_retains_original_schedule_and_observations(robot):
     """Lock down the SuperMimic baseline independently of compact method defaults."""
     config = compose(_load_recipe(f"supermimic.{robot}"), Path.cwd())
-    validate_recipe(config, deployment(config))
+    validate_recipe(config, deployment(config).gym)
     flow = config["workflow"]
     assert (flow["collections"], flow["updates_per_collect"], flow["wm_batches"]) == (
         60000,
@@ -105,7 +105,7 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
         resolve_options,
     )
 
-    gym = deployment(config)
+    gym = deployment(config).gym
     _, options = resolve_options(gym["env"]["extensions"]["motion_tracking"])
     assert options.reference_displacement and not options.xy_feedback
     assert not options.randomize_com_once and not options.full_reference_residual
@@ -123,7 +123,7 @@ def test_component_can_own_complete_task_options(tmp_path, method):
     import json
 
     source = _load_recipe(method + ".rp1")
-    inline = deployment(compose(source, Path.cwd()))
+    inline = deployment(compose(source, Path.cwd())).gym
     env = load_config(f"{_ROOT}/env.mujoco_warp.yaml")
     env["env"] = inline["env"]
     entry = {
@@ -139,7 +139,7 @@ def test_component_can_own_complete_task_options(tmp_path, method):
     target.write_text(json.dumps(entry))
     (tmp_path / "run.yaml").symlink_to(target)
     source["trainer"]["gym_config"] = "run.yaml"
-    resolved = deployment(compose(source, tmp_path))
+    resolved = deployment(compose(source, tmp_path)).gym
     assert resolved["env"] == inline["env"]
     assert resolved["physics_config"] == inline["physics_config"]
 
@@ -155,7 +155,7 @@ def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner,
     saved_identity = canonical_recipe(config)
     resumed = deepcopy(config)
     resumed["workflow"]["collections"] = 20
-    validate_recipe(resumed, deployment(resumed))
+    validate_recipe(resumed, deployment(resumed).gym)
     assert config == original
     original["workflow"]["collections"] = 20
     assert resumed == original
@@ -170,7 +170,7 @@ def test_recipe_validation_rejects_unsupported_algorithm_names(name):
     config = compose(_load_recipe("supermimic.g1"), Path.cwd())
     config["algorithm"]["name"] = name
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
-        validate_recipe(config, deployment(config))
+        validate_recipe(config, deployment(config).gym)
 
 
 def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
@@ -380,12 +380,12 @@ def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
     for source in (selector, expanded):
         with pytest.raises(ValueError, match="seed"):
             compose(dict(source, seed=1234), Path.cwd())
-    assert deployment(actual) == deployment(expanded)
+    assert deployment(actual).gym == deployment(expanded).gym
     assert canonical_recipe(actual) == canonical_recipe(expanded)
     assert "preset" not in actual["workflow"]
     actual["workflow"]["source_preset"] = "blinkmimic"
     renamed = compose(actual, Path.cwd())
-    assert deployment(renamed) == deployment(expanded)
+    assert deployment(renamed).gym == deployment(expanded).gym
     assert canonical_recipe(renamed) == canonical_recipe(expanded)
     actual["workflow"]["preset"] = "xmimic_v2"
     with pytest.raises(ValueError, match="workflow.source_preset"):
@@ -402,8 +402,8 @@ def test_compact_optional_workflow_fields(recipe):
     clips = ["walk1_subject1"]
     selector["workflow"].update(clips=clips, eval_cap=32)
     config = compose(selector, Path.cwd())
-    options = deployment(config)["env"]["extensions"]["motion_tracking"]
-    validate_recipe(config, deployment(config))
+    options = deployment(config).gym["env"]["extensions"]["motion_tracking"]
+    validate_recipe(config, deployment(config).gym)
     assert options["clips"] == clips and config["workflow"]["eval_cap"] == 32
     selector["workflow"]["eval_caps"] = 32
     with pytest.raises(ValueError, match="eval_caps"):
@@ -412,7 +412,7 @@ def test_compact_optional_workflow_fields(recipe):
 
 def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
     config = compose(_load_recipe("supermimic.rp1"), Path.cwd())
-    gym = deployment(config)
+    gym = deployment(config).gym
     settings = gym["env"]["extensions"]["motion_tracking"]
     config["workflow"].update(buffer_steps=8, prefill_steps=4, wm_horizon=4)
     settings["task"] = {"history_steps": 4}
@@ -458,15 +458,19 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
             preset="unrelated",
             sampling=sampling,
             evaluation=evaluation,
-            sources={"train": {}},
-            train={"content_digest": "test", "clips": [{"name": "walk"}]},
+            sources={"train": {"gait": {}}},
+            train={
+                "content_digest": "test",
+                "candidate_digest": "test",
+                "clips": [{"name": "walk", "source": "gait", "group": "take"}],
+            },
         )
         (tmp_path / "manifest.json").write_text(json.dumps(manifest))
 
     for robot in ("g1", "h1", "rp1"):
         recipe = _load_recipe(f"{method}.{robot}")
         baseline = compose(recipe, tmp_path)
-        original = deployment(baseline)["env"]["extensions"]
+        original = deployment(baseline).gym["env"]["extensions"]
         _, defaults = resolve_options(original["motion_tracking"])
         assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
         assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
@@ -474,12 +478,12 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         config = compose(recipe, tmp_path)
         assert config["workflow"]["corpus"] == str(tmp_path)
         select(sampling={}, evaluation="deployment")
-        regression = deployment(config)["env"]["extensions"]
+        regression = deployment(config).gym["env"]["extensions"]
         _, settings = resolve_options(regression["motion_tracking"])
         assert settings.sampler == defaults.sampler
         assert regression.get("motion_evaluation") == original.get("motion_evaluation")
         select(sampling=dict(clusters=24, failure_fraction=0.3), evaluation="full_clip")
-        extensions = deployment(config)["env"]["extensions"]
+        extensions = deployment(config).gym["env"]["extensions"]
         _, mixed = resolve_options(extensions["motion_tracking"])
         assert mixed.motion_path == str(tmp_path / "train/motion.npz")
         assert mixed.adaptive_sampling and mixed.sampler.clusters == 24
@@ -487,7 +491,7 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         assert "motion_evaluation" not in extensions
         assert canonical_recipe(config) == canonical_recipe(baseline)
     recipe["workflow"]["task_options"] = {"sampler": {"failure_fraction": 0.0}}
-    options = deployment(compose(recipe, tmp_path))["env"]["extensions"][
+    options = deployment(compose(recipe, tmp_path)).gym["env"]["extensions"][
         "motion_tracking"
     ]
     assert options["sampler"] == {"clusters": 24, "failure_fraction": 0.0}
@@ -519,10 +523,11 @@ def test_generalization_reports_each_source_including_early_terminations():
     )
     groups = by_source(
         [
-            dict(clip="ground/a", **good),
+            dict(clip="opaque", **good),
             dict(clip="ground/b", **early),
             dict(clip="dance/c", **good),
-        ]
+        ],
+        {"opaque": "ground", "ground/b": "ground", "dance/c": "dance"},
     )
     assert groups["dance"]["success_rate"] == 1
     assert groups["ground"]["success_rate"] == 0.5
@@ -530,18 +535,53 @@ def test_generalization_reports_each_source_including_early_terminations():
     assert groups["ground"]["body_pos_rmse_m"] == pytest.approx(0.08)
 
 
-def test_training_identity_compares_effective_sampling_settings():
-    from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
-    from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
-        verify_training_identity,
+def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
+    tmp_path, monkeypatch
+):
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation import (
+        runner,
     )
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary, build_corpus
+    import numpy as np
 
-    current = dict(task=dict(sampler=MotionStartSamplerCfg().to_dict()), motion="g1")
-    sparse = dict(task=dict(sampler=dict(bin_seconds=1.0)), motion="g1")
-    verify_training_identity(sparse, current)
-    for changed in (
-        dict(sparse, motion="h1"),
-        dict(sparse, task=dict(sampler=dict(clusters=24))),
-    ):
-        with pytest.raises(ValueError, match="identity differs"):
-            verify_training_identity(changed, current)
+    for i, name in enumerate(("a", "b", "c")):
+        pos = np.zeros((2, 8), np.float32)
+        pos[:, 0] = i
+        pos[:, 6] = 1
+        MotionLibrary(pos, np.zeros((2, 7)), [2], [name], ["q"], 50).save_npz(
+            tmp_path / f"{name}.npz"
+        )
+    for key in ("b", "c"):
+        build_corpus(
+            dict(
+                train={"same": {"path": "a.npz"}},
+                heldout={"other": {"path": f"{key}.npz"}},
+            ),
+            tmp_path,
+            tmp_path / key,
+            ("q",),
+        )
+    recipe = _load_recipe("blinkmimic.h1")
+    gym = deployment(compose(recipe, tmp_path)).gym
+    gym["env"]["extensions"]["motion_evaluation"] = "absent.yaml"
+    path = tmp_path / "gym.json"
+    path.write_text(json.dumps(gym))
+    recipe["trainer"]["gym_config"] = str(path)
+    recipe["workflow"]["corpus"] = "b"
+    resolved = deployment(compose(recipe, tmp_path))
+    assert "motion_evaluation" not in resolved.gym["env"]["extensions"]
+    corpus = resolved.corpus
+    state = dict(
+        gym_config=resolved.gym,
+        identity=dict(
+            corpus_digest=corpus.digest,
+            motion=dict(
+                names=corpus.train.names, content_digest=corpus.train.content_digest
+            ),
+        ),
+    )
+    monkeypatch.setattr(runner, "load_evaluation_state", lambda _: state)
+    with pytest.raises(ValueError, match="paired training corpus"):
+        runner.evaluate(
+            tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
+        )

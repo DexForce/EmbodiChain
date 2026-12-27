@@ -74,14 +74,18 @@ The pinned source revisions and import commands are in
 The standard recipes verify clip counts, frame totals and name digests.
 The custom example combines LAFAN1 and selected kneeling motions and
 reserves all crawls for testing. Its source directories are ``lafan``,
-``kneel`` and ``crawl``, each containing ``motion.npz``.
+``kneel`` and ``crawl``, each containing ``motion.npz``. The Party importer also writes
+``groups.json`` for the kneeling and crawling sources.
 
 Select clips once, then use ``retarget.py`` between any two of
 ``unitree/g1``, ``dexforce/h1`` and ``roboparty/rp1``. The output preserves
 recording IDs, splits and clip boundaries. Each robot's ``retargeting.yaml``
 maps semantic links, signed joints and IK parameters. The converter uses
 batched Newton IK and checks swept contacts at 200 Hz. A failed clip
-prevents publication.
+prevents publication. A prepared source can declare a relative URDF in
+``preparation.json`` under ``robot_file``. An explicit ``--source-urdf``
+takes priority. Use ``--target-urdf`` to override the destination model.
+By default each side uses its motion profile when no local model is declared.
 
 Use a new output directory for each build. A shared ``--cache`` reuses
 source checks across targets and completed conversions on repeated runs.
@@ -101,7 +105,10 @@ For paired comparisons run
 
 For a BVH file or directory, use ``--bvh-map`` in place of
 ``--source-profile``. Customize the example map for the recording's axes,
-scale and joint names. Add the resulting raw motion archive to a custom recipe.
+scale and joint names. Conversion fixes the mapping at startup and verifies
+the decoded input bytes. All landmarks, IK corrections and stance scores use
+one floor per clip, estimated from the second percentile of minimum ankle and
+toe height. Add the resulting raw motion archive to a custom recipe.
 
 .. code-block:: bash
 
@@ -119,7 +126,9 @@ under ``sources/``.
 Define additional named sources under ``train`` and ``heldout`` in a copy
 of ``datasets/custom.yaml``. The optional ``groups`` file maps clip names to original
 recording IDs shared by related cuts, mirrors and views. Supply it whenever
-file stems do not identify the original take. Only training sources accept
+file stems do not identify the original take. Without a mapping the stem is
+used verbatim. The Party and BONES-SEED importers own their mirror and cut
+naming rules. Only training sources accept
 ``limit`` and ``clusters`` for offline motion diversity selection.
 
 .. code-block:: bash
@@ -131,7 +140,9 @@ file stems do not identify the original take. Only training sources accept
 
 Resolve ``workflow.corpus`` relative to the training YAML file and
 ``--corpus`` relative to the working directory. Rebuild any earlier draft
-manifest from the prepared archives. ``MotionCorpus`` reads the split
+manifest from the prepared archives. Regenerate missing recording sidecars
+with the corresponding importer. Use a new training run to bind the complete
+corpus identity. ``MotionCorpus`` reads the split
 identities and defaults from the manifest. In the dataset YAML, set
 ``sampling: {}`` and ``evaluation: deployment`` to preserve the LAFAN1
 reset distribution and scoring anchors. The default for custom data is
@@ -146,7 +157,9 @@ Omit ``heldout`` for a training-only library. In that case, omit
 the full set with up to 512 parallel environments by default.
 
 Keep the held-out split out of checkpoint selection. The evaluator checks
-the saved training digest and held-out archive against the manifest.
+the training and held-out archives and binds the candidate pools, source
+labels and recording groups to the saved corpus identity. A different
+holdout is rejected even if the selected training states match.
 It uses the common full-clip protocol without LAFAN1 contact anchors.
 Inspect ``generalization.by_source`` for completion and coverage alongside
 root and body position RMSE in metres. Errors for early failures use only
@@ -197,9 +210,11 @@ options and checkpoint requirements.
 Adding a robot
 --------------
 
-Provide a floating-base embodiment component and a robot-owned
-``robots/<vendor>/<model>/tracking.yaml``. The profile describes calibration,
-controlled joints, reference data, tracked links and optional reflection data. Select that
+Put geometry, floating root, ordered joints, resting positions, speed limits
+and optional foot pads in ``robots/<vendor>/<model>/motion.yaml``.
+Offline conversion also needs ``retargeting.yaml`` with semantic frames,
+seeds and constraints. For training, add a floating-base embodiment and
+``tracking.yaml`` with drives, reference data, tracked links and optional reflection. Select that
 profile and embodiment in a deployment, reference ``env.mujoco_warp.yaml`` for MuJoCo
 Warp or ``env.dexuni.yaml`` for DexUni, and list it in ``catalog.yaml``.
 Use a motion archive with the same joint order and control period.

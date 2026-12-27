@@ -122,8 +122,10 @@ def limit_joint_increments(x: np.ndarray, limit: float | np.ndarray) -> np.ndarr
         limit: Nonnegative maximum absolute change per frame, shared or per joint.
 
     Returns:
-        The input if already feasible, or a new sequence with bounded increments.
+        A sequence with bounded increments. Integer inputs are promoted to float64.
     """
+    if np.issubdtype(x.dtype, np.integer):
+        x = x.astype(np.float64)
     if (abs(np.diff(x, axis=0)) <= limit).all():
         return x
     t = np.arange(len(x))[:, None] * limit

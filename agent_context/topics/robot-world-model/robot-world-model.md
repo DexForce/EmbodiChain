@@ -67,7 +67,7 @@ Bind them with `train-rl --gym-config`. The robot keys select Newton with MuJoCo
 (`env.mujoco_warp.yaml`). Keys ending in `_dexuni` select Newton with DexUni
 (`env.dexuni.yaml`).
 A deployment also selects a floating embodiment and a robot-owned
-`robots/<vendor>/<model>/tracking.yaml` profile. Read `robots/_motion.py`
+`robots/<vendor>/<model>/motion.yaml` layout plus a `tracking.yaml` profile. Read `robots/_motion.py`
 for drive tables, foot collision pads, joint order and optional signed symmetry.
 `_deployment.py` resolves options. `_scene.py` configures managed actions.
 `MotionTrackingEnv` owns the Gym lifecycle and pre-reset measurements.
@@ -83,7 +83,7 @@ standalone evaluator selects a paired held-out split via `--generalization`.
 The `lafan1` preset preserves original scoring and sampling. It and
 `bones_seed` are train-only. The `mixed` preset and custom recipes with
 a held-out split support independent evaluation.
-Independent evaluation verifies both motion identities and uses task scoring without LAFAN1 anchors.
+Carry the resolved corpus alongside the gym configuration. Independent evaluation verifies both motion identities and the saved candidate and split fingerprint before scoring without LAFAN1 anchors. Group results by `MotionSplit.sources`.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
 and scalar critic. The official task's `tracking/motion_model.py` composes shared
@@ -133,7 +133,7 @@ and checkpoint ranking. Every deployment ranks by completion, coverage
 and normalized task return. Optional `contact_return` only affects contact
 qualification. `prepare_evaluation` removes training perturbations before
 the physical evaluator and PPO instantiate the task. The evaluator detects signed turns with
-`embodichain.data_pipeline.datasets.motion.signed_turn_windows`.
+`_training/evaluation/protocol.py::signed_turn_windows`.
 `learning/online.py` composes
 `OnlineModelBasedSchedule`, supervised replay fitting and frozen-model
 `DifferentiableTrainer.update_once()`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects

@@ -26,10 +26,17 @@ import shutil
 from tempfile import TemporaryDirectory
 
 import numpy as np
+import torch
 from ._diversity import diverse_clips
 from .library import MotionLibrary
 from .sampling import MotionStartSamplerCfg
-from .archive import packed_digest, pose_digest, write_archive
+from .archive import (
+    packed_digest,
+    pose_digest,
+    write_archive,
+    read_archive,
+    validate_states,
+)
 
 __all__ = ["MotionCorpus", "MotionSplit", "build_corpus", "read_manifest"]
 
@@ -40,7 +47,10 @@ class MotionSplit:
     def __init__(self, directory: Path, split: dict) -> None:
         self.path = directory / "motion.npz"
         self.content_digest = split["content_digest"]
-        self.names = tuple(r["name"] for r in split["clips"])
+        rows = split["clips"]
+        self.names = tuple(r["name"] for r in rows)
+        self.sources = tuple(r["source"] for r in rows)
+        self.groups = tuple(r["group"] for r in rows)
 
     def verify(self, digest: str, names: tuple[str, ...]) -> None:
         """Reject a bank or checkpoint whose states or clip order differ."""
@@ -78,6 +88,26 @@ class MotionCorpus:
             else None
         )
 
+        # Bind both halves, including the candidates used to choose the training
+        # clips. The same selected tensors alone do not identify an experiment.
+        identity = [
+            (
+                manifest[key]["candidate_digest"],
+                manifest[key]["content_digest"],
+                [(r["name"], r["source"], r["group"]) for r in manifest[key]["clips"]],
+            )
+            for key in ("train", "heldout")
+            if key in manifest
+        ]
+        self.digest = hashlib.sha256(
+            json.dumps(identity, ensure_ascii=False).encode()
+        ).hexdigest()
+
+    def verify_pair(self, digest: str | None) -> None:
+        """Require the candidate pool and held-out split bound at training time."""
+        if self.digest != digest:
+            raise ValueError("Generalization requires the paired training corpus")
+
 
 def _check_split(train: list[dict], heldout: list[dict]) -> None:
     for field in ("group", "pose_sha256", "name"):
@@ -100,17 +130,27 @@ def read_manifest(root: Path) -> dict:
         raise ValueError("Inconsistent held-out motion split")
     for key in manifest["sources"]:
         rows = manifest[key]["clips"]
-        if not rows or len({r["name"] for r in rows}) != len(rows):
+        if (
+            not rows
+            or not manifest[key].get("candidate_digest")
+            or len({r["name"] for r in rows}) != len(rows)
+            or any(
+                not r.get("group") or r.get("source") not in manifest["sources"][key]
+                for r in rows
+            )
+        ):
             raise ValueError(f"Invalid motion corpus split: {key}")
     if "heldout" in manifest:
         _check_split(manifest["train"]["clips"], manifest["heldout"]["clips"])
     return manifest
 
 
-def recording_id(name: str) -> str:
-    """Group separately stored cuts and mirrors of one take."""
-    # PartyMimic cuts a take into _p0, _p1, ... and uses _M for mirrors.
-    return re.sub(r"(?:_p[0-9]+|_M|_mirror)+$", "", name, flags=re.IGNORECASE)
+def _positions(values: np.ndarray) -> np.ndarray:
+    """Use the resident library's float32 quaternion convention one clip at a time."""
+    pos = np.array(values, dtype=np.float32, order="C")
+    q = torch.from_numpy(pos[:, 3:7])
+    torch.nn.functional.normalize(q, dim=-1, out=q)
+    return pos
 
 
 def _build_split(
@@ -121,9 +161,11 @@ def _build_split(
     plan: list[dict] | None,
     heldout: list[dict],
     *,
+    work: Path,
     train_only: bool,
 ) -> dict:
     positions, velocities, rows = [], [], []
+    candidates_hash = hashlib.sha256()
     # An unfiltered train-only archive already has the required layout. Preserve
     # its exact states, clip IDs and digest, including the LAFAN1 scoring names.
     single = (
@@ -146,43 +188,63 @@ def _build_split(
         ):
             raise ValueError(f"Invalid motion source {source}")
         path = root / spec["path"]
-        motion = MotionLibrary.from_npz(path, joints, quaternion_order="xyzw")
-        if (
-            spec.get("count", motion.num_clips) != motion.num_clips
-            or spec.get("frames", motion.num_frames) != motion.num_frames
-        ):
+        if single:
+            destination.mkdir()
+            path = Path(shutil.copyfile(path, destination / "motion.npz"))
+        # A large, unfiltered bank only needs a bounded validation pass. Stage
+        # NPZ members outside the published directory, never build a tensor bank.
+        pos, vel, lengths, names, fps = read_archive(
+            path,
+            joints,
+            quaternion_order="xyzw",
+            work=work if single else None,
+        )
+        if spec.get("count", len(names)) != len(names) or spec.get(
+            "frames", len(pos)
+        ) != len(pos):
             raise ValueError(
-                f"{source}: unexpected size ({motion.num_clips} clips, {motion.num_frames} frames)"
+                f"{source}: unexpected size ({len(names)} clips, {len(pos)} frames)"
             )
         if "names_sha256" in spec:
             digest = hashlib.sha256(
-                "".join(name + "\n" for name in sorted(motion.names)).encode()
+                "".join(name + "\n" for name in sorted(names)).encode()
             ).hexdigest()
             if digest != spec["names_sha256"]:
                 raise ValueError(
                     f"{source}: clip names differ from the pinned selection"
                 )
-        if motion.fps != 50:
+        if fps != 50:
             raise ValueError(f"{source} must be retargeted to 50 Hz")
         groups = None
         if "groups" in spec:
             groups = json.loads((root / spec["groups"]).read_text(encoding="utf-8"))
-            if set(groups) != set(motion.names):
+            if set(groups) != set(names):
                 raise ValueError(f"Missing or unknown source recording for {source}")
+        limit = spec.get("limit", len(names))
+        select = plan is None and "limit" in spec
+        if select:
+            motion = MotionLibrary(pos, vel, lengths, names, joints, fps)
+            digest = motion.content_digest
+        else:
+            validate_states(pos, vel)
+            digest = packed_digest(pos, vel, names, lengths.tolist(), joints)
+        candidates_hash.update(digest.encode())
         candidates = []
+        starts = lengths.cumsum() - lengths
         for name, start, length in zip(
-            motion.names, motion.starts.tolist(), motion.lengths.tolist(), strict=True
+            names, starts.tolist(), lengths.tolist(), strict=True
         ):
-            group = recording_id(name) if groups is None else groups[name]
+            group = name if groups is None else groups[name]
             if not isinstance(group, str) or not group.strip():
                 raise ValueError(f"Invalid recording group for {name}")
-            pos = motion.positions(slice(start, start + length))
+            candidates_hash.update(json.dumps((source, group)).encode())
             candidates.append(
                 dict(
                     name=name if single else f"{source}/{name}",
+                    source=source,
                     group=group,
                     frames=length,
-                    pose_sha256=pose_digest(pos),
+                    pose_sha256=pose_digest(_positions(pos[start : start + length])),
                 )
             )
         # Even excluded candidates influence the fitted clusters.
@@ -191,43 +253,46 @@ def _build_split(
         if single:
             rows = candidates
             break
-        limit = spec.get("limit", motion.num_clips)
-        if plan is None:
+        if select:
             indices = diverse_clips(motion, limit, spec.get("clusters", 128))
+            del motion
+        elif plan is None:
+            indices = range(len(names))
         else:
             wanted = {r["name"] for r in plan}
             indices = [
-                i for i, name in enumerate(motion.names) if f"{source}/{name}" in wanted
+                i for i, name in enumerate(names) if f"{source}/{name}" in wanted
             ]
             if len(indices) != limit:
                 raise ValueError(
                     f"Source {source} does not match the reference selection"
                 )
         for i in indices:
-            start = int(motion.starts[i])
-            length = int(motion.lengths[i])
+            start = int(starts[i])
+            length = int(lengths[i])
             span = slice(start, start + length)
-            positions.append(motion.positions(span))
-            velocities.append(motion.velocities(span))
+            positions.append(_positions(pos[span]))
+            velocities.append(np.array(vel[span], dtype=np.float32))
             rows.append(candidates[i])
+        del pos, vel
     if plan is not None:
         for row, expected in zip(rows, plan, strict=True):
             if any(row[k] != expected[k] for k in ("name", "group", "frames")):
                 raise ValueError(
                     f"Retargeted clips differ from reference selection at {row['name']}"
                 )
-    destination.mkdir()
-    if single:
-        shutil.copyfile(path, destination / "motion.npz")
-        return dict(content_digest=motion.content_digest, clips=rows)
-    lengths = [r["frames"] for r in rows]
-    names = [r["name"] for r in rows]
-    # Write the validated XYZW columns directly. The identity must describe the
-    # bytes a training loader will read, before any further normalization.
-    pos, vel = np.concatenate(positions), np.concatenate(velocities)
-    write_archive(destination / "motion.npz", pos, vel, lengths, names, joints)
-    digest = packed_digest(pos, vel, names, lengths, joints)
-    return dict(content_digest=digest, clips=rows)
+    if not single:
+        destination.mkdir()
+        lengths = [r["frames"] for r in rows]
+        names = [r["name"] for r in rows]
+        # Write the validated XYZW columns directly. The identity must describe the
+        # bytes a training loader will read, before any further normalization.
+        pos, vel = np.concatenate(positions), np.concatenate(velocities)
+        write_archive(destination / "motion.npz", pos, vel, lengths, names, joints)
+        digest = packed_digest(pos, vel, names, lengths, joints)
+    return dict(
+        content_digest=digest, candidate_digest=candidates_hash.hexdigest(), clips=rows
+    )
 
 
 def build_corpus(
@@ -247,6 +312,8 @@ def build_corpus(
         {"train", "heldout"},
     ):
         raise ValueError("Expected train and optional heldout sources")
+    if not joints or len(set(joints)) != len(joints):
+        raise ValueError("Motion joint names must be nonempty and unique")
     sampling, evaluation = _settings(config)
     config = {k: v for k, v in config.items() if k in ("train", "heldout")}
     for key, sources in config.items():
@@ -281,6 +348,7 @@ def build_corpus(
                 joints,
                 plan[key]["clips"] if plan else None,
                 manifest.get("heldout", {}).get("clips", []),
+                work=Path(tmp),
                 train_only="heldout" not in config,
             )
         manifest["sources"] = config

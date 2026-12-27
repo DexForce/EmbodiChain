@@ -29,7 +29,7 @@ from embodichain.compute.trajectory import (
 )
 from embodichain.utils.math import matrix_from_quat
 
-from embodichain.data_pipeline.retargeting.types import (
+from embodichain.compute.motion import (
     ANKLES,
     HIPS,
     Feet,

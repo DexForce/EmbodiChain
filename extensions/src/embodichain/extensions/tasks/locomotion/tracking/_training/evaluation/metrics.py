@@ -50,11 +50,11 @@ def summary(rows: list[dict], *, invalid: int) -> dict:
     )
 
 
-def by_source(rows: list[dict]) -> dict:
+def by_source(rows: list[dict], sources: dict[str, str]) -> dict:
     """Macro-average full held-out clips by source, including early failures."""
     groups = {}
     for row in rows:
-        groups.setdefault(row["clip"].split("/", 1)[0], []).append(row)
+        groups.setdefault(sources[row["clip"]], []).append(row)
     result = {}
     for source, clips in groups.items():
         scores = summary(

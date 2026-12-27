@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from scipy.spatial.transform import Rotation
 import torch
 from embodichain.compute.kinematics.tree import LinkKinematics, TreeKinematics
-from embodichain.data_pipeline.retargeting.types import (
+from embodichain.compute.motion import (
     ANKLES,
     FRAMES,
     HIPS,

@@ -244,7 +244,7 @@ def test_evaluation_disables_training_events_before_build() -> None:
         prepare_evaluation,
     )
 
-    gym = deployment(_recipe("blinkmimic"))
+    gym = deployment(_recipe("blinkmimic")).gym
     options = gym["env"]["extensions"]["motion_tracking"]
     flags = (
         "observation_noise",
@@ -335,7 +335,7 @@ def test_evaluation_anchors_require_matching_clip_lengths() -> None:
         names=("dance1_subject1", "fallAndGetUp1_subject1"),
         lengths=torch.tensor([6574, 8411]),
     )
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     protocol = contact_protocol(gym["env"]["extensions"])
     assert len(protocol.starts(motion)) == 14
     motion.lengths[1] -= 1
@@ -378,7 +378,7 @@ def test_scoring_bank_uses_declaring_file_for_both_trainers(
 
     recipe = _recipe()
     recipe["trainer"]["gym_config"] = str(path)
-    rwm = deployment(recipe)
+    rwm = deployment(recipe).gym
     env = SimpleNamespace(cfg=config_to_cfg(raw, source_path=path))
     ppo = export_evaluation(env, _freeze_gym_config(raw, path), deploy)
     for bank in tmp_path.glob("*/anchors.h1.json"):
@@ -396,7 +396,7 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     """Adjacent clips cannot provide the approach or suffix of a challenge."""
     directory = tmp_path / "deploy"
     directory.mkdir()
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     gym["env"]["extensions"]["motion_evaluation"]["anchors"] = "anchors.json"
     path = directory / "env.json"
     path.write_text(json.dumps(gym))
@@ -406,7 +406,7 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
     (tmp_path / "anchors.json").write_text("{}")
     bank = directory / "anchors.json"
     bank.write_text(json.dumps({"second": {"length": 300, "frames": [95, 199]}}))
-    protocol = contact_protocol(deployment(cfg)["env"]["extensions"])
+    protocol = contact_protocol(deployment(cfg).gym["env"]["extensions"])
     # Native PPO relocates a flat Gym config. Freeze the scoring file and its
     # relative frame bank before the deployment directory can change.
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -434,13 +434,13 @@ def test_anchor_windows_are_clip_local_and_owned_by_deployment(
         names=("first", "second"), lengths=torch.tensor([300, 300])
     )
     assert protocol.starts(motion) == [(1, 95), (1, 199)]
-    assert contact_protocol(deployment(cfg)["env"]["extensions"]).starts(motion) == [
-        (1, 150)
-    ]
+    assert contact_protocol(deployment(cfg).gym["env"]["extensions"]).starts(
+        motion
+    ) == [(1, 150)]
     for frame in (94, 200, 100.5):
         bank.write_text(json.dumps({"second": {"length": 300, "frames": [frame]}}))
         with pytest.raises(ValueError, match="outside clip second"):
-            deployment(cfg)
+            deployment(cfg).gym
 
 
 def test_contact_requires_declared_feet_and_head() -> None:
@@ -543,7 +543,7 @@ def test_signed_turn_and_strict_gate() -> None:
     )
     rows = [dict(row) for _ in range(40)]
     rows[0]["turns"] = [dict(actual=-360.0, passed=True)] * 95
-    gym = deployment(_recipe())
+    gym = deployment(_recipe()).gym
     extensions = gym["env"]["extensions"]
     protocol = contact_protocol(extensions)
     assert protocol.to_dict() == extensions["motion_evaluation"]
@@ -685,7 +685,7 @@ def _train_and_resume(directory: str) -> None:
             critic_hidden=[32],
             amp_bfloat16=False,
         )
-        gym = deployment(cfg)
+        gym = deployment(cfg).gym
         offsets = [1, 2, 3, 4, 5]
         gym["env"]["extensions"]["motion_tracking"].update(
             task=dict(future_offsets=offsets, align_body_velocity_heading=True),

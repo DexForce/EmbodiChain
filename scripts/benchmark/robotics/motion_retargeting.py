@@ -33,8 +33,8 @@ from scipy.spatial.transform import Rotation
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.data_pipeline.retargeting import load_bvh, RetargetRig, retarget
-from embodichain.data_pipeline.retargeting.types import ANKLES, FRAMES, HIPS
+from embodichain.data_pipeline.retargeting import load_bvh, retarget
+from embodichain.compute.motion import RetargetRig, ANKLES, FRAMES, HIPS
 from embodichain.extensions.robots._motion import load_retarget_rig
 from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
 
@@ -254,6 +254,8 @@ def main() -> None:
     origin.add_argument("--source-profile")
     origin.add_argument("--bvh-map", type=Path)
     p.add_argument("--target-profile", required=True)
+    p.add_argument("--source-urdf", type=Path)
+    p.add_argument("--target-urdf", type=Path)
     p.add_argument(
         "--candidate",
         action="append",
@@ -279,8 +281,12 @@ def main() -> None:
     if args.repeats < 0 or (args.repeats == 0 and not args.candidate):
         p.error("Expected positive repeats or at least one candidate with --repeats 0")
     dev = torch.device(args.device)
-    a = args.bvh_map or load_retarget_rig(args.source_profile)
-    b = load_retarget_rig(args.target_profile)
+    if args.bvh_map and args.source_urdf:
+        p.error("--source-urdf requires --source-profile")
+    a = args.bvh_map or load_retarget_rig(
+        args.source_profile, source=args.source, asset=args.source_urdf
+    )
+    b = load_retarget_rig(args.target_profile, asset=args.target_urdf)
     source = (
         _human(args.source, a)
         if isinstance(a, Path)

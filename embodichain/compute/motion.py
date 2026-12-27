@@ -171,8 +171,6 @@ class LandmarkMotion(NamedTuple):
 
 
 class FittedClip(NamedTuple):
-    """Tracking states, scalar checks and per-frame projection diagnostics."""
-
     """Solved XYZW states, world velocities and projection diagnostics."""
 
     poses: np.ndarray

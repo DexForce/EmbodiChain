@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 import json
 from pathlib import Path
 
@@ -26,7 +26,6 @@ import numpy as np
 import torch
 
 from embodichain.compute.trajectory import resample_floating_trajectory
-from ..corpus import recording_id
 from ..library import MotionLibrary
 
 __all__ = ["pack_clips"]
@@ -37,7 +36,7 @@ def pack_clips(
     joints: tuple[str, ...],
     output: Path,
     *,
-    qa: Path | None = None,
+    recording: Callable[[str], str] | None = None,
 ) -> None:
     """Convert owned WXYZ poses at their individual sample rates to a 50 Hz library."""
     names, positions, velocities = [], [], []
@@ -61,14 +60,7 @@ def pack_clips(
         joints,
         50,
     )
-    groups = {}
-    if qa is not None:
-        videos = {row["id"]: row["video"] for row in json.loads(qa.read_text())}
-        for name in library.names:
-            video = videos.get(recording_id(name).rsplit("_", 1)[-1])
-            if not video:
-                raise ValueError(f"Missing KungfuAthlete source video for {name}")
-            groups[name] = video
+    groups = {name: recording(name) for name in names} if recording else {}
     output.mkdir(parents=True, exist_ok=False)
     library.save_npz(output / "motion.npz")
     if groups:
