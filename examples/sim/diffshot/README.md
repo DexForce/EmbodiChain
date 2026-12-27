@@ -50,6 +50,13 @@ basketball shooting in EmbodiChain (inspired by
   asymmetric right-arm PD authority paired with heavily damped waist PD, and
   multi-seed repair achieving **16/16 (100%) pure SWISH** in the full 16-segment
   hollow-rim DexUni court (`mean dr = 1.29 cm`, `parity <= 0.0006 m/s`).
+- **`diff_mpc_shoot.py`**: Closed-loop Unitree G1 humanoid basketball shooting
+  verification built on Phase-1 `embodichain.lab.sim.mpc.GradientMPCPlanner`
+  (Refs `#1481`). Compares Open-Loop vs. shrinking-horizon `GradientMPCPlanner`
+  under an unmodeled early-lift shooting-arm actuator perturbation, recovering
+  from a `47.16 cm` open-loop miss back into **2/2 pure SWISH** (`mean dr =
+  4.47 cm`, `parity_v = 0.00004 m/s`) in the independent 16-segment hollow-rim
+  DexUni court.
 - **`arena_assets.py`**: Procedural PBR textures (maple hardwood court planks
   with roughness/normal maps, pebbled leather basketball with recessed black
   seams, courtside LED ribbon banners, digital `24` shot clock) and a 360°
@@ -96,6 +103,9 @@ python -m examples.sim.diffshot.diff_generalization --task validate --output out
 # 16-spot rock-steady single-hand overhead jump-shot optimization + validation (v2 form)
 python -m examples.sim.diffshot.diff_overhead_16spot --stage all --iters 180 --output outputs/diffshot_overhead_v2_data
 python -m examples.sim.diffshot.diff_overhead_16spot --stage repair --iters 140 --output outputs/diffshot_overhead_v2_data
+
+# Closed-loop Unitree G1 humanoid basketball shooting MPC verification (Phase-1 GradientMPC)
+python -m examples.sim.diffshot.diff_mpc_shoot --num-spots 2 --output outputs/diffshot_mpc
 
 # Offline ray-traced (renderer="rt" + OptiX + ACES) 1080p 5-Act Director's Cut film (v2 overhead form + live CableObject net)
 python -m examples.sim.diffshot.director_demo --pass lookdev --renderer rt --spp 16 --data-dir outputs/diffshot_overhead_v2_data --output outputs/diffshot_overhead_v2_demo

@@ -32,6 +32,10 @@ from .diff_generalization import (
     replay_and_record_physical_rollouts,
     run_level1_16spot_optimization,
 )
+from .diff_mpc_shoot import (
+    DEFAULT_MPC_G1_SPOTS,
+    run_g1_shooting_mpc_verification,
+)
 from .diff_overhead_16spot import (
     OVERHEAD_16_SPOTS,
     build_stable_shot_pocket_qpos,
@@ -82,6 +86,7 @@ __all__ = [
     "DiffShotSceneCfg",
     "DiffShotSceneHandles",
     "DiffShotStepTelemetry",
+    "DEFAULT_MPC_G1_SPOTS",
     "DEFAULT_SPOTS",
     "DiffShotSpot",
     "DirectorCamera",
@@ -112,6 +117,7 @@ __all__ = [
     "render_wall_act",
     "replay_and_record_overhead_16spots",
     "replay_and_record_physical_rollouts",
+    "run_g1_shooting_mpc_verification",
     "run_level1_16spot_optimization",
     "run_overhead_16spot_optimization",
     "sample_shooting_spots",
