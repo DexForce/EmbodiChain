@@ -59,52 +59,72 @@ def _join(*maps: Map) -> Map:
     return torch.cat(indices), torch.cat(signs)
 
 
+def _diagonal(sign: torch.Tensor) -> Map:
+    return torch.arange(sign.numel(), device=sign.device), sign
+
+
+def _actor_maps(mirror: Mirror, task: Any) -> tuple[Map, Map, Map]:
+    weight = task.reference_weight
+    if not torch.equal(weight, weight.index_select(-1, mirror.index)):
+        raise ValueError(
+            "Actor reflection requires matching control modes for mirrored joints"
+        )
+
+    v = mirror.vector
+    vector, angular = _diagonal(v), _diagonal(-v)
+    rotation = _diagonal(torch.cat((v, -v)))
+    joint = mirror.index, mirror.sign
+    obs = _join(
+        *history_fields(
+            position=joint,
+            velocity=joint,
+            gyro=angular,
+            gravity=vector,
+            action=joint,
+            orientation=rotation if task.reference_orientation_history else None,
+            xy=_diagonal(v[:2]) if task.xy_feedback else None,
+        )
+    )
+    preview = _join(
+        *preview_fields(
+            vector,
+            orientation=rotation,
+            position=joint,
+            velocity=joint,
+            linear=vector,
+            angular=angular,
+        )
+    )
+    history = _join(*([obs] * task.cfg.history_steps))
+    goal = _join(*([preview] * len(task.cfg.future_offsets)))
+    return history, goal, joint
+
+
+def actor_reflection(
+    task: Any, mapping: tuple[list[int], list[float]]
+) -> dict[str, list[int]]:
+    """Encode a deployment's signed, one-based permutations for policy export."""
+    mirror = Mirror(mapping, task.reference_weight.device)
+    history, goal, joint = _actor_maps(mirror, task)
+
+    def encode(pair: Map) -> list[int]:
+        index, sign = pair
+        return ((index + 1) * sign.long()).tolist()
+
+    return {"observation": encode(_join(history, goal)), "action": encode(joint)}
+
+
 class TiedActor:
     """Project gradients onto W = P_out W P_in and keep the moments symmetric."""
 
     def __init__(self, actor: nn.Module, mirror: Mirror, task: Any) -> None:
-        weight = task.reference_weight
-        if not torch.equal(weight, weight.index_select(-1, mirror.index)):
-            raise ValueError(
-                "Tied actor requires matching control modes for mirrored joints"
-            )
-
-        def diagonal(sign: torch.Tensor) -> Map:
-            return torch.arange(sign.numel(), device=sign.device), sign
-
         def halves(n: int) -> Map:
             if n % 2:
                 raise ValueError("Tied policy widths must be even")
-            ix, sign = diagonal(mirror.sign.new_ones(n))
+            ix, sign = _diagonal(mirror.sign.new_ones(n))
             return ix.roll(n // 2), sign
 
-        v = mirror.vector
-        vector, angular = diagonal(v), diagonal(-v)
-        rotation = diagonal(torch.cat((v, -v)))
-        joint = mirror.index, mirror.sign
-        obs = _join(
-            *history_fields(
-                position=joint,
-                velocity=joint,
-                gyro=angular,
-                gravity=vector,
-                action=joint,
-                orientation=rotation if task.reference_orientation_history else None,
-                xy=diagonal(v[:2]) if task.xy_feedback else None,
-            )
-        )
-        preview = _join(
-            *preview_fields(
-                vector,
-                orientation=rotation,
-                position=joint,
-                velocity=joint,
-                linear=vector,
-                angular=angular,
-            )
-        )
-        self.history = _join(*([obs] * task.cfg.history_steps))
-        self.goal = _join(*([preview] * len(task.cfg.future_offsets)))
+        self.history, self.goal, joint = _actor_maps(mirror, task)
         latent = halves(actor.cfg.latent_dim)
         self.layers = []
         for model, first, last in (

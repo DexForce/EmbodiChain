@@ -38,7 +38,12 @@ __all__ = ["MotionTrackingPolicyCfg", "MotionTrackingPolicy"]
 
 @configclass
 class MotionTrackingPolicyCfg:
-    """Dimensions, normalization and MLPs of a deterministic tracking policy."""
+    """Dimensions, normalization and MLPs of a deterministic tracking policy.
+
+    Optional ``reflection`` contains one-based signed observation and action
+    permutations used both during training and for deterministic inference.
+    With ``twin_critic``, two independent heads share the input statistics.
+    """
 
     history_dim: int = MISSING
     goal_dim: int = MISSING
@@ -50,12 +55,31 @@ class MotionTrackingPolicyCfg:
     critic_hidden: tuple[int, ...] = (256, 128)
     normalization_epsilon: float = 1e-2
     amp_bfloat16: bool = False
+    twin_critic: bool = False
+    reflection: dict[str, list[int]] | None = None
 
 
 class _GoalActor(nn.Module):
     def __init__(self, cfg: MotionTrackingPolicyCfg) -> None:
         super().__init__()
         self.cfg = cfg
+        if cfg.reflection is not None:
+            for key, size in (
+                ("observation", cfg.history_dim + cfg.goal_dim),
+                ("action", cfg.action_dim),
+            ):
+                # Signed one-based indices preserve sign even at column zero.
+                mapping = torch.as_tensor(cfg.reflection[key], dtype=torch.long)
+                index, sign = mapping.abs() - 1, mapping.sign()
+                if (
+                    mapping.shape != (size,)
+                    or not torch.equal(index.sort().values, torch.arange(size))
+                    or not torch.equal(index[index], torch.arange(size))
+                    or not torch.equal(sign[index], sign)
+                ):
+                    raise ValueError("Actor reflection must be a signed involution")
+                self.register_buffer(key + "_index", index, persistent=False)
+                self.register_buffer(key + "_sign", sign.float(), persistent=False)
         self.obs_norm = EmpiricalNormalizer(
             cfg.history_dim, cfg.normalization_epsilon, variance_epsilon=True, clip=10.0
         )
@@ -70,6 +94,19 @@ class _GoalActor(nn.Module):
         nn.init.zeros_(self.decoder[-1].bias)
 
     def forward(self, observation: torch.Tensor) -> torch.Tensor:
+        if self.cfg.reflection is None:
+            return self._predict(observation)
+        # Average both orientations after the shared network. Reflection
+        # precedes normalization, so learned statistics need no symmetry.
+        reflected = (
+            observation.index_select(-1, self.observation_index) * self.observation_sign
+        )
+        direct, twin = self._predict(torch.stack((observation, reflected))).unbind(0)
+        return 0.5 * (
+            direct + twin.index_select(-1, self.action_index) * self.action_sign
+        )
+
+    def _predict(self, observation: torch.Tensor) -> torch.Tensor:
         history, goal = observation.split((self.cfg.history_dim, self.cfg.goal_dim), -1)
         history, goal = self.obs_norm(history), self.goal_norm(goal)
         with (
@@ -119,6 +156,10 @@ class MotionTrackingPolicy(Policy):
             cfg.critic_dim, cfg.normalization_epsilon, variance_epsilon=True, clip=10.0
         )
         self.critic = MLP(cfg.critic_dim, 1, cfg.critic_hidden)
+        if cfg.twin_critic:
+            self.critic = nn.ModuleList(
+                [self.critic, MLP(cfg.critic_dim, 1, cfg.critic_hidden)]
+            )
         self.to(self.device)
 
     @classmethod
@@ -186,14 +227,20 @@ class MotionTrackingPolicy(Policy):
         return self.forward(tensordict, deterministic)
 
     def get_value(self, tensordict: TensorDict) -> TensorDict:
-        """Evaluate a scalar value from the task's privileged features."""
+        """Average twin targets and bootstrap the actor with the lower estimate."""
         value = self.critic_obs_normalizer(tensordict["critic_obs"])
         with (
             torch.autocast("cuda", dtype=torch.bfloat16)
             if self.cfg.amp_bfloat16 and value.is_cuda
             else nullcontext()
         ):
-            tensordict["value"] = self.critic(value).float().squeeze(-1)
+            if self.cfg.twin_critic:
+                heads = torch.cat([net(value) for net in self.critic], -1).float()
+                tensordict["value_heads"] = heads
+                tensordict["value"] = heads.mean(-1)
+                tensordict["actor_value"] = heads.amin(-1)
+            else:
+                tensordict["value"] = self.critic(value).float().squeeze(-1)
         return tensordict
 
     def evaluate_actions(self, tensordict: TensorDict) -> TensorDict:
@@ -216,12 +263,17 @@ class MotionTrackingPolicy(Policy):
 
     def get_extra_state(self) -> dict[str, Any]:
         """Save the model configuration used to interpret network weights."""
-        return self.cfg.to_dict()
+        config = self.cfg.to_dict()
+        if not self.cfg.twin_critic:
+            config.pop("twin_critic")
+        if self.cfg.reflection is None:
+            config.pop("reflection")
+        return config
 
     def set_extra_state(self, state: dict[str, Any]) -> None:
         """Reject checkpoints with a different model/normalization identity."""
         identity = dict(state)
-        current = self.cfg.to_dict()
+        current = self.get_extra_state()
         identity.pop("amp_bfloat16", None)
         current.pop("amp_bfloat16", None)
         if identity != current:

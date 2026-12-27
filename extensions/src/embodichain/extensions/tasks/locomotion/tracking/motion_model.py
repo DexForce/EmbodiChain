@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
 import torch
@@ -39,7 +39,11 @@ from embodichain.extensions.models.dynamics.rwm import (
     TransitionReplay,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
+from ._clearance import ActorCostCfg, SelfClearance
 from ._task import MotionTrackingTask
+
+if TYPE_CHECKING:
+    from embodichain.extensions.robots.motion import TrackingProfile
 
 __all__ = [
     "MotionModelCfg",
@@ -165,11 +169,26 @@ class MotionModelEnv:
         motion: MotionLibrary,
         task: MotionTrackingTask,
         cfg: MotionModelCfg | None = None,
+        actor_cost: Mapping[str, float] | None = None,
+        profile: TrackingProfile | None = None,
         start_provider: Callable[[], MotionModelStart] | None = None,
     ) -> None:
         self.num_envs = num_envs
         self.device = torch.empty(0, device=device).device
         self.model, self.motion, self.task = model, motion, task
+        self.actor_cost = ActorCostCfg(**(actor_cost or {}))
+        self.clearance = None
+        if self.actor_cost.leg_weight or self.actor_cost.body_weight:
+            if profile is None or not torch.equal(
+                task.tracked, task.kinematics.link_indices(profile.tracked_links)
+            ):
+                raise ValueError("Clearance costs require the task's tracking profile")
+            self.clearance = SelfClearance(profile, self.device)
+            if (
+                self.actor_cost.body_weight
+                and self.clearance.leg_count == self.clearance.radii.numel()
+            ):
+                raise ValueError("Body cost requires upper-body capsules")
         self.differentiation_spec = DifferentiationSpec(
             mode="ndm",
             lifecycle="fixed_horizon",
@@ -413,6 +432,7 @@ class MotionModelEnv:
             terms,
             hard,
             continuation,
+            actor_cost,
         ) = self._transition_fn(
             self.state,
             self.history,
@@ -443,6 +463,7 @@ class MotionModelEnv:
             done.clone(),
             {
                 "continuation": continuation,
+                **({"actor_cost": actor_cost} if actor_cost is not None else {}),
                 "valid": self._valid[:, index],
                 "next_valid": self._valid[:, index + 1],
                 "hard_failure": hard.detach(),
@@ -489,6 +510,18 @@ class MotionModelEnv:
             state_dict, reference, action, previous, links, ref_links
         )
         hard, continuation = self.task.termination(state_dict, reference)
+        # Failure must be measured before masking a natural clip ending.
+        # This signal is differentiated inside the horizon, never bootstrapped.
+        cost = None
+        if self.clearance is not None:
+            cost = self.task.max_step_reward * self.clearance.cost(
+                links.position.index_select(-2, self.task.tracked),
+                ref_links.position.index_select(-2, self.task.tracked),
+                self.actor_cost,
+            )
+        if self.actor_cost.failure_weight:
+            failure = self.actor_cost.failure_weight * (1.0 - continuation)
+            cost = failure if cost is None else cost + failure
         # The last frame earns its reward but has no successor value.
         continuation = continuation * (remaining.squeeze(-1) > 0)
         return (
@@ -501,6 +534,7 @@ class MotionModelEnv:
             {name: value.detach() for name, value in terms.items()},
             hard,
             continuation,
+            cost,
         )
 
     def capture_checkpoint_state(
@@ -579,6 +613,8 @@ def _build_motion_model_environment(
     motion: MotionLibrary,
     task: MotionTrackingTask,
     start_provider: Callable[[], MotionModelStart],
+    actor_cost: Mapping[str, float] | None = None,
+    profile: TrackingProfile | None = None,
     **cfg: Any,
 ) -> MotionModelEnv:
     """Combine scalar configuration with workflow-owned model and replay resources."""
@@ -589,5 +625,7 @@ def _build_motion_model_environment(
         motion=motion,
         task=task,
         cfg=MotionModelCfg(**cfg),
+        actor_cost=actor_cost,
+        profile=profile,
         start_provider=start_provider,
     )

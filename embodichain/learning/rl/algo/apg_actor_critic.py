@@ -120,6 +120,9 @@ class APGActorCritic(APG):
     and ``get_value(TensorDict)``. Each segment bootstraps its final successor;
     complete rollouts ignore rows after their first episode boundary. Critic
     fitting uses detached inputs, lambda targets and soft-survival weights.
+    An optional differentiable ``info["actor_cost"]`` is subtracted only inside
+    the actor horizon. A policy may return ``actor_value`` for its bootstrap
+    and ``value_heads`` for independent fits to the same scalar value target.
     """
 
     supports_transition_weights = True
@@ -181,12 +184,13 @@ class APGActorCritic(APG):
             for parameter, flag in zip(self._critic_parameters, flags):
                 parameter.requires_grad_(flag)
 
-    def _value(self, observation: torch.Tensor) -> torch.Tensor:
+    def _value(self, observation: torch.Tensor, field: str = "value") -> torch.Tensor:
         fields = TensorDict(
             {"obs": observation, "critic_obs": observation},
             batch_size=observation.shape[:-1],
         )
-        return self.policy.get_value(fields)["value"]
+        result = self.policy.get_value(fields)
+        return result.get(field, result["value"])
 
     def begin_update(self) -> None:
         super().begin_update()
@@ -316,20 +320,21 @@ class APGActorCritic(APG):
                     values = torch.cat(
                         (
                             torch.zeros_like(rewards[:-1]),
-                            self._value(successors[-1])[None],
+                            self._value(successors[-1], "actor_value")[None],
                         )
                     )
                 else:
                     bootstrap = done.clone()
                     bootstrap[-1] = True
                     values = torch.zeros_like(rewards).masked_scatter(
-                        bootstrap, self._value(torch.stack(successors)[bootstrap])
+                        bootstrap,
+                        self._value(torch.stack(successors)[bootstrap], "actor_value"),
                     )
             elif not bool(done.any()):
                 values = torch.zeros_like(rewards)
             else:
                 values = torch.zeros_like(rewards).masked_scatter(
-                    done, self._value(torch.stack(successors)[done])
+                    done, self._value(torch.stack(successors)[done], "actor_value")
                 )
             returns, entropy = torch.zeros_like(ones), torch.zeros_like(ones)
             weight = (
@@ -346,7 +351,13 @@ class APGActorCritic(APG):
             for index, step in enumerate(transitions):
                 weight = weight * valid[index]
                 critic_weights.append(weight.detach())
-                returns = returns + discount * weight * rewards[index]
+                reward = rewards[index]
+                cost = step.info.get("actor_cost")
+                if cost is not None:
+                    if cost.shape != reward.shape:
+                        raise ValueError("Actor cost and reward shapes must match.")
+                    reward = reward - cost * next_valid[index]
+                returns = returns + discount * weight * reward
                 if "entropy" in step.policy_output.keys():
                     entropy = (
                         entropy + discount * weight * step.policy_output["entropy"]
@@ -533,10 +544,15 @@ class APGActorCritic(APG):
             for batch in indices.tensor_split(
                 min(self.cfg.critic_minibatches, inputs.shape[0])
             ):
-                predictions = self._value(inputs[batch])
-                loss = (
-                    (predictions - targets[batch]).square() * weights[batch]
-                ).sum() / weights[batch].sum().clamp_min(1.0)
+                predictions = self._value(inputs[batch], "value_heads")
+                target = targets[batch]
+                if predictions.ndim == target.ndim + 1:
+                    error = (predictions - target.unsqueeze(-1)).square().sum(-1)
+                else:
+                    error = (predictions - target).square()
+                loss = (error * weights[batch]).sum() / weights[batch].sum().clamp_min(
+                    1.0
+                )
                 self.critic_optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 norm = torch.nn.utils.clip_grad_norm_(

@@ -17,10 +17,23 @@ def build_ema(
     """Copy the actor only after the initial weight projection."""
     if not cfg["enabled"]:
         return None
+    blend = torch.optim.swa_utils.get_ema_multi_avg_fn(cfg["decay"])
+
+    def average(
+        target: list[torch.Tensor], source: list[torch.Tensor], step: torch.Tensor
+    ) -> None:
+        # AveragedModel groups buffers by dtype. Reflection permutations are
+        # discrete indices. Floating-point interpolation can change even identical IDs.
+        if target[0].is_floating_point():
+            blend(target, source, step)
+        else:
+            for dst, src in zip(target, source, strict=True):
+                dst.copy_(src)
+
     return torch.optim.swa_utils.AveragedModel(
         actor,
         use_buffers=cfg["use_buffers"],
-        multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(cfg["decay"]),
+        multi_avg_fn=average,
     )
 
 

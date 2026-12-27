@@ -49,7 +49,7 @@ URDF = """<robot name="one"><link name="base"/><link name="tip"/>
 <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-2" upper="2"/></joint></robot>"""
 
 
-def make_env(noise=False, compile_mode=None):
+def make_env(noise=False, compile_mode=None, actor_cost=None):
     qpos = np.zeros((8, 8), dtype=np.float32)
     qpos[:, 2] = 1
     qpos[:, 6] = 1
@@ -82,6 +82,7 @@ def make_env(noise=False, compile_mode=None):
         model=wm,
         motion=motion,
         task=task,
+        actor_cost=actor_cost,
         cfg=MotionModelCfg(
             horizon=3,
             observation_noise=noise,
@@ -333,6 +334,68 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
         env.step(actions[0])
 
 
+def test_imagined_failure_cost_excludes_natural_clip_end() -> None:
+    torch.manual_seed(14)
+    env, wm = make_env(actor_cost={"failure_weight": 3.0})
+    env._start.state[:, 2] += env.task.cfg.height_threshold
+    env.reset()
+    action = torch.full((2, 1), 0.1, requires_grad=True)
+    with frozen_world_model(wm):
+        _, _, _, _, info = env.step(action)
+        # Both rows see the same state. Only the second row runs out of data.
+        assert info["continuation"][0] > 0 and info["continuation"][1] == 0
+        expected = 3 * (1 - info["continuation"][0])
+        torch.testing.assert_close(info["actor_cost"], expected.expand(2))
+        info["actor_cost"].sum().backward()
+        assert torch.isfinite(action.grad).all() and action.grad.abs().sum() > 0
+
+
+def test_signed_capsule_gap_and_reference_relative_body_cost() -> None:
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._clearance import (
+        ActorCostCfg,
+        SelfClearance,
+    )
+
+    profile = SimpleNamespace(
+        tracked_links=("a", "b", "c", "d", "e", "f"),
+        clearance=dict(
+            left_leg=[["a", "b", 0.05]],
+            right_leg=[["c", "d", 0.05]],
+            left_arm=[["e", "f", 0.05]],
+        ),
+    )
+    geometry = SelfClearance(profile, torch.device("cpu"))
+    position = torch.tensor(
+        [
+            [
+                [0.0, 0, 0],
+                [0, 0, 1],
+                [0.12, 0, 0],
+                [0.12, 0, 1],
+                [-0.105, 0, 0],
+                [-0.105, 0, 1],
+            ]
+        ],
+        requires_grad=True,
+    )
+    # Parallel limbs, two-centimetre leg clearance and 5 mm arm clearance.
+    torch.testing.assert_close(geometry.leg_gap(position), torch.tensor([0.02]))
+    cfg = ActorCostCfg(leg_weight=1, body_weight=0.1)
+    torch.testing.assert_close(
+        geometry.cost(position, position, cfg), torch.tensor([0.6])
+    )
+    reference = position.detach().clone()
+    reference[:, 4:, 0] = -0.13
+    value = geometry.cost(position, reference, cfg)
+    torch.testing.assert_close(value, torch.tensor([0.65]))
+    value.sum().backward()
+    assert position.grad[:, 2:4, 0].sum() < 0 and position.grad[:, 4:, 0].sum() > 0
+    coincident = torch.zeros_like(position, requires_grad=True)
+    geometry.leg_gap(coincident).sum().backward()
+    assert torch.isfinite(coincident.grad).all()
+
+
 def test_last_reference_frame_keeps_reward_without_bootstrapping() -> None:
     from embodichain.learning.rl.algo.apg_actor_critic import (
         differentiable_lambda_returns,
@@ -454,6 +517,7 @@ def test_task_analytics_preserves_values_and_state_gradients(compiled):
     expected = {
         "reward": expected_reward,
         "reward_terms": expected_terms,
+        "tracking_errors": task.tracking_errors(state, reference),
         "failed": expected_failed,
         "continuation": expected_continuation,
         "observation": task.observation(state, action, bias),
@@ -617,7 +681,8 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
     assert not outputs["continuation"].any()
 
 
-def test_configured_model_policy_update_shares_workflow_resources():
+@pytest.mark.parametrize("twin", [False, True])
+def test_configured_model_policy_update_shares_workflow_resources(twin):
     from embodichain.learning.rl.policies import build_policy
     from embodichain.learning.rl.algo import build_algo
     from embodichain.learning.rl.differentiable_trainer import (
@@ -662,6 +727,7 @@ def test_configured_model_policy_update_shares_workflow_resources():
                 "encoder_hidden": [8],
                 "decoder_hidden": [8],
                 "critic_hidden": [8],
+                "twin_critic": twin,
             },
         },
         "algorithm": {
@@ -720,8 +786,19 @@ def test_configured_model_policy_update_shares_workflow_resources():
         parameter.detach().clone() for parameter in runtime.policy.actor.parameters()
     ]
     original_model = [parameter.detach().clone() for parameter in model.parameters()]
+    if twin:
+        with torch.no_grad():
+            for head, bias in zip(runtime.policy.critic, (1.0, 3.0)):
+                head[-1].weight.zero_()
+                head[-1].bias.fill_(bias)
+        x = torch.zeros(2, runtime.policy.critic_obs_dim)
+        torch.testing.assert_close(algorithm._value(x), torch.full((2,), 2.0))
+        torch.testing.assert_close(algorithm._value(x, "actor_value"), torch.ones(2))
     with frozen_world_model(model):
         trainer.update_once()
+    if twin:
+        for head, bias in zip(runtime.policy.critic, (1.0, 3.0)):
+            assert head[-1].bias.item() != bias
     assert trainer.num_updates == 1
     assert trainer.global_step == 6
     assert not trainer.ret_window

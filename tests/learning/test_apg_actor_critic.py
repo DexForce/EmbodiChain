@@ -218,6 +218,28 @@ def test_grouped_observations_and_detach_preserve_state_values():
     algorithm(p).update(rollout)
 
 
+def test_actor_cost_changes_pathwise_gradient_but_not_critic_fit() -> None:
+    def update(cost: float) -> tuple[float, dict, torch.Tensor]:
+        p = policy()
+        algo = algorithm(p)
+        rollout = DifferentiableCollector(
+            LinearEnv(soft=False), p, torch.device("cpu")
+        ).collect(1, deterministic=True)
+        step = rollout.transitions[0]
+        step.info["actor_cost"] = cost * step.action.squeeze(-1)
+        algo.begin_update()
+        algo.accumulate_complete_rollout(rollout)
+        gradient = p.actor.weight.grad.item()
+        return gradient, algo.finish_update(), p.critic.weight.detach()
+
+    grad, metrics, critic = update(0.0)
+    penalized, result, fitted = update(3.0)
+    assert penalized == pytest.approx(grad + 3.0)
+    assert result["objective"] == pytest.approx(metrics["objective"] - 0.6)
+    assert result["critic_target_mean"] == metrics["critic_target_mean"]
+    torch.testing.assert_close(fitted, critic, rtol=0, atol=0)
+
+
 def test_validity_masks_stop_reward_bootstrap_and_critic_weights():
     p = policy()
     algo = algorithm(p)
@@ -225,6 +247,7 @@ def test_validity_masks_stop_reward_bootstrap_and_critic_weights():
         LinearEnv(soft=False), p, torch.device("cpu")
     ).collect(3, deterministic=True)
     steps = list(rollout.transitions)
+    steps[0].info["actor_cost"] = steps[0].action.squeeze(-1)
     steps[0] = replace(steps[0], next_valid=torch.zeros(1))
     steps[1] = replace(steps[1], valid=torch.zeros(1), next_valid=torch.zeros(1))
     steps[2] = replace(steps[2], valid=torch.zeros(1), next_valid=torch.zeros(1))
