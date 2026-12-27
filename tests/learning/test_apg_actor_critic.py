@@ -111,12 +111,13 @@ def policy(grouped=False):
     ).double()
 
 
-def algorithm(p):
+def algorithm(p, *, value_upper_bound=None):
     return APGActorCritic(
         APGActorCriticCfg(
             gamma=0.9,
             gae_lambda=0.7,
             normalize_return=False,
+            value_upper_bound=value_upper_bound,
             optimizer=OptimizerCfg(name="sgd", learning_rate=0.001),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=0.001),
             critic_epochs=1,
@@ -238,6 +239,42 @@ def test_actor_cost_changes_pathwise_gradient_but_not_critic_fit() -> None:
     assert result["objective"] == pytest.approx(metrics["objective"] - 0.6)
     assert result["critic_target_mean"] == metrics["critic_target_mean"]
     torch.testing.assert_close(fitted, critic, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "bound,bonus,objective_value,target,actor_grad",
+    [
+        (3.0, 0.0, 0.72, 0.72, 0.6),
+        (1.5, 0.0, -0.09, -0.09, 2.4),
+        (1.5, 2.0, 1.91, 1.5, 2.4),
+    ],
+)
+def test_value_bound_caps_bootstraps_and_targets_but_keeps_critic_gradient(
+    bound, bonus, objective_value, target, actor_grad
+):
+    # s'=1.2, r=-1.44+bonus, V(s')=2.4. A capped bootstrap has zero
+    # derivative, but the reward and the critic prediction V(s)=2 still train.
+    p = policy()
+    algo = algorithm(p, value_upper_bound=bound)
+    rollout = DifferentiableCollector(LinearEnv(soft=False), p, p.device).collect(
+        1, deterministic=True
+    )
+    step = rollout.transitions[0]
+    rollout = replace(rollout, transitions=(replace(step, reward=step.reward + bonus),))
+    algo.begin_update()
+    algo.accumulate_complete_rollout(rollout)
+    assert p.actor.weight.grad.item() == pytest.approx(actor_grad)
+    metrics = algo.finish_update()
+    assert metrics["objective"] == pytest.approx(objective_value)
+    assert metrics["critic_target_mean"] == pytest.approx(target)
+    assert metrics["critic_loss"] == pytest.approx((2.0 - target) ** 2)
+    assert p.critic.weight.item() < 2.0
+
+
+@pytest.mark.parametrize("bound", [float("nan"), float("inf")])
+def test_value_bound_must_be_finite(bound):
+    with pytest.raises(ValueError, match="value_upper_bound"):
+        algorithm(policy(), value_upper_bound=bound)
 
 
 def test_validity_masks_stop_reward_bootstrap_and_critic_weights():

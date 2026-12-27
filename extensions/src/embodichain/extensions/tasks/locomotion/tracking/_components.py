@@ -294,6 +294,7 @@ class SOAPCfg:
 
 @configclass
 class MethodCfg:
+    bound_critic: bool = False
     soap: SOAPCfg = SOAPCfg()
     archive: ArchiveCfg = ArchiveCfg()
     starts: StartCfg = StartCfg()

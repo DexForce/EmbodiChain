@@ -211,6 +211,7 @@ methods:
         start_gap: 0.01
         curriculum: {kind: exam, actor: ema, exam_start: 2000, exam_risk_ramp: true, exam_repeat_share: 1.0}
       method:
+        bound_critic: true
         screen: {first: 2000, every: 500, segment: 0, actor: ema}
         starts: {exam_share: 0.9, deployment_share: 0.25}
         snapshots: {count: 5, interval: 500, source: ema}

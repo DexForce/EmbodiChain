@@ -110,6 +110,15 @@ Only verified same-source, same-group, equal-length `_M` pairs share evidence.
 
 ### Full-clip exams
 
+The second BlinkMimic preset enables `workflow.method.bound_critic`.
+It caps the actor bootstrap, the successor values used in lambda returns and
+the final critic targets at the maximum step reward divided by `1 - gamma`.
+For the default weights this gives `0.1 / (1 - 0.99) = 10`. The critic
+regression uses raw predictions so overestimates still receive a gradient.
+The bound is independent of exam sampling and the actor failure cost. Set
+`bound_critic: false` to ablate it. Custom tasks using this bound require
+nonnegative tracking weights and nonpositive action and joint penalties.
+
 The second BlinkMimic preset uses the EMA actor for exams and predictions.
 Select live or EMA weights independently with `task_options.curriculum.actor`,
 `method.screen.actor` and `method.snapshots.source`. Each active EMA path

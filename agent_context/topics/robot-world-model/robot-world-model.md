@@ -205,6 +205,9 @@ in separate `_training/learning/` stores. `_training/practice.py` owns
 collection roles and the measured progress clock. Only measured transitions can
 train the world model. `evaluation/screening.py` audits a frozen model
 on the training split. Never use held-out outcomes as practice signals.
+BlinkMimic 2 opts into `method.bound_critic`. The training session derives
+the discounted value ceiling from the task reward and APG discount.
+Keep bootstrap and target bounds separate from the unclipped critic fit.
 Use the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md)
 for the comparison protocol.
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).

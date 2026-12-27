@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
+import math
 import time
 from typing import Any, Iterator
 
@@ -90,6 +91,8 @@ class APGActorCriticCfg(APGCfg):
     ``normalize_return`` divides the actor objective by the collected horizon.
     Critic targets retain unscaled discounted reward units. Critic normalization
     statistics can be updated after actor backpropagation, before forming targets.
+    Set ``value_upper_bound`` to a known upper bound on the discounted return
+    to cap bootstraps and lambda targets. Critic regression uses raw predictions.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)
@@ -99,6 +102,7 @@ class APGActorCriticCfg(APGCfg):
     actor_grad_value_clip: float = 0.0
     normalize_return: bool = True
     update_critic_normalization: bool = False
+    value_upper_bound: float | None = None
 
 
 @dataclass
@@ -145,6 +149,11 @@ class APGActorCritic(APG):
             raise ValueError("Critic epochs and minibatches must be positive.")
         if cfg.critic_max_grad_norm <= 0 or cfg.actor_grad_value_clip < 0:
             raise ValueError("Invalid actor or critic gradient clipping limit.")
+        if cfg.value_upper_bound is not None and (
+            type(cfg.value_upper_bound) not in (int, float)
+            or not math.isfinite(cfg.value_upper_bound)
+        ):
+            raise ValueError("value_upper_bound must be finite or None.")
         if cfg.update_critic_normalization and not callable(
             getattr(policy, "update_critic_normalization", None)
         ):
@@ -190,7 +199,11 @@ class APGActorCritic(APG):
             batch_size=observation.shape[:-1],
         )
         result = self.policy.get_value(fields)
-        return result.get(field, result["value"])
+        value = result.get(field, result["value"])
+        # Raw regression predictions must retain a gradient above the bound.
+        if field != "value_heads" and self.cfg.value_upper_bound is not None:
+            return value.clamp_max(self.cfg.value_upper_bound)
+        return value
 
     def begin_update(self) -> None:
         super().begin_update()
@@ -510,6 +523,8 @@ class APGActorCritic(APG):
                 else torch.cat(target_parts, dim=0)
             )
             del target_parts
+            if self.cfg.value_upper_bound is not None:
+                targets.clamp_max_(self.cfg.value_upper_bound)
         weight_parts = []
         active_input_parts = []
         for parts in sequences:

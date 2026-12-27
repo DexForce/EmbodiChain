@@ -1537,6 +1537,48 @@ def test_recipe_uses_verified_mirror_pairs_only():
     assert mirror_pairs(split).tolist() == [[0, 1]]
 
 
+def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatch):
+    """Keep the return bound opt-in and derive it from the deployment."""
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
+        compose,
+        deployment,
+        validate_recipe,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training import session
+
+    monkeypatch.setattr(session, "build_policy", lambda *args: object())
+    monkeypatch.setattr(session, "build_algorithm", lambda block, *_: block["cfg"])
+    env = SimpleNamespace(
+        task=SimpleNamespace(max_step_reward=0.125),
+        single_observation_space=None,
+        single_action_space=None,
+        device="cpu",
+    )
+    for preset, method, expected in [
+        ("blinkmimic", {}, None),
+        ("blinkmimic_v2", {}, 2.5),
+        ("blinkmimic_v2", {"bound_critic": False}, None),
+        ("blinkmimic", {"bound_critic": True}, 2.5),
+    ]:
+        cfg = compose(
+            dict(
+                trainer=dict(gym_config=_deployment("g1")),
+                algorithm=dict(cfg=dict(gamma=0.95)),
+                workflow=dict(preset=preset, method=method),
+            ),
+            Path.cwd(),
+        )
+        gym = deployment(cfg).gym
+        validate_recipe(cfg, gym)
+        run = SimpleNamespace(config=cfg, workflow=cfg["workflow"])
+        session.MotionTraining._build_policy(run, {}, env)
+        assert run.algorithm.get("value_upper_bound") == pytest.approx(expected)
+        assert "value_upper_bound" not in cfg["algorithm"]["cfg"]
+    gym["env"]["extensions"]["motion_tracking"]["task"] = {"reward_weights": [1.0] * 8}
+    with pytest.raises(ValueError, match="nonpositive penalties"):
+        validate_recipe(cfg, gym)
+
+
 def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
         TrackingMethod,

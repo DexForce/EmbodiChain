@@ -224,6 +224,10 @@ historical model windows and per-motion actor starts. A differentiable
 clearance cost affects the actor objective. BlinkMimic 2 begins physical
 full-clip attempts at 2,000 policy updates and adds predicted starts at
 3,000. Its default 6,500 policy updates correspond to 16,250 collections.
+This preset enables ``workflow.method.bound_critic``. It limits the actor
+bootstrap, successor values and critic targets to the maximum step reward
+divided by ``1 - gamma``. The default upper bound is 10. Regression
+still uses the raw critic predictions.
 Exam selection mixes boundary uncertainty, real failures and uniform draws.
 The full-clip share changes with predicted failures. Both exam and screening
 actors can be configured independently of the evaluation actor. The default

@@ -371,6 +371,16 @@ def validate_recipe(config: dict, gym: dict) -> None:
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
+    if w["method"]["bound_critic"]:
+        weights = task.reward_weights
+        if (
+            not all(math.isfinite(v) for v in weights)
+            or min(weights[:6]) < 0
+            or max(weights[6:]) > 0
+        ):
+            raise ValueError(
+                "A bounded critic requires nonnegative tracking weights and nonpositive penalties"
+            )
     _validate_components(config, deployment_options(gym))
     window_counts(w["method"], w["wm_batch"])
     clip = w.get("action_adjoint_max_norm", 0.0)

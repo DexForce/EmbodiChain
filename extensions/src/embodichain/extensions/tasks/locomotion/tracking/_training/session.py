@@ -219,9 +219,12 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.policy = build_policy(
             block, env.single_observation_space, env.single_action_space, env.device
         )
-        self.algorithm = build_algorithm(
-            self.config["algorithm"], self.policy, env.device
-        )
+        algorithm = self.config["algorithm"]
+        if self.workflow["method"]["bound_critic"]:
+            cfg = algorithm["cfg"]
+            limit = env.task.max_step_reward / (1.0 - cfg["gamma"])
+            algorithm = dict(algorithm, cfg=dict(cfg, value_upper_bound=limit))
+        self.algorithm = build_algorithm(algorithm, self.policy, env.device)
 
     def _build_world(self) -> None:
         """Bind calibration, replay and learning dimensions from the measured world."""
