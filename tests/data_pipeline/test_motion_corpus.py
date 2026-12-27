@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Mixed motion selection, source isolation and fixed cross-robot evaluation."""
 
@@ -210,6 +198,45 @@ def test_train_only_preserves_packed_bytes_and_rejects_wrong_catalog(tmp_path):
     with pytest.raises(ValueError, match="unexpected size"):
         build_corpus(config, tmp_path, tmp_path / "bad", ("joint",))
     assert not (tmp_path / "bad").exists()
+
+
+@pytest.mark.parametrize("paired", [False, True])
+def test_prepared_records_survive_corpus_selection_and_retargeting(tmp_path, paired):
+    config = {"train": {"lafan": {"path": "input/motion.npz"}}}
+    if paired:
+        config["heldout"] = {"lafan": {"path": "other/motion.npz"}}
+    for index, (split, sources) in enumerate(config.items()):
+        archive = tmp_path / sources["lafan"]["path"]
+        source = archive.parent
+        (source / "sources/retargeting").mkdir(parents=True)
+        _archive(archive, [split], [0.5 + index])
+        (source / "SOURCES.md").write_text(f"revision {index}")
+        (source / "preparation.json").write_text(json.dumps({"revision": index}))
+        (source / "sources/retargeting/LICENSE").write_bytes(f"{split}\r\n".encode())
+
+    root = tmp_path / "corpus"
+    corpus = build_corpus(config, tmp_path, root, ("joint",))
+    for sources in config.values():
+        source = (tmp_path / sources["lafan"]["path"]).parent
+        source.rename(tmp_path / (source.name + "-offline"))
+    target = tmp_path / "retargeted"
+    target.mkdir()
+    results = {
+        key: ConvertedSplit(key, bank.names, bank.frames, bank.names)
+        for key, bank in corpus.splits()
+    }
+    corpus.write_retargeted(target, results, provenance={})
+    for directory in (root, target):
+        for index, split in enumerate(config):
+            records = directory / f"sources/{split}/lafan" if paired else directory
+            assert not (records / "preparation.json").exists()
+            assert (records / "SOURCES.md").read_text() == f"revision {index}"
+            assert json.loads((records / "sources/preparation.json").read_text()) == {
+                "revision": index
+            }
+            assert (
+                records / "sources/retargeting/LICENSE"
+            ).read_bytes() == f"{split}\r\n".encode()
 
 
 def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):

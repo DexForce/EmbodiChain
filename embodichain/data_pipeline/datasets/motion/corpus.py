@@ -1,18 +1,6 @@
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# SPDX-License-Identifier: Apache-2.0
 
 """Build split, robot-aligned reference libraries from named motion sources."""
 
@@ -69,8 +57,20 @@ class MotionSplit:
         """Reject a bank or checkpoint whose states or clip order differ."""
         if self.content_digest != digest or self.names != tuple(names):
             raise ValueError(
-                "Motion corpus split does not match reference data or training checkpoint"
+                f"Motion corpus split does not match reference data or training checkpoint: {self.path}"
             )
+
+    def verify_archive(self, joints: tuple[str, ...]) -> None:
+        """Check the actual 50 Hz archive without allocating a training library."""
+        with TemporaryDirectory() as work:
+            pos, vel, lengths, names, fps = read_archive(
+                self.path, joints, quaternion_order="xyzw", work=Path(work)
+            )
+            if fps != 50 or tuple(lengths) != self.frames:
+                raise ValueError(f"Motion corpus layout differs in {self.path}")
+            digest = packed_digest(pos, vel, names, lengths.tolist(), joints)
+            del pos, vel
+        self.verify(digest, tuple(names))
 
 
 def _settings(config: dict) -> tuple[dict, str]:
@@ -159,6 +159,12 @@ class MotionCorpus:
                 ],
             )
         _write_manifest(directory, manifest)
+        root = self.train.path.parents[1]
+        copy_source_records(root, directory)
+        for split, pool in self._metadata["sources"].items():
+            for folder in (root / "sources" / split).glob("*"):
+                if folder.name in pool and folder.is_dir():
+                    copy_source_records(folder, directory / folder.relative_to(root))
 
     def verify_pair(self, digest: str | None) -> None:
         """Require the candidate pool and held-out split bound at training time."""
@@ -232,6 +238,24 @@ def _write_manifest(root: Path, manifest: dict) -> None:
     )
 
 
+def copy_source_records(source: Path, destination: Path) -> None:
+    """Preserve upstream records without treating source preparation as target metadata."""
+    preparation = source / "preparation.json"
+    if not preparation.is_file():
+        preparation = source / "sources/preparation.json"
+    for record, relative in (
+        (source / "SOURCES.md", "SOURCES.md"),
+        (preparation, "sources/preparation.json"),
+    ):
+        if record.is_file():
+            target = destination / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(record, target)
+    notices = source / "sources/retargeting"
+    if notices.is_dir():
+        shutil.copytree(notices, destination / "sources/retargeting")
+
+
 def _positions(values: np.ndarray) -> np.ndarray:
     """Use the resident library's float32 quaternion convention one clip at a time."""
     pos = np.array(values, dtype=np.float32, order="C")
@@ -276,6 +300,12 @@ def _build_split(
         ):
             raise ValueError(f"Invalid motion source {source}")
         path = root / spec["path"]
+        if path.name == "motion.npz":
+            # The standard archive owns its directory's preparation records.
+            records = destination.parent
+            if not train_only or len(sources) > 1:
+                records = records / "sources" / destination.name / source
+            copy_source_records(path.parent, records)
         if single:
             destination.mkdir()
             path = Path(shutil.copyfile(path, destination / "motion.npz"))

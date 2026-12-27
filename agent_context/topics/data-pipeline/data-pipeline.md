@@ -87,7 +87,13 @@ world-model transition collection remains with the learning workflow.
 Importers own take grouping. The builder consumes explicit recording maps and treats names as opaque.
 `datasets/motion/corpus.py` builds named splits, checks isolation and publishes
 a robot-specific manifest with sampling and evaluation defaults. Consumers
-use `MotionCorpus` and `MotionSplit.verify` from `datasets.motion`. Bind `MotionCorpus.digest` to the candidate pools, both splits and their source and recording metadata. The data example
+use `MotionCorpus` from `datasets.motion`. Use `MotionSplit.verify` to compare
+an existing digest and clip names. Use `verify_archive` to read and check
+the actual files in checkpoint joint order before paired evaluation.
+Preserve preparation records and upstream notices through corpus selection
+and conversion. Namespace them by split and source for paired or mixed inputs.
+Bind `MotionCorpus.digest` to the candidate pools, both splits and their
+source and recording metadata. The data example
 owns the pinned YAMLs under `examples/data_pipeline/motion/datasets/`.
 `build_corpus` returns `MotionCorpus`. Iterate `splits()` in source order
 and publish `ConvertedSplit` records via `write_retargeted`. Keep all manifest

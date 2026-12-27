@@ -122,16 +122,22 @@ Training and retargeting share one reader. Optional ``starts``, ``joint_names``
 and ``quaternion_order`` must agree with the clip boundaries and profile.
 Only the split overlap check ignores quaternion sign. A checkpoint always
 verifies exact state identity. Read target metadata from
-``retargeting.json`` or the corpus manifest and source preparation details
-under ``sources/``.
+``retargeting.json`` or the corpus manifest.
+
+For inputs named ``motion.npz``, building and retargeting preserve available
+source records as ``SOURCES.md``, ``sources/preparation.json`` and
+``sources/retargeting/``. These paths are relative to the corpus root for one
+training source without a held-out split. Otherwise each source has its own
+directory under ``sources/<split>/<source>/``, such as ``sources/train/lafan/``.
 
 Define additional named sources under ``train`` and ``heldout`` in a copy
 of ``datasets/custom.yaml``. The optional ``groups`` file maps clip names to original
 recording IDs shared by related cuts, mirrors and views. Supply it whenever
 file stems do not identify the original take. Without a mapping the stem is
-used verbatim. The Party and BONES-SEED importers own their mirror and cut
-naming rules. Only training sources accept
-``limit`` and ``clusters`` for offline motion diversity selection.
+used verbatim. The ``mixed`` preset reads ``bones_10k/groups.json`` to group a
+BONES-SEED recording with its ``_M`` mirror. A group can contain multiple clips
+in one split. The builder rejects groups shared across splits before applying
+the training-only ``limit`` and ``clusters`` options for diversity selection.
 
 .. code-block:: bash
 
@@ -158,11 +164,16 @@ Omit ``heldout`` for a training-only library. In that case, omit
 ``--generalization`` to score the training clips. Evaluation batches
 the full set with up to 512 parallel environments by default.
 
-Keep the held-out split out of checkpoint selection. The evaluator checks
-the training and held-out archives and binds the candidate pools, source
-labels and recording groups to the saved corpus identity. A different
-holdout is rejected even if the selected training states match.
-It uses the common full-clip protocol without LAFAN1 contact anchors.
+Keep the held-out split out of checkpoint selection. ``--generalization``
+checks candidate pools, split identities, source labels and recording groups
+against the checkpoint. Before starting the simulator, it reads both
+``train/motion.npz`` and ``heldout/motion.npz`` and verifies their 50 Hz layout,
+clip order and state digests. Keep both archives available. The check stages
+one split at a time in the system temporary directory. Set ``TMPDIR`` to a
+writable location with room for the larger split's uncompressed ``qpos`` and
+``qvel`` arrays.
+
+Scoring uses the common full-clip protocol without LAFAN1 contact anchors.
 Inspect ``generalization.by_source`` for completion and coverage alongside
 root and body position RMSE in metres. Errors for early failures use only
 measured frames. A short prefix can have low error despite failing the clip.

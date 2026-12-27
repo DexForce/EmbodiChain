@@ -73,6 +73,17 @@ For `mixed` or `bones_seed`, prepare the corresponding sources below first.
 Then set `tier` and repeat the last command. The output contains
 `manifest.json`, `train/motion.npz` and, when requested, `heldout/motion.npz`.
 
+For inputs named `motion.npz`, the builder also copies any `SOURCES.md`,
+`preparation.json` and upstream notices in `sources/retargeting/` from the
+archive directory. It stores the preparation record as `sources/preparation.json`.
+Retargeting preserves these paths relative to the following directories.
+
+- For a single training source without a held-out split, use the corpus root.
+  For example, `lafan1` keeps the source revision in `sources/preparation.json`.
+- For multiple sources or a held-out split, use `sources/<split>/<source>/`.
+  For example, `mixed` keeps the LAFAN1 notices in
+  `sources/train/lafan/sources/retargeting/`.
+
 ```bash
 robot=g1
 method=blinkmimic   # supermimic, blinkmimic or xmimic_v2
@@ -158,7 +169,15 @@ pack --root "$PARTY/data/testsets/extreme_g1" --benchmark --kungfu-qa "$qa" --ou
 The five training sources are LAFAN1 (40), the published BONES-SEED diversity
 selection (10,000), KungfuAthlete (635), kneeling and crawling (56) and
 XtremeMotion (14). The 308 held-out Extreme clips come from separate
-KungfuAthlete source videos. The Party importer writes `groups.json` for each source. Pass `--kungfu-qa` on both sides to bind cuts to the same original video.
+KungfuAthlete source videos. Pass `--kungfu-qa` on both sides to bind cuts to
+the same original video.
+
+Keep each generated `groups.json` alongside its `motion.npz`. Mixed reads
+`bones_10k/groups.json` so a BONES-SEED take and its `_M` mirror share a
+recording ID, just as in the standalone preset. Both can remain in training.
+The builder rejects a recording shared across training and held-out splits
+before diversity selection. If the file is missing, rerun the `--bones-list`
+step in a fresh directory before building Mixed.
 
 Download the four frozen [MotionDecode benchmark splits](https://github.com/EGalahad/sim2real/blob/main/scripts/tracking_experiment/manifests/motiondecode.json)
 for evaluation only. Keep their source licenses. The benchmark importer
@@ -245,11 +264,18 @@ termination within the same clip. Timeouts and clip ends do not count as
 failures. Set `clusters` or `failure_fraction` to zero under
 `workflow.task_options.sampler` to disable either mechanism independently.
 
-Choose checkpoints on training data. `--generalization` checks the saved corpus
-digest, including the complete candidate pools, the selected training archive,
-the paired holdout, source labels and recording groups. Moving the same corpus
-to another directory is safe. A different candidate pool or holdout is rejected
-even if training states match. It scores each held-out clip from frame zero until completion
+Choose checkpoints on training data. `--generalization` checks the corpus
+digest saved in the checkpoint, including candidate pools, selected splits,
+source labels and recording groups. You can move the corpus as a unit.
+
+Before starting the simulator, the evaluator reads both `train/motion.npz`
+and `heldout/motion.npz`. It checks the 50 Hz layout, clip order and float32
+state digests using the checkpoint's joint order. Missing files or changed
+states stop evaluation even with an unchanged manifest. Splits are checked
+one at a time. Set `TMPDIR` to a writable directory with room for the larger
+split's uncompressed `qpos` and `qvel` arrays.
+
+Scoring starts at frame zero of each held-out clip and runs until completion
 or termination. Read coverage and completion alongside root and body RMSE
 in `generalization.by_source`. Errors include only the observed prefix.
 
@@ -317,9 +343,9 @@ Allow space for the staged split, per-clip cache and final archive.
 Clip order, durations, recording IDs and splits are preserved. New poses
 have a new content digest. Keep the original archive with its checkpoint.
 Read the target root and joint order from `retargeting.json` for a single
-archive or `manifest.json` under `retargeting` for a corpus. Any source
-`preparation.json` is preserved under `sources/` for provenance. The
-offline pipeline schedules whole clips and only creates `RetargetSolver`
+archive or `manifest.json` under `retargeting` for a corpus. The converter
+preserves [source records](#build-and-use-a-preset) separately from target
+metadata. The offline pipeline schedules whole clips and only creates `RetargetSolver`
 when a clip needs fitting. The solver owns FK, target mapping, GPU IK,
 support recovery and contact projection.
 
