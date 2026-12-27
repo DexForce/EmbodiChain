@@ -1,0 +1,30 @@
+integration_id: independent_reach
+program_id: calibrated_reach
+requires:
+  scene_contract: empty_v1
+  embodiment_contract: independent_arms
+scene_binding:
+  contract_id: empty_v1
+  registry_id: empty
+profile:
+  defaults:
+    move_end_effector:
+      primary: west
+  skill_options:
+    simulation.move_end_effector:
+      kind: move_end_effector
+  effect_monitors: {}
+runtime_services:
+  registered_semantic_lowerers:
+  - kind: move_end_effector
+    routes:
+    - target_id: goal_west
+      poses:
+      - [-0.1789742, 0.98137909, 0.06973691, -0.56813049, 0.98385346, 0.17858118, 0.01188065, -1.06439149, -0.00079428, 0.0707372, -0.9974947, 0.78777063, 0.0, 0.0, 0.0, 1.0]
+    - target_id: goal_east
+      poses:
+      - [0.17416348, 0.98225975, 0.06951817, -0.60722595, 0.98471642, -0.17367189, -0.01310003, 0.84645325, -0.00079428, 0.0707372, -0.9974947, 0.78777063, 0.0, 0.0, 0.0, 1.0]
+    - target_id: goal_probe
+      poses:
+      - [-0.97590943, -0.21768295, -0.01465981, 1.18824583, -0.21817458, 0.97345281, 0.06920601, -0.32668986, -0.00079433, 0.0707372, -0.99749467, 0.73236818, 0.0, 0.0, 0.0, 1.0]
+  parallel_safety: calibrated_empty_arena
