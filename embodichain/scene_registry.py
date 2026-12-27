@@ -11,6 +11,7 @@ MCP, and website discovery remain fast and runtime-free.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -25,13 +26,20 @@ __all__ = [
     "SceneAnchorSpec",
     "SceneArtifactSpec",
     "SceneCompatibilityResult",
+    "SceneControlHintSpec",
     "SceneEntityDecl",
     "SceneEvidenceSpec",
+    "SceneExpansionPresetSpec",
     "SceneJointDecl",
+    "SceneParamSpec",
+    "ScenePresentationPackSpec",
+    "SceneRegionSpec",
     "SceneRuntimeSpec",
     "SceneSpec",
+    "VALID_CONTROL_MODES",
     "VALID_ENTITY_KINDS",
     "VALID_EVIDENCE_STATUSES",
+    "VALID_PARAM_TYPES",
     "VALID_SCENE_KINDS",
     "check_scene_compatibility",
     "clear_scene_registry_cache",
@@ -41,6 +49,7 @@ __all__ = [
     "load_scene_manifest",
     "register_scene_spec",
     "unregister_scene_spec",
+    "validate_scene_params",
 ]
 
 _SCENE_ENTRY_POINT_GROUP = "embodichain.scenes"
@@ -66,6 +75,10 @@ VALID_EVIDENCE_STATUSES: tuple[str, ...] = (
     "unsupported",
 )
 _VALID_EVIDENCE_STATUSES = frozenset(VALID_EVIDENCE_STATUSES)
+VALID_PARAM_TYPES: tuple[str, ...] = ("int", "float", "bool", "str", "enum")
+_VALID_PARAM_TYPES = frozenset(VALID_PARAM_TYPES)
+VALID_CONTROL_MODES: tuple[str, ...] = ("revolute", "prismatic", "press", "twist")
+_VALID_CONTROL_MODES = frozenset(VALID_CONTROL_MODES)
 _VALID_BODY_TYPES = frozenset({"static", "dynamic", "kinematic"})
 _VALID_JOINT_TYPES = frozenset({"revolute", "prismatic", "continuous", "fixed"})
 _VALID_PHYSICS_BACKENDS = frozenset({"default", "newton"})
@@ -125,6 +138,19 @@ class SceneAnchorSpec:
             (0.0, 0.0, 0.0, 1.0),
         )
 
+    def to_euler_xyz_deg(self) -> tuple[float, float, float]:
+        """Return intrinsic XYZ Euler angles in degrees matching ``R = Rx @ Ry @ Rz``."""
+        mat = self.to_matrix()
+        r02 = max(-1.0, min(1.0, mat[0][2]))
+        ry = math.asin(r02)
+        if abs(math.cos(ry)) > 1e-6:
+            rx = math.atan2(-mat[1][2], mat[2][2])
+            rz = math.atan2(-mat[0][1], mat[0][0])
+        else:
+            rx = math.atan2(mat[2][1], mat[1][1])
+            rz = 0.0
+        return (math.degrees(rx), math.degrees(ry), math.degrees(rz))
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize into plain JSON-compatible primitives."""
         return {
@@ -133,6 +159,218 @@ class SceneAnchorSpec:
             "quat_xyzw": list(self.quat_xyzw),
             "role": self.role,
             "description": self.description,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SceneRegionSpec:
+    """Declare one named 2D/3D axis-aligned region in the scene's Z-up metre frame."""
+
+    name: str
+    bounds_min: tuple[float, float, float]
+    bounds_max: tuple[float, float, float]
+    role: str = "workspace"
+    support_uid: str | None = None
+    description: str = ""
+
+    def size(self) -> tuple[float, float, float]:
+        """Return ``(dx, dy, dz)`` extents in metres."""
+        return (
+            self.bounds_max[0] - self.bounds_min[0],
+            self.bounds_max[1] - self.bounds_min[1],
+            self.bounds_max[2] - self.bounds_min[2],
+        )
+
+    def center(self) -> tuple[float, float, float]:
+        """Return region center ``(cx, cy, cz)`` in metres."""
+        return (
+            0.5 * (self.bounds_min[0] + self.bounds_max[0]),
+            0.5 * (self.bounds_min[1] + self.bounds_max[1]),
+            0.5 * (self.bounds_min[2] + self.bounds_max[2]),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize into plain JSON-compatible primitives."""
+        return {
+            "name": self.name,
+            "bounds_min": list(self.bounds_min),
+            "bounds_max": list(self.bounds_max),
+            "role": self.role,
+            "support_uid": self.support_uid,
+            "description": self.description,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SceneParamSpec:
+    """Declare one typed procedural or configurable parameter for a scene."""
+
+    name: str
+    value_type: str
+    default: Any
+    min_value: float | None = None
+    max_value: float | None = None
+    choices: tuple[Any, ...] = ()
+    description: str = ""
+
+    def validate(self, value: Any) -> Any:
+        """Validate and normalize one parameter value against this schema."""
+        if self.value_type == "bool":
+            if not isinstance(value, bool):
+                raise ValueError(
+                    f"Parameter {self.name!r} expects a bool, got {value!r}."
+                )
+            return value
+        if self.value_type == "int":
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError(
+                    f"Parameter {self.name!r} expects an int, got {value!r}."
+                )
+            if self.min_value is not None and value < self.min_value:
+                raise ValueError(
+                    f"Parameter {self.name!r}={value} is below minimum {self.min_value}."
+                )
+            if self.max_value is not None and value > self.max_value:
+                raise ValueError(
+                    f"Parameter {self.name!r}={value} exceeds maximum {self.max_value}."
+                )
+            if self.choices and value not in self.choices:
+                raise ValueError(
+                    f"Parameter {self.name!r}={value} must be one of {list(self.choices)}."
+                )
+            return int(value)
+        if self.value_type == "float":
+            if not _is_finite_real(value):
+                raise ValueError(
+                    f"Parameter {self.name!r} expects a finite float, got {value!r}."
+                )
+            fval = float(value)
+            if self.min_value is not None and fval < self.min_value:
+                raise ValueError(
+                    f"Parameter {self.name!r}={fval} is below minimum {self.min_value}."
+                )
+            if self.max_value is not None and fval > self.max_value:
+                raise ValueError(
+                    f"Parameter {self.name!r}={fval} exceeds maximum {self.max_value}."
+                )
+            return fval
+        if self.value_type == "str":
+            if not isinstance(value, str):
+                raise ValueError(
+                    f"Parameter {self.name!r} expects a str, got {value!r}."
+                )
+            if self.choices and value not in self.choices:
+                raise ValueError(
+                    f"Parameter {self.name!r}={value!r} must be one of {list(self.choices)}."
+                )
+            return value
+        if self.value_type == "enum":
+            if value not in self.choices:
+                raise ValueError(
+                    f"Parameter {self.name!r}={value!r} must be one of {list(self.choices)}."
+                )
+            return value
+        raise ValueError(f"Unsupported parameter value_type {self.value_type!r}.")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize into plain JSON-compatible primitives."""
+        return {
+            "name": self.name,
+            "value_type": self.value_type,
+            "default": self.default,
+            "min_value": self.min_value,
+            "max_value": self.max_value,
+            "choices": list(self.choices),
+            "description": self.description,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SceneControlHintSpec:
+    """Declare explicit manipulation control metadata for an articulated joint."""
+
+    joint_name: str
+    control_mode: str
+    closed_qpos: float | None = None
+    open_qpos: float | None = None
+    handle_link: str | None = None
+    description: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize into plain JSON-compatible primitives."""
+        return {
+            "joint_name": self.joint_name,
+            "control_mode": self.control_mode,
+            "closed_qpos": self.closed_qpos,
+            "open_qpos": self.open_qpos,
+            "handle_link": self.handle_link,
+            "description": self.description,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SceneExpansionPresetSpec:
+    """Declare one scene-owned expansion preset consumable by ExpansionEngine."""
+
+    preset_id: str
+    description: str = ""
+    support_uid: str | None = None
+    parent_by_uid: Mapping[str, str] = field(default_factory=dict)
+    movable_entity_ids: tuple[str, ...] = ()
+    fixed_entity_ids: tuple[str, ...] = ()
+    physics_ranges: Mapping[str, Mapping[str, tuple[float, float]]] = field(
+        default_factory=dict
+    )
+    joint_init_ranges: Mapping[str, Mapping[str, tuple[float, float]]] = field(
+        default_factory=dict
+    )
+    asset_swap_slots: Mapping[str, str] = field(default_factory=dict)
+    visual_variations: tuple[str, ...] = ()
+    custom_source: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize into plain JSON-compatible primitives."""
+        return {
+            "preset_id": self.preset_id,
+            "description": self.description,
+            "support_uid": self.support_uid,
+            "parent_by_uid": dict(self.parent_by_uid),
+            "movable_entity_ids": list(self.movable_entity_ids),
+            "fixed_entity_ids": list(self.fixed_entity_ids),
+            "physics_ranges": {
+                uid: {prop: list(bounds) for prop, bounds in props.items()}
+                for uid, props in self.physics_ranges.items()
+            },
+            "joint_init_ranges": {
+                uid: {jname: list(bounds) for jname, bounds in joints.items()}
+                for uid, joints in self.joint_init_ranges.items()
+            },
+            "asset_swap_slots": dict(self.asset_swap_slots),
+            "visual_variations": list(self.visual_variations),
+            "custom_source": self.custom_source,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ScenePresentationPackSpec:
+    """Declare one switchable visual presentation pack (shell + lighting)."""
+
+    pack_id: str
+    title: str
+    description: str = ""
+    room_shell_asset: str | None = None
+    lighting_preset: str = "studio"
+    default: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize into plain JSON-compatible primitives."""
+        return {
+            "pack_id": self.pack_id,
+            "title": self.title,
+            "description": self.description,
+            "room_shell_asset": self.room_shell_asset,
+            "lighting_preset": self.lighting_preset,
+            "default": self.default,
         }
 
 
@@ -165,6 +403,7 @@ class SceneEntityDecl:
     has_collider: bool = True
     mass_kg: float | None = None
     joints: tuple[SceneJointDecl, ...] = ()
+    control_hints: tuple[SceneControlHintSpec, ...] = ()
     role: str | None = None
     source_asset: str | None = None
 
@@ -177,6 +416,7 @@ class SceneEntityDecl:
             "has_collider": self.has_collider,
             "mass_kg": self.mass_kg,
             "joints": [joint.to_dict() for joint in self.joints],
+            "control_hints": [hint.to_dict() for hint in self.control_hints],
             "role": self.role,
             "source_asset": self.source_asset,
         }
@@ -280,21 +520,88 @@ class SceneSpec:
     provider_path: str
     runtime: SceneRuntimeSpec = field(default_factory=SceneRuntimeSpec)
     anchors: tuple[SceneAnchorSpec, ...] = ()
+    regions: tuple[SceneRegionSpec, ...] = ()
     entities: tuple[SceneEntityDecl, ...] = ()
+    params: tuple[SceneParamSpec, ...] = ()
+    expansion_presets: tuple[SceneExpansionPresetSpec, ...] = ()
+    presentation_packs: tuple[ScenePresentationPackSpec, ...] = ()
     artifacts: SceneArtifactSpec = field(default_factory=SceneArtifactSpec)
     evidence: SceneEvidenceSpec = field(default_factory=SceneEvidenceSpec)
     tags: tuple[str, ...] = ()
     source: str = "official"
     status: str = "verified"
+    supports_editable_gensim: bool = False
+    supports_multi_env: bool = True
     provider_config: Mapping[str, Any] = field(default_factory=dict)
 
     def anchor_map(self) -> dict[str, SceneAnchorSpec]:
         """Return anchors indexed by their unique name."""
         return {anchor.name: anchor for anchor in self.anchors}
 
+    def region_map(self) -> dict[str, SceneRegionSpec]:
+        """Return named regions indexed by their unique name."""
+        return {region.name: region for region in self.regions}
+
     def entity_map(self) -> dict[str, SceneEntityDecl]:
         """Return declared entities indexed by their unique UID."""
         return {entity.uid: entity for entity in self.entities}
+
+    def param_map(self) -> dict[str, SceneParamSpec]:
+        """Return declared scene parameters indexed by name."""
+        return {param.name: param for param in self.params}
+
+    def expansion_preset_map(self) -> dict[str, SceneExpansionPresetSpec]:
+        """Return declared expansion presets indexed by preset_id."""
+        return {preset.preset_id: preset for preset in self.expansion_presets}
+
+    def presentation_pack_map(self) -> dict[str, ScenePresentationPackSpec]:
+        """Return declared presentation packs indexed by pack_id."""
+        return {pack.pack_id: pack for pack in self.presentation_packs}
+
+    def default_presentation_pack(self) -> str | None:
+        """Return the default presentation pack ID when packs are declared."""
+        for pack in self.presentation_packs:
+            if pack.default:
+                return pack.pack_id
+        if self.presentation_packs:
+            return self.presentation_packs[0].pack_id
+        return None
+
+    def resolve_params(
+        self, overrides: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Validate and resolve scene parameters against declared defaults."""
+        return validate_scene_params(self, overrides)
+
+    def fingerprint(
+        self,
+        *,
+        params: Mapping[str, Any] | None = None,
+        seed: int | None = None,
+        presentation_pack: str | None = None,
+        physics_backend: str | None = None,
+    ) -> str:
+        """Return a deterministic SHA-256 content fingerprint for provenance tracking."""
+        resolved_params = (
+            self.resolve_params(params) if self.params else dict(params or {})
+        )
+        payload = {
+            "scene_id": self.scene_id,
+            "kind": self.kind,
+            "provider_path": self.provider_path,
+            "physics_backend": physics_backend or self.runtime.default_physics_backend,
+            "seed": self.runtime.default_seed if seed is None else seed,
+            "params": resolved_params,
+            "presentation_pack": presentation_pack,
+            "revision": self.artifacts.revision,
+            "sha256": dict(sorted(self.artifacts.sha256.items())),
+            "data_assets": list(self.artifacts.data_assets),
+            "entry_path": self.artifacts.entry_path,
+        }
+        encoded = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+        return f"scene-fp:{hashlib.sha256(encoded).hexdigest()}"
 
     def has_articulations(self) -> bool:
         """Return whether the scene declares at least one articulated entity."""
@@ -324,13 +631,20 @@ class SceneSpec:
             "provider_path": self.provider_path,
             "runtime": self.runtime.to_dict(),
             "anchors": [anchor.to_dict() for anchor in self.anchors],
+            "regions": [region.to_dict() for region in self.regions],
             "entities": [entity.to_dict() for entity in self.entities],
+            "params": [param.to_dict() for param in self.params],
+            "expansion_presets": [p.to_dict() for p in self.expansion_presets],
+            "presentation_packs": [p.to_dict() for p in self.presentation_packs],
             "artifacts": self.artifacts.to_dict(),
             "evidence": self.evidence.to_dict(),
             "tags": list(self.tags),
             "source": self.source,
             "status": self.status,
             "interactive": self.is_interactive(),
+            "supports_editable_gensim": self.supports_editable_gensim,
+            "supports_multi_env": self.supports_multi_env,
+            "fingerprint": self.fingerprint(),
             "provider_config": deepcopy(dict(self.provider_config)),
         }
 
@@ -445,6 +759,291 @@ def _parse_anchor(raw: Any, scene_id: str) -> SceneAnchorSpec:
     return anchor
 
 
+def _parse_region(raw: Any, scene_id: str) -> SceneRegionSpec:
+    if isinstance(raw, SceneRegionSpec):
+        region = raw
+    elif isinstance(raw, Mapping):
+        name = _require_identifier(raw.get("name"), f"Scene {scene_id!r} region.name")
+        raw_min = raw.get("bounds_min")
+        raw_max = raw.get("bounds_max")
+        if (
+            not isinstance(raw_min, (list, tuple))
+            or len(raw_min) != 3
+            or not all(_is_finite_real(v) for v in raw_min)
+            or not isinstance(raw_max, (list, tuple))
+            or len(raw_max) != 3
+            or not all(_is_finite_real(v) for v in raw_max)
+        ):
+            raise ValueError(
+                f"Scene {scene_id!r} region {name!r} bounds_min/bounds_max must be 3 finite numbers."
+            )
+        bmin = (float(raw_min[0]), float(raw_min[1]), float(raw_min[2]))
+        bmax = (float(raw_max[0]), float(raw_max[1]), float(raw_max[2]))
+        support_uid = raw.get("support_uid")
+        if support_uid is not None:
+            support_uid = _require_identifier(
+                support_uid, f"Scene {scene_id!r} region {name!r} support_uid"
+            )
+        region = SceneRegionSpec(
+            name=name,
+            bounds_min=bmin,
+            bounds_max=bmax,
+            role=_require_nonempty_str(
+                raw.get("role", "workspace"), f"Scene {scene_id!r} region.role"
+            ),
+            support_uid=support_uid,
+            description=str(raw.get("description", "")),
+        )
+    else:
+        raise TypeError(
+            f"Scene {scene_id!r} region must be a mapping or SceneRegionSpec."
+        )
+    if any(
+        lo > hi for lo, hi in zip(region.bounds_min, region.bounds_max, strict=True)
+    ):
+        raise ValueError(
+            f"Scene {scene_id!r} region {region.name!r} bounds_min exceeds bounds_max."
+        )
+    return region
+
+
+def _parse_param(raw: Any, scene_id: str) -> SceneParamSpec:
+    if isinstance(raw, SceneParamSpec):
+        param = raw
+    elif isinstance(raw, Mapping):
+        name = _require_identifier(raw.get("name"), f"Scene {scene_id!r} param.name")
+        value_type = _require_nonempty_str(
+            raw.get("value_type"), f"Scene {scene_id!r} param {name!r} value_type"
+        )
+        if "default" not in raw:
+            raise ValueError(
+                f"Scene {scene_id!r} param {name!r} must declare a default value."
+            )
+        min_val = raw.get("min_value")
+        max_val = raw.get("max_value")
+        if min_val is not None and not _is_finite_real(min_val):
+            raise ValueError(
+                f"Scene {scene_id!r} param {name!r} min_value must be finite."
+            )
+        if max_val is not None and not _is_finite_real(max_val):
+            raise ValueError(
+                f"Scene {scene_id!r} param {name!r} max_value must be finite."
+            )
+        choices_raw = raw.get("choices") or ()
+        if not isinstance(choices_raw, (list, tuple)):
+            raise TypeError(
+                f"Scene {scene_id!r} param {name!r} choices must be a sequence."
+            )
+        param = SceneParamSpec(
+            name=name,
+            value_type=value_type,
+            default=raw["default"],
+            min_value=None if min_val is None else float(min_val),
+            max_value=None if max_val is None else float(max_val),
+            choices=tuple(choices_raw),
+            description=str(raw.get("description", "")),
+        )
+    else:
+        raise TypeError(
+            f"Scene {scene_id!r} param must be a mapping or SceneParamSpec."
+        )
+    if param.value_type not in _VALID_PARAM_TYPES:
+        raise ValueError(
+            f"Scene {scene_id!r} param {param.name!r} has unsupported value_type "
+            f"{param.value_type!r}; expected one of {VALID_PARAM_TYPES}."
+        )
+    if param.value_type == "enum" and not param.choices:
+        raise ValueError(
+            f"Scene {scene_id!r} enum param {param.name!r} must declare non-empty choices."
+        )
+    if (
+        param.min_value is not None
+        and param.max_value is not None
+        and param.min_value > param.max_value
+    ):
+        raise ValueError(
+            f"Scene {scene_id!r} param {param.name!r} min_value exceeds max_value."
+        )
+    param.validate(param.default)
+    return param
+
+
+def _parse_control_hint(raw: Any, scene_id: str, uid: str) -> SceneControlHintSpec:
+    if isinstance(raw, SceneControlHintSpec):
+        hint = raw
+    elif isinstance(raw, Mapping):
+        joint_name = _require_nonempty_str(
+            raw.get("joint_name"),
+            f"Scene {scene_id!r} entity {uid!r} control_hint.joint_name",
+        )
+        mode = _require_nonempty_str(
+            raw.get("control_mode"),
+            f"Scene {scene_id!r} control_hint {joint_name!r} control_mode",
+        )
+        closed_q = raw.get("closed_qpos")
+        open_q = raw.get("open_qpos")
+        if closed_q is not None and not _is_finite_real(closed_q):
+            raise ValueError(
+                f"Scene {scene_id!r} control_hint {joint_name!r} closed_qpos must be finite."
+            )
+        if open_q is not None and not _is_finite_real(open_q):
+            raise ValueError(
+                f"Scene {scene_id!r} control_hint {joint_name!r} open_qpos must be finite."
+            )
+        handle_link = raw.get("handle_link")
+        if handle_link is not None:
+            handle_link = _require_nonempty_str(
+                handle_link,
+                f"Scene {scene_id!r} control_hint {joint_name!r} handle_link",
+            )
+        hint = SceneControlHintSpec(
+            joint_name=joint_name,
+            control_mode=mode,
+            closed_qpos=None if closed_q is None else float(closed_q),
+            open_qpos=None if open_q is None else float(open_q),
+            handle_link=handle_link,
+            description=str(raw.get("description", "")),
+        )
+    else:
+        raise TypeError(
+            f"Scene {scene_id!r} entity {uid!r} control_hint must be a mapping or SceneControlHintSpec."
+        )
+    if hint.control_mode not in _VALID_CONTROL_MODES:
+        raise ValueError(
+            f"Scene {scene_id!r} control_hint {hint.joint_name!r} has unsupported control_mode "
+            f"{hint.control_mode!r}; expected one of {VALID_CONTROL_MODES}."
+        )
+    return hint
+
+
+def _parse_nested_ranges(
+    raw: Any, label: str
+) -> dict[str, dict[str, tuple[float, float]]]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise TypeError(f"{label} must be a mapping.")
+    parsed: dict[str, dict[str, tuple[float, float]]] = {}
+    for uid, props in raw.items():
+        uid_s = _require_identifier(uid, f"{label} entity key")
+        if not isinstance(props, Mapping):
+            raise TypeError(f"{label}[{uid_s!r}] must be a mapping.")
+        parsed[uid_s] = {}
+        for prop, bounds in props.items():
+            prop_s = _require_nonempty_str(prop, f"{label}[{uid_s!r}] property key")
+            if (
+                not isinstance(bounds, (list, tuple))
+                or len(bounds) != 2
+                or not all(_is_finite_real(v) for v in bounds)
+                or float(bounds[0]) > float(bounds[1])
+            ):
+                raise ValueError(
+                    f"{label}[{uid_s!r}][{prop_s!r}] must be an ordered [min, max] finite pair."
+                )
+            parsed[uid_s][prop_s] = (float(bounds[0]), float(bounds[1]))
+    return parsed
+
+
+def _parse_expansion_preset(raw: Any, scene_id: str) -> SceneExpansionPresetSpec:
+    if isinstance(raw, SceneExpansionPresetSpec):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise TypeError(
+            f"Scene {scene_id!r} expansion_preset must be a mapping or SceneExpansionPresetSpec."
+        )
+    preset_id = _require_identifier(
+        raw.get("preset_id"), f"Scene {scene_id!r} expansion_preset.preset_id"
+    )
+    support_uid = raw.get("support_uid")
+    if support_uid is not None:
+        support_uid = _require_identifier(
+            support_uid,
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} support_uid",
+        )
+    parent_raw = raw.get("parent_by_uid") or {}
+    if not isinstance(parent_raw, Mapping):
+        raise TypeError(
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} parent_by_uid must be a mapping."
+        )
+    parent_by_uid = {
+        _require_identifier(k, "parent_by_uid child"): _require_identifier(
+            v, "parent_by_uid parent"
+        )
+        for k, v in parent_raw.items()
+    }
+    swap_raw = raw.get("asset_swap_slots") or {}
+    if not isinstance(swap_raw, Mapping):
+        raise TypeError(
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} asset_swap_slots must be a mapping."
+        )
+    swap_slots = {
+        _require_identifier(k, "asset_swap_slots uid"): _require_nonempty_str(
+            v, "asset_swap_slots pool"
+        )
+        for k, v in swap_raw.items()
+    }
+    return SceneExpansionPresetSpec(
+        preset_id=preset_id,
+        description=str(raw.get("description", "")),
+        support_uid=support_uid,
+        parent_by_uid=parent_by_uid,
+        movable_entity_ids=_require_str_tuple(
+            raw.get("movable_entity_ids"),
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} movable_entity_ids",
+        ),
+        fixed_entity_ids=_require_str_tuple(
+            raw.get("fixed_entity_ids"),
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} fixed_entity_ids",
+        ),
+        physics_ranges=_parse_nested_ranges(
+            raw.get("physics_ranges"),
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} physics_ranges",
+        ),
+        joint_init_ranges=_parse_nested_ranges(
+            raw.get("joint_init_ranges"),
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} joint_init_ranges",
+        ),
+        asset_swap_slots=swap_slots,
+        visual_variations=_require_str_tuple(
+            raw.get("visual_variations"),
+            f"Scene {scene_id!r} expansion_preset {preset_id!r} visual_variations",
+        ),
+        custom_source=bool(raw.get("custom_source", False)),
+    )
+
+
+def _parse_presentation_pack(raw: Any, scene_id: str) -> ScenePresentationPackSpec:
+    if isinstance(raw, ScenePresentationPackSpec):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise TypeError(
+            f"Scene {scene_id!r} presentation_pack must be a mapping or ScenePresentationPackSpec."
+        )
+    pack_id = _require_identifier(
+        raw.get("pack_id"), f"Scene {scene_id!r} presentation_pack.pack_id"
+    )
+    title = _require_nonempty_str(
+        raw.get("title", pack_id),
+        f"Scene {scene_id!r} presentation_pack {pack_id!r} title",
+    )
+    shell = raw.get("room_shell_asset")
+    if shell is not None:
+        shell = _require_nonempty_str(
+            shell, f"Scene {scene_id!r} presentation_pack {pack_id!r} room_shell_asset"
+        )
+    return ScenePresentationPackSpec(
+        pack_id=pack_id,
+        title=title,
+        description=str(raw.get("description", "")),
+        room_shell_asset=shell,
+        lighting_preset=_require_nonempty_str(
+            raw.get("lighting_preset", "studio"),
+            f"Scene {scene_id!r} presentation_pack {pack_id!r} lighting_preset",
+        ),
+        default=bool(raw.get("default", False)),
+    )
+
+
 def _parse_joint(raw: Any, scene_id: str, uid: str) -> SceneJointDecl:
     if isinstance(raw, SceneJointDecl):
         joint = raw
@@ -520,6 +1119,14 @@ def _parse_entity(raw: Any, scene_id: str) -> SceneEntityDecl:
                 f"Scene {scene_id!r} entity {uid!r} joints must be a sequence."
             )
         joints = tuple(_parse_joint(item, scene_id, uid) for item in raw_joints)
+        raw_hints = raw.get("control_hints") or ()
+        if not isinstance(raw_hints, (list, tuple)):
+            raise TypeError(
+                f"Scene {scene_id!r} entity {uid!r} control_hints must be a sequence."
+            )
+        control_hints = tuple(
+            _parse_control_hint(item, scene_id, uid) for item in raw_hints
+        )
         role = raw.get("role")
         if role is not None:
             role = _require_nonempty_str(
@@ -537,6 +1144,7 @@ def _parse_entity(raw: Any, scene_id: str) -> SceneEntityDecl:
             has_collider=has_collider,
             mass_kg=mass_kg,
             joints=joints,
+            control_hints=control_hints,
             role=role,
             source_asset=source_asset,
         )
@@ -755,10 +1363,32 @@ def _normalize_scene_spec(
         if not isinstance(anchors_raw, (list, tuple)):
             raise TypeError(f"Scene {scene_id!r} anchors must be a sequence.")
         anchors = tuple(_parse_anchor(item, scene_id) for item in anchors_raw)
+        regions_raw = raw.get("regions") or ()
+        if not isinstance(regions_raw, (list, tuple)):
+            raise TypeError(f"Scene {scene_id!r} regions must be a sequence.")
+        regions = tuple(_parse_region(item, scene_id) for item in regions_raw)
         entities_raw = raw.get("entities") or ()
         if not isinstance(entities_raw, (list, tuple)):
             raise TypeError(f"Scene {scene_id!r} entities must be a sequence.")
         entities = tuple(_parse_entity(item, scene_id) for item in entities_raw)
+        params_raw = raw.get("params") or ()
+        if not isinstance(params_raw, (list, tuple)):
+            raise TypeError(f"Scene {scene_id!r} params must be a sequence.")
+        params = tuple(_parse_param(item, scene_id) for item in params_raw)
+        presets_raw = raw.get("expansion_presets") or ()
+        if not isinstance(presets_raw, (list, tuple)):
+            raise TypeError(f"Scene {scene_id!r} expansion_presets must be a sequence.")
+        expansion_presets = tuple(
+            _parse_expansion_preset(item, scene_id) for item in presets_raw
+        )
+        packs_raw = raw.get("presentation_packs") or ()
+        if not isinstance(packs_raw, (list, tuple)):
+            raise TypeError(
+                f"Scene {scene_id!r} presentation_packs must be a sequence."
+            )
+        presentation_packs = tuple(
+            _parse_presentation_pack(item, scene_id) for item in packs_raw
+        )
         artifacts = _parse_artifacts(raw.get("artifacts"), scene_id)
         evidence = _parse_evidence(raw.get("evidence"), scene_id)
         tags = _require_str_tuple(raw.get("tags"), f"Scene {scene_id!r} tags")
@@ -779,12 +1409,18 @@ def _normalize_scene_spec(
             provider_path=provider_path,
             runtime=runtime,
             anchors=anchors,
+            regions=regions,
             entities=entities,
+            params=params,
+            expansion_presets=expansion_presets,
+            presentation_packs=presentation_packs,
             artifacts=artifacts,
             evidence=evidence,
             tags=tags,
             source=source,
             status=status,
+            supports_editable_gensim=bool(raw.get("supports_editable_gensim", False)),
+            supports_multi_env=bool(raw.get("supports_multi_env", True)),
             provider_config=deepcopy(dict(provider_config)),
         )
     else:
@@ -817,9 +1453,25 @@ def _normalize_scene_spec(
     anchor_names = [anchor.name for anchor in spec.anchors]
     if len(set(anchor_names)) != len(anchor_names):
         raise ValueError(f"Scene {spec.scene_id!r} declares duplicate anchor names.")
+    region_names = [region.name for region in spec.regions]
+    if len(set(region_names)) != len(region_names):
+        raise ValueError(f"Scene {spec.scene_id!r} declares duplicate region names.")
     entity_uids = [entity.uid for entity in spec.entities]
     if len(set(entity_uids)) != len(entity_uids):
         raise ValueError(f"Scene {spec.scene_id!r} declares duplicate entity UIDs.")
+    param_names = [param.name for param in spec.params]
+    if len(set(param_names)) != len(param_names):
+        raise ValueError(f"Scene {spec.scene_id!r} declares duplicate param names.")
+    preset_ids = [preset.preset_id for preset in spec.expansion_presets]
+    if len(set(preset_ids)) != len(preset_ids):
+        raise ValueError(
+            f"Scene {spec.scene_id!r} declares duplicate expansion_preset IDs."
+        )
+    pack_ids = [pack.pack_id for pack in spec.presentation_packs]
+    if len(set(pack_ids)) != len(pack_ids):
+        raise ValueError(
+            f"Scene {spec.scene_id!r} declares duplicate presentation_pack IDs."
+        )
     if spec.runtime.visual_only:
         for entity in spec.entities:
             if entity.has_collider or entity.mass_kg is not None or entity.joints:
@@ -1023,14 +1675,60 @@ def load_scene_manifest(
     return spec
 
 
+def validate_scene_params(
+    scene: str | SceneSpec,
+    overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate and resolve scene parameter overrides against declared schemas.
+
+    Args:
+        scene: Registered scene ID or :class:`SceneSpec`.
+        overrides: Optional mapping of parameter overrides.
+
+    Returns:
+        Resolved parameter mapping containing defaults updated with validated
+        overrides.
+
+    Raises:
+        ValueError: If an unknown parameter name is supplied or a value fails
+            its :class:`SceneParamSpec` validation.
+    """
+    spec = scene if isinstance(scene, SceneSpec) else get_scene_spec(scene)
+    param_specs = spec.param_map()
+    resolved = {name: p.default for name, p in param_specs.items()}
+    if not overrides:
+        return resolved
+    if not isinstance(overrides, Mapping):
+        raise TypeError("Scene parameter overrides must be a mapping.")
+    if not param_specs:
+        unknown = sorted(str(k) for k in overrides)
+        raise ValueError(
+            f"Scene {spec.scene_id!r} declares no configurable params; "
+            f"unexpected overrides: {unknown}."
+        )
+    for key, value in overrides.items():
+        if key not in param_specs:
+            raise ValueError(
+                f"Unknown parameter {key!r} for scene {spec.scene_id!r}. "
+                f"Allowed params: {sorted(param_specs)}."
+            )
+        resolved[key] = param_specs[key].validate(value)
+    return resolved
+
+
 def check_scene_compatibility(
     scene: str | SceneSpec,
     *,
     physics_backend: str | None = None,
     require_physical: bool = False,
     require_articulated: bool = False,
+    require_multi_env: bool = False,
     required_anchors: Sequence[str] = (),
+    required_regions: Sequence[str] = (),
     required_roles: Sequence[str] = (),
+    expansion_preset: str | None = None,
+    presentation_pack: str | None = None,
+    params: Mapping[str, Any] | None = None,
     mode: str | None = None,
 ) -> SceneCompatibilityResult:
     """Validate whether a scene satisfies requested runtime and structural contracts."""
@@ -1056,12 +1754,25 @@ def check_scene_compatibility(
     if require_articulated and not spec.has_articulations():
         reasons.append(f"Scene {spec.scene_id!r} declares no articulated entities.")
 
+    if require_multi_env and not spec.supports_multi_env:
+        reasons.append(
+            f"Scene {spec.scene_id!r} does not declare multi-environment support."
+        )
+
     anchors = spec.anchor_map()
     for anchor_name in required_anchors:
         if anchor_name not in anchors:
             reasons.append(
                 f"Scene {spec.scene_id!r} does not declare required anchor "
                 f"{anchor_name!r}. Available anchors: {sorted(anchors)}."
+            )
+
+    regions = spec.region_map()
+    for region_name in required_regions:
+        if region_name not in regions:
+            reasons.append(
+                f"Scene {spec.scene_id!r} does not declare required region "
+                f"{region_name!r}. Available regions: {sorted(regions)}."
             )
 
     declared_roles = {
@@ -1073,6 +1784,28 @@ def check_scene_compatibility(
                 f"Scene {spec.scene_id!r} does not declare required entity role "
                 f"{role!r}. Declared roles: {sorted(declared_roles)}."
             )
+
+    if expansion_preset is not None:
+        presets = spec.expansion_preset_map()
+        if expansion_preset not in presets:
+            reasons.append(
+                f"Scene {spec.scene_id!r} does not declare expansion preset "
+                f"{expansion_preset!r}. Available presets: {sorted(presets)}."
+            )
+
+    if presentation_pack is not None:
+        packs = spec.presentation_pack_map()
+        if presentation_pack not in packs:
+            reasons.append(
+                f"Scene {spec.scene_id!r} does not declare presentation pack "
+                f"{presentation_pack!r}. Available packs: {sorted(packs)}."
+            )
+
+    if params:
+        try:
+            validate_scene_params(spec, params)
+        except (TypeError, ValueError) as exc:
+            reasons.append(str(exc))
 
     if mode is not None:
         if mode not in _VALID_MODES:

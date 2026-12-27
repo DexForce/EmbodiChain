@@ -1,0 +1,307 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
+"""Adapter bridging registered ``embodichain.scenes`` into Gym ``EnvCfg`` dicts."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from embodichain.scene_registry import (
+    SceneAnchorSpec,
+    SceneRegionSpec,
+    SceneSpec,
+    check_scene_compatibility,
+    get_scene_spec,
+)
+
+from .provider import (
+    SceneBuildOptions,
+    SceneTerrainData,
+    apply_scene_entity_filters,
+    resolve_scene_provider,
+)
+
+__all__ = ["ResolvedGymScene", "resolve_scene_for_gym"]
+
+
+@dataclass(frozen=True)
+class ResolvedGymScene:
+    """Expanded Gym-compatible scene payload derived from a registered scene."""
+
+    scene_id: str
+    simulation: Mapping[str, Any]
+    anchors: Mapping[str, SceneAnchorSpec] = field(default_factory=dict)
+    regions: Mapping[str, SceneRegionSpec] = field(default_factory=dict)
+    terrain_data: SceneTerrainData | None = None
+    recipe: Any | None = None
+    enable_ground_plane: bool = False
+    fingerprint: str = ""
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
+    """Serialize a :class:`ShapeCfg` into a Gym-compatible dictionary."""
+    from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
+
+    if isinstance(shape, CubeCfg):
+        return {"shape_type": "Cube", "size": [float(v) for v in shape.size]}
+    if isinstance(shape, SphereCfg):
+        return {"shape_type": "Sphere", "radius": float(shape.radius)}
+    if isinstance(shape, CylinderCfg):
+        return {
+            "shape_type": "Cylinder",
+            "radius": float(shape.radius),
+            "height": float(shape.height),
+        }
+    if isinstance(shape, MeshCfg):
+        out: dict[str, Any] = {"shape_type": "Mesh"}
+        if shape.fpath:
+            out["fpath"] = str(shape.fpath)
+        if shape.vertices is not None and shape.triangles is not None:
+            out["vertices"] = shape.vertices
+            out["triangles"] = shape.triangles
+        if shape.collision is not None:
+            out["collision"] = (
+                shape.collision.to_dict()
+                if hasattr(shape.collision, "to_dict")
+                else {
+                    "approximation": getattr(
+                        shape.collision, "approximation", "convex_hull"
+                    )
+                }
+            )
+        return out
+    if hasattr(shape, "to_dict"):
+        return dict(shape.to_dict())
+    raise TypeError(f"Unsupported scene shape config for Gym export: {type(shape)!r}")
+
+
+def _rigid_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "uid": str(cfg.uid),
+        "body_type": str(cfg.body_type or "dynamic"),
+        "init_pos": [float(v) for v in cfg.init_pos],
+        "init_rot": [float(v) for v in cfg.init_rot],
+    }
+    if cfg.shape is not None:
+        out["shape"] = _shape_to_gym_dict(cfg.shape)
+    if cfg.body_scale is not None:
+        out["body_scale"] = [float(v) for v in cfg.body_scale]
+    if cfg.attrs is not None and hasattr(cfg.attrs, "to_dict"):
+        attrs_dict = cfg.attrs.to_dict()
+        if attrs_dict:
+            out["attrs"] = attrs_dict
+    if cfg.visuals:
+        visuals_out = []
+        for elem in cfg.visuals:
+            rep = elem.representation
+            visuals_out.append(
+                {
+                    "id": str(elem.id),
+                    "representation": _shape_to_gym_dict(rep),
+                    "scale": float(elem.scale),
+                    "visible": bool(elem.visible),
+                }
+            )
+        out["visuals"] = visuals_out
+    return out
+
+
+def _articulation_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "uid": str(cfg.uid),
+        "fpath": str(cfg.fpath),
+        "init_pos": [float(v) for v in cfg.init_pos],
+        "init_rot": [float(v) for v in cfg.init_rot],
+        "asset_physics_mode": str(getattr(cfg, "asset_physics_mode", "overlay")),
+    }
+    if getattr(cfg, "init_qpos", None) is not None:
+        out["init_qpos"] = [float(v) for v in cfg.init_qpos]
+    if getattr(cfg, "root_props", None) is not None and hasattr(
+        cfg.root_props, "to_dict"
+    ):
+        out["root_props"] = cfg.root_props.to_dict()
+    if getattr(cfg, "joint_drive_props", None) is not None and hasattr(
+        cfg.joint_drive_props, "to_dict"
+    ):
+        out["joint_drive_props"] = cfg.joint_drive_props.to_dict()
+    if getattr(cfg, "attrs", None) is not None and hasattr(cfg.attrs, "to_dict"):
+        attrs_dict = cfg.attrs.to_dict()
+        if attrs_dict:
+            out["attrs"] = attrs_dict
+    return out
+
+
+def _visual_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "uid": str(cfg.uid),
+        "init_pos": [float(v) for v in cfg.init_pos],
+        "init_rot": [float(v) for v in cfg.init_rot],
+    }
+    if cfg.shape is not None:
+        out["shape"] = _shape_to_gym_dict(cfg.shape)
+    return out
+
+
+def _light_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    if hasattr(cfg, "to_dict"):
+        return dict(cfg.to_dict())
+    return {
+        "uid": str(cfg.uid),
+        "light_type": str(cfg.light_type),
+        "color": [float(v) for v in cfg.color],
+        "intensity": float(cfg.intensity),
+    }
+
+
+def resolve_scene_for_gym(
+    scene: str | SceneSpec,
+    *,
+    physics_backend: str,
+    seed: int | None = None,
+    params: Mapping[str, Any] | None = None,
+    include_presentation: bool = False,
+    presentation_pack: str | None = None,
+    exclude_uids: Sequence[str] = (),
+    entity_overrides: Mapping[str, Mapping[str, Any]] | None = None,
+    data_root: Path | None = None,
+    offline: bool = False,
+    num_envs: int = 1,
+) -> ResolvedGymScene:
+    """Expand a registered scene into Gym ``simulation`` dictionaries.
+
+    Respects the file-owned Gym physics contract: ``physics_backend`` is
+    validated against ``spec.runtime.physics_backends`` and never overwritten.
+    """
+    from embodichain.lab.sim.cfg import ArticulationCfg, RigidObjectCfg, VisualObjectCfg
+
+    spec = scene if isinstance(scene, SceneSpec) else get_scene_spec(scene)
+    resolved_params = spec.resolve_params(params) if spec.params else dict(params or {})
+    compat = check_scene_compatibility(
+        spec,
+        physics_backend=physics_backend,
+        require_physical=True,
+        require_multi_env=num_envs > 1,
+        presentation_pack=presentation_pack,
+        params=resolved_params if spec.params else None,
+    )
+    if not compat.compatible:
+        raise ValueError(
+            f"Scene {spec.scene_id!r} cannot be used for Gym deployment: "
+            + "; ".join(compat.reasons)
+        )
+
+    provider = resolve_scene_provider(spec)
+    try:
+        artifacts = provider.prepare(
+            spec,
+            data_root=data_root,
+            offline=offline,
+            include_presentation=include_presentation,
+            presentation_pack=presentation_pack,
+            params=resolved_params,
+        )  # type: ignore[call-arg]
+    except TypeError:
+        artifacts = provider.prepare(spec, data_root=data_root, offline=offline)
+
+    build_opts = SceneBuildOptions(
+        physics_backend=physics_backend,
+        seed=seed if seed is not None else spec.runtime.default_seed,
+        params=resolved_params,
+        include_presentation=include_presentation,
+        presentation_pack=presentation_pack,
+        needs_rendering=include_presentation,
+        exclude_uids=tuple(exclude_uids),
+        entity_overrides=dict(entity_overrides or {}),
+        num_envs=num_envs,
+    )
+    build = provider.build_scene(spec, artifacts=artifacts, options=build_opts)
+
+    simulation: dict[str, Any] = {}
+    if build.usd_cfg is not None:
+        if exclude_uids or entity_overrides:
+            raise ValueError(
+                f"Scene {spec.scene_id!r} uses whole-scene USD import and does not "
+                "support fragment-level exclude_uids or entity_overrides."
+            )
+        simulation["usd_scene"] = (
+            build.usd_cfg.to_dict()
+            if hasattr(build.usd_cfg, "to_dict")
+            else {
+                "name": build.usd_cfg.name,
+                "source": {"file_path": str(build.usd_cfg.source.file_path)},
+            }
+        )
+
+    background: list[dict[str, Any]] = []
+    rigid_object: list[dict[str, Any]] = []
+    articulation: list[dict[str, Any]] = []
+    visual_object: list[dict[str, Any]] = []
+
+    fragment = build.fragment
+    if fragment is not None and (exclude_uids or entity_overrides):
+        # Providers that already filtered entities will not contain excluded UIDs.
+        present = {cfg.uid for cfg in fragment.entities}
+        pending_exclude = [u for u in exclude_uids if u in present]
+        if pending_exclude or entity_overrides:
+            fragment = apply_scene_entity_filters(
+                fragment,
+                exclude_uids=pending_exclude,
+                entity_overrides=entity_overrides,
+            )
+
+    if fragment is not None:
+        for cfg in fragment.entities:
+            if isinstance(cfg, ArticulationCfg):
+                articulation.append(_articulation_to_gym_dict(cfg))
+            elif isinstance(cfg, VisualObjectCfg):
+                visual_object.append(_visual_to_gym_dict(cfg))
+            elif isinstance(cfg, RigidObjectCfg):
+                entry = _rigid_to_gym_dict(cfg)
+                if cfg.body_type == "static":
+                    background.append(entry)
+                else:
+                    rigid_object.append(entry)
+
+    if include_presentation and build.presentation_fragment is not None:
+        for cfg in build.presentation_fragment.entities:
+            if isinstance(cfg, VisualObjectCfg):
+                visual_object.append(_visual_to_gym_dict(cfg))
+            elif isinstance(cfg, RigidObjectCfg):
+                background.append(_rigid_to_gym_dict(cfg))
+
+    if background:
+        simulation["background"] = background
+    if rigid_object:
+        simulation["rigid_object"] = rigid_object
+    if articulation:
+        simulation["articulation"] = articulation
+    if visual_object:
+        simulation["visual_object"] = visual_object
+    if include_presentation and build.lights:
+        simulation["light"] = {
+            "direct": [_light_to_gym_dict(light) for light in build.lights]
+        }
+
+    return ResolvedGymScene(
+        scene_id=spec.scene_id,
+        simulation=simulation,
+        anchors=spec.anchor_map(),
+        regions=dict(build.regions) if build.regions else spec.region_map(),
+        terrain_data=build.terrain_data,
+        recipe=build.recipe,
+        enable_ground_plane=spec.runtime.enable_ground_plane,
+        fingerprint=build.fingerprint
+        or spec.fingerprint(
+            params=resolved_params,
+            seed=build_opts.seed,
+            presentation_pack=presentation_pack,
+            physics_backend=physics_backend,
+        ),
+        metadata=deepcopy(dict(build.metadata)),
+    )

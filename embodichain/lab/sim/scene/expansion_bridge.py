@@ -1,0 +1,236 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
+"""Bridge registered scenes into ``lab.sim.scene.expansion`` and ExpansionEngine."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from embodichain.scene_registry import (
+    SceneExpansionPresetSpec,
+    SceneSpec,
+    check_scene_compatibility,
+    get_scene_spec,
+)
+
+from .provider import (
+    ExpandableSceneProvider,
+    ProceduralSceneProvider,
+    SceneBuildOptions,
+    resolve_scene_provider,
+)
+
+__all__ = ["SceneExpansionBundle", "prepare_scene_expansion"]
+
+
+@dataclass(frozen=True)
+class SceneExpansionBundle:
+    """Prepared scene expansion candidate source consumable by ExpansionEngine."""
+
+    scene_id: str
+    preset_id: str
+    preset: SceneExpansionPresetSpec | None
+    candidate_source: Any
+    layout_input: Any | None = None
+    policy: Any | None = None
+    fingerprint: str = ""
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+
+def _variants_from_recipe(
+    spec: SceneSpec,
+    recipe: Any,
+    *,
+    seed: int,
+    candidate_count: int,
+    preset: SceneExpansionPresetSpec | None,
+) -> Any:
+    """Generate a :class:`FixedSceneCandidateSource` by sampling a :class:`SceneRecipe`."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    from embodichain.lab.sim.scene import generate
+    from embodichain.lab.sim.scene.expansion import (
+        FixedSceneCandidateSource,
+        ScenePoseChange,
+        SceneVariant,
+    )
+
+    movable_filter = (
+        set(preset.movable_entity_ids) if preset and preset.movable_entity_ids else None
+    )
+    variants: list[SceneVariant] = []
+    for idx in range(candidate_count):
+        sample_seed = int(seed) + idx
+        gen = generate(recipe, seed=sample_seed)
+        if gen.fragment is None:
+            continue
+        changes = []
+        for cfg in gen.fragment.entities:
+            uid = str(cfg.uid)
+            if movable_filter is not None and uid not in movable_filter:
+                continue
+            if getattr(cfg, "body_type", None) == "static":
+                continue
+            mat = np.eye(4, dtype=np.float64)
+            mat[:3, :3] = Rotation.from_euler(
+                "XYZ", getattr(cfg, "init_rot", (0.0, 0.0, 0.0)), degrees=True
+            ).as_matrix()
+            mat[:3, 3] = np.asarray(
+                getattr(cfg, "init_pos", (0.0, 0.0, 0.0)), dtype=np.float64
+            )
+            changes.append(ScenePoseChange(entity_id=uid, pose=mat))
+        if not changes:
+            continue
+        variants.append(
+            SceneVariant(
+                parent_scene_id=spec.scene_id,
+                seed=sample_seed,
+                ordinal=len(variants),
+                pose_changes=tuple(changes),
+                metadata={
+                    "preset_id": preset.preset_id if preset else "recipe_default",
+                    "recipe_id": recipe.recipe_id,
+                },
+            )
+        )
+    if not variants:
+        raise RuntimeError(
+            f"Scene {spec.scene_id!r} recipe produced no valid expansion variants."
+        )
+    return FixedSceneCandidateSource(variants)
+
+
+def prepare_scene_expansion(
+    scene: str | SceneSpec,
+    *,
+    preset_id: str | None = None,
+    seed: int = 0,
+    candidate_count: int = 8,
+    params: Mapping[str, Any] | None = None,
+    physics_backend: str | None = None,
+    data_root: Path | None = None,
+    offline: bool = True,
+) -> SceneExpansionBundle:
+    """Resolve one scene expansion preset into a ready :class:`FixedSceneCandidateSource`.
+
+    Args:
+        scene: Registered scene ID or :class:`SceneSpec`.
+        preset_id: Expansion preset ID from ``spec.expansion_presets``. When
+            omitted, selects the first declared preset.
+        seed: Deterministic sampling seed.
+        candidate_count: Number of bounded scene variants to generate.
+        params: Optional validated scene parameter overrides.
+        physics_backend: Optional target physics backend.
+        data_root: Optional data cache root.
+        offline: Disable asset downloads when ``True``.
+
+    Returns:
+        :class:`SceneExpansionBundle` wrapping a :class:`FixedSceneCandidateSource`
+        directly consumable by ``SimulationSceneExpansionHost`` and
+        ``ExpansionEngine``.
+    """
+    spec = scene if isinstance(scene, SceneSpec) else get_scene_spec(scene)
+    resolved_params = spec.resolve_params(params) if spec.params else dict(params or {})
+    resolved_preset_id = preset_id
+    if resolved_preset_id is None and spec.expansion_presets:
+        resolved_preset_id = spec.expansion_presets[0].preset_id
+
+    compat = check_scene_compatibility(
+        spec,
+        physics_backend=physics_backend or spec.runtime.default_physics_backend,
+        require_physical=True,
+        expansion_preset=resolved_preset_id,
+        params=resolved_params if spec.params else None,
+    )
+    if not compat.compatible:
+        raise ValueError("; ".join(compat.reasons))
+
+    preset = (
+        spec.expansion_preset_map().get(resolved_preset_id)
+        if resolved_preset_id is not None
+        else None
+    )
+    provider = resolve_scene_provider(spec)
+    try:
+        artifacts = provider.prepare(
+            spec,
+            data_root=data_root,
+            offline=offline,
+            include_presentation=False,
+            params=resolved_params,
+        )  # type: ignore[call-arg]
+    except TypeError:
+        artifacts = provider.prepare(spec, data_root=data_root, offline=offline)
+
+    options = SceneBuildOptions(
+        physics_backend=physics_backend or spec.runtime.default_physics_backend,
+        seed=seed,
+        params=resolved_params,
+        include_presentation=False,
+        needs_rendering=False,
+    )
+    fingerprint = spec.fingerprint(
+        params=resolved_params,
+        seed=seed,
+        physics_backend=options.physics_backend,
+    )
+
+    layout_input = None
+    policy = None
+    if isinstance(provider, ExpandableSceneProvider):
+        try:
+            layout_input, policy = provider.export_layout_input(
+                spec,
+                artifacts=artifacts,
+                options=options,
+                preset_id=resolved_preset_id,
+            )
+        except NotImplementedError:
+            layout_input = None
+            policy = None
+        source = provider.build_expansion_source(
+            spec,
+            artifacts=artifacts,
+            options=options,
+            preset_id=resolved_preset_id,
+            seed=seed,
+            candidate_count=candidate_count,
+        )
+        return SceneExpansionBundle(
+            scene_id=spec.scene_id,
+            preset_id=resolved_preset_id or "default",
+            preset=preset,
+            candidate_source=source,
+            layout_input=layout_input,
+            policy=policy,
+            fingerprint=fingerprint,
+            metadata={"mode": "provider_custom_source"},
+        )
+
+    recipe = None
+    if isinstance(provider, ProceduralSceneProvider):
+        recipe = provider.build_recipe(spec, artifacts=artifacts, options=options)
+    if recipe is None:
+        build = provider.build_scene(spec, artifacts=artifacts, options=options)
+        recipe = build.recipe
+    if recipe is None:
+        raise ValueError(
+            f"Scene {spec.scene_id!r} provides neither ExpandableSceneProvider nor a SceneRecipe."
+        )
+    source = _variants_from_recipe(
+        spec, recipe, seed=seed, candidate_count=candidate_count, preset=preset
+    )
+    return SceneExpansionBundle(
+        scene_id=spec.scene_id,
+        preset_id=resolved_preset_id or "recipe_default",
+        preset=preset,
+        candidate_source=source,
+        fingerprint=fingerprint,
+        metadata=deepcopy({"mode": "recipe_sampling", "recipe_id": recipe.recipe_id}),
+    )

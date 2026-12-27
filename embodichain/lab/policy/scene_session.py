@@ -15,16 +15,24 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from importlib import import_module
 from pathlib import Path
-from threading import RLock
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any
 
 from embodichain.demo_registry import (
     DemoPresetSpec,
     get_demo_spec,
     load_demo_manifest,
     validate_demo_preset,
+)
+from embodichain.lab.sim.scene.provider import (
+    GenSimEditableSceneProvider,
+    PreparedSceneArtifacts,
+    SceneArtifactStatus,
+    SceneBuildOptions,
+    SceneBuildResult,
+    SceneProvider,
+    SceneTerrainData,
+    resolve_scene_provider,
 )
 from embodichain.scene_registry import (
     SceneSpec,
@@ -36,8 +44,7 @@ from embodichain.utils import configclass
 
 if TYPE_CHECKING:
     from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-    from embodichain.lab.sim.cfg import LightCfg, UsdImportCfg
-    from embodichain.lab.sim.scene import SceneFragment, SceneRecipe, SceneState
+    from embodichain.lab.sim.scene import SceneState
 
     from .playground import PlaygroundResult
     from .provider import PlaygroundRunOptions
@@ -46,10 +53,12 @@ __all__ = [
     "DirectSceneSession",
     "PreparedSceneArtifacts",
     "SceneArtifactStatus",
+    "SceneBuildOptions",
     "SceneBuildResult",
     "ScenePlaygroundResult",
     "SceneProvider",
     "SceneRunOptions",
+    "SceneTerrainData",
     "SceneValidationReport",
     "resolve_scene_provider",
     "run_demo_playground",
@@ -60,57 +69,6 @@ __all__ = [
 _USDA_ASSET_REF_RE = re.compile(r"@([^@\r\n]+)@")
 _USDA_UP_AXIS_RE = re.compile(r'upAxis\s*=\s*"([^"]+)"')
 _USDA_METERS_RE = re.compile(r"metersPerUnit\s*=\s*([0-9eE.+\-]+)")
-
-
-@dataclass(frozen=True, slots=True)
-class SceneArtifactStatus:
-    """Offline cache readiness report for one scene specification."""
-
-    ready: bool
-    data_root: Path
-    missing: tuple[str, ...] = ()
-    paths: Mapping[str, Path] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize into JSON-compatible primitives."""
-        return {
-            "ready": self.ready,
-            "data_root": str(self.data_root),
-            "missing": list(self.missing),
-            "paths": {key: str(val) for key, val in self.paths.items()},
-        }
-
-
-@dataclass(frozen=True, slots=True)
-class PreparedSceneArtifacts:
-    """Verified local files materialized by a scene provider."""
-
-    data_root: Path
-    paths: Mapping[str, Path] = field(default_factory=dict)
-    metadata: Mapping[str, Any] = field(default_factory=dict)
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize into JSON-compatible primitives."""
-        return {
-            "data_root": str(self.data_root),
-            "paths": {key: str(val) for key, val in self.paths.items()},
-            "metadata": deepcopy(dict(self.metadata)),
-        }
-
-
-@dataclass(frozen=True)
-class SceneBuildResult:
-    """Concrete Lab declarations returned by a scene provider before preparation."""
-
-    usd_cfg: UsdImportCfg | None = None
-    fragment: SceneFragment | None = None
-    presentation_fragment: SceneFragment | None = None
-    recipe: SceneRecipe | None = None
-    lights: tuple[LightCfg, ...] = ()
-    camera_eye_target: (
-        tuple[tuple[float, float, float], tuple[float, float, float]] | None
-    ) = None
-    metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
 @configclass
@@ -129,6 +87,8 @@ class SceneRunOptions:
     gpu_id: int = 0
     renderer: str | None = None
     presentation: bool | None = None
+    presentation_pack: str | None = None
+    num_envs: int = 1
     check_reset: bool = False
     report_path: Path | None = None
     screenshot_path: Path | None = None
@@ -165,8 +125,24 @@ class SceneRunOptions:
         self.resolution = (int(self.resolution[0]), int(self.resolution[1]))
         if self.steps is not None and (type(self.steps) is not int or self.steps <= 0):
             raise ValueError("steps must be a positive integer.")
+        if type(self.num_envs) is not int or self.num_envs <= 0:
+            raise ValueError("num_envs must be a positive integer.")
         if not isinstance(self.scene_overrides, dict):
             self.scene_overrides = dict(self.scene_overrides)
+
+    def to_build_options(
+        self, *, physics_backend: str | None = None
+    ) -> SceneBuildOptions:
+        """Convert runtime run options into policy-free :class:`SceneBuildOptions`."""
+        return SceneBuildOptions(
+            physics_backend=physics_backend or self.physics_backend,
+            seed=self.seed,
+            params=dict(self.scene_overrides),
+            include_presentation=self.use_presentation,
+            presentation_pack=self.presentation_pack,
+            needs_rendering=self.needs_rendering,
+            num_envs=self.num_envs,
+        )
 
     @property
     def mode(self) -> str:
@@ -267,61 +243,6 @@ class SceneValidationReport:
                 None if self.runtime_result is None else self.runtime_result.to_dict()
             ),
         }
-
-
-@runtime_checkable
-class SceneProvider(Protocol):
-    """Plugin interface implemented by reusable scene providers."""
-
-    def artifact_status(
-        self, spec: SceneSpec, *, data_root: Path | None = None
-    ) -> SceneArtifactStatus:
-        """Report local cache readiness without network I/O."""
-
-    def prepare(
-        self,
-        spec: SceneSpec,
-        *,
-        data_root: Path | None = None,
-        offline: bool = False,
-    ) -> PreparedSceneArtifacts:
-        """Resolve or download required scene assets under the shared data root."""
-
-    def build_scene(
-        self,
-        spec: SceneSpec,
-        *,
-        artifacts: PreparedSceneArtifacts,
-        options: SceneRunOptions,
-    ) -> SceneBuildResult:
-        """Construct owned USD/fragment/recipe declarations without creating a World."""
-
-
-_SCENE_PROVIDER_LOCK = RLock()
-_SCENE_PROVIDER_CACHE: dict[str, SceneProvider] = {}
-
-
-def resolve_scene_provider(spec: SceneSpec) -> SceneProvider:
-    """Lazily import and cache the :class:`SceneProvider` for ``spec``."""
-    target = spec.provider_path
-    with _SCENE_PROVIDER_LOCK:
-        cached = _SCENE_PROVIDER_CACHE.get(target)
-        if cached is not None:
-            return cached
-    module_name, _, symbol = target.partition(":")
-    module = import_module(module_name)
-    obj: Any = module
-    for attr in symbol.split("."):
-        obj = getattr(obj, attr)
-    provider = obj() if isinstance(obj, type) else obj
-    if not isinstance(provider, SceneProvider):
-        raise TypeError(
-            f"Scene provider {target!r} for {spec.scene_id!r} does not implement "
-            "the SceneProvider protocol."
-        )
-    with _SCENE_PROVIDER_LOCK:
-        _SCENE_PROVIDER_CACHE[target] = provider
-    return provider
 
 
 def _sha256_file(path: Path) -> str:
@@ -515,7 +436,7 @@ def _build_scene_sim_cfg(
         "physics_cfg": physics_cfg,
         "render_cfg": RenderCfg(renderer=renderer),
         "enable_ground_plane": spec.runtime.enable_ground_plane,
-        "num_envs": 1,
+        "num_envs": options.num_envs,
     }
     if visualization is not None:
         kwargs["visualization"] = visualization
@@ -606,6 +527,9 @@ class DirectSceneSession(AbstractContextManager):
         compat = check_scene_compatibility(
             resolved_spec,
             physics_backend=self._physics_backend,
+            require_multi_env=self._options.num_envs > 1,
+            presentation_pack=self._options.presentation_pack,
+            params=self._options.scene_overrides or None,
             mode=self._options.mode,
         )
         if not compat.compatible:
@@ -654,13 +578,23 @@ class DirectSceneSession(AbstractContextManager):
                 data_root=self._options.data_root,
                 offline=offline,
                 include_presentation=self._options.use_presentation,
+                presentation_pack=self._options.presentation_pack,
+                params=self._options.scene_overrides,
             )  # type: ignore[call-arg]
         except TypeError:
-            self._artifacts = prepare_fn(
-                self._spec,
-                data_root=self._options.data_root,
-                offline=offline,
-            )
+            try:
+                self._artifacts = prepare_fn(
+                    self._spec,
+                    data_root=self._options.data_root,
+                    offline=offline,
+                    include_presentation=self._options.use_presentation,
+                )  # type: ignore[call-arg]
+            except TypeError:
+                self._artifacts = prepare_fn(
+                    self._spec,
+                    data_root=self._options.data_root,
+                    offline=offline,
+                )
         return self._artifacts
 
     def _capture_physical_state(self) -> SceneState | None:
@@ -673,7 +607,8 @@ class DirectSceneSession(AbstractContextManager):
         )
         if not physical_uids:
             return None
-        view = SceneView(self._sim, env_ids=(0,))
+        env_ids = tuple(range(self._sim.num_envs))
+        view = SceneView(self._sim, env_ids=env_ids)
         return capture_state(view)
 
     def _create_world(self) -> None:
@@ -681,8 +616,11 @@ class DirectSceneSession(AbstractContextManager):
         from embodichain.lab.sim.scene import declare_fragment
 
         artifacts = self._ensure_artifacts()
+        build_opts = self._options.to_build_options(
+            physics_backend=self._physics_backend
+        )
         build = self._provider.build_scene(
-            self._spec, artifacts=artifacts, options=self._options
+            self._spec, artifacts=artifacts, options=build_opts
         )
         sim_cfg = _build_scene_sim_cfg(
             self._spec,
@@ -775,7 +713,7 @@ class DirectSceneSession(AbstractContextManager):
                 restore_state,
             )
 
-            view = SceneView(self._sim, env_ids=(0,))
+            view = SceneView(self._sim, env_ids=tuple(range(self._sim.num_envs)))
             restore_state(view, self._initial_state)
             report = compare_states(self._initial_state, capture_state(view))
             return report.passed
@@ -1093,6 +1031,10 @@ class DirectSceneSession(AbstractContextManager):
                 opts.output_dir.expanduser().resolve()
                 / f"{self._spec.scene_id}_scene_report.json"
             )
+        metadata = dict(self._build.metadata) if self._build is not None else {}
+        metadata.setdefault("num_envs", int(self._sim.num_envs))
+        if self._build is not None and self._build.fingerprint:
+            metadata.setdefault("fingerprint", self._build.fingerprint)
         result = ScenePlaygroundResult(
             scene_id=self._spec.scene_id,
             kind=self._spec.kind,
@@ -1106,7 +1048,7 @@ class DirectSceneSession(AbstractContextManager):
             anchors=anchors,
             checks=tuple(checks),
             deterministic_reset_passed=det_reset_passed,
-            metadata=dict(self._build.metadata) if self._build is not None else {},
+            metadata=metadata,
             report_path=report_target,
             screenshot_path=screenshot_written,
         )
@@ -1132,14 +1074,36 @@ def validate_scene_spec(
     data_root: Path | None = None,
     offline: bool = True,
     runtime: bool = False,
+    num_envs: int = 1,
+    check_expansion: str | None = None,
+    check_gym: bool = False,
+    check_gensim_export: bool = False,
     options: SceneRunOptions | None = None,
 ) -> SceneValidationReport:
-    """Verify static asset/metadata contracts and optional live physics & reset."""
+    """Verify static asset/metadata contracts, optional bridges, and live physics."""
+    import tempfile
+
     spec = scene if isinstance(scene, SceneSpec) else get_scene_spec(scene)
     provider = resolve_scene_provider(spec)
     checks: list[dict[str, Any]] = []
     warnings: list[str] = []
     evidence_observed: dict[str, str] = {}
+
+    if type(num_envs) is not int or num_envs <= 0:
+        raise ValueError("num_envs must be a positive integer.")
+    effective_num_envs = (
+        num_envs if num_envs > 1 else (options.num_envs if options is not None else 1)
+    )
+    effective_backend = (
+        options.physics_backend
+        if options is not None and options.physics_backend is not None
+        else spec.runtime.default_physics_backend
+    )
+    effective_params = dict(options.scene_overrides) if options is not None else {}
+    effective_pack = options.presentation_pack if options is not None else None
+    effective_use_presentation = (
+        options.use_presentation if options is not None else False
+    )
 
     # 1. Coordinate & unit conventions.
     coord_ok = spec.runtime.coordinate_frame == "Z-up" and spec.runtime.units == "m"
@@ -1214,8 +1178,26 @@ def validate_scene_spec(
     prepared: PreparedSceneArtifacts | None = None
     dep_errors: list[str] = []
     try:
-        prepared = provider.prepare(spec, data_root=data_root, offline=offline)
-    except FileNotFoundError as exc:
+        try:
+            prepared = provider.prepare(
+                spec,
+                data_root=data_root,
+                offline=offline,
+                include_presentation=effective_use_presentation,
+                presentation_pack=effective_pack,
+                params=effective_params,
+            )  # type: ignore[call-arg]
+        except TypeError:
+            try:
+                prepared = provider.prepare(
+                    spec,
+                    data_root=data_root,
+                    offline=offline,
+                    include_presentation=effective_use_presentation,
+                )  # type: ignore[call-arg]
+            except TypeError:
+                prepared = provider.prepare(spec, data_root=data_root, offline=offline)
+    except (FileNotFoundError, ValueError) as exc:
         dep_errors.append(str(exc))
 
     if prepared is not None:
@@ -1264,6 +1246,185 @@ def validate_scene_spec(
         }
     )
 
+    # 6. Optional contract checks: Gym adapter, Expansion Engine, editable GenSim export.
+    if check_gym and prepared is not None and not dep_errors:
+        from embodichain.lab.sim.scene.gym_adapter import resolve_scene_for_gym
+
+        try:
+            gym_scene = resolve_scene_for_gym(
+                spec,
+                physics_backend=effective_backend,
+                seed=options.seed if options is not None else spec.runtime.default_seed,
+                params=effective_params or None,
+                include_presentation=effective_use_presentation,
+                presentation_pack=effective_pack,
+                data_root=data_root,
+                offline=offline,
+                num_envs=effective_num_envs,
+            )
+            gym_ok = bool(gym_scene.simulation) and (
+                set(gym_scene.anchors) == {a.name for a in spec.anchors}
+            )
+            checks.append(
+                {
+                    "name": "contract.gym_adapter",
+                    "status": "passed" if gym_ok else "failed",
+                    "message": (
+                        f"Resolved Gym simulation sections {sorted(gym_scene.simulation)} "
+                        f"with {len(gym_scene.anchors)} anchors."
+                    ),
+                    "metrics": {
+                        "section_count": float(len(gym_scene.simulation)),
+                        "anchor_count": float(len(gym_scene.anchors)),
+                    },
+                }
+            )
+        except Exception as exc:
+            checks.append(
+                {
+                    "name": "contract.gym_adapter",
+                    "status": "failed",
+                    "message": str(exc),
+                    "metrics": {},
+                }
+            )
+
+    if check_expansion is not None and prepared is not None and not dep_errors:
+        from embodichain.lab.sim.scene.expansion_bridge import prepare_scene_expansion
+
+        try:
+            requested_preset = None if check_expansion == "auto" else check_expansion
+            bundle = prepare_scene_expansion(
+                spec,
+                preset_id=requested_preset,
+                seed=(
+                    options.seed
+                    if options is not None and options.seed is not None
+                    else (spec.runtime.default_seed or 0)
+                ),
+                candidate_count=4,
+                params=effective_params or None,
+                physics_backend=effective_backend,
+                data_root=data_root,
+                offline=offline,
+            )
+            variants = tuple(getattr(bundle.candidate_source, "variants", ()))
+            if not variants and hasattr(bundle.candidate_source, "__len__"):
+                variants = tuple(
+                    bundle.candidate_source[i]
+                    for i in range(len(bundle.candidate_source))
+                )
+            exp_ok = len(variants) > 0
+            checks.append(
+                {
+                    "name": "contract.expansion",
+                    "status": "passed" if exp_ok else "failed",
+                    "message": (
+                        f"Generated {len(variants)} expansion variants for preset "
+                        f"{bundle.preset_id!r}."
+                    ),
+                    "metrics": {"variant_count": float(len(variants))},
+                }
+            )
+        except Exception as exc:
+            checks.append(
+                {
+                    "name": "contract.expansion",
+                    "status": "failed",
+                    "message": str(exc),
+                    "metrics": {},
+                }
+            )
+
+    if check_gensim_export and prepared is not None and not dep_errors:
+        from embodichain.lab.sim.scene.providers import (
+            GenSimSceneProvider,
+            load_gensim_scene_spec,
+        )
+
+        if not isinstance(provider, GenSimEditableSceneProvider):
+            checks.append(
+                {
+                    "name": "contract.gensim_export_roundtrip",
+                    "status": "failed",
+                    "message": (
+                        f"Scene {spec.scene_id!r} provider does not implement "
+                        "GenSimEditableSceneProvider."
+                    ),
+                    "metrics": {},
+                }
+            )
+        else:
+            try:
+                with tempfile.TemporaryDirectory(
+                    prefix="embodichain_gensim_check_"
+                ) as tmp_root:
+                    export_dir = Path(tmp_root) / "scene_export"
+                    build_opts = SceneBuildOptions(
+                        physics_backend=effective_backend,
+                        seed=(
+                            options.seed
+                            if options is not None
+                            else spec.runtime.default_seed
+                        ),
+                        params=effective_params,
+                        include_presentation=False,
+                        needs_rendering=False,
+                    )
+                    written_dir = provider.export_editable_gensim(
+                        spec,
+                        artifacts=prepared,
+                        options=build_opts,
+                        output_dir=export_dir,
+                    )
+                    cfg_path = written_dir / "scene_config.json"
+                    export_errs = (
+                        _inspect_portable_export_dependencies(cfg_path)
+                        if cfg_path.is_file()
+                        else [f"Missing {cfg_path}"]
+                    )
+                    reloaded_spec = load_gensim_scene_spec(written_dir)
+                    gs_provider = GenSimSceneProvider()
+                    gs_artifacts = gs_provider.prepare(reloaded_spec, offline=True)
+                    gs_build = gs_provider.build_scene(
+                        reloaded_spec,
+                        artifacts=gs_artifacts,
+                        options=SceneBuildOptions(
+                            physics_backend=effective_backend,
+                            needs_rendering=False,
+                        ),
+                    )
+                    roundtrip_ok = not export_errs and gs_build.fragment is not None
+                    checks.append(
+                        {
+                            "name": "contract.gensim_export_roundtrip",
+                            "status": "passed" if roundtrip_ok else "failed",
+                            "message": (
+                                f"Exported editable GenSim bundle ({len(reloaded_spec.entities)} "
+                                "entities) and re-imported cleanly."
+                                if roundtrip_ok
+                                else "; ".join(
+                                    export_errs
+                                    or ["Re-import returned empty fragment."]
+                                )
+                            ),
+                            "metrics": {
+                                "exported_entity_count": float(
+                                    len(reloaded_spec.entities)
+                                )
+                            },
+                        }
+                    )
+            except Exception as exc:
+                checks.append(
+                    {
+                        "name": "contract.gensim_export_roundtrip",
+                        "status": "failed",
+                        "message": str(exc),
+                        "metrics": {},
+                    }
+                )
+
     runtime_result: ScenePlaygroundResult | None = None
     if runtime and prepared is not None and not dep_errors:
         base_opts = options if options is not None else SceneRunOptions(headless=True)
@@ -1273,6 +1434,7 @@ def validate_scene_spec(
             viewer=False,
             viser=False,
             web=False,
+            num_envs=effective_num_envs,
             simulate=not spec.runtime.visual_only,
             steps=(
                 None
@@ -1313,12 +1475,14 @@ def validate_scene_spec(
                             if joint.name not in live_joints:
                                 missing_joints.append(f"{entity.uid}.{joint.name}")
 
-            # Verify finite live physical state after stepping.
+            # Verify finite live physical state after stepping across all envs.
             state_finite = True
             max_speed = 0.0
+            batch_count = 0
             if not spec.runtime.visual_only:
                 snap = session._capture_physical_state()
                 if snap is not None:
+                    batch_count = len(snap.batches)
                     for batch in snap.batches:
                         for row in batch:
                             vals = (
@@ -1359,9 +1523,11 @@ def validate_scene_spec(
                         "status": "passed" if stepping_ok else "failed",
                         "message": (
                             f"Stepped {runtime_result.physics_steps} ticks cleanly "
+                            f"across {effective_num_envs} env(s) "
                             f"(max_linear_speed={max_speed:.4f} m/s)."
                         ),
                         "metrics": {
+                            "num_envs": float(effective_num_envs),
                             "physics_steps": float(runtime_result.physics_steps),
                             "max_linear_speed_mps": float(max_speed),
                         },
@@ -1370,6 +1536,33 @@ def validate_scene_spec(
                 checks.extend(dict(item) for item in runtime_result.checks)
                 if stepping_ok and runtime_result.deterministic_reset_passed:
                     evidence_observed["physical_stepping"] = "verified"
+                if effective_num_envs > 1:
+                    multi_ok = (
+                        stepping_ok
+                        and bool(runtime_result.deterministic_reset_passed)
+                        and batch_count == effective_num_envs
+                    )
+                    checks.append(
+                        {
+                            "name": "runtime.multi_env_rl_readiness",
+                            "status": "passed" if multi_ok else "failed",
+                            "message": (
+                                f"Verified batched stepping and reset across "
+                                f"{effective_num_envs} parallel environments."
+                                if multi_ok
+                                else (
+                                    f"Multi-env check failed (expected {effective_num_envs} "
+                                    f"batches, observed {batch_count})."
+                                )
+                            ),
+                            "metrics": {
+                                "num_envs": float(effective_num_envs),
+                                "observed_batches": float(batch_count),
+                            },
+                        }
+                    )
+                    if multi_ok:
+                        evidence_observed["rl_readiness"] = "verified"
             if runtime_result.screenshot_path is not None:
                 shot_ok = (
                     runtime_result.screenshot_path.is_file()
@@ -1409,19 +1602,27 @@ def run_scene_playground(
     scene: str | SceneSpec | None = None,
     *,
     manifest: str | Path | None = None,
+    gensim: str | Path | None = None,
     options: SceneRunOptions | None = None,
 ) -> ScenePlaygroundResult:
     """Open, inspect, step, and optionally validate a reusable scene."""
-    if scene is not None and manifest is not None:
-        raise ValueError("Specify either scene or manifest, not both.")
-    if manifest is not None:
+    provided = sum(x is not None for x in (scene, manifest, gensim))
+    if provided > 1:
+        raise ValueError("Specify only one of scene, manifest, or gensim.")
+    if gensim is not None:
+        from embodichain.lab.sim.scene.providers import load_gensim_scene_spec
+
+        spec = load_gensim_scene_spec(gensim)
+    elif manifest is not None:
         spec = load_scene_manifest(manifest)
     elif isinstance(scene, SceneSpec):
         spec = scene
     elif isinstance(scene, str):
         spec = get_scene_spec(scene)
     else:
-        raise ValueError("Specify a registered scene ID or a scene manifest path.")
+        raise ValueError(
+            "Specify a registered scene ID, a scene manifest path, or a GenSim path."
+        )
 
     with DirectSceneSession(spec, options=options) as session:
         return session.run()
