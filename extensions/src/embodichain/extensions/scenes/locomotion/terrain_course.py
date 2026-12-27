@@ -36,7 +36,7 @@ from ._terrain_gen import (
     save_terrain_bundle,
 )
 
-__all__ = ["LocomotionTerrainCourseSceneProvider"]
+__all__: list[str] = []
 
 _SPAWN_PAD_CLEARANCE_M = 1.25
 

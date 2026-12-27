@@ -239,6 +239,26 @@ that package's normal simulation dependency requirements.
    validate_scene
    compare_states
    settle_scene
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
+   SceneBuildResult
+   SceneProvider
+   ProceduralSceneProvider
+   ExpandableSceneProvider
+   GenSimEditableSceneProvider
+   resolve_scene_provider
+   clear_scene_provider_cache
+   apply_scene_entity_filters
+   export_fragment_to_gensim
+   UsdSceneProvider
+   GenSimSceneProvider
+   load_gensim_scene_spec
+   ResolvedGymScene
+   resolve_scene_for_gym
+   SceneExpansionBundle
+   prepare_scene_expansion
 
 embodichain.lab.sim.scene.composition
 -------------------------------------
@@ -416,6 +436,26 @@ A report passes only when its nonempty required checks all pass. Fixed-step sett
    validate_scene
    compare_states
    settle_scene
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
+   SceneBuildResult
+   SceneProvider
+   ProceduralSceneProvider
+   ExpandableSceneProvider
+   GenSimEditableSceneProvider
+   resolve_scene_provider
+   clear_scene_provider_cache
+   apply_scene_entity_filters
+   export_fragment_to_gensim
+   UsdSceneProvider
+   GenSimSceneProvider
+   load_gensim_scene_spec
+   ResolvedGymScene
+   resolve_scene_for_gym
+   SceneExpansionBundle
+   prepare_scene_expansion
 
 .. automodule:: embodichain.lab.sim.scene.validation
    :members:
@@ -677,3 +717,80 @@ this separate API.
    :members:
 
 .. autofunction:: capture_rigid_mesh
+
+Policy-free scene providers, Gym adapter, Expansion bridge, and GenSim I/O
+--------------------------------------------------------------------------
+
+Registered reusable scenes in ``embodichain.scene_registry`` resolve lazily to
+policy-free providers under :mod:`embodichain.lab.sim.scene.provider` so Gym
+deployments, Expansion Engine hosts, GenSim import/export, and Playground
+sessions consume the same physical scene definitions without depending on
+``embodichain.lab.policy`` or ``embodichain.extensions.playground``.
+
+embodichain.lab.sim.scene.provider
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.lab.sim.scene.provider
+
+.. autosummary::
+   :nosignatures:
+
+   SceneArtifactStatus
+   PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
+   SceneBuildResult
+   SceneProvider
+   ProceduralSceneProvider
+   ExpandableSceneProvider
+   GenSimEditableSceneProvider
+   resolve_scene_provider
+   clear_scene_provider_cache
+   apply_scene_entity_filters
+   export_fragment_to_gensim
+
+.. automodule:: embodichain.lab.sim.scene.provider
+   :members:
+
+embodichain.lab.sim.scene.providers
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.lab.sim.scene.providers
+
+.. autosummary::
+   :nosignatures:
+
+   UsdSceneProvider
+   GenSimSceneProvider
+   load_gensim_scene_spec
+
+.. automodule:: embodichain.lab.sim.scene.providers
+   :members:
+
+embodichain.lab.sim.scene.gym_adapter
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.lab.sim.scene.gym_adapter
+
+.. autosummary::
+   :nosignatures:
+
+   ResolvedGymScene
+   resolve_scene_for_gym
+
+.. automodule:: embodichain.lab.sim.scene.gym_adapter
+   :members:
+
+embodichain.lab.sim.scene.expansion_bridge
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. currentmodule:: embodichain.lab.sim.scene.expansion_bridge
+
+.. autosummary::
+   :nosignatures:
+
+   SceneExpansionBundle
+   prepare_scene_expansion
+
+.. automodule:: embodichain.lab.sim.scene.expansion_bridge
+   :members:

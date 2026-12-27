@@ -933,6 +933,7 @@ def _format_scene_info(
         f"Scene: {spec.scene_id}",
         f"Title: {spec.title}",
         f"Kind: {spec.kind}  |  Source: {spec.source}  |  Status: {spec.status}",
+        f"Fingerprint: {spec.fingerprint()}",
         f"Description: {spec.description}",
     ]
     if spec.tags:
@@ -957,9 +958,55 @@ def _format_scene_info(
                 f"web={spec.runtime.supports_web}, "
                 f"headless={spec.runtime.supports_headless}"
             ),
-            f"  Deterministic Reset: {spec.runtime.deterministic_reset}",
+            f"  Deterministic Reset: {spec.runtime.deterministic_reset}  |  "
+            f"Multi-Env: {spec.supports_multi_env}  |  "
+            f"Editable GenSim Export: {spec.supports_editable_gensim}",
         ]
     )
+
+    if spec.params:
+        lines.append("")
+        lines.append(f"Parameters ({len(spec.params)}):")
+        for param in spec.params:
+            bounds = ""
+            if param.choices:
+                bounds = f" choices={list(param.choices)}"
+            elif param.min_value is not None or param.max_value is not None:
+                bounds = f" range=[{param.min_value}, {param.max_value}]"
+            lines.append(
+                f"  - {param.name} ({param.value_type}, default={param.default!r}{bounds})"
+                + (f" — {param.description}" if param.description else "")
+            )
+
+    if spec.regions:
+        lines.append("")
+        lines.append(f"Semantic Regions ({len(spec.regions)}):")
+        for region in spec.regions:
+            bmin = ", ".join(f"{v:.2f}" for v in region.bounds_min)
+            bmax = ", ".join(f"{v:.2f}" for v in region.bounds_max)
+            lines.append(
+                f"  - {region.name} [{region.role}] min=({bmin}) max=({bmax})"
+                + (f" support={region.support_uid}" if region.support_uid else "")
+            )
+
+    if spec.expansion_presets:
+        lines.append("")
+        lines.append(f"Expansion Presets ({len(spec.expansion_presets)}):")
+        for preset in spec.expansion_presets:
+            lines.append(
+                f"  - {preset.preset_id} (support={preset.support_uid or '-'}, "
+                f"movable={len(preset.movable_entity_ids)})"
+                + (f" — {preset.description}" if preset.description else "")
+            )
+
+    if spec.presentation_packs:
+        lines.append("")
+        lines.append(f"Presentation Packs ({len(spec.presentation_packs)}):")
+        for pack in spec.presentation_packs:
+            suffix = " (default)" if pack.default else ""
+            lines.append(
+                f"  - {pack.pack_id}{suffix}: {pack.title} [lighting={pack.lighting_preset}]"
+            )
 
     lines.append("")
     lines.append(f"Anchors ({len(spec.anchors)}):")
@@ -1248,15 +1295,32 @@ def _handle_scene_prepare(
     except (ValueError, TypeError, OSError) as error:
         parser.error(str(error))
 
-    from embodichain.lab.policy.scene_session import resolve_scene_provider
+    from embodichain.lab.sim.scene.provider import resolve_scene_provider
+
+    scene_overrides = _parse_json_mapping(
+        getattr(args, "scene_params", None),
+        flag_name="--scene-params",
+        parser=parser,
+    )
+    presentation_pack = getattr(args, "presentation_pack", None)
 
     results: list[dict[str, Any]] = []
     for spec in specs:
         provider = resolve_scene_provider(spec)
         with _progress_output(args.as_json):
-            prepared = provider.prepare(
-                spec, data_root=args.data_root, offline=args.offline
-            )
+            try:
+                prepared = provider.prepare(
+                    spec,
+                    data_root=args.data_root,
+                    offline=args.offline,
+                    include_presentation=presentation_pack is not None,
+                    presentation_pack=presentation_pack,
+                    params=scene_overrides or None,
+                )  # type: ignore[call-arg]
+            except TypeError:
+                prepared = provider.prepare(
+                    spec, data_root=args.data_root, offline=args.offline
+                )
         results.append({"scene_id": spec.scene_id, "artifacts": prepared.to_dict()})
 
     if args.as_json:
@@ -1291,6 +1355,12 @@ def _handle_scene_validate(
         validate_scene_spec,
     )
 
+    scene_overrides = _parse_json_mapping(
+        getattr(args, "scene_params", None),
+        flag_name="--scene-params",
+        parser=parser,
+    )
+    num_envs = getattr(args, "num_envs", 1) or 1
     opts = SceneRunOptions(
         headless=True,
         viewer=False,
@@ -1301,12 +1371,15 @@ def _handle_scene_validate(
         sim_device=args.sim_device,
         gpu_id=0 if args.gpu_id is None else args.gpu_id,
         renderer=args.renderer,
+        presentation_pack=getattr(args, "presentation_pack", None),
+        num_envs=num_envs,
         check_reset=not args.no_check_reset,
         screenshot_path=args.screenshot,
         report_path=args.report,
         data_root=args.data_root,
         offline=args.offline,
         auto_prepare=not args.offline,
+        scene_overrides=scene_overrides or {},
     )
     try:
         with _progress_output(args.as_json):
@@ -1315,6 +1388,10 @@ def _handle_scene_validate(
                 data_root=args.data_root,
                 offline=args.offline,
                 runtime=args.runtime,
+                num_envs=num_envs,
+                check_expansion=getattr(args, "check_expansion", None),
+                check_gym=bool(getattr(args, "check_gym", False)),
+                check_gensim_export=bool(getattr(args, "check_gensim_export", False)),
                 options=opts,
             )
     except (ValueError, TypeError, FileNotFoundError) as error:
@@ -1331,6 +1408,83 @@ def _handle_scene_validate(
             print(f"  [warning] {warn}")
     if not report.passed:
         raise SystemExit(1)
+
+
+def _handle_scene_export_gensim(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    if args.scene_id and args.manifest is not None:
+        parser.error("Pass either a scene_id or --manifest, not both.")
+    if not args.scene_id and args.manifest is None:
+        parser.error("Specify a scene_id or --manifest to export.")
+
+    try:
+        spec = (
+            load_scene_manifest(args.manifest)
+            if args.manifest is not None
+            else get_scene_spec(args.scene_id)
+        )
+    except (ValueError, TypeError, OSError) as error:
+        parser.error(str(error))
+
+    scene_overrides = _parse_json_mapping(
+        getattr(args, "scene_params", None),
+        flag_name="--scene-params",
+        parser=parser,
+    )
+    from embodichain.lab.sim.scene.provider import (
+        GenSimEditableSceneProvider,
+        SceneBuildOptions,
+        resolve_scene_provider,
+    )
+
+    provider = resolve_scene_provider(spec)
+    if not isinstance(provider, GenSimEditableSceneProvider):
+        parser.error(
+            f"Scene {spec.scene_id!r} does not support editable GenSim export."
+        )
+    try:
+        with _progress_output(args.as_json):
+            try:
+                artifacts = provider.prepare(
+                    spec,
+                    data_root=args.data_root,
+                    offline=args.offline,
+                    include_presentation=False,
+                    params=scene_overrides or None,
+                )  # type: ignore[call-arg]
+            except TypeError:
+                artifacts = provider.prepare(
+                    spec, data_root=args.data_root, offline=args.offline
+                )
+            build_opts = SceneBuildOptions(
+                physics_backend=args.physics or spec.runtime.default_physics_backend,
+                seed=args.seed,
+                params=scene_overrides or {},
+                include_presentation=False,
+                needs_rendering=False,
+            )
+            exported_dir = provider.export_editable_gensim(
+                spec,
+                artifacts=artifacts,
+                options=build_opts,
+                output_dir=args.output,
+            )
+    except (ValueError, TypeError, FileNotFoundError) as error:
+        parser.error(str(error))
+
+    payload = {
+        "scene_id": spec.scene_id,
+        "output_dir": str(exported_dir),
+        "scene_config": str(exported_dir / "scene_config.json"),
+        "scene_graph": str(exported_dir / "scene_graph.json"),
+    }
+    if args.as_json:
+        print(json.dumps(payload, indent=2))
+        return
+    print(f"Exported editable GenSim bundle for {spec.scene_id}: {exported_dir}")
+    print(f"  scene_config: {payload['scene_config']}")
+    print(f"  scene_graph: {payload['scene_graph']}")
 
 
 def _handle_demo_list(
@@ -1458,28 +1612,29 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         )
     selected_policy = args.policy or args.policy_id
     selected_scene = getattr(args, "scene", None)
+    selected_gensim = getattr(args, "gensim", None)
     selected_demo = getattr(args, "demo", None)
 
-    if selected_scene is not None and selected_demo is not None:
-        parser.error("Specify either --scene or --demo, not both.")
+    if sum(x is not None for x in (selected_scene, selected_gensim, selected_demo)) > 1:
+        parser.error("Specify only one of --scene, --gensim, or --demo.")
     if selected_demo is not None and (
         selected_policy is not None or args.config is not None or args.run is not None
     ):
         parser.error(
             "--demo cannot be combined with a policy selector, --config, or --run."
         )
-    if selected_scene is not None and (
+    if (selected_scene is not None or selected_gensim is not None) and (
         selected_policy is not None or args.config is not None or args.run is not None
     ):
         parser.error(
-            "--scene independent launch cannot be combined with --policy, --config, or --run yet."
+            "--scene / --gensim independent launch cannot be combined with --policy, --config, or --run yet."
         )
 
     is_viser = bool(getattr(args, "viser", False))
     if args.headless and (args.viewer or args.web):
         parser.error("--headless cannot be combined with --viewer or --web.")
 
-    if selected_scene is not None:
+    if selected_scene is not None or selected_gensim is not None:
         scene_overrides = _parse_json_mapping(
             getattr(args, "scene_params", None),
             flag_name="--scene-params",
@@ -1503,6 +1658,8 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
             gpu_id=0 if args.gpu_id is None else args.gpu_id,
             renderer=args.renderer,
             presentation=False if getattr(args, "no_presentation", False) else None,
+            presentation_pack=getattr(args, "presentation_pack", None),
+            num_envs=args.num_envs if args.num_envs is not None else 1,
             check_reset=bool(getattr(args, "check_reset", False)),
             report_path=getattr(args, "report", None),
             screenshot_path=getattr(args, "screenshot", None),
@@ -1518,7 +1675,11 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         )
         try:
             with _progress_output(args.as_json):
-                scene_result = run_scene_playground(selected_scene, options=scene_opts)
+                scene_result = run_scene_playground(
+                    selected_scene,
+                    gensim=selected_gensim,
+                    options=scene_opts,
+                )
         except (ValueError, TypeError, FileNotFoundError) as error:
             parser.error(str(error))
 
@@ -1971,6 +2132,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override local EmbodiChain data root.",
     )
     scene_prepare_parser.add_argument(
+        "--scene-params",
+        default=None,
+        help="JSON object of scene parameters (for example task_preset) to prepare.",
+    )
+    scene_prepare_parser.add_argument(
+        "--presentation-pack",
+        default=None,
+        help="Optional visual presentation pack to prepare alongside physical assets.",
+    )
+    scene_prepare_parser.add_argument(
         "--offline",
         action="store_true",
         help="Verify cached files only without network downloads.",
@@ -2063,10 +2234,97 @@ def build_parser() -> argparse.ArgumentParser:
         help="Require assets to already exist locally without downloads.",
     )
     scene_validate_parser.add_argument(
+        "--num-envs",
+        type=int,
+        default=1,
+        help="Number of parallel environments for --runtime multi-env RL-readiness check (default: 1).",
+    )
+    scene_validate_parser.add_argument(
+        "--check-expansion",
+        nargs="?",
+        const="auto",
+        default=None,
+        help="Verify ExpansionEngine candidate generation (optionally naming one preset_id).",
+    )
+    scene_validate_parser.add_argument(
+        "--check-gym",
+        action="store_true",
+        help="Verify Gym scene adapter expansion and anchor mapping.",
+    )
+    scene_validate_parser.add_argument(
+        "--check-gensim-export",
+        action="store_true",
+        help="Verify editable GenSim scene_export/ export and re-import round-trip.",
+    )
+    scene_validate_parser.add_argument(
+        "--scene-params",
+        default=None,
+        help="JSON object of scene parameters to validate.",
+    )
+    scene_validate_parser.add_argument(
+        "--presentation-pack",
+        default=None,
+        help="Optional visual presentation pack to validate.",
+    )
+    scene_validate_parser.add_argument(
         "--json",
         action="store_true",
         dest="as_json",
         help="Emit validation report as JSON.",
+    )
+
+    scene_export_parser = scene_subparsers.add_parser(
+        "export-gensim",
+        help="Export a registered scene into an editable GenSim scene_export/ directory.",
+    )
+    scene_export_parser.add_argument(
+        "scene_id", nargs="?", default=None, help="Registered scene ID to export."
+    )
+    scene_export_parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Export a local scene manifest YAML file.",
+    )
+    scene_export_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Destination directory for scene_config.json, scene_graph.json, and mesh_assets/.",
+    )
+    scene_export_parser.add_argument(
+        "--physics",
+        default=None,
+        choices=("default", "newton"),
+        help="Optional physics backend context.",
+    )
+    scene_export_parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Optional deterministic layout seed.",
+    )
+    scene_export_parser.add_argument(
+        "--scene-params",
+        default=None,
+        help="JSON object of scene parameter overrides.",
+    )
+    scene_export_parser.add_argument(
+        "--data-root",
+        type=Path,
+        default=None,
+        help="Override local EmbodiChain data root.",
+    )
+    scene_export_parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Require assets to already exist locally without downloads.",
+    )
+    scene_export_parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Emit export paths as JSON.",
     )
 
     demo_parser = subparsers.add_parser(
@@ -2171,6 +2429,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--scene",
         default=None,
         help="Registered reusable scene ID to open independently.",
+    )
+    run_parser.add_argument(
+        "--gensim",
+        type=Path,
+        default=None,
+        help="Local GenSim scene_export/, scene_usd/, or scene_package.zip path to open.",
+    )
+    run_parser.add_argument(
+        "--presentation-pack",
+        default=None,
+        help="Named visual presentation pack for --scene launches.",
     )
     run_parser.add_argument(
         "--demo",
@@ -2423,6 +2692,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             _handle_scene_prepare(args, parser)
         elif sub == "validate":
             _handle_scene_validate(args, parser)
+        elif sub == "export-gensim":
+            _handle_scene_export_gensim(args, parser)
         else:
             parser.parse_args(["scene", "--help"])
     elif args.subcommand == "demo":

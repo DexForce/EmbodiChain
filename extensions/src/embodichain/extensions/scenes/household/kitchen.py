@@ -42,7 +42,7 @@ from ._robocasa_convert import (
     prepare_robocasa_robot_free_scene,
 )
 
-__all__ = ["KitchenWorkcellSceneProvider", "RobocasaKitchenSceneProvider"]
+__all__: list[str] = []
 
 
 def _coerce_build_options(options: Any) -> SceneBuildOptions:

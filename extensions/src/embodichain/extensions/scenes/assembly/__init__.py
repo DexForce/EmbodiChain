@@ -19,14 +19,4 @@ from .workbench import (
     TabletopFourBasesSceneProvider,
 )
 
-__all__ = [
-    "CabinetStorageWorkcellSceneProvider",
-    "IndustrialAssemblyWorkbenchSceneProvider",
-    "TabletopFourBasesSceneProvider",
-    "VALID_HOLE_SHAPES",
-    "build_fixture_plate_mesh",
-    "build_hex_block_mesh",
-    "build_locator_pin_mesh",
-    "build_peg_mesh",
-    "build_sleeve_mesh",
-]
+__all__: list[str] = []

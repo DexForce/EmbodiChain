@@ -139,15 +139,20 @@ scene needs only its model pair and caller-supplied clip and MJCF.
 `scenarios/`, and optional cameras, lights and Motion Lab assets under
 `presentations/`. `extensions/src/embodichain/extensions/scenes/` owns the
 pure-metadata official scene catalog (`_catalog.py`, registered via
-`embodichain.scenes`) and lazy runtime scene providers (`_providers.py`).
+`embodichain.scenes`), shared prefabs (`prefabs/`), and domain scene providers
+(`household/`, `assembly/`, `locomotion/`, `_usd_rooms.py`, with a
+compatibility `_providers.py` shim) implementing the policy-free
+`embodichain.lab.sim.scene.provider` protocols without importing
+`lab.policy`, `extensions.playground`, or `extensions.tasks`.
 `embodichain/lab/policy/scene_session.py` owns host-side `DirectSceneSession`,
-static/runtime `validate_scene_spec`, `run_scene_playground`, and
+static/contract/multi-env `validate_scene_spec`, `run_scene_playground`, and
 `run_demo_playground` without introducing a parallel playground runtime.
-Scenes declare Z-up metres, named anchors, explicit entities/joints, and five
-independent capability-evidence axes (`rendering`, `physical_stepping`,
-`robot_interaction`, `task_execution`, `rl_readiness`); optional presentation
-shells skip headless runs. Demo presets fail closed before World creation when
-tracked physical assumptions are invalidated by overrides. The host owns the
+Scenes declare Z-up metres, named anchors, semantic regions, typed parameters,
+expansion presets, presentation packs, explicit entities/joints/control hints,
+and five independent capability-evidence axes (`rendering`,
+`physical_stepping`, `robot_interaction`, `task_execution`, `rl_readiness`);
+optional presentation packs skip headless runs. Demo presets fail closed before
+World creation when tracked physical assumptions are invalidated by overrides. The host owns the
 World. Keep the RP1 USD intact for cross-tree wrist welds. MicroDuck
 imports its native motor model and declares the static court through
 `lab.sim.scene.SceneFragment` before preparation. Headless runs skip

@@ -102,6 +102,11 @@ and manifest loading.
 .. autosummary::
 
    SceneAnchorSpec
+   SceneRegionSpec
+   SceneParamSpec
+   SceneControlHintSpec
+   SceneExpansionPresetSpec
+   ScenePresentationPackSpec
    SceneJointDecl
    SceneEntityDecl
    SceneEvidenceSpec
@@ -112,16 +117,34 @@ and manifest loading.
    VALID_SCENE_KINDS
    VALID_ENTITY_KINDS
    VALID_EVIDENCE_STATUSES
+   VALID_PARAM_TYPES
+   VALID_CONTROL_MODES
    list_scene_ids
    list_scene_specs
    get_scene_spec
    check_scene_compatibility
+   validate_scene_params
    register_scene_spec
    unregister_scene_spec
    clear_scene_registry_cache
    load_scene_manifest
 
 .. autoclass:: SceneAnchorSpec
+   :members:
+
+.. autoclass:: SceneRegionSpec
+   :members:
+
+.. autoclass:: SceneParamSpec
+   :members:
+
+.. autoclass:: SceneControlHintSpec
+   :members:
+
+.. autoclass:: SceneExpansionPresetSpec
+   :members:
+
+.. autoclass:: ScenePresentationPackSpec
    :members:
 
 .. autoclass:: SceneJointDecl
@@ -151,6 +174,10 @@ and manifest loading.
 
 .. autodata:: VALID_EVIDENCE_STATUSES
 
+.. autodata:: VALID_PARAM_TYPES
+
+.. autodata:: VALID_CONTROL_MODES
+
 .. autofunction:: list_scene_ids
 
 .. autofunction:: list_scene_specs
@@ -158,6 +185,8 @@ and manifest loading.
 .. autofunction:: get_scene_spec
 
 .. autofunction:: check_scene_compatibility
+
+.. autofunction:: validate_scene_params
 
 .. autofunction:: register_scene_spec
 
@@ -258,11 +287,13 @@ sessions. Detailed signatures appear in the submodule sections below.
    RobotPolicyController
    RobotSelectionCfg
    SceneArtifactStatus
+   SceneBuildOptions
    SceneBuildResult
    ScenePlaygroundResult
    ScenePlaygroundSession
    SceneProvider
    SceneRunOptions
+   SceneTerrainData
    SceneValidationReport
    SessionCapabilitySpec
    SimulationPlaygroundSession
@@ -458,6 +489,8 @@ and runtime validation, and saved demo preset dispatch.
 
    SceneArtifactStatus
    PreparedSceneArtifacts
+   SceneBuildOptions
+   SceneTerrainData
    SceneBuildResult
    SceneRunOptions
    ScenePlaygroundResult
@@ -474,6 +507,11 @@ and runtime validation, and saved demo preset dispatch.
 
 .. autoclass:: PreparedSceneArtifacts
    :members:
+
+.. autoclass:: SceneBuildOptions
+   :members:
+
+.. autoclass:: SceneTerrainData
 
 .. autoclass:: SceneBuildResult
 

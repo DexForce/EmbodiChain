@@ -14,11 +14,4 @@ from ._terrain_gen import (
 )
 from .terrain_course import LocomotionTerrainCourseSceneProvider
 
-__all__ = [
-    "CURRICULUM_TERRAIN_SEQUENCE",
-    "GeneratedTerrain",
-    "LocomotionTerrainCourseSceneProvider",
-    "VALID_TERRAIN_TYPES",
-    "generate_locomotion_terrain",
-    "save_terrain_bundle",
-]
+__all__: list[str] = []

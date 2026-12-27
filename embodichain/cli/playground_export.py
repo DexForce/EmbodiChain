@@ -128,16 +128,31 @@ def scene_launch(spec: SceneSpec, *, manifest: Path | None = None) -> dict[str, 
                 "downloads": list(spec.artifacts.data_assets),
             }
         )
-    return {
+    result: dict[str, Any] = {
         "schema_version": 1,
         "sdk_version": _sdk_version(),
         "auto_prepare": bool(launches and spec.artifacts.requires_prepare),
         "validate": shlex.join(
             [*cli, "scene", "validate", *prepare_target, "--runtime"]
         ),
+        "fingerprint": spec.fingerprint(),
+        "supports_multi_env": spec.supports_multi_env,
+        "supports_editable_gensim": spec.supports_editable_gensim,
         "evidence": spec.evidence.to_dict(),
         "launches": launches,
     }
+    if spec.supports_editable_gensim:
+        result["export_gensim"] = shlex.join(
+            [
+                *cli,
+                "scene",
+                "export-gensim",
+                *prepare_target,
+                "--output",
+                "./scene_export",
+            ]
+        )
+    return result
 
 
 def demo_launch(

@@ -25,6 +25,9 @@ scene graph, generation client or task lifecycle. Its facade loads lazily.
 | Batched tensor geometry kernels | `embodichain/compute/geometry/` |
 | CPU support, packing and constrained-layout strategies | `embodichain/lab/sim/scene/_support_cpu.py`, `_placement_cpu.py`, `_packing_cpu.py`, `_layout_cpu.py` |
 | Robot-aware object proposals and full-pose IK/FK checks | `embodichain/lab/sim/scene/workspace.py` |
+| Policy-free scene provider protocols, build contracts, entity filters & GenSim fragment export | `embodichain/lab/sim/scene/provider.py` (`SceneProvider`, `ProceduralSceneProvider`, `ExpandableSceneProvider`, `GenSimEditableSceneProvider`, `SceneBuildOptions`, `SceneTerrainData`) |
+| Generic USD and bidirectional GenSim scene providers | `embodichain/lab/sim/scene/providers.py` (`UsdSceneProvider`, `GenSimSceneProvider`, `load_gensim_scene_spec`) |
+| Gym `scene.id` adapter and Expansion Engine preset bridge | `embodichain/lab/sim/scene/gym_adapter.py` (`resolve_scene_for_gym`), `embodichain/lab/sim/scene/expansion_bridge.py` (`prepare_scene_expansion`) |
 | Existing-entity expansion proposals and host integration | [Scene expansion](../scene-expansion/scene-expansion.md) |
 
 Read [geometry and capture](geometry.md) for source versus cooked meshes,
@@ -108,6 +111,15 @@ optional Task Program trials. Viewer/recording presentation is separate from
 physics and measured reachability; cache density is not an IK acceptance result.
 
 ## Consumers and change sites
+
+`embodichain/lab/sim/scene/provider.py` owns the policy-free `SceneProvider`
+and optional `ProceduralSceneProvider` / `ExpandableSceneProvider` /
+`GenSimEditableSceneProvider` contracts so `embodichain.extensions.scenes`,
+Gym (`lab/gym/utils/_component_composition.py` via `gym_adapter.py`), Expansion
+Engine (`expansion_bridge.py`), GenSim (`providers.py`), and Playground
+(`lab/policy/scene_session.py`) consume registered scenes without circular
+dependencies (`extensions.scenes` must never import `lab.policy`,
+`extensions.playground`, or `extensions.tasks`).
 
 GenSim owns understanding, graph traversal, asset generation and exports; its
 adapters call these services. Task Program/scene expansion owns Gym reset,

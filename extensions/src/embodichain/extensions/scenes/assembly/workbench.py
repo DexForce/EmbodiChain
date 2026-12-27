@@ -45,11 +45,7 @@ from ._parts import (
     build_sleeve_mesh,
 )
 
-__all__ = [
-    "CabinetStorageWorkcellSceneProvider",
-    "IndustrialAssemblyWorkbenchSceneProvider",
-    "TabletopFourBasesSceneProvider",
-]
+__all__: list[str] = []
 
 
 def _coerce_build_options(options: Any) -> SceneBuildOptions:

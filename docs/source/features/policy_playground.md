@@ -244,28 +244,39 @@ embodichain playground scene list
 embodichain list-scene --interactive
 embodichain list-scene --visual-only --json
 
-# Inspect anchors, entities, joints, and 5-axis capability evidence
-embodichain playground scene info kitchen-appliance-workcell --no-cache-check
+# Inspect anchors, regions, parameters, expansion presets, and 5-axis evidence
+embodichain playground scene info robocasa-kitchen --no-cache-check
 
-# Prepare cached assets and run static + live runtime validation
-embodichain playground scene prepare kitchen-appliance-workcell
-embodichain playground scene validate kitchen-appliance-workcell --runtime --offline
+# Prepare cached assets and run static, bridge, and multi-env runtime validation
+embodichain playground scene prepare industrial-assembly-workbench
+embodichain playground scene validate industrial-assembly-workbench \
+  --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
 
-# Preview or step a scene directly in Playground
-embodichain playground run --scene kitchen-appliance-workcell --headless --simulate --steps 60 --check-reset
-embodichain playground run --scene tabletop-four-bases --seed 11 --headless --simulate --steps 40
+# Export a registered scene to editable GenSim scene_export/ and preview it directly
+embodichain playground scene export-gensim industrial-assembly-workbench --output ./exports/assembly_scene
+embodichain playground run --gensim ./exports/assembly_scene --headless --simulate --steps 40
+
+# Preview or step canonical scenes directly in Playground
+embodichain playground run --scene robocasa-kitchen --headless --simulate --steps 60 --check-reset
+embodichain playground run --scene industrial-assembly-workbench \
+  --scene-params '{"hole_shape":"hex","clearance_mm":1.5}' --presentation-pack industrial-workshop
+embodichain playground run --scene locomotion-terrain-course \
+  --scene-params '{"terrain_type":"curriculum_grid","difficulty":0.6}' --headless --simulate --steps 40
 embodichain playground run --scene demo-studio --viser
 
 # Discover and launch curated demo presets
 embodichain playground demo list
 embodichain playground demo info rp1-carry-step
-embodichain playground run --demo kitchen-workcell-preview --headless --offline
+embodichain playground run --demo industrial-assembly-preview --headless --offline
 ```
 
 ### Official reusable scenes
 
 | Scene ID | Kind | Interactive / Visual | Physics Backends | Description |
 |---|---|---|---|---|
+| `robocasa-kitchen` | `hybrid` | Interactive (`6` joints, mobile corridor) | `default`, `newton`* | Canonical household & mobile-manipulation kitchen: offline multi-env L-shaped modular kitchen + robot-free converted RoboCasa365 USD presets (`open_microwave`, `collect_washing`, `set_bowls`, `load_fridge`; CC BY 4.0) |
+| `industrial-assembly-workbench` | `hybrid` | Interactive (parametric socket/peg + drawer) | `default`, `newton`* | Canonical tabletop precision & industrial assembly workcell: procedural hollow socket plate (`hole_shape`, `clearance_mm`), matching peg/pins/blocks, `PlasticTray`, `ContainerMetal`, articulated `Drawer` |
+| `locomotion-terrain-course` | `procedural` | Static terrain + obstacle corridor | `default`, `newton`* | Canonical zero-download procedural locomotion terrain & curriculum grid (`flat`, `slope`, `stairs_up`, `stairs_down`, `stepping_stones`, `narrow_bridge`, `rough_heightfield`, `curriculum_grid`) compatible with `HeightScanner` & `TerrainCurriculum` |
 | `kitchen-appliance-workcell` | `hybrid` | Interactive (`5` joints) | `default`, `newton`* | Articulated microwave, sliding cabinet drawer, tabletop props, optional presentation shell |
 | `cabinet-storage-workcell` | `fragment` | Interactive (`1` joint) | `default`*, `newton` | Articulated sliding drawer workcell aligned with `drawer_storage/env.yaml` |
 | `tabletop-four-bases` | `procedural` | Interactive (`SceneRecipe`) | `default`, `newton`* | Seeded procedural tabletop layout with 4 support-base groups and manipulable props |
@@ -279,10 +290,10 @@ Every `SceneSpec` reports five **independent** capability-evidence axes:
 `rendering`, `physical_stepping`, `robot_interaction`, `task_execution`, and
 `rl_readiness` (each `verified`, `unverified`, `failed`, or `unsupported`).
 Passing rendering or stepping never implies robot interaction, task success, or
-RL readiness. Visual-only scenes mark physical dimensions `unsupported`, and
-`--headless` automatically skips optional presentation layers (such as the
-`DemoStudio` room shell on `kitchen-appliance-workcell`) unless
-`--screenshot` is requested.
+RL readiness. `rl_readiness` is marked `verified` only after multi-environment
+(`--num-envs > 1`) stepping and batched reset pass. Visual-only scenes mark
+physical dimensions `unsupported`, and `--headless` automatically skips
+optional presentation packs unless `--screenshot` is requested.
 
 Saved demo presets (`embodichain playground demo list`) pair a scene or
 robot-policy scenario with explicit physical assumptions (for example, the

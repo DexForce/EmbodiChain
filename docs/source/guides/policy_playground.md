@@ -448,6 +448,57 @@ result = run_demo_playground(
 )
 ```
 
+### Consume Reusable Scenes in Gym, Expansion Engine, and GenSim
+
+Because `SceneProvider` and its optional capability protocols
+(`ProceduralSceneProvider`, `ExpandableSceneProvider`,
+`GenSimEditableSceneProvider`) live in policy-free
+`embodichain.lab.sim.scene.provider`, Gym environments, Expansion Engine hosts,
+and GenSim pipelines consume any registered scene directly without importing
+`embodichain.lab.policy` or `embodichain.extensions.playground`:
+
+1. **Direct Gym deployment (`scene.id` + `embodiment.anchor`)** — Reference any
+   registered physical scene inside a runnable Gym YAML while preserving the
+   file-owned `physics` backend and merging task-specific objects by UID:
+
+   ```yaml
+   physics: newton
+   scene:
+     id: industrial-assembly-workbench
+     params:
+       hole_shape: hex
+       clearance_mm: 1.5
+     seed: 7
+     include_presentation: false
+     exclude_uids: [sleeve_1]
+   embodiment:
+     component: embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml
+     anchor: robot_mount_front
+   ```
+
+2. **Expansion Engine bridge (`prepare_scene_expansion`)** — Convert any
+   scene's declared `expansion_presets` into a ready `FixedSceneCandidateSource`
+   for `SimulationSceneExpansionHost` or `ExpansionEngine`:
+
+   ```python
+   from embodichain.lab.sim.scene import prepare_scene_expansion
+
+   bundle = prepare_scene_expansion(
+       "industrial-assembly-workbench",
+       preset_id="parts_tray_randomization",
+       seed=7,
+       candidate_count=16,
+   )
+   source = bundle.candidate_source
+   ```
+
+3. **Bidirectional GenSim bridge (`export-gensim` & `load_gensim_scene_spec`)** —
+   Export any `GenSimEditableSceneProvider` scene into portable
+   `scene_export/` (`scene_config.json`, `scene_graph.json`, editable Y-up
+   GLBs), or wrap any local GenSim export/USD/ZIP directly as a `SceneSpec` via
+   `embodichain.lab.sim.scene.load_gensim_scene_spec(path)` or
+   `embodichain playground run --gensim <path>`.
+
 ### Register a Scene or Demo Preset
 
 1. **Official or third-party entry points**: Expose pure-metadata mappings via
@@ -456,14 +507,16 @@ result = run_demo_playground(
    Catalog modules must stay free of `torch`, `dexsim`, `open3d`,
    `embodichain.data`, and `embodichain.lab` imports at import time.
 2. **Standalone YAML manifests (`schema_version: 1`)**: Pass
-   `--manifest ./my_scene.yaml` to `embodichain playground scene {info,prepare,validate}`
-   or `embodichain playground run --scene-manifest ./my_scene.yaml` (and
-   `--demo-manifest` for demo presets), or load them in Python via
-   `load_scene_manifest()` and `load_demo_manifest()`.
-3. **Custom `SceneProvider`**: Implement `artifact_status`, `prepare`, and
-   `build_scene` returning a `SceneBuildResult` (`usd_cfg`, `fragment`,
-   `presentation_fragment`, `recipe`, `lights`, `camera_eye_target`).
-   Optional visual shells belong in `presentation_fragment` so headless physics
-   skips them cleanly.
+   `--manifest ./my_scene.yaml` to `embodichain playground scene {info,prepare,validate,export-gensim}`,
+   or load them in Python via `load_scene_manifest()` and `load_demo_manifest()`.
+3. **Custom `SceneProvider`**: Implement `embodichain.lab.sim.scene.SceneProvider`
+   (`artifact_status`, `prepare`, `build_scene`) returning a `SceneBuildResult`
+   (`usd_cfg`, `fragment`, `presentation_fragment`, `recipe`, `terrain_data`,
+   `lights`, `camera_eye_target`, `regions`, `fingerprint`), and optionally
+   implement `ProceduralSceneProvider`, `ExpandableSceneProvider`, and
+   `GenSimEditableSceneProvider`. Optional visual shells belong in
+   `presentation_fragment` so headless physics skips them cleanly.
 
-See {doc}`/api_reference/policy_composition` for the complete Python API.
+See {doc}`/api_reference/policy_composition` and
+{doc}`/api_reference/embodichain/embodichain.lab.sim.scene` for the complete
+Python API.

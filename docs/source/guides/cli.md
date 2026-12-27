@@ -338,18 +338,22 @@ embodichain playground run --config my_robot_policy.yaml
 embodichain playground run rp1-partymimic-sparse5 --scenario step-up --headless
 embodichain playground run --robot MicroDuck --scenario roulade
 
-# List, inspect, prepare, validate, and run reusable scenes
+# List, inspect, prepare, validate, export, and run reusable scenes
 embodichain list-scene
 embodichain playground scene list --interactive --json
-embodichain playground scene info kitchen-appliance-workcell --no-cache-check
-embodichain playground scene prepare kitchen-appliance-workcell
-embodichain playground scene validate kitchen-appliance-workcell --runtime --offline
-embodichain playground run --scene tabletop-four-bases --seed 7 --headless --simulate --steps 40 --check-reset
+embodichain playground scene info robocasa-kitchen --no-cache-check
+embodichain playground scene prepare industrial-assembly-workbench
+embodichain playground scene validate industrial-assembly-workbench \
+  --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
+embodichain playground scene export-gensim industrial-assembly-workbench --output ./exports/assembly
+embodichain playground run --scene locomotion-terrain-course \
+  --scene-params '{"terrain_type":"curriculum_grid"}' --headless --simulate --steps 40 --check-reset
+embodichain playground run --gensim ./exports/assembly --headless --simulate --steps 40
 
 # List, inspect, and run saved demo presets
 embodichain playground demo list
 embodichain playground demo info rp1-carry-step
-embodichain playground run --demo kitchen-workcell-preview --headless --offline
+embodichain playground run --demo industrial-assembly-preview --headless --offline
 ```
 
 Cold `playground list`, `list-policy`, `list-scene`, `playground scene list`,
