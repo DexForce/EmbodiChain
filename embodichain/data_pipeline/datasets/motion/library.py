@@ -38,6 +38,27 @@ from .archive import (
 __all__ = ["MotionLibrary"]
 
 
+def _compact_column(
+    key: str, values: np.ndarray, device: torch.device
+) -> torch.Tensor:
+    """Upload bounded slices directly into final storage, without an FP32 device bank."""
+    dtype = torch.float32 if key == "pos" else torch.float16
+    dest = torch.empty(values.shape, dtype=dtype, device=device)
+    for start in range(0, len(values), 65536):
+        # Do not narrow quaternions before normalization: inputs need not be unit.
+        block = np.ascontiguousarray(values[start : start + 65536], dtype=np.float32)
+        if key == "quat":
+            block = block / np.linalg.norm(block.astype(np.float64), axis=-1, keepdims=True)
+        if dtype == torch.float16:
+            with np.errstate(over="raise"):
+                try:
+                    block = block.astype(np.float16)
+                except FloatingPointError as exc:
+                    raise ValueError(f"Motion {key} exceeds compact FP16 range") from exc
+        dest[start : start + len(block)].copy_(torch.from_numpy(block), non_blocking=True)
+    return dest
+
+
 class MotionLibrary:
     """Own floating-base reference states and query them on the target device.
 
@@ -59,6 +80,9 @@ class MotionLibrary:
         fps: Sampling frequency in Hz.
         quaternion_order: Input quaternion convention; outputs always use XYZW.
         device: Device for resident data and frame indices.
+        compact: Keep root positions in float32 and all other fields in float16.
+            Intended for training. Queries return float32 with normalized quaternions.
+            The content digest identifies the original archive before quantization.
     """
 
     def __init__(
@@ -72,6 +96,7 @@ class MotionLibrary:
         *,
         quaternion_order: Literal["xyzw", "wxyz"] = "xyzw",
         device: str | torch.device = "cpu",
+        compact: bool = False,
     ) -> None:
         self.names = tuple(str(n) for n in names)
         self.joint_names = tuple(joint_names)
@@ -113,13 +138,19 @@ class MotionLibrary:
         self.content_digest = _motion_digest(
             columns, self.names, self.joint_names, lengths_array.tolist(), self.fps
         )
-        self._states = {
-            k: torch.tensor(v, device=self.device, dtype=torch.float32)
-            for k, v in columns.items()
-        }
-        self._states["quat"] = torch.nn.functional.normalize(
-            self._states["quat"], dim=-1
-        )
+        self.compact = compact
+        if compact:
+            self._states = {
+                k: _compact_column(k, v, self.device) for k, v in columns.items()
+            }
+        else:
+            self._states = {
+                k: torch.tensor(v, device=self.device, dtype=torch.float32)
+                for k, v in columns.items()
+            }
+            self._states["quat"] = torch.nn.functional.normalize(
+                self._states["quat"], dim=-1
+            )
 
     @staticmethod
     def clip_count(path: str | Path) -> int:
@@ -135,6 +166,7 @@ class MotionLibrary:
         *,
         quaternion_order: Literal["xyzw", "wxyz"],
         device: str | torch.device = "cpu",
+        compact: bool = False,
         clips: Sequence[str] | None = None,
     ) -> MotionLibrary:
         """Load packed qpos/qvel clips, optionally selecting a named subset.
@@ -155,6 +187,7 @@ class MotionLibrary:
             fps,
             quaternion_order=quaternion_order,
             device=device,
+            compact=compact,
         )
 
     @classmethod
@@ -166,6 +199,7 @@ class MotionLibrary:
         source_fps: float = 30.0,
         target_fps: float = 50.0,
         device: str | torch.device = "cpu",
+        compact: bool = False,
     ) -> MotionLibrary:
         """Read headerless XYZ/XYZW/joint CSV clips and resample on the CPU.
 
@@ -200,12 +234,17 @@ class MotionLibrary:
             joint_names,
             target_fps,
             device=device,
+            compact=compact,
         )
 
     def _packed_columns(self, span: slice, keys: tuple[str, ...]) -> np.ndarray:
-        return np.column_stack(
-            [self._states[k][span].detach().cpu().numpy() for k in keys]
-        )
+        columns = []
+        for key in keys:
+            values = self._states[key][span].detach().cpu().float()
+            if self.compact and key == "quat":
+                values = torch.nn.functional.normalize(values, dim=-1)
+            columns.append(values.numpy())
+        return np.column_stack(columns)
 
     def positions(self, span: slice = slice(None)) -> np.ndarray:
         """Export root XYZ, XYZW and ordered joint positions on the CPU."""
@@ -240,6 +279,9 @@ class MotionLibrary:
             )
             for k, v in self._states.items()
         }
+        if self.compact:
+            state = {key: value.float() for key, value in state.items()}
+            state["quat"] = torch.nn.functional.normalize(state["quat"], dim=-1)
         state["rot"] = matrix_from_quat(state["quat"])
         return state
 
