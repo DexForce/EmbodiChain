@@ -226,8 +226,12 @@ def test_newton_reset_clears_both_arms_only_in_selected_world(
             assert drawer.get_qpos()[:, 0].tolist() == pytest.approx(
                 [0.08, 0.0], abs=1e-6
             )
+            # Teleporting a measured state must not retarget the drawer drive.
+            reset_target = torch.zeros_like(drawer.get_qpos())
+            torch.testing.assert_close(drawer.get_qpos(target=True), reset_target)
             replay.step(None)
             torch.testing.assert_close(env.robot.get_qpos(target=True), command)
+            torch.testing.assert_close(drawer.get_qpos(target=True), reset_target)
     finally:
         env.close()
 
