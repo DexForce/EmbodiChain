@@ -1456,11 +1456,14 @@ def validate_scene_spec(
             runtime_result = session.run()
             assert session.sim is not None
 
-            # Verify live entity presence & articulation joint matching for non-USD scenes.
+            # Verify live entity presence & articulation joint matching for non-USD builds.
             live_by_uid = {str(row.get("uid")): row for row in runtime_result.entities}
             missing_live: list[str] = []
             missing_joints: list[str] = []
-            if spec.kind != "usd":
+            is_usd_build = spec.kind == "usd" or (
+                session._build is not None and session._build.usd_cfg is not None
+            )
+            if not is_usd_build and not effective_params:
                 for entity in spec.entities:
                     if entity.kind == "visual" and not run_opts.use_presentation:
                         continue

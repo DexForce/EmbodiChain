@@ -57,25 +57,26 @@ def _variants_from_recipe(
     from embodichain.lab.sim.scene import generate
     from embodichain.lab.sim.scene.expansion import (
         FixedSceneCandidateSource,
+        SceneExpansionCfg,
         ScenePoseChange,
-        SceneVariant,
     )
 
     movable_filter = (
         set(preset.movable_entity_ids) if preset and preset.movable_entity_ids else None
     )
-    variants: list[SceneVariant] = []
+    candidate_lists: list[tuple[ScenePoseChange, ...]] = []
+    observed_movable: set[str] = set()
     for idx in range(candidate_count):
         sample_seed = int(seed) + idx
         gen = generate(recipe, seed=sample_seed)
         if gen.fragment is None:
             continue
-        changes = []
+        changes: list[ScenePoseChange] = []
         for cfg in gen.fragment.entities:
             uid = str(cfg.uid)
             if movable_filter is not None and uid not in movable_filter:
                 continue
-            if getattr(cfg, "body_type", None) == "static":
+            if movable_filter is None and getattr(cfg, "body_type", None) == "static":
                 continue
             mat = np.eye(4, dtype=np.float64)
             mat[:3, :3] = Rotation.from_euler(
@@ -84,26 +85,28 @@ def _variants_from_recipe(
             mat[:3, 3] = np.asarray(
                 getattr(cfg, "init_pos", (0.0, 0.0, 0.0)), dtype=np.float64
             )
-            changes.append(ScenePoseChange(entity_id=uid, pose=mat))
-        if not changes:
-            continue
-        variants.append(
-            SceneVariant(
-                parent_scene_id=spec.scene_id,
-                seed=sample_seed,
-                ordinal=len(variants),
-                pose_changes=tuple(changes),
-                metadata={
-                    "preset_id": preset.preset_id if preset else "recipe_default",
-                    "recipe_id": recipe.recipe_id,
-                },
-            )
-        )
-    if not variants:
+            changes.append(ScenePoseChange(entity_uid=uid, arena_pose=mat))
+            observed_movable.add(uid)
+        if changes:
+            candidate_lists.append(tuple(changes))
+    if not candidate_lists:
         raise RuntimeError(
             f"Scene {spec.scene_id!r} recipe produced no valid expansion variants."
         )
-    return FixedSceneCandidateSource(variants)
+    exp_cfg = SceneExpansionCfg(
+        seed=int(seed),
+        max_candidates=len(candidate_lists),
+        movable_entity_ids=tuple(sorted(observed_movable)),
+    )
+    return FixedSceneCandidateSource(
+        exp_cfg,
+        spec.scene_id,
+        candidate_lists,
+        metadata=(
+            ("preset_id", preset.preset_id if preset else "recipe_default"),
+            ("recipe_id", str(recipe.recipe_id)),
+        ),
+    )
 
 
 def prepare_scene_expansion(

@@ -48,18 +48,19 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
     """Serialize a :class:`ShapeCfg` into a Gym-compatible dictionary."""
     from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
 
+    out: dict[str, Any]
     if isinstance(shape, CubeCfg):
-        return {"shape_type": "Cube", "size": [float(v) for v in shape.size]}
-    if isinstance(shape, SphereCfg):
-        return {"shape_type": "Sphere", "radius": float(shape.radius)}
-    if isinstance(shape, CylinderCfg):
-        return {
+        out = {"shape_type": "Cube", "size": [float(v) for v in shape.size]}
+    elif isinstance(shape, SphereCfg):
+        out = {"shape_type": "Sphere", "radius": float(shape.radius)}
+    elif isinstance(shape, CylinderCfg):
+        out = {
             "shape_type": "Cylinder",
             "radius": float(shape.radius),
             "height": float(shape.height),
         }
-    if isinstance(shape, MeshCfg):
-        out: dict[str, Any] = {"shape_type": "Mesh"}
+    elif isinstance(shape, MeshCfg):
+        out = {"shape_type": "Mesh"}
         if shape.fpath:
             out["fpath"] = str(shape.fpath)
         if shape.vertices is not None and shape.triangles is not None:
@@ -75,10 +76,19 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
                     )
                 }
             )
-        return out
-    if hasattr(shape, "to_dict"):
-        return dict(shape.to_dict())
-    raise TypeError(f"Unsupported scene shape config for Gym export: {type(shape)!r}")
+    elif hasattr(shape, "to_dict"):
+        out = dict(shape.to_dict())
+    else:
+        raise TypeError(
+            f"Unsupported scene shape config for Gym export: {type(shape)!r}"
+        )
+    if (
+        getattr(shape, "visual_material", None) is not None
+        and "visual_material" not in out
+        and hasattr(shape.visual_material, "to_dict")
+    ):
+        out["visual_material"] = shape.visual_material.to_dict()
+    return out
 
 
 def _rigid_to_gym_dict(cfg: Any) -> dict[str, Any]:

@@ -182,6 +182,57 @@ DEMO_PRESETS: dict[str, dict[str, Any]] = {
         "source": "official",
         "status": "verified",
     },
+    "robocasa-kitchen-preview": {
+        "demo_id": "robocasa-kitchen-preview",
+        "title": "RoboCasa Kitchen · Household & Mobile Manipulation",
+        "description": (
+            "Preview the canonical L-shaped household kitchen (articulated microwave, "
+            "under-counter cabinet, storage drawer, island, and kitchen props) with "
+            "deterministic stepping and optional studio shell."
+        ),
+        "scene_id": "robocasa-kitchen",
+        "presentation": "demo-studio",
+        "physics_backend": "newton",
+        "seed": 0,
+        "runtime_defaults": {"simulate": True, "steps": 60},
+        "tags": ("scene", "household", "kitchen", "robocasa", "mobile-manipulation"),
+        "source": "official",
+        "status": "verified",
+    },
+    "industrial-assembly-preview": {
+        "demo_id": "industrial-assembly-preview",
+        "title": "Industrial Assembly Workbench · Precision Peg-in-Hole",
+        "description": (
+            "Preview the canonical industrial assembly workbench with procedural "
+            "hollow socket fixture plate, precision peg, component trays, and "
+            "articulated tool drawer."
+        ),
+        "scene_id": "industrial-assembly-workbench",
+        "presentation": "demo-studio",
+        "physics_backend": "newton",
+        "seed": 0,
+        "runtime_defaults": {"simulate": True, "steps": 60},
+        "tags": ("scene", "tabletop", "assembly", "industrial", "precision"),
+        "source": "official",
+        "status": "verified",
+    },
+    "locomotion-course-preview": {
+        "demo_id": "locomotion-course-preview",
+        "title": "Locomotion Terrain Course · Procedural Curriculum Grid",
+        "description": (
+            "Preview the zero-download procedural locomotion curriculum grid "
+            "(slopes, stairs, stepping stones, rough heightfield) with outdoor "
+            "lighting and obstacle corridor."
+        ),
+        "scene_id": "locomotion-terrain-course",
+        "presentation": "outdoor-studio",
+        "physics_backend": "newton",
+        "seed": 0,
+        "runtime_defaults": {"simulate": True, "steps": 40},
+        "tags": ("scene", "locomotion", "terrain", "curriculum", "procedural"),
+        "source": "official",
+        "status": "verified",
+    },
     "tabletop-four-bases-layout": {
         "demo_id": "tabletop-four-bases-layout",
         "title": "Tabletop Four Bases · Seeded SceneRecipe Layout",

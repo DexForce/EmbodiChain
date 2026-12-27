@@ -299,10 +299,14 @@ def load_gensim_scene_spec(
             for entry in cfg.get(section, ()):
                 uid = str(entry["uid"])
                 body_type = str(entry.get("body_type", default_body))
-                mass = (
-                    entry.get("attrs", {}).get("mass_props", {}).get("mass")
+                attrs_raw = (
+                    entry.get("attrs")
                     if isinstance(entry.get("attrs"), Mapping)
-                    else None
+                    else {}
+                )
+                mass_props = attrs_raw.get("mass_props")
+                mass = (
+                    mass_props.get("mass") if isinstance(mass_props, Mapping) else None
                 )
                 entities.append(
                     SceneEntityDecl(
@@ -800,7 +804,7 @@ class GenSimSceneProvider:
             movable_entity_ids=tuple(movable),
         )
         policy = SceneRandomizationPolicyCfg(
-            backend="slsqp", device="cpu", seed=options.seed or 0, candidate_count=8
+            backend="batched", device="cpu", collision_margin_m=0.01
         )
         return layout_input, policy
 
@@ -816,6 +820,7 @@ class GenSimSceneProvider:
     ) -> Any:
         from embodichain.lab.sim.scene.expansion import (
             FixedSceneCandidateSource,
+            SceneExpansionCfg,
             generate_scene_variants,
             prepare_scene_randomization,
         )
@@ -823,12 +828,24 @@ class GenSimSceneProvider:
         layout_input, policy = self.export_layout_input(
             spec, artifacts=artifacts, options=options, preset_id=preset_id
         )
-        policy.seed = int(seed)
-        policy.candidate_count = int(candidate_count)
-        policy.max_attempts = max(int(candidate_count) * 8, 32)
         prepared = prepare_scene_randomization(layout_input, policy)
-        batch = generate_scene_variants(prepared, policy)
-        return FixedSceneCandidateSource(batch.variants)
+        batch = generate_scene_variants(
+            prepared,
+            seed=int(seed),
+            candidate_count=int(candidate_count),
+            max_attempts=max(int(candidate_count) * 8, 32),
+        )
+        exp_cfg = SceneExpansionCfg(
+            seed=int(seed),
+            max_candidates=max(1, len(batch.variants)),
+            movable_entity_ids=tuple(layout_input.movable_entity_ids),
+        )
+        return FixedSceneCandidateSource(
+            exp_cfg,
+            spec.scene_id,
+            [variant.pose_changes for variant in batch.variants],
+            metadata=(("preset_id", preset_id or "gensim_layout"),),
+        )
 
     def export_editable_gensim(
         self,
