@@ -1,5 +1,8 @@
 # Motion tracking on Unitree G1, DexForce H1 and RoboParty RP1
 
+[Curriculum comparison protocol](curricula.md)
+
+
 Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track motion
 references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the robot and method. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
