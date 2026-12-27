@@ -438,7 +438,7 @@ class CaseOutcome:
     joint_bounds_satisfied: bool
     velocity_satisfied: bool | None
     acceleration_satisfied: bool | None
-    limits_satisfied: bool
+    limits_satisfied: bool | None
     max_vel_ratio: float | None
     max_acc_ratio: float | None
     jerk_rms_rad_s3: float | None
@@ -477,7 +477,7 @@ class MethodSummary:
     num_rows: int
     success_rate: float
     reachable_goal_rate: float
-    limits_satisfied_rate: float
+    limits_satisfied_rate: float | None
     self_collision_free_rate: float
     env_collision_free_rate: float
     hold_stable_rate: float | None

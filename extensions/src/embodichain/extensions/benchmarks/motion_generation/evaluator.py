@@ -287,7 +287,7 @@ def _evaluate_common(
             vel_ok: bool | None = None
             acc_ok: bool | None = None
             jerk_rms: float | None = None
-            limits_ok = joint_bounds_ok
+            limits_ok: bool | None = None if joint_bounds_ok else False
         else:
             vel_fd, acc_fd, jerk_fd, zero_jump = _compact_divided_differences(
                 q_row64, dt_row64

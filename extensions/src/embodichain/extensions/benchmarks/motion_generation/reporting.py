@@ -46,6 +46,11 @@ def _min_val(values: Sequence[float | None]) -> float | None:
     return min(clean) if clean else None
 
 
+def _timed_limits_rate(rows: Sequence[CaseOutcome]) -> float | None:
+    timed = [r for r in rows if r.timing_is_solved and r.limits_satisfied is not None]
+    return sum(1 for r in timed if r.limits_satisfied) / len(timed) if timed else None
+
+
 def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
     n = len(rows)
     if n == 0:
@@ -61,7 +66,7 @@ def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
             if reach_rows
             else None
         ),
-        "limits_satisfied_rate": sum(1 for r in rows if r.limits_satisfied) / n,
+        "limits_satisfied_rate": _timed_limits_rate(rows),
         "self_collision_free_rate": sum(1 for r in rows if r.self_collision_free) / n,
         "hold_stable_rate": (
             sum(1 for r in hold_rows if r.hold_stable) / len(hold_rows)
@@ -103,7 +108,7 @@ def summarize_method_outcomes(
             num_rows=0,
             success_rate=0.0,
             reachable_goal_rate=0.0,
-            limits_satisfied_rate=0.0,
+            limits_satisfied_rate=None,
             self_collision_free_rate=0.0,
             env_collision_free_rate=0.0,
             hold_stable_rate=None,
@@ -148,7 +153,7 @@ def summarize_method_outcomes(
             if reach_rows
             else 0.0
         ),
-        limits_satisfied_rate=sum(1 for r in outcomes if r.limits_satisfied) / n,
+        limits_satisfied_rate=_timed_limits_rate(outcomes),
         self_collision_free_rate=sum(1 for r in outcomes if r.self_collision_free) / n,
         env_collision_free_rate=sum(1 for r in outcomes if r.env_collision_free) / n,
         hold_stable_rate=(
@@ -350,8 +355,12 @@ def compare_reports(
                 "success_rate_delta": cand["success_rate"] - ref["success_rate"],
                 "reachable_goal_rate_delta": cand["reachable_goal_rate"]
                 - ref["reachable_goal_rate"],
-                "limits_satisfied_rate_delta": cand["limits_satisfied_rate"]
-                - ref["limits_satisfied_rate"],
+                "limits_satisfied_rate_delta": (
+                    cand["limits_satisfied_rate"] - ref["limits_satisfied_rate"]
+                    if cand.get("limits_satisfied_rate") is not None
+                    and ref.get("limits_satisfied_rate") is not None
+                    else None
+                ),
                 "self_collision_free_rate_delta": cand["self_collision_free_rate"]
                 - ref["self_collision_free_rate"],
                 "mean_duration_s_delta": (

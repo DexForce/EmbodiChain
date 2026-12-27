@@ -984,11 +984,22 @@ def test_nmg_nominal_defaults_to_unretimed_and_separates_geometric_verdict() -> 
     out = planner.plan(case)
     assert out.timing_is_solved is False
     (res,) = evaluate_offline_output(case, out, robot, method_id="nmg_nominal")
+    from embodichain.extensions.benchmarks.motion_generation.reporting import (
+        summarize_method_outcomes,
+    )
+
     assert res.timing_is_solved is False
     assert res.success
     assert res.failure_reason is None
+    assert res.joint_bounds_satisfied is True
     assert res.velocity_satisfied is None
+    assert res.acceleration_satisfied is None
+    assert res.limits_satisfied is None
     assert res.trajectory_duration_s is None
+
+    nom_spec = MethodSpec(id="nmg_nominal", adapter="nmg_nominal", mode="offline")
+    nom_summary = summarize_method_outcomes("s", "piper", nom_spec, [res])
+    assert nom_summary.limits_satisfied_rate is None
 
 
 def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
