@@ -127,6 +127,15 @@ def training_identity(
         "gym": gym,
         "reflection": reflection,
         "model_weights": env.profile.model_weights,
+        "clearance": (
+            env.profile.clearance
+            if (
+                env.motion_cfg.start_gap
+                or config["workflow"]["method"]["actor_cost"]["leg_weight"]
+                or config["workflow"]["method"]["actor_cost"]["body_weight"]
+            )
+            else None
+        ),
         "motion": motion_identity(env.motion),
         "corpus_digest": corpus_digest,
         "training": canonical_recipe(config),

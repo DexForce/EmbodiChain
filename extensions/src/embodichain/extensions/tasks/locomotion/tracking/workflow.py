@@ -102,9 +102,18 @@ def train(
     clips: list[str] | None = None,
     quaternion_order: str | None = None,
     evaluate_final: bool | None = None,
+    max_wall_seconds: float | None = None,
+    started_at: float | None = None,
 ) -> dict[str, Any]:
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
+
+    if started_at is None:
+        started_at = time.perf_counter()
+    if max_wall_seconds is not None and (
+        not math.isfinite(max_wall_seconds) or max_wall_seconds <= 0
+    ):
+        raise ValueError("Wall budget must be finite and positive")
 
     recipe = compose(config, config_path.absolute().parent)
     flow = recipe["workflow"]
@@ -161,7 +170,12 @@ def train(
                 )
                 learner = state["learner"] if "learner" in state else state["model"]
                 session.model.load_state_dict(learner["model"])
-            return session.run(cap=eval_cap, target=target)
+            return session.run(
+                cap=eval_cap,
+                target=target,
+                started_at=started_at,
+                max_wall_seconds=max_wall_seconds,
+            )
         finally:
             session.close()
 

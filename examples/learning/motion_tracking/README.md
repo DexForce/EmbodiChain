@@ -1,8 +1,5 @@
 # Motion tracking on Unitree G1, DexForce H1 and RoboParty RP1
 
-[Curriculum comparison protocol](curricula.md)
-
-
 Train a 29-joint Unitree G1, a 31-joint DexForce H1 or a 28-joint RoboParty RP1 to track motion
 references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the robot and method. The training loop fits a Robot World Model (RWM) to
 measured transitions and uses APG Actor-Critic to update a policy through
@@ -338,8 +335,8 @@ orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. The two compact
-presets select the EMA actor from `latest.pt` after the first successful
+The evaluator reads the observation mode saved during training. BlinkMimic, XMimic v2 and MimicNow
+select the EMA actor from `latest.pt` after the first successful
 policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
 Numbered snapshots and `last.pt` store that actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
@@ -383,7 +380,7 @@ embodichain eval-policy outputs/h1-full --checkpoint latest
 | BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
-All methods use 4,096 environments, 64 prefill collections and a 32-step
+These three controls use 4,096 environments, 64 prefill collections and a 32-step
 imagined horizon. SuperMimic uses the baseline APG actor-critic and learned
 kinematic dynamics. The compact methods use structured dynamics, signed
 reflection, hidden-layer Muon, Adam and an averaged actor. Under `workflow.execution`,
@@ -417,6 +414,14 @@ The actor normalizers pool mirrored moments. A quarter of the dynamics batch
 prefers windows with a tilted reference within the next second, bounded by
 clip ends. It schedules 18,000 policy updates and 90,000 world-model updates.
 Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE).
+
+### Train with a motion curriculum
+
+The original `blinkmimic` preset still selects first-generation BlinkMimic.
+Use `mimicnow` or `blinkmimic_v2` for the experimental curricula. The
+[setup, ablations and comparison protocol](curricula.md) cover training
+budgets, scoring the frozen world model against physical failures, the
+actor selected for export and restrictions on resuming a run.
 
 ### Compare G1, H1 and RP1
 

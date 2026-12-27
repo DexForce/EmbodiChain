@@ -267,7 +267,7 @@ def resolved_session(monkeypatch):
                 config=config, gym=resolved.gym, folder=folder, resume=resume
             )
 
-        def run(self, *, cap, target):
+        def run(self, *, cap, target, started_at=None, max_wall_seconds=None):
             return dict(self.inputs, cap=cap, target=target)
 
         def close(self):
@@ -1054,10 +1054,60 @@ def test_mirror_keeps_measurement_and_target_in_one_frame() -> None:
     torch.testing.assert_close(windows["state"], state)
 
 
-def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
+@pytest.mark.parametrize("singular", [False, True])
+def test_soap_uses_actor_groups_and_resumes_across_basis_refresh(
+    singular: bool, monkeypatch
+) -> None:
+    from copy import deepcopy
+
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.soap import (
+        ActorSOAP,
+    )
+
+    def build(actor):
+        adam = torch.optim.Adam(actor.parameters(), lr=0.01, betas=(0.9, 0.95))
+        return ActorSOAP(actor, adam, precondition_every=2)
+
+    if singular:
+        # Force the repeated-eigenvalue failure seen with short H1/RP1 windows.
+        def fail(gram):
+            raise torch.linalg.LinAlgError("rank deficient")
+
+        monkeypatch.setattr(torch.linalg, "eigh", fail)
+    actor = torch.nn.Module()
+    actor.encoder = torch.nn.Linear(3, 2)
+    actor.decoder = torch.nn.Linear(2, 1)
+    optimizer = build(actor)
+    before = deepcopy(actor)
+    for p in actor.parameters():
+        p.grad = torch.ones_like(p)
+    optimizer.step()
+    torch.testing.assert_close(actor.encoder.weight, before.encoder.weight - 0.001)
+    torch.testing.assert_close(actor.decoder.bias, before.decoder.bias - 0.01)
+    assert optimizer.state[actor.encoder.bias]["bases"] == {}
+    bases = optimizer.state[actor.encoder.weight]["bases"]
+    assert not torch.equal(bases[0], torch.eye(2))
+    clone = deepcopy(actor)
+    restored = build(clone)
+    restored.load_state_dict(deepcopy(optimizer.state_dict()))
+    torch.manual_seed(52)
+    for _ in range(3):
+        for p, q in zip(actor.parameters(), clone.parameters(), strict=True):
+            p.grad = q.grad = torch.randn_like(p)
+        optimizer.step()
+        restored.step()
+    for p, q in zip(actor.parameters(), clone.parameters(), strict=True):
+        torch.testing.assert_close(p, q, atol=0, rtol=0)
+        for basis in optimizer.state[p]["bases"].values():
+            torch.testing.assert_close(basis.T @ basis, torch.eye(basis.shape[0]))
+
+
+@pytest.mark.parametrize("average", [False, True])
+def test_actor_commutes_with_mirror_after_optimizer_update(average) -> None:
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
         TiedActor,
         Mirror,
+        actor_reflection,
     )
     from embodichain.extensions.models.policy.motion_tracking import (
         MotionTrackingPolicy,
@@ -1075,7 +1125,8 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
             decoder_hidden=(8,),
         )
     ).actor
-    mirror = Mirror(([1, 0], [-1.0, -1.0]), torch.device("cpu"))
+    mapping = ([1, 0], [-1.0, -1.0])
+    mirror = Mirror(mapping, torch.device("cpu"))
     task = SimpleNamespace(
         reference_orientation_history=True,
         xy_feedback=False,
@@ -1086,16 +1137,23 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
         TiedActor(actor, mirror, task)
     task.reference_weight.zero_()
     tied = TiedActor(actor, mirror, task)
+    if average:
+        cfg = actor.cfg.to_dict()
+        cfg["reflection"] = actor_reflection(task, mapping)
+        actor = MotionTrackingPolicy(MotionTrackingPolicyCfg(**cfg)).actor
     sample = torch.randn(4, 74)
     history, goal = sample.split((36, 38), -1)
     actor.obs_norm.update(history)
     actor.goal_norm.update(goal)
-    tied.normalize(actor)
+    if not average:
+        tied.normalize(actor)
     opt = torch.optim.Adam(actor.parameters(), lr=0.01)
     actor(sample).sum().backward()
-    tied.project(gradients=True)
+    if not average:
+        tied.project(gradients=True)
     opt.step()
-    tied.project()
+    if not average:
+        tied.project()
 
     def reflect(x, m):
         return x[:, m[0]] * m[1]
@@ -1264,7 +1322,7 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
         num_updates=0, num_skipped_updates=0, update_once=update
     )
     cfg = {"enabled": True, "evaluation": "ema"}
-    world.workflow = {"method": {"ema": cfg}}
+    world.workflow = {"method": {"ema": cfg, "snapshots": {"count": 0}}}
     world.learning = SimpleNamespace(ema=ema)
 
     initial = policy.actor.weight.detach().clone()
@@ -1371,3 +1429,147 @@ def test_grouped_collection_resume_detects_missing_update(tmp_path):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows[::2]))
     with pytest.raises(ValueError, match="iteration prefix"):
         _trim_metrics(path, 10)
+
+
+def test_soft_budget_exports_one_complete_boundary(tmp_path):
+    """Startup can already exceed the soft budget. Export a resumable policy."""
+    result = run_loop(
+        _Session(),
+        tmp_path,
+        {},
+        target=20,
+        save_every=0,
+        eval_every=0,
+        evaluate_final=True,
+        cap=None,
+        started_at=0.0,
+        max_wall_seconds=1e-6,
+    )
+    assert result["iteration"] == 1 and result["budget_overrun_seconds"] > 0
+    assert result["evaluation"]["reward"] == 1
+    for name in ("latest.pt", "last.pt"):
+        assert torch.load(tmp_path / name, weights_only=True)["num_updates"] == 1
+
+
+def test_recipe_uses_verified_mirror_pairs_only():
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        mirror_pairs,
+    )
+
+    split = SimpleNamespace(
+        names=("a", "a_M", "b", "b_M", "c", "c_M", "d", "d_M"),
+        groups=("a", "a", "b", "b", "c", "c2", "d", "d"),
+        sources=("x", "x", "x", "y", "x", "x", "x", "x"),
+        frames=(12, 12, 15, 15, 8, 8, 7, 9),
+    )
+    assert mirror_pairs(split).tolist() == [[0, 1]]
+
+
+def test_blink_second_generation_phases_and_checkpoint_average():
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+        TrackingMethod,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        Practice,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
+        snapshot_average,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._config import compose
+
+    spec = dict(
+        trainer={"gym_config": _deployment("g1")}, workflow={"preset": "blinkmimic_v2"}
+    )
+    flow = compose(spec, Path.cwd())["workflow"]
+    assert flow["collections"] * flow["updates_per_collect"] == 6500
+    method = TrackingMethod(flow)
+    method.boost = 1.0
+    method.algorithm = SimpleNamespace(cfg=SimpleNamespace(critic_epochs=5))
+    actor = torch.nn.Linear(1, 1, bias=False)
+    actor.register_buffer("count", torch.tensor(10))
+    opt = torch.optim.Adam(actor.parameters(), lr=1.0)
+    clock = SimpleNamespace(policy_updates=0, iterations=0)
+    for update, epochs in ((1999, 5), (2000, 5), (2999, 5), (3000, 1), (6500, 1)):
+        clock.policy_updates = update
+        method.update_rates(clock, [(opt, [1.0])], opt)
+        assert method.algorithm.cfg.critic_epochs == epochs
+    assert opt.param_groups[0]["lr"] == pytest.approx(0.3)
+    run = SimpleNamespace(
+        workflow=flow,
+        env=SimpleNamespace(device="cpu", curriculum=None),
+        policy=SimpleNamespace(actor=actor),
+        schedule=clock,
+    )
+    flow["method"]["starts"].update(deployment_share=0.0, exam_share=0.0)
+    flow["method"]["screen"]["every"] = 0
+    plan = Practice(run)
+    for i in range(1, 8):
+        clock.policy_updates = 100 * i
+        with torch.no_grad():
+            actor.weight.fill_(i)
+        plan.after(run, {"apg/skipped_update": float(i == 6)})
+    resumed = Practice(run)
+    resumed.load_state_dict(plan.state_dict())
+    policy = {
+        "actor.weight": actor.weight,
+        "actor.count": actor.count,
+        "critic.bias": torch.tensor(3.0),
+    }
+    result = snapshot_average(policy, resumed.snapshots, 5)
+    assert result["actor.weight"].item() == pytest.approx((2 + 3 + 4 + 5 + 7) / 5)
+    assert result["actor.count"].item() == 10
+    assert result["critic.bias"].item() == 3 and actor.weight.item() == 7
+
+
+def test_mimicnow_clock_triggers_only_on_measured_evidence():
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        Practice,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._config import compose
+
+    flow = compose(
+        dict(
+            trainer=dict(gym_config=_deployment("rp1")),
+            workflow=dict(preset="mimicnow"),
+        ),
+        Path.cwd(),
+    )["workflow"]
+    flow["method"]["starts"].update(memory_share=0.0, priority_share=0.0)
+    evidence = iter([100, 94, 81])
+    course = SimpleNamespace(
+        active_clips=lambda: next(evidence), observe_screen=lambda *args: None
+    )
+    run = SimpleNamespace(
+        workflow=flow,
+        env=SimpleNamespace(device="cpu", curriculum=course),
+        learning=SimpleNamespace(ema=None),
+        schedule=SimpleNamespace(policy_updates=0),
+        phase_times=dict(screen=0.0),
+        record=lambda *args: None,
+    )
+    plan = Practice(run)
+    plan.screen = SimpleNamespace(
+        run=lambda store: SimpleNamespace(
+            risk=torch.ones(200), peak_frame=torch.zeros(200)
+        )
+    )
+    for update in (450, 500, 550):
+        run.schedule.policy_updates = update
+        plan.after(run, {})
+    assert (plan.peak, plan.t0, plan.t1, plan.last_screen) == (100, 500, 550, 500)
+    assert plan.rate(550) == pytest.approx(3)
+    assert plan.rate(660) == pytest.approx(1)
+    assert plan.rate(1320) == pytest.approx(0.5)
+
+
+def test_actor_ema_preserves_discrete_reflection_indices():
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.ema import (
+        build_ema,
+    )
+
+    actor = torch.nn.Linear(4, 2)
+    actor.register_buffer("permutation", torch.arange(3000), persistent=False)
+    ema = build_ema(actor, dict(enabled=True, use_buffers=True, decay=0.9))
+    ema.update_parameters(actor)
+    ema.update_parameters(actor)
+    assert torch.equal(ema.module.permutation, actor.permutation)

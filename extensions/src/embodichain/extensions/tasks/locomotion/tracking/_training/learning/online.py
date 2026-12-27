@@ -44,7 +44,7 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.utils.optimizer import build_optimizer
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from ..._storage.checkpoint import evaluation_weights
+from ..._storage.checkpoint import evaluation_weights, snapshot_average
 from .ema import update_ema
 from .execution import run_graph, stage_path, compile_path
 
@@ -251,12 +251,19 @@ class OnlineWorld(ABC):
     def evaluation_weights(self) -> dict[str, Any]:
         """Export the evaluation actor and buffers without mutating the live policy."""
         ema = self.learning.ema
-        return evaluation_weights(
+        weights = evaluation_weights(
             self.policy.state_dict(),
             self.workflow["method"]["ema"],
             ema.state_dict() if ema is not None else None,
             self.trainer.num_updates,
             self.trainer.num_skipped_updates,
+        )
+
+        count = self.workflow["method"]["snapshots"]["count"]
+        return (
+            snapshot_average(weights, self.practice.snapshots, count)
+            if count
+            else weights
         )
 
     def bind_imagination(self, cfg: DifferentiableTrainerCfg, imagined: Any) -> None:

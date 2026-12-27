@@ -37,7 +37,7 @@ root, run a short training and evaluation check on one CUDA device.
    python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
 
 Use ``--agent supermimic``, ``--agent blinkmimic`` or ``--agent xmimic_v2``
-with any deployment. The full presets use 60,000 physical collections.
+with any deployment. These three controls default to 60,000 physical collections.
 For the packaged templates, pair ``train-rl --config`` with ``--gym-config``.
 The PPO smoke test uses ``agents/ppo.yaml``.
 
@@ -166,6 +166,50 @@ It uses the common full-clip protocol without LAFAN1 contact anchors.
 Inspect ``generalization.by_source`` for completion and coverage alongside
 root and body position RMSE in metres. Errors for early failures use only
 measured frames. A short prefix can have low error despite failing the clip.
+
+.. _tracking-curricula:
+
+Train and audit a motion curriculum
+-----------------------------------
+
+Choose ``--agent mimicnow`` or ``--agent blinkmimic_v2`` on any of the
+three deployments. ``blinkmimic`` retains the first-generation recipe.
+The new presets enable self-collision and a 1 cm initial leg gap target.
+Use the same physics and pose rule on every arm of a comparison.
+Compact training references keep the root position in FP32 and other
+columns in FP16. Physical evaluation and offline screening use FP32.
+
+From the checkout root, set ``bank`` to the prepared G1 corpus directory.
+
+.. code-block:: bash
+
+   ex=examples/learning/motion_tracking
+   task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+   bank=outputs/mixed/g1
+   out=outputs/g1-mimicnow
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent mimicnow      --corpus "$bank" --seed 0 --max-wall-seconds 900 --output "$out"
+   python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
+   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"      --fraction 0.15 --output "$out/screen.json"
+
+The wall limit is checked between collections. Check ``wall_seconds_to_export``
+and ``budget_overrun_seconds`` before comparing runs. Screening, construction,
+refill and saving count toward this time. Final physical evaluation is separate.
+Use ``--segment 0`` for uninterrupted predictions. A paired comparison
+requires the same complete training checkpoint, initial gap and training
+motions. Set ``--start-gap 0`` on both commands to evaluate raw starts.
+The report distinguishes motion-level and recording-level recall, false
+alarms, localization errors and the best attainable recall at the budget.
+Use ``--generalization`` only for a separate physical holdout evaluation.
+
+MimicNow uses physical crossing evidence, reverse practice, restored states,
+historical model windows and per-motion actor starts. A differentiable
+clearance cost affects the actor objective. BlinkMimic 2 begins physical
+full-clip attempts at 2,000 policy updates and adds predicted starts at
+3,000. Its default 6,500 policy updates correspond to 16,250 collections.
+The original reward remains the physical score. Both presets are
+EmbodiChain adaptations. See the
+`configuration and ablation examples <https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/curricula.md>`_
+for the independent sampling shares and export rules.
 
 .. _tracking-ablations:
 

@@ -34,7 +34,9 @@ from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 from embodichain.learning.rl.policies import build_policy
 
 from embodichain.learning.rl.env import build_learning_env
-from ..motion_model import model_error_weights, replay_motion_starts
+from ..motion_model import MotionModelStart, model_error_weights, replay_motion_starts
+from .learning.symmetry import actor_reflection
+from .practice import Practice, mirror_pairs
 from .._config import Deployment
 from .._storage.identity import training_identity
 from .learning.online import OnlineWorld, build_algorithm
@@ -116,6 +118,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     self.env.motion.content_digest,
                     self.env.motion.names,
                 )
+                if self.env.curriculum is not None:
+                    self.env.curriculum.set_mirror_pairs(mirror_pairs(corpus.train))
             self.env.reset(seed=flow["seed"])
             self._setup_learning()
             self.identity = training_identity(
@@ -165,6 +169,12 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 ),
                 "exploration": exploration_generator(e.device, flow["seed"]),
             }
+        self.practice = Practice(self)
+        self.phase_times["screen"] = 0.0
+        if flow["method"]["symmetry"]["average_actor"]:
+            block["cfg"]["reflection"] = actor_reflection(
+                e.task, e.profile.reflection()
+            )
         self.imagined = build_learning_env(
             "MotionTrackingModelRL",
             num_envs=batch,
@@ -175,13 +185,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             model=self.model,
             motion=e.motion,
             task=e.task,
-            start_provider=lambda: replay_motion_starts(
-                self.replay,
-                batch,
-                e.task,
-                e.motion,
-                generator=self.paired_generators.get("starts"),
-            ),
+            actor_cost=flow["method"]["actor_cost"],
+            profile=e.profile,
+            start_provider=self._sample_starts,
         )
         self._build_policy(block, self.imagined)
         self.learning.bind(
@@ -195,6 +201,19 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
+
+    def _sample_starts(self) -> MotionModelStart:
+        start = replay_motion_starts(
+            self.replay,
+            self.workflow["learning_batch"],
+            self.env.task,
+            self.env.motion,
+            generator=self.paired_generators.get("starts"),
+        )
+        starts = self.practice.starts
+        return (
+            start if starts is None else starts.mix(start, self.schedule.policy_updates)
+        )
 
     def _build_policy(self, block: dict, env: Any) -> None:
         self.policy = build_policy(
@@ -225,19 +244,46 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
+        course = self.env.curriculum
+        if course is not None:
+            course.set_progress(self.schedule.policy_updates)
         before = self.env.capture_transition_start()
         obs = self.env.policy_observation()
         self.policy.update_actor_normalization(obs)
         if self.learning.tied is not None:
             self.learning.tied.normalize(self.policy.actor)
+        action = self.policy.actor(obs)
+        exam = None
+        if course is not None and course.cfg.kind == "exam":
+            exam = course.exam_mask.clone()
+            history = self.env.clean_history.clone()
+            if self.learning.ema is not None and self.schedule.policy_updates >= max(
+                1, course.cfg.exam_start
+            ):
+                action = torch.where(
+                    exam[:, None], self.learning.ema.module(obs), action
+                )
         step = measure(
             self.env,
             self.replay,
             before,
-            self.policy.actor(obs),
+            action,
             self.workflow,
             self.paired_generators.get("exploration"),
         )
+        starts = self.practice.starts
+        if exam is not None and starts is not None and "exam" in starts.banks:
+            for name, mask in (("exam", exam), ("practice", ~exam)):
+                starts.banks[name].insert(
+                    MotionModelStart(
+                        step.state,
+                        before["context"],
+                        before["frame"],
+                        history,
+                        before["previous_action"],
+                        mask & step.extras["usable"],
+                    )
+                )
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
             "step_reward": step.reward.mean(),
@@ -276,7 +322,21 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return checkpoint
 
     def update(self) -> dict:
+        previous = self.schedule.policy_updates
+        self.practice.before(self)
         stats = self.advance()
+        if previous != self.schedule.policy_updates:
+            self.practice.after(self, stats)
+        if (
+            self.env.curriculum is not None
+            and self.index % self.workflow["log_every"] == 0
+        ):
+            stats.update(
+                {
+                    "physical/" + k: float(v)
+                    for k, v in self.env.curriculum.statistics().items()
+                }
+            )
         return dict(
             **stats,
             **{k: float(v) for k, v in self.latest_collection.items()},
@@ -339,14 +399,27 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.warmup_seconds = time.perf_counter() - warmup_started
         self.online_start = time.perf_counter()
 
-    def run(self, *, target: int, cap: int | None = None) -> dict:
+    def run(
+        self,
+        *,
+        target: int,
+        cap: int | None = None,
+        started_at: float | None = None,
+        max_wall_seconds: float | None = None,
+    ) -> dict:
         config = self.workflow
+        if max_wall_seconds is not None:
+            start = self.invocation_started if started_at is None else started_at
+            self.practice.wall_fallback = start + max_wall_seconds * 0.8
+            self.practice.deadline = start + max_wall_seconds
         try:
             common = run_loop(
                 self,
                 self.output,
                 self.config,
                 target=target,
+                started_at=started_at,
+                max_wall_seconds=max_wall_seconds,
                 cap=cap,
                 eval_every=config["eval_every"],
                 save_every=config["checkpoint_every"],
@@ -362,6 +435,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         result = {
             **common,
             "kind": config["kind"],
+            "practice": {
+                k: v for k, v in self.practice.state_dict().items() if k != "snapshots"
+            },
             "invocation_started_at": self.invocation_started_at,
             "environment_metadata": self.environment_metadata,
             "counters": self.schedule.state_dict(),

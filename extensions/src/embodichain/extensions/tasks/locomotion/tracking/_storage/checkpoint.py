@@ -85,14 +85,46 @@ def _check_recipe(state: dict) -> None:
         raise ValueError("Saved learning configuration and training identity differ")
 
 
+def snapshot_average(policy: dict, snapshots: list[dict], count: int) -> dict:
+    """Use the available trailing snapshots and the most recent nonfloating buffers."""
+    if len(snapshots) > count:
+        raise ValueError("Too many actor snapshots")
+    if not snapshots:
+        return policy
+    result = policy.copy()
+    keys = {k.removeprefix("actor.") for k in policy if k.startswith("actor.")}
+    if not keys or any(s.keys() != keys for s in snapshots):
+        raise ValueError("Missing or extra actor snapshot tensors")
+    for k in keys:
+        name = "actor." + k
+        tensors = [s[k] for s in snapshots]
+        if any(
+            t.shape != policy[name].shape or t.dtype != policy[name].dtype
+            for t in tensors
+        ):
+            raise ValueError("Inconsistent actor snapshot shapes or precision")
+        result[name] = (
+            torch.stack(tensors).mean(0)
+            if tensors[0].is_floating_point()
+            else tensors[-1]
+        )
+    return result
+
+
 def _checkpoint_weights(state: dict) -> dict:
     """A skipped optimizer step never contributes to the averaged actor."""
-    return evaluation_weights(
+    weights = evaluation_weights(
         state["policy"],
         state["config"]["workflow"]["method"]["ema"],
         state.get("ema"),
         state["num_updates"],
         state["trainer"]["num_skipped_updates"],
+    )
+    count = state["config"]["workflow"]["method"].get("snapshots", {}).get("count", 0)
+    return (
+        snapshot_average(weights, state["practice"]["snapshots"], count)
+        if count
+        else weights
     )
 
 
@@ -264,8 +296,23 @@ class TrackingCheckpoints:
         )
         if self.learning.ema is not None:
             state["ema"] = self.learning.ema.state_dict()
+        state.update(
+            {
+                key: component.state_dict()
+                for key, component in self._lesson_state().items()
+            }
+        )
         save_weights(path, state)
         self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def _lesson_state(self) -> dict:
+        components = dict(
+            practice=self.practice,
+            course=self.env.curriculum,
+            starts=self.practice.starts,
+            archive=self.learning.archive,
+        )
+        return {k: v for k, v in components.items() if v is not None}
 
     def restore(self, path: Path) -> None:
         """Check task and schedule identity before replacing live training state."""
@@ -282,6 +329,14 @@ class TrackingCheckpoints:
         self.schedule.validate_state_dict(state["schedule"])
         sampler.validate_state_dict(state["sampler"])
         validate_training(self, state)
+        components = self._lesson_state()
+        if (
+            state.keys() & {"course", "starts", "practice", "archive"}
+            != components.keys()
+        ):
+            raise ValueError("Checkpoint curriculum components differ")
+        for k, v in components.items():
+            v.validate_state_dict(state[k])
         streams = state["simulation"]
         if streams["paired_rng"].keys() != self.paired_generators.keys():
             raise ValueError("Incompatible paired ablation random streams")
@@ -293,6 +348,10 @@ class TrackingCheckpoints:
         restore_training(self, state)
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
+        for k, v in components.items():
+            v.load_state_dict(state[k])
+        if self.env.curriculum is not None:
+            self.env.curriculum.set_progress(self.schedule.policy_updates)
         self.invalid_transitions = state["invalid_transitions"]
         for name, generator in self.paired_generators.items():
             generator.set_state(streams["paired_rng"][name].cpu())

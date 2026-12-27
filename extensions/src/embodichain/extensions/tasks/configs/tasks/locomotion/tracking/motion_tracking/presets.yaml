@@ -6,6 +6,7 @@ defaults:
   policy:
     name: motion_tracking
     cfg:
+      twin_critic: false
       latent_dim: 128
       encoder_hidden: [2048, 1024, 512, 256]
       decoder_hidden: [2048, 1024, 512, 256]
@@ -90,7 +91,7 @@ methods:
           fit_cuda_graph: true
           replay_cuda_graph: true
           optimizer_cuda_graph: true
-        task_options:
+        task_options: &residual_task
           reference_orientation_history: true
           full_reference_residual: true
           xy_feedback: false
@@ -153,3 +154,75 @@ methods:
         lr_schedule:
           counter: policy_updates
           actor_multiplier: {start: 700, length: 200, final_fraction: 0.25}
+
+  mimicnow:
+    policy:
+      cfg:
+        twin_critic: true
+    algorithm:
+      cfg:
+        optimizer: {learning_rate: 0.0006}
+        critic_optimizer: {learning_rate: 0.0006}
+    workflow:
+      <<: *compact_schedule
+      execution:
+        compile_mode: null
+        fit_cuda_graph: true
+        replay_cuda_graph: true
+      task_options:
+        <<: *residual_task
+        compact_motion: true
+        enable_self_collision: true
+        start_gap: 0.01
+        curriculum: {kind: review}
+      method:
+        screen: {first: 500, every: 500}
+        archive: {share: 0.15}
+        starts: {memory_share: 0.25, priority_share: 0.1}
+        actor_cost: {leg_weight: 1.0, body_weight: 0.1}
+        symmetry: {average_actor: true}
+        world_model: {semi_implicit: 0.625, body_loss: 1.0}
+        soap: {enabled: true}
+        ema: {enabled: true, decay: 0.99538968}
+        lr_schedule: {counter: policy_updates, adaptive: true}
+
+  blinkmimic_v2:
+    policy:
+      cfg: *compact_policy
+    algorithm:
+      cfg:
+        optimizer: *compact_optimizer
+        critic_optimizer: {learning_rate: 0.0004}
+    workflow:
+      <<: *compact_schedule
+      collections: 16250
+      execution:
+        compile_mode: null
+        fit_cuda_graph: true
+        replay_cuda_graph: true
+        optimizer_cuda_graph: true
+      task_options:
+        <<: *residual_task
+        compact_motion: true
+        enable_self_collision: true
+        start_gap: 0.01
+        curriculum: {kind: exam, exam_start: 2000, exam_ramp: 2500}
+      method:
+        screen: {first: 2000, every: 500, segment: 0}
+        starts: {exam_share: 0.9, deployment_share: 0.25}
+        snapshots: {count: 5, interval: 100}
+        actor_cost: {failure_weight: 3.0, failure_start: 2000}
+        world_model:
+          <<: *structured
+          hidden_norm: layer
+          optimizer:
+            learning_rate: 0.0004
+            kwargs: *compact_adam
+        muon: *hidden_muon
+        augmentation: *mirror
+        ema: {enabled: true, decay: 0.995, evaluation: live}
+        lr_schedule:
+          counter: policy_updates
+          phases:
+            - {start: 2000, decay_steps: 5757, final_fraction: 0.3}
+            - {start: 3000, decay_steps: 6200, final_fraction: 0.3, critic_epochs: 1}

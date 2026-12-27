@@ -107,8 +107,15 @@ def run_loop(
     initial_eval: bool = False,
     first_eval: int | None = None,
     prepare_online: Callable[[], None] | None = None,
+    started_at: float | None = None,
+    max_wall_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Count physical collections independently of the policy update rate."""
+    started_at = time.perf_counter() if started_at is None else started_at
+    deadline = (
+        started_at + max_wall_seconds if max_wall_seconds is not None else math.inf
+    )
+    export_seconds = 0.0
     config = output / "configs" / "train.json"
     config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"
@@ -176,30 +183,32 @@ def run_loop(
                 training_s=session.training_s,
                 peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20,
             )
-            session.record_step(record, stream, final=i == target)
+            final = i == target or time.perf_counter() >= deadline
+            session.record_step(record, stream, final=final)
             due = (
                 i == first_eval
                 or (eval_every and i % eval_every == 0)
-                or (evaluate_final and i == target)
+                or (evaluate_final and final)
             )
-            if due or i == target or (save_every and i % save_every == 0):
+            if due or final or (save_every and i % save_every == 0):
                 # The evaluator can fail independently of the completed update.
                 stream.flush()
                 save_progress()
                 save_weights(output / "last.pt", session.snapshot())
+                export_seconds = time.perf_counter() - started_at
             if due:
                 report = session.evaluate(str(i), cap)
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
                 save_json(output / f"eval_{update:06d}.json", report)
-                if review["invalid"]:
-                    continue
-                score = checkpoint_rank(review)
-                if session.best is None or score > session.best:
+                score = None if review["invalid"] else checkpoint_rank(review)
+                if score is not None and (session.best is None or score > session.best):
                     session.best = score
                     save_weights(best, session.snapshot())
                     # Persist the new best score for subsequent resumes.
                     save_progress()
+            if final:
+                break
     result = {
         k: record[k]
         for k in (
@@ -214,6 +223,13 @@ def run_loop(
     }
     result.update(
         evaluation=review,
+        wall_seconds_to_export=export_seconds,
+        wall_budget_seconds=max_wall_seconds,
+        budget_overrun_seconds=(
+            max(0.0, export_seconds - max_wall_seconds)
+            if max_wall_seconds is not None
+            else None
+        ),
         run_dir=str(output),
         latest_checkpoint_path=str(latest),
         best_checkpoint_path=str(best) if best.is_file() else None,

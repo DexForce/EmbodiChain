@@ -195,7 +195,14 @@ Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.
-Full checkpoints include EMA state when enabled.
+Full checkpoints include EMA state when enabled. For the MimicNow and
+BlinkMimic 2 presets, keep physical evidence in `tracking/_curriculum.py`,
+model windows and actor starts in separate `_training/learning/` stores,
+and schedules in `_training/practice.py`. Only measured transitions can
+train the world model. `evaluation/screening.py` audits a frozen model
+on the training split. Never use held-out outcomes as practice signals.
+Use the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md)
+for the comparison protocol.
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).
 The differentiable trainer releases consumed rollout snapshots after gradient
 accumulation and normalization updates, before the next collection or Critic fit.
