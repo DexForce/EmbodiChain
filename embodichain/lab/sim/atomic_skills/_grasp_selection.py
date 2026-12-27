@@ -268,10 +268,19 @@ def _grasp_label_inputs(
         if options.fixed_object_to_eef is not None:
             return
         adjustment = pickup_adjustment(options)
+    elif request.skill_id == "axis_align" and affordance.pick_object_to_eef is not None:
+        return
     elif request.skill_id == "hand_over":
         adjustment = handover_adjustment(options.grasp_retract_distance)
         if handover_from_held:
+            if affordance.receive_object_to_eef is not None:
+                return
             endpoints = (request.binding.endpoint("destination", "grasp"),)
+        elif (
+            options.arm_selection == "bound"
+            and affordance.receive_object_to_eef is not None
+        ):
+            endpoints = (request.binding.endpoint("source", "grasp"),)
     elif (
         request.skill_id == "coordinated_pickment"
         and options.paired_object_to_eef is not None

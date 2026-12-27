@@ -103,10 +103,10 @@ class MotionPolicy:
     ``fixed_grid`` requires ``None`` and does not certify acceleration.
     """
 
-    interpolation_mode: Literal["adaptive", "fixed_grid"] = field(
+    interpolation_mode: Literal["adaptive", "trapezoidal", "fixed_grid"] = field(
         default="adaptive", kw_only=True
     )
-    """Select adaptive interpolation or an unchanged count/interval grid."""
+    """Select adaptive quintic or trapezoidal timing, or an unchanged fixed grid."""
 
     ik_seed_mode: Literal["batched", "sequential"] = field(
         default="batched", kw_only=True
@@ -208,8 +208,10 @@ class MotionPolicy:
             raise ValueError(
                 "sample_count_retries must be a strictly increasing tuple of integer counts >=2."
             )
-        if self.interpolation_mode not in {"adaptive", "fixed_grid"}:
-            raise ValueError("interpolation_mode must be adaptive or fixed_grid.")
+        if self.interpolation_mode not in {"adaptive", "trapezoidal", "fixed_grid"}:
+            raise ValueError(
+                "interpolation_mode must be adaptive, trapezoidal or fixed_grid."
+            )
         if self.ik_seed_mode not in {"batched", "sequential"}:
             raise ValueError("ik_seed_mode must be batched or sequential.")
         if self.strategy != "ik_interp" and (

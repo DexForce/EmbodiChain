@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 import math
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 from typing import ClassVar
 
@@ -46,6 +46,7 @@ from embodichain.lab.sim.atomic_skills.core import AtomicSkill, ObjectSemantics
 from embodichain.lab.sim.atomic_skills.effects import StateDelta
 from embodichain.lab.sim.atomic_skills.goals import (
     ObjectSkillGoal,
+    SceneEntityPose,
     PoseGoalValue,
     resolve_pose_goal,
     validate_pose_goal,
@@ -153,6 +154,9 @@ class PressOptions(SkillOptions):
     press_position: tuple[float, float, float] | None = None
     """Optional local-frame position overriding the affordance press position."""
 
+    tool_axis: tuple[float, float, float] | None = None
+    """Local tool forward axis for side contact. Motion follows the affordance axis."""
+
     contact_roll_alternatives: tuple[float, ...] = ()
     """Allowed extra contact-frame rolls in radians; point and press axis stay fixed.
 
@@ -188,6 +192,22 @@ class PressOptions(SkillOptions):
             raise ValueError("press_distance must be finite.")
         if self.press_distance <= 0.0:
             raise ValueError("press_distance must be positive.")
+        if self.tool_axis is not None:
+            if (
+                not isinstance(self.tool_axis, (list, tuple))
+                or len(self.tool_axis) != 3
+                or any(
+                    isinstance(x, bool)
+                    or not isinstance(x, (int, float))
+                    or not math.isfinite(x)
+                    for x in self.tool_axis
+                )
+                or math.hypot(*self.tool_axis) < 1e-6
+            ):
+                raise ValueError("tool_axis must be a finite nonzero three-vector.")
+            object.__setattr__(
+                self, "tool_axis", tuple(float(x) for x in self.tool_axis)
+            )
         if self.press_position is not None:
             position = torch.as_tensor(self.press_position, dtype=torch.float32)
             if position.shape != (3,) or not torch.isfinite(position).all():
@@ -435,6 +455,15 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
             num_envs=self.num_envs,
             device=self.device,
         )
+        # A tool may push with its side while moving along the object's axis.
+        # Keep the invocation-local roll and the shared affordance independent.
+        travel_axis = None
+        if options.tool_axis is not None:
+            travel_axis = torch.nn.functional.normalize(
+                target_pose[:, :3, :3] @ affordance.press_axis.to(target_pose), dim=-1
+            )
+            affordance = copy(affordance)
+            affordance.press_axis = target_pose.new_tensor(options.tool_axis)
         contact_sample = affordance.sample_press_pose(
             target_pose,
             press_position=options.press_position,
@@ -449,13 +478,15 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
                 qpos=start_arm_qpos, name=control_part, to_matrix=True
             ),
         )
+        if travel_axis is None:
+            travel_axis = contact_xpos[:, :3, 2]
         approach_xpos = translate_pose_world(
             contact_xpos,
-            -contact_xpos[:, :3, 2] * options.approach_distance,
+            -travel_axis * options.approach_distance,
         )
         pressed_xpos = translate_pose_world(
             contact_xpos,
-            contact_xpos[:, :3, 2] * options.press_distance,
+            travel_axis * options.press_distance,
         )
         n_approach, n_contact, n_press, n_retract = self._motion_segment_lengths(
             request.motion_policy.sample_count,
@@ -480,7 +511,7 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
         contact_keyframes = axis_translation_keyframes(
             approach_xpos,
             contact_xpos,
-            contact_xpos[:, :3, 2],
+            travel_axis,
             n_waypoints=n_contact - 1,
         )
         contact_success, contact_phase = self._plan_press_phase(
@@ -498,7 +529,7 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
         press_keyframes = axis_translation_keyframes(
             contact_xpos,
             pressed_xpos,
-            contact_xpos[:, :3, 2],
+            travel_axis,
             n_waypoints=n_press - 1,
         )
         press_success, press_phase = self._plan_press_phase(
@@ -516,7 +547,7 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
         retract_keyframes = axis_translation_keyframes(
             pressed_xpos,
             approach_xpos,
-            contact_xpos[:, :3, 2],
+            travel_axis,
             n_waypoints=n_retract - 1,
         )
         retract_success, retract_phase = self._plan_press_phase(
@@ -627,6 +658,13 @@ class Press(AtomicSkill[PressGoal, PressOptions]):
                 full,
                 env_ids=context.env_ids,
                 dt=torch.cat(phase_intervals, dim=1),
+            ),
+            # After first contact the commanded stroke moves the button or lever.
+            # Its rest pose is a planning dependency only up to that contact.
+            scene_dependency_monitor_until=(
+                {target.target_pose.entity_id: sum(lengths[:3])}
+                if isinstance(target.target_pose, SceneEntityPose)
+                else {}
             ),
             expected_effects=StateDelta(),
             diagnostics=PlannerDiagnostics(

@@ -33,6 +33,7 @@ from embodichain.utils.math import pose_inv
 
 from embodichain.lab.sim.affordance import (
     Affordance,
+    AntipodalAffordance,
 )
 from embodichain.lab.sim.atomic_skills import (
     SkillControlOverrides,
@@ -1156,12 +1157,16 @@ class GroundedSemanticCall:
         return self._eligible_mask.clone()
 
 
-def _held_transport_lowering(object_id: str, target: PoseGoalValue) -> SemanticLowering:
+def _held_transport_lowering(
+    object_id: str, target: PoseGoalValue, *, cartesian_linear: bool = False
+) -> SemanticLowering:
     """Construct the common typed goal and exact retained-attachment contract."""
     from embodichain.lab.sim.atomic_skills import HeldObjectPoseGoal
 
     return SemanticLowering(
-        goal=HeldObjectPoseGoal(target, object_id=object_id),
+        goal=HeldObjectPoseGoal(
+            target, object_id=object_id, cartesian_linear=cartesian_linear
+        ),
         registered_effect=RegisteredSemanticEffect(
             effect_kind=SemanticEffectKind.ATTACH,
             held_objects=(
@@ -2144,6 +2149,20 @@ class SemanticCallCompiler:
             affordance=grasp_ref,
         )
         option_template = self._skill_option_template(analyzed, PickUpOptions)
+        affordance = semantics.affordance
+        if (
+            isinstance(affordance, AntipodalAffordance)
+            and affordance.pick_object_to_eef is not None
+        ):
+            option_template = replace(
+                option_template,
+                fixed_object_to_eef=affordance.pick_object_to_eef,
+                approach_open_fraction=(
+                    affordance.pick_open_fraction
+                    if affordance.pick_open_fraction is not None
+                    else option_template.approach_open_fraction
+                ),
+            )
         downstream_targets: list[PoseGoalValue] = []
         for target in analyzed.downstream_object_targets:
             grounded_target = self._ground_object_target(target, context)
@@ -2186,6 +2205,7 @@ class SemanticCallCompiler:
         )
         del task_state_key
         option_template = self._skill_option_template(analyzed, PlaceOptions)
+        approach_axis_in_tcp = None
         if call.at is not None:
             object_target = self._broadcast_pose(
                 self._ground_object_target(SemanticObjectTarget(pose=call.at), context),
@@ -2193,10 +2213,29 @@ class SemanticCallCompiler:
                 name="Place.at",
             )
         else:
-            object_target = self._ground_object_target(
-                self._relation_target(analyzed.bound),
-                context,
-            )
+            target = self._relation_target(analyzed.bound)
+            object_target = self._ground_object_target(target, context)
+            assert target.relation is not None
+            support = self._integration.scene_registry.lookup(
+                target.relation.affordance, expected_type=SceneAffordanceRef
+            ).affordance
+            if (
+                isinstance(support, (SupportSurfaceAffordance, ContainerAffordance))
+                and support.approach_clearance is not None
+            ):
+                option_template = replace(
+                    option_template, approach_lift_height=support.approach_clearance
+                )
+                if (
+                    isinstance(support, SupportSurfaceAffordance)
+                    and support.approach_object_axis is not None
+                ):
+                    # Express the support's insertion normal in the measured grip
+                    # frame so it follows the late-bound object orientation.
+                    axis = support.approach_object_axis
+                    index = "xyz".index(axis[-1])
+                    sign = -1.0 if axis.startswith("-") else 1.0
+                    approach_axis_in_tcp = sign * held.object_to_eef[:, index, :3]
         if option_template.preserve_current_object_orientation:
             object_target = self._target_with_observed_object_orientation(
                 object_target,
@@ -2209,7 +2248,7 @@ class SemanticCallCompiler:
             context,
         )
         return SemanticLowering(
-            goal=PlaceGoal(xpos=xpos),
+            goal=PlaceGoal(xpos=xpos, approach_axis_in_tcp=approach_axis_in_tcp),
             skill_options=option_template,
         )
 

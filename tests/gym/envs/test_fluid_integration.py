@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 import pytest
@@ -170,6 +171,24 @@ def test_region_volume_uses_reference_pose_and_keeps_state_unchanged():
         [0.1] * 3,
     )
     torch.testing.assert_close(volume, torch.full((2, 1), 0.001))
+    # Only the second particle lies within this offset barrel in either arena.
+    # The AABB stays in receiver coordinates when the profile axis moves.
+    region = dict(
+        env=env,
+        obs={},
+        entity_cfgs=[SceneEntityCfg(uid="water"), SceneEntityCfg(uid="receiver")],
+        lower=[0.4, -0.1, -0.1],
+        upper=[0.6, 0.1, 0.1],
+        radial_profile=[[-0.1, 0.06], [0.1, 0.06]],
+    )
+    torch.testing.assert_close(
+        get_fluid_volume_in_region(**region), torch.zeros_like(volume)
+    )
+    torch.testing.assert_close(
+        get_fluid_volume_in_region(**region, radial_center_xy=[0.5, 0.0]), volume
+    )
+    with pytest.raises(ValueError, match="two finite coordinates"):
+        get_fluid_volume_in_region(**region, radial_center_xy=[0.5, float("nan")])
     torch.testing.assert_close(
         get_fluid_summary(env, {}, SceneEntityCfg(uid="water"))[:, 4], torch.ones(2)
     )
@@ -241,6 +260,13 @@ def test_cobotmagic_final_acceptance_counts_water_inside_cup_only(monkeypatch):
             get_fluid_object=lambda uid: water,
             get_rigid_object=lambda uid: cup,
         ),
+    )
+    received = cfg.observations.received_volume
+    residual = deepcopy(received)
+    residual.params["entity_cfgs"][1].uid = "bottle"
+    cfg.observations = SimpleNamespace(
+        residual_water=residual,
+        received_water=received,
     )
     (field,) = rule.required_fields
     sample = _get_evaluation_state(env, {}, field=field)

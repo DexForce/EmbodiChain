@@ -38,6 +38,7 @@ from embodichain.lab.sim.atomic_skills.core import AtomicSkill, ObjectSemantics
 from embodichain.lab.sim.atomic_skills.effects import StateDelta
 from embodichain.lab.sim.atomic_skills.goals import (
     ObjectSkillGoal,
+    SceneEntityPose,
     PoseGoalValue,
     resolve_pose_goal,
     validate_pose_goal,
@@ -375,6 +376,14 @@ class Twist(AtomicSkill[TwistGoal, TwistOptions]):
                 full,
                 env_ids=context.env_ids,
                 step_dt=interpolation_dt,
+            ),
+            # The hand rotates the observed body once the jaws have closed.
+            # Track the target through acquisition, then let the physical
+            # result determine the achieved rotation.
+            scene_dependency_monitor_until=(
+                {target.target_pose.entity_id: sum(lengths[:3])}
+                if isinstance(target.target_pose, SceneEntityPose)
+                else {}
             ),
             expected_effects=StateDelta(),
             diagnostics=PlannerDiagnostics(

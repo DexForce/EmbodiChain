@@ -114,3 +114,56 @@ on it for data collection or policy evaluation.
 Physical qualification requires live observations under the conditions you
 intend to use. Follow {doc}`quickstart` for a worked one-episode check and
 {doc}`troubleshooting` to locate the first failing stage.
+
+## Calibrate contact poses and tune individual calls
+
+To reuse a grasp as an object moves, store the end-effector pose in the
+object's local frame on its `antipodal_grasp` affordance. For a rigidized
+articulation use the root frame. The example uses a row-major 4 by 4 rigid
+transform with translations in metres.
+
+```yaml
+affordances:
+  - kind: antipodal_grasp
+    entity_id: handle_grasp
+    pick_object_to_eef: [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0.024, 0, 0, 0, 1]
+    pick_open_fraction: 0.8
+```
+
+`pick_object_to_eef` sets the pickup or axis-alignment grasp. Set
+`receive_object_to_eef` separately on the affordance for the receiving arm
+of a handover. The planner composes each supplied transform with the live
+object pose and keeps the calibrated orientation. Recalibrate when replacing
+the object asset. The normal motion and contact checks still apply.
+
+`pick_open_fraction` requires a pickup transform. Its range is (0, 1] and
+it controls how far to open from the grasp command before pickup. Release
+still opens fully. When a handover continues an existing hold, a retained
+width-specific command takes priority. For rows without one, set
+`maintain_source_grasp_command: true` in the handover skill options to keep
+the configured grasp setpoint instead of the measured finger positions.
+
+To tune a call without copying an execution policy, use a policy selector in
+the deployment. This example limits pickup velocity and sets a separate
+sample count for calls bound to the left arm.
+
+```yaml
+task_program:
+  program: program.json
+  integration: integration.yaml
+  execution_policy:
+    component: ../components/policy.yaml
+    overrides:
+      timing:
+        by_call:
+          pick: {velocity_limit: 1.2}
+        by_resource:
+          left: {sample_count: 40}
+```
+
+The runtime applies `by_call` using the catalog call ID, then `by_resource`
+using the bound `primary` resource. The resource value wins for a field set
+in both places. A call without a primary slot uses only its call settings.
+Other supported timing fields are `acceleration_limit`,
+`interpolate_position_step` and `interpolation_mode` (`adaptive` or
+`trapezoidal`). Timing changes leave the physical acceptance rules in place.

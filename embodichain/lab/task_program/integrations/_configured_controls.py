@@ -49,6 +49,9 @@ from embodichain.lab.task_program.semantics import (
     BoundSemanticCall,
     RegisteredSemanticCall,
     SceneRegistry,
+    SceneLinkRef,
+    SceneObjectRef,
+    SceneArticulationRef,
 )
 from embodichain.lab.task_program.language.semantic_contracts import (
     validate_semantic_call_payload,
@@ -191,3 +194,145 @@ class _OpenDoorLowererFactory(_ControlLowererFactory):
     call_id: ClassVar[str] = _OpenDoorLowerer.call_id
     target_descriptor: ClassVar[SkillDescriptor] = _OpenDoorLowerer.target_descriptor
     _lowerer_type: ClassVar[type[_ControlLowerer]] = _OpenDoorLowerer
+
+
+@dataclass(frozen=True, slots=True)
+class _LinkPressFactory(RegisteredSemanticLowererFactory):
+    """Bind contact geometry in the live link frame, independent of reset pose."""
+
+    contacts: tuple[tuple[str, tuple[float, ...], tuple[float, ...]], ...]
+    call_id: ClassVar[str] = _PressLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _PressLowerer.target_descriptor
+    revision: ClassVar[str] = "1"
+
+    def __post_init__(self) -> None:
+        if not self.contacts or len({row[0] for row in self.contacts}) != len(
+            self.contacts
+        ):
+            raise ValueError("Press requires unique, nonempty link contacts.")
+        if any(sum(x * x for x in axis) <= 1e-12 for _, axis, _ in self.contacts):
+            raise ValueError("Press contact axis must be nonzero.")
+
+    def create(
+        self,
+        *,
+        simulation: object,
+        robot: object,
+        scene_registry: SceneRegistry,
+        engine: AtomicSkillEngine,
+    ) -> RegisteredSemanticLowerer:
+        import torch
+
+        if engine.robot is not robot:
+            raise ValueError("Press requires the engine's exact robot.")
+        semantics = {}
+        for link, axis, point in self.contacts:
+            ref = scene_registry.resolve(link)
+            if not isinstance(ref, (SceneLinkRef, SceneObjectRef)):
+                raise TypeError("Press requires a rigid object or articulation link.")
+            semantics[link] = ObjectSemantics(
+                entity_id=ref.entity_id,
+                geometry={},
+                affordance=PressAffordance(
+                    press_axis=torch.tensor(axis, dtype=torch.float32),
+                    press_position=point,
+                ),
+            )
+        return _PressLowerer(semantics)
+
+
+@dataclass(frozen=True, slots=True)
+class _TwistContactFactory(RegisteredSemanticLowererFactory):
+    """Bind contact geometry in the live object frame, independent of reset pose."""
+
+    contacts: tuple[
+        tuple[str, tuple[float, ...], tuple[float, ...], tuple[float, ...], float], ...
+    ]
+    call_id: ClassVar[str] = _TwistLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _TwistLowerer.target_descriptor
+    revision: ClassVar[str] = "1"
+
+    def __post_init__(self) -> None:
+        if not self.contacts or len({row[0] for row in self.contacts}) != len(
+            self.contacts
+        ):
+            raise ValueError("Twist requires unique, nonempty object contacts.")
+        if any(sum(x * x for x in axis) <= 1e-12 for _, axis, *_ in self.contacts):
+            raise ValueError("Twist contact axis must be nonzero.")
+
+    def create(
+        self,
+        *,
+        simulation: object,
+        robot: object,
+        scene_registry: SceneRegistry,
+        engine: AtomicSkillEngine,
+    ) -> RegisteredSemanticLowerer:
+        import torch
+
+        if engine.robot is not robot:
+            raise ValueError("Twist requires the engine's exact robot.")
+        semantics = {}
+        for link, axis, origin, point, roll in self.contacts:
+            ref = scene_registry.resolve(link)
+            if not isinstance(ref, SceneObjectRef):
+                raise TypeError("Twist requires a rigid object with a local axis.")
+            semantics[link] = ObjectSemantics(
+                entity_id=ref.entity_id,
+                geometry={},
+                affordance=TwistAffordance(
+                    twist_axis=torch.tensor(axis, dtype=torch.float32),
+                    axis_origin=origin,
+                    grasp_position=point,
+                    grasp_roll=roll,
+                ),
+            )
+        return _TwistLowerer(semantics)
+
+
+@dataclass(frozen=True, slots=True)
+class _HingeControlFactory(RegisteredSemanticLowererFactory):
+    """Read hinge geometry and joint limits from the bound articulation."""
+
+    link: str
+    articulation_id: str
+    articulation_simulation_uid: str
+    opening_direction: int
+    call_id: ClassVar[str] = _OpenDoorLowerer.call_id
+    target_descriptor: ClassVar[SkillDescriptor] = _OpenDoorLowerer.target_descriptor
+    revision: ClassVar[str] = "1"
+
+    def __post_init__(self) -> None:
+        if self.opening_direction not in (-1, 1):
+            raise ValueError("Opening direction must be -1 or 1.")
+
+    def create(
+        self,
+        *,
+        simulation: object,
+        robot: object,
+        scene_registry: SceneRegistry,
+        engine: AtomicSkillEngine,
+    ) -> RegisteredSemanticLowerer:
+        if engine.robot is not robot:
+            raise ValueError("Door control requires the engine's exact robot.")
+        registration = scene_registry.lookup(self.link, expected_type=SceneLinkRef)
+        if registration.parent != SceneArticulationRef(self.articulation_id):
+            raise ValueError("Door link must belong to the configured articulation.")
+        if not registration.native_name:
+            raise ValueError("Door link requires a native name.")
+        articulation = simulation.get_articulation(self.articulation_simulation_uid)
+        if articulation is None:
+            raise ValueError("Door articulation is missing.")
+        hinge = OpenDoorAffordance.from_articulation(
+            articulation,
+            registration.native_name,
+            opening_direction=self.opening_direction,
+        )
+        return _OpenDoorLowerer(
+            {
+                self.link: ObjectSemantics(
+                    entity_id=self.link, geometry={}, affordance=hinge
+                )
+            }
+        )

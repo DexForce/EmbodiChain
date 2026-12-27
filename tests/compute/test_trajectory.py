@@ -357,3 +357,34 @@ def test_joint_velocity_diagnostics_keep_worst_row_operands_without_accepting_it
         False,
         False,
     ]
+
+
+def test_trapezoidal_batch_stops_at_reversals_and_preserves_stationary_axes() -> None:
+    """One time grid covers triangular and cruising moves, even at a reversal."""
+    from embodichain.compute.trajectory.interpolation import _interpolate_joint_segments
+
+    path = torch.tensor(
+        [
+            [[0.0, 1.0, 1.0, 0.97], [0.0, 0.0, 0.0, 0.0]],
+            [[0.0, 0.3, 0.3, 0.2], [1.0, 1.0, 1.0, 1.0]],
+        ],
+        dtype=torch.float64,
+    ).transpose(1, 2)
+    dt = 0.02
+    result = _interpolate_joint_segments(
+        path,
+        4,
+        dt,
+        torch.tensor([1.0, 0.0]),
+        torch.tensor([2.0, 1.0]),
+        trapezoidal=True,
+    )
+    torch.testing.assert_close(result[:, 0], path[:, 0])
+    torch.testing.assert_close(result[:, -1], path[:, -1])
+    assert (result == path[:, 1:2]).all(dim=2).all(dim=0).sum() >= 2
+    velocity = (
+        torch.cat((result[:, :1], result, result[:, -1:]), dim=1).diff(dim=1) / dt
+    )
+    assert velocity.abs().max() <= 1.0 + 1.0e-9
+    assert (velocity[:, :, 1] == 0.0).all()
+    assert velocity.diff(dim=1).abs().max() / dt <= 2.0 + 1.0e-9

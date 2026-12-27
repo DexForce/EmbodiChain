@@ -187,7 +187,17 @@ class CoordinatedPickmentOptions(SkillOptions):
     paired_object_to_eef: torch.Tensor | None = None
     """Installation-calibrated left/right TCP transforms in the rigid object's frame."""
 
+    approach_fraction: float | None = None
+    """Fraction of motion samples for reaching the object. Defaults to one third."""
+
     def __post_init__(self) -> None:
+        if (
+            self.approach_fraction is not None
+            and not 0.0 < self.approach_fraction < 1.0
+        ):
+            raise ValueError(
+                "approach_fraction must lie strictly between zero and one."
+            )
         if self.paired_object_to_eef is not None:
             from .pick_up import _validate_single_se3
 
@@ -1277,6 +1287,9 @@ class CoordinatedPickment(AtomicSkill[CoordinatedPickGoal, CoordinatedPickmentOp
         n_motion = sample_count - n_close - n_hold - n_release - n_retreat
         n_approach = n_motion // 3
         n_lift = n_motion // 3
+        if options.approach_fraction is not None:
+            n_approach = int(n_motion * options.approach_fraction)
+            n_lift = (n_motion - n_approach) // 2
         n_move = n_motion - n_approach - n_lift
         if min(n_approach, n_lift, n_move) < 2:
             raise ValueError(

@@ -901,6 +901,43 @@ def test_verified_curated_analysis_rejects_missing_monitor() -> None:
     assert error.value.diagnostic.code == "missing_effect_monitor"
 
 
+def test_grounded_invocation_owns_call_and_primary_resource_timing() -> None:
+    """Resolve timing after binding while keeping the verified preset and limits."""
+    registry, _ = _scene_registry()
+    params = {"sample_count": 42, "velocity_limit": 0.8}
+    timing = {
+        "by_call": {"pick": params},
+        "by_resource": {"manipulator": {"velocity_limit": 0.5}},
+    }
+    base = _preset("safe", timing=timing)
+    compiler, _ = _compiler(registry, profile=_profile(preset=base))
+    params["sample_count"] = 99
+    workflow = compiler.analyze((Pick(object=SceneObjectRef("cube")),))
+    grounded = compiler.ground(workflow, 0, _context(registry))
+    policy = grounded.invocation.motion_policy
+    assert policy.sample_count == 42
+    assert policy.velocity_limit == 0.5
+    assert policy.acceleration_limit == base.motion_policy.acceleration_limit
+    assert workflow.calls[0].bound.preset.motion_policy == policy
+    assert base.motion_policy.sample_count != 42
+
+
+@pytest.mark.parametrize(
+    "timing",
+    [
+        {"by_call": {"pick": {"qpos": [0.0]}}},
+        {"by_call": {"pick": {"interpolation_mode": "fixed_grid"}}},
+        {"by_call": {"unknown": {"sample_count": 10}}},
+        {"by_resource": {"missing": {"sample_count": 10}}},
+    ],
+)
+def test_timing_overrides_require_known_selectors_and_limit_aware_fields(
+    timing: dict,
+) -> None:
+    with pytest.raises(ValueError):
+        _profile(preset=_preset("safe", timing=timing))
+
+
 def test_trajectory_only_analysis_omits_effect_contracts_gates_and_guards() -> None:
     """Open-loop presets lower Pick without installing physical verification."""
     registry, _ = _scene_registry()
@@ -2007,6 +2044,30 @@ def test_pick_lookahead_reserves_the_opposite_handover_object_part() -> None:
     ).invocation.skill_options
     assert type(handover_options) is PickUpOptions
     assert handover_options.pick_object_part == "top"
+
+
+def test_pick_uses_the_selected_affordance_calibration() -> None:
+    pickup = torch.eye(4)
+    pickup[:3, 3] = torch.tensor((0.012, -0.025, 0.008))
+    receive = torch.eye(4)
+    receive[0, 3] = -0.04
+    registry, _ = _scene_registry(
+        grasp_geometry=AntipodalAffordance(
+            pick_object_to_eef=pickup,
+            pick_open_fraction=0.4,
+            receive_object_to_eef=receive,
+        )
+    )
+    compiler, _ = _compiler(registry)
+    workflow = compiler.analyze((Pick(object=SceneObjectRef("cube")),))
+
+    grounded = compiler.ground(workflow, 0, _context(registry))
+
+    options = grounded.invocation.skill_options
+    assert isinstance(options, PickUpOptions)
+    torch.testing.assert_close(options.fixed_object_to_eef, pickup)
+    assert options.approach_open_fraction == pytest.approx(0.4)
+    assert grounded.effect_spec is not None
 
 
 def test_pick_preserves_rigidized_articulation_root_frame_geometry() -> None:

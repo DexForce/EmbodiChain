@@ -164,7 +164,8 @@ policies use rest-to-rest minimum-jerk joint segments. Omitted velocity follows
 the Robot's ordered per-joint caps, while an explicit scalar request is
 intersected with those caps; acceleration remains a planner-owned scalar budget.
 `sample_count` remains a lower bound. Exact Cartesian
-paths use one global minimum-jerk progress law and batch IK for every expanded
+paths use a single progress law (minimum jerk by default or explicit
+`trapezoidal` timing) and batch IK for every expanded
 sample, so enforcing limits does not replace contact geometry with joint-space
 interpolation. Articulated paths whose geometry cannot be reconstructed from
 Cartesian chords provide an exact normalized-progress sampler; OpenDoor and
@@ -177,8 +178,22 @@ HandOver plans the two arm assignments from independent phase-length maps. A
 mixed batch terminal-pads corresponding phases to their shared maximum before
 selecting rows, which preserves handover boundaries when one assignment needs
 more retimed samples. It holds both closed hands for `hold_steps` before source
-release. Pour
-splits rotation and return at the poured pose and inserts a physical-time dwell.
+release. For an exchange at the supplied target, select `use_target_as_exchange`
+with `release_at_target` disabled. PickUp's optional `lift_retract_fraction`
+uses the active arm's solver root. CoordinatedPickment's `approach_fraction`
+allocates a fraction of the motion samples to the shared approach.
+
+Pour splits rotation and return at the poured pose and inserts a physical-time
+dwell. A targeted pour past horizontal follows the rotated bounds of the
+source to preserve rim clearance. `stream_offset` compensates horizontal fluid
+travel in metres along the tilt direction. The receiver binding can specify
+the travel for a particular source and receiver pair. Otherwise the skill
+profile supplies the estimate, which defaults to zero.
+For a side grasp, Place can use `retract_along_grasp_axis` to withdraw along
+negative tool Z after release. The height cap scales the entire withdrawal
+vector. The default approach and withdrawal remain vertical.
+Press can orient the end effector for side contact with a local `tool_axis`.
+The contact point and motion direction still come from the affordance.
 Free-hand approaches interpolate from the observed state. Place continues the
 bound closing command for held rows until explicit release: a contact-blocked
 measured finger position does not retain grasp pressure. Free rows keep their

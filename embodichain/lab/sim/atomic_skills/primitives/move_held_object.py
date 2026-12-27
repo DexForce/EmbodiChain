@@ -74,6 +74,9 @@ class HeldObjectPoseGoal:
     ``(num_envs, n_waypoint, 4, 4)``; every waypoint retains the held grasp.
     """
 
+    cartesian_linear: bool = field(default=False, kw_only=True)
+    """Follow the straight Cartesian path between successive tool poses."""
+
     world_yaw_free: bool = False
     """Permit world-Z yaw changes at the final waypoint, retaining its position.
 
@@ -91,6 +94,8 @@ class HeldObjectPoseGoal:
     """
 
     def __post_init__(self) -> None:
+        if type(self.cartesian_linear) is not bool:
+            raise TypeError("cartesian_linear must be a boolean.")
         if type(self.world_yaw_free) is not bool:
             raise TypeError("world_yaw_free must be a boolean.")
         if self.object_id is not None and (
@@ -282,13 +287,30 @@ class MoveHeldObject(AtomicSkill[HeldObjectPoseGoal, MoveHeldObjectOptions]):
             start_qpos=start_arm_qpos,
             control_part=control_part,
             interpolation_dt=context.control_dt,
+            cartesian_linear=target.cartesian_linear,
         )
+        start_pose = None
+        if target.cartesian_linear:
+            start_pose = self.robot.compute_fk(
+                qpos=start_arm_qpos,
+                name=control_part,
+                to_matrix=True,
+                **(
+                    {"env_ids": self.planning_services.env_ids}
+                    if self.planning_services.env_ids is not None
+                    else {}
+                ),
+            )
 
         def plan_target(poses: torch.Tensor) -> PlanResult:
-            return self.motion_generator.generate(
-                build_pose_plan_states(torch.matmul(poses, object_to_eef)),
-                options=motion_options,
-            )
+            states = build_pose_plan_states(torch.matmul(poses, object_to_eef))
+            if start_pose is not None:
+                from embodichain.lab.sim.motion.ik import sample_cartesian_targets
+
+                states = sample_cartesian_targets(
+                    start_pose, states, request.motion_policy.sample_count
+                )
+            return self.motion_generator.generate(states, options=motion_options)
 
         result = plan_target(object_target_pose)
         assert isinstance(result.success, torch.Tensor)
