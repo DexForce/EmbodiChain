@@ -108,9 +108,9 @@ Local success promotes a target to practice from the beginning. A clean
 frame-zero crossing retires it. A later fall or a fresh warning reopens it.
 Only verified same-source, same-group, equal-length `_M` pairs share evidence.
 
-### Full-clip exams
+### Critic targets
 
-The second BlinkMimic preset enables `workflow.method.bound_critic`.
+MimicNow and BlinkMimic 2 enable `workflow.method.bound_critic`.
 It caps the actor bootstrap, the successor values used in lambda returns and
 the final critic targets at the maximum step reward divided by `1 - gamma`.
 For the default weights this gives `0.1 / (1 - 0.99) = 10`. The critic
@@ -118,6 +118,8 @@ regression uses raw predictions so overestimates still receive a gradient.
 The bound is independent of exam sampling and the actor failure cost. Set
 `bound_critic: false` to ablate it. Custom tasks using this bound require
 nonnegative tracking weights and nonpositive action and joint penalties.
+
+### Full-clip exams
 
 The second BlinkMimic preset uses the EMA actor for exams and predictions.
 Select live or EMA weights independently with `task_options.curriculum.actor`,
@@ -167,11 +169,13 @@ workflow:
     start_gap: 0.01
     curriculum: {kind: review}
   method:
+    bound_critic: true
     screen: {first: 500, every: 500}
     actor_cost: {leg_weight: 1.0, body_weight: 0.1}
 ```
 
-Remove `actor_cost` for practice only. Remove `curriculum` and `screen`
+Keep `bound_critic` fixed across all four arms to isolate the effects of
+practice and clearance. Remove `actor_cost` for practice only. Remove `curriculum` and `screen`
 for clearance only. Remove all three for the matched baseline.
 Separately set `method.archive.share` for the world model, or
 `method.starts.memory_share` for the actor. To measure raw starts,

@@ -1557,6 +1557,9 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatc
     for preset, method, expected in [
         ("blinkmimic", {}, None),
         ("blinkmimic_v2", {}, 2.5),
+        ("mimicnow", {}, 2.5),
+        ("supermimic", {}, None),
+        ("xmimic_v2", {}, None),
         ("blinkmimic_v2", {"bound_critic": False}, None),
         ("blinkmimic", {"bound_critic": True}, 2.5),
     ]:

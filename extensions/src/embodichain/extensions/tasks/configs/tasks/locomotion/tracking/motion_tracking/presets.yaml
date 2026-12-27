@@ -179,6 +179,7 @@ methods:
         start_gap: 0.01
         curriculum: {kind: review, train_steps: 1000}
       method:
+        bound_critic: true
         screen: {first: 500, every: 500, actor: ema, trigger: physical}
         archive: {share: 0.15}
         starts: {memory_share: 0.25, priority_share: 0.1, balance_sources: true}
