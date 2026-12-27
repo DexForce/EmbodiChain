@@ -25,7 +25,7 @@ import mujoco as mj
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
-from embodichain.compute.trajectory._constraints import limit_rate
+from embodichain.compute.trajectory import limit_joint_increments
 
 __all__: list[str] = []
 
@@ -66,26 +66,36 @@ def collision_model(path: Path, root: str, capsule_length: str) -> mj.MjModel:
     return spec.compile()
 
 
+_SUBSTEPS = 4
+
+
+def sweep_span(start: int, stop: int) -> slice:
+    """Map a half-open pose interval to its inclusive endpoint sweep."""
+    return slice(_SUBSTEPS * start, _SUBSTEPS * (stop - 1) + 1)
+
+
 def swept(x: np.ndarray, index: np.ndarray | None = None) -> np.ndarray:
     """Insert the three 200 Hz subframes between consecutive 50 Hz poses."""
     if index is None:
-        block = np.empty((4 * len(x) - 3, x.shape[1]), np.float64)
-        block[::4] = x
-        for j in (1, 2, 3):
-            block[j::4] = x[:-1] + (j / 4) * (x[1:] - x[:-1])
+        block = np.empty((sweep_span(0, len(x)).stop, x.shape[1]), np.float64)
+        block[::_SUBSTEPS] = x
+        for j in range(1, _SUBSTEPS):
+            block[j::_SUBSTEPS] = x[:-1] + (j / _SUBSTEPS) * (x[1:] - x[:-1])
     else:
         # After the initial scan only the intervals touched by an edit are dirty.
-        left, sub = np.divmod(index, 4)
+        left, sub = np.divmod(index, _SUBSTEPS)
         a = x[left]
         b = x[np.minimum(left + 1, len(x) - 1)]
-        block = (a + (sub.astype(x.dtype)[:, None] / 4) * (b - a)).astype(np.float64)
+        block = (a + (sub.astype(x.dtype)[:, None] / _SUBSTEPS) * (b - a)).astype(
+            np.float64
+        )
     block[:, 3:7] /= np.linalg.norm(block[:, 3:7], axis=1, keepdims=True)
     return block
 
 
 def lift_endpoints(poses: np.ndarray, floors: np.ndarray) -> None:
     """Clear every sampled floor conflict without pulling down aerial frames."""
-    lift = maximum_filter1d(floors, 7, mode="nearest")[::4]
+    lift = maximum_filter1d(floors, 7, mode="nearest")[::_SUBSTEPS]
     if lift.max() > 0:
         lift = np.maximum(lift, gaussian_filter1d(lift, 1.2))
         poses[:, 2] += np.where(lift > 0, lift + 0.00001, 0.0)
@@ -114,7 +124,11 @@ class Projector:
         self.order = np.array([int(model.joint(n).qposadr[0]) for n in joints])
         if sorted(self.order) != list(range(7, model.nq)):
             raise ValueError("Unexpected floating joint order")
-        self.bounds = model.jnt_range[self.order - 6].T + np.array([[1e-4], [-1e-4]])
+        joint_ids = self.order - 6
+        self.bounds = model.jnt_range[joint_ids].T + np.array([[1e-4], [-1e-4]])
+        self.bounds[:, ~model.jnt_limited[joint_ids].astype(bool)] = np.array(
+            [[-np.inf], [np.inf]]
+        )
         self.rates = np.array(limits) * 0.999 / 50
         self.jac = np.empty((2, 3, model.nv))
         self.columns = np.r_[0, 1, 2, 4, 5, 6, 3, self.order]
@@ -253,7 +267,7 @@ class Projector:
         edges = np.flatnonzero(np.diff(np.r_[False, edited, False]))
         for start, end in edges.reshape(-1, 2):
             lo, hi = max(0, start - 1), min(len(x), end + 1)
-            interval = slice(4 * lo, 4 * hi - 3)
+            interval = sweep_span(lo, hi)
 
             def cost(
                 floor: np.ndarray, depth: np.ndarray, pose: np.ndarray
@@ -274,7 +288,7 @@ class Projector:
             for change in options:
                 if not change[lo:hi].any():
                     continue
-                trial[:, 7:] = limit_rate(
+                trial[:, 7:] = limit_joint_increments(
                     (joints[lo:hi] + change[lo:hi]).clip(*self.bounds), self.rates
                 )
                 f, d, _ = self.inspect(swept(trial.astype(np.float32)))
@@ -321,52 +335,7 @@ class Projector:
             options.extend([0.015 * np.sign(shift), -0.015 * np.sign(shift)])
         return options
 
-    def refine(
-        self,
-        poses: np.ndarray,
-        spread: np.ndarray | None = None,
-        *,
-        nominal: np.ndarray | None = None,
-    ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
-        """Return feasible poses, swept self depths and repair statistics."""
-        x = np.asarray(poses, dtype=np.float64).copy()
-        if not np.isfinite(x).all() or (np.linalg.norm(x[:, 3:7], axis=1) < 1e-6).any():
-            raise ValueError("Non-finite or degenerate IK solution")
-        q = x[:, 3:7]
-        q[1:] *= np.cumprod(np.where((q[:-1] * q[1:]).sum(1) < 0, -1, 1))[:, None]
-        q[:] /= np.linalg.norm(q, axis=1, keepdims=True)
-        joints = x[:, 7:]
-        joints[:] = limit_rate(joints.clip(*self.bounds), self.rates)
-        from ._recovery import refine_windows, repair_residuals
-
-        stored, depths, opening, retry, passes = self._solve(
-            x.copy(),
-            spread,
-            0.42,
-            16 if nominal is not None else 130,
-            local_retry=nominal is not None,
-        )
-        windows = frames = 0
-        if nominal is not None and depths.max() > _SELF_TOLERANCE:
-            windows, frames = repair_residuals(
-                self, x, nominal, spread, stored, depths, opening, retry
-            )
-        diagnostics = refine_windows(
-            self, x, spread, stored, depths, opening, retry, nominal
-        )
-        return (
-            stored,
-            depths,
-            dict(
-                projection_passes=passes,
-                residual_windows=windows,
-                residual_frames=frames,
-                abduction_frames=int(opening.sum()),
-                **diagnostics,
-            ),
-        )
-
-    def _solve(
+    def solve(
         self,
         x: np.ndarray,
         spread: np.ndarray | None,
@@ -382,10 +351,10 @@ class Projector:
         retry = np.zeros(len(x), bool)
         initial = None
         # Only recheck intervals adjacent to modified joints.
-        index = np.arange(len(x) * 4 - 3)
+        index = np.arange(sweep_span(0, len(x)).stop)
         floors = np.zeros(len(index))
         depths = np.zeros(len(index))
-        weight = (index % 4) / 4
+        weight = (index % _SUBSTEPS) / _SUBSTEPS
         for attempt in range(max_passes):
             stored = x.astype(np.float32)
             block = swept(stored, index if attempt else None)
@@ -410,7 +379,7 @@ class Projector:
                 break
             solve = (depth > (_SELF_TOLERANCE / 2)) | deep
             active = index[solve]
-            left = active // 4
+            left = active // _SUBSTEPS
             right = np.minimum(left + 1, len(x) - 1)
             w = weight[active, None]
             shift = np.zeros_like(joints)
@@ -426,7 +395,7 @@ class Projector:
             if crossings is not None and spread is not None:
                 # Restrict both the initial and later proposals to a short
                 # neighborhood of a measured left-right leg collision.
-                window = maximum_filter1d(crossings, 37)[::4]
+                window = maximum_filter1d(crossings, 37)[::_SUBSTEPS]
                 spread = spread * gaussian_filter1d(window.astype(float), 1)[:, None]
                 chosen = self._choose(
                     x, reference, floors, depths, [spread, -spread], limit_lift=True
@@ -440,7 +409,9 @@ class Projector:
                 # Leave deep ground contact to the coupled solver.
                 roll = np.zeros_like(joints)
                 severe = (
-                    maximum_filter1d(np.where(floors <= _FLOOR_STEP, depths, 0), 7)[::4]
+                    maximum_filter1d(np.where(floors <= _FLOOR_STEP, depths, 0), 7)[
+                        ::_SUBSTEPS
+                    ]
                     > 0.065
                 )
                 for axis, (sign, elbow) in self.escape.items():
@@ -458,19 +429,22 @@ class Projector:
                 shift[take] = chosen[take]
                 # Revisit only lift introduced by repair, not penetration
                 # that was already present in the original source fit.
-                initial = maximum_filter1d(floors, 7, mode="nearest")[::4]
+                initial = maximum_filter1d(floors, 7, mode="nearest")[::_SUBSTEPS]
                 retry = maximum_filter1d(take, 41)
             if attempt % 8 == 6:
                 options = self._alternatives(joints, shift, spread, attempt)
                 chosen = self._choose(x, reference, floors, depths, options)
                 take = (chosen != 0).any(1)
                 shift[take] = chosen[take]
-            update = limit_rate((joints + shift).clip(*self.bounds), self.rates)
+            update = limit_joint_increments(
+                (joints + shift).clip(*self.bounds), self.rates
+            )
             changed = (update.astype(np.float32) != stored[:, 7:]).any(axis=1)
             joints[:] = update
             touch = changed[:-1] | changed[1:]
             index = np.flatnonzero(
-                np.r_[np.repeat(touch, 4), changed[-1]] | (depths > _SELF_TOLERANCE)
+                np.r_[np.repeat(touch, _SUBSTEPS), changed[-1]]
+                | (depths > _SELF_TOLERANCE)
             )
         if not local_retry and depths.max() > _SELF_TOLERANCE:
             raise _Infeasible(

@@ -18,4 +18,6 @@
 
 from __future__ import annotations
 
-__all__: list[str] = []
+from .solver import RetargetSolver
+
+__all__ = ["RetargetSolver"]

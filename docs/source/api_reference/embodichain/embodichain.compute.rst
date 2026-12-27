@@ -54,6 +54,7 @@ interpolation for translation and joints.
    ~interpolation.interpolate_velocity_grid
    resample_with_distance
    resample_floating_trajectory
+   limit_joint_increments
 
 .. autofunction:: interpolate_minimum_jerk
 
@@ -66,6 +67,8 @@ interpolation for translation and joints.
 .. autofunction:: resample_with_distance
 
 .. autofunction:: resample_floating_trajectory
+
+.. autofunction:: limit_joint_increments
 
 Timing and velocity
 ~~~~~~~~~~~~~~~~~~~

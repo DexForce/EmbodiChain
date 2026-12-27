@@ -1,4 +1,6 @@
 # The original clip IDs, byte content, sampler and evaluation anchors are preserved.
+sampling: {}
+evaluation: deployment
 train:
   lafan:
     path: lafan/motion.npz

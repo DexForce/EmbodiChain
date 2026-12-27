@@ -18,12 +18,14 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 import torch
 import warp as wp
 
 from embodichain.compute.trajectory import (
     interpolate_minimum_jerk,
+    limit_joint_increments,
     interpolate_with_distance,
     resample_with_distance,
 )
@@ -369,3 +371,10 @@ def test_equal_fps_floating_trajectory_preserves_long_clip_indices() -> None:
     pos, vel = resample_floating_trajectory(x, 50, 50)
     assert torch.equal(pos, x)
     assert torch.equal(vel[:, 6], torch.gradient(x[:, 7], spacing=0.02)[0])
+
+
+def test_joint_increments_preserve_feasible_axes_and_bound_both_directions() -> None:
+    positions = np.array([[0.0, 0.0], [8.0, 1.0], [0.0, 3.0]])
+    result = limit_joint_increments(positions, np.array([2.0, 3.0]))
+    np.testing.assert_allclose(result, [[3.0, 0.0], [5.0, 1.0], [3.0, 3.0]])
+    assert limit_joint_increments(result, 3.0) is result

@@ -32,10 +32,10 @@ import pyarrow.parquet as parquet
 from scipy.spatial.transform import Rotation
 import torch
 
-from embodichain.compute.trajectory.floating import resample_floating_trajectory
-from .motion import _save_motion
+from embodichain.compute.trajectory import resample_floating_trajectory
+from ..archive import write_archive
 
-__all__: list[str] = []
+__all__ = ["pack_bones"]
 
 
 def _selection(catalog: dict[str, int], path: Path) -> list[str]:
@@ -152,5 +152,5 @@ def pack_bones(
             raise ValueError(f"Missing {len(wanted)} selected BONES-SEED clips")
         stage = tmp / "source"
         stage.mkdir()
-        _save_motion(stage / "motion.npz", pos, vel, lengths, names, joints)
+        write_archive(stage / "motion.npz", pos, vel, lengths, names, joints)
         stage.rename(output)

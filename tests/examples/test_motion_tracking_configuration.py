@@ -453,9 +453,13 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         resolve_options,
     )
 
-    def select(preset):
+    def select(*, sampling, evaluation):
         manifest = dict(
-            preset=preset, sources={"train": {}}, train={"clips": [{"name": "walk"}]}
+            preset="unrelated",
+            sampling=sampling,
+            evaluation=evaluation,
+            sources={"train": {}},
+            train={"content_digest": "test", "clips": [{"name": "walk"}]},
         )
         (tmp_path / "manifest.json").write_text(json.dumps(manifest))
 
@@ -466,14 +470,15 @@ def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, met
         _, defaults = resolve_options(original["motion_tracking"])
         assert defaults.sampler.clusters == defaults.sampler.failure_fraction == 0
         assert defaults.motion_path == f"LAFAN1{robot.upper()}/motion.npz"
-        recipe["workflow"]["corpus"] = str(tmp_path)
+        recipe["workflow"]["corpus"] = "./"
         config = compose(recipe, tmp_path)
-        select("lafan1")
+        assert config["workflow"]["corpus"] == str(tmp_path)
+        select(sampling={}, evaluation="deployment")
         regression = deployment(config)["env"]["extensions"]
         _, settings = resolve_options(regression["motion_tracking"])
         assert settings.sampler == defaults.sampler
         assert regression.get("motion_evaluation") == original.get("motion_evaluation")
-        select("mixed")
+        select(sampling=dict(clusters=24, failure_fraction=0.3), evaluation="full_clip")
         extensions = deployment(config)["env"]["extensions"]
         _, mixed = resolve_options(extensions["motion_tracking"])
         assert mixed.motion_path == str(tmp_path / "train/motion.npz")
@@ -523,3 +528,20 @@ def test_generalization_reports_each_source_including_early_terminations():
     assert groups["ground"]["success_rate"] == 0.5
     assert groups["ground"]["root_pos_rmse_m"] == pytest.approx(0.2)
     assert groups["ground"]["body_pos_rmse_m"] == pytest.approx(0.08)
+
+
+def test_training_identity_compares_effective_sampling_settings():
+    from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+        verify_training_identity,
+    )
+
+    current = dict(task=dict(sampler=MotionStartSamplerCfg().to_dict()), motion="g1")
+    sparse = dict(task=dict(sampler=dict(bin_seconds=1.0)), motion="g1")
+    verify_training_identity(sparse, current)
+    for changed in (
+        dict(sparse, motion="h1"),
+        dict(sparse, task=dict(sampler=dict(clusters=24))),
+    ):
+        with pytest.raises(ValueError, match="identity differs"):
+            verify_training_identity(changed, current)

@@ -91,6 +91,9 @@ held-out split, follow the [dataset guide](datasets/README.md) to prepare
 `lafan1`, `mixed`, `bones_seed` or a [custom recipe](datasets/README.md#custom-data).
 Pass the prepared robot directory to `train.py --corpus`. Use the same
 directory with `evaluate.py --generalization` to score its held-out clips.
+A relative `workflow.corpus` in a recipe resolves from that YAML file.
+Build new manifests from the prepared archives when changing the dataset
+[settings](datasets/README.md#sampling-and-evaluation).
 
 ## Retarget motion
 

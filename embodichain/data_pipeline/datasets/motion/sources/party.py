@@ -14,26 +14,23 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Temporal constraints for joint trajectories."""
+"""PartyMimic pelvis-first recording import."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
 import numpy as np
 
-__all__: list[str] = []
+__all__ = ["party_clips"]
 
 
-def limit_rate(x: np.ndarray, limit: float | np.ndarray) -> np.ndarray:
-    """Bound adjacent joint increments by averaging both Lipschitz envelopes."""
-    if (abs(np.diff(x, axis=0)) <= limit).all():
-        return x
-    t = np.arange(len(x))[:, None] * limit
-    high = np.maximum(
-        np.maximum.accumulate(x + t, axis=0) - t,
-        np.maximum.accumulate((x - t)[::-1], axis=0)[::-1] + t,
-    )
-    low = np.minimum(
-        np.minimum.accumulate(x - t, axis=0) + t,
-        np.minimum.accumulate((x + t)[::-1], axis=0)[::-1] - t,
-    )
-    return (low + high) * 0.5
+def party_clips(paths: Iterable[Path]) -> Iterator[tuple[Path, np.ndarray, float]]:
+    """Decode the world-space pelvis and joints for each recording."""
+    for path in paths:
+        with np.load(path, allow_pickle=False) as raw:
+            pose = np.column_stack(
+                (raw["body_pos_w"][:, 0], raw["body_quat_w"][:, 0], raw["joint_pos"])
+            )
+            yield path, pose, float(raw["fps"].item())

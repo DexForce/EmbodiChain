@@ -75,8 +75,9 @@ sources and the final banks.
 ```bash
 raw="$data/raw"
 mkdir -p "$data/manifests"
-hf download bones-studio/seed --type dataset --revision 2f59b2077b9da34dd4e43618e705c7cb962c9a66 \
-  --local-dir "$raw" g1.tar.gz metadata/seed_metadata_v004.parquet LICENSE.md README.md
+hf download bones-studio/seed g1.tar.gz metadata/seed_metadata_v004.parquet LICENSE.md README.md \
+  --repo-type dataset --revision 2f59b2077b9da34dd4e43618e705c7cb962c9a66 \
+  --local-dir "$raw"
 echo "52580ea8bced72ea9e2ff1e7b68f01c51c7f1099581e9a46b7c87e1dec106d8a  $raw/g1.tar.gz" | sha256sum -c -
 ```
 
@@ -133,7 +134,7 @@ uses each manifest's timestep and joint order.
 ```bash
 while read -r domain revision; do
   dir="$raw/motiondecode/$domain"
-  hf download "elijahgalahad/any4hdmi-g1-motiondecode-$domain" --type dataset \
+  hf download "elijahgalahad/any4hdmi-g1-motiondecode-$domain" --repo-type dataset \
     --revision "$revision" --local-dir "$dir"
   pack --root "$dir" --benchmark --output "$src/$domain"
 done <<'SPLITS'
@@ -185,8 +186,23 @@ python "$ex/prepare_mixture.py" --profile unitree/g1 --root "$src" \
 
 ## Sampling and evaluation
 
-Use `workflow.corpus` in YAML or `--corpus` on the command line. For
-non-LAFAN1 recipes the uniform share balances up to 24 motion clusters.
+Set `workflow.corpus` relative to the training YAML file, or `--corpus`
+relative to the working directory. The corpus manifest carries the defaults.
+Rebuild earlier draft manifests from the prepared archives into a new
+directory before use. Raw recordings do not need to be converted again.
+
+The following top-level fields in the **dataset** recipe are also the
+defaults when omitted. Use `sampling: {}` for ordinary time-based resets.
+Only choose `evaluation: deployment` if the deployed scoring anchors
+refer to this exact library. The LAFAN1 recipe uses those two settings.
+Held-out evaluation always uses full clips without deployment anchors.
+
+``yaml
+sampling: {clusters: 24, failure_fraction: 0.3}
+evaluation: full_clip
+``
+
+With these defaults, the uniform share balances up to 24 motion clusters.
 With failure history, 30% of resets sample the bin before a recent physical
 termination within the same clip. Timeouts and clip ends do not count as
 failures. Set `clusters` or `failure_fraction` to zero under
@@ -197,12 +213,38 @@ digests, then scores each held-out clip from frame zero until completion
 or termination. Read coverage and completion alongside root and body RMSE
 in `generalization.by_source`. Errors include only the observed prefix.
 
+## Packed motion format
+
+Each archive contains `names`, `lengths`, scalar `fps`, `qpos` and `qvel`.
+For `N` total frames and `J` ordered joints, store positions as
+`[N, 7 + J]` (world XYZ, XYZW, joints) and velocities as `[N, 6 + J]`
+(world linear, world angular, joints). Use finite float32 states at 50 Hz,
+nonzero quaternions and at least two frames per clip. Writers include
+`starts`, `joint_names` and `quaternion_order`. When omitted, readers infer
+consecutive starts from lengths and take joint order and XYZW from the
+declared profile. Supplied metadata must agree. Both array memory orders
+are accepted. Split comparisons treat opposite quaternion signs as the same
+rotation. Checkpoints still verify the exact float32 state digest.
+
+Inspect a split using the same public API as training. Set `corpus_dir` to the
+prepared robot directory and `joint_names` to the ordered deployment joints.
+
+``python
+from pathlib import Path
+from embodichain.data_pipeline.datasets.motion import MotionCorpus, MotionLibrary
+
+corpus = MotionCorpus(Path(corpus_dir))
+split = corpus.train
+motions = MotionLibrary.from_npz(split.path, joint_names, quaternion_order="xyzw")
+split.verify(motions.content_digest, motions.names)
+print(motions.num_clips, motions.num_frames, corpus.sampling, corpus.evaluation)
+``
+
 ## Retarget motion
 
 Run the converter once per target after selecting clips. Any ordered pair
 of `unitree/g1`, `dexforce/h1` and `roboparty/rp1` is valid. Provide a
-prepared corpus or a directory with `motion.npz` (50 Hz float32, XYZW,
-world root velocities, ordered joints, clip names, starts and lengths).
+prepared corpus or a directory with [`motion.npz`](#packed-motion-format).
 Use a new output directory for each build.
 
 ```bash
@@ -222,6 +264,12 @@ Allow space for the staged split, per-clip cache and final archive.
 
 Clip order, durations, recording IDs and splits are preserved. New poses
 have a new content digest. Keep the original archive with its checkpoint.
+Read the target root and joint order from `retargeting.json` for a single
+archive or `manifest.json` under `retargeting` for a corpus. Any source
+`preparation.json` is preserved under `sources/` for provenance. The
+offline pipeline schedules whole clips and only creates `RetargetSolver`
+when a clip needs fitting. The solver owns FK, target mapping, GPU IK,
+support recovery and contact projection.
 
 ### Human motion
 

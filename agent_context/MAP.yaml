@@ -853,7 +853,7 @@ topics:
   title: Data Pipeline
   aliases: [real2sim motion, real2sim trajectory, real2sim, 真实轨迹原型, online data, online dataset, async recorder, dataset persistence, ODS group publication, ODS documentation, ODS 文档, 数据管线, 在线数据, 数据集持久化, 数据保存,
     深度视频, 数据集校验, 数据集转换, 数据集划分]
-  keywords: [MotionLibrary, MotionStartSampler, OnlineDataEngine, OnlineDataset, sample_batch, sample_batch_with_context, lock_index, LeRobotRecorder, AsyncLeRobotRecorder,
+  keywords: [MotionLibrary, MotionCorpus, MotionSplit, MotionStartSampler, RetargetRig, RetargetSolver, OnlineDataEngine, OnlineDataset, sample_batch, sample_batch_with_context, lock_index, LeRobotRecorder, AsyncLeRobotRecorder,
     DepthSidecarManager, depth_meta.json, fragment_id, finalize, expert action schema, qpos_slice, qvel_slice,
     validate_dataset, create_split_manifest, recover_recording, episode_uuid, language_persistent,
     SharedLanguageRegistry, resolve_language, configure_ods, ODSReuseProfileCfg,
@@ -868,8 +868,9 @@ topics:
   - embodichain/data_pipeline/configuration.py
   - embodichain/data_pipeline/real2sim/
   - embodichain/data_pipeline/runtime.py
-  - embodichain/data_pipeline/datasets/motion.py
-  - embodichain/data_pipeline/datasets/motion_sampling.py
+  - embodichain/data_pipeline/datasets/motion/
+  - embodichain/data_pipeline/retargeting/
+  - embodichain/lab/sim/motion/solvers/retargeting/
   - embodichain/data_pipeline/datasets/online_data.py
   - embodichain/data_pipeline/datasets/sequence.py
   - embodichain/data_pipeline/datasets/tensor_shards.py

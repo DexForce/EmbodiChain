@@ -39,8 +39,8 @@ def _clip(directory: Path, name: str, joints: list[str]) -> np.ndarray:
     )
     if library.fps != 50:
         raise ValueError("Expected a 50 Hz tracking library")
-    pos = library._packed_columns(slice(None), ("pos", "quat", "q"))
-    vel = library._packed_columns(slice(None), ("v", "w", "qd"))
+    pos = library.positions()
+    vel = library.velocities()
     # The published actor consumes WXYZ and body-frame angular velocity.
     vel[:, 3:6] = Rotation.from_quat(pos[:, 3:7]).inv().apply(vel[:, 3:6])
     pos[:, 3:7] = pos[:, [6, 3, 4, 5]]

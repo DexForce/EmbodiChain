@@ -28,15 +28,14 @@ import pytest
 import torch
 import yaml
 
-from embodichain.data_pipeline.datasets._motion_corpus import (
+from embodichain.data_pipeline.datasets.motion.corpus import (
     build_corpus,
     read_manifest,
-    verify_split,
+    MotionSplit,
 )
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.data_pipeline.retargeting import retarget, RetargetRig
-from embodichain.data_pipeline.retargeting._bvh import load_bvh
-from embodichain.data_pipeline.retargeting._rig import FRAMES
+from embodichain.data_pipeline.retargeting import load_bvh, retarget, RetargetRig
+from embodichain.data_pipeline.retargeting.types import FRAMES, Feet, FittedClip
 from embodichain.extensions.robots._motion import (
     load_retarget_rig,
     load_tracking_profile,
@@ -106,12 +105,38 @@ def test_bvh_uses_declared_intrinsic_channels_and_interpolates_before_fk(
         load_bvh(bvh, mapping, torch.device("cpu"))
 
 
+def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(tmp_path: Path):
+    bvh, mapping = _human(tmp_path)
+    template = bvh.read_text().splitlines()[:-2]
+    # Rotate the toe offset around a stationary ankle, independently of the pelvis.
+    toe = next(line for line in template if line.startswith("JOINT left_toe "))
+    template.remove(toe)
+    i = next(
+        i for i, line in enumerate(template) if line.startswith("JOINT left_ankle ")
+    )
+    template[i] = (
+        template[i].split("End Site")[0] + toe.replace("12 10 -80", "12 0 0") + " }"
+    )
+    template[-2:] = ["Frames: 3", "Frame Time: 0.02"]
+    ankle = FRAMES.index("left_ankle")
+    values = np.zeros((3, 6 + 3 * (len(FRAMES) + 1)))
+    values[:, 2] = 100
+    values[:, 6 + (ankle - 1) * 3 + 2] = [89, 90, 91]
+    bvh.write_text("\n".join(template + [" ".join(map(str, row)) for row in values]))
+    rotations = load_bvh(bvh, mapping, torch.device("cpu")).rotations[:, ankle]
+    torch.testing.assert_close(
+        rotations[:, :, 2], torch.tensor([[0.0, 0.0, 1.0]]).expand(3, 3)
+    )
+    torch.testing.assert_close(
+        rotations[:, 1, 0], torch.deg2rad(torch.tensor([89.0, 90.0, 91.0])).sin()
+    )
+
+
 def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed clip must not publish a partial corpus or change candidate groups."""
     from embodichain.data_pipeline.retargeting import _pipeline
-    from embodichain.data_pipeline.retargeting._converter import FittedClip
 
     asset = tmp_path / "r.urdf"
     asset.write_text("<robot/>")
@@ -150,7 +175,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
                 np.full((len(x), 2), x[0, 0], dtype=np.float32),
             )
 
-    monkeypatch.setattr(_pipeline, "Converter", lambda *_: Convert())
+    monkeypatch.setattr(_pipeline, "create_solver", lambda *_: Convert())
     config = {}
     for i, split in enumerate(["train", "heldout"]):
         x = np.zeros((3, 8), np.float32)
@@ -173,7 +198,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     # A complete hit must not initialize a solver, even with spawned workers.
     with monkeypatch.context() as patch:
         patch.setattr(
-            _pipeline, "Converter", lambda *_: pytest.fail("solver on cache hit")
+            _pipeline, "create_solver", lambda *_: pytest.fail("solver on cache hit")
         )
         repeat = retarget(root, tmp_path / "repeat", workers=2, **kwargs)
         assert (
@@ -204,7 +229,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         lib = MotionLibrary.from_npz(
             out / split / "motion.npz", rig.joints, quaternion_order="xyzw"
         )
-        verify_split(item, lib.content_digest, lib.names)
+        MotionSplit(out / label, item).verify(lib.content_digest, lib.names)
         with np.load(out / split / "corrections.npz") as trace:
             assert str(trace["content_digest"]) == lib.content_digest
             np.testing.assert_array_equal(
@@ -309,7 +334,7 @@ def test_bvh_to_tracking_archive(tmp_path: Path) -> None:
 
 def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
     """A toe pivot can have a moving ankle without sliding on the floor."""
-    from embodichain.data_pipeline.retargeting._support import Feet, stabilize
+    from embodichain.lab.sim.motion.solvers.retargeting._support import stabilize
 
     n = 24
     angle = torch.linspace(0.0, 0.6, n)
@@ -339,8 +364,7 @@ def test_stance_follows_a_rolling_contact_and_releases_a_swing() -> None:
 
 def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
     """A common root correction cannot resolve two opposite slips."""
-    from embodichain.data_pipeline.retargeting._support import (
-        Feet,
+    from embodichain.lab.sim.motion.solvers.retargeting._support import (
         contact_offsets,
         leg_offsets,
     )
@@ -384,7 +408,7 @@ def test_support_goals_separate_sliding_feet_and_release_flight() -> None:
 
 def test_packed_stance_windows_do_not_share_anchors_or_velocity() -> None:
     """A jump between nonadjacent repair windows cannot pull either foot."""
-    from embodichain.data_pipeline.retargeting._support import Feet, _foot_shifts
+    from embodichain.lab.sim.motion.solvers.retargeting._support import _foot_shifts
 
     n = 24
     zeros = torch.zeros(n, 2, 3)
@@ -405,7 +429,7 @@ def test_packed_stance_windows_do_not_share_anchors_or_velocity() -> None:
 
 def test_contact_jacobian_leaves_the_shared_waist_fixed(tmp_path: Path) -> None:
     """A rotated, chest-rooted tree with a hinge, a slide and shuffled columns."""
-    from embodichain.data_pipeline.retargeting._rig import Skeleton
+    from embodichain.lab.sim.motion.solvers.retargeting._kinematics import Skeleton
 
     xml = []
     for link in FRAMES:
@@ -485,6 +509,7 @@ def _sliding_spheres(
 
 def test_repair_only_the_window_around_a_trapped_subframe() -> None:
     """The slider cannot separate the spheres along the midpoint normal."""
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import refine
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
@@ -501,7 +526,7 @@ def test_repair_only_the_window_around_a_trapped_subframe() -> None:
     nominal = poses.copy()
     nominal[:, 6] = -1
     nominal[:, 7] = -0.35
-    fixed, _, stats = projector.refine(poses, nominal=nominal)
+    fixed, _, stats = refine(projector, poses, nominal=nominal)
     assert stats["residual_windows"] == 1
     assert stats["residual_frames"] == 83
     np.testing.assert_array_equal(fixed[:89], poses[:89].astype(np.float32))
@@ -510,11 +535,12 @@ def test_repair_only_the_window_around_a_trapped_subframe() -> None:
     assert (abs(np.diff(fixed[:, 7])) <= projector.rates[0]).all()
     assert not projector.inspect(swept(fixed))[1].any()
     with pytest.raises(ValueError, match="Unresolved swept contact"):
-        projector.refine(poses, nominal=poses)
+        refine(projector, poses, nominal=poses)
 
 
 def test_project_swept_contact_between_clear_keyframes() -> None:
     """A moving sphere crosses another pad only halfway through a 20 ms step."""
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import refine
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
@@ -533,7 +559,7 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
     assert projector.inspect(swept(aligned))[1][2] == pytest.approx(0.02)
     dirty = np.array([0, 2, 3, 4])
     np.testing.assert_array_equal(swept(aligned, dirty), swept(aligned)[dirty])
-    result, depths, stats = projector.refine(x)
+    result, depths, stats = refine(projector, x)
     floor, depth, _ = projector.inspect(swept(result))
     np.testing.assert_allclose(depths, depth, atol=1e-7)
     assert stats["projection_passes"] > 0
@@ -545,6 +571,7 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
 
 def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     """A trapped lower sphere can slide sideways instead of lifting the whole body."""
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import refine
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
@@ -556,7 +583,7 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     x[:, 2] = 0.18
     x[:, 6] = 1
     x[:, 7:] = [0.09, -0.1]
-    fixed, _, _ = solver.refine(x)
+    fixed, _, _ = refine(solver, x)
     floor, self_depth, _ = solver.inspect(swept(fixed))
     assert not floor.any() and self_depth.max() <= 1e-4
     assert fixed[:, 7].min() > 0.16
@@ -564,7 +591,7 @@ def test_ground_and_self_contact_share_the_vertical_correction() -> None:
 
     # A legitimate reversed stance with clearance has no reason to open.
     x[:, 7:] = [-0.25, 0.0]
-    result, _, _ = solver.refine(x, np.full((3, 2), 0.2))
+    result, _, _ = refine(solver, x, np.full((3, 2), 0.2))
     np.testing.assert_array_equal(result, x.astype(np.float32))
 
 
@@ -592,11 +619,8 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
     """Cover folded legs, a side roll, hip contacts and shallow running crossovers."""
     import mujoco as mj
     from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
-    from embodichain.data_pipeline.retargeting._converter import Converter
-    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
-        collision_model,
-        swept,
-    )
+    from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import swept
 
     root = Path(EMBODICHAIN_DEFAULT_DATA_ROOT)
     source = root / "LAFAN1G1/motion.npz"
@@ -618,7 +642,7 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
     def hip_height(rig: RetargetRig, poses: np.ndarray) -> tuple[np.ndarray, float]:
         # Independently score both hips in the URDF's world frame, including
         # robots whose floating body is attached to the chest.
-        m = collision_model(rig.asset, rig.root, rig.capsule_length)
+        m = RetargetSolver.collision_model(rig)
         d = mj.MjData(m)
         hips, feet = [
             [m.body(rig.frames[s + "_" + label]).id for s in ("left", "right")]
@@ -643,13 +667,13 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
             height.append(d.xpos[hips, 2].mean())
         return np.asarray(height), reach
 
-    converter = Converter(a, b, "cuda:0", batch)
+    converter = RetargetSolver(a, b, "cuda:0", batch)
     fit = converter.clip(x)
     if clip == "fallAndGetUp2_subject2" and target == "roboparty/rp1":
         # During this side roll the original projection left the sole
         # roughly 86 mm in the air. Recompute the pad heights from the URDF.
         assert fit.quality["support_accepted"] > 0
-        model = collision_model(b.asset, b.root, b.capsule_length)
+        model = RetargetSolver.collision_model(b)
         data = mj.MjData(model)
         ankle = model.body(b.frames["left_ankle"]).id
         pads = np.flatnonzero(model.geom_bodyid == ankle)
@@ -687,3 +711,82 @@ def test_difficult_lafan_poses_clear_contacts_without_height_spikes(
         fit.quality["max_joint_correction_rad"], abs=1e-6
     )
     assert np.all(abs(np.diff(fit.poses[:, 7:], axis=0)) * 50 <= np.asarray(b.limits))
+
+
+def test_continuous_joint_survives_contact_projection(tmp_path: Path) -> None:
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import refine
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import (
+        Projector,
+        collision_model,
+    )
+
+    asset = tmp_path / "continuous.urdf"
+    asset.write_text("""<robot name="turn">
+    <link name="root"><collision><geometry><sphere radius="0.05"/></geometry></collision></link>
+    <link name="wheel"><collision><geometry><sphere radius="0.04"/></geometry></collision></link>
+    <joint name="j" type="continuous"><parent link="root"/><child link="wheel"/>
+    <origin xyz="0 0 0.2"/><axis xyz="0 0 1"/><limit effort="1" velocity="10"/></joint>
+    </robot>""")
+    model = collision_model(asset, "root", "segment")
+    projector = Projector(model, ("j",), (10.0,), {})
+    pose = np.zeros((3, 8), np.float32)
+    pose[:, 2] = pose[:, 6] = 1
+    pose[:, 7] = [0.1, 0.2, 0.3]
+    np.testing.assert_array_equal(refine(projector, pose)[0][:, 7], pose[:, 7])
+
+
+def test_compact_fortran_archive_is_shared_by_training_and_retargeting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from embodichain.data_pipeline.retargeting import _pipeline
+
+    asset = tmp_path / "r.urdf"
+    asset.write_text("<robot/>")
+    rig = RetargetRig(
+        asset=asset,
+        joints=("hinge",),
+        rest=(0.0,),
+        root="pelvis",
+        frames=dict(zip(FRAMES, FRAMES)),
+        speed_limit=1.0,
+    )
+    source = tmp_path / "source"
+    source.mkdir()
+    raw = source / "motion.npz"
+    p = np.zeros((3, 8), np.float32, order="F")
+    p[:, 6] = 1
+    p[:, 7] = [0.1, 0.2, 0.3]
+    v = np.zeros((3, 7), np.float32)
+    np.savez(raw, qpos=p, qvel=v, names=["one"], lengths=[3], fps=50.0)
+    (source / "preparation.json").write_text('{"joints":29}')
+    selected = tmp_path / "selected"
+    build_corpus({"train": {"one": {"path": raw.name}}}, source, selected, rig.joints)
+
+    class Solver:
+        def clip(self, x, *, source_quality):
+            np.testing.assert_array_equal(x, p)
+            return FittedClip(x, v, {}, np.zeros((3, 2), np.float32))
+
+    monkeypatch.setattr(_pipeline, "create_solver", lambda *_: Solver())
+    for folder in (source, selected):
+        target = retarget(
+            folder,
+            tmp_path / (folder.name + "-out"),
+            source_profile=rig,
+            target_profile=rig,
+            device="cpu",
+        )
+        if folder == source:
+            assert not (target / "preparation.json").exists()
+            assert json.loads((target / "sources/preparation.json").read_text()) == {
+                "joints": 29
+            }
+            assert json.loads((target / "retargeting.json").read_text())[
+                "joint_names"
+            ] == ["hinge"]
+        else:
+            target = target / "train"
+        library = MotionLibrary.from_npz(
+            target / "motion.npz", rig.joints, quaternion_order="xyzw"
+        )
+        np.testing.assert_array_equal(library.positions(), p)

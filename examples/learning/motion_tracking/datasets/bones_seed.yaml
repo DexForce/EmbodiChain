@@ -1,4 +1,6 @@
 # MimicNow's v004 paper selection, mirrors included. Evaluate in-library coverage.
+sampling: {clusters: 24, failure_fraction: 0.3}
+evaluation: full_clip
 train:
   bones_seed:
     path: bones_seed/motion.npz

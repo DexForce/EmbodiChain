@@ -27,13 +27,15 @@ import numpy as np
 import pytest
 import torch
 
-from embodichain.data_pipeline.datasets._motion_corpus import (
+from embodichain.data_pipeline.datasets.motion.corpus import (
     build_corpus,
-    pack_party,
     read_manifest,
-    verify_split,
+    MotionSplit,
 )
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
+from embodichain.data_pipeline.datasets.motion.sources import pack_clips
+from embodichain.data_pipeline.datasets.motion.sources.party import party_clips
+from embodichain.data_pipeline.datasets.motion.sources.any4hdmi import benchmark_clips
 
 
 def _archive(path, names, heights):
@@ -59,7 +61,7 @@ def test_party_import_keeps_clip_order_and_world_velocities(tmp_path):
         joint_pos=np.array([[0.0], [0.5]]),
         fps=[25.0],
     )
-    pack_party([path], ("joint",), tmp_path / "packed")
+    pack_clips(party_clips([path]), ("joint",), tmp_path / "packed")
     motion = MotionLibrary.from_npz(
         tmp_path / "packed/motion.npz", ["joint"], quaternion_order="xyzw"
     )
@@ -88,9 +90,13 @@ def test_selection_covers_rare_cluster_and_reuses_clip_plan(tmp_path):
         root / "train/motion.npz", ["joint"], quaternion_order="xyzw"
     )
     assert motion.names == ("base/walk", "pool/a", "pool/rare")
-    verify_split(manifest["train"], motion.content_digest, motion.names)
+    MotionSplit(root / "train", manifest["train"]).verify(
+        motion.content_digest, motion.names
+    )
     with pytest.raises(ValueError, match="does not match"):
-        verify_split(manifest["heldout"], motion.content_digest, motion.names)
+        MotionSplit(root / "heldout", manifest["heldout"]).verify(
+            motion.content_digest, motion.names
+        )
     # Another robot would pick b as its rare clip if selection were re-fitted.
     _archive(tmp_path / "pool.npz", ["a", "b", "rare"], [1, 0, 1])
     other = build_corpus(
@@ -100,14 +106,21 @@ def test_selection_covers_rare_cluster_and_reuses_clip_plan(tmp_path):
     assert other["train"]["content_digest"] != motion.content_digest
 
 
-@pytest.mark.parametrize("leak", ["cut", "renamed", "recording"])
+@pytest.mark.parametrize("leak", ["cut", "renamed", "recording", "opposite_sign"])
 def test_holdout_leakage_rejected_before_selection(tmp_path, leak):
     _archive(tmp_path / "train.npz", ["walk", "take_p0"], [0.6, 0.7])
     _archive(
         tmp_path / "test.npz",
         ["take_p1_M" if leak == "cut" else "dance"],
-        [0.7 if leak == "renamed" else 0.8],
+        [0.7 if leak in ("renamed", "opposite_sign") else 0.8],
     )
+    if leak == "opposite_sign":
+        path = tmp_path / "test.npz"
+        with np.load(path) as data:
+            states = dict(data)
+        states["qpos"][::2, 3:7] *= -1
+        states["qpos"][:, 0] = -0.0
+        np.savez(path, **states)
     test = {"path": "test.npz"}
     if leak == "recording":
         (tmp_path / "groups.json").write_text(json.dumps({"dance": "take"}))
@@ -134,7 +147,9 @@ def test_train_only_preserves_packed_bytes_and_rejects_wrong_catalog(tmp_path):
     assert "heldout" not in manifest and not (root / "heldout").exists()
     assert (root / "train/motion.npz").read_bytes() == path.read_bytes()
     motion = MotionLibrary.from_npz(path, ["joint"], quaternion_order="xyzw")
-    verify_split(manifest["train"], motion.content_digest, motion.names)
+    MotionSplit(root / "train", manifest["train"]).verify(
+        motion.content_digest, motion.names
+    )
     with pytest.raises(ValueError, match="splits differ"):
         build_corpus(
             dict(config, heldout={"test": source}),
@@ -178,22 +193,24 @@ def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
     qa = tmp_path / "qa.json"
     qa.write_text(json.dumps([{"id": "10", "video": "original"}]))
     output = tmp_path / "packed"
-    pack_party(tmp_path, ("joint",), output, qa=qa)
+    pack_clips(benchmark_clips(tmp_path, ("joint",)), ("joint",), output, qa=qa)
     with np.load(output / "motion.npz") as raw:
         assert raw["lengths"].tolist() == [6]
         np.testing.assert_array_equal(raw["qpos"][:, 6], 1)
     assert json.loads((output / "groups.json").read_text()) == {name: "original"}
     with pytest.raises(ValueError, match="joint order"):
-        pack_party(tmp_path, ("different",), tmp_path / "bad")
+        pack_clips(
+            benchmark_clips(tmp_path, ("different",)), ("different",), tmp_path / "bad"
+        )
     path.write_bytes(b"changed")
     with pytest.raises(ValueError, match="checksum"):
-        pack_party(tmp_path, ("joint",), tmp_path / "bad")
+        pack_clips(benchmark_clips(tmp_path, ("joint",)), ("joint",), tmp_path / "bad")
 
 
 def test_bones_indices_pin_catalog_and_convert_named_columns(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as parquet
-    from embodichain.data_pipeline.datasets._bones_seed import pack_bones
+    from embodichain.data_pipeline.datasets.motion.sources.bones_seed import pack_bones
 
     names = ["g1/csv/day/b.csv", "g1/csv/day/a.csv"]
     meta = tmp_path / "metadata"

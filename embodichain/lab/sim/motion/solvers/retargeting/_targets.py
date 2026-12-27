@@ -18,23 +18,18 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
 import torch
 from embodichain.utils.math import quat_from_matrix
-from ._support import Feet
-from ._rig import ANKLES, FRAMES, HIPS, SIDES, Skeleton
+from embodichain.data_pipeline.retargeting.types import (
+    ANKLES,
+    FRAMES,
+    HIPS,
+    SIDES,
+    LandmarkMotion,
+)
+from ._kinematics import Skeleton
 
 __all__: list[str] = []
-
-
-class Motion(NamedTuple):
-    """World-space landmarks with orientations relative to the reference pose."""
-
-    positions: torch.Tensor
-    rotations: torch.Tensor
-    reference: torch.Tensor
-    coordinates: dict[str, torch.Tensor]
-    feet: Feet
 
 
 def weights(
@@ -62,15 +57,15 @@ def weights(
     return result
 
 
-def robot_motion(rig: Skeleton, x: torch.Tensor) -> Motion:
+def robot_motion(rig: Skeleton, x: torch.Tensor) -> LandmarkMotion:
     """Recover calibrated world frames independent of root and joint ordering."""
     p, r = rig.forward(x)
     angles = {key: x[:, 7 + i] * sign for key, (i, sign) in rig.seeds.items()}
-    return Motion(p, r @ rig.r.mT, rig.p, angles, rig.feet(p, r))
+    return LandmarkMotion(p, r @ rig.r.mT, rig.p, angles, rig.feet(p, r))
 
 
 def targets(
-    motion: Motion, target: Skeleton, origin: torch.Tensor, *, human: bool
+    motion: LandmarkMotion, target: Skeleton, origin: torch.Tensor, *, human: bool
 ) -> tuple[torch.Tensor, ...]:
     """Preserve heading and travel while fitting limb proportions in local frames."""
     p, r, ref, coordinates, feet = motion

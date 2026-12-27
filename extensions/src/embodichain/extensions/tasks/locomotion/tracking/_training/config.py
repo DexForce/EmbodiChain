@@ -173,6 +173,10 @@ def compose(recipe: dict[str, Any], directory: Path) -> dict[str, Any]:
             f"{_ROOT}/{resolved.name}" if resolved.parent == packaged else str(resolved)
         )
     workflow = data["workflow"]
+    if isinstance(workflow.get("corpus"), str) and workflow["corpus"]:
+        workflow["corpus"] = str(
+            (directory / Path(workflow["corpus"]).expanduser()).resolve()
+        )
     if "preset" in workflow and "source_preset" in workflow:
         raise ValueError(
             "workflow.preset and workflow.source_preset are mutually exclusive"
@@ -220,15 +224,13 @@ def deployment(recipe: dict) -> dict:
             raise ValueError(
                 "A corpus owns its motion path, complete clip selection and XYZW order"
             )
-        from embodichain.data_pipeline.datasets._motion_corpus import read_manifest
+        from embodichain.data_pipeline.datasets.motion import MotionCorpus
 
-        root = Path(flow["corpus"]).expanduser().resolve()
-        options["motion_path"] = str(root / "train" / "motion.npz")
-        if read_manifest(root)["preset"] != "lafan1":
-            _merge_defaults(
-                options, {"sampler": {"clusters": 24, "failure_fraction": 0.3}}
-            )
-            # Named LAFAN1 anchors belong to the original reference bank only.
+        corpus = MotionCorpus(Path(flow["corpus"]))
+        options["motion_path"] = str(corpus.train.path)
+        if corpus.sampling:
+            _merge_defaults(options, {"sampler": corpus.sampling})
+        if corpus.evaluation == "full_clip":
             gym["env"]["extensions"].pop("motion_evaluation", None)
     for key in ("clips", "motion_path", "quaternion_order"):
         if flow.get(key) is not None:

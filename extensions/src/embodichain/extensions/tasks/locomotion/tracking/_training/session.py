@@ -111,13 +111,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.imagined = None
         try:
             if flow.get("corpus"):
-                from embodichain.data_pipeline.datasets._motion_corpus import (
-                    read_manifest,
-                    verify_split,
-                )
+                from embodichain.data_pipeline.datasets.motion import MotionCorpus
 
-                verify_split(
-                    read_manifest(Path(flow["corpus"]).expanduser())["train"],
+                MotionCorpus(Path(flow["corpus"])).train.verify(
                     self.env.motion.content_digest,
                     self.env.motion.names,
                 )

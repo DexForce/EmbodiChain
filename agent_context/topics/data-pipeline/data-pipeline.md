@@ -74,26 +74,29 @@ See the
 
 ## Reference motions
 
-`datasets/motion.py` owns `MotionLibrary`: resident root/joint reference states,
+`datasets/motion/archive.py` handles resident and staged NPZ reads, layout checks,
+state validation and identity. Split fingerprints alone ignore quaternion sign.
+`datasets/motion/library.py` owns `MotionLibrary`: resident root/joint reference states,
 explicit clip boundaries and current/future-frame queries. Portable archives
 record joint order and quaternion convention. CSV preparation calls
 `compute/trajectory/floating.py` for uniform-time resampling and velocity
 estimation. Task environments own reference progress and reset selection;
 world-model transition collection remains with the learning workflow.
 
-`datasets/_bones_seed.py` streams external BONES-SEED selections.
-`datasets/_motion_corpus.py` imports PartyMimic and any4hdmi references,
-checks split isolation and publishes a robot-specific manifest. The tracking
+`datasets/motion/sources/` decodes PartyMimic, any4hdmi and BONES-SEED.
+`datasets/motion/corpus.py` builds named splits, checks isolation and publishes
+a robot-specific manifest with sampling and evaluation defaults. Consumers
+use `MotionCorpus` and `MotionSplit.verify` from `datasets.motion`. The tracking
 example owns the pinned YAMLs under `examples/learning/motion_tracking/datasets/`.
 
 `retargeting/_pipeline.py` publishes conversions of a selected corpus,
 single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
 on spawned workers and separates source geometry checks from target results.
-Keep assembly in source order. `retargeting/_rig.py` binds the semantic frames
-to the tracking joint order. `extensions/src/embodichain/extensions/robots/_motion.py`
+Keep assembly in source order. `retargeting/types.py` defines rig and clip records.
+Cache hits need no solver. `extensions/src/embodichain/extensions/robots/_motion.py`
 loads each robot's `retargeting.yaml` and calibrated collision asset.
-`lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
-projection, including local retries and bounded non-foot contact repair.
+`lab/sim/motion/solvers/retargeting/` owns `RetargetSolver`, including FK,
+target mapping, Newton IK, swept contact projection and bounded local repair.
 Keep robot differences in the rig. `_support.py` separates sole clearance
 from tangential motion. `_stance.py` refits only windows that lost support,
 preserving the feasible poses if seam or contact checks fail.
@@ -101,7 +104,7 @@ Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
 projection deltas and the motion retargeting benchmark for independent
 paired FK errors. Keep learning and reset logic independent of the source rig.
 
-`datasets/motion_sampling.py` owns reference-start curriculum statistics. It mixes
+`datasets/motion/sampling.py` owns reference-start curriculum statistics. It mixes
 uniform bins, capped low-return softmax and historical low-return weights. Repeated
 bins in one completed-episode batch are averaged before EMA updates. The sampler
 checkpoints motion layout and statistics; the task owns its named sampling RNG.

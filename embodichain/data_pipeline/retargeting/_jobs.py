@@ -24,12 +24,15 @@ import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from ._converter import Converter, FittedClip
-from ._rig import RetargetRig
+from ._bvh import load_bvh
+from .types import FittedClip, RetargetRig
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
 
 __all__: list[str] = []
 
@@ -70,7 +73,9 @@ def jobs(
     for name, item in clips:
         human = isinstance(item, Path)
         frames = 0 if human else len(item)
-        digest = hashlib.sha256(item.read_bytes() if human else item).hexdigest()
+        digest = hashlib.sha256(
+            item.read_bytes() if human else np.ascontiguousarray(item, dtype="<f4")
+        ).hexdigest()
         key = hashlib.sha256((identity + digest).encode()).hexdigest()
         result = (cache or work) / (key + ".npz")
         audit = checks = None
@@ -105,15 +110,32 @@ def load(path: Path) -> FittedClip:
         )
 
 
-def convert(job: Job, converter: Converter, *, save: bool) -> FittedClip:
+def create_solver(
+    source: RetargetRig | Path, target: RetargetRig, device: str, batch: int
+) -> RetargetSolver:
+    """Defer simulation and Newton imports until the first cache miss."""
+    from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
+
+    return RetargetSolver(
+        source if isinstance(source, RetargetRig) else None, target, device, batch
+    )
+
+
+def convert(
+    job: Job, solver: RetargetSolver, mapping: Path | None, *, save: bool
+) -> FittedClip:
     """Publish complete entries by rename. Never send a CUDA object over IPC."""
     item = job.path
     if job.frames:
         item = np.load(item, mmap_mode="r", allow_pickle=False)[
             job.start : job.start + job.frames
-        ]
+        ].astype(np.float32, copy=False)
     try:
-        result = converter.clip(item, source_quality=job.checks)
+        if isinstance(item, Path):
+            if mapping is None:
+                raise ValueError("BVH requires a landmark mapping")
+            item = load_bvh(item, mapping, solver.device)
+        result = solver.clip(item, source_quality=job.checks)
     except (ValueError, RuntimeError) as exc:
         raise ValueError(f"Failed retargeting {job.name}: {exc}") from exc
     if save:
@@ -137,19 +159,21 @@ def convert(job: Job, converter: Converter, *, save: bool) -> FittedClip:
     return result
 
 
-_worker: Converter
+_worker: RetargetSolver
+_mapping: Path | None
 
 
 def initialize(
     source: RetargetRig | Path, target: RetargetRig, device: str, batch: int
 ) -> None:
     """Create a private solver once per spawned child, across splits."""
-    global _worker
-    _worker = Converter(source, target, device, batch)
+    global _worker, _mapping
+    _worker = create_solver(source, target, device, batch)
+    _mapping = source if isinstance(source, Path) else None
 
 
 def _run(job: Job) -> None:
-    convert(job, _worker, save=True)
+    convert(job, _worker, _mapping, save=True)
 
 
 def schedule(

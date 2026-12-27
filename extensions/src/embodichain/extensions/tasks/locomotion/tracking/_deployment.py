@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSamplerCfg
+from embodichain.data_pipeline.datasets.motion import MotionStartSamplerCfg
 from embodichain.extensions.robots._motion import TrackingProfile, load_tracking_profile
 from embodichain.utils import configclass
 from ._task import MotionTrackingCfg

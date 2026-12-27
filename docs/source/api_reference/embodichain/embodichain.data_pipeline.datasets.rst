@@ -163,6 +163,33 @@ future offsets hold the endpoints of each clip instead of crossing boundaries.
    :members:
    :no-index:
 
+.. automodule:: embodichain.data_pipeline.datasets.motion.library
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.archive
+   :members:
+
+Motion corpora and source formats
+---------------------------------
+
+Use ``MotionCorpus`` and ``MotionSplit.verify`` to bind archive identity and
+ordered clip names to the training checkpoint and held-out evaluation.
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.corpus
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.party
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.any4hdmi
+   :members:
+
+.. automodule:: embodichain.data_pipeline.datasets.motion.sources.bones_seed
+   :members:
+
 Offline motion retargeting
 --------------------------
 
@@ -170,8 +197,13 @@ Map a selected corpus, a single reference library or a BVH recording to
 a target rig. Rig resources are robot-owned. The returned directory
 contains portable 50 Hz archives for all tracking methods.
 
-.. autoclass:: embodichain.data_pipeline.retargeting.RetargetRig
+.. automodule:: embodichain.data_pipeline.retargeting.types
    :members:
+
+.. autoclass:: embodichain.data_pipeline.retargeting.RetargetRig
+   :no-index:
+
+.. autofunction:: embodichain.data_pipeline.retargeting.load_bvh
 
 .. autofunction:: embodichain.data_pipeline.retargeting.retarget
 
@@ -190,6 +222,6 @@ frames and physical termination flags, including false flags for timeouts.
 The sampler backs up one bin within each clip and saves failure statistics
 with the return history. Both options default to zero.
 
-.. automodule:: embodichain.data_pipeline.datasets.motion_sampling
+.. automodule:: embodichain.data_pipeline.datasets.motion.sampling
    :members:
    :no-index:

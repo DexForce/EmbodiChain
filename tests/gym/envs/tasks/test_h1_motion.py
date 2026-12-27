@@ -31,6 +31,7 @@ from embodichain.extensions.robots._motion import load_tracking_profile
 from embodichain.lab.gym.utils.registration import get_env_spec
 
 
+@pytest.mark.requires_tasks
 def test_h1_calibration_and_registration() -> None:
     spec = get_env_spec("MotionTrackingRL-v1")
     assert spec.supports_rl and spec.max_episode_steps == 500

@@ -29,20 +29,25 @@ import multiprocessing
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
 
 import numpy as np
 import torch
 
-from embodichain.data_pipeline.datasets._motion_corpus import (
-    read_manifest,
-    verify_split,
+from embodichain.data_pipeline.datasets.motion.corpus import read_manifest, MotionSplit
+from embodichain.data_pipeline.datasets.motion.archive import (
+    packed_digest,
+    write_archive,
+    read_archive,
+    pose_digest,
+    validate_states,
 )
-from embodichain.data_pipeline.datasets.motion import _packed_digest, _save_motion
-from ._converter import Converter
-from ._jobs import convert, initialize, jobs, load, schedule
-from ._rig import RetargetRig
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
+from ._jobs import create_solver, convert, initialize, jobs, load, schedule
+from .types import RetargetRig
 
 __all__ = ["retarget"]
 
@@ -69,51 +74,16 @@ def _clips(
         for path in files:
             yield path.stem, path
         return
-    archive = root / "motion.npz"
-    with np.load(archive, allow_pickle=False) as src:
-        raw_names = src["names"]
-        if raw_names.ndim != 1:
-            raise ValueError("Expected a flat list of clip names")
-        names = raw_names.astype(str).tolist()
-        lengths = src["lengths"]
-        ends = lengths.cumsum()
-        if (
-            not names
-            or len(set(names)) != len(names)
-            or lengths.shape != (len(names),)
-            or lengths.dtype.kind not in "iu"
-            or (lengths < 2).any()
-            or not np.array_equal(src["starts"], ends - lengths)
-        ):
-            raise ValueError("Invalid source clip boundaries")
-        if (
-            tuple(src["joint_names"]) != profile.joints
-            or str(src["quaternion_order"]) != "xyzw"
-            or float(src["fps"]) != 50
-        ):
-            raise ValueError("Source must match the robot joint order at 50 Hz in XYZW")
-    # NPZ members cannot be memory-mapped until decompressed.
-    arrays = []
-    with ZipFile(archive) as z:
-        for key, size in (("qpos", 7), ("qvel", 6)):
-            with z.open(key + ".npy") as stream, (work / key).open("wb") as out:
-                shutil.copyfileobj(stream, out, length=1 << 20)
-            a = np.load(work / key, mmap_mode="r", allow_pickle=False)
-            if (
-                a.dtype != np.float32
-                or a.shape != (ends[-1], size + len(profile.joints))
-                or any(
-                    not np.isfinite(a[i : i + 65536]).all()
-                    for i in range(0, len(a), 65536)
-                )
-            ):
-                raise ValueError(f"Invalid source {key}")
-            arrays.append(a)
-    pos, vel = arrays
+    pos, vel, lengths, names, fps = read_archive(
+        root / "motion.npz", profile.joints, quaternion_order="xyzw", work=work
+    )
+    if fps != 50:
+        raise ValueError("Source must be 50 Hz")
+    validate_states(pos, vel)
+    ends = lengths.cumsum()
     if split is not None:
-        verify_split(
-            split,
-            _packed_digest(pos, vel, names, lengths.tolist(), profile.joints),
+        MotionSplit(root, split).verify(
+            packed_digest(pos, vel, names, lengths.tolist(), profile.joints),
             tuple(names),
         )
     for i, (name, stop, n) in enumerate(zip(names, ends, lengths, strict=True)):
@@ -131,7 +101,7 @@ def _convert_split(
     work: Path,
     profile: RetargetRig | Path,
     target: RetargetRig,
-    converter: Callable[[], Converter],
+    converter: Callable[[], RetargetSolver],
     pool: ProcessPoolExecutor | None,
     workers: int,
     meta: dict,
@@ -184,7 +154,10 @@ def _convert_split(
                 counts["solves"] += 1
                 counts["source_hits"] += int(job.checks is not None)
                 p, v, metrics, corrections = convert(
-                    job, converter(), save=cache is not None
+                    job,
+                    converter(),
+                    profile if isinstance(profile, Path) else None,
+                    save=cache is not None,
                 )
             if (
                 p.shape != (len(p), len(joints) + 7)
@@ -203,9 +176,7 @@ def _convert_split(
             p.tofile(positions)
             v.tofile(velocities)
             if split is not None:
-                split["clips"][len(names)]["pose_sha256"] = hashlib.sha256(
-                    p
-                ).hexdigest()
+                split["clips"][len(names)]["pose_sha256"] = pose_digest(p)
             names.append(name)
             lengths.append(len(p))
             if progress:
@@ -213,11 +184,11 @@ def _convert_split(
     total = sum(lengths)
     pos = np.memmap(work / "pos", mode="r", dtype="f4", shape=(total, len(joints) + 7))
     vel = np.memmap(work / "vel", mode="r", dtype="f4", shape=(total, len(joints) + 6))
-    digest = _packed_digest(pos, vel, names, lengths, joints)
+    digest = packed_digest(pos, vel, names, lengths, joints)
     if split is not None:
         split["source_digest"] = split["content_digest"]
         split["content_digest"] = digest
-    _save_motion(dest / "motion.npz", pos, vel, lengths, names, joints)
+    write_archive(dest / "motion.npz", pos, vel, lengths, names, joints)
     trace = np.memmap(work / "corrections", mode="r", dtype="f4", shape=(len(pos), 2))
     np.savez_compressed(
         dest / "corrections.npz",
@@ -286,11 +257,11 @@ def retarget(
     args = (source_profile, target_profile, device, batch_frames)
 
     @lru_cache(maxsize=1)
-    def converter() -> Converter:
-        return Converter(*args)
+    def converter() -> RetargetSolver:
+        return create_solver(*args)
 
     meta = dict(
-        version=10,
+        version=11,
         source=_fingerprint(source_profile),
         target=_fingerprint(target_profile),
         device=str(torch.device(device)),
@@ -329,6 +300,12 @@ def retarget(
                     cache,
                     progress,
                 )
+        meta.update(
+            joint_names=target_profile.joints,
+            root=target_profile.root,
+            fps=50,
+            quaternion_order="xyzw",
+        )
         if plan:
             plan["retargeting"] = meta
             (stage / "manifest.json").write_text(
@@ -337,9 +314,14 @@ def retarget(
             read_manifest(stage)
         else:
             (stage / "retargeting.json").write_text(json.dumps(meta, sort_keys=True))
-        for name in ("SOURCES.md", "preparation.json"):
-            if (source / name).is_file():
-                shutil.copyfile(source / name, stage / name)
+        if (source / "SOURCES.md").is_file():
+            shutil.copyfile(source / "SOURCES.md", stage / "SOURCES.md")
+        preparation = source / "preparation.json"
+        if not preparation.is_file():
+            preparation = source / "sources/preparation.json"
+        if preparation.is_file():
+            (stage / "sources").mkdir(exist_ok=True)
+            shutil.copyfile(preparation, stage / "sources/preparation.json")
         if (source / "sources/retargeting").is_dir():
             shutil.copytree(
                 source / "sources/retargeting", stage / "sources/retargeting"

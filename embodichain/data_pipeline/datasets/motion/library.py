@@ -21,14 +21,19 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
-import hashlib
-import json
 import math
 
 import numpy as np
 import torch
 
 from embodichain.utils.math import matrix_from_quat
+from .archive import (
+    _motion_columns,
+    _motion_digest,
+    validate_states,
+    read_archive,
+    write_archive,
+)
 
 __all__ = ["MotionLibrary", "signed_turn_windows"]
 
@@ -59,91 +64,6 @@ def signed_turn_windows(x: np.ndarray) -> list[tuple[int, int, float]]:
         if all(abs(i - lo) > width for lo, _, _ in events):
             events.append((int(i), int(i + width), float(diff[i])))
     return sorted(events)
-
-
-def _motion_columns(
-    qpos: np.ndarray, qvel: np.ndarray, quaternion: np.ndarray
-) -> dict[str, np.ndarray]:
-    return {
-        "pos": qpos[:, :3],
-        "quat": quaternion,
-        "q": qpos[:, 7:],
-        "v": qvel[:, :3],
-        "w": qvel[:, 3:6],
-        "qd": qvel[:, 6:],
-    }
-
-
-def _motion_digest(
-    columns: dict[str, np.ndarray],
-    names: Sequence[str],
-    joint_names: Sequence[str],
-    lengths: Sequence[int],
-    fps: float,
-) -> str:
-    """Stream the same content identity for disk-backed and resident archives."""
-    # Hash selected float32 source states once on the CPU, before device
-    # upload. Lengths and joint order give the byte stream its interpretation.
-    digest = hashlib.sha256()
-    digest.update(
-        json.dumps(
-            {
-                "version": 1,
-                "dtype": "<f4",
-                "names": names,
-                "joint_names": joint_names,
-                "lengths": list(lengths),
-                "fps": float(fps),
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-    )
-    for name, values in columns.items():
-        digest.update(name.encode("ascii"))
-        for i in range(0, len(values), 262144):
-            digest.update(
-                memoryview(np.ascontiguousarray(values[i : i + 262144], dtype="<f4"))
-            )
-    return "motion-v1:" + digest.hexdigest()
-
-
-def _packed_digest(
-    pos: np.ndarray,
-    vel: np.ndarray,
-    names: list[str],
-    lengths: list[int],
-    joints: tuple[str, ...],
-) -> str:
-    return _motion_digest(
-        _motion_columns(pos, vel, pos[:, 3:7]), names, joints, lengths, 50
-    )
-
-
-def _save_motion(
-    path: Path,
-    pos: np.ndarray,
-    vel: np.ndarray,
-    lengths: Sequence[int] | np.ndarray,
-    names: Sequence[str],
-    joints: Sequence[str],
-    fps: float = 50.0,
-    *,
-    compressed: bool = False,
-) -> None:
-    """Write validated XYZW arrays directly, including memory-mapped splits."""
-    save = np.savez_compressed if compressed else np.savez
-    save(
-        path,
-        qpos=pos,
-        qvel=vel,
-        lengths=lengths,
-        starts=np.cumsum(lengths) - lengths,
-        names=names,
-        joint_names=joints,
-        fps=fps,
-        quaternion_order="xyzw",
-    )
 
 
 class MotionLibrary:
@@ -200,15 +120,13 @@ class MotionLibrary:
         total = int(lengths_array.sum())
         if qpos.shape != (total, 7 + dof) or qvel.shape != (total, 6 + dof):
             raise ValueError("Motion arrays do not match clip lengths and joint order")
-        if not np.isfinite(qpos).all() or not np.isfinite(qvel).all():
-            raise ValueError("Motion states must be finite")
+        qpos, qvel = np.asarray(qpos), np.asarray(qvel)
+        validate_states(qpos, qvel)
         if quaternion_order not in ("xyzw", "wxyz"):
             raise ValueError("Quaternion order must be xyzw or wxyz")
         quaternion = np.asarray(qpos[:, 3:7], dtype=np.float32)
         if quaternion_order == "wxyz":
             quaternion = quaternion[:, [1, 2, 3, 0]]
-        if np.any(np.linalg.norm(quaternion, axis=-1) < 1e-8):
-            raise ValueError("Motion quaternions must be nonzero")
         self.device = torch.empty(0, device=device).device
         self.fps = float(fps)
         self.dt = 1.0 / self.fps
@@ -231,6 +149,12 @@ class MotionLibrary:
             self._states["quat"], dim=-1
         )
 
+    @staticmethod
+    def clip_count(path: str | Path) -> int:
+        """Read only the clip count to size evaluation batches before loading states."""
+        with np.load(path, allow_pickle=False) as archive:
+            return len(archive["lengths"])
+
     @classmethod
     def from_npz(
         cls,
@@ -247,50 +171,19 @@ class MotionLibrary:
         must describe consecutive clips. Optional joint_names must match the
         requested order; archives without it require the caller's explicit order.
         """
-        with np.load(Path(path).expanduser(), allow_pickle=False) as data:
-            if (
-                "quaternion_order" in data
-                and str(data["quaternion_order"]) != quaternion_order
-            ):
-                raise ValueError(
-                    "Motion archive quaternion convention differs from the requested order"
-                )
-            lengths = data["lengths"].astype(np.int64)
-            names = data["names"].astype(str).tolist()
-            starts = np.r_[0, np.cumsum(lengths)[:-1]]
-            if "starts" in data and not np.array_equal(data["starts"], starts):
-                raise ValueError("Motion archive must contain consecutive clips")
-            if "joint_names" in data and tuple(
-                data["joint_names"].astype(str)
-            ) != tuple(joint_names):
-                raise ValueError("Motion archive joint order does not match the robot")
-            qpos, qvel = data["qpos"], data["qvel"]
-            if clips is not None:
-                index = {name: i for i, name in enumerate(names)}
-                if (
-                    len(index) != len(names)
-                    or len(clips) == 0
-                    or any(name not in index for name in clips)
-                ):
-                    raise ValueError(
-                        "Expected a nonempty selection from unique motion names"
-                    )
-                selected = [index[name] for name in clips]
-                rows = np.concatenate(
-                    [np.arange(starts[i], starts[i] + lengths[i]) for i in selected]
-                )
-                qpos, qvel = qpos[rows], qvel[rows]
-                lengths, names = lengths[selected], [names[i] for i in selected]
-            return cls(
-                qpos,
-                qvel,
-                lengths,
-                names,
-                joint_names,
-                float(data["fps"]),
-                quaternion_order=quaternion_order,
-                device=device,
-            )
+        pos, vel, lengths, names, fps = read_archive(
+            path, joint_names, quaternion_order=quaternion_order, clips=clips
+        )
+        return cls(
+            pos,
+            vel,
+            lengths,
+            names,
+            joint_names,
+            fps,
+            quaternion_order=quaternion_order,
+            device=device,
+        )
 
     @classmethod
     def from_csv(
@@ -308,7 +201,7 @@ class MotionLibrary:
         Joint columns follow ``joint_names``. Resident output moves to ``device``
         after preprocessing; parsing does not require a simulator or GPU.
         """
-        from embodichain.compute.trajectory.floating import resample_floating_trajectory
+        from embodichain.compute.trajectory import resample_floating_trajectory
 
         positions, velocities, lengths, names = [], [], [], []
         for path in paths:
@@ -342,12 +235,20 @@ class MotionLibrary:
             [self._states[k][span].detach().cpu().numpy() for k in keys]
         )
 
+    def positions(self, span: slice = slice(None)) -> np.ndarray:
+        """Export root XYZ, XYZW and ordered joint positions on the CPU."""
+        return self._packed_columns(span, ("pos", "quat", "q"))
+
+    def velocities(self, span: slice = slice(None)) -> np.ndarray:
+        """Export world linear and angular velocities and ordered joint rates."""
+        return self._packed_columns(span, ("v", "w", "qd"))
+
     def save_npz(self, path: str | Path) -> None:
         """Write a portable XYZW archive with explicit joint and clip metadata."""
-        _save_motion(
+        write_archive(
             Path(path),
-            self._packed_columns(slice(None), ("pos", "quat", "q")),
-            self._packed_columns(slice(None), ("v", "w", "qd")),
+            self.positions(),
+            self.velocities(),
             self.lengths.cpu().numpy(),
             self.names,
             self.joint_names,

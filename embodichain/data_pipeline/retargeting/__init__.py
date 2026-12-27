@@ -18,7 +18,8 @@
 
 from __future__ import annotations
 
-from ._rig import RetargetRig
+from .types import RetargetRig
+from ._bvh import load_bvh
 from ._pipeline import retarget
 
-__all__ = ["RetargetRig", "retarget"]
+__all__ = ["RetargetRig", "retarget", "load_bvh"]

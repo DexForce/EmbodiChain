@@ -14,136 +14,23 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Robot-owned calibration resolved once for motion import or export."""
+"""Calibrated robot FK, collision pads and contact Jacobians."""
 
 from __future__ import annotations
-
-from dataclasses import MISSING
-import math
 import xml.etree.ElementTree as ET
 from scipy.spatial.transform import Rotation
-from pathlib import Path
-
 import torch
 from embodichain.compute.kinematics.tree import LinkKinematics, TreeKinematics
-from embodichain.utils import configclass
+from embodichain.data_pipeline.retargeting.types import (
+    ANKLES,
+    FRAMES,
+    HIPS,
+    Feet,
+    RetargetRig,
+)
 from embodichain.utils.math import matrix_from_quat
 
-from ._support import Feet
-
-__all__ = ["RetargetRig"]
-
-SIDES = ("left", "right")
-FRAMES = (
-    "pelvis",
-    "chest",
-    *(
-        f"{side}_{part}"
-        for side in SIDES
-        for part in ("hip", "knee", "ankle", "shoulder", "elbow", "wrist")
-    ),
-)
-HIPS = [FRAMES.index(side + "_hip") for side in SIDES]
-ANKLES = [FRAMES.index(side + "_ankle") for side in SIDES]
-
-
-@configclass
-class RetargetRig:
-    """Named calibration for one floating-base robot. All angles are in radians.
-
-    The reference is the URDF zero pose. Each optional seed maps a common axis
-    label to a signed joint name. Missing coordinates start at the rest posture.
-    The semantically identified pelvis need not be the floating link.
-
-    Each ``ik_weights`` entry overrides the position and rotation weights of
-    one body part on both sides. ``support_radius`` bounds the horizontal
-    stance correction in meters relative to the hip midpoint.
-    ``leg_adjustment`` bounds the vertical stance-leg shortening in meters.
-    Set both ``foot_gap`` (meters) and ``max_abduction``
-    (radians) to enable lateral clearance proposals with signed hip rolls.
-    """
-
-    asset: Path = MISSING
-    joints: tuple[str, ...] = MISSING
-    rest: tuple[float, ...] = MISSING
-    root: str = MISSING
-    frames: dict[str, str] = MISSING
-    seeds: dict[str, str] = {}
-    rates: tuple[float, ...] = ()
-    speed_limit: float | None = None
-    capsule_length: str = "segment"
-    ik_weights: dict[str, tuple[float, float]] = {}
-    support_radius: float = 0.008
-    leg_adjustment: float = 0.012
-    foot_gap: float = 0.0
-    max_abduction: float = 0.0
-
-    def check(self) -> None:
-        """Reject ambiguous or incomplete mappings before reading a dataset."""
-        self.validate()
-        if set(self.frames) != set(FRAMES) or len(set(self.frames.values())) != len(
-            FRAMES
-        ):
-            raise ValueError(
-                "Expected distinct links for all bilateral semantic frames"
-            )
-        if self.root not in (self.frames["pelvis"], self.frames["chest"]):
-            raise ValueError("Floating link must represent pelvis or chest")
-        names = [v.removeprefix("-") for v in self.seeds.values()]
-        if len(set(names)) != len(names) or not set(names) <= set(self.joints):
-            raise ValueError("Joint seeds must name distinct robot joints")
-        if not math.isfinite(self.support_radius) or self.support_radius <= 0:
-            raise ValueError(
-                "The support correction radius must be positive and finite"
-            )
-        parts = {name.split("_")[-1] for name in FRAMES}
-        for part, pair in self.ik_weights.items():
-            if (
-                part not in parts
-                or not isinstance(pair, (list, tuple))
-                or len(pair) != 2
-                or not all(
-                    isinstance(w, (int, float)) and math.isfinite(w) and w >= 0
-                    for w in pair
-                )
-            ):
-                raise ValueError(
-                    "Expected position and rotation weights per semantic body part"
-                )
-        for value in (self.foot_gap, self.max_abduction, self.leg_adjustment):
-            if not math.isfinite(value) or value < 0:
-                raise ValueError(
-                    "Expected finite nonnegative weights and foot constraints"
-                )
-        if self.foot_gap or self.max_abduction:
-            if not (self.foot_gap and self.max_abduction) or not all(
-                side + "_hip_roll" in self.seeds for side in SIDES
-            ):
-                raise ValueError(
-                    "Foot separation needs a gap, an angle cap and both hip roll axes"
-                )
-        if self.capsule_length not in ("total", "segment"):
-            raise ValueError("Invalid capsule length convention")
-        if (
-            not self.joints
-            or len(set(self.joints)) != len(self.joints)
-            or len(self.rest) != len(self.joints)
-            or not all(map(math.isfinite, self.rest))
-            or len(self.limits) != len(self.joints)
-            or not all(math.isfinite(x) and x > 0 for x in self.limits)
-        ):
-            raise ValueError("Expected a rest pose and positive speed limit per joint")
-
-    @property
-    def limits(self) -> tuple[float, ...]:
-        """Maximum joint rates in the declared tracking order."""
-        if self.speed_limit is None:
-            return self.rates
-        return (
-            tuple(min(x, self.speed_limit) for x in self.rates)
-            if self.rates
-            else (self.speed_limit,) * len(self.joints)
-        )
+__all__: list[str] = []
 
 
 class Skeleton:

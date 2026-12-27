@@ -25,11 +25,12 @@ from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 import torch
 
-from ._rig import HIPS, Skeleton
-from ._support import Feet, _foot_shifts, support_weights
+from embodichain.data_pipeline.retargeting.types import HIPS, Feet
+from ._kinematics import Skeleton
+from ._support import _foot_shifts, support_weights
 
 if TYPE_CHECKING:
-    from embodichain.lab.sim.motion.solvers.retargeting._projection import Projector
+    from ._projection import Projector
 
 __all__: list[str] = []
 
@@ -68,17 +69,18 @@ def refine_support(
     quality: dict[str, float],
 ) -> None:
     """Alternate local support IK and joint floor/self projection, in place."""
-    from embodichain.lab.sim.motion.solvers.retargeting._recovery import (
+    from ._projection import sweep_span, _FLOOR_STEP
+    from ._recovery import (
         _windows,
         project_support,
     )
 
     quality.update(support_windows=0, support_accepted=0, support_frames=0)
     # Run the extra solve only for lifts beyond one floor-projection step.
-    if lift.max() <= 0.02:
+    if lift.max() <= _FLOOR_STEP:
         return
     planted, sticking = support_weights(source)
-    lost = (lift > 0.02) & (planted.amax(1).cpu().numpy() > 0.15)
+    lost = (lift > _FLOOR_STEP) & (planted.amax(1).cpu().numpy() > 0.15)
     windows = _windows(lost)
     if not len(windows):
         return
@@ -112,7 +114,7 @@ def refine_support(
             depth, _, correction = projector.inspect(
                 path, repair=True, preserve_support=True
             )
-            floor = x.new_tensor(depth[:, None]).clamp(max=0.020)
+            floor = x.new_tensor(depth[:, None]).clamp(max=_FLOOR_STEP)
         # One-sided upper bound on the predicted gap after projection.
         dz = -(feet.height + floor - 0.002).clamp(0, 0.06) * confidence
         offsets = torch.cat((x.new_tensor(xy), dz[..., None]), dim=2)
@@ -142,4 +144,4 @@ def refine_support(
         proposed, depth = result
         fixed[a:b] = proposed
         quality["support_accepted"] += 1
-        depths[4 * a : 4 * b - 3] = depth
+        depths[sweep_span(a, b)] = depth

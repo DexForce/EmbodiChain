@@ -18,58 +18,58 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
 import torch
-from embodichain.compute.trajectory.floating import resample_floating_trajectory
-from embodichain.compute.trajectory._constraints import limit_rate
+from embodichain.compute.trajectory import (
+    limit_joint_increments,
+    resample_floating_trajectory,
+)
 from embodichain.utils.math import matrix_from_quat
 
-from ._rig import ANKLES, HIPS, RetargetRig, Skeleton
-from ._targets import robot_motion, targets, weights, Motion
-from ._bvh import load_bvh
+from embodichain.data_pipeline.retargeting.types import (
+    ANKLES,
+    HIPS,
+    Feet,
+    FittedClip,
+    LandmarkMotion,
+    RetargetRig,
+)
+from ._kinematics import Skeleton
+from ._targets import robot_motion, targets, weights
 from ._stance import refine_support
-from ._support import Feet, contact_offsets, leg_offsets, stabilize
+from ._support import contact_offsets, leg_offsets, stabilize
 
-__all__: list[str] = []
+if TYPE_CHECKING:
+    import mujoco as mj
 
-
-class FittedClip(NamedTuple):
-    """Tracking states, scalar checks and per-frame projection diagnostics."""
-
-    poses: np.ndarray
-    velocities: np.ndarray
-    quality: dict[str, float]
-    corrections: np.ndarray
+__all__ = ["RetargetSolver"]
 
 
-class Converter:
-    """Keep one Newton workspace for all clips and splits of a robot pair."""
+class RetargetSolver:
+    """Fit 50 Hz humanoid motion with batched Newton IK and swept contact repair.
+
+    Use a source rig for robot poses or None for decoded human landmarks.
+    One instance reuses the target workspace across clips.
+    """
 
     def __init__(
         self,
-        source: RetargetRig | Path,
+        source: RetargetRig | None,
         target: RetargetRig,
         device: str,
         batch_frames: int,
     ) -> None:
-        from embodichain.lab.sim.motion.solvers.retargeting._ik import PoseFitter
-        from embodichain.lab.sim.motion.solvers.retargeting._projection import (
-            Projector,
-            collision_model,
-        )
+        from ._ik import PoseFitter
+        from ._projection import Projector
 
         if batch_frames < 1:
             raise ValueError("Expected a positive IK frame budget")
         self.device = torch.empty(0, device=device).device
         self.target = Skeleton(target, self.device)
-        self.mapping = source if isinstance(source, Path) else None
-        self.source = (
-            Skeleton(source, self.device) if isinstance(source, RetargetRig) else None
-        )
+        self.source = Skeleton(source, self.device) if source is not None else None
         self.fitter = PoseFitter(
             self.target.xml,
             target.joints,
@@ -90,7 +90,7 @@ class Converter:
                 axis, sign = seed
                 escape[axis] = (direction * sign, elbow[0])
         self.projection = Projector(
-            collision_model(target.asset, target.root, target.capsule_length),
+            self.collision_model(target),
             target.joints,
             target.limits,
             escape,
@@ -98,9 +98,9 @@ class Converter:
             target.frames,
         )
         self.source_check = None
-        if isinstance(source, RetargetRig):
+        if source is not None:
             self.source_check = Projector(
-                collision_model(source.asset, source.root, source.capsule_length),
+                self.collision_model(source),
                 source.joints,
                 source.limits,
                 {},
@@ -114,6 +114,13 @@ class Converter:
                 matrix_from_quat(poses[:, 3:7])
         self.batch = batch_frames
 
+    @staticmethod
+    def collision_model(rig: RetargetRig) -> mj.MjModel:
+        """Create the same collision geometry for fitting and independent FK scoring."""
+        from ._projection import collision_model
+
+        return collision_model(rig.asset, rig.root, rig.capsule_length)
+
     def _candidate(
         self, seed: torch.Tensor, goals: torch.Tensor, height: torch.Tensor
     ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
@@ -126,7 +133,7 @@ class Converter:
             ]
         )
         poses = q.cpu().numpy().astype(np.float64)
-        poses[:, 7:] = limit_rate(
+        poses[:, 7:] = limit_joint_increments(
             gaussian_filter1d(poses[:, 7:], 0.65, axis=0, mode="nearest").clip(
                 *self.projection.bounds
             ),
@@ -170,7 +177,7 @@ class Converter:
                 )
             ]
         )
-        poses[:, 7:] = limit_rate(
+        poses[:, 7:] = limit_joint_increments(
             corrected.cpu().numpy().astype(np.float64).clip(*self.projection.bounds),
             self.projection.rates,
         )
@@ -178,7 +185,7 @@ class Converter:
 
     def clip(
         self,
-        source: np.ndarray | Path,
+        source: np.ndarray | LandmarkMotion,
         *,
         source_quality: dict[str, float] | None = None,
     ) -> FittedClip:
@@ -187,15 +194,17 @@ class Converter:
         # identical stances can take different solver steps far from the origin.
         blocks = []
         footprints = []
-        if isinstance(source, Path):
-            human = load_bvh(source, self.mapping, self.device)
+        if isinstance(source, LandmarkMotion) != (self.source is None):
+            raise ValueError("Source clip must match the configured input rig")
+        if isinstance(source, LandmarkMotion):
+            human = source
             source_feet = human.feet
             for i in range(0, len(human.positions), self.batch):
                 span = slice(i, i + self.batch)
-                points = human.positions[span]
+                points = human.positions[span].clone()
                 origin = points[:, 0, :2].clone()
                 points[:, :, :2] -= origin[:, None]
-                motion = Motion(
+                motion = LandmarkMotion(
                     points,
                     human.rotations[span],
                     human.reference,
@@ -244,7 +253,9 @@ class Converter:
             spread = np.zeros_like(poses[:, 7:])
             for axis, sign in self.hips.items():
                 spread[:, axis] = sign * angle
-        fixed, depths, quality = self.projection.refine(poses, spread, nominal=nominal)
+        from ._recovery import refine
+
+        fixed, depths, quality = refine(self.projection, poses, spread, nominal=nominal)
         goals = goals[:, :, :3]
         reference_z = poses[:, 2].astype(np.float32)
         refine_support(

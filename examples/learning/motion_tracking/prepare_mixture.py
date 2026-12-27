@@ -24,7 +24,10 @@ from pathlib import Path
 import torch
 import yaml
 
-from embodichain.data_pipeline.datasets._motion_corpus import build_corpus, pack_party
+from embodichain.data_pipeline.datasets.motion import build_corpus
+from embodichain.data_pipeline.datasets.motion.sources import pack_clips
+from embodichain.data_pipeline.datasets.motion.sources.party import party_clips
+from embodichain.data_pipeline.datasets.motion.sources.any4hdmi import benchmark_clips
 from embodichain.extensions.robots._motion import load_tracking_profile
 
 __all__: list[str] = []
@@ -83,15 +86,19 @@ def main() -> None:
     if args.kungfu_qa and not (args.party_glob or args.benchmark):
         parser.error("--kungfu-qa requires --party-glob or --benchmark")
     if args.bones_list:
-        from embodichain.data_pipeline.datasets._bones_seed import pack_bones
+        from embodichain.data_pipeline.datasets.motion.sources.bones_seed import (
+            pack_bones,
+        )
 
         pack_bones(args.root, args.bones_list, joints, args.output, args.workers)
         return
     if args.party_glob or args.benchmark:
-        source = (
-            sorted(args.root.glob(args.party_glob)) if args.party_glob else args.root
+        clips = (
+            party_clips(sorted(args.root.glob(args.party_glob)))
+            if args.party_glob
+            else benchmark_clips(args.root, joints)
         )
-        pack_party(source, joints, args.output, qa=args.kungfu_qa)
+        pack_clips(clips, joints, args.output, qa=args.kungfu_qa)
         return
     config = args.config or Path(__file__).parent / "datasets" / f"{args.preset}.yaml"
     manifest = build_corpus(

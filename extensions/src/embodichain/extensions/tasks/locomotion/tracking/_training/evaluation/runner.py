@@ -92,10 +92,7 @@ def evaluate(
             )
     heldout = None
     if generalization is not None:
-        from embodichain.data_pipeline.datasets._motion_corpus import (
-            read_manifest,
-            verify_split,
-        )
+        from embodichain.data_pipeline.datasets.motion import MotionCorpus
 
         if any(
             x is not None
@@ -104,17 +101,17 @@ def evaluate(
             raise ValueError(
                 "Generalization requires a training checkpoint and the complete held-out split"
             )
-        corpus = read_manifest(generalization.expanduser())
-        if "heldout" not in corpus:
+        corpus = MotionCorpus(generalization)
+        if corpus.heldout is None:
             raise ValueError(
                 "This dataset has no held-out split. Omit --generalization for in-library evaluation."
             )
         training = state["identity"]["motion"]
-        verify_split(corpus["train"], training["content_digest"], training["names"])
-        heldout = corpus["heldout"]
+        corpus.train.verify(training["content_digest"], training["names"])
+        heldout = corpus.heldout
         options.update(clips=None, quaternion_order="xyzw")
         gym["env"]["extensions"].pop("motion_evaluation", None)
-        motion_path = generalization / "heldout" / "motion.npz"
+        motion_path = heldout.path
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -140,7 +137,7 @@ def evaluate(
 
         report["generalization"] = dict(
             train_digest=training["content_digest"],
-            heldout_digest=heldout["content_digest"],
+            heldout_digest=heldout.content_digest,
             by_source=by_source(report["clips"]),
         )
     if reference_policy is not None:
@@ -177,7 +174,7 @@ def main() -> None:
     parser.add_argument(
         "--num-envs",
         type=int,
-        help="Parallel clip slots, defaulting to one per selected clip.",
+        help="Parallel clip slots, defaulting to the smaller of 512 and the clip count.",
     )
     parser.add_argument(
         "--clips",

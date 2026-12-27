@@ -37,6 +37,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
 from embodichain.lab.gym.utils.registration import build_env
 from ..._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionSplit
 from .metrics import clip_metrics
 from ..storage.identity import identity, motion_identity, verify_deployment
 from .protocol import (
@@ -93,7 +94,7 @@ def evaluate(
     output: Path,
     *,
     state: dict,
-    expected_split: dict | None = None,
+    expected_split: MotionSplit | None = None,
     num_envs: int | None = None,
     trajectories: Path | None = None,
     quaternion_order: str | None = None,
@@ -124,10 +125,7 @@ def evaluate(
     )
     if num_envs is None:
         if source.clips is None:
-            with np.load(
-                get_data_path(source.motion_path), allow_pickle=False
-            ) as archive:
-                count = len(archive["lengths"])
+            count = MotionLibrary.clip_count(get_data_path(source.motion_path))
         else:
             count = len(source.clips)
         num_envs = min(count, 512)
@@ -141,9 +139,7 @@ def evaluate(
         current = identity(env)
         verify_deployment(state, current)
         if expected_split is not None:
-            from embodichain.data_pipeline.datasets._motion_corpus import verify_split
-
-            verify_split(expected_split, env.motion.content_digest, env.motion.names)
+            expected_split.verify(env.motion.content_digest, env.motion.names)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),

@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from embodichain.data_pipeline.retargeting.types import Feet
 
 import numpy as np
 from scipy.linalg import solveh_banded
@@ -26,26 +26,6 @@ from scipy.ndimage import gaussian_filter1d
 import torch
 
 __all__: list[str] = []
-
-
-class Feet(NamedTuple):
-    """Bilateral ankle frames, lowest sole points in foot coordinates and heights."""
-
-    position: torch.Tensor
-    rotation: torch.Tensor
-    local: torch.Tensor
-    height: torch.Tensor
-
-    def points(self) -> torch.Tensor:
-        """World coordinates of the current contact patches."""
-        return self.position + (self.rotation @ self.local[..., None]).squeeze(-1)
-
-    def displacements(self) -> torch.Tensor:
-        """Follow the same material point for one interval, including foot roll."""
-        rotation = self.rotation.diff(dim=0)
-        return self.position.diff(dim=0) + (
-            rotation @ self.local[:-1, ..., None]
-        ).squeeze(-1)
 
 
 def _offset(

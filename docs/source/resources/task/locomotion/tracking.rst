@@ -107,6 +107,15 @@ scale and joint names. Add the resulting raw motion archive to a custom recipe.
 
    python "$ex/retarget.py" --bvh-map "$ex/datasets/lafan_bvh.yaml" --source recordings --target-profile unitree/g1 --output "$root/sources/g1/human"
 
+For each 50 Hz NPZ, supply ``names``, ``lengths``, ``fps``, ``qpos``
+(world XYZ, XYZW, joints) and ``qvel`` (world linear, world angular, joints).
+Training and retargeting share one reader. Optional ``starts``, ``joint_names``
+and ``quaternion_order`` must agree with the clip boundaries and profile.
+Only the split overlap check ignores quaternion sign. A checkpoint always
+verifies exact state identity. Read target metadata from
+``retargeting.json`` or the corpus manifest and source preparation details
+under ``sources/``.
+
 Define additional named sources under ``train`` and ``heldout`` in a copy
 of ``datasets/custom.yaml``. The optional ``groups`` file maps clip names to original
 recording IDs shared by related cuts, mirrors and views. Supply it whenever
@@ -120,11 +129,15 @@ file stems do not identify the original take. Only training sources accept
    python "$ex/evaluate.py" outputs/g1-mixed/last.pt --generalization "$root/g1" \
      --num-envs 24 --output outputs/g1-mixed/heldout.json
 
-The training YAML equivalent is ``workflow.corpus``. This setting owns the
-archive and clip list. The LAFAN1 preset keeps the original reset and
-scoring settings. Other datasets use a cluster-balanced exploration
-share and recent failures direct 30% of resets to the preceding time bin
-within the same clip. Set ``clusters`` or ``failure_fraction`` under
+Resolve ``workflow.corpus`` relative to the training YAML file and
+``--corpus`` relative to the working directory. Rebuild any earlier draft
+manifest from the prepared archives. ``MotionCorpus`` reads the split
+identities and defaults from the manifest. In the dataset YAML, set
+``sampling: {}`` and ``evaluation: deployment`` to preserve the LAFAN1
+reset distribution and scoring anchors. The default for custom data is
+``evaluation: full_clip`` and ``sampling: {clusters: 24, failure_fraction: 0.3}``.
+This balances exploration across clusters and directs 30% of resets to
+the bin before a recent physical failure in the same clip. Set ``clusters`` or ``failure_fraction`` under
 ``workflow.task_options.sampler`` to zero to disable either mechanism.
 ``workflow.method.sampling`` separately controls world-model replay.
 

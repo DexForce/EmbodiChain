@@ -26,11 +26,9 @@ from scipy.spatial.transform import Rotation, Slerp
 import torch
 import yaml
 
-from ._rig import ANKLES, FRAMES, SIDES
-from ._targets import Motion
-from ._support import Feet
+from .types import ANKLES, FRAMES, SIDES, Feet, LandmarkMotion
 
-__all__: list[str] = []
+__all__ = ["load_bvh"]
 
 
 def _read(path: Path) -> dict[str, np.ndarray]:
@@ -132,7 +130,7 @@ def _read(path: Path) -> dict[str, np.ndarray]:
     return pos
 
 
-def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
+def load_bvh(path: Path, mapping: Path, device: torch.device) -> LandmarkMotion:
     """Infer anatomical axes from named landmarks, independent of BVH bone rolls."""
     cfg = yaml.safe_load(mapping.read_text())
     names = cfg["frames"]
@@ -180,7 +178,22 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
             points[side + "_" + x] for x in ("hip", "knee", "ankle", "toe")
         ]
         forward = unit(toe - ankle)
-        normal = unit(np.cross(forward, pelvis[:, :, 1]))
+        # At a quarter turn the toe and pelvis lateral axes coincide. Project
+        # the shin onto the normal plane and unwrap the sign across frames.
+        normal = np.cross(forward, pelvis[:, :, 1])
+        singular = np.linalg.norm(normal, axis=1) < 1e-4
+        if singular.any():
+            f = forward[singular]
+            up = (knee - ankle)[singular]
+            vertical = up - (up * f).sum(1, keepdims=True) * f
+            fallback = np.linalg.norm(vertical, axis=1) < 1e-7
+            vertical[fallback] = pelvis[singular, :, 2][fallback]
+            normal[singular] = vertical - (vertical * f).sum(1, keepdims=True) * f
+        normal = unit(normal)
+        if normal[0] @ (knee[0] - ankle[0]) < 0:
+            normal *= -1
+        flips = (normal[1:] * normal[:-1]).sum(1) < 0
+        normal[1:] *= np.cumprod(np.where(flips, -1, 1))[:, None]
         foot = np.stack((forward, np.cross(normal, forward), normal), -1)
         index = FRAMES.index(side + "_ankle")
         rotations[:, index] = foot
@@ -197,7 +210,7 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
     def tensor(x: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(x, dtype=torch.float32, device=device)
 
-    return Motion(
+    return LandmarkMotion(
         tensor(p),
         tensor(rotations),
         tensor(reference),

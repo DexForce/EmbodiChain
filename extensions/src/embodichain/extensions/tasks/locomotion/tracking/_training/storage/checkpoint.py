@@ -24,7 +24,7 @@ import time
 from typing import Any
 import torch
 
-from .identity import canonical_recipe
+from .identity import canonical_recipe, verify_training_identity
 from ..learning.ema import evaluation_weights
 from ..loop import save_weights
 
@@ -237,8 +237,7 @@ class TrackingCheckpoints:
         started = time.perf_counter()
         state = torch.load(path, weights_only=True, map_location="cpu")
         check_schema(state)
-        if state.get("identity") != self.identity:
-            raise ValueError("Training checkpoint recipe or task identity differs.")
+        verify_training_identity(state.get("identity", {}), self.identity)
         if state.get("purpose") != "training":
             raise ValueError("Resume requires a full training checkpoint")
         sampler = self.env.start_sampler

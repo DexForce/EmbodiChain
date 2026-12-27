@@ -124,7 +124,7 @@ def test_csv_resampling_constant_translation_and_rotation(
 def test_motion_start_bins_only_cover_frames_with_successors(
     width: int, expected: list[int]
 ) -> None:
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )
@@ -142,7 +142,7 @@ def test_motion_start_bins_only_cover_frames_with_successors(
 
 
 def test_motion_start_sampling_merges_duplicate_returns_and_restores_distribution():
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )
@@ -156,7 +156,14 @@ def test_motion_start_sampling_merges_duplicate_returns_and_restores_distributio
     sampler.update(torch.tensor([0]), torch.tensor([1.0]))
     assert sampler.scores[0] == pytest.approx(0.46)
     restored = MotionStartSampler(library, sampler.cfg)
-    restored.load_state_dict(sampler.state_dict())
+    saved = sampler.state_dict()
+    # Omitted defaults must have the same identity as explicit zeros.
+    del saved["config"]["clusters"], saved["config"]["failure_fraction"]
+    restored.load_state_dict(saved)
+    with pytest.raises(ValueError, match="content differs"):
+        MotionStartSampler(
+            library, sampler.cfg.replace(failure_fraction=0.3)
+        ).load_state_dict(saved)
     first = sampler.sample(100, torch.Generator().manual_seed(7))
     second = restored.sample(100, torch.Generator().manual_seed(7))
     torch.testing.assert_close(first, second, rtol=0, atol=0)
@@ -166,7 +173,7 @@ def test_motion_start_sampling_merges_duplicate_returns_and_restores_distributio
 @pytest.mark.parametrize("change", ["qpos", "qvel", "missing_identity"])
 def test_sampler_rejects_changed_motion_before_mutating_state(tmp_path, change):
     from copy import deepcopy
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )
@@ -207,7 +214,7 @@ def test_sampler_rejects_changed_motion_before_mutating_state(tmp_path, change):
 
 
 def test_cluster_balancing_and_failure_replay_remain_clip_local():
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )

@@ -26,101 +26,56 @@ import shutil
 from tempfile import TemporaryDirectory
 
 import numpy as np
-import torch
+from ._diversity import diverse_clips
+from .library import MotionLibrary
+from .sampling import MotionStartSamplerCfg
+from .archive import packed_digest, pose_digest, write_archive
 
-from embodichain.compute.trajectory.floating import resample_floating_trajectory
-from ._motion_diversity import diverse_clips
-from .motion import MotionLibrary, _packed_digest, _save_motion
-
-__all__: list[str] = []
-
-
-def _benchmark_files(root: Path, joints: tuple[str, ...]) -> tuple[list[Path], float]:
-    """Read any4hdmi references in the benchmark's published order."""
-    info = json.loads((root / "manifest.json").read_text())
-    root_fields = [
-        "root_tx",
-        "root_ty",
-        "root_tz",
-        "root_qw",
-        "root_qx",
-        "root_qy",
-        "root_qz",
-    ]
-    if info["qpos_names"] != root_fields + list(joints):
-        raise ValueError("Benchmark root or joint order differs from the profile")
-    names = (root / "motion-list.txt").read_text().splitlines()
-    if len(names) != info["num_motions"] or info["timestep"] <= 0:
-        raise ValueError("Invalid benchmark motion count or timestep")
-    checksums = root / "checksums.json"
-    if checksums.exists():
-        expected = json.loads(checksums.read_text())
-        if not set(names) <= expected.keys():
-            raise ValueError("Missing benchmark motion checksum")
-        for name, digest in expected.items():
-            if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
-                raise ValueError(f"Benchmark checksum mismatch: {name}")
-    return [root / name for name in names], 1.0 / info["timestep"]
+__all__ = ["MotionCorpus", "MotionSplit", "build_corpus", "read_manifest"]
 
 
-def pack_party(
-    source: list[Path] | Path,
-    joints: tuple[str, ...],
-    output: Path,
-    *,
-    qa: Path | None = None,
-) -> None:
-    """Pack PartyMimic clip paths or an any4hdmi benchmark directory at 50 Hz."""
-    if isinstance(source, Path):
-        paths, benchmark_fps = _benchmark_files(source, joints)
-    else:
-        paths, benchmark_fps = source, None
-    positions, velocities = [], []
-    if not paths:
-        raise ValueError("No PartyMimic files matched")
-    for path in paths:
-        with np.load(path, allow_pickle=False) as raw:
-            if benchmark_fps is not None:
-                pose = raw["qpos"]
-                fps = benchmark_fps
-            else:
-                pose = np.column_stack(
-                    (
-                        raw["body_pos_w"][:, 0],
-                        raw["body_quat_w"][:, 0],
-                        raw["joint_pos"],
-                    )
-                )
-                fps = raw["fps"].item()
-            if pose.ndim != 2 or pose.shape[1] != 7 + len(joints):
-                raise ValueError(f"Unexpected joint count in {path}")
-            pose[:, 3:7] = pose[:, [4, 5, 6, 3]]
-            pos, vel = resample_floating_trajectory(
-                torch.as_tensor(pose, dtype=torch.float32), fps, 50
+class MotionSplit:
+    """Path and ordered reference identity for one side of a corpus."""
+
+    def __init__(self, directory: Path, split: dict) -> None:
+        self.path = directory / "motion.npz"
+        self.content_digest = split["content_digest"]
+        self.names = tuple(r["name"] for r in split["clips"])
+
+    def verify(self, digest: str, names: tuple[str, ...]) -> None:
+        """Reject a bank or checkpoint whose states or clip order differ."""
+        if self.content_digest != digest or self.names != tuple(names):
+            raise ValueError(
+                "Motion corpus split does not match reference data or training checkpoint"
             )
-        positions.append(pos)
-        velocities.append(vel)
-    library = MotionLibrary(
-        np.concatenate(positions),
-        np.concatenate(velocities),
-        list(map(len, positions)),
-        [p.stem for p in paths],
-        joints,
-        50,
-    )
-    groups = {}
-    if qa is not None:
-        videos = {row["id"]: row["video"] for row in json.loads(qa.read_text())}
-        for name in library.names:
-            video = videos.get(_recording(name).rsplit("_", 1)[-1])
-            if not video:
-                raise ValueError(f"Missing KungfuAthlete source video for {name}")
-            groups[name] = video
-    output.mkdir(parents=True, exist_ok=False)
-    library.save_npz(output / "motion.npz")
-    if groups:
-        (output / "groups.json").write_text(
-            json.dumps(groups, ensure_ascii=False), encoding="utf-8"
+
+
+def _settings(config: dict) -> tuple[dict, str]:
+    sampling = config.get("sampling", {"clusters": 24, "failure_fraction": 0.3})
+    evaluation = config.get("evaluation", "full_clip")
+    if not isinstance(sampling, dict) or set(sampling) - {
+        "clusters",
+        "failure_fraction",
+    }:
+        raise ValueError("Expected clusters and failure_fraction in sampling")
+    MotionStartSamplerCfg(**sampling).check_parameters()
+    if evaluation not in ("full_clip", "deployment"):
+        raise ValueError("Expected full_clip or deployment evaluation")
+    return sampling, evaluation
+
+
+class MotionCorpus:
+    """Validated motion splits and defaults, independent of the training recipe."""
+
+    def __init__(self, root: Path) -> None:
+        root = root.expanduser().resolve()
+        manifest = read_manifest(root)
+        self.sampling, self.evaluation = _settings(manifest)
+        self.train = MotionSplit(root / "train", manifest["train"])
+        self.heldout = (
+            MotionSplit(root / "heldout", manifest["heldout"])
+            if "heldout" in manifest
+            else None
         )
 
 
@@ -136,6 +91,10 @@ def _check_split(train: list[dict], heldout: list[dict]) -> None:
 def read_manifest(root: Path) -> dict:
     """Validate the split before using it for replay or evaluation."""
     manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    if not {"sampling", "evaluation"} <= manifest.keys():
+        raise ValueError(
+            "Rebuild the motion corpus with explicit sampling and evaluation settings"
+        )
     expected = {"train", "heldout"} if "heldout" in manifest else {"train"}
     if set(manifest["sources"]) != expected:
         raise ValueError("Inconsistent held-out motion split")
@@ -148,7 +107,8 @@ def read_manifest(root: Path) -> dict:
     return manifest
 
 
-def _recording(name: str) -> str:
+def recording_id(name: str) -> str:
+    """Group separately stored cuts and mirrors of one take."""
     # PartyMimic cuts a take into _p0, _p1, ... and uses _M for mirrors.
     return re.sub(r"(?:_p[0-9]+|_M|_mirror)+$", "", name, flags=re.IGNORECASE)
 
@@ -170,15 +130,20 @@ def _build_split(
         train_only and len(sources) == 1 and "limit" not in next(iter(sources.values()))
     )
     for source, spec in sources.items():
-        if not re.fullmatch(r"[\w.-]+", source) or set(spec) - {
-            "path",
-            "count",
-            "frames",
-            "names_sha256",
-            "groups",
-            "limit",
-            "clusters",
-        }:
+        if (
+            source in (".", "..")
+            or not re.fullmatch(r"[\w.-]+", source)
+            or set(spec)
+            - {
+                "path",
+                "count",
+                "frames",
+                "names_sha256",
+                "groups",
+                "limit",
+                "clusters",
+            }
+        ):
             raise ValueError(f"Invalid motion source {source}")
         path = root / spec["path"]
         motion = MotionLibrary.from_npz(path, joints, quaternion_order="xyzw")
@@ -208,18 +173,16 @@ def _build_split(
         for name, start, length in zip(
             motion.names, motion.starts.tolist(), motion.lengths.tolist(), strict=True
         ):
-            group = _recording(name) if groups is None else groups[name]
+            group = recording_id(name) if groups is None else groups[name]
             if not isinstance(group, str) or not group.strip():
                 raise ValueError(f"Invalid recording group for {name}")
-            pos = motion._packed_columns(
-                slice(start, start + length), ("pos", "quat", "q")
-            )
+            pos = motion.positions(slice(start, start + length))
             candidates.append(
                 dict(
                     name=name if single else f"{source}/{name}",
                     group=group,
                     frames=length,
-                    pose_sha256=hashlib.sha256(pos).hexdigest(),
+                    pose_sha256=pose_digest(pos),
                 )
             )
         # Even excluded candidates influence the fitted clusters.
@@ -244,8 +207,8 @@ def _build_split(
             start = int(motion.starts[i])
             length = int(motion.lengths[i])
             span = slice(start, start + length)
-            positions.append(motion._packed_columns(span, ("pos", "quat", "q")))
-            velocities.append(motion._packed_columns(span, ("v", "w", "qd")))
+            positions.append(motion.positions(span))
+            velocities.append(motion.velocities(span))
             rows.append(candidates[i])
     if plan is not None:
         for row, expected in zip(rows, plan, strict=True):
@@ -262,8 +225,8 @@ def _build_split(
     # Write the validated XYZW columns directly. The identity must describe the
     # bytes a training loader will read, before any further normalization.
     pos, vel = np.concatenate(positions), np.concatenate(velocities)
-    _save_motion(destination / "motion.npz", pos, vel, lengths, names, joints)
-    digest = _packed_digest(pos, vel, names, lengths, joints)
+    write_archive(destination / "motion.npz", pos, vel, lengths, names, joints)
+    digest = packed_digest(pos, vel, names, lengths, joints)
     return dict(content_digest=digest, clips=rows)
 
 
@@ -279,11 +242,13 @@ def build_corpus(
     """Select whole clips only on the training side and publish both splits together."""
     if output.exists():
         raise FileExistsError(output)
-    if not isinstance(config, dict) or set(config) not in (
+    if not isinstance(config, dict) or set(config) - {"sampling", "evaluation"} not in (
         {"train"},
         {"train", "heldout"},
     ):
         raise ValueError("Expected train and optional heldout sources")
+    sampling, evaluation = _settings(config)
+    config = {k: v for k, v in config.items() if k in ("train", "heldout")}
     for key, sources in config.items():
         if not isinstance(sources, dict) or not sources:
             raise ValueError(f"Expected named sources in {key}")
@@ -305,7 +270,7 @@ def build_corpus(
     with TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "corpus"
         stage.mkdir()
-        manifest = {"preset": preset}
+        manifest = dict(preset=preset, sampling=sampling, evaluation=evaluation)
         for key in ("heldout", "train"):
             if key not in config:
                 continue
@@ -324,13 +289,3 @@ def build_corpus(
         )
         stage.rename(output)
     return manifest
-
-
-def verify_split(split: dict, digest: str, names: tuple[str, ...]) -> None:
-    """Bind the named source groups to the actual checkpoint or evaluation library."""
-    if split["content_digest"] != digest or [r["name"] for r in split["clips"]] != list(
-        names
-    ):
-        raise ValueError(
-            "Motion corpus split does not match reference data or training checkpoint"
-        )

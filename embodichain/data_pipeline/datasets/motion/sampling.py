@@ -22,8 +22,8 @@ from collections.abc import Mapping
 from typing import Any
 import torch
 from embodichain.utils import configclass
-from .motion import MotionLibrary
-from ._motion_diversity import cluster_windows
+from .library import MotionLibrary
+from ._diversity import cluster_windows
 
 __all__ = ["MotionStartSampler", "MotionStartSamplerCfg"]
 
@@ -45,6 +45,24 @@ class MotionStartSamplerCfg:
     clusters: int = 0
     failure_fraction: float = 0.0
 
+    def check_parameters(self) -> None:
+        """Validate bounds before allocating device buffers or publishing a corpus."""
+        if (
+            type(self.clusters) is not int
+            or not 0 <= self.clusters <= 4096
+            or type(self.failure_fraction) not in (int, float)
+            or not 0 <= self.failure_fraction <= 1
+            or self.bin_seconds <= 0
+            or self.temperature < 0
+            or self.probability_cap < 1
+            or not 0 < self.return_ema <= 1
+            or not 0 < self.past_decay <= 1
+            or min(self.uniform_weight, self.current_weight, self.past_weight) < 0
+            or abs(self.uniform_weight + self.current_weight + self.past_weight - 1)
+            > 1e-8
+        ):
+            raise ValueError("Invalid reference-start sampling configuration.")
+
 
 class MotionStartSampler:
     """Sample clip-local time bins and learn their normalized return statistics.
@@ -59,19 +77,7 @@ class MotionStartSampler:
     ) -> None:
         self.motion, self.cfg = motion, cfg or MotionStartSamplerCfg()
         c = self.cfg
-        if (
-            type(c.clusters) is not int
-            or not 0 <= c.clusters <= 4096
-            or not 0 <= c.failure_fraction <= 1
-            or c.bin_seconds <= 0
-            or c.temperature < 0
-            or c.probability_cap < 1
-            or not 0 < c.return_ema <= 1
-            or not 0 < c.past_decay <= 1
-            or min(c.uniform_weight, c.current_weight, c.past_weight) < 0
-            or abs(c.uniform_weight + c.current_weight + c.past_weight - 1) > 1e-8
-        ):
-            raise ValueError("Invalid reference-start sampling configuration.")
+        c.check_parameters()
         self.width = max(1, round(c.bin_seconds * motion.fps))
         lengths = motion.lengths.cpu().tolist()
         starts = motion.starts.cpu().tolist()
@@ -199,7 +205,7 @@ class MotionStartSampler:
     def validate_state_dict(self, state: Mapping[str, Any]) -> None:
         """Validate saved bins and statistics before mutating the sampler."""
         if (
-            state["config"] != self.cfg.to_dict()
+            MotionStartSamplerCfg(**state["config"]) != self.cfg
             or tuple(state["names"]) != self.motion.names
             or state["lengths"] != self.motion.lengths.cpu().tolist()
             or state.get("content_digest") != self.motion.content_digest

@@ -1,4 +1,6 @@
 # PartyMimic training selection and five separate held-out domains.
+sampling: {clusters: 24, failure_fraction: 0.3}
+evaluation: full_clip
 train:
   lafan:
     path: lafan/motion.npz

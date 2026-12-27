@@ -23,7 +23,7 @@ import heapq
 import numpy as np
 import torch
 
-from .motion import MotionLibrary
+from .library import MotionLibrary
 
 __all__: list[str] = []
 

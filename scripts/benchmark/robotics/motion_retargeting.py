@@ -33,11 +33,10 @@ from scipy.spatial.transform import Rotation
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.data_pipeline.retargeting import RetargetRig, retarget
-from embodichain.data_pipeline.retargeting._rig import ANKLES, FRAMES, HIPS
-from embodichain.data_pipeline.retargeting._bvh import load_bvh
+from embodichain.data_pipeline.retargeting import load_bvh, RetargetRig, retarget
+from embodichain.data_pipeline.retargeting.types import ANKLES, FRAMES, HIPS
 from embodichain.extensions.robots._motion import load_retarget_rig
-from embodichain.lab.sim.motion.solvers.retargeting._projection import collision_model
+from embodichain.lab.sim.motion.solvers.retargeting import RetargetSolver
 
 __all__: list[str] = []
 
@@ -122,11 +121,11 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
     library = MotionLibrary.from_npz(path, rig.joints, quaternion_order="xyzw")
     if library.fps != 50:
         raise ValueError("Expected 50 Hz references")
-    model = collision_model(rig.asset, rig.root, rig.capsule_length)
+    model = RetargetSolver.collision_model(rig)
     data = mj.MjData(model)
     links = [model.body(rig.frames[k]).id for k in FRAMES]
     order = [model.joint(i).name for i in range(1, model.njnt)]
-    poses = library._packed_columns(slice(None), ("pos", "quat", "q"))
+    poses = library.positions()
     states = poses[
         :, [0, 1, 2, 6, 3, 4, 5, *[7 + rig.joints.index(n) for n in order]]
     ].astype(float)

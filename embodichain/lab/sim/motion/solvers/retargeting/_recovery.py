@@ -25,8 +25,16 @@ import mujoco as mj
 from scipy.ndimage import maximum_filter1d, gaussian_filter1d
 from scipy.spatial.transform import Rotation
 
-from embodichain.compute.trajectory._constraints import limit_rate
-from ._projection import Projector, _Infeasible, _SELF_TOLERANCE, lift_endpoints, swept
+from embodichain.compute.trajectory import limit_joint_increments
+from ._projection import (
+    sweep_span,
+    _SUBSTEPS,
+    Projector,
+    _Infeasible,
+    _SELF_TOLERANCE,
+    lift_endpoints,
+    swept,
+)
 
 __all__: list[str] = []
 
@@ -115,7 +123,7 @@ def _balance(
         proposal = poses.copy()
         if articulate:
             joints = poses[:, 7:] + np.clip(0.3 * step[:, 2:], -0.035, 0.035)
-            proposal[:, 7:] = limit_rate(
+            proposal[:, 7:] = limit_joint_increments(
                 joints.clip(*projector.bounds), projector.rates
             )
         proposal[:, :3] = rotation.apply(poses[:, :3] - centers) + centers
@@ -173,7 +181,7 @@ def _blend(
     other = ref + fade * (other - ref)
     other[:, 3:7] /= np.linalg.norm(other[:, 3:7], axis=1, keepdims=True)
     other[:, 2] = np.maximum(other[:, 2], ref[:, 2])
-    other[:, 7:] = limit_rate(other[:, 7:], projector.rates)
+    other[:, 7:] = limit_joint_increments(other[:, 7:], projector.rates)
     return other
 
 
@@ -191,8 +199,8 @@ def repair_residuals(
     # Include both endpoints of every failed subframe and pad by 40 frames.
     failed = np.flatnonzero(depths > _SELF_TOLERANCE)
     active = np.zeros(len(source), bool)
-    active[failed // 4] = True
-    active[(failed + 3) // 4] = True
+    active[failed // _SUBSTEPS] = True
+    active[(failed + _SUBSTEPS - 1) // _SUBSTEPS] = True
     windows = _windows(active)
     repaired = 0
     for start, end in windows:
@@ -203,7 +211,7 @@ def repair_residuals(
         for seed in (_blend(projector, nominal[region], fixed, inner), ref):
             repaired += end - start
             try:
-                option, _, opened, retried, _ = projector._solve(
+                option, _, opened, retried, _ = projector.solve(
                     seed.copy(), None if spread is None else spread[region], 0.42, 130
                 )
             except _Infeasible:
@@ -213,7 +221,7 @@ def repair_residuals(
             if depth is None:
                 continue
             fixed[:] = option
-            depths[4 * start : 4 * end - 3] = depth
+            depths[sweep_span(start, end)] = depth
             opening[region][inner] = opened[inner]
             retry[region][inner] = retried[inner]
             break
@@ -268,7 +276,7 @@ def refine_windows(
             depth = _validated_depth(projector, candidate)
             if depth is None:
                 return False
-            depths[4 * start : 4 * end - 3] = depth
+            depths[sweep_span(start, end)] = depth
             current[:] = candidate
             return True
 
@@ -292,7 +300,7 @@ def refine_windows(
                     break
                 retries += 1
                 try:
-                    option, _, opened, _, _ = projector._solve(
+                    option, _, opened, _, _ = projector.solve(
                         seed.copy(),
                         None if spread is None else spread[region],
                         roll,
@@ -326,11 +334,11 @@ def project_support(
     current = original[start:end]
     inner = _interior(start, end, len(original))
     _pin(candidate, current, inner)
-    candidate[:, 7:] = limit_rate(
+    candidate[:, 7:] = limit_joint_increments(
         candidate[:, 7:].clip(*projector.bounds), projector.rates
     )
     try:
-        fixed, depth, *_ = projector._solve(candidate, None, 0.0, 32)
+        fixed, depth, *_ = projector.solve(candidate, None, 0.0, 32)
     except _Infeasible:
         return None
     # A rate or height repair can propagate into an otherwise clean boundary.
@@ -345,3 +353,48 @@ def project_support(
     if (fixed[:, 2] - current[:, 2]).max() > 0.035:
         return None
     return fixed, depth
+
+
+def refine(
+    projector: Projector,
+    poses: np.ndarray,
+    spread: np.ndarray | None = None,
+    *,
+    nominal: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    """Return feasible poses, swept self depths and repair statistics."""
+    x = np.asarray(poses, dtype=np.float64).copy()
+    if not np.isfinite(x).all() or (np.linalg.norm(x[:, 3:7], axis=1) < 1e-6).any():
+        raise ValueError("Non-finite or degenerate IK solution")
+    q = x[:, 3:7]
+    q[1:] *= np.cumprod(np.where((q[:-1] * q[1:]).sum(1) < 0, -1, 1))[:, None]
+    q[:] /= np.linalg.norm(q, axis=1, keepdims=True)
+    joints = x[:, 7:]
+    joints[:] = limit_joint_increments(joints.clip(*projector.bounds), projector.rates)
+
+    stored, depths, opening, retry, passes = projector.solve(
+        x.copy(),
+        spread,
+        0.42,
+        16 if nominal is not None else 130,
+        local_retry=nominal is not None,
+    )
+    windows = frames = 0
+    if nominal is not None and depths.max() > _SELF_TOLERANCE:
+        windows, frames = repair_residuals(
+            projector, x, nominal, spread, stored, depths, opening, retry
+        )
+    diagnostics = refine_windows(
+        projector, x, spread, stored, depths, opening, retry, nominal
+    )
+    return (
+        stored,
+        depths,
+        dict(
+            projection_passes=passes,
+            residual_windows=windows,
+            residual_frames=frames,
+            abduction_frames=int(opening.sum()),
+            **diagnostics,
+        ),
+    )

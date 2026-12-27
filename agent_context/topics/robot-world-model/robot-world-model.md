@@ -75,8 +75,9 @@ PPO and model-based recipes use the same physical task registration.
 
 The optional `workflow.corpus` binds the complete training split built by
 `examples/learning/motion_tracking/prepare_mixture.py`. Dataset selection and
-recording isolation live in `data_pipeline/datasets/_motion_corpus.py`.
-`motion_sampling.py` records actual termination bins before reset. These
+recording isolation live in `data_pipeline/datasets/motion/corpus.py`.
+Use the public `MotionCorpus` splits and their defaults for training and
+evaluation. `motion/sampling.py` records actual termination bins before reset. These
 physical starts are independent of learning-window sampling. Only the
 standalone evaluator selects a paired held-out split via `--generalization`.
 The `lafan1` preset preserves original scoring and sampling. It and
