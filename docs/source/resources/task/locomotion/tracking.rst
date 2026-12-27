@@ -199,6 +199,10 @@ requires the same complete training checkpoint, initial gap and training
 motions. Set ``--start-gap 0`` on both commands to evaluate raw starts.
 The report distinguishes motion-level and recording-level recall, false
 alarms, localization errors and the best attainable recall at the budget.
+Peak risk ranks clips. Practice uses the first predicted failure across all
+windows, or the peak frame if no failure was predicted. Both frame indices
+are relative to the start of each clip. Localization errors use only selected
+clips that failed in physics.
 Use ``--generalization`` only for a separate physical holdout evaluation.
 
 MimicNow uses physical crossing evidence, reverse practice, restored states,

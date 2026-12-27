@@ -251,32 +251,32 @@ class MotionCurriculum:
         return {key: value.clone() for key, value in self._counts.items()}
 
     @torch.no_grad()
-    def observe_screen(self, risk: torch.Tensor, peak_frame: torch.Tensor) -> None:
+    def observe_screen(self, risk: torch.Tensor, practice_frame: torch.Tensor) -> None:
         """Register a training-library screen without inventing physical trials."""
         m = self.motion
         if (
             risk.shape != m.starts.shape
-            or peak_frame.shape != m.starts.shape
-            or peak_frame.dtype != torch.long
+            or practice_frame.shape != m.starts.shape
+            or practice_frame.dtype != torch.long
             or risk.device != m.device
-            or peak_frame.device != m.device
+            or practice_frame.device != m.device
             or not bool(
                 (
                     torch.isfinite(risk)
                     & (risk >= 0)
-                    & (peak_frame >= m.starts)
-                    & (peak_frame < m.ends)
+                    & (practice_frame >= m.starts)
+                    & (practice_frame < m.ends)
                 ).all()
             )
         ):
             raise ValueError(
-                "Expected one finite risk and a valid global peak per training clip"
+                "Expected one finite risk and a valid global practice frame per training clip"
             )
         self.round += 1
         high = risk > self.cfg.risk_threshold
-        # Peaks identify successors. Both evidence streams belong to the
+        # Practice frames identify successors. Both evidence streams belong to the
         # transition's origin bin, including the last step before a boundary.
-        flagged = self.sampler.bins((peak_frame - 1).maximum(m.starts))[high]
+        flagged = self.sampler.bins((practice_frame - 1).maximum(m.starts))[high]
         self._risk[flagged] = risk[high].float()
         self._screen[flagged] = self.round
         self._next_refresh = self.steps

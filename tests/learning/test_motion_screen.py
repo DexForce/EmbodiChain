@@ -118,6 +118,7 @@ def test_screen_preserves_first_peak_and_clip_boundaries(env, batch, segment, pr
     result = screen.run(starts.append)
     assert result.risk.tolist() == [0.75, 1.5, 0.25]
     assert result.peak_frame.tolist() == [1, 9, 13]
+    assert result.practice_frame.tolist() == [1, 9, 13]
     assert result.body_error.tolist() == [0.1875, 0.375, 0.0625]
     assert not result.risk.requires_grad and not actor.weight.count_nonzero()
     assert actor.training and model.training and model.height.item() == 0
@@ -145,6 +146,27 @@ def test_pre_roll_ignores_ordinary_error_but_retains_a_failure(env, transient, p
         ScreenCfg(segment=2, pre_roll=1),
     )
     assert screen.run().peak_frame[0].item() == peak
+
+
+@pytest.mark.parametrize("batch", [1, 8])
+def test_practice_targets_first_crossing_even_if_a_later_window_is_worse(env, batch):
+    class TwoFalls(_LevelRobot):
+        def forward(self, state, control, context):
+            result = super().forward(state, control, context)
+            result[control[:, 0] == 2, 2] = 0.375
+            result[control[:, 0] == 6, 2] = 0.5
+            return result
+
+    screen = MotionScreen(
+        env,
+        TwoFalls(),
+        lambda x: torch.zeros_like(x[:, :1]),
+        ScreenCfg(batch=batch, segment=2, pre_roll=0),
+    )
+    result = screen.run()
+    assert result.risk[0] == 2
+    assert result.peak_frame[0] == 6
+    assert result.practice_frame[0] == 2
 
 
 def test_nonfinite_prediction_is_local_failure_never_an_actor_start(env):

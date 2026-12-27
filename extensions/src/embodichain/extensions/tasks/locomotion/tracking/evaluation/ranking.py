@@ -80,7 +80,8 @@ def compare_screen(
 ) -> dict:
     """Compare equal-budget rankings on the same training clips and recording groups.
 
-    Screen peaks are zero-based local frames. Rank by risk then peak body error.
+    Rank by risk then peak body error. Localize practice at the first predicted
+    threshold crossing, or the peak if none crossed. Frames are clip-local.
     The highest-ranked member represents each group. A failure of any member
     counts once. Unknown outcomes (solver errors) use budget but are never
     counted as successes or failures. History must predate the scored policy.
@@ -138,14 +139,16 @@ def compare_screen(
             or not isinstance(p["group"], str)
             or not p["group"]
             or p["reference_steps"] != row["reference_steps"]
-            or type(p["peak_frame"]) is not int
-            or not 0 <= p["peak_frame"] <= row["reference_steps"]
+            or type(p.get("peak_frame")) is not int
+            or type(p.get("practice_frame")) is not int
+            or not 1 <= p["practice_frame"] <= p["peak_frame"] <= row["reference_steps"]
+            or (p["risk"] <= 1 and p["practice_frame"] != p["peak_frame"])
             or not all(
                 math.isfinite(p[k]) and p[k] >= 0 for k in ("risk", "body_error_m")
             )
         ):
             raise ValueError(
-                "Expected unique aligned clips with finite scores and local peaks"
+                "Expected unique aligned clips with finite scores and local frames"
             )
         groups[name] = p["group"]
 
@@ -178,13 +181,17 @@ def compare_screen(
         ranked = sorted(ordered, key=scores.__getitem__, reverse=True)
         selected = measure(ranked)
         if localize:
-            # Never match the peak of a mirror or a different take.
-            errors = [
-                abs(predicted[k]["peak_frame"] - failures[k])
-                for k in ranked[:budget]
-                if k in failures
-            ]
+            # Never match the frame of a mirror or a different take.
+            hits = [k for k in ranked[:budget] if k in failures]
+            errors = [abs(predicted[k]["practice_frame"] - failures[k]) for k in hits]
             selected.update(
+                peak_mae_frames=(
+                    statistics.mean(
+                        abs(predicted[k]["peak_frame"] - failures[k]) for k in hits
+                    )
+                    if hits
+                    else None
+                ),
                 localization_mae_frames=statistics.mean(errors) if errors else None,
                 localization_median_frames=(
                     statistics.median(errors) if errors else None

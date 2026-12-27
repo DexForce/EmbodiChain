@@ -25,6 +25,7 @@ __all__: list[str] = []
 class ScreenResult(NamedTuple):
     risk: torch.Tensor
     peak_frame: torch.Tensor
+    practice_frame: torch.Tensor
     body_error: torch.Tensor
 
 
@@ -122,6 +123,7 @@ class MotionScreen:
         m, task = self.motion, self.task
         risk = torch.full_like(m.starts, -1, dtype=torch.float32)
         peak = m.ends.clone()
+        first = m.ends.clone()
         body = torch.zeros_like(risk)
         for jobs, horizon in zip(
             self.jobs.split(self.batch), self.horizons, strict=True
@@ -178,9 +180,14 @@ class MotionScreen:
             previous = risk[clip]
             risk.scatter_reduce_(0, clip, worst[:n], "amax")
             body.scatter_reduce_(0, clip, error[:n], "amax")
+            # Each window stops at its first crossing. Later windows may
+            # score higher even though a physical attempt would already be over.
+            crossing = torch.where(worst[:n] > 1, where[:n], m.ends[clip])
+            first.scatter_reduce_(0, clip, crossing, "amin")
             best = torch.where(worst[:n] == risk[clip], where[:n], m.ends[clip])
             best = torch.where(
                 previous == risk[clip], torch.minimum(peak[clip], best), best
             )
             peak.scatter_reduce_(0, clip, best, "amin", include_self=False)
-        return ScreenResult(risk, peak, body)
+        practice = torch.where(risk > 1, first, peak)
+        return ScreenResult(risk, peak, practice, body)

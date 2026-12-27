@@ -1550,7 +1550,7 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
     plan = Practice(run)
     plan.screen = SimpleNamespace(
         run=lambda store: SimpleNamespace(
-            risk=torch.ones(200), peak_frame=torch.zeros(200)
+            risk=torch.ones(200), practice_frame=torch.zeros(200, dtype=torch.long)
         )
     )
     for update in (450, 500, 550):

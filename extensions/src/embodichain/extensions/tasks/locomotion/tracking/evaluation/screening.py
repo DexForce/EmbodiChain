@@ -48,7 +48,7 @@ def screen_checkpoint(
         graph: Capture a fixed-width CUDA prediction step.
 
     Returns:
-        Per-clip peak risk, zero-based local peak frame, peak body error in
+        Per-clip peak risk, zero-based peak and practice frames, peak body error in
         metres, elapsed prediction time and identity for matched physical scoring.
     """
     cfg = ScreenCfg(batch=batch, segment=segment, pre_roll=pre_roll, graph=graph)
@@ -89,9 +89,10 @@ def screen_checkpoint(
         torch.cuda.reset_peak_memory_stats(env.device)
         start = time.perf_counter()
         result = MotionScreen(env, model, policy.actor, cfg).run()
-        risk, frame, error = (
+        risk, frame, practice, error = (
             result.risk.tolist(),
             (result.peak_frame - m.starts).tolist(),
+            (result.practice_frame - m.starts).tolist(),
             result.body_error.tolist(),
         )
         seconds = time.perf_counter() - start
@@ -114,10 +115,18 @@ def screen_checkpoint(
                     reference_steps=length - 1,
                     risk=r,
                     peak_frame=f,
+                    practice_frame=target,
                     body_error_m=e,
                 )
-                for name, group, length, r, f, e in zip(
-                    m.names, groups, m.lengths.tolist(), risk, frame, error, strict=True
+                for name, group, length, r, f, target, e in zip(
+                    m.names,
+                    groups,
+                    m.lengths.tolist(),
+                    risk,
+                    frame,
+                    practice,
+                    error,
+                    strict=True,
                 )
             ],
         )

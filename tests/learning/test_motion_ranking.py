@@ -44,6 +44,7 @@ def _reports():
                 risk=risk,
                 body_error_m=body,
                 peak_frame=4,
+                practice_frame=3 if risk > 1 else 4,
             )
             for k, risk, body in zip(
                 names, [2.0, 1.0, 0.1, 2.0, 0.2], [0.3, 0.2, 0.1, 0.1, 0.4], strict=True
@@ -90,7 +91,8 @@ def test_screen_uses_one_budget_and_matches_peaks_within_the_same_clip():
     assert clips["recall_ceiling"] == pytest.approx(2 / 3)
     assert clips["screen"]["recall"] == pytest.approx(1 / 3)
     assert clips["screen"]["false_alarms"] == 1
-    assert clips["screen"]["localization_mae_frames"] == 2
+    assert clips["screen"]["localization_mae_frames"] == 3
+    assert clips["screen"]["peak_mae_frames"] == 2
     assert clips["historical"]["hits"] == 2
     assert clips["uniform"]["hits"] + clips["uniform"]["false_alarms"] == 2
     assert groups["count"] == 4 and groups["failures"] == 2
@@ -119,6 +121,7 @@ def test_screen_rejects_mismatched_physics_and_future_history():
         dict(corpus_digest="different"),
         dict(full_horizon=False),
         dict(clips=screen["clips"][:-1]),
+        dict(clips=[dict(screen["clips"][0], practice_frame=5), *screen["clips"][1:]]),
     ):
         with pytest.raises(ValueError):
             compare_screen({**screen, **override}, physics)

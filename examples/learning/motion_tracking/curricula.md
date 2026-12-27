@@ -141,7 +141,11 @@ units. Record cold start, throughput, peak GPU memory and screening time.
 Score an early, intermediate and late checkpoint on the training split
 without updating the learner. Rank each clip by the largest normalized
 termination margin and its peak body error. Compare the chosen clips with
-physical failures of the same policy, including the first failure frame.
+physical failures of the same policy. For each hit, compare the first physical
+failure with both the peak-risk frame (`peak_mae_frames`) and the practice
+frame (`localization_mae_frames`). Practice targets the earliest predicted
+threshold crossing across all windows, including run-up, or falls back to
+the highest-risk frame when no prediction crosses the threshold.
 Include uniform and historical-failure rankings at the same budget.
 If there are no failures, recall is undefined. If the candidate budget
 is smaller than the number of failures, report the attainable recall ceiling.

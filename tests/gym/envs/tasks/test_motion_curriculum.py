@@ -148,7 +148,7 @@ def test_reverse_bisection_and_screen_cannot_invent_physical_counts():
     # Repassing a previously failed boundary reopens the longer run-up.
     _step(c, torch.tensor([10]))
     assert c.sample(ids).item() == 0
-    with pytest.raises(ValueError, match="global peak"):
+    with pytest.raises(ValueError, match="global practice frame"):
         c.observe_screen(risk, torch.tensor([9, 12, 26]))
 
 

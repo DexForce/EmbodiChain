@@ -130,7 +130,7 @@ class Practice:
         )
         outcome = self.screen.run(store)
         if course is not None:
-            course.observe_screen(outcome.risk, outcome.peak_frame)
+            course.observe_screen(outcome.risk, outcome.practice_frame)
         if self.starts:
             self.starts.risk.copy_(outcome.risk)
         failures = int((outcome.risk > 1).sum())
