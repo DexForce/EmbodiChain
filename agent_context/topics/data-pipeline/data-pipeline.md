@@ -94,18 +94,9 @@ to the tracking joint order. `extensions/src/embodichain/extensions/robots/_moti
 loads each robot's `retargeting.yaml` and calibrated collision asset.
 `lab/sim/motion/solvers/retargeting/` owns Newton IK and swept contact
 projection, including local retries and bounded non-foot contact repair.
-The target rig owns IK weights, hip anchoring, stance correction radius
-and leg shortening and opening limits. `retargeting/_support.py` separates
-normal support and material-point slip for the second fit and the batched
-leg correction. Derive each leg from the configured ankle ancestry and
-exclude shared joints. Retry residual swept contacts on merged, padded
-intervals and recheck both seams before accepting a replacement.
-After a lift breaks support, `retargeting/_stance.py` batches affected
-windows for hip and leg correction. Keep time filters separate across
-windows and retain the feasible pose if swept revalidation fails.
-Stabilize short-term horizontal slip after projection with zero extra
-shift at the clip origin. Score fixed source intervals independently of its
-soft contact weights.
+Keep robot differences in the rig. `_support.py` separates sole clearance
+from tangential motion. `_stance.py` refits only windows that lost support,
+preserving the feasible poses if seam or contact checks fail.
 Use `quality.json` for clip aggregates, `corrections.npz` for frame-aligned
 projection deltas and the motion retargeting benchmark for independent
 paired FK errors. Keep learning and reset logic independent of the source rig.

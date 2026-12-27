@@ -29,7 +29,6 @@ import os
 import re
 from typing import TYPE_CHECKING
 
-import numpy as np
 import yaml
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 from embodichain.utils import configclass

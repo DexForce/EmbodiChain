@@ -36,6 +36,10 @@ class Feet(NamedTuple):
     local: torch.Tensor
     height: torch.Tensor
 
+    def points(self) -> torch.Tensor:
+        """World coordinates of the current contact patches."""
+        return self.position + (self.rotation @ self.local[..., None]).squeeze(-1)
+
     def displacements(self) -> torch.Tensor:
         """Follow the same material point for one interval, including foot roll."""
         rotation = self.rotation.diff(dim=0)

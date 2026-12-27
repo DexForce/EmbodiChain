@@ -30,7 +30,7 @@ import torch
 
 from embodichain.compute.trajectory.floating import resample_floating_trajectory
 from ._motion_diversity import diverse_clips
-from .motion import MotionLibrary
+from .motion import MotionLibrary, _packed_digest, _save_motion
 
 __all__: list[str] = []
 
@@ -262,19 +262,9 @@ def _build_split(
     # Write the validated XYZW columns directly. The identity must describe the
     # bytes a training loader will read, before any further normalization.
     pos, vel = np.concatenate(positions), np.concatenate(velocities)
-    motion = MotionLibrary(pos, vel, lengths, names, joints, 50)
-    np.savez(
-        destination / "motion.npz",
-        qpos=pos,
-        qvel=vel,
-        lengths=lengths,
-        starts=motion.starts.numpy(),
-        names=names,
-        joint_names=joints,
-        fps=50.0,
-        quaternion_order="xyzw",
-    )
-    return dict(content_digest=motion.content_digest, clips=rows)
+    _save_motion(destination / "motion.npz", pos, vel, lengths, names, joints)
+    digest = _packed_digest(pos, vel, names, lengths, joints)
+    return dict(content_digest=digest, clips=rows)
 
 
 def build_corpus(

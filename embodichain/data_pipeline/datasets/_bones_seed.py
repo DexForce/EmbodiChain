@@ -33,6 +33,7 @@ from scipy.spatial.transform import Rotation
 import torch
 
 from embodichain.compute.trajectory.floating import resample_floating_trajectory
+from .motion import _save_motion
 
 __all__: list[str] = []
 
@@ -151,15 +152,5 @@ def pack_bones(
             raise ValueError(f"Missing {len(wanted)} selected BONES-SEED clips")
         stage = tmp / "source"
         stage.mkdir()
-        np.savez(
-            stage / "motion.npz",
-            qpos=pos,
-            qvel=vel,
-            lengths=lengths,
-            starts=starts,
-            names=names,
-            joint_names=joints,
-            fps=50.0,
-            quaternion_order="xyzw",
-        )
+        _save_motion(stage / "motion.npz", pos, vel, lengths, names, joints)
         stage.rename(output)

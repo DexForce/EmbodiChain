@@ -25,7 +25,7 @@ from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 import torch
 
-from ._rig import FRAMES, SIDES, Skeleton
+from ._rig import HIPS, Skeleton
 from ._support import Feet, _foot_shifts, support_weights
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ def _stance_step(
     offset: torch.Tensor,
 ) -> torch.Tensor:
     """Share normal correction between hip-centered tilt and the two legs."""
-    points = feet.position + (feet.rotation @ feet.local[..., None]).squeeze(-1)
+    points = feet.points()
     lever = points - center[:, None]
     # First two components of lever x up are the two tilt derivatives.
     normal = torch.stack((lever[..., 1], -lever[..., 0]), dim=-1)
@@ -89,11 +89,10 @@ def refine_support(
     boundaries = np.r_[0, np.cumsum(windows[:, 1] - windows[:, 0])]
     quality.update(support_windows=len(windows), support_frames=len(index))
     ids = torch.as_tensor(index, device=travel.device)
-    hips = [FRAMES.index(side + "_hip") for side in SIDES]
     path = fixed[index].astype(np.float64)
     active = gaussian_filter1d(maximum_filter1d(lost, 31).astype(float), 2)[index]
     weight = 150 * sticking[ids[:-1]]
-    goal = goals[:, hips, :2].mean(1)[ids]
+    goal = goals[:, HIPS, :2].mean(1)[ids]
     confidence = planted[ids]
     motion = travel[ids]
 
@@ -102,10 +101,9 @@ def refine_support(
     floor = travel.new_zeros((len(path), 1))
     for iteration in range(8):
         x = travel.new_tensor(path)
-        chunks = [target.forward(z) for z in x.split(batch)]
-        p, r = (torch.cat(parts) for parts in zip(*chunks))
+        p, r = target.forward_batches(x, batch)
         feet = target.feet(p, r)
-        center = p[:, hips].mean(1)
+        center = p[:, HIPS].mean(1)
         xy = _foot_shifts(
             feet, motion, goal - center[:, :2], weight, 0.045, boundaries=boundaries
         )

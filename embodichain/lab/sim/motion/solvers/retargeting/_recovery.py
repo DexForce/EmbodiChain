@@ -135,6 +135,11 @@ def _windows(active: np.ndarray) -> np.ndarray:
     return np.flatnonzero(np.diff(np.r_[False, mask, False])).reshape(-1, 2)
 
 
+def _interior(start: int, end: int, total: int) -> slice:
+    """Exclude the two poses that lock each interior seam."""
+    return slice(2 if start else 0, -2 if end < total else None)
+
+
 def _pin(candidate: np.ndarray, current: np.ndarray, inner: slice) -> None:
     """Preserve two frames at each interior seam and thus its swept samples."""
     if inner.start:
@@ -194,7 +199,7 @@ def repair_residuals(
         region = slice(start, end)
         fixed = stored[region]
         ref = source[region]
-        inner = slice(2 if start else 0, -2 if end < len(stored) else None)
+        inner = _interior(start, end, len(stored))
         for seed in (_blend(projector, nominal[region], fixed, inner), ref):
             repaired += end - start
             try:
@@ -237,7 +242,7 @@ def refine_windows(
         ref = source[region]
         current = stored[region]
 
-        inner = slice(2 if start else 0, -2 if end < len(stored) else None)
+        inner = _interior(start, end, len(stored))
 
         def accept(candidate: np.ndarray) -> bool:
             _pin(candidate, current, inner)
@@ -319,7 +324,7 @@ def project_support(
 ) -> tuple[np.ndarray, np.ndarray] | None:
     """Apply the hard constraints to one optional support proposal with fixed seams."""
     current = original[start:end]
-    inner = slice(2 if start else 0, -2 if end < len(original) else None)
+    inner = _interior(start, end, len(original))
     _pin(candidate, current, inner)
     candidate[:, 7:] = limit_rate(
         candidate[:, 7:].clip(*projector.bounds), projector.rates

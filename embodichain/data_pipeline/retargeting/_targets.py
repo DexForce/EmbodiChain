@@ -22,7 +22,7 @@ from typing import NamedTuple
 import torch
 from embodichain.utils.math import quat_from_matrix
 from ._support import Feet
-from ._rig import FRAMES, SIDES, Skeleton
+from ._rig import ANKLES, FRAMES, HIPS, SIDES, Skeleton
 
 __all__: list[str] = []
 
@@ -70,33 +70,23 @@ def robot_motion(rig: Skeleton, x: torch.Tensor) -> Motion:
 
 
 def targets(
-    motion: Motion, target: Skeleton, human: bool
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    motion: Motion, target: Skeleton, origin: torch.Tensor, *, human: bool
+) -> tuple[torch.Tensor, ...]:
     """Preserve heading and travel while fitting limb proportions in local frames."""
     p, r, ref, coordinates, feet = motion
     dst = target.p
 
     def leg(points: torch.Tensor) -> torch.Tensor:
-        return (
-            sum(
-                (
-                    points[FRAMES.index(s + "_hip")]
-                    - points[FRAMES.index(s + "_ankle")]
-                ).norm()
-                for s in SIDES
-            )
-            * 0.5
-        )
+        return sum((points[h] - points[a]).norm() for h, a in zip(HIPS, ANKLES)) * 0.5
 
     scale = leg(dst) / leg(ref).clamp_min(1e-6)
 
     def rotate(rot: torch.Tensor, vec: torch.Tensor) -> torch.Tensor:
         return (rot @ vec.unsqueeze(-1)).squeeze(-1)
 
-    hips = [FRAMES.index(s + "_hip") for s in SIDES]
-    center = p[:, hips].mean(1)
+    center = p[:, HIPS].mean(1)
     goals = torch.empty_like(p)
-    goals[:, 0] = center * scale + rotate(r[:, 0], dst[0] - dst[hips].mean(0))
+    goals[:, 0] = center * scale + rotate(r[:, 0], dst[0] - dst[HIPS].mean(0))
     goals[:, 1] = goals[:, 0] + rotate(r[:, target.root], dst[1] - dst[0])
 
     def index(side: str, part: str) -> int:
@@ -133,7 +123,7 @@ def targets(
         # segment geometry retains target proportions without accumulating
         # the full shoulder and hip offsets down the chain.
         relative = (p - center[:, None]) * scale
-        aligned = relative + goals[:, hips].mean(1, keepdim=True)
+        aligned = relative + goals[:, HIPS].mean(1, keepdim=True)
         goals[:, 2:] = torch.lerp(goals[:, 2:], aligned[:, 2:], 0.9)
     goal = torch.cat([goals, quat_from_matrix(world)], dim=-1)
     q = target.rest.expand(len(p), -1).clone()
@@ -141,4 +131,11 @@ def targets(
         if name in coordinates:
             q[:, i] = sign * coordinates[name]
     seed = torch.cat([goal[:, target.root], q], dim=1)
-    return seed, goal, height, scale
+    return (
+        seed,
+        goal,
+        height,
+        origin * scale,
+        center[:, 2] * scale,
+        scale.expand(len(p), 1),
+    )

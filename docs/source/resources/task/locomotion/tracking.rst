@@ -76,64 +76,19 @@ The custom example combines LAFAN1 and selected kneeling motions and
 reserves all crawls for testing. Its source directories are ``lafan``,
 ``kneel`` and ``crawl``, each containing ``motion.npz``.
 
-Use one source for selection. The offline converter accepts any ordered
-pair of ``unitree/g1``, ``dexforce/h1`` and ``roboparty/rp1``. It preserves
-recording IDs, splits and clip boundaries. A robot's ``retargeting.yaml``
-maps semantic links and signed seed coordinates. The tracking profile owns
-the joint order and assets. The target sets position and rotation pairs in
-``ik_weights`` and blends support-foot and hip alignment with
-``hip_anchor_weight`` after contact repair. A positive ``support_radius`` in
-meters bounds the additional horizontal stance correction. The supplied
-profiles use an 8 mm radius about the measured hip anchor.
-To propose lateral separation for colliding legs,
-provide signed hip roll seeds, ``foot_gap`` in meters and
-``max_abduction`` in radians. Clear crossed stances remain eligible.
+Select clips once, then use ``retarget.py`` between any two of
+``unitree/g1``, ``dexforce/h1`` and ``roboparty/rp1``. The output preserves
+recording IDs, splits and clip boundaries. Each robot's ``retargeting.yaml``
+maps semantic links, signed joints and IK parameters. The converter uses
+batched Newton IK and checks swept contacts at 200 Hz. A failed clip
+prevents publication.
 
-A first parallel Newton IK fit estimates hip height and sole positions.
-The target's ``leg_adjustment`` caps stance-leg shortening in meters.
-A second parallel fit adjusts ankle goals using independent floor gaps
-and horizontal material-point velocities. A batched point-Jacobian step
-then uses only the URDF joints unique to each leg. Vertical travel releases
-ground support during a step. Fast tangential motion releases sticking
-friction independently, allowing a planted foot to slide.
-
-The CPU contact solver uses MuJoCo Jacobians for ground and self contacts
-with 200 Hz checks. Only unresolved contact windows are retried after
-the main sweep. Each window includes both endpoints of a failed subframe
-and 40 frames of context on each side. Interior seams stay fixed during
-the final speed and collision checks. In ``quality.json``,
-``residual_windows`` counts merged windows and ``residual_frames``
-counts the frames processed across all such attempts, including padding.
-The solver retries difficult shoulder escapes locally and can tilt the
-root by up to five degrees about the hips during non-foot floor contact.
-If projection lifts a source-supported pose more than 20 mm, the converter
-batches the affected windows on the IK device. It adjusts hip-centered
-tilt and both legs, penalizing excess sole height and tangential motion
-while updating the expected ground lift and self-contact corrections.
-A new 200 Hz sweep checks each proposed window with fixed interior seams.
-Failed proposals retain the previous feasible motion. Compare
-``support_accepted`` with ``support_windows`` in ``quality.json`` and use
-``support_frames`` to check the padded workload.
-
-A clip-local banded solve reduces horizontal motion at supporting heel
-and forefoot points. Removing the slow component of this correction
-preserves hip travel. The extra root shift starts at zero in each clip
-and stays within ``support_radius``.
-Inspect ``quality.json`` for 50 Hz source penetration, local repair and
-support statistics. BVH sources only provide foot-plane diagnostics.
-Use ``corrections.npz`` for per-frame root lift and peak joint change.
-Compare paired outputs with
+Use a new output directory for each build. A shared ``--cache`` reuses
+source checks across targets and completed conversions on repeated runs.
+Each ``--workers`` process uses the same GPU. Inspect ``quality.json`` and
+``corrections.npz`` in each split for contact checks and per-frame changes.
+For paired comparisons run
 ``python -m scripts.benchmark.robotics.motion_retargeting --help``.
-Use ``--per-clip`` to locate peak hip height errors in each recovery.
-Read ankle and sole speed together with near-ground coverage. The benchmark uses
-a fixed source mask independent of the solver's stance weights.
-A failed clip prevents publication. Set ``--workers`` above one to give
-each spawned process its own solver on the same device. Reduce the count
-if GPU memory is limited. The output retains source order. Use the same
-``--cache`` for both commands to reuse source geometry checks across
-targets. An identical request skips IK for completed clips. Use a fresh
-destination for each build. Compare ``solves``, ``source_hits`` and
-``clip_hits`` in the ``cache`` section of each split's ``quality.json``.
 
 .. code-block:: bash
 

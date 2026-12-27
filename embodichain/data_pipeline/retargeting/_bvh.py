@@ -26,7 +26,7 @@ from scipy.spatial.transform import Rotation, Slerp
 import torch
 import yaml
 
-from ._rig import FRAMES, SIDES
+from ._rig import ANKLES, FRAMES, SIDES
 from ._targets import Motion
 from ._support import Feet
 
@@ -193,7 +193,6 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
         offset = np.where((toe[:, 2] < ankle[:, 2])[:, None], toe - ankle, 0.0)
         local.append(np.einsum("nji,nj->ni", foot, offset))
     low = np.stack(lows, 1)
-    feet = [FRAMES.index(s + "_ankle") for s in SIDES]
 
     def tensor(x: np.ndarray) -> torch.Tensor:
         return torch.as_tensor(x, dtype=torch.float32, device=device)
@@ -204,8 +203,8 @@ def load_bvh(path: Path, mapping: Path, device: torch.device) -> Motion:
         tensor(reference),
         {},
         Feet(
-            tensor(p[:, feet]),
-            tensor(rotations[:, feet]),
+            tensor(p[:, ANKLES]),
+            tensor(rotations[:, ANKLES]),
             tensor(np.stack(local, 1)),
             tensor(low - np.quantile(low.min(1), 0.02)),
         ),

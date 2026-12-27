@@ -108,6 +108,44 @@ def _motion_digest(
     return "motion-v1:" + digest.hexdigest()
 
 
+def _packed_digest(
+    pos: np.ndarray,
+    vel: np.ndarray,
+    names: list[str],
+    lengths: list[int],
+    joints: tuple[str, ...],
+) -> str:
+    return _motion_digest(
+        _motion_columns(pos, vel, pos[:, 3:7]), names, joints, lengths, 50
+    )
+
+
+def _save_motion(
+    path: Path,
+    pos: np.ndarray,
+    vel: np.ndarray,
+    lengths: Sequence[int] | np.ndarray,
+    names: Sequence[str],
+    joints: Sequence[str],
+    fps: float = 50.0,
+    *,
+    compressed: bool = False,
+) -> None:
+    """Write validated XYZW arrays directly, including memory-mapped splits."""
+    save = np.savez_compressed if compressed else np.savez
+    save(
+        path,
+        qpos=pos,
+        qvel=vel,
+        lengths=lengths,
+        starts=np.cumsum(lengths) - lengths,
+        names=names,
+        joint_names=joints,
+        fps=fps,
+        quaternion_order="xyzw",
+    )
+
+
 class MotionLibrary:
     """Own floating-base reference states and query them on the target device.
 
@@ -306,16 +344,15 @@ class MotionLibrary:
 
     def save_npz(self, path: str | Path) -> None:
         """Write a portable XYZW archive with explicit joint and clip metadata."""
-        np.savez_compressed(
+        _save_motion(
             Path(path),
-            qpos=self._packed_columns(slice(None), ("pos", "quat", "q")),
-            qvel=self._packed_columns(slice(None), ("v", "w", "qd")),
-            lengths=self.lengths.cpu().numpy(),
-            starts=self.starts.cpu().numpy(),
-            names=np.asarray(self.names),
-            joint_names=np.asarray(self.joint_names),
-            fps=self.fps,
-            quaternion_order="xyzw",
+            self._packed_columns(slice(None), ("pos", "quat", "q")),
+            self._packed_columns(slice(None), ("v", "w", "qd")),
+            self.lengths.cpu().numpy(),
+            self.names,
+            self.joint_names,
+            self.fps,
+            compressed=True,
         )
 
     def clip_ids(self, frames: torch.Tensor) -> torch.Tensor:

@@ -28,17 +28,13 @@ from embodichain.compute.trajectory.floating import resample_floating_trajectory
 from embodichain.compute.trajectory._constraints import limit_rate
 from embodichain.utils.math import matrix_from_quat
 
-from ._rig import RetargetRig, Skeleton, FRAMES
+from ._rig import ANKLES, HIPS, RetargetRig, Skeleton
 from ._targets import robot_motion, targets, weights, Motion
 from ._bvh import load_bvh
 from ._stance import refine_support
 from ._support import Feet, contact_offsets, leg_offsets, stabilize
 
 __all__: list[str] = []
-
-
-_HIPS = [FRAMES.index(side + "_hip") for side in ("left", "right")]
-_ANKLES = [FRAMES.index(side + "_ankle") for side in ("left", "right")]
 
 
 class FittedClip(NamedTuple):
@@ -118,11 +114,6 @@ class Converter:
                 matrix_from_quat(poses[:, 3:7])
         self.batch = batch_frames
 
-    def _fit(self, motion: Motion, origin: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        seed, goals, height, scale = targets(motion, self.target, self.source is None)
-        center = motion.positions[:, _HIPS].mean(1) * scale
-        return seed, goals, height, origin * scale, center, scale.expand(len(seed), 1)
-
     def _candidate(
         self, seed: torch.Tensor, goals: torch.Tensor, height: torch.Tensor
     ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
@@ -148,8 +139,7 @@ class Converter:
     ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
         # Filter complete clips before measuring support across batch boundaries.
         filtered = height.new_tensor(poses)
-        chunks = [self.target.forward(x) for x in filtered.split(self.batch)]
-        p, r = (torch.cat(parts) for parts in zip(*chunks))
+        p, r = self.target.forward_batches(filtered, self.batch)
         align = height - self.target.clearance(p, r)
         poses[:, 2] += align.cpu().numpy()
         p[:, :, 2] += align[:, None]
@@ -165,9 +155,9 @@ class Converter:
     ) -> tuple[np.ndarray, torch.Tensor, torch.Tensor]:
         poses, p, r = candidate
         feet = self.target.feet(p, r)
-        anchor = (goals[:, _HIPS, :2] - p[:, _HIPS, :2]).mean(1)
+        anchor = (goals[:, HIPS, :2] - p[:, HIPS, :2]).mean(1)
         delta, planted = contact_offsets(source_feet, feet, travel, anchor)
-        points = feet.position + (feet.rotation @ feet.local[..., None]).squeeze(-1)
+        points = feet.points()
         filtered = height.new_tensor(poses)
         corrected = torch.cat(
             [
@@ -185,22 +175,6 @@ class Converter:
             self.projection.rates,
         )
         return self._align(poses, height * (1 - planted))
-
-    def _project(
-        self,
-        poses: np.ndarray,
-        p: torch.Tensor,
-        r: torch.Tensor,
-        *,
-        nominal: np.ndarray | None = None,
-    ) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
-        spread = None
-        if self.hips:
-            angle = self.target.abduction(p, r).cpu().numpy()
-            spread = np.zeros_like(poses[:, 7:])
-            for axis, sign in self.hips.items():
-                spread[:, axis] = sign * angle
-        return self.projection.refine(poses, spread, nominal=nominal)
 
     def clip(
         self,
@@ -228,7 +202,7 @@ class Converter:
                     {},
                     Feet(*(a[span] for a in human.feet)),
                 )
-                blocks.append(self._fit(motion, origin))
+                blocks.append(targets(motion, self.target, origin, human=True))
         else:
             if (
                 not np.isfinite(source).all()
@@ -242,38 +216,43 @@ class Converter:
                 origin = x[:, :2].clone()
                 x[:, :2] = 0
                 motion = robot_motion(self.source, x)
-                blocks.append(self._fit(motion, origin))
+                blocks.append(targets(motion, self.target, origin, human=False))
                 motion.feet.position[:, :, :2] += origin[:, None]
                 footprints.append(motion.feet)
             source_feet = Feet(*(torch.cat(parts) for parts in zip(*footprints)))
-        seed, goals, height, travel, center, scale = (
+        seed, goals, height, travel, hip_height, scale = (
             torch.cat(parts) for parts in zip(*blocks)
         )
-        baseline = self._candidate(seed, goals, height)
-        _, p, r = baseline
+        nominal, p, r = self._candidate(seed, goals, height)
         adjusted = goals.clone()
-        hip = p[:, _HIPS].mean(1)
-        adjusted[:, _ANKLES, :3] += leg_offsets(
+        hip = p[:, HIPS].mean(1)
+        adjusted[:, ANKLES, :3] += leg_offsets(
             source_feet,
             self.target.feet(p, r),
             travel,
-            goals[:, _HIPS, :2].mean(1) - hip[:, :2],
-            hip[:, 2] - center[:, 2],
+            goals[:, HIPS, :2].mean(1) - hip[:, :2],
+            hip[:, 2] - hip_height,
             scale,
             self.target.rig.leg_adjustment,
         )
-        proposal = self._fit_contacts(
+        poses, p, r = self._fit_contacts(
             self._candidate(seed, adjusted, height), source_feet, travel, goals, height
         )
-        poses = proposal[0]
-        fixed, depths, quality = self._project(*proposal, nominal=baseline[0])
+        spread = None
+        if self.hips:
+            angle = self.target.abduction(p, r).cpu().numpy()
+            spread = np.zeros_like(poses[:, 7:])
+            for axis, sign in self.hips.items():
+                spread[:, axis] = sign * angle
+        fixed, depths, quality = self.projection.refine(poses, spread, nominal=nominal)
         goals = goals[:, :, :3]
+        reference_z = poses[:, 2].astype(np.float32)
         refine_support(
             self.target,
             self.projection,
             fixed,
             depths,
-            fixed[:, 2] - poses[:, 2].astype(np.float32),
+            fixed[:, 2] - reference_z,
             source_feet,
             travel,
             goals,
@@ -282,7 +261,7 @@ class Converter:
         )
         corrections = np.column_stack(
             (
-                fixed[:, 2] - poses[:, 2].astype(np.float32),
+                fixed[:, 2] - reference_z,
                 np.abs(fixed[:, 7:] - poses[:, 7:].astype(np.float32)).max(1),
             )
         ).astype(np.float32)
@@ -294,25 +273,13 @@ class Converter:
         )
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)
-        actual, rotation = (
-            torch.cat(parts)
-            for parts in zip(*(self.target.forward(x) for x in final.split(self.batch)))
-        )
+        actual, rotation = self.target.forward_batches(final, self.batch)
         target_feet = self.target.feet(actual, rotation)
         # A hip roll joint can move with pitch. Anchor the actual bilateral
         # midpoint after contact repair so the anchor follows articulation.
-        hip_error = (goals[:, _HIPS, :2] - actual[:, _HIPS, :2]).mean(1)
-        rig = self.target.rig
-        anchor = hip_error
-        if rig.hip_anchor_weight < 1:
-            support = (target_feet.height < 0.025) & (source_feet.height < 0.025)
-            offset = (goals[:, _ANKLES, :2] - target_feet.position[:, :, :2]) * support[
-                :, :, None
-            ]
-            ankle_error = offset.sum(1) / support.sum(1, keepdim=True).clamp_min(1)
-            anchor = torch.lerp(ankle_error, hip_error, rig.hip_anchor_weight)
+        hip_error = (goals[:, HIPS, :2] - actual[:, HIPS, :2]).mean(1)
         correction, stats = stabilize(
-            source_feet, target_feet, travel, anchor, rig.support_radius
+            source_feet, target_feet, travel, hip_error, self.target.rig.support_radius
         )
         fixed[:, :2] += correction
         quality.update(stats)

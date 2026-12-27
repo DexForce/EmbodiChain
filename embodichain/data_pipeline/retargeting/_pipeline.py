@@ -39,7 +39,7 @@ from embodichain.data_pipeline.datasets._motion_corpus import (
     read_manifest,
     verify_split,
 )
-from embodichain.data_pipeline.datasets.motion import _motion_columns, _motion_digest
+from embodichain.data_pipeline.datasets.motion import _packed_digest, _save_motion
 from ._converter import Converter
 from ._jobs import convert, initialize, jobs, load, schedule
 from ._rig import RetargetRig
@@ -57,18 +57,6 @@ def _fingerprint(profile: RetargetRig | Path) -> str:
     for mesh in ET.parse(path).iterfind("link/collision/geometry/mesh"):
         h.update((path.parent / mesh.attrib["filename"]).read_bytes())
     return h.hexdigest()
-
-
-def _digest(
-    pos: np.ndarray,
-    vel: np.ndarray,
-    names: list[str],
-    lengths: list[int],
-    joints: tuple[str, ...],
-) -> str:
-    return _motion_digest(
-        _motion_columns(pos, vel, pos[:, 3:7]), names, joints, lengths, 50
-    )
 
 
 def _clips(
@@ -125,7 +113,7 @@ def _clips(
     if split is not None:
         verify_split(
             split,
-            _digest(pos, vel, names, lengths.tolist(), profile.joints),
+            _packed_digest(pos, vel, names, lengths.tolist(), profile.joints),
             tuple(names),
         )
     for i, (name, stop, n) in enumerate(zip(names, ends, lengths, strict=True)):
@@ -225,21 +213,11 @@ def _convert_split(
     total = sum(lengths)
     pos = np.memmap(work / "pos", mode="r", dtype="f4", shape=(total, len(joints) + 7))
     vel = np.memmap(work / "vel", mode="r", dtype="f4", shape=(total, len(joints) + 6))
-    digest = _digest(pos, vel, names, lengths, joints)
+    digest = _packed_digest(pos, vel, names, lengths, joints)
     if split is not None:
         split["source_digest"] = split["content_digest"]
         split["content_digest"] = digest
-    np.savez(
-        dest / "motion.npz",
-        qpos=pos,
-        qvel=vel,
-        names=names,
-        lengths=lengths,
-        starts=np.cumsum(lengths) - lengths,
-        joint_names=joints,
-        quaternion_order="xyzw",
-        fps=50.0,
-    )
+    _save_motion(dest / "motion.npz", pos, vel, lengths, names, joints)
     trace = np.memmap(work / "corrections", mode="r", dtype="f4", shape=(len(pos), 2))
     np.savez_compressed(
         dest / "corrections.npz",

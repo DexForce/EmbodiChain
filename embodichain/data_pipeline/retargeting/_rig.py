@@ -43,6 +43,8 @@ FRAMES = (
         for part in ("hip", "knee", "ankle", "shoulder", "elbow", "wrist")
     ),
 )
+HIPS = [FRAMES.index(side + "_hip") for side in SIDES]
+ANKLES = [FRAMES.index(side + "_ankle") for side in SIDES]
 
 
 @configclass
@@ -54,9 +56,8 @@ class RetargetRig:
     The semantically identified pelvis need not be the floating link.
 
     Each ``ik_weights`` entry overrides the position and rotation weights of
-    one body part on both sides. ``hip_anchor_weight`` blends foot and hip
-    translation targets before soft stance stabilization. ``support_radius``
-    bounds this extra translation in meters relative to the blended anchor.
+    one body part on both sides. ``support_radius`` bounds the horizontal
+    stance correction in meters relative to the hip midpoint.
     ``leg_adjustment`` bounds the vertical stance-leg shortening in meters.
     Set both ``foot_gap`` (meters) and ``max_abduction``
     (radians) to enable lateral clearance proposals with signed hip rolls.
@@ -72,7 +73,6 @@ class RetargetRig:
     speed_limit: float | None = None
     capsule_length: str = "segment"
     ik_weights: dict[str, tuple[float, float]] = {}
-    hip_anchor_weight: float = 1.0
     support_radius: float = 0.008
     leg_adjustment: float = 0.012
     foot_gap: float = 0.0
@@ -92,8 +92,6 @@ class RetargetRig:
         names = [v.removeprefix("-") for v in self.seeds.values()]
         if len(set(names)) != len(names) or not set(names) <= set(self.joints):
             raise ValueError("Joint seeds must name distinct robot joints")
-        if not 0 <= self.hip_anchor_weight <= 1:
-            raise ValueError("Hip anchor weight must lie in [0, 1]")
         if not math.isfinite(self.support_radius) or self.support_radius <= 0:
             raise ValueError(
                 "The support correction radius must be positive and finite"
@@ -167,8 +165,7 @@ class Skeleton:
         self.p, self.r = p[0], r[0]
         self.soles = []
         doc = ET.fromstring(self.xml)
-        for side in SIDES:
-            index = FRAMES.index(side + "_ankle")
+        for index in ANKLES:
             foot = doc.find(f"link[@name='{self.links[index]}']")
             pads = []
             for shape in foot.findall("collision"):
@@ -264,6 +261,13 @@ class Skeleton:
             1, self.indices
         )
 
+    def forward_batches(
+        self, poses: torch.Tensor, batch: int
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Bound the FK workspace while retaining clip order for temporal filters."""
+        positions, rotations = zip(*(self.forward(x) for x in poses.split(batch)))
+        return torch.cat(positions), torch.cat(rotations)
+
     def correct_feet(
         self, poses: torch.Tensor, point: torch.Tensor, offset: torch.Tensor
     ) -> torch.Tensor:
@@ -315,9 +319,8 @@ class Skeleton:
             mask = (z < low[:, None] + 0.001).unsqueeze(-1)
             local.append((points * mask).sum(1) / mask.sum(1))
             heights.append(low)
-        feet = [i for i, _ in self.soles]
         return Feet(
-            p[:, feet], r[:, feet], torch.stack(local, 1), torch.stack(heights, 1)
+            p[:, ANKLES], r[:, ANKLES], torch.stack(local, 1), torch.stack(heights, 1)
         )
 
     def clearance(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
@@ -329,14 +332,13 @@ class Skeleton:
     def abduction(self, p: torch.Tensor, r: torch.Tensor) -> torch.Tensor:
         """Estimate a bounded hip opening from signed ankle and inner pad gaps."""
         # Follow the pelvis, even on its side. The neutral hips define left.
-        hips = [FRAMES.index(side + "_hip") for side in SIDES]
-        left = self.p[hips[0]] - self.p[hips[1]]
+        left = self.p[HIPS[0]] - self.p[HIPS[1]]
         lateral = r[:, 0] @ (self.r[0].mT @ torch.nn.functional.normalize(left, dim=0))
-        ankle = (p[:, self.soles[0][0]] - p[:, self.soles[1][0]]) * lateral
+        ankle = (p[:, ANKLES[0]] - p[:, ANKLES[1]]) * lateral
         gap = ankle.sum(-1)
         inner = gap
         reach = 0
-        for sign, hip, (i, pads) in zip((1, -1), hips, self.soles):
+        for sign, hip, (i, pads) in zip((1, -1), HIPS, self.soles):
             axis = (r[:, i].mT @ (sign * lateral).unsqueeze(-1)).squeeze(-1)
             inner = inner + self._pad_minimum(pads, axis)
             reach = reach + (p[:, hip] - p[:, i]).norm(dim=1)

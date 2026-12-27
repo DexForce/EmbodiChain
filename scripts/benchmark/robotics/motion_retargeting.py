@@ -34,16 +34,12 @@ import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.data_pipeline.retargeting import RetargetRig, retarget
-from embodichain.data_pipeline.retargeting._rig import FRAMES, SIDES
+from embodichain.data_pipeline.retargeting._rig import ANKLES, FRAMES, HIPS
 from embodichain.data_pipeline.retargeting._bvh import load_bvh
 from embodichain.extensions.robots._motion import load_retarget_rig
 from embodichain.lab.sim.motion.solvers.retargeting._projection import collision_model
 
 __all__: list[str] = []
-
-
-_HIPS = [FRAMES.index(s + "_hip") for s in SIDES]
-_ANKLES = [FRAMES.index(s + "_ankle") for s in SIDES]
 
 
 def _landmarks(
@@ -54,8 +50,8 @@ def _landmarks(
     rest: np.ndarray,
 ) -> dict:
     """Use the source and target neutral leg reach for each paired clip."""
-    reach = np.linalg.norm(rest[:, _HIPS] - rest[:, _ANKLES], axis=2).mean(1)
-    center = positions[:, _HIPS].mean(1)
+    reach = np.linalg.norm(rest[:, HIPS] - rest[:, ANKLES], axis=2).mean(1)
+    center = positions[:, HIPS].mean(1)
     starts = np.cumsum(lengths) - lengths
     return dict(
         names=names,
@@ -66,7 +62,7 @@ def _landmarks(
         xy=center[:, :2],
         travel=center[:, :2] - np.repeat(center[starts, :2], lengths, axis=0),
         chest=chest,
-        ankles=positions[:, _ANKLES],
+        ankles=positions[:, ANKLES],
     )
 
 
@@ -144,7 +140,7 @@ def _measure(rig: RetargetRig, path: Path, check: bool) -> dict:
         # Reconstruct deployment geometry from MuJoCo. Do not consume the
         # solver's support probabilities or use them to choose scored frames.
         feet = np.empty((len(states), 2, 3, 3))
-        ankles = [links[k] for k in _ANKLES]
+        ankles = [links[k] for k in ANKLES]
     for i, x in enumerate(states):
         data.qpos[:] = x
         mj.mj_kinematics(model, data)

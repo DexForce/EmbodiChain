@@ -21,6 +21,7 @@ from __future__ import annotations
 import itertools
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
@@ -40,6 +41,9 @@ from embodichain.extensions.robots._motion import (
     load_retarget_rig,
     load_tracking_profile,
 )
+
+if TYPE_CHECKING:
+    import mujoco as mj
 
 ROBOTS = ("unitree/g1", "dexforce/h1", "roboparty/rp1")
 
@@ -130,11 +134,6 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     inspections = []
 
     class Convert:
-        def __init__(self, source, target, device, batch):
-            self.target = self
-            self.rig = target
-            self.device = device
-
         def clip(self, x, *, source_quality):
             calls.append(float(x[0, 0]))
             if len(calls) == 2:
@@ -151,7 +150,7 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
                 np.full((len(x), 2), x[0, 0], dtype=np.float32),
             )
 
-    monkeypatch.setattr(_pipeline, "Converter", Convert)
+    monkeypatch.setattr(_pipeline, "Converter", lambda *_: Convert())
     config = {}
     for i, split in enumerate(["train", "heldout"]):
         x = np.zeros((3, 8), np.float32)
@@ -455,28 +454,43 @@ def test_contact_jacobian_leaves_the_shared_waist_fixed(tmp_path: Path) -> None:
     assert ((actual - points - desired).norm(dim=-1).amax(1) < 0.002).all()
 
 
+def _sliding_spheres(
+    axes: str, *, radius: float = 0.05, offset_y: float = 0, floor: bool = True
+) -> mj.MjModel:
+    """A free sphere and a second sphere sliding relative to it."""
+    import mujoco as mj
+
+    plane = '<geom type="plane" size="0 0 0.01"/>' if floor else ""
+    directions = {"x": "1 0 0", "y": "0 1 0", "z": "0 0 1"}
+    joints = "".join(
+        f'<joint name="{axis}" type="slide" axis="{directions[axis]}" range="-1 1"/>'
+        for axis in axes
+    )
+    return mj.MjModel.from_xml_string(f"""
+    <mujoco>
+      <option><flag filterparent="disable"/></option>
+      <worldbody>
+        {plane}
+        <body>
+          <freejoint/>
+          <geom type="sphere" size="{radius}"/>
+          <body pos="0 {offset_y} 0">
+            {joints}
+            <geom type="sphere" size="{radius}"/>
+          </body>
+        </body>
+      </worldbody>
+    </mujoco>""")
+
+
 def test_repair_only_the_window_around_a_trapped_subframe() -> None:
     """The slider cannot separate the spheres along the midpoint normal."""
-    import mujoco as mj
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
     )
 
-    model = mj.MjModel.from_xml_string("""
-    <mujoco>
-      <option><flag filterparent="disable"/></option>
-      <worldbody>
-        <body>
-          <freejoint/>
-          <geom type="sphere" size="0.05"/>
-          <body pos="0 0.08 0">
-            <joint name="x" type="slide" axis="1 0 0" range="-1 1"/>
-            <geom type="sphere" size="0.05"/>
-          </body>
-        </body>
-      </worldbody>
-    </mujoco>""")
+    model = _sliding_spheres("x", offset_y=0.08, floor=False)
     projector = Projector(model, ("x",), (25.0,), {})
     poses = np.zeros((256, 8))
     poses[:, 6] = 1
@@ -501,28 +515,12 @@ def test_repair_only_the_window_around_a_trapped_subframe() -> None:
 
 def test_project_swept_contact_between_clear_keyframes() -> None:
     """A moving sphere crosses another pad only halfway through a 20 ms step."""
-    import mujoco as mj
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
     )
 
-    model = mj.MjModel.from_xml_string("""
-    <mujoco>
-      <option><flag filterparent="disable"/></option>
-      <worldbody>
-        <geom type="plane" size="0 0 0.01"/>
-        <body>
-          <freejoint/>
-          <geom type="sphere" size="0.05"/>
-          <body>
-            <joint name="x" type="slide" axis="1 0 0" range="-1 1"/>
-            <joint name="y" type="slide" axis="0 1 0" range="-1 1"/>
-            <geom type="sphere" size="0.05"/>
-          </body>
-        </body>
-      </worldbody>
-    </mujoco>""")
+    model = _sliding_spheres("xy")
     projector = Projector(model, ("y", "x"), (1.0, 25.0), {})
     x = np.zeros((2, 9))
     x[:, 2] = 0.04
@@ -547,28 +545,12 @@ def test_project_swept_contact_between_clear_keyframes() -> None:
 
 def test_ground_and_self_contact_share_the_vertical_correction() -> None:
     """A trapped lower sphere can slide sideways instead of lifting the whole body."""
-    import mujoco as mj
     from embodichain.lab.sim.motion.solvers.retargeting._projection import (
         Projector,
         swept,
     )
 
-    model = mj.MjModel.from_xml_string("""
-    <mujoco>
-      <option><flag filterparent="disable"/></option>
-      <worldbody>
-        <geom type="plane" size="0 0 0.01"/>
-        <body>
-          <freejoint/>
-          <geom type="sphere" size="0.1"/>
-          <body>
-            <joint name="y" type="slide" axis="0 1 0" range="-1 1"/>
-            <joint name="z" type="slide" axis="0 0 1" range="-1 1"/>
-            <geom type="sphere" size="0.1"/>
-          </body>
-        </body>
-      </worldbody>
-    </mujoco>""")
+    model = _sliding_spheres("yz", radius=0.1)
     solver = Projector(model, ("y", "z"), (3.0, 3.0), {})
     x = np.zeros((3, 9))
     x[:, 2] = 0.18
