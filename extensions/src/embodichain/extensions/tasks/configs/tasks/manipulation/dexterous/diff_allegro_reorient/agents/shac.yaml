@@ -77,15 +77,15 @@ algorithm:
     target_critic_alpha: null
     skip_nonfinite_updates: true
     fo_actor_coef: 1.0
-    fo_stop_update: 100
+    fo_stop_update: 80
     ppo_actor_coef: 1.0
     ppo_clip_coef: 0.2
     ppo_epochs: 5
     ppo_minibatches: 4
-    ppo_ent_coef: 0.002
+    ppo_ent_coef: 0.0015
     ppo_action_bound_coef: 0.005
-    ppo_actor_lr: 0.0005
-    ppo_desired_kl: 0.016
+    ppo_actor_lr: 0.0006
+    ppo_desired_kl: 0.02
     ppo_min_lr: 1.0e-05
     ppo_max_lr: 0.01
     ppo_before_fo: true
