@@ -28,6 +28,7 @@ from embodichain.extensions.tasks.manipulation.dexterous._diff_shadow import (
     DiffShadowEnv,
     tilt_quat,
 )
+from embodichain.extensions.tasks.utils.smooth_reward import soft_bound, soft_gate
 from embodichain.lab.gym.utils.registration import register_env
 
 if TYPE_CHECKING:
@@ -50,8 +51,12 @@ class DiffShadowHandoverEnv(DiffShadowEnv):
     An episode counts as a success when the point has moved at least once,
     that is when the ball has been passed and held by the other hand.
 
-    The reward is the one of the Isaac Lab task, summed over its two hands, so
-    ``env.extensions.isaaclab_reward`` has no effect here.
+    The default reward adds smooth differentiable handover shaping
+    (zero-baseline potential progress toward the target, receiving-hand
+    fingertip engagement, a soft drop barrier, and inside-target hold damping)
+    while keeping the evaluation success metric (``passes >= 1``) unchanged.
+    Setting ``env.extensions.isaaclab_reward`` to true selects the original
+    Isaac Lab single-term exponential reward.
     """
 
     _ENV_ID: ClassVar[str] = "DiffShadowHandover-v1"
@@ -82,6 +87,9 @@ class DiffShadowHandoverEnv(DiffShadowEnv):
 
         self._first_target = new(self._FIRST_TARGET)
         self._second_target = new(self._SECOND_TARGET)
+        self._isaaclab_reward = bool(
+            (self.cfg.extensions or {}).get("isaaclab_reward", False)
+        )
 
     def _initial_task_state(
         self, ids: torch.Tensor, rng: torch.Generator | None
@@ -151,16 +159,55 @@ class DiffShadowHandoverEnv(DiffShadowEnv):
         dict[str, torch.Tensor],
         dict[str, Any],
     ]:
-        del previous
-        position = self._object(successor)[0]
+        prev_pos = self._object(previous)[0]
+        position, _, x_succ = self._object(successor)
         progress = task["progress"]
-        distance = (position - self._target_position(progress)).norm(dim=1)
+        target = self._target_position(progress)
+        d_before = ((prev_pos - target).square().sum(dim=1) + 1e-12).sqrt()
+        to_target = target - position
+        distance = (to_target.square().sum(dim=1) + 1e-12).sqrt()
         near = (distance < self._NEAR).detach()
         advanced = (progress + near.float()).remainder(2 * self._HOLD_STEPS)
         moved = (progress < self._HOLD_STEPS) != (advanced < self._HOLD_STEPS)
-        # Twice the single-hand term, one share for each hand of the policy.
-        reward = 4.0 * torch.exp(-20.0 * distance)
         terminated = (position[:, 2] <= self._DROPPED_HEIGHT).detach()
+
+        if self._isaaclab_reward:
+            # Twice the single-hand term, one share for each hand of the policy.
+            reward = 4.0 * torch.exp(-20.0 * distance)
+        else:
+            # Original sharp goal reward (negligible while sitting in the
+            # starting hand) + zero-baseline potential progress so holding
+            # motionless in the starting hand earns ~0 while moving the ball
+            # toward the receiving hand yields strong dense FO gradients.
+            r_goal = 4.0 * torch.exp(-20.0 * distance)
+            r_prog = 25.0 * (d_before - distance)
+            ov = self._nq + self._object_v
+            obj_vel = x_succ[:, ov : ov + 3]
+            # Guide the receiving hand's fingertips toward the approaching ball
+            # before contact (strictly non-positive so no static reward hacking;
+            # ball position detached so only the receiving hand is pulled).
+            tip_pos = self._hand_features(x_succ)[2]
+            receiving_left = (progress < self._HOLD_STEPS).view(-1, 1, 1)
+            recv_tips = torch.where(
+                receiving_left, tip_pos[:, 5:, :], tip_pos[:, :5, :]
+            )
+            catch_point = target + 0.5 * (position.detach() - target).clamp(-0.10, 0.10)
+            tip_dist = (
+                ((recv_tips - catch_point.unsqueeze(1)).square().sum(dim=-1) + 1e-8)
+                .sqrt()
+                .mean(dim=1)
+            )
+            r_catch = -1.5 * (tip_dist - 0.04).clamp_min(0.0)
+            # Soft drop barrier and strict inside-target hold bonus (no credit
+            # outside 0.08 m so the hands pull the ball all the way into _NEAR).
+            r_drop = -2.0 * soft_bound(position[:, 2], 0.42, self._DROPPED_HEIGHT)
+            in_goal = soft_gate(distance, 0.09, 0.04)
+            deep_hold = soft_gate(distance, 0.06, 0.02)
+            r_hold = 1.5 * in_goal + 2.5 * deep_hold * torch.exp(
+                -2.0 * obj_vel.square().sum(dim=1)
+            )
+            r_act = -0.002 * action.square().sum(dim=1)
+            reward = r_goal + r_prog + r_catch + r_drop + r_hold + r_act
 
         passes = task["passes"] + moved.long()
         next_task = {

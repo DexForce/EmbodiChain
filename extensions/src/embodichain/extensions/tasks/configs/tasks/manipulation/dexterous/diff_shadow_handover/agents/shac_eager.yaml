@@ -4,14 +4,14 @@ trainer:
   exp_name: diff_shadow_handover_shac_eager
   seed: 0
   device: cuda:0
-  num_envs: 2048
-  iterations: 500
-  total_timesteps: 16384000
+  num_envs: 512
+  iterations: 1100
+  total_timesteps: 9011200
   segment_length: 16
   update_horizon: 16
   deterministic_actions: false
   clip_actions_to_space: true
-  action_adjoint_max_norm: 2.0
+  action_adjoint_max_norm: 10.0
   normalize_observations: true
   random_initial_episode_progress: true
   enable_eval: false
@@ -19,14 +19,14 @@ trainer:
   num_eval_envs: 256
   num_eval_episodes: 256
   eval_seed: 777
-  save_frequency_updates: 50
+  save_frequency_updates: 100
   rollout_mode: segmented
   use_cuda_graph: false
 policy:
   name: actor_critic
   actor_obs_normalization: false
   critic_obs_normalization: false
-  initial_action_std: 0.6
+  initial_action_std: 0.4
   action_std_range:
   - 0.05
   - 1.0
@@ -50,10 +50,10 @@ algorithm:
   cfg:
     optimizer:
       name: adam
-      learning_rate: 0.0003
+      learning_rate: 0.001
     critic_optimizer:
       name: adam
-      learning_rate: 0.001
+      learning_rate: 0.0025
     gamma: 0.99
     gae_lambda: 0.95
     max_grad_norm: 1.0
@@ -64,17 +64,10 @@ algorithm:
     normalize_return: true
     update_critic_normalization: false
     target_critic_alpha: 0.2
+    schedule_critic_learning_rate: true
     skip_nonfinite_updates: true
-    fo_actor_coef: 1.0
-    ppo_actor_coef: 1.0
-    ppo_clip_coef: 0.2
-    ppo_epochs: 5
-    ppo_minibatches: 4
-    ppo_ent_coef: 0.005
-    ppo_actor_lr: 0.0005
-    ppo_desired_kl: 0.015
-    ppo_min_lr: 1.0e-05
-    ppo_max_lr: 0.003
-    ppo_before_fo: true
-    fo_desired_kl: 0.005
-    fo_max_lr: 0.0003
+    fo_desired_kl: 0.003
+    fo_kl_hard_limit: 0.005
+    fo_kl_backtrack_attempts: 8
+    fo_min_lr: 5.0e-05
+    fo_max_lr: 0.001
