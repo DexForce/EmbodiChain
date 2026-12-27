@@ -524,7 +524,9 @@ class RobocasaKitchenSceneProvider:
                 f_arr = np.asarray(mesh.faces, dtype=np.int64)
             elif isinstance(shape, CylinderCfg):
                 mesh = trimesh.creation.cylinder(
-                    radius=float(shape.radius), height=float(shape.height), sections=20
+                    radius=float(shape.radius),
+                    height=2.0 * float(shape.half_height),
+                    sections=20,
                 )
                 v_arr = np.asarray(mesh.vertices, dtype=np.float64)
                 f_arr = np.asarray(mesh.faces, dtype=np.int64)

@@ -347,7 +347,9 @@ def _entity_trimesh_zup(cfg: Any) -> Any | None:
         return trimesh.creation.icosphere(subdivisions=2, radius=float(shape.radius))
     if isinstance(shape, CylinderCfg):
         return trimesh.creation.cylinder(
-            radius=float(shape.radius), height=float(shape.height), sections=24
+            radius=float(shape.radius),
+            height=2.0 * float(shape.half_height),
+            sections=24,
         )
     if isinstance(shape, MeshCfg):
         if shape.vertices is not None and shape.triangles is not None:

@@ -273,7 +273,7 @@ def build_kitchen_prop_pool(
                 uid="spice_jar",
                 shape=CylinderCfg(
                     radius=0.028,
-                    height=0.088,
+                    half_height=0.044,
                     visual_material=VisualMaterialCfg(
                         base_color=[0.88, 0.68, 0.18, 1.0], roughness=0.35
                     ),

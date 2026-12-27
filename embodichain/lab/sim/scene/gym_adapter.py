@@ -57,7 +57,8 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
         out = {
             "shape_type": "Cylinder",
             "radius": float(shape.radius),
-            "height": float(shape.height),
+            "half_height": float(shape.half_height),
+            "axis": str(getattr(shape, "axis", "Z")),
         }
     elif isinstance(shape, MeshCfg):
         out = {"shape_type": "Mesh"}
