@@ -335,6 +335,59 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
     assert result.metrics["invalid"] == 0
 
 
+def test_offline_supermimic_never_constructs_a_downloading_dataset(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Offline evaluation accepts just the extraction and rejects partial geometry."""
+    from embodichain.data import constants, dataset
+    from embodichain.extensions.robots.unitree.g1.assets import UnitreeG1Motion
+    from embodichain.learning.rl.policy_evaluation import cli as eval_cli
+
+    composed = _fake_composed("g1-supermimic", tmp_path)
+    urdf = "g1_29dof_rev_1_0.urdf"
+    sources = {
+        urdf: sha256(b"model").hexdigest(),
+        "mesh.STL": sha256(b"mesh").hexdigest(),
+    }
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(dataset, "get_data_class", lambda name: UnitreeG1Motion)
+    monkeypatch.setattr(UnitreeG1Motion, "_sources", staticmethod(lambda: sources))
+
+    def forbid_download(*args: Any) -> None:
+        raise AssertionError("Unexpected dataset construction")
+
+    monkeypatch.setattr(UnitreeG1Motion, "__init__", forbid_download)
+    directory = tmp_path / "extract" / "UnitreeG1Motion"
+    asset = f"UnitreeG1Motion/{urdf}"
+
+    def evaluate(args: Any) -> Path:
+        assert dataset.get_data_path(asset) == str(directory / urdf)
+        report = tmp_path / "evaluation.json"
+        report.write_text('{"clips": []}')
+        return report
+
+    monkeypatch.setattr(eval_cli, "run", evaluate)
+    with composed.provider.create_playground_session(
+        composed,
+        artifacts=PreparedArtifacts(
+            cache_dir=tmp_path, paths={"checkpoint": tmp_path / "weights.pt"}
+        ),
+        options=PlaygroundRunOptions(headless=True, offline=True),
+    ) as session:
+        with pytest.raises(
+            FileNotFoundError, match="data download --name UnitreeG1Motion"
+        ):
+            session.run()
+        directory.mkdir(parents=True)
+        (directory / urdf).write_bytes(b"model")
+        with pytest.raises(FileNotFoundError, match="UnitreeG1Motion"):
+            session.run()
+        (directory / "mesh.STL").write_bytes(b"mesh")
+        assert session.run().episodes == ()
+    with pytest.raises(AssertionError, match="Unexpected dataset construction"):
+        dataset.get_data_path(asset)
+
+
 def test_rl_bundle_provider_capability_and_playground_session(
     official_registries: None, tmp_path: Path
 ) -> None:

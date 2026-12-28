@@ -264,7 +264,15 @@ termination within the same clip. Timeouts and clip ends do not count as
 failures. Set `clusters` or `failure_fraction` to zero under
 `workflow.task_options.sampler` to disable either mechanism independently.
 
-Choose checkpoints on training data. `--generalization` checks the corpus
+Before allocating sampling buffers the sampler checks the number of
+clip-local bins. If this exceeds the 16,777,216-category limit, increase
+`bin_seconds` or split the corpus. At 50 Hz, a 0.06 s bin fits the full
+BONES-SEED selection while a 0.04 s bin exceeds the limit.
+
+Choose checkpoints on training data. Before scoring a corpus checkpoint,
+the default evaluator matches the loaded states and ordered names to the
+saved training split. Use an explicit motion path or clip selection to run
+a separate diagnostic. `--generalization` checks the corpus
 digest saved in the checkpoint, including candidate pools, selected splits,
 source labels and recording groups. You can move the corpus as a unit.
 
@@ -440,6 +448,11 @@ python -m scripts.benchmark.robotics.motion_retargeting \
   --target-profile roboparty/rp1 --candidate "$data/$tier/rp1/train" \
   --per-clip --repeats 0 --output rp1.md
 ```
+
+Scoring processes whole clips in batches. Set `TMPDIR` to a writable
+filesystem with room for the unpacked source and candidate states plus
+104 bytes per frame for the exact global percentiles. Chest rotation is
+measured relative to each rig's zero pose.
 
 Interpret slip and coverage together. The benchmark follows one sole point
 over each 20 ms interval where the source ankle starts below 120 mm and

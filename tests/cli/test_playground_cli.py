@@ -383,6 +383,24 @@ def test_playground_prepare_forwards_selection_and_requires_target(
     ]
 
 
+def test_offline_run_rejects_uncached_robot_before_preparing_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Resolving the robot preset happens before the native Gym session exists."""
+    from embodichain.data import constants, dataset
+    from embodichain.extensions.robots.unitree.g1.assets import UnitreeG1Locomotion
+
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(dataset, "get_data_class", lambda name: UnitreeG1Locomotion)
+    monkeypatch.setattr(
+        UnitreeG1Locomotion, "__init__", lambda self: pytest.fail("Unexpected download")
+    )
+    with pytest.raises(SystemExit) as error:
+        cli.main(["playground", "run", "g1-supermimic", "--headless", "--offline"])
+    assert error.value.code == 2
+    assert "data download --name UnitreeG1Locomotion" in capsys.readouterr().err
+
+
 def test_playground_run_forwards_options_and_validates_conflicts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

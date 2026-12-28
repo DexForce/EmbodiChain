@@ -18,10 +18,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from importlib import import_module, metadata
 import inspect
+from pathlib import Path
 from typing import Any
 
 __all__ = []
@@ -44,6 +47,30 @@ _CATEGORY_MODULES: dict[str, tuple[str, ...]] = {
 _COMPAT_CATEGORY_MODULES: dict[str, str] = {
     category: modules[0] for category, modules in _CATEGORY_MODULES.items()
 }
+
+
+_OFFLINE = ContextVar("offline_assets", default=False)
+
+
+@contextmanager
+def _asset_access(*, offline: bool) -> Iterator[None]:
+    """Restrict nested asset lookups without changing other Playground sessions."""
+    token = _OFFLINE.set(offline or _OFFLINE.get())
+    try:
+        yield
+    finally:
+        _OFFLINE.reset(token)
+
+
+def _asset_ready(cls: type, directory: Path) -> bool:
+    """Check the extracted cache without constructing a downloading dataset."""
+    check = getattr(cls, "_is_complete", None)
+    try:
+        if check is not None:
+            return check(directory)
+        return directory.is_dir() and any(directory.iterdir())
+    except OSError:
+        return False
 
 
 @lru_cache(maxsize=1)

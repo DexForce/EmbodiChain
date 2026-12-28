@@ -94,6 +94,7 @@ def evaluate(
                 f"Checkpoint robot {robot} differs from selected robot {expected_robot}"
             )
     heldout = None
+    expected_motion = None
     if generalization is not None:
         from embodichain.data_pipeline.datasets.motion import MotionCorpus
 
@@ -118,6 +119,15 @@ def evaluate(
         options.update(clips=None, quaternion_order="xyzw")
         gym["env"]["extensions"].pop("motion_evaluation", None)
         motion_path = heldout.path
+        expected_motion = heldout.content_digest, heldout.names
+    elif (
+        motion_path is None
+        and clips is None
+        and state.get("identity", {}).get("corpus_digest") is not None
+    ):
+        # Default checkpoint selection must score exactly the training clips.
+        training = state["identity"]["motion"]
+        expected_motion = training["content_digest"], tuple(training["names"])
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -137,7 +147,7 @@ def evaluate(
     from .physical import evaluate as evaluate_physical
 
     report = evaluate_physical(
-        checkpoint, output, num_envs=num_envs, expected_split=heldout, **args
+        checkpoint, output, num_envs=num_envs, expected_motion=expected_motion, **args
     )
     if heldout is not None:
         from .metrics import by_source

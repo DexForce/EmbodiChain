@@ -1224,10 +1224,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         _handle_list(args, parser)
     elif args.subcommand == "info":
         _handle_info(args, parser)
-    elif args.subcommand == "prepare":
-        _handle_prepare(args, parser)
-    elif args.subcommand == "run":
-        _handle_run(args, parser)
+    elif args.subcommand in ("prepare", "run"):
+        from embodichain.data._asset_registry import _asset_access
+
+        handler = _handle_prepare if args.subcommand == "prepare" else _handle_run
+        with _asset_access(
+            offline=args.offline or getattr(args, "no_auto_prepare", False)
+        ):
+            handler(args, parser)
     else:  # pragma: no cover
         parser.print_help()
 

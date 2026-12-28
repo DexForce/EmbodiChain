@@ -176,6 +176,21 @@ def test_motion_start_bins_only_cover_frames_with_successors(
     assert set(frames.tolist()) == {0, 1, 3}
 
 
+def test_motion_start_sampler_checks_clip_local_bin_limit(monkeypatch):
+    from embodichain.data_pipeline.datasets.motion import sampling
+
+    # Each clip contributes a bin. With a one-frame width the first needs two.
+    monkeypatch.setattr(sampling, "_MAX_MULTINOMIAL_BINS", 2)
+    library = MotionLibrary(*data(), [3, 2], ["a", "b"], ["hinge"], 50)
+    sampling.MotionStartSampler(
+        library, sampling.MotionStartSamplerCfg(bin_seconds=0.04)
+    )
+    with pytest.raises(ValueError, match="3 bins.*bin_seconds"):
+        sampling.MotionStartSampler(
+            library, sampling.MotionStartSamplerCfg(bin_seconds=0.02)
+        )
+
+
 def test_motion_start_sampling_merges_duplicate_returns_and_restores_distribution():
     from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,

@@ -238,29 +238,44 @@ def test_pour_water_assets_are_visible_to_configs_and_download_cli(
 
 @pytest.mark.no_sim
 def test_unitree_motion_geometry_is_checked_without_a_motion_archive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from io import BytesIO
     from hashlib import sha256
     from embodichain.extensions.robots.unitree.g1 import assets
 
-    install = get_data_class("UnitreeG1Motion")._install_files
-    payload = b"verified model"
-    sources = {"meshes/link.STL": sha256(payload).hexdigest()}
-    responses = iter([payload, b"bad", payload])
+    model = get_data_class("UnitreeG1Motion")
+    directory = tmp_path / "extract" / model.__name__
+    files = {"LICENSE": b"notice", "g1.urdf": b"model", "meshes/link.STL": b"mesh"}
+    sources = {name: sha256(data).hexdigest() for name, data in files.items()}
+    responses = iter([b"notice", b"model", b"bad", b"mesh", b"bad", b"mesh"])
+    monkeypatch.setattr(model, "_sources", staticmethod(lambda: sources))
+    monkeypatch.setattr(download, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
     monkeypatch.setattr(
         assets, "urlopen", lambda url, timeout: BytesIO(next(responses))
     )
-    install(tmp_path, sources)
-    mesh = tmp_path / "meshes/link.STL"
-    assert mesh.read_bytes() == payload
-    install(tmp_path, sources)  # Cache hit consumes no response.
-    mesh.write_bytes(b"corrupt")
+
+    def listed() -> bool:
+        download.cmd_list(Namespace(category="robot"))
+        return "[✓] UnitreeG1Motion" in capsys.readouterr().out
+
     with pytest.raises(RuntimeError, match="integrity mismatch"):
-        install(tmp_path, sources)
+        model._install_files(directory, sources)
+    assert (directory / "g1.urdf").read_bytes() == b"model"
+    assert not listed()  # The URDF alone cannot be used without its mesh.
+    model._install_files(directory, sources)
+    assert listed()
+    model._install_files(directory, sources)  # Cache hit consumes no response.
+    mesh = directory / "meshes/link.STL"
+    mesh.write_bytes(b"corrupt")
+    assert not listed()
+    with pytest.raises(RuntimeError, match="integrity mismatch"):
+        model._install_files(directory, sources)
     assert mesh.read_bytes() == b"corrupt"
-    install(tmp_path, sources)
-    assert mesh.read_bytes() == payload
+    model._install_files(directory, sources)
+    assert listed()
+    (directory / "LICENSE").unlink()
+    assert not listed()
 
 
 def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> None:

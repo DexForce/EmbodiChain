@@ -187,9 +187,9 @@ Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
 Both sampling paths use the same transition validity and gather operations.
 `replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
 `execution.py` owns capture boundaries and fallback reporting.
-`ema.py` owns actor averaging and snapshot capture. Training exports and
-both evaluators apply the same selection rule in `_storage/checkpoint.py`.
-Both evaluators use
+`ema.py` updates the running average and captures actor snapshots.
+Training exports and both evaluators use `evaluation_weights` in
+`_storage/checkpoint.py` to select the actor and buffers. Both evaluators use
 `_storage/checkpoint.py:load_evaluation_state`. EMA follows successful
 projected actor updates. Ordinary collection uses live weights. Exam and screening actors are explicit. For paired ablations,
 `session.py` isolates policy initialization, replay starts and exploration.

@@ -2,7 +2,7 @@
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Actor averaging and the single evaluation weight selection rule."""
+"""Update the projected actor's running average and capture policy snapshots."""
 
 from __future__ import annotations
 

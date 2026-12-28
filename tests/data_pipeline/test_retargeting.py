@@ -10,6 +10,7 @@ import itertools
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING
+import xml.etree.ElementTree as ET
 
 import numpy as np
 import pytest
@@ -137,7 +138,10 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     from embodichain.data_pipeline.retargeting import _pipeline
 
     asset = tmp_path / "r.urdf"
-    asset.write_text("<robot/>")
+    mesh = tmp_path / "body.obj"
+    xml = '<robot><link><collision><geometry><mesh filename="body.obj"/></geometry></collision></link></robot>'
+    asset.write_text(xml)
+    mesh.write_bytes(b"original")
     rig = RetargetRig(
         asset=asset,
         joints=("hinge",),
@@ -190,7 +194,28 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
     with pytest.raises(ValueError, match="moves/heldout"):
         retarget(root, out, **kwargs)
     assert not out.exists()
-    retarget(root, out, **kwargs)
+
+    # The train hit defers solver creation until heldout. An edit between
+    # splits must not publish new geometry or calibration under the old key.
+    with monkeypatch.context() as patch:
+
+        def change_inputs(message):
+            if "moves/train" in message:
+                patch.setitem(rig.frames, "chest", "changed")
+                asset.write_text("<robot/>")
+                mesh.write_bytes(b"changed")
+
+        def create(source, target, *_):
+            for snapshot in (source, target):
+                assert snapshot.frames["chest"] == "chest"
+                name = ET.parse(snapshot.asset).find(".//mesh").attrib["filename"]
+                assert (snapshot.asset.parent / name).read_bytes() == b"original"
+            return Convert()
+
+        patch.setattr(_pipeline, "create_solver", create)
+        retarget(root, out, progress=change_inputs, **kwargs)
+    asset.write_text(xml)
+    mesh.write_bytes(b"original")
     assert calls == [0, 1, 1]
     assert inspections == [0, 1]
     # A complete hit must not initialize a solver, even with spawned workers.
@@ -740,6 +765,11 @@ def test_continuous_joint_survives_contact_projection(tmp_path: Path) -> None:
     pose[:, 7] = [0.1, 0.2, 0.3]
     np.testing.assert_array_equal(refine(projector, pose)[0][:, 7], pose[:, 7])
 
+    model.jnt_limited[1] = True
+    model.jnt_range[1] = [0, 5e-5]
+    narrow = Projector(model, ("j",), (10.0,), {})
+    np.testing.assert_allclose(refine(narrow, pose)[0][:, 7], 2.5e-5)
+
 
 def test_compact_fortran_archive_is_shared_by_training_and_retargeting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -881,3 +911,57 @@ def test_bvh_cache_uses_one_calibration_and_rejects_changed_input(
     with pytest.raises(ValueError, match="changed after scheduling"):
         _jobs.convert(job, Echo(), initial, save=True)
     assert not job.result.exists()
+
+
+def test_benchmark_pools_whole_clips_and_calibrates_chest_axes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.benchmark.robotics import motion_retargeting as score
+
+    def archive(label: str, roll: float):
+        # The two chest frames differ by a fixed quarter-turn. Root yaw
+        # makes left and right multiplication by this offset distinguishable.
+        path = tmp_path / f"{label}.urdf"
+        links = []
+        for name in FRAMES:
+            pad = '<collision><geometry><sphere radius="0.02"/></geometry></collision>'
+            links.append(f'<link name="{name}">{pad}</link>')
+            if name != "pelvis":
+                z = -0.98 if name.endswith("_ankle") else 0
+                kind = "continuous" if name == "chest" else "fixed"
+                links.append(
+                    f'<joint name="{name}" type="{kind}"><parent link="pelvis"/><child link="{name}"/>'
+                    f'<origin xyz="0 0 {z}" rpy="{roll if name == "chest" else 0} 0 0"/></joint>'
+                )
+        path.write_text('<robot name="test">' + "".join(links) + "</robot>")
+        rig = RetargetRig(
+            asset=path,
+            joints=("chest",),
+            rest=(0.0,),
+            root="pelvis",
+            frames=dict(zip(FRAMES, FRAMES)),
+            speed_limit=1.0,
+        )
+        poses = np.zeros((9, 8), np.float32)
+        poses[:, 2] = 1
+        poses[:, 5:7] = [np.sin(0.3), np.cos(0.3)]
+        if roll:
+            poses[5:, 0] = 2
+            poses[-1, 2] += 0.2
+        packed = path.with_suffix(".npz")
+        MotionLibrary(
+            poses, np.zeros((9, 7)), [2, 3, 4], ["a", "b", "c"], rig.joints, 50
+        ).save_npz(packed)
+        return score._Archive(rig, packed, tmp_path / label)
+
+    source = archive("source", 0)
+    target = archive("target", np.pi / 2)
+    monkeypatch.setattr(score, "_BATCH_FRAMES", 5)
+    assert list(target.batches()) == [slice(0, 2), slice(2, 3)]
+    summary, rows, *_ = score._compare(source, target, None, True, tmp_path)
+    values = summary.split(" | ")
+    # Eight zero errors and one 200 mm peak. The six within-clip stance
+    # intervals exclude the XY jump between clips. Five stay near ground.
+    assert values[2:7] == ["0.00", "0.00", "22.22", "120.00", "200.00"]
+    assert values[9:12] == ["0.00", "83.33", "0.00"]
+    assert rows[-1].split(" | ")[6:8] == ["200.00", "3"]

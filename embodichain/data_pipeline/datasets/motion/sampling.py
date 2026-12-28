@@ -27,6 +27,8 @@ from ._diversity import cluster_windows
 
 __all__ = ["MotionStartSampler", "MotionStartSamplerCfg"]
 
+_MAX_MULTINOMIAL_BINS = 1 << 24
+
 
 @configclass
 class MotionStartSamplerCfg:
@@ -80,6 +82,14 @@ class MotionStartSampler:
         c.check_parameters()
         self.width = max(1, round(c.bin_seconds * motion.fps))
         lengths = motion.lengths.cpu().tolist()
+        # Check clip-local rounding before building Python lists or device buffers.
+        bin_count = sum(len(range(0, n - 1, self.width)) for n in lengths)
+        if bin_count > _MAX_MULTINOMIAL_BINS:
+            raise ValueError(
+                f"Motion sampling requires {bin_count} bins, exceeding the "
+                f"torch.multinomial limit of {_MAX_MULTINOMIAL_BINS}. "
+                "Increase bin_seconds or split the corpus."
+            )
         starts = motion.starts.cpu().tolist()
         lo = []
         hi = []

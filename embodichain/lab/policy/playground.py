@@ -33,6 +33,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from embodichain.data._asset_registry import _asset_access
 from embodichain.policy_registry import (
     PolicySpec,
     get_policy_spec,
@@ -624,7 +625,8 @@ class NativeGymPlaygroundSession:
                 offline=False,
                 output=str(opts.output_dir) if opts.output_dir is not None else None,
             )
-            report_path = eval_cli.run(eval_args)
+            with _asset_access(offline=opts.offline or not opts.auto_prepare):
+                report_path = eval_cli.run(eval_args)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
         res = payload if self._reference_clip else payload.get("result", {})
         report_mode = payload.get("mode")

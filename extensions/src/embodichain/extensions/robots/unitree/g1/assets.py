@@ -56,19 +56,32 @@ class UnitreeG1Motion(EmbodiChainDataset):
             ),
             root,
         )
-        manifest = Path(__file__).with_name("motion_sources.json")
         with _dataset_download_lock(root, prefix):
-            self._install_files(
-                Path(self.extract_dir), json.loads(manifest.read_text())
-            )
+            self._install_files(Path(self.extract_dir), self._sources())
+
+    @staticmethod
+    def _sources() -> dict[str, str]:
+        return json.loads(Path(__file__).with_name("motion_sources.json").read_text())
+
+    @staticmethod
+    def _matches(target: Path, expected: str) -> bool:
+        return target.is_file() and sha256(target.read_bytes()).hexdigest() == expected
+
+    @classmethod
+    def _is_complete(cls, directory: Path) -> bool:
+        return all(
+            cls._matches(directory / name, expected)
+            for name, expected in cls._sources().items()
+        )
 
     @classmethod
     def _install_files(cls, directory: Path, sources: dict[str, str]) -> None:
         for name, expected in sources.items():
             target = directory / name
-            if target.is_file() and sha256(target.read_bytes()).hexdigest() == expected:
+            if cls._matches(target, expected):
                 continue
-            url = f"{cls._source}/robots/g1_description/{name}"
+            path = name if name == "LICENSE" else f"robots/g1_description/{name}"
+            url = f"{cls._source}/{path}"
             with urlopen(url, timeout=60) as response:
                 data = response.read()
             if sha256(data).hexdigest() != expected:

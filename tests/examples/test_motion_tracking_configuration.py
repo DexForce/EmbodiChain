@@ -625,6 +625,44 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
             tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
         )
 
+    # The default path selects best.pt on the training split. Exercise the
+    # loaded library, independently of the manifest and paired archive checks.
+    from types import SimpleNamespace
+
+    library = MotionLibrary.from_npz(corpus.train.path, ["q"], quaternion_order="xyzw")
+    simulated = SimpleNamespace(motion=library, device="cpu", close=lambda: None)
+
+    class ScoringStarted(Exception):
+        pass
+
+    def start_scoring(*args, **kwargs):
+        raise ScoringStarted
+
+    def score_training(**kwargs):
+        runner.evaluate(
+            tmp_path / "checkpoint", tmp_path / "result", num_envs=1, **kwargs
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runner, "load_evaluation_state", lambda _: deepcopy(state))
+        patch.setattr(physical, "config_to_cfg", lambda _: SimpleNamespace())
+        patch.setattr(physical, "build_env", lambda *a, **kw: simulated)
+        patch.setattr(
+            physical, "identity", lambda env: {"motion": env.motion.content_digest}
+        )
+        patch.setattr(physical, "write_run_metadata", start_scoring)
+        with pytest.raises(ScoringStarted):
+            score_training()
+        patch.setattr(library, "names", ("renamed",))
+        with pytest.raises(ValueError, match="Motion corpus split"):
+            score_training()
+        patch.setattr(library, "names", corpus.train.names)
+        patch.setattr(library, "content_digest", "changed-qvel")
+        with pytest.raises(ValueError, match="Motion corpus split"):
+            score_training()
+        with pytest.raises(ScoringStarted):
+            score_training(motion_path=tmp_path / "c.npz")
+
     def unexpected_scoring(*args, **kwargs):
         pytest.fail("Changed archives must be rejected before physical scoring")
 

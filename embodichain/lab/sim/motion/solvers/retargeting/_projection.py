@@ -113,7 +113,11 @@ class Projector:
         if sorted(self.order) != list(range(7, model.nq)):
             raise ValueError("Unexpected floating joint order")
         joint_ids = self.order - 6
-        self.bounds = model.jnt_range[joint_ids].T + np.array([[1e-4], [-1e-4]])
+        lower, upper = model.jnt_range[joint_ids].T
+        midpoint = (lower + upper) * 0.5
+        self.bounds = np.stack(
+            (np.minimum(lower + 1e-4, midpoint), np.maximum(upper - 1e-4, midpoint))
+        )
         self.bounds[:, ~model.jnt_limited[joint_ids].astype(bool)] = np.array(
             [[-np.inf], [np.inf]]
         )
