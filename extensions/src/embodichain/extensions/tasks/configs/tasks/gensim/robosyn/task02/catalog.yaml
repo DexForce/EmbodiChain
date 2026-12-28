@@ -1,0 +1,10 @@
+task_key: robosyn_handle_basket
+title: RoboSyn Handle Basket
+summary: Put the carton into the basket and carry the loaded basket across the table.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml
