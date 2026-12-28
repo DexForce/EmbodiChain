@@ -33,6 +33,7 @@ from ..prefabs._presentations import build_presentation_bundle, presentation_sub
 from ._terrain_gen import (
     GeneratedTerrain,
     generate_locomotion_terrain,
+    sample_heightfield_elevation,
     save_terrain_bundle,
 )
 
@@ -56,22 +57,14 @@ def _coerce_build_options(options: Any) -> SceneBuildOptions:
 
 
 def _sample_height(terrain: GeneratedTerrain, x: float, y: float) -> float:
-    x0, y0, _ = terrain.bounds_min
-    ix = int(
-        np.clip(
-            round((x - x0) / terrain.horizontal_scale),
-            0,
-            terrain.heightfield.shape[0] - 1,
-        )
+    return sample_heightfield_elevation(
+        terrain.heightfield,
+        x=x,
+        y=y,
+        x_origin=terrain.bounds_min[0],
+        y_origin=terrain.bounds_min[1],
+        horizontal_scale=terrain.horizontal_scale,
     )
-    iy = int(
-        np.clip(
-            round((y - y0) / terrain.horizontal_scale),
-            0,
-            terrain.heightfield.shape[1] - 1,
-        )
-    )
-    return float(terrain.heightfield[ix, iy])
 
 
 class LocomotionTerrainCourseSceneProvider:
@@ -464,15 +457,17 @@ class LocomotionTerrainCourseSceneProvider:
         candidate_count: int = 16,
     ) -> Any:
         del artifacts
-        from scipy.spatial.transform import Rotation
-
         from embodichain.lab.sim.scene.expansion import (
-            FixedSceneCandidateSource,
-            SceneExpansionCfg,
-            ScenePoseChange,
+            ConstrainedExpansionSpec,
+            EntityPlacementSpec,
+            MinPairwiseClearance,
+            PlanarCircleExclusion,
+            PlanarRegionConstraint,
+            sample_constrained_variants,
         )
 
         preset_name = preset_id or "obstacle_corridor"
+        preset = spec.expansion_preset_map().get(preset_name)
         opts_with_obs = options
         if float(options.params.get("obstacle_density", 0.35)) <= 0.0:
             opts_with_obs = SceneBuildOptions(
@@ -482,58 +477,63 @@ class LocomotionTerrainCourseSceneProvider:
                 include_presentation=False,
                 needs_rendering=False,
             )
-        terrain, _, obstacle_uids, _, _ = self._generate_core(spec, opts_with_obs)
-        flat_origins = terrain.origins.reshape(-1, 3)
-        xmin = terrain.bounds_min[0] + 1.0
-        xmax = terrain.bounds_max[0] - 1.0
-        ymin = terrain.bounds_min[1] + 1.0
-        ymax = terrain.bounds_max[1] - 1.0
-
-        rng = np.random.default_rng(int(seed))
-        candidate_lists: list[tuple[ScenePoseChange, ...]] = []
-        for _idx in range(candidate_count):
-            placed: list[tuple[float, float]] = []
-            changes: list[ScenePoseChange] = []
-            for uid in obstacle_uids:
-                chosen: tuple[float, float] | None = None
-                for _attempt in range(64):
-                    ox = float(rng.uniform(xmin, xmax))
-                    oy = float(rng.uniform(ymin, ymax))
-                    if any(
-                        math.hypot(ox - float(orig[0]), oy - float(orig[1]))
-                        < _SPAWN_PAD_CLEARANCE_M
-                        for orig in flat_origins
-                    ):
-                        continue
-                    if any(math.hypot(ox - px, oy - py) < 0.95 for px, py in placed):
-                        continue
-                    chosen = (ox, oy)
-                    break
-                if chosen is None:
-                    chosen = (xmin, ymin)
-                placed.append(chosen)
-                oz = _sample_height(terrain, chosen[0], chosen[1])
-                yaw = float(rng.uniform(-math.pi, math.pi))
-                mat = np.eye(4, dtype=np.float64)
-                mat[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
-                mat[:3, 3] = [chosen[0], chosen[1], oz + 0.21]
-                changes.append(ScenePoseChange(entity_uid=uid, arena_pose=mat))
-
-            candidate_lists.append(tuple(changes))
-
-        exp_cfg = SceneExpansionCfg(
-            seed=int(seed),
-            max_candidates=max(1, len(candidate_lists)),
-            movable_entity_ids=tuple(obstacle_uids),
+        terrain, entities, obstacle_uids, _, _ = self._generate_core(
+            spec, opts_with_obs
         )
-        return FixedSceneCandidateSource(
-            exp_cfg,
-            spec.scene_id,
-            candidate_lists,
+        by_uid = {cfg.uid: cfg for cfg in entities}
+        flat_origins = terrain.origins.reshape(-1, 3)
+
+        def _obstacle_z(x: float, y: float) -> float:
+            return _sample_height(terrain, x, y) + 0.21
+
+        fallback_xy = (terrain.bounds_min[0] + 1.0, terrain.bounds_min[1] + 1.0)
+        placements = tuple(
+            EntityPlacementSpec(
+                entity_uid=uid,
+                nominal_pos=tuple(float(v) for v in by_uid[uid].init_pos),
+                fallback_pos=(
+                    fallback_xy[0],
+                    fallback_xy[1],
+                    _obstacle_z(fallback_xy[0], fallback_xy[1]),
+                ),
+                height_fn=_obstacle_z,
+            )
+            for uid in obstacle_uids
+        )
+        spawn_exclusions = tuple(
+            PlanarCircleExclusion(
+                center_xy=(float(orig[0]), float(orig[1])),
+                radius_m=_SPAWN_PAD_CLEARANCE_M,
+            )
+            for orig in flat_origins
+        )
+        physics_ranges = (
+            {
+                uid: dict(ranges)
+                for uid, ranges in preset.physics_ranges.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
+        )
+        exp_spec = ConstrainedExpansionSpec(
+            scene_id=spec.scene_id,
+            placements=placements,
+            default_region=PlanarRegionConstraint(
+                bounds_min_xy=(terrain.bounds_min[0], terrain.bounds_min[1]),
+                bounds_max_xy=(terrain.bounds_max[0], terrain.bounds_max[1]),
+                margin_m=1.0,
+            ),
+            exclusions=spawn_exclusions,
+            pairwise_clearance=MinPairwiseClearance(0.95, metric="euclidean"),
+            physics_ranges=physics_ranges,
             metadata=(
                 ("preset_id", preset_name),
                 ("spawn_pad_clearance_m", f"{_SPAWN_PAD_CLEARANCE_M:.2f}"),
             ),
+        )
+        return sample_constrained_variants(
+            exp_spec, seed=int(seed), candidate_count=max(1, int(candidate_count))
         )
 
     def export_editable_gensim(

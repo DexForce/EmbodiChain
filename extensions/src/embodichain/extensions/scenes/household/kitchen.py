@@ -59,22 +59,6 @@ def _coerce_build_options(options: Any) -> SceneBuildOptions:
     )
 
 
-def _rect_overlaps_exclusion(
-    x: float,
-    y: float,
-    hx: float,
-    hy: float,
-    ex_min: tuple[float, float],
-    ex_max: tuple[float, float],
-) -> bool:
-    return not (
-        x + hx < ex_min[0]
-        or x - hx > ex_max[0]
-        or y + hy < ex_min[1]
-        or y - hy > ex_max[1]
-    )
-
-
 class RobocasaKitchenSceneProvider:
     """Canonical Domain-1 Household & Mobile-Manipulation kitchen scene provider.
 
@@ -577,47 +561,49 @@ class RobocasaKitchenSceneProvider:
         seed: int = 0,
         candidate_count: int = 16,
     ) -> Any:
-        import numpy as np
-        from scipy.spatial.transform import Rotation
-
         from embodichain.lab.sim.scene.expansion import (
-            FixedSceneCandidateSource,
-            SceneExpansionCfg,
-            ScenePoseChange,
+            ConstrainedExpansionSpec,
+            EntityPlacementSpec,
+            MinPairwiseClearance,
+            PlanarBoxExclusion,
+            PlanarRegionConstraint,
+            sample_constrained_variants,
         )
 
         preset_name = preset_id or "counter_clutter"
+        preset = spec.expansion_preset_map().get(preset_name)
         if artifacts.metadata.get("task_preset") != "modular_kitchen":
-            rng = np.random.default_rng(int(seed))
             meta = dict(artifacts.metadata.get("robocasa_meta", {}))
             free_bodies = meta.get("free_bodies") or []
-            candidate_lists: list[tuple[ScenePoseChange, ...]] = []
-            movable_uids: list[str] = []
-            for idx in range(candidate_count):
-                changes: list[ScenePoseChange] = []
-                for item in free_bodies[:6]:
-                    uid = str(item["uid"])
-                    if uid not in movable_uids:
-                        movable_uids.append(uid)
-                    pos = np.asarray(item["pos"], dtype=np.float64)
-                    mat = np.eye(4, dtype=np.float64)
-                    yaw = float(rng.uniform(-math.pi, math.pi))
-                    mat[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
-                    mat[:3, 3] = pos + np.array(
-                        [rng.uniform(-0.08, 0.08), rng.uniform(-0.06, 0.06), 0.0]
+            placements: list[EntityPlacementSpec] = []
+            seen_uids: set[str] = set()
+            for item in free_bodies[:6]:
+                uid = str(item["uid"])
+                if uid in seen_uids:
+                    continue
+                seen_uids.add(uid)
+                px, py, pz = (
+                    float(item["pos"][0]),
+                    float(item["pos"][1]),
+                    float(item["pos"][2]),
+                )
+                placements.append(
+                    EntityPlacementSpec(
+                        entity_uid=uid,
+                        nominal_pos=(px, py, pz),
+                        region=PlanarRegionConstraint(
+                            bounds_min_xy=(px - 0.08, py - 0.06),
+                            bounds_max_xy=(px + 0.08, py + 0.06),
+                        ),
                     )
-                    changes.append(ScenePoseChange(entity_uid=uid, arena_pose=mat))
-                candidate_lists.append(tuple(changes))
-            exp_cfg = SceneExpansionCfg(
-                seed=int(seed),
-                max_candidates=max(1, int(candidate_count)),
-                movable_entity_ids=tuple(movable_uids),
-            )
-            return FixedSceneCandidateSource(
-                exp_cfg,
-                spec.scene_id,
-                candidate_lists,
+                )
+            exp_spec = ConstrainedExpansionSpec(
+                scene_id=spec.scene_id,
+                placements=tuple(placements),
                 metadata=(("preset_id", preset_name), ("robocasa_usd", "true")),
+            )
+            return sample_constrained_variants(
+                exp_spec, seed=int(seed), candidate_count=max(1, int(candidate_count))
             )
 
         entities, prop_half_extents, regions, _ = self._build_modular_core(
@@ -626,69 +612,68 @@ class RobocasaKitchenSceneProvider:
         by_uid = {cfg.uid: cfg for cfg in entities}
         prep = regions["countertop_prep_zone"]
         excl = regions["door_sweep_clearance"]
-        rng = np.random.default_rng(int(seed))
-        candidate_lists = []
 
-        for _idx in range(candidate_count):
-            placed: list[tuple[float, float, float, float]] = []
-            changes = []
-            for uid, (hx, hy) in prop_half_extents.items():
-                cfg = by_uid[uid]
-                base_z = float(cfg.init_pos[2])
-                chosen: tuple[float, float] | None = None
-                for _attempt in range(64):
-                    x = float(
-                        rng.uniform(
-                            prep.bounds_min[0] + hx + 0.02,
-                            prep.bounds_max[0] - hx - 0.02,
-                        )
-                    )
-                    y = float(
-                        rng.uniform(
-                            prep.bounds_min[1] + hy + 0.02,
-                            prep.bounds_max[1] - hy - 0.02,
-                        )
-                    )
-                    if _rect_overlaps_exclusion(
-                        x,
-                        y,
-                        hx + 0.01,
-                        hy + 0.01,
-                        (excl.bounds_min[0], excl.bounds_min[1]),
-                        (excl.bounds_max[0], excl.bounds_max[1]),
-                    ):
-                        continue
-                    if any(
-                        abs(x - px) < (hx + phx + 0.025)
-                        and abs(y - py) < (hy + phy + 0.025)
-                        for px, py, phx, phy in placed
-                    ):
-                        continue
-                    chosen = (x, y)
-                    break
-                if chosen is None:
-                    chosen = (float(cfg.init_pos[0]), float(cfg.init_pos[1]))
-                placed.append((chosen[0], chosen[1], hx, hy))
-                yaw = float(rng.uniform(-math.pi, math.pi))
-                mat = np.eye(4, dtype=np.float64)
-                mat[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
-                mat[:3, 3] = [chosen[0], chosen[1], base_z]
-                changes.append(ScenePoseChange(entity_uid=uid, arena_pose=mat))
-            candidate_lists.append(tuple(changes))
-
-        exp_cfg = SceneExpansionCfg(
-            seed=int(seed),
-            max_candidates=max(1, len(candidate_lists)),
-            movable_entity_ids=tuple(prop_half_extents.keys()),
+        placements = [
+            EntityPlacementSpec(
+                entity_uid=uid,
+                nominal_pos=tuple(float(v) for v in by_uid[uid].init_pos),
+                half_extents_xy=(float(hx), float(hy)),
+            )
+            for uid, (hx, hy) in prop_half_extents.items()
+        ]
+        physics_ranges = (
+            {
+                uid: dict(ranges)
+                for uid, ranges in preset.physics_ranges.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
         )
-        return FixedSceneCandidateSource(
-            exp_cfg,
-            spec.scene_id,
-            candidate_lists,
+        joint_init_ranges = (
+            {
+                uid: dict(ranges)
+                for uid, ranges in preset.joint_init_ranges.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
+        )
+        asset_swap_slots = (
+            {
+                uid: tuple(choices)
+                for uid, choices in preset.asset_swap_slots.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
+        )
+        exp_spec = ConstrainedExpansionSpec(
+            scene_id=spec.scene_id,
+            placements=tuple(placements),
+            default_region=PlanarRegionConstraint(
+                bounds_min_xy=(prep.bounds_min[0], prep.bounds_min[1]),
+                bounds_max_xy=(prep.bounds_max[0], prep.bounds_max[1]),
+                margin_m=0.02,
+            ),
+            exclusions=(
+                PlanarBoxExclusion(
+                    bounds_min_xy=(excl.bounds_min[0], excl.bounds_min[1]),
+                    bounds_max_xy=(excl.bounds_max[0], excl.bounds_max[1]),
+                    margin_m=0.01,
+                ),
+            ),
+            pairwise_clearance=MinPairwiseClearance(0.025, metric="aabb"),
+            physics_ranges=physics_ranges,
+            joint_init_ranges=joint_init_ranges,
+            asset_swap_slots=asset_swap_slots,
             metadata=(
                 ("preset_id", preset_name),
                 ("door_sweep_clearance_enforced", "true"),
             ),
+        )
+        return sample_constrained_variants(
+            exp_spec, seed=int(seed), candidate_count=max(1, int(candidate_count))
         )
 
     def export_editable_gensim(

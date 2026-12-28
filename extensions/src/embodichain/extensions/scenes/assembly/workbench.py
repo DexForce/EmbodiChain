@@ -578,106 +578,117 @@ class IndustrialAssemblyWorkbenchSceneProvider:
         seed: int = 0,
         candidate_count: int = 16,
     ) -> Any:
-        import numpy as np
-        from scipy.spatial.transform import Rotation
-
         from embodichain.lab.sim.scene.expansion import (
-            FixedSceneCandidateSource,
-            SceneExpansionCfg,
-            ScenePoseChange,
+            ConstrainedExpansionSpec,
+            EntityPlacementSpec,
+            MinPairwiseClearance,
+            PlanarBoxExclusion,
+            PlanarRegionConstraint,
+            sample_constrained_variants,
         )
 
         preset_name = preset_id or "parts_tray_randomization"
+        preset = spec.expansion_preset_map().get(preset_name)
         entities, part_half_extents, regions, _ = self._build_core(
             spec, artifacts, options
         )
         by_uid = {cfg.uid: cfg for cfg in entities}
         staging = regions["parts_staging_zone"]
         fixture_pad = regions["fixture_mount_pad"]
-        rng = np.random.default_rng(int(seed))
-        candidate_lists: list[tuple[ScenePoseChange, ...]] = []
-        movable_uids = list(part_half_extents.keys())
-        if preset_name == "fixture_and_parts":
-            movable_uids = ["fixture_plate", *movable_uids]
 
         # Minimum gripper approach clearance around every part (3.5 cm).
         gripper_margin = 0.035
-        for _idx in range(candidate_count):
-            placed: list[tuple[float, float, float, float]] = []
-            changes: list[ScenePoseChange] = []
+        placements: list[EntityPlacementSpec] = []
+        static_exclusions: tuple[PlanarBoxExclusion, ...] = ()
 
-            if preset_name == "fixture_and_parts":
-                fx = float(rng.uniform(-0.06, 0.06))
-                fy = float(rng.uniform(0.24, 0.34))
-                fyaw = float(rng.uniform(-math.radians(20.0), math.radians(20.0)))
-                fmat = np.eye(4, dtype=np.float64)
-                fmat[:3, :3] = Rotation.from_euler("z", fyaw).as_matrix()
-                fmat[:3, 3] = [fx, fy, float(by_uid["fixture_plate"].init_pos[2])]
-                changes.append(
-                    ScenePoseChange(entity_uid="fixture_plate", arena_pose=fmat)
+        if preset_name == "fixture_and_parts":
+            placements.append(
+                EntityPlacementSpec(
+                    entity_uid="fixture_plate",
+                    nominal_pos=tuple(
+                        float(v) for v in by_uid["fixture_plate"].init_pos
+                    ),
+                    region=PlanarRegionConstraint(
+                        bounds_min_xy=(-0.06, 0.24),
+                        bounds_max_xy=(0.06, 0.34),
+                    ),
+                    yaw_range_rad=(-math.radians(20.0), math.radians(20.0)),
+                    ignore_global_exclusions=True,
+                    dynamic_exclusion_half_extents_xy=(0.11, 0.11),
+                    participates_in_pairwise_clearance=False,
                 )
-                excl_min = (fx - 0.11, fy - 0.11)
-                excl_max = (fx + 0.11, fy + 0.11)
-            else:
-                excl_min = (fixture_pad.bounds_min[0], fixture_pad.bounds_min[1])
-                excl_max = (fixture_pad.bounds_max[0], fixture_pad.bounds_max[1])
+            )
+        else:
+            static_exclusions = (
+                PlanarBoxExclusion(
+                    bounds_min_xy=(
+                        fixture_pad.bounds_min[0],
+                        fixture_pad.bounds_min[1],
+                    ),
+                    bounds_max_xy=(
+                        fixture_pad.bounds_max[0],
+                        fixture_pad.bounds_max[1],
+                    ),
+                ),
+            )
 
-            for uid, (hx, hy) in part_half_extents.items():
-                cfg = by_uid[uid]
-                base_z = float(cfg.init_pos[2])
-                chosen: tuple[float, float] | None = None
-                for _attempt in range(64):
-                    x = float(
-                        rng.uniform(
-                            staging.bounds_min[0] + hx + 0.015,
-                            staging.bounds_max[0] - hx - 0.015,
-                        )
-                    )
-                    y = float(
-                        rng.uniform(
-                            staging.bounds_min[1] + hy + 0.015,
-                            staging.bounds_max[1] - hy - 0.015,
-                        )
-                    )
-                    if not (
-                        x + hx < excl_min[0]
-                        or x - hx > excl_max[0]
-                        or y + hy < excl_min[1]
-                        or y - hy > excl_max[1]
-                    ):
-                        continue
-                    if any(
-                        math.hypot(x - px, y - py)
-                        < (max(hx, hy) + max(phx, phy) + gripper_margin)
-                        for px, py, phx, phy in placed
-                    ):
-                        continue
-                    chosen = (x, y)
-                    break
-                if chosen is None:
-                    chosen = (float(cfg.init_pos[0]), float(cfg.init_pos[1]))
-                placed.append((chosen[0], chosen[1], hx, hy))
-                yaw = float(rng.uniform(-math.pi, math.pi))
-                mat = np.eye(4, dtype=np.float64)
-                mat[:3, :3] = Rotation.from_euler("z", yaw).as_matrix()
-                mat[:3, 3] = [chosen[0], chosen[1], base_z]
-                changes.append(ScenePoseChange(entity_uid=uid, arena_pose=mat))
+        for uid, (hx, hy) in part_half_extents.items():
+            placements.append(
+                EntityPlacementSpec(
+                    entity_uid=uid,
+                    nominal_pos=tuple(float(v) for v in by_uid[uid].init_pos),
+                    half_extents_xy=(float(hx), float(hy)),
+                )
+            )
 
-            candidate_lists.append(tuple(changes))
-
-        exp_cfg = SceneExpansionCfg(
-            seed=int(seed),
-            max_candidates=max(1, len(candidate_lists)),
-            movable_entity_ids=tuple(movable_uids),
+        physics_ranges = (
+            {
+                uid: dict(ranges)
+                for uid, ranges in preset.physics_ranges.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
         )
-        return FixedSceneCandidateSource(
-            exp_cfg,
-            spec.scene_id,
-            candidate_lists,
+        joint_init_ranges = (
+            {
+                uid: dict(ranges)
+                for uid, ranges in preset.joint_init_ranges.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
+        )
+        asset_swap_slots = (
+            {
+                uid: tuple(choices)
+                for uid, choices in preset.asset_swap_slots.items()
+                if uid in by_uid
+            }
+            if preset is not None
+            else {}
+        )
+
+        exp_spec = ConstrainedExpansionSpec(
+            scene_id=spec.scene_id,
+            placements=tuple(placements),
+            default_region=PlanarRegionConstraint(
+                bounds_min_xy=(staging.bounds_min[0], staging.bounds_min[1]),
+                bounds_max_xy=(staging.bounds_max[0], staging.bounds_max[1]),
+                margin_m=0.015,
+            ),
+            exclusions=static_exclusions,
+            pairwise_clearance=MinPairwiseClearance(gripper_margin, metric="euclidean"),
+            physics_ranges=physics_ranges,
+            joint_init_ranges=joint_init_ranges,
+            asset_swap_slots=asset_swap_slots,
             metadata=(
                 ("preset_id", preset_name),
                 ("gripper_clearance_m", f"{gripper_margin:.3f}"),
             ),
+        )
+        return sample_constrained_variants(
+            exp_spec, seed=int(seed), candidate_count=max(1, int(candidate_count))
         )
 
     def export_editable_gensim(

@@ -172,26 +172,10 @@ def load_zup_mesh(
 
 
 def default_studio_lights() -> tuple[Any, ...]:
-    """Return balanced studio key + fill lights for scene previews."""
-    from embodichain.lab.sim.cfg import LightCfg
+    """Return balanced studio key + fill lights delegated to core scene defaults."""
+    from embodichain.lab.sim.scene.providers import default_scene_lights
 
-    return (
-        LightCfg(
-            uid="scene_key_light",
-            light_type="sun",
-            color=(0.98, 0.96, 0.92),
-            intensity=2.1,
-            direction=(-0.35, 0.45, -1.0),
-        ),
-        LightCfg(
-            uid="scene_fill_light",
-            light_type="point",
-            color=(0.86, 0.91, 1.0),
-            intensity=6.5,
-            radius=14.0,
-            init_pos=(1.8, -1.8, 2.4),
-        ),
-    )
+    return default_scene_lights()
 
 
 def camera_pair(
