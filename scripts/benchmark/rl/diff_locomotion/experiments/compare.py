@@ -12,6 +12,7 @@ from statistics import mean, stdev
 from typing import Any
 
 from ..evaluation.scoring import confirmed_index, normalized_auc
+from .fit_stats import FitObservation, probe_summary
 from .plan import comparison, study_parser, study_settings
 from .records import load_run
 from .sensitivity import paired_sensitivity
@@ -234,7 +235,7 @@ def main() -> None:
     parser.add_argument(
         "--windows",
         action="store_true",
-        help="Audit recorded SHAC and aligned actor-fit windows by arm.",
+        help="Summarize recorded policy updates and actor-fit probes by arm.",
     )
     args = parser.parse_args()
     cells = comparison(args.study, task=args.task, seed=args.seed, arms=args.arms)
@@ -242,8 +243,14 @@ def main() -> None:
     settings = study_settings(args.study)
     details = []
     windows = {}
+    probes: dict[str, list[FitObservation]] = {}
     for (task, seed, label), trial in cells.items():
-        curve, fit = load_run(trial, args.root)
+        sampled: list[FitObservation] = []
+        curve, fit = load_run(
+            trial, args.root, observations=sampled if args.windows else None
+        )
+        if sampled:
+            probes.setdefault(label, []).extend(sampled)
         if label in settings.get("reuse_full", ()):
             curve = [p for p in curve if p["update"] <= settings["max_updates"]]
             if curve[-1]["update"] != settings["max_updates"]:
@@ -278,14 +285,17 @@ def main() -> None:
         },
     )
     if args.windows:
-        if not windows:
+        if not windows and not probes:
             parser.error(
-                "No per-window diagnostics. Use a study such as cap, stock or startup."
+                "No per-window diagnostics. Use a study such as cap, stock or minibatch."
             )
         output["windows"] = {
             label: window_summary(batches, shrink_only=label == "cap")
             for label, batches in windows.items()
         }
+        output["windows"].update(
+            {label: probe_summary(samples) for label, samples in probes.items()}
+        )
     if args.resamples:
         if len(groups) < 2:
             parser.error("Resampling requires a reference and at least one other arm.")

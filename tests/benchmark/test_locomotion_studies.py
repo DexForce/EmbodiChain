@@ -29,7 +29,11 @@ from scripts.benchmark.rl.diff_locomotion.experiments.compare import (
     paired_difference,
     summarize,
 )
-from scripts.benchmark.rl.diff_locomotion.experiments.fit_stats import fit_metrics
+from scripts.benchmark.rl.diff_locomotion.experiments.fit_stats import (
+    FitObservation,
+    fit_metrics,
+    probe_summary,
+)
 from scripts.benchmark.rl.diff_locomotion.experiments.records import load_run
 from scripts.benchmark.rl.diff_locomotion.experiments.sensitivity import (
     paired_sensitivity,
@@ -317,7 +321,13 @@ def test_fit_probe_timing_and_actual_coverage(tmp_path: Path) -> None:
     rows[-1].update(fit_ms=6, critic_updates=31, critic_skipped_updates=1)
     path = tmp_path / "fit.jsonl"
     path.write_text("\n".join(map(json.dumps, rows)))
-    stats = fit_metrics(path, settings, 240)
+    observed = []
+    tagged = dict(settings, task="h1_flat", seed=11)
+    stats = fit_metrics(path, tagged, 240, observations=observed)
+    assert observed == [
+        FitObservation("h1_flat", 11, update, 8, 8, 6, 2) for update in [1, 30]
+    ]
+    assert probe_summary(observed)["decreased"] == 2
     assert stats["coverage"] == 100 and stats["unseen_drop"] is None
     assert stats["all_drop"] == 25 and stats["fit_sec"] == pytest.approx(0.072)
     assert (stats["fit_clean_ms"], stats["fit_cross_ms"], stats["backward_ms"]) == (
@@ -331,7 +341,14 @@ def test_fit_probe_timing_and_actual_coverage(tmp_path: Path) -> None:
     rows[-1].update(critic_skipped_updates=0)
     path.write_text("\n".join(map(json.dumps, rows)))
     with pytest.raises(ValueError, match="critic count"):
-        fit_metrics(path, settings, 240)
+        fit_metrics(path, tagged, 240, observations=observed)
+    assert len(observed) == 2
+    rows[-1].update(critic_skipped_updates=1)
+    rows[-1]["quality"].update(all_n=9, seen_n=9)
+    path.write_text("\n".join(map(json.dumps, rows)))
+    with pytest.raises(ValueError, match="probe weights"):
+        fit_metrics(path, tagged, 240, observations=observed)
+    assert len(observed) == 2
 
 
 def test_external_anchor_must_use_the_reference_evaluation(tmp_path: Path) -> None:
@@ -622,3 +639,39 @@ def test_replay_counts_cannot_exceed_the_number_of_draws() -> None:
     )
     with pytest.raises(ValueError, match="Invalid replay counts"):
         window_summary([[row]])
+
+
+def test_target_fit_outlier_is_retained_in_mean_and_located_by_trial() -> None:
+    """One large step can increase average error while most probes improve."""
+    samples = [
+        FitObservation("task", 11, 1, 8, 8, 6, 2),
+        FitObservation("task", 11, 30, 8, 8, 7, 1),
+        FitObservation("task", 23, 1, 8, 8, 40, 32),
+        FitObservation("task", 23, 30, 8, 0, 1, 1),
+    ]
+    stats = probe_summary(samples)
+    assert stats["probes"] == 4 and stats["eligible"] == 3
+    assert stats["decreased"] == 2 and stats["increased"] == 1
+    assert stats["median_drop"] == 12.5
+    assert stats["mean_drop"] == pytest.approx((25 + 12.5 - 400) / 3)
+    low = stats["lowest_drop"]
+    assert (low["task"], low["seed"], low["update"]) == ("task", 23, 1)
+    assert low["drop"] == -400 and low["target_rms"] == 1 and low["move_rms"] == 2
+    assert low["final_rms"] == pytest.approx(5**0.5)
+    assert low["cosine"] == 0
+
+
+def test_target_fit_distinguishes_no_movement_from_undefined_progress() -> None:
+    """Zero displacement has a defined error change but no direction."""
+    point = FitObservation("task", 11, 1, 8, 8, 8, 0)
+    stats = probe_summary([point])
+    assert stats["mean_drop"] == 0 and stats["lowest_drop"]["cosine"] is None
+    assert stats["decreased"] == stats["increased"] == 0
+    empty = probe_summary([point._replace(before=0, after=0)])
+    assert (
+        empty["eligible"] == 0
+        and empty["median_drop"] is None
+        and empty["lowest_drop"] is None
+    )
+    with pytest.raises(ValueError, match="at least one"):
+        probe_summary([])

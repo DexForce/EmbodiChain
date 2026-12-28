@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..config import load_suite_config, load_variant
 from ..runners.options import parse_args
-from .fit_stats import fit_metrics
+from .fit_stats import FitObservation, fit_metrics
 
 if TYPE_CHECKING:
     from .plan import Trial
@@ -72,13 +72,14 @@ def _settings(trial: Trial, root: Path) -> tuple[dict[str, Any], int, dict[str, 
 
 
 def load_run(
-    trial: Trial, root: Path
+    trial: Trial, root: Path, *, observations: list[FitObservation] | None = None
 ) -> tuple[list[dict[str, Any]], dict[str, float | None]]:
     """Require a complete protocol grid before computing any statistics.
 
     Args:
         trial: Resolved physical run.
         root: Parent directory of all suite outputs.
+        observations: Optional destination for validated actor-fit probes.
 
     Returns:
         Chronological evaluations including the initial policy, and actor-fit
@@ -114,5 +115,7 @@ def load_run(
             )
     stats = {}
     if load_variant(settings.get("variant")).get("measure_fit"):
-        stats = fit_metrics(path.with_name("fit.jsonl"), settings, end)
+        stats = fit_metrics(
+            path.with_name("fit.jsonl"), settings, end, observations=observations
+        )
     return records, stats

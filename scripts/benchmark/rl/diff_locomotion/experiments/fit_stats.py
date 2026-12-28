@@ -8,13 +8,72 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from pathlib import Path
-from statistics import mean
-from typing import Any
+from statistics import mean, median
+from typing import Any, NamedTuple
 
-__all__ = ["fit_metrics"]
+__all__ = ["FitObservation", "fit_metrics", "probe_summary"]
 
 _PHASES = ("index_ms", "gather_ms", "backward_ms", "norm_wait_ms", "adam_ms")
+
+
+class FitObservation(NamedTuple):
+    """Error sums and policy displacement on the same weighted rollout rows."""
+
+    task: str
+    seed: int
+    update: int
+    weight: float
+    before: float
+    after: float
+    move: float
+
+
+def probe_summary(samples: Sequence[FitObservation]) -> dict[str, Any]:
+    """Measure typical regression progress and the largest single setback.
+
+    Args:
+        samples: All validated probes for one policy fitting configuration.
+
+    Returns:
+        Pooled counts, mean and median error reductions in percent. A positive
+        reduction means closer to the target. The lowest reduction identifies
+        one training window, including the scale and direction of its update.
+    """
+    if not samples:
+        raise ValueError("Expected at least one recorded probe.")
+    valid = [p for p in samples if p.weight > 0 and p.before > 0]
+    out: dict[str, Any] = {
+        "probes": len(samples),
+        "eligible": len(valid),
+        "decreased": sum(p.after < p.before for p in valid),
+        "increased": sum(p.after > p.before for p in valid),
+        "mean_drop": None,
+        "median_drop": None,
+        "lowest_drop": None,
+    }
+    if valid:
+        drops = [100 * (1 - p.after / p.before) for p in valid]
+        i = min(range(len(valid)), key=drops.__getitem__)
+        p = valid[i]
+        # Polarization of ||target - move||² on the same masked inputs.
+        dot = (p.before + p.move - p.after) * 0.5
+        out.update(
+            mean_drop=mean(drops),
+            median_drop=median(drops),
+            lowest_drop=dict(
+                task=p.task,
+                seed=p.seed,
+                update=p.update,
+                drop=drops[i],
+                target_rms=math.sqrt(p.before / p.weight),
+                final_rms=math.sqrt(p.after / p.weight),
+                move_rms=math.sqrt(p.move / p.weight),
+                cosine=dot / math.sqrt(p.before * p.move) if p.move else None,
+            ),
+        )
+    return out
 
 
 def _drop(probes: list[dict[str, float]], population: str) -> float | None:
@@ -27,7 +86,11 @@ def _drop(probes: list[dict[str, float]], population: str) -> float | None:
 
 
 def fit_metrics(
-    path: Path, settings: dict[str, Any], end: int
+    path: Path,
+    settings: dict[str, Any],
+    end: int,
+    *,
+    observations: list[FitObservation] | None = None,
 ) -> dict[str, float | None]:
     """Compute costs and fixed-target error reductions for one actor-fit run.
 
@@ -35,6 +98,7 @@ def fit_metrics(
         path: Per-window JSONL trace produced by FitProbe.
         settings: Resolved training arguments, including rollout dimensions.
         end: Expected final sample count.
+        observations: Optional list to receive this run's probes after validation.
 
     Returns:
         Stage times, sample coverage and percentage reductions in weighted
@@ -51,6 +115,7 @@ def fit_metrics(
     probes = []
     detailed = []
     clean = []
+    samples = []
     for i, r in enumerate(trace, 1):
         if r["step"] != i or r["steps"] != fits or r["skipped_update"]:
             raise ValueError(f"{path}: incomplete actor fit at window {i}.")
@@ -77,6 +142,12 @@ def fit_metrics(
             raise ValueError(f"{path}: expected full-batch coverage at window {i}.")
         if not all(math.isfinite(v) and v >= 0 for v in q.values()):
             raise ValueError(f"{path}: invalid regression statistics at window {i}.")
+        if (
+            not float(q["unique"]).is_integer()
+            or q["seen_n"] > q["unique"]
+            or q["unseen_n"] > rows - q["unique"]
+        ):
+            raise ValueError(f"{path}: inconsistent probe weights at window {i}.")
         for field in ("n", "before", "after", "move"):
             if not math.isclose(
                 q["seen_" + field] + q["unseen_" + field],
@@ -92,6 +163,18 @@ def fit_metrics(
         ):
             raise ValueError(f"{path}: invalid fit timing at window {i}.")
         probes.append(q)
+        if observations is not None:
+            samples.append(
+                FitObservation(
+                    settings["task"],
+                    settings["seed"],
+                    i,
+                    q["all_n"],
+                    q["all_before"],
+                    q["all_after"],
+                    q["all_move"],
+                )
+            )
         if i > 1:
             detailed.append(r)
     result: dict[str, float | None] = {
@@ -135,4 +218,6 @@ def fit_metrics(
             r["fit_ms"] - sum(c[k] for c in r["costs"] for k in _PHASES)
             for r in detailed
         )
+    if observations is not None:
+        observations.extend(samples)
     return result

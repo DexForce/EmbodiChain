@@ -99,7 +99,7 @@ pkg=scripts.benchmark.rl.diff_locomotion
 python -m "$pkg.experiments.plan" minibatch --task go2_flat_implicit --seed 11
 # After running the same plan with --execute
 python -m "$pkg.experiments.compare" minibatch --task go2_flat_implicit \
-    --seed 11 --reference f6 --runs
+    --seed 11 --reference f6 --runs --windows
 ```
 
 The planner rotates the order within each task and seed. The row sampler uses
@@ -129,7 +129,7 @@ direction, relative to the target distance.
 ## Window diagnostics
 
 Add `--windows` to [compare](../../experiments/compare.py) for a study that
-records `windows.jsonl`. The examples below assume completed jobs under the
+records `windows.jsonl` or `fit.jsonl`. The examples below assume completed jobs under the
 default root. Use the same filters and root as the corresponding plan.
 
 ```bash
@@ -165,5 +165,12 @@ and fitting comparisons.
   `beats_first_direction` counts final errors below that minimum by more than
   $10^{-6}$ in relative squared error.
 
-The `minibatch` controls use separate timing probes. Their evaluation does
-not include these window diagnostics.
+For the `minibatch` study, `--windows` uses the separate fitting probes.
+For each probe with positive initial weighted error, compute the reduction
+$100(1-E_{\rm after}/E_{\rm before})$ on the whole rollout. Large increases
+in error can dominate the mean. `median_drop` pools individual probes across
+runs. `decreased` and `increased` count probes in which the error fell or rose.
+`lowest_drop` identifies the smallest reduction and reports the RMS distance
+to the target, the RMS policy movement and the cosine between those two
+directions. The cosine is undefined for zero movement. All probes remain
+in the logged data.
