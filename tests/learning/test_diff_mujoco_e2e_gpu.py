@@ -29,11 +29,9 @@ import pytest
 import torch
 from torch import nn
 
-from embodichain.lab._mujoco_parameters import (
-    DiffMuJoCoParamBinding,
-    _align_mujoco_adjoint_capacity,
-)
 from embodichain.lab.differentiation import DiffPhysicsParamSpec
+from embodichain.lab.sim.cfg.physics import _align_mujoco_adjoint_capacity
+from embodichain.lab.sim.diff._mujoco_parameters import DiffMuJoCoParamBinding
 from embodichain.learning.rl import (
     AdversarialDRCfg,
     DifferentiablePhysicsParamsProtocol,

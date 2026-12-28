@@ -14,132 +14,18 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared tensor bindings for Scene and independent MuJoCo transitions."""
+"""Bind named differentiable parameters to functional MuJoCo dynamics."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 import torch
 
-__all__ = ["DIFF_MUJOCO_PARAM_KEYS", "DiffMuJoCoParamBinding", "DiffPhysicsParamSpec"]
+from embodichain.lab.differentiation import DiffPhysicsParamSpec, _PAIR_WIDTH_KEYS
 
-
-def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
-    """Align an explicit constraint budget. DexSim sizes omitted budgets at build."""
-    options = solver.mujoco_options
-    rows = options.get("njmax")
-    if rows is None:
-        return solver
-    aligned = (int(rows) + 15) // 16 * 16
-    if options.get("njmax") == aligned:
-        return solver
-    return replace(solver, mujoco_options={**options, "njmax": aligned})
-
-
-DIFF_MUJOCO_PARAM_KEYS: tuple[str, ...] = (
-    "body_mass",
-    "dof_damping",
-    "actuator_kp",
-    "actuator_kv",
-    "pair_friction",
-    "geom_friction",
-    "pair_solref",
-    "geom_solref",
-    "gravity",
-)
-_PAIR_WIDTH_KEYS = frozenset({"pair_friction", "pair_solref", "geom_solref"})
-
-
-@dataclass(frozen=True)
-class DiffPhysicsParamSpec:
-    """Declarative specification for one differentiable physics parameter entity.
-
-    Args:
-        group: Physics parameter group (one of :data:`DIFF_MUJOCO_PARAM_KEYS`).
-        entity: Entity name (e.g. ``"pole"``, ``"box_geom"``, ``"hinge"``) or
-            zero-based integer row index inside ``group``. For ``gravity``, select
-            a single world axis (``"x"``, ``"y"``, ``"z"`` or index 0–2).
-        bounds: Optional ``(lower, upper)`` bounds for Grad-AdvDR or constrained
-            System ID. For 2-element groups (``pair_friction``, ``pair_solref``,
-            ``geom_solref``), bounds may be scalar ``(lo, hi)`` or 2-tuples
-            ``((lo0, lo1), (hi0, hi1))``.
-        name: Optional flat key exposed via
-            :class:`DifferentiablePhysicsParamsProtocol`. Defaults to
-            ``f"{group}:{entity}"``.
-        batched: When ``True``, expose a per-environment ``(num_envs, ...)``
-            tensor; when ``False``, share one parameter value across all envs.
-    """
-
-    group: Literal[
-        "body_mass",
-        "dof_damping",
-        "actuator_kp",
-        "actuator_kv",
-        "pair_friction",
-        "geom_friction",
-        "pair_solref",
-        "geom_solref",
-        "gravity",
-    ]
-    entity: str | int
-    bounds: tuple[Any, Any] | None = None
-    name: str | None = None
-    batched: bool = True
-
-    def __post_init__(self) -> None:
-        if self.group not in DIFF_MUJOCO_PARAM_KEYS:
-            raise ValueError(
-                f"Unknown physics parameter group {self.group!r}; "
-                f"expected one of {DIFF_MUJOCO_PARAM_KEYS}."
-            )
-        if isinstance(self.entity, bool) or not isinstance(self.entity, (str, int)):
-            raise TypeError(
-                "DiffPhysicsParamSpec.entity must be a non-empty str or int."
-            )
-        if isinstance(self.entity, int) and self.entity < 0:
-            raise ValueError("DiffPhysicsParamSpec.entity index must be non-negative.")
-        if isinstance(self.entity, str) and not self.entity:
-            raise ValueError("DiffPhysicsParamSpec.entity cannot be empty.")
-        if not isinstance(self.batched, bool):
-            raise TypeError("DiffPhysicsParamSpec.batched must be bool.")
-        if self.name is not None and (not isinstance(self.name, str) or not self.name):
-            raise ValueError("DiffPhysicsParamSpec.name must be None or non-empty str.")
-        if self.bounds is not None:
-            if not isinstance(self.bounds, tuple) or len(self.bounds) != 2:
-                raise ValueError(
-                    "DiffPhysicsParamSpec.bounds must be a (lower, upper) 2-tuple."
-                )
-
-            def _has_bool(val: Any) -> bool:
-                if isinstance(val, bool):
-                    return True
-                if isinstance(val, (tuple, list)):
-                    return any(_has_bool(item) for item in val)
-                if isinstance(val, torch.Tensor):
-                    return val.dtype == torch.bool
-                return False
-
-            if _has_bool(self.bounds[0]) or _has_bool(self.bounds[1]):
-                raise TypeError("DiffPhysicsParamSpec.bounds cannot contain booleans.")
-            lo_t = torch.as_tensor(self.bounds[0], dtype=torch.float32)
-            hi_t = torch.as_tensor(self.bounds[1], dtype=torch.float32)
-            allowed = ((), (2,)) if self.group in _PAIR_WIDTH_KEYS else ((),)
-            if lo_t.shape not in allowed or hi_t.shape not in allowed:
-                raise ValueError(f"Invalid bound shape for {self.group}.")
-            if not torch.isfinite(lo_t).all() or not torch.isfinite(hi_t).all():
-                raise ValueError("DiffPhysicsParamSpec.bounds must be finite.")
-            if bool((lo_t > hi_t).any()):
-                raise ValueError(
-                    f"Lower bound exceeds upper bound for {self.resolved_name!r}."
-                )
-
-    @property
-    def resolved_name(self) -> str:
-        """Canonical flat parameter name used in protocol dicts."""
-        return self.name if self.name is not None else f"{self.group}:{self.entity}"
+__all__ = ["DiffMuJoCoParamBinding"]
 
 
 class _ParameterSelection(Protocol):

@@ -4,8 +4,11 @@
 describe the two environment construction paths. Training consumes `DifferentiableEnvProtocol` and the optional immutable
 `DifferentiationSpec` in `embodichain/learning/rl/env.py`. Keep Tensor
 tasks independent of the Gym hierarchy. `embodichain/lab/differentiation.py`
-owns the Gym `DifferentiationCfg` and re-exports `DifferentiationSpec` plus
-`DiffPhysicsParamSpec`.
+defines `DifferentiationCfg` and `DiffPhysicsParamSpec` and re-exports
+`DifferentiationSpec`. Keep these imports independent of Gym and simulation.
+`embodichain/lab/sim/diff/_mujoco_parameters.py` binds the declared parameters
+to functional MuJoCo dynamics. `embodichain/lab/sim/cfg/physics.py` aligns
+explicit adjoint constraint capacities during solver configuration.
 Transition source, episode lifecycle and temporal gradient strategy are
 independent. Validate capabilities before collection.
 

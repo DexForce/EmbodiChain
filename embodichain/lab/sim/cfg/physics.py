@@ -27,7 +27,6 @@ from typing import Any, Literal, Sequence, TYPE_CHECKING
 import numpy as np
 import torch
 
-from embodichain.lab._mujoco_parameters import _align_mujoco_adjoint_capacity
 from embodichain.utils import configclass, logger
 
 if TYPE_CHECKING:
@@ -686,6 +685,18 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         )
         cfg.use_cuda_graph = self.use_cuda_graph and not self.requires_grad
         return cfg
+
+
+def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
+    """Align an explicit constraint budget. DexSim sizes omitted budgets at build."""
+    options = solver.mujoco_options
+    rows = options.get("njmax")
+    if rows is None:
+        return solver
+    aligned = (int(rows) + 15) // 16 * 16
+    if options.get("njmax") == aligned:
+        return solver
+    return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
 def _builtin_newton_solver_type(solver_type: str) -> str | None:

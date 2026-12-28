@@ -590,9 +590,9 @@ topics:
   source_of_truth:
   - embodichain/lab/gym/envs/differentiable_env.py
   - embodichain/lab/differentiation.py
-  - embodichain/lab/_mujoco_parameters.py
   - extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py
   - embodichain/lab/sim/cfg/simulation.py
+  - embodichain/lab/sim/cfg/physics.py
   - embodichain/lab/sim/diff/
   - extensions/src/embodichain/extensions/tasks/special/franka_reach_apg.py
   watch_paths: [tests/gym/envs/test_differentiable_gym.py, tests/gym/envs/test_differentiable_embodied_env.py]
