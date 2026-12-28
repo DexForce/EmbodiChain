@@ -124,6 +124,13 @@ position-only Pytorch solver. These modes have different geometric and artifact
 requirements; consult [IK boundaries](../ik-solvers/ik-solvers.md) before replacing
 one. Source URDFs, runtime joint names and PK chains must remain aligned.
 
+`resolve_gripper_defaults("AlohaMini")` selects the right jaw for standalone
+tabletop grasps. Its TCP and contact frame share an origin in `right_Fixed_Jaw`.
+The standalone hand and full robot read wrist-camera inertials from the
+same runtime URDF. The asset cache prefix is versioned separately from the
+stable `AlohaMini` catalog ID.
+The full robot's arm solvers retain the authored `left_tcp` and `right_tcp`.
+
 AgiBot G2 uses seed-local SRS search with its original 18 mm elbow offset and
 mounting-frame TCPs on CPU/CUDA. Its preset derives geometry from the URDF; see
 the [G2 model notes](../../../extensions/src/embodichain/extensions/robots/agibot/g2/README.md)

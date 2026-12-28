@@ -34,6 +34,7 @@ from embodichain.lab.sim.affordance.grasp.config import DEFAULT_PRELOAD_RATIO
 from embodichain.lab.sim.utility._gripper_setup import (
     _mounted_gripper,
     _prepared_gripper,
+    _requires_mujoco,
     _resolve_hand,
 )
 from embodichain.lab.sim.utility.gripper_geometry import (
@@ -57,7 +58,11 @@ def _arguments() -> argparse.Namespace:
         help="Exported hand.json or a gripper description with gripper_urdf",
     )
     parser.add_argument("--variant")
-    parser.add_argument("--physics", choices=("default", "newton"))
+    parser.add_argument(
+        "--physics",
+        choices=("default", "newton"),
+        help="Defaults to Newton for AlohaMini and SO101Follower, PhysX otherwise",
+    )
     parser.add_argument(
         "--open-length", type=float, help="Total contact width in metres"
     )
@@ -117,7 +122,6 @@ class _Preview:
 @contextmanager
 def _scene(args):
     cfg = json.loads(args.hand_config.read_text()) if args.hand_config else {}
-    physics = cfg.get("physics", args.physics or "default")
     options = {}
     hand = args.gripper
     if cfg:
@@ -127,6 +131,9 @@ def _scene(args):
             options.update(opts, gripper_urdf=urdf)
     else:
         options["variant"] = args.variant
+    physics = cfg.get("physics", args.physics)
+    if physics is None:
+        physics = "newton" if hand is not None and _requires_mujoco(hand) else "default"
     i = args.label_id
     ratio = args.preload_ratio
     if ratio is None and i is None:
@@ -197,6 +204,8 @@ def _scene(args):
             )
 
             obj, hand, options = _label_scene_inputs(cfg, Path(mesh), urdf)
+            if "physics" not in cfg and _requires_mujoco(hand):
+                options["physics"] = "newton"
         else:
             obj = RigidObjectCfg.from_dict(
                 dict(
@@ -373,11 +382,48 @@ def _trial(v, pose, width, ratio, frames=None, links=()):
     return result
 
 
+def _mass_properties(v) -> dict:
+    """Read the prepared block and hand in their respective local frames."""
+    # A replacement hand can omit accessories such as the wrist camera.
+    links = [link for link in v.cfg.collision_links if link in v.hand.link_names]
+    masses = v.hand.get_mass(links)[0].tolist()
+    centers = v.hand.get_com_pose(links)[0, :, :3].tolist()
+    moments = v.hand.get_inertia(links)[0].tolist()
+    return {
+        "block": {
+            "mass_kg": v.obj.get_mass()[0].item(),
+            "com_local_m": v.obj.body_data.com_pose[0, :3].tolist(),
+            "principal_inertia_kg_m2": v.obj.get_inertia()[0].tolist(),
+        },
+        "links": {
+            name: {
+                "mass_kg": mass,
+                "com_local_m": center,
+                "principal_inertia_kg_m2": inertia,
+            }
+            for name, mass, center, inertia in zip(
+                links, masses, centers, moments, strict=True
+            )
+        },
+    }
+
+
 def _main():
     args = _arguments()
     with _scene(args) as (v, labels, width, ratio, physics):
         report = _target(v, width, ratio)
         report["physics"] = physics
+        if (
+            physics == "newton"
+            and (args.test_block or labels)
+            and _requires_mujoco(v.cfg)
+        ):
+            features = v.sim.spawn_result.get_solver_diagnostics()["features"]
+            report["solver_type"] = v.sim.physics.solver_type
+            report["solver_backend"] = features["backend"]
+            report["vbd_body_count"] = features["vbd_body_count"]
+            if args.test_block:
+                report["mass_properties"] = _mass_properties(v)
         pose = (
             _placement(v, labels, args.label_id, report)
             if args.test_block or labels

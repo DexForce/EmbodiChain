@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 __all__: list[str] = []
 
 # Bump when changing the sampled stroke, pad measurement or stored data.
-_REVISION = 8
+_REVISION = 9
 
 
 def _serialize(value):

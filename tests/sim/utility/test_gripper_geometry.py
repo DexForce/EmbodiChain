@@ -124,8 +124,7 @@ def test_cooked_pad_gap_drives_nonlinear_mimic_stroke_and_measures_blocked_hand(
     assert actual.item() == pytest.approx(0.08 - 0.12 * np.sin(0.2), abs=1e-7)
 
 
-@pytest.mark.parametrize("gain", [1.0, 2.0])
-def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp(gain):
+def _pivot_hand(gain=1.0):
     # One fixed pad on the hand root and a jaw rotating about +Y 80 mm
     # behind the contact plane. The TCP itself is 30 mm off the centerline.
     hand = _TwoPadHand()
@@ -170,6 +169,13 @@ def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp(gain):
 
     hand.get_link_collision_shapes = shapes
     hand.compute_fk = fk
+    return hand
+
+
+@pytest.mark.parametrize("gain", [1.0, 2.0])
+def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp(gain):
+    hand = _pivot_hand(gain)
+    tcp = hand.cfg.default_root_from_tcp
     cal = calibrate_gripper_opening(hand, hand.cfg)
     widths = torch.tensor([0.012, 0.025])
     contact, _, valid = cal.solve(widths, 0.0)
@@ -194,6 +200,69 @@ def test_single_pivot_bisects_unloaded_angle_at_displaced_tcp(gain):
     torch.testing.assert_close(inner_x, -widths / 2, atol=1e-6, rtol=0)
     torch.testing.assert_close(tcp @ cal.tcp_offsets(widths), offset @ tcp)
     torch.testing.assert_close(cal.tcp_offsets(torch.tensor([0.2]))[0], torch.eye(4))
+
+
+def test_narrow_pivot_pad_keeps_surface_tracking():
+    hand = _pivot_hand()
+    shapes = hand.get_link_collision_shapes
+
+    def narrow(link, env_id):
+        (pad,) = shapes(link, env_id)
+        pad.half_extents[1] = 0.0015  # Too narrow for the 4 mm flat contact patch.
+        if link == "base":
+            pad.local_pose[0, 3] -= 0.015  # Offset the fixed pad from the pivot.
+        return [pad]
+
+    hand.get_link_collision_shapes = narrow
+    cal = calibrate_gripper_opening(hand, hand.cfg)
+    q = torch.tensor([[0.4], [0.2]])
+    gaps, points = cal.measure(hand, q)
+    # Surface tracking keeps the segment parallel to the rotating opening axis.
+    half = q[:, 0] / 2
+    axis = torch.stack((half.cos(), torch.zeros_like(half), -half.sin()), dim=1)
+    torch.testing.assert_close(points[:, 1] - points[:, 0], gaps[:, None] * axis)
+
+
+def test_pivot_tracks_fixed_pad_points_past_protruding_housing(tmp_path):
+    from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
+
+    hand = _pivot_hand()
+    # Like the AlohaMini right jaw, the pivot is off the contact centerline.
+    # A 1 mm lip covers part of the moving pad at wide openings.
+    hand.cfg.root_from_contact_frame[0][3] = -0.0175
+    shapes = hand.get_link_collision_shapes
+
+    def with_housing(link, env_id):
+        (pad,) = shapes(link, env_id)
+        pad.half_extents[2] = 0.032
+        if link == "base":
+            pad.local_pose[0, 3] = -0.035
+            return [pad]
+        pad.local_pose[0, 3] = 0
+        (lip,) = shapes(link, env_id)
+        lip.local_pose[0, 3] = -0.001
+        lip.local_pose[2, 3] = -0.013
+        return [lip, pad]
+
+    hand.get_link_collision_shapes = with_housing
+    source = tmp_path / "hand.urdf"
+    source.write_text('<robot name="hand"/>')
+    cfg = ParallelJawGripperCfg(uid="hand", fpath=str(source), **vars(hand.cfg))
+    cal = calibrate_gripper_opening(hand, cfg, cache_dir=tmp_path)
+    # The two neutral inner points are -30 and -5 mm in the base frame.
+    # Projection adds the hinge chord to their foreshortened separation.
+    q = cal.qpos[:, 0]
+    expected = 0.025 * (q / 2).cos() + 0.16 * (q / 2).sin()
+    torch.testing.assert_close(cal.gaps, expected, atol=2e-7, rtol=0)
+    cached = calibrate_gripper_opening(hand, cfg, cache_dir=tmp_path)
+    gaps, points = cached.measure(hand, cal.qpos)
+    torch.testing.assert_close(gaps, expected, atol=2e-7, rtol=0)
+    poses = cal.pad_poses(hand, cal.qpos)[:, [1, 0]]
+    local = poses[..., :3, :3].mT @ (points - poses[..., :3, 3]).unsqueeze(-1)
+    anchors = torch.tensor([[-0.03, 0, 0], [-0.005, 0, 0]])
+    torch.testing.assert_close(
+        local.squeeze(-1), anchors.expand_as(points), atol=2e-7, rtol=0
+    )
 
 
 def test_opening_fingerprint_survives_reordered_convex_pieces():
@@ -428,6 +497,20 @@ def test_native_panda_tcp_uses_y_closing_once_and_retains_contact_origin():
     torch.testing.assert_close(native[0, :3, 1], torch.tensor([1.0, 0, 0]))
     torch.testing.assert_close(native[0, :3, 2], torch.tensor([0.0, 0, 1]))
     torch.testing.assert_close(native[0, :3, 3], torch.zeros(3))
+
+
+def test_aloha_right_tcp_keeps_open_fingertips_above_table() -> None:
+    defaults = resolve_gripper_defaults("AlohaMini")
+    hand = build_gripper_collision_geometry(defaults)
+    assert defaults["pad_links"] == ["right_Fixed_Jaw", "right_Moving_Jaw"]
+    tcp = np.asarray(defaults["default_root_from_tcp"])
+    np.testing.assert_allclose(tcp[:3, :3], np.eye(3))
+    np.testing.assert_allclose(tcp[:2, 3], [0.0025, 0.0])
+    np.testing.assert_allclose(defaults["root_from_contact_frame"], tcp)
+    # Top-down at the center of the smallest qualified cube, the open fingers
+    # must extend past its center without reaching the support plane.
+    tip_depth = float(hand.points[:, 2].max())
+    assert 0 < tip_depth < defaults["min_opening_width"] / 2
 
 
 @pytest.mark.parametrize(

@@ -159,6 +159,14 @@ the fixed command. For a one-sided pivot, supply the nominal TCP. Validation
 applies the contact-frame translation and opposite half-angle rotation once.
 `scripts/tools/gripper_open_length.py` exposes both the contact and TCP
 offsets. Replay stored `grasp_pose` rows directly with their tested commands.
+The opening tool selects Newton for AlohaMini and SO101Follower by default.
+For these hands, standalone scenes use DexUni `coupling="auto"` and
+`_gripper_setup.py` checks that the prepared backend is `pure_mujoco`
+before calibration or settling the rigid target.
+The catalog hands and the box support inherit the MuJoCo contact response.
+The standalone scene selects the substep count in `_gripper_setup.py`.
+Overriding `num_substeps` alone keeps the solver settings and trial duration.
+Check target penetration during approach as well as slip during the lift and hold.
 The hand closes, lifts, optionally moves 3 cm out and back
 along world +X and then +Y, and by default holds for three seconds.
 `drop_objects()` and `restore_placement()` support replay from measured resting

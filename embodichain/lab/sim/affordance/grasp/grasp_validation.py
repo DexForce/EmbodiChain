@@ -41,6 +41,7 @@ from embodichain.lab.sim.utility._gripper_setup import (
     DT,
     _gripper_cfg,
     _gripper_scene_cfg,
+    _prepare_gripper_scene,
     _stage,
 )
 from .config import DEFAULT_PRELOAD_RATIO
@@ -107,8 +108,7 @@ class GraspValidator:
         gripper_urdf: Optional standalone URDF to mount using this hand's
             catalog calibration and joint controls.
         physics: GPU backend, either ``default`` or ``newton``. Default (PhysX)
-            hard-couples every URDF mimic joint. Newton runs DexUni with
-            two-way coupling between the hand and target.
+            hard-couples every URDF mimic joint. Newton defaults to DexUni.
         headless: Set to False to open a native window when the first grasp
             starts and watch arena 0 in real time.
         render_cfg: Optional renderer configuration, including for offscreen cameras.
@@ -138,6 +138,8 @@ class GraspValidator:
             optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
         physics_config: Optional native substeps and Newton solver settings for the trials.
+            AlohaMini and SO101Follower require DexUni's ``pure_mujoco``
+            backend for both the hand and the rigid target on Newton.
         prepare_target_collision: Optional callback to configure the resolved target's
             collision geometry once before the scene creates its replicated arenas.
         prepare_hand_collision: Optional callback receiving the resolved hand and
@@ -197,6 +199,7 @@ class GraspValidator:
                 headless,
                 render_cfg,
                 physics_config,
+                gripper=gripper,
                 arena_collision_policy=arena_collision_policy,
             )
         )
@@ -273,7 +276,7 @@ class GraspValidator:
                     max_contacts_per_env=256,
                 )
             )
-            self.sim.prepare()
+            _prepare_gripper_scene(self.sim, physics, cfg)
             self._read_geometry()
             if self._rotation is not None:
                 self._place_rotated_target(self._rotation)
@@ -417,7 +420,7 @@ class GraspValidator:
         evidence = measured & torch.isfinite(impulse)
         touching = evidence & (impulse > 0)
         if self._geometry_contacts:
-            # DexUni can publish geometric VBD rows alongside measured impulses.
+            # Only use distances for contacts without measured impulses.
             distance = data["distance"]
             geometry = ~measured & torch.isfinite(distance)
             evidence |= geometry

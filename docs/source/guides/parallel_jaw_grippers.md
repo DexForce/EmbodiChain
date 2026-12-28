@@ -19,6 +19,8 @@ previewed independently with `embodichain preview-robot --robot DHPGI14080`.
 | `TianjiMarvinGripper` | Explicit `left` or `right` variant |
 | `RobotiqArg2F85` | ARG2F-85 in the existing Robotiq archive |
 | `RobotiqArg2F140` | ARG2F-140 in the existing Robotiq archive |
+| `SO101Follower` | Integrated fixed finger and pivoting jaw |
+| `AlohaMini` | {ref}`Right tabletop gripper <robot-aloha-mini>` |
 
 `RobotiqArg2F85` does not select the separate `Robotiq2F85` asset. Independent
 simulation drive defaults are presets, not manufacturer actuator calibration.
@@ -97,6 +99,57 @@ joint ownership, mimic commands, collision meshes and fixed end/root linkage.
 An explicit solver TCP must agree with the binding. GraspKit converts canonical
 candidates to the selected TCP once; consumers must not add another copy of the
 hand calibration. Fixed TCP/object-to-EEF inputs retain their existing bypass.
+
+## Measuring a pivoting jaw
+
+For a single rotating finger opposite a stationary finger, `open_length` is the
+full distance between the object's two intended contacts, in metres. To check
+the unloaded joint command for a 25 mm object on the SO101, run
+
+```bash
+python scripts/tools/gripper_open_length.py --gripper SO101Follower --physics newton \
+    --open-length 0.025 --preload-ratio 0 --measure
+```
+
+To test retention with a 50 g cube, run
+
+```bash
+python scripts/tools/gripper_open_length.py --gripper AlohaMini --physics newton \
+    --open-length 0.020 --test-block
+```
+
+The tool defaults to Newton for `--gripper AlohaMini` and `--gripper SO101Follower`.
+For these hands, Newton uses DexUni with automatic coupling so the hand and
+rigid target share one MuJoCo solve. The trial report shows `solver_backend: pure_mujoco` and
+`vbd_body_count: 0`. The default solver enables multi-point contact, an
+elliptic friction cone and `impratio=1000`. A supplied `solver_cfg` replaces
+these defaults. Remove explicit `one_way` or `two_way` coupling from older
+hand configurations and regenerate their physical labels. The validator
+checks the selected backend before settling the object.
+
+Both standalone hands and the box support use the default MuJoCo contact
+response (`solref=(0.02, 1)`). For these two hands, Newton defaults to 32
+substeps per 10 ms step, giving a solver interval of 0.3125 ms. Pass
+`physics_config={"num_substeps": 10}` to `GraspValidator` to use 10 substeps
+with the same solver settings. A replacement hand URDF retains its own link
+properties. The Newton block report includes the prepared `mass_properties`
+of the cube and each collision link. Read `com_local_m` in that body's local
+frame and `principal_inertia_kg_m2` about its center of mass.
+
+Calibration looks for a flat area shared by both inner faces near the nominal
+contact origin at the sampled angle closest to zero. It stores the center hit
+on each finger in that link's local coordinates. You can use the existing
+`pad_links` and `root_from_contact_frame` without specifying point coordinates
+or collision names. The same two points follow the fingers throughout closure.
+Their separation projected onto the opening axis in the jaw bisector frame
+defines the nominal opening. If no suitable patch exists or the projection
+fails the monotonicity check, calibration tries tracking the surfaces with rays.
+
+`contact_qpos` gives the unloaded contact angle. The default preload subtracts
+10% of the calibrated open gap before solving for `close_qpos`. The complete
+collision geometry still determines physical contact, so check the grasp and
+support clearance separately. Regenerate saved grasp labels after changing
+calibration.
 
 ## Python and migration
 

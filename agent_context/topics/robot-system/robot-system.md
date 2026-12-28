@@ -245,7 +245,10 @@ opposing pad collision surfaces in the contact frame along the synchronized
 stroke. The open-to-grasp direction defines closure even when a revolute
 joint or mimic changes sign. The measured open gap determines preload.
 For a single rotating pad opposite a stationary pad, FK determines the hinge
-axis. Calibration uses the jaw bisector and treats zero native angle as neutral.
+axis. Near zero native angle, `compute/geometry/gripper.py` selects a shared
+flat patch and caches one point per link. Calibration and live measurements
+project their separation onto the jaw bisector's opening axis. Missing flat
+coverage or a non-invertible projection falls back to surface tracking.
 `contact_offsets` centers the grasp with a taper allowance for a width-deep
 part. `tcp_offsets` expresses that right multiplier at the configured TCP.
 Both use the unloaded width independently of preload.

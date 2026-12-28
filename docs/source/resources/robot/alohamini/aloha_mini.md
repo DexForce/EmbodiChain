@@ -54,4 +54,25 @@ python -m embodichain.extensions.robots.alohamini.aloha_mini.cfg --headless --de
 Omit `--headless` for the interactive simulation window. Select the physics
 backend with `--physics newton` for DexUni or `--physics default` for Constraint Dynamics.
 
+**Right gripper for tabletop grasps**
+
+The standalone `AlohaMini` gripper uses the right jaw subtree. Its tabletop
+TCP and contact frame share the same origin at `[2.5, 0, 97]` mm in
+`right_Fixed_Jaw` coordinates, with the same orientation as that link.
+The fingers extend about 7 mm past this origin. The full robot keeps the
+original `left_tcp` and `right_tcp` solver frames.
+
+The `AlohaMiniV2.zip` runtime URDF assigns 80 g to each wrist camera.
+Each camera uses a uniform-density estimate based on the union of its
+collision hulls. The local center of mass is `[-0.086, -0.015, 7.695]` mm.
+The standalone hand inherits the right camera's mass, center of mass and
+inertia from this URDF. The other links retain their original masses, so
+the modeled total is 15.76 kg.
+
+To test a 32 mm cube with the [pivoting jaw calibration](../../guides/parallel_jaw_grippers.md#measuring-a-pivoting-jaw), run
+
+```bash
+python scripts/tools/gripper_open_length.py --gripper AlohaMini --open-length 0.032 --test-block
+```
+
 See the {doc}`API reference </api_reference/aloha_mini>`.

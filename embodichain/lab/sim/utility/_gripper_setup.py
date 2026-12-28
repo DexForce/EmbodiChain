@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import contextmanager
 from pathlib import Path
 import re
@@ -47,6 +48,7 @@ from embodichain.lab.sim.cfg import (
     link_attrs_from_dict,
 )
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
+from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
 from embodichain.lab.sim.utility.gripper_geometry import _native_joint_limits
 from embodichain.lab.sim.utility.gripper_binding import (
     _fixed_transform,
@@ -56,6 +58,13 @@ from embodichain.lab.sim.utility.gripper_binding import (
 __all__: list[str] = []
 
 DT = 0.01
+
+
+def _requires_mujoco(gripper: str | ParallelJawGripperCfg) -> bool:
+    """Recognize both catalog hands and exported hand descriptions."""
+    if isinstance(gripper, str):
+        return gripper in {"AlohaMini", "SO101Follower"}
+    return gripper.model_id in {"aloha_mini_right", "so101_follower_jaw"}
 
 
 def _resolve_hand(settings: dict, urdf: Path):
@@ -309,6 +318,7 @@ def _gripper_scene_cfg(
     render_cfg: RenderCfg | None,
     physics_config=None,
     *,
+    gripper: str | ParallelJawGripperCfg,
     arena_collision_policy: Literal["isolated", "shared"] = "isolated",
 ):
     overrides = dict(physics_config or {})
@@ -321,16 +331,33 @@ def _gripper_scene_cfg(
             **(dict(device="cuda:0", physics_dt=DT, num_substeps=4) | overrides)
         )
     elif physics == "newton":
-        physics_cfg = NewtonPhysicsCfg(
-            **(
-                dict(
-                    physics_dt=DT,
-                    num_substeps=4,
-                    solver_cfg={"solver_type": "dexuni", "coupling": "two_way"},
-                )
-                | overrides
+        requires_mujoco = _requires_mujoco(gripper)
+        solver = overrides.get("solver_cfg")
+        if solver is None:
+            # Automatic coupling keeps the free object in the same MuJoCo
+            # solve as the pivoting jaw. Preserve other hands' existing defaults.
+            solver = {
+                "solver_type": "dexuni",
+                "coupling": "auto" if requires_mujoco else "two_way",
+            }
+            if requires_mujoco:
+                # Resist sliding and twisting across the pivoting jaw's flat pads.
+                solver["mujoco_options"] = {
+                    "enable_multiccd": True,
+                    "cone": "elliptic",
+                    "impratio": 1000.0,
+                }
+            overrides["solver_cfg"] = solver
+        elif requires_mujoco:
+            coupling = (
+                solver.get("coupling", "auto")
+                if isinstance(solver, Mapping)
+                else getattr(solver, "coupling", "auto")
             )
-        )
+            if _effective_newton_solver_type(solver) != "dexuni" or coupling != "auto":
+                raise ValueError("This gripper requires DexUni with coupling='auto'.")
+        overrides.setdefault("num_substeps", 32 if requires_mujoco else 4)
+        physics_cfg = NewtonPhysicsCfg(physics_dt=DT, **overrides)
     else:
         raise ValueError("physics must be default or newton")
     return SimulationManagerCfg(
@@ -348,6 +375,29 @@ def _gripper_scene_cfg(
     )
 
 
+def _prepare_gripper_scene(
+    sim: SimulationManager, physics: str, cfg: ParallelJawGripperCfg
+) -> None:
+    """Verify DexUni's actual rigid-body ownership before settling or measuring."""
+    sim.prepare()
+    if physics != "newton" or not _requires_mujoco(cfg):
+        return
+    diagnostics = sim.spawn_result.get_solver_diagnostics() or {}
+    features = diagnostics.get("features", {})
+    if (
+        sim.physics.solver_type != "dexuni"
+        or features.get("backend") != "pure_mujoco"
+        or not features.get("mujoco_solve_enabled")
+        or features.get("vbd_solve_enabled") is not False
+        or features.get("vbd_body_count") != 0
+    ):
+        raise ValueError(
+            f"{cfg.model_id} requires DexUni pure_mujoco without VBD. "
+            f"Got {sim.physics.solver_type}/{features.get('backend')} "
+            f"({diagnostics.get('ownership_reason', 'unknown ownership')})."
+        )
+
+
 @contextmanager
 def _mounted_gripper(gripper, *, physics, open_qpos=None, close_qpos=None, **options):
     """Match the native import and mimic setup of the physical trial rig."""
@@ -360,10 +410,12 @@ def _mounted_gripper(gripper, *, physics, open_qpos=None, close_qpos=None, **opt
 @contextmanager
 def _prepared_gripper(cfg, physics, physics_config=None):
     """Prepare just the hand. No support, target, sensor or physics step is needed."""
-    sim = SimulationManager(_gripper_scene_cfg(1, physics, True, None, physics_config))
+    sim = SimulationManager(
+        _gripper_scene_cfg(1, physics, True, None, physics_config, gripper=cfg)
+    )
     try:
         hand = sim.add_robot(cfg)
-        sim.prepare()
+        _prepare_gripper_scene(sim, physics, cfg)
         yield hand
     finally:
         sim.close()

@@ -491,6 +491,9 @@ ROBOT_CONFIGS["RoboPartyRPHand"].update(
 
 
 # Concrete hand defaults share the existing robot entry-point catalog.
+ROBOT_CONFIGS["AlohaMini"][
+    "description_path"
+] = "embodichain.extensions.robots.alohamini.aloha_mini._gripper_defaults:get_gripper_defaults"
 ROBOT_CONFIGS["SO101Follower"][
     "description_path"
 ] = "embodichain.extensions.robots.the_robot_studio.so101._gripper_defaults:get_gripper_defaults"
