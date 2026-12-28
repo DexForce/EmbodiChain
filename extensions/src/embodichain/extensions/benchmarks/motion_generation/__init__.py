@@ -28,6 +28,8 @@ from .config import (
     TrackSpec,
     available_builtin_suites,
     load_suite,
+    method_execution_protocol_sha256,
+    method_execution_protocol_signature,
     stable_config_sha256,
 )
 from .contracts import (
@@ -73,6 +75,7 @@ from .robots import (
     BenchmarkRobot,
     BenchmarkRobotKinematics,
     RobotSpec,
+    builtin_robot_spec,
     canonical_robot_id,
     resolve_benchmark_robot,
 )
@@ -105,6 +108,7 @@ __all__ = [
     "ToleranceSpec",
     "TrackSpec",
     "available_builtin_suites",
+    "builtin_robot_spec",
     "canonical_robot_id",
     "compare_reports",
     "create_offline_planner",
@@ -116,6 +120,8 @@ __all__ = [
     "generate_suite_cases",
     "load_corpus",
     "load_suite",
+    "method_execution_protocol_sha256",
+    "method_execution_protocol_signature",
     "register_offline_planner",
     "register_online_controller",
     "resolve_benchmark_robot",

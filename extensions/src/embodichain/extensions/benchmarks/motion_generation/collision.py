@@ -25,6 +25,8 @@ __all__ = [
 _LARGE_CLEARANCE_M = 10.0
 _CLEARANCE_CHUNK_SIZE = 4096
 _DEFAULT_SWEEP_MAX_STEP_RAD = 0.025
+_DEFAULT_SWEEP_MAX_CART_STEP_M = 0.004
+_SELF_ONLY_SWEEP_MAX_CART_STEP_M = 0.015
 
 
 @dataclass(frozen=True)
@@ -217,6 +219,83 @@ def _chunked_clearances(
     )
 
 
+def _world_sphere_centers_batch(
+    kin: BenchmarkRobotKinematics,
+    joint_positions: torch.Tensor,
+    *,
+    scene: SceneSpec | None,
+) -> torch.Tensor:
+    """Compute ``(N, M, 3)`` world coordinates of all MorphIt + attached collision spheres."""
+    fk = kin.forward(joint_positions)
+    groups: list[torch.Tensor] = []
+    if kin.sphere_radius.numel() > 0:
+        f_pos = fk.frame_positions.index_select(1, kin.sphere_frame)
+        f_rot = fk.frame_rotations.index_select(1, kin.sphere_frame)
+        groups.append(f_pos + torch.einsum("nmij,mj->nmi", f_rot, kin.sphere_center))
+    if scene is not None and scene.attached_spheres:
+        att_c: list[torch.Tensor] = []
+        for att in scene.attached_spheres:
+            loc = torch.tensor(att.center_local_m, dtype=kin.dtype, device=kin.device)
+            if att.frame_index == -1:
+                c_w = fk.tcp_position + torch.matmul(fk.tcp_matrix[:, :3, :3], loc)
+            else:
+                c_w = fk.frame_positions[:, att.frame_index] + torch.matmul(
+                    fk.frame_rotations[:, att.frame_index], loc
+                )
+            att_c.append(c_w.unsqueeze(1))
+        groups.append(torch.cat(att_c, dim=1))
+    if not groups:
+        return fk.tcp_position.unsqueeze(1)
+    return torch.cat(groups, dim=1)
+
+
+def _chunked_sphere_centers(
+    kin: BenchmarkRobotKinematics,
+    flat_q: torch.Tensor,
+    *,
+    scene: SceneSpec | None,
+) -> torch.Tensor:
+    chunks: list[torch.Tensor] = []
+    for start in range(0, flat_q.shape[0], _CLEARANCE_CHUNK_SIZE):
+        chunks.append(
+            _world_sphere_centers_batch(
+                kin, flat_q[start : start + _CLEARANCE_CHUNK_SIZE], scene=scene
+            )
+        )
+    return torch.cat(chunks, dim=0)
+
+
+def _subdivide_segments_by_counts(
+    q0: torch.Tensor,
+    q1: torch.Tensor,
+    subs: torch.Tensor,
+    *,
+    include_start: bool = True,
+    include_end: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Vectorized interpolation of ``(M, D)`` segments ``q0 -> q1`` with per-segment ``subs``."""
+    delta = q1 - q0
+    counts = subs + (1 if include_end else 0) - (0 if include_start else 1)
+    total = int(counts.sum().item())
+    if total == 0:
+        return q0.new_empty((0, q0.shape[1])), q0.new_empty((0,), dtype=torch.int64)
+    seg_ids = torch.repeat_interleave(
+        torch.arange(q0.shape[0], device=q0.device, dtype=torch.int64), counts
+    )
+    starts = torch.cumsum(counts, dim=0) - counts
+    offset = 0 if include_start else 1
+    local_idx = (
+        torch.arange(total, device=q0.device, dtype=torch.int64)
+        - starts.index_select(0, seg_ids)
+        + offset
+    )
+    alphas = (
+        local_idx.to(q0.dtype) / subs.index_select(0, seg_ids).to(q0.dtype)
+    ).unsqueeze(-1)
+    samples = q0.index_select(0, seg_ids) + alphas * delta.index_select(0, seg_ids)
+    return samples, seg_ids
+
+
 def _subdivide_segments(
     q0: torch.Tensor,
     q1: torch.Tensor,
@@ -224,27 +303,49 @@ def _subdivide_segments(
     *,
     include_end: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Vectorized adaptive subdivision for ``(M, D)`` segments ``q0 -> q1``.
-
-    Returns ``(flat_samples, seg_ids)`` with adjacent samples ``<= max_step_rad`` apart.
-    """
+    """Vectorized adaptive subdivision for ``(M, D)`` segments ``q0 -> q1``."""
     step = max_step_rad if max_step_rad > 0.0 else _DEFAULT_SWEEP_MAX_STEP_RAD
-    delta = q1 - q0
-    subs = torch.ceil(delta.abs().amax(dim=-1) / step).to(torch.int64).clamp(1, 8192)
-    counts = subs + 1 if include_end else subs
-    total = int(counts.sum().item())
-    seg_ids = torch.repeat_interleave(
-        torch.arange(q0.shape[0], device=q0.device, dtype=torch.int64), counts
+    subs = (
+        torch.ceil((q1 - q0).abs().amax(dim=-1) / step).to(torch.int64).clamp(1, 8192)
     )
-    starts = torch.cumsum(counts, dim=0) - counts
-    local_idx = torch.arange(
-        total, device=q0.device, dtype=torch.int64
-    ) - starts.index_select(0, seg_ids)
-    alphas = (
-        local_idx.to(q0.dtype) / subs.index_select(0, seg_ids).to(q0.dtype)
-    ).unsqueeze(-1)
-    samples = q0.index_select(0, seg_ids) + alphas * delta.index_select(0, seg_ids)
-    return samples, seg_ids
+    return _subdivide_segments_by_counts(q0, q1, subs, include_end=include_end)
+
+
+def _refine_polyline_samples(
+    kin: BenchmarkRobotKinematics,
+    row_q: torch.Tensor,
+    *,
+    scene: SceneSpec | None,
+    max_step_rad: float,
+    max_cart_step_m: float,
+) -> torch.Tensor:
+    """Two-pass polyline subdivision bounding both joint step [rad] and 3D sphere chord [m]."""
+    if row_q.shape[0] <= 1:
+        return row_q
+    if max_step_rad > 0.0 and (
+        float((row_q[1:] - row_q[:-1]).abs().amax().item()) > max_step_rad
+    ):
+        interp1, _ = _subdivide_segments(
+            row_q[:-1], row_q[1:], max_step_rad, include_end=False
+        )
+        coarse_q = torch.cat((interp1, row_q[-1:]), dim=0)
+    else:
+        coarse_q = row_q
+
+    if max_cart_step_m <= 0.0 or coarse_q.shape[0] <= 1:
+        return coarse_q
+
+    centers = _chunked_sphere_centers(kin, coarse_q, scene=scene)
+    cart_disp = torch.linalg.vector_norm(centers[1:] - centers[:-1], dim=-1).amax(
+        dim=-1
+    )
+    if float(cart_disp.amax().item()) <= max_cart_step_m:
+        return coarse_q
+    subs2 = torch.ceil(cart_disp / max_cart_step_m).to(torch.int64).clamp(1, 2048)
+    interp2, _ = _subdivide_segments_by_counts(
+        coarse_q[:-1], coarse_q[1:], subs2, include_end=False
+    )
+    return torch.cat((interp2, coarse_q[-1:]), dim=0)
 
 
 def evaluate_trajectory_collisions(
@@ -254,6 +355,7 @@ def evaluate_trajectory_collisions(
     *,
     scene: SceneSpec | None = None,
     subdivide_max_step_rad: float = _DEFAULT_SWEEP_MAX_STEP_RAD,
+    subdivide_max_cart_step_m: float = _DEFAULT_SWEEP_MAX_CART_STEP_M,
 ) -> TrajectoryCollisionResult:
     """Audit minimum self and scene clearances along each row's active swept path."""
     if positions.ndim != 3:
@@ -296,18 +398,22 @@ def evaluate_trajectory_collisions(
             continue
 
         row_q = pos[row, : lengths_list[row]]
-        if row_q.shape[0] <= 1 or subdivide_max_step_rad <= 0.0:
-            dense = row_q
-        elif (
-            float((row_q[1:] - row_q[:-1]).abs().amax().item())
-            <= subdivide_max_step_rad
-        ):
-            dense = row_q
-        else:
-            interp, _ = _subdivide_segments(
-                row_q[:-1], row_q[1:], subdivide_max_step_rad, include_end=False
+        eff_cart_step = (
+            (
+                subdivide_max_cart_step_m
+                if has_env
+                else max(subdivide_max_cart_step_m, _SELF_ONLY_SWEEP_MAX_CART_STEP_M)
             )
-            dense = torch.cat((interp, row_q[-1:]), dim=0)
+            if subdivide_max_step_rad > 0.0
+            else 0.0
+        )
+        dense = _refine_polyline_samples(
+            kin,
+            row_q,
+            scene=scene,
+            max_step_rad=subdivide_max_step_rad,
+            max_cart_step_m=eff_cart_step,
+        )
         samples_per_row.append(dense)
         counts.append(dense.shape[0])
 
@@ -336,9 +442,11 @@ def sweep_segments_collision_free(
     *,
     scene: SceneSpec | None = None,
     min_clearance_m: float = 0.005,
+    min_env_clearance_m: float | None = None,
     max_step_rad: float = _DEFAULT_SWEEP_MAX_STEP_RAD,
+    max_cart_step_m: float = _DEFAULT_SWEEP_MAX_CART_STEP_M,
 ) -> torch.Tensor:
-    """Batched segment clearance check without per-row Python subdivision loops."""
+    """Batched segment clearance check bounding both joint and 3D sphere displacements."""
     if q_from.ndim != 2 or q_to.shape != q_from.shape:
         raise ValueError("q_from and q_to must have matching shape (N, D)")
     if scene is not None and scene.esdf_path is not None:
@@ -351,15 +459,57 @@ def sweep_segments_collision_free(
         return torch.ones((0,), dtype=torch.bool, device=kin.device)
     a = q_from.to(device=kin.device, dtype=kin.dtype)
     b = q_to.to(device=kin.device, dtype=kin.dtype)
+    has_env = scene is not None and bool(scene.primitives or scene.meshes)
+    eff_cart_step = (
+        max_cart_step_m
+        if has_env
+        else max(max_cart_step_m, _SELF_ONLY_SWEEP_MAX_CART_STEP_M)
+    )
     flat_q, seg_ids = _subdivide_segments(a, b, max_step_rad, include_end=True)
     all_self, all_env = _chunked_clearances(kin, flat_q, scene=scene)
+    if eff_cart_step > 0.0 and max_step_rad > 0.0 and flat_q.shape[0] > 1:
+        same_seg = seg_ids[:-1] == seg_ids[1:]
+        if bool(same_seg.any().item()):
+            centers = _chunked_sphere_centers(kin, flat_q, scene=scene)
+            sub_a = flat_q[:-1][same_seg]
+            sub_b = flat_q[1:][same_seg]
+            sub_seg_ids = seg_ids[:-1][same_seg]
+            cart_disp = torch.linalg.vector_norm(
+                centers[1:][same_seg] - centers[:-1][same_seg], dim=-1
+            ).amax(dim=-1)
+            need_more = cart_disp > eff_cart_step
+            if bool(need_more.any().item()):
+                subs2 = (
+                    torch.ceil(cart_disp[need_more] / eff_cart_step)
+                    .to(torch.int64)
+                    .clamp(2, 2048)
+                )
+                extra_q, sub_idx2 = _subdivide_segments_by_counts(
+                    sub_a[need_more],
+                    sub_b[need_more],
+                    subs2,
+                    include_start=False,
+                    include_end=False,
+                )
+                if extra_q.shape[0] > 0:
+                    extra_seg_ids = sub_seg_ids[need_more].index_select(0, sub_idx2)
+                    extra_self, extra_env = _chunked_clearances(
+                        kin, extra_q, scene=scene
+                    )
+                    seg_ids = torch.cat((seg_ids, extra_seg_ids), dim=0)
+                    all_self = torch.cat((all_self, extra_self), dim=0)
+                    if all_env is not None and extra_env is not None:
+                        all_env = torch.cat((all_env, extra_env), dim=0)
     min_self = torch.full((n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device)
     min_self.scatter_reduce_(0, seg_ids, all_self, reduce="amin", include_self=True)
     ok = min_self >= min_clearance_m
     if all_env is not None:
+        env_thresh = (
+            min_clearance_m if min_env_clearance_m is None else min_env_clearance_m
+        )
         min_env = torch.full(
             (n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device
         )
         min_env.scatter_reduce_(0, seg_ids, all_env, reduce="amin", include_self=True)
-        ok = ok & (min_env >= min_clearance_m)
+        ok = ok & (min_env >= env_thresh)
     return ok

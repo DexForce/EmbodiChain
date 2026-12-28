@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 from pathlib import Path
 import time
 from typing import Any
@@ -187,17 +188,42 @@ def _warmup_compiled_model(
         torch.cuda.synchronize(device)
 
 
+def _extract_model_control_dt_s(model: Any) -> float | None:
+    ctrl = getattr(model, "control", None)
+    if ctrl is not None and hasattr(ctrl, "control_dt_s"):
+        return float(ctrl.control_dt_s)
+    bundle = getattr(model, "bundle", None)
+    if bundle is not None and hasattr(bundle, "control_dt_s"):
+        return float(bundle.control_dt_s)
+    return None
+
+
+def _extract_model_backend_format(model: Any, fallback_fmt: str | None) -> str:
+    executor = getattr(model, "executor", None)
+    caps = getattr(executor, "capabilities", None)
+    if caps is not None and getattr(caps, "backend", None):
+        return str(caps.backend)
+    inner = getattr(model, "_executor", None)
+    if isinstance(inner, torch.nn.Module):
+        return "weights"
+    inner_caps = getattr(inner, "capabilities", None)
+    if inner_caps is not None and getattr(inner_caps, "backend", None):
+        return str(inner_caps.backend)
+    return str(fallback_fmt or "onnx")
+
+
 def _load_nmg_runtime(
     params: dict[str, Any],
     *,
     device: torch.device,
     dof: int,
+    expected_control_dt_s: float | None = None,
     use_compile: bool = False,
     sample_dt: float | None = None,
     steps_per_goal: int = 75,
     goal_capacity: int = 16,
-) -> tuple[Any, bool]:
-    """Instantiate ``(NeuralMotionGenerator, is_research_runtime)`` cleanly in-process."""
+) -> tuple[Any, bool, dict[str, Any]]:
+    """Instantiate ``(NeuralMotionGenerator, is_research_runtime, runtime_info)`` cleanly in-process."""
     bundle_path = params.get("bundle_path")
     pretrained = params.get("pretrained")
     local_only = bool(params.get("local_files_only", False))
@@ -232,34 +258,55 @@ def _load_nmg_runtime(
                 task_config=task,
                 local_files_only=local_only,
             )
-        if do_compile:
-            _warmup_compiled_model(model, dof=dof, device=device, sample_dt=sample_dt)
-        return model, True
-
-    ec_task = EcTaskConfig(
-        goal_capacity=max(goal_capacity, 8),
-        steps_per_goal=steps_per_goal,
-    )
-    if bundle_path:
-        model = EcNeuralMotionGenerator.from_bundle(
-            Path(str(bundle_path)),
-            format=fmt,
-            device=device,
-            compile=do_compile,
-            task_config=ec_task,
-        )
     else:
-        model = EcNeuralMotionGenerator.from_pretrained(
-            str(pretrained),
-            format=fmt,
-            device=device,
-            compile=do_compile,
-            task_config=ec_task,
-            local_files_only=local_only,
+        ec_task = EcTaskConfig(
+            goal_capacity=max(goal_capacity, 8),
+            steps_per_goal=steps_per_goal,
         )
+        if bundle_path:
+            model = EcNeuralMotionGenerator.from_bundle(
+                Path(str(bundle_path)),
+                format=fmt,
+                device=device,
+                compile=do_compile,
+                task_config=ec_task,
+            )
+        else:
+            model = EcNeuralMotionGenerator.from_pretrained(
+                str(pretrained),
+                format=fmt,
+                device=device,
+                compile=do_compile,
+                task_config=ec_task,
+                local_files_only=local_only,
+            )
+
+    model_dt_s = _extract_model_control_dt_s(model)
+    if (
+        expected_control_dt_s is not None
+        and model_dt_s is not None
+        and not math.isclose(
+            model_dt_s, float(expected_control_dt_s), rel_tol=0.0, abs_tol=1e-6
+        )
+    ):
+        if hasattr(model, "close"):
+            model.close()
+        raise ValueError(
+            f"NMG model control_dt_s={model_dt_s:.6f}s does not match benchmark "
+            f"robot control_dt_s={float(expected_control_dt_s):.6f}s"
+        )
+
     if do_compile:
         _warmup_compiled_model(model, dof=dof, device=device, sample_dt=sample_dt)
-    return model, False
+
+    actual_fmt = _extract_model_backend_format(model, fmt)
+    runtime_info: dict[str, Any] = {
+        "resolved_format": actual_fmt,
+        "compiled": bool(do_compile),
+    }
+    if use_compile and not do_compile:
+        runtime_info["compile_fallback"] = True
+    return model, is_research, runtime_info
 
 
 def _goal_mask_for_case(case: MotionCase, device: torch.device) -> torch.Tensor:
@@ -284,6 +331,7 @@ class NmgOfflinePlanner(OfflinePlanner):
         super().__init__(spec, context)
         self._model: Any = None
         self._is_research = False
+        self.runtime_info: dict[str, Any] = {}
 
     def availability(self) -> tuple[bool, str | None]:
         return _check_nmg_availability(self.spec.params)
@@ -298,10 +346,11 @@ class NmgOfflinePlanner(OfflinePlanner):
         use_compile = bool(
             self.spec.params.get("compile", False) or self.context.compile
         )
-        self._model, self._is_research = _load_nmg_runtime(
+        self._model, self._is_research, self.runtime_info = _load_nmg_runtime(
             self.spec.params,
             device=self.context.device,
             dof=self.context.robot.dof,
+            expected_control_dt_s=self.context.control_dt_s,
             use_compile=use_compile,
             sample_dt=None,
             steps_per_goal=steps_per_goal,
@@ -491,6 +540,7 @@ class NmgOnlineController(OnlineController):
         super().__init__(spec, context)
         self._model: Any = None
         self._is_research = False
+        self.runtime_info: dict[str, Any] = {}
         self._cached_limits_key: tuple[tuple[float, ...], tuple[float, ...]] | None = (
             None
         )
@@ -510,10 +560,11 @@ class NmgOnlineController(OnlineController):
         use_compile = bool(
             self.spec.params.get("compile", False) or self.context.compile
         )
-        self._model, self._is_research = _load_nmg_runtime(
+        self._model, self._is_research, self.runtime_info = _load_nmg_runtime(
             self.spec.params,
             device=self.context.device,
             dof=self.context.robot.dof,
+            expected_control_dt_s=self.context.control_dt_s,
             use_compile=use_compile,
             sample_dt=self.context.online_sample_dt_s,
             steps_per_goal=steps_per_goal,

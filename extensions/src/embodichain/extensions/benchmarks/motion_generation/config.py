@@ -43,7 +43,7 @@ from .contracts import (
     ToleranceSpec,
     VALID_MODALITIES,
 )
-from .robots import canonical_robot_id, resolve_benchmark_robot
+from .robots import builtin_robot_spec, canonical_robot_id
 
 __all__ = [
     "MethodSpec",
@@ -53,6 +53,8 @@ __all__ = [
     "default_methods_for_robot",
     "default_steps_per_goal_for_robot",
     "load_suite",
+    "method_execution_protocol_sha256",
+    "method_execution_protocol_signature",
     "parse_scene_spec",
     "stable_config_sha256",
 ]
@@ -79,10 +81,13 @@ def stable_config_sha256(payload: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def default_steps_per_goal_for_robot(robot_id: str) -> int:
-    """Nominal per-goal control-step horizon scaled to the robot's nominal joint speed."""
-    robot = resolve_benchmark_robot(robot_id)
-    min_vel = min(robot.velocity_limit_rad_s)
+def default_steps_per_goal_for_robot(robot_id: str | Any) -> int:
+    """Nominal per-goal control-step horizon scaled to the robot's static nominal joint speed."""
+    if isinstance(robot_id, str):
+        vel_limits = builtin_robot_spec(robot_id).velocity_limit_rad_s
+    else:
+        vel_limits = robot_id.velocity_limit_rad_s
+    min_vel = min(vel_limits)
     # Reference 2.0 rad/s arms use 75 steps (3.75 s at 20 Hz); scale proportionally for slower arms (e.g. W1).
     scale = max(1.0, 2.0 / max(min_vel, 0.1))
     return int(math.ceil(75.0 * scale))
@@ -198,6 +203,22 @@ class TrackSpec:
             raise ValueError("goal_counts must contain integers >= 1")
         if not self.modes or any(m not in ("offline", "online") for m in self.modes):
             raise ValueError(f"Invalid track modes: {self.modes}")
+        if len(set(self.modalities)) != len(self.modalities):
+            raise ValueError(
+                f"Duplicate track modalities are not allowed: {self.modalities}"
+            )
+        if len(set(self.goal_counts)) != len(self.goal_counts):
+            raise ValueError(
+                f"Duplicate track goal_counts are not allowed: {self.goal_counts}"
+            )
+        if len(set(self.strata)) != len(self.strata):
+            raise ValueError(f"Duplicate track strata are not allowed: {self.strata}")
+        if len(set(self.limit_scales)) != len(self.limit_scales):
+            raise ValueError(
+                f"Duplicate track limit_scales are not allowed: {self.limit_scales}"
+            )
+        if len(set(self.modes)) != len(self.modes):
+            raise ValueError(f"Duplicate track modes are not allowed: {self.modes}")
 
     def __post_init__(self) -> None:
         if MISSING in (self.id, self.kind):
@@ -287,6 +308,19 @@ class SuiteSpec:
     def execution_protocol_sha256(self) -> str:
         return stable_config_sha256(self.execution_signature)
 
+    def mode_execution_signature(self, mode: ExecutionMode) -> dict[str, Any]:
+        """Mode-scoped suite execution & scoring protocol signature."""
+        sig: dict[str, Any] = {
+            "schema_version": 2,
+            "robot_id": self.robot_id,
+            "mode": mode,
+            "tolerances": asdict(self.tolerances),
+        }
+        if mode == "online":
+            sig["online_max_steps_per_goal"] = self.online_max_steps_per_goal
+            sig["online_sample_dt_s"] = self.online_sample_dt_s
+        return sig
+
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> SuiteSpec:
         tol_raw = raw.get("tolerances", {})
@@ -347,6 +381,62 @@ class SuiteSpec:
             tracks=tuple(tracks),
             methods=methods,
         )
+
+
+_ARTIFACT_ONLY_PARAM_KEYS: frozenset[str] = frozenset(
+    {
+        "bundle_path",
+        "pretrained",
+        "format",
+        "resolved_format",
+        "compile",
+        "compiled",
+        "compile_fallback",
+        "local_files_only",
+        "use_research_runtime",
+        "warmup_iterations",
+    }
+)
+
+
+def method_execution_protocol_signature(
+    suite: SuiteSpec, spec: MethodSpec
+) -> dict[str, Any]:
+    """Effective execution & scoring protocol for ``(suite, spec)``, excluding model artifact paths."""
+    exec_params = {
+        str(k): v
+        for k, v in spec.params.items()
+        if str(k) not in _ARTIFACT_ONLY_PARAM_KEYS
+    }
+    if spec.mode == "offline":
+        exec_params["sample_dt"] = float(spec.params.get("sample_dt", 0.01))
+        if spec.adapter in ("nmg_offline", "nmg_nominal"):
+            default_retime = "none" if spec.adapter == "nmg_nominal" else "diff_toppra"
+            exec_params["retime"] = str(spec.params.get("retime", default_retime))
+            exec_params["steps_per_goal"] = int(
+                spec.params.get(
+                    "steps_per_goal",
+                    default_steps_per_goal_for_robot(suite.robot_id),
+                )
+            )
+            exec_params["condition_rollout_on_limits"] = bool(
+                spec.params.get("condition_rollout_on_limits", False)
+            )
+        else:
+            exec_params.pop("steps_per_goal", None)
+    else:
+        exec_params.pop("steps_per_goal", None)
+    return {
+        "suite_execution": suite.mode_execution_signature(spec.mode),
+        "adapter": spec.adapter,
+        "mode": spec.mode,
+        "execution_params": exec_params,
+    }
+
+
+def method_execution_protocol_sha256(suite: SuiteSpec, spec: MethodSpec) -> str:
+    """Deterministic SHA-256 digest of the effective execution protocol for ``(suite, spec)``."""
+    return stable_config_sha256(method_execution_protocol_signature(suite, spec))
 
 
 def default_methods_for_robot(robot_id: str) -> tuple[MethodSpec, ...]:

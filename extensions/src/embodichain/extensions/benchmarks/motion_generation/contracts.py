@@ -497,6 +497,8 @@ class MethodSummary:
     evaluated_cases_sha256: str | None = None
     corpus_sha256: str | None = None
     execution_protocol_sha256: str | None = None
+    execution_protocol: dict[str, Any] | None = None
+    params: dict[str, Any] = field(default_factory=dict)
     env_checked_rows: int = 0
 
     def to_dict(self) -> dict[str, Any]:

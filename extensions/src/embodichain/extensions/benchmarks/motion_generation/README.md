@@ -14,10 +14,10 @@ Each of the 5 builtin robots (`franka`, `piper`, `ur5`, `tianji_left`, `w1`) pro
 
 1. `reaching`: Multi-modal (`joint`, `position`, `orientation`, `pose`) single-goal reaching from `interior` and single-joint `near_limit` (1-4%) starts.
 2. `multi_waypoint`: Ordered `K in {2, 4, 8}` multi-waypoint reaching across wide `interior` sequences and fine `short_approach` surface sequences.
-3. `tight_limits` (`#71`): Paired goals evaluated under `1.0x`, `0.5x`, `0.25x`, and single-joint `0.25x` velocity/acceleration budgets.
-4. `hold_stability` (`#72`, Online): Active closed-loop post-arrival hold (`motion_then_hold` and `start_at_goal`) auditing strict rest speed (`<= 0.05 rad/s`) and pose drift.
+3. `tight_limits`: Paired goals evaluated under `1.0x`, `0.5x`, `0.25x`, and single-joint `0.25x` velocity/acceleration budgets.
+4. `hold_stability` (Online): Active closed-loop post-arrival hold (`motion_then_hold` and `start_at_goal`) auditing strict rest speed (`<= 0.05 rad/s`) and pose drift.
 5. `dynamic_switch` (Online): Mid-flight target preemption during active motion.
-6. `unreachable` (`#72`): Certified out-of-envelope Cartesian targets verifying clean rejection without kinodynamic or self-collision violations.
+6. `unreachable`: Certified out-of-envelope Cartesian targets verifying clean rejection without kinodynamic or self-collision violations.
 
 ## Quick Start
 

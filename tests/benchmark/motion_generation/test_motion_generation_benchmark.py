@@ -737,8 +737,10 @@ def test_online_unreachable_requires_explicit_rejection_and_rest() -> None:
     # 2. Explicit rejection while still moving (not at rest) must fail
     moving_vel = torch.zeros((1, 2, robot.dof))
     moving_vel[:, -1, 0] = 0.15
+    q_step = q0.clone()
+    q_step[:, 0] += 0.00375
     unbraked_trace = OnlineRolloutTrace(
-        positions=torch.stack((q0, q0 + 0.00375), dim=1),
+        positions=torch.stack((q0, q_step), dim=1),
         velocities=moving_vel,
         time_deltas=torch.tensor([[0.0, 0.05]]),
         valid_steps=torch.tensor([2]),
@@ -805,7 +807,7 @@ def test_hold_stability_requires_full_post_completion_hold_duration() -> None:
     robot = resolve_benchmark_robot("piper")
     kin = robot.kinematics()
     q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
-    q1 = (q0 + 0.04).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    q1 = (q0 + 0.015).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
     fk1 = kin.forward(q1)
     limits = MotionLimitSpec(
         robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
@@ -829,16 +831,19 @@ def test_hold_stability_requires_full_post_completion_hold_duration() -> None:
         limits=limits,
         hold_duration_s=0.25,
     )
-    # Arrives on the very last sample (index 2) with 0.0 s remaining hold window
+    # Kinodynamically consistent trapezoidal move (v = [0, 0.15, 0.15, 0], dv/dt = 3.0 <= 4.0)
+    # arriving on the very last sample (index 3) with 0.0 s remaining hold window.
+    v_step = torch.full_like(q0, 0.15)
+    z_step = torch.zeros_like(q0)
     late_trace = OnlineRolloutTrace(
-        positions=torch.stack((q0, 0.5 * (q0 + q1), q1), dim=1),
-        velocities=torch.zeros((1, 3, robot.dof)),
-        time_deltas=torch.tensor([[0.0, 0.05, 0.05]]),
-        valid_steps=torch.tensor([3]),
+        positions=torch.stack((q0, q0 + 0.00375, q0 + 0.01125, q1), dim=1),
+        velocities=torch.stack((z_step, v_step, v_step, z_step), dim=1),
+        time_deltas=torch.tensor([[0.0, 0.05, 0.05, 0.05]]),
+        valid_steps=torch.tensor([4]),
         reported_success=torch.tensor([True]),
         reported_unreachable=torch.tensor([False]),
-        first_completion_step=torch.tensor([2]),
-        step_latencies_ms=(1.0, 1.0),
+        first_completion_step=torch.tensor([3]),
+        step_latencies_ms=(1.0, 1.0, 1.0),
     )
     (o_late,) = evaluate_online_trace(
         hold_case, late_trace, robot, method_id="late_ctrl"
@@ -1431,3 +1436,301 @@ def test_w1_time_feasibility_non_degenerate_ur5_corpus_tamper_and_protocol_diff(
         all_step_latencies_ms=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 9.0],
     )
     assert sum_lat.mean_step_p50_ms == pytest.approx(1.0)
+
+
+def test_round2_long_tool_off_midpoint_swept_collision_invariance() -> None:
+    """Round-2 (#2): 140 mm attached tool sphere sweeping through an off-midpoint 10 mm obstacle agrees across 1..512 segments."""
+    from embodichain.extensions.benchmarks.motion_generation.collision import (
+        sweep_segments_collision_free,
+    )
+
+    robot = resolve_benchmark_robot("franka")
+    kin = robot.kinematics()
+    q_start = kin.lower + 0.15 * (kin.upper - kin.lower)
+    q_end = kin.lower + 0.85 * (kin.upper - kin.lower)
+    # Off-midpoint alpha = 0.37 so power-of-two midpoint samples never land directly on it
+    q_hit = q_start + 0.37 * (q_end - q_start)
+    fk_hit = kin.forward(q_hit.unsqueeze(0))
+    tool_offset_local = torch.tensor([0.0, 0.0, 0.140], dtype=torch.float32)
+    tool_world = fk_hit.tcp_position[0] + torch.matmul(
+        fk_hit.tcp_matrix[0, :3, :3], tool_offset_local
+    )
+    scene = SceneSpec(
+        scene_id="long_tool_off_midpoint",
+        primitives=(
+            PrimitiveObstacle(
+                "tiny_obs",
+                "sphere",
+                (
+                    float(tool_world[0]),
+                    float(tool_world[1]),
+                    float(tool_world[2]),
+                ),
+                (0.010,),
+            ),
+        ),
+        attached_spheres=(AttachedSphere(-1, (0.0, 0.0, 0.140), 0.005),),
+    )
+
+    assert not bool(
+        sweep_segments_collision_free(
+            kin,
+            q_start.unsqueeze(0),
+            q_end.unsqueeze(0),
+            scene=scene,
+            min_clearance_m=0.0,
+        )[0].item()
+    )
+
+    clearances_mm: list[float] = []
+    for num_segs in (1, 96, 250, 512):
+        alphas = torch.linspace(0.0, 1.0, num_segs + 1).unsqueeze(-1)
+        interp = q_start.unsqueeze(0) + alphas * (q_end - q_start).unsqueeze(0)
+        # Append 1-second stationary tail just like the adversarial probe
+        path = torch.cat((interp, q_end.unsqueeze(0)), dim=0).unsqueeze(0)
+        res = evaluate_trajectory_collisions(
+            kin, path, torch.tensor([path.shape[1]]), scene=scene
+        )
+        assert res.min_env_clearance_m is not None
+        c_mm = float(res.min_env_clearance_m[0].item() * 1e3)
+        clearances_mm.append(c_mm)
+        assert c_mm <= -12.5, f"num_segs={num_segs} missed tool collision: {c_mm} mm"
+
+    assert max(clearances_mm) - min(clearances_mm) < 2.5
+
+
+def test_round2_kinodynamic_reachability_batch_shape_and_offline_start_qvel() -> None:
+    """Round-2 (#3, #5, #6): 2-frame rest-to-rest jump, truncated batch rows, and offline start_qvel."""
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q_goal = (q0 + 0.15).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk_goal = kin.forward(q_goal)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+    case = MotionCase(
+        case_id="r2_kino",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=101,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q_goal.unsqueeze(1),
+        goal_position=fk_goal.tcp_position.unsqueeze(1),
+        goal_quaternion=fk_goal.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+
+    # (#3) 2-frame dt=0.1s, dq=0.15 rad with v0=v1=0 requires a >= 60 rad/s^2 (15x over 4 rad/s^2)
+    impossible_2frame = OfflinePlanOutput(
+        positions=torch.stack((q0[0], q_goal[0]), dim=0).unsqueeze(0),
+        velocities=torch.zeros((1, 2, robot.dof)),
+        time_deltas=torch.tensor([[0.0, 0.1]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_imp,) = evaluate_offline_output(
+        case, impossible_2frame, robot, method_id="imp2"
+    )
+    assert not res_imp.success
+    assert res_imp.failure_reason == "acceleration_limit"
+    assert res_imp.max_acc_ratio is not None and res_imp.max_acc_ratio >= 14.9
+
+    # Valid bang-bang rest-to-rest displacement dq = 0.0095 <= 4.0 * 0.1^2 / 4 = 0.0100 rad passes
+    q_small = q0 + 0.0095
+    fk_small = kin.forward(q_small)
+    small_case = MotionCase(
+        case_id="r2_kino_ok",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=102,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q_small.unsqueeze(1),
+        goal_position=fk_small.tcp_position.unsqueeze(1),
+        goal_quaternion=fk_small.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+    feasible_2frame = OfflinePlanOutput(
+        positions=torch.stack((q0[0], q_small[0]), dim=0).unsqueeze(0),
+        velocities=torch.zeros((1, 2, robot.dof)),
+        time_deltas=torch.tensor([[0.0, 0.1]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_feas,) = evaluate_offline_output(
+        small_case, feasible_2frame, robot, method_id="feas2"
+    )
+    assert res_feas.limits_satisfied is True
+    assert res_feas.success is True
+
+    # (#6a) Timed offline trajectory borrowing v0=1.0 rad/s when case.start_qvel == 0 fails start_state_mismatch
+    v_borrow = torch.zeros((1, 2, robot.dof))
+    v_borrow[:, 0, :] = 1.0
+    borrowed_vel_out = OfflinePlanOutput(
+        positions=torch.stack((q0[0], q_goal[0]), dim=0).unsqueeze(0),
+        velocities=v_borrow,
+        time_deltas=torch.tensor([[0.0, 0.3]]),
+        valid_steps=torch.tensor([2]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_borrow,) = evaluate_offline_output(
+        case, borrowed_vel_out, robot, method_id="borrow_v"
+    )
+    assert not res_borrow.success
+    assert res_borrow.failure_reason == "start_state_mismatch"
+
+    # (#6b) Timed offline trajectory omitting velocities cannot exceed 0.5 * a_max * dt0^2 on segment 0 from rest
+    no_vel_jump_out = OfflinePlanOutput(
+        positions=torch.stack((q0[0], q_goal[0], q_goal[0]), dim=0).unsqueeze(0),
+        velocities=None,
+        time_deltas=torch.tensor([[0.0, 0.2, 0.5]]),
+        valid_steps=torch.tensor([3]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_nov,) = evaluate_offline_output(
+        case, no_vel_jump_out, robot, method_id="no_vel_jump"
+    )
+    assert not res_nov.success
+    assert res_nov.failure_reason == "acceleration_limit"
+
+    # (#5) Returning 1 row for a 2-row case must raise ValueError instead of shrinking the denominator
+    two_row_case = MotionCase(
+        case_id="r2_batch2",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=103,
+        batch_size=2,
+        num_goals=1,
+        start_qpos=q0.repeat(2, 1),
+        start_qvel=torch.zeros((2, robot.dof)),
+        goal_modalities=("joint",),
+        goal_qpos=q_small.unsqueeze(1).repeat(2, 1, 1),
+        goal_position=fk_small.tcp_position.unsqueeze(1).repeat(2, 1, 1),
+        goal_quaternion=fk_small.tcp_quaternion.unsqueeze(1).repeat(2, 1, 1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True, True]),
+        limits=limits,
+    )
+    with pytest.raises(ValueError, match="positions must have shape"):
+        evaluate_offline_output(
+            two_row_case, feasible_2frame, robot, method_id="short_batch"
+        )
+
+
+def test_round2_protocol_orthogonality_clearance_tolerances_asset_free_load_and_case_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Round-2 (#1, #4, #10, #11): mode-orthogonal protocol digests, elevated clearances, asset-free load_suite, unique unreachable IDs."""
+    from dataclasses import replace
+
+    import embodichain.extensions.benchmarks.motion_generation.robots as robots_mod
+    from embodichain.extensions.benchmarks.motion_generation import (
+        ToleranceSpec,
+        generate_suite_cases,
+        load_suite,
+        method_execution_protocol_sha256,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.collision import (
+        evaluate_config_clearances,
+        sweep_segments_collision_free,
+    )
+
+    # (#10) load_suite and default_methods_for_robot must NOT resolve URDF assets
+    def _boom_locator(locator: str) -> Path:
+        raise FileNotFoundError(f"Simulated offline missing asset: {locator}")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(robots_mod, "_resolve_asset_locator", _boom_locator)
+        for s_name in ("franka_smoke", "w1_standard", "all_robots_smoke"):
+            loaded_suites = load_suite(s_name)
+            assert len(loaded_suites) >= 1
+
+    # (#1) Offline protocol tracks offline steps_per_goal and ignores online_max_steps_per_goal
+    base_suite = load_suite("franka_smoke")[0]
+    nmg_off = next(m for m in base_suite.methods if m.id == "nmg_offline")
+    nmg_on = next(m for m in base_suite.methods if m.id == "nmg_online")
+    nmg_off_1step = replace(nmg_off, params={**nmg_off.params, "steps_per_goal": 1})
+    online_1step_suite = replace(base_suite, online_max_steps_per_goal=1)
+
+    assert method_execution_protocol_sha256(
+        base_suite, nmg_off
+    ) != method_execution_protocol_sha256(base_suite, nmg_off_1step)
+    assert method_execution_protocol_sha256(
+        base_suite, nmg_off
+    ) == method_execution_protocol_sha256(online_1step_suite, nmg_off)
+    assert method_execution_protocol_sha256(
+        base_suite, nmg_on
+    ) != method_execution_protocol_sha256(online_1step_suite, nmg_on)
+
+    # (#4) Elevated min_self_clearance_m=0.020 m is honored across starts, goals, and swept witness paths
+    for rid in ("ur5", "franka"):
+        strict_tol = ToleranceSpec(min_self_clearance_m=0.020)
+        strict_suite = SuiteSpec(
+            name=f"{rid}_strict_clr",
+            robot_id=rid,
+            seed=2026,
+            tolerances=strict_tol,
+            tracks=(
+                TrackSpec(
+                    id="reaching",
+                    kind="reaching",
+                    batch_size=8,
+                    modalities=("joint",),
+                    strata=("interior", "near_limit"),
+                ),
+                TrackSpec(
+                    id="hold_stability",
+                    kind="hold_stability",
+                    batch_size=4,
+                    modalities=("joint",),
+                    strata=("start_at_goal",),
+                    modes=("online",),
+                ),
+                TrackSpec(
+                    id="unreachable",
+                    kind="unreachable",
+                    batch_size=4,
+                    modalities=("mixed", "orientation", "pose", "position"),
+                ),
+            ),
+        )
+        gen_cases = generate_suite_cases(strict_suite)
+        # (#11) Verify unreachable case_ids are all unique across mixed/orientation/pose/position
+        cids = [c.case_id for c in gen_cases]
+        assert len(cids) == len(set(cids)), f"Duplicate case_ids: {cids}"
+
+        kin = resolve_benchmark_robot(rid).kinematics()
+        for c in gen_cases:
+            sc_start, _ = evaluate_config_clearances(kin, c.start_qpos)
+            assert bool(
+                (sc_start >= 0.020).all().item()
+            ), f"{rid} {c.case_id} start violated 20mm self clearance: {sc_start.min().item()}"
+            if bool(c.reachable.all().item()):
+                sc_goal, _ = evaluate_config_clearances(kin, c.goal_qpos[:, 0])
+                assert bool((sc_goal >= 0.020).all().item())
+                if c.stratum != "start_at_goal":
+                    assert bool(
+                        sweep_segments_collision_free(
+                            kin,
+                            c.start_qpos,
+                            c.goal_qpos[:, 0],
+                            min_clearance_m=0.020,
+                        )
+                        .all()
+                        .item()
+                    )

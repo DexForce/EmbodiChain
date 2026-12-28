@@ -96,8 +96,21 @@ def _trapezoidal_min_time_s(
 
 def _nominal_segment_time_budget_s(robot: BenchmarkRobot) -> float:
     """Robot-intrinsic feasible segment time cap (<= 75% of nominal per-goal step horizon)."""
-    nom_steps = default_steps_per_goal_for_robot(robot.robot_id)
+    nom_steps = default_steps_per_goal_for_robot(robot)
     return 0.75 * float(nom_steps) * float(robot.control_dt_s)
+
+
+def _sampling_clearances(
+    tolerances: ToleranceSpec,
+) -> tuple[float, float, float, float]:
+    """Return ``(end_self_m, end_env_m, path_self_m, path_env_m)`` honoring suite tolerances."""
+    req_self = float(tolerances.min_self_clearance_m)
+    req_env = float(tolerances.min_env_clearance_m)
+    end_self = max(_CLEARANCE_MARGIN_M, req_self + 0.002)
+    end_env = max(_CLEARANCE_MARGIN_M, req_env + 0.002)
+    path_self = max(_MIN_PATH_CLEARANCE_M, req_self + 0.001)
+    path_env = max(_MIN_PATH_CLEARANCE_M, req_env + 0.001)
+    return end_self, end_env, path_self, path_env
 
 
 def _sample_collision_free_qpos(
@@ -107,7 +120,8 @@ def _sample_collision_free_qpos(
     *,
     stratum: str = "interior",
     scene: SceneSpec | None = None,
-    min_clearance_m: float = _CLEARANCE_MARGIN_M,
+    min_self_clearance_m: float = _CLEARANCE_MARGIN_M,
+    min_env_clearance_m: float = _CLEARANCE_MARGIN_M,
 ) -> torch.Tensor:
     """Sample ``(count, D)`` joint configurations certified free of self & scene collision."""
     dof = kin.robot.dof
@@ -141,9 +155,9 @@ def _sample_collision_free_qpos(
             q = low + (0.08 + 0.84 * u) * span
 
         self_c, env_c = evaluate_config_clearances(kin, q, scene=scene)
-        ok = self_c >= min_clearance_m
+        ok = self_c >= min_self_clearance_m
         if env_c is not None:
-            ok &= env_c >= min_clearance_m
+            ok &= env_c >= min_env_clearance_m
         if bool(ok.any().item()):
             good = q[ok]
             accepted.append(good)
@@ -167,6 +181,10 @@ def _segment_valid(
     max_segment_time_s: float,
     min_displacement_rad: float,
     scene: SceneSpec | None,
+    end_self_clearance_m: float = _CLEARANCE_MARGIN_M,
+    end_env_clearance_m: float = _CLEARANCE_MARGIN_M,
+    path_self_clearance_m: float = _MIN_PATH_CLEARANCE_M,
+    path_env_clearance_m: float = _MIN_PATH_CLEARANCE_M,
     check_endpoint: bool = True,
 ) -> torch.Tensor:
     """Verify non-degeneracy, kinodynamic time budget, endpoint margin, and adaptive swept clearance."""
@@ -181,9 +199,9 @@ def _segment_valid(
     b_sub = q_to.index_select(0, sub_idx)
     if check_endpoint:
         sc_end, ec_end = evaluate_config_clearances(kin, b_sub, scene=scene)
-        end_ok = sc_end >= _CLEARANCE_MARGIN_M
+        end_ok = sc_end >= end_self_clearance_m
         if ec_end is not None:
-            end_ok &= ec_end >= _CLEARANCE_MARGIN_M
+            end_ok &= ec_end >= end_env_clearance_m
     else:
         end_ok = torch.ones((sub_idx.numel(),), dtype=torch.bool, device=kin.device)
     sweep_ok = sweep_segments_collision_free(
@@ -191,7 +209,8 @@ def _segment_valid(
         a_sub,
         b_sub,
         scene=scene,
-        min_clearance_m=_MIN_PATH_CLEARANCE_M,
+        min_clearance_m=path_self_clearance_m,
+        min_env_clearance_m=path_env_clearance_m,
     )
     out = torch.zeros_like(pre_ok)
     out.index_copy_(0, sub_idx, end_ok & sweep_ok)
@@ -209,6 +228,10 @@ def _try_sample_connected_next_qpos(
     min_displacement_rad: float,
     max_step_rad: float | None = None,
     scene: SceneSpec | None = None,
+    end_self_clearance_m: float = _CLEARANCE_MARGIN_M,
+    end_env_clearance_m: float = _CLEARANCE_MARGIN_M,
+    path_self_clearance_m: float = _MIN_PATH_CLEARANCE_M,
+    path_env_clearance_m: float = _MIN_PATH_CLEARANCE_M,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Attempt to sample non-degenerate, time-feasible, swept-collision-free targets from ``prev_q``."""
     n, dof = prev_q.shape
@@ -230,7 +253,13 @@ def _try_sample_connected_next_qpos(
             cand = (anchor + delta).clamp(low + 0.04 * span, high - 0.04 * span)
         else:
             cand = _sample_collision_free_qpos(
-                kin, m, gen, stratum="interior", scene=scene
+                kin,
+                m,
+                gen,
+                stratum="interior",
+                scene=scene,
+                min_self_clearance_m=end_self_clearance_m,
+                min_env_clearance_m=end_env_clearance_m,
             )
             if bool(wide.any().item()):
                 diff = (cand - anchor).clamp(-2.6, 2.6)
@@ -248,6 +277,10 @@ def _try_sample_connected_next_qpos(
             max_segment_time_s=max_segment_time_s,
             min_displacement_rad=min_displacement_rad,
             scene=scene,
+            end_self_clearance_m=end_self_clearance_m,
+            end_env_clearance_m=end_env_clearance_m,
+            path_self_clearance_m=path_self_clearance_m,
+            path_env_clearance_m=path_env_clearance_m,
             check_endpoint=(max_step_rad is not None or bool(wide.any().item())),
         )
         if bool(ok.any().item()):
@@ -277,6 +310,10 @@ def _try_sample_connected_next_qpos(
                 max_segment_time_s=max_segment_time_s,
                 min_displacement_rad=min_displacement_rad,
                 scene=scene,
+                end_self_clearance_m=end_self_clearance_m,
+                end_env_clearance_m=end_env_clearance_m,
+                path_self_clearance_m=path_self_clearance_m,
+                path_env_clearance_m=path_env_clearance_m,
             )
             if bool(ok.any().item()):
                 good_rows = need_idx[ok]
@@ -307,6 +344,7 @@ def _sample_verified_start_and_goals(
     step_cap = 0.22 if (goal_stratum == "short_approach" and num_goals >= 2) else None
     if step_cap is not None:
         min_disp = min(min_disp, 0.5 * step_cap)
+    end_self_m, end_env_m, path_self_m, path_env_m = _sampling_clearances(tolerances)
 
     final_start = torch.empty((batch_size, dof), dtype=torch.float32)
     final_goals = torch.empty((batch_size, num_goals, dof), dtype=torch.float32)
@@ -318,7 +356,13 @@ def _sample_verified_start_and_goals(
             break
         m = int(need_rows.numel())
         cand_start = _sample_collision_free_qpos(
-            kin, m, gen, stratum=start_stratum, scene=scene
+            kin,
+            m,
+            gen,
+            stratum=start_stratum,
+            scene=scene,
+            min_self_clearance_m=end_self_m,
+            min_env_clearance_m=end_env_m,
         )
         cur = cand_start
         chain_waypoints: list[torch.Tensor] = []
@@ -334,6 +378,10 @@ def _sample_verified_start_and_goals(
                 min_displacement_rad=min_disp,
                 max_step_rad=step_cap,
                 scene=scene,
+                end_self_clearance_m=end_self_m,
+                end_env_clearance_m=end_env_m,
+                path_self_clearance_m=path_self_m,
+                path_env_clearance_m=path_env_m,
             )
             chain_waypoints.append(nxt)
             chain_ok &= step_ok
@@ -386,6 +434,7 @@ def _generate_track_cases(
     cases: list[MotionCase] = []
     b = track.batch_size
     dof = robot.dof
+    end_self_m, end_env_m, _, _ = _sampling_clearances(suite.tolerances)
 
     if track.kind in ("reaching", "multi_waypoint"):
         for k in track.goal_counts:
@@ -526,7 +575,13 @@ def _generate_track_cases(
                     gen = torch.Generator(device="cpu").manual_seed(seed)
                     if stratum == "start_at_goal":
                         start_q = _sample_collision_free_qpos(
-                            kin, b, gen, stratum="interior", scene=track.scene
+                            kin,
+                            b,
+                            gen,
+                            stratum="interior",
+                            scene=track.scene,
+                            min_self_clearance_m=end_self_m,
+                            min_env_clearance_m=end_env_m,
                         )
                         goal_q = start_q.unsqueeze(1).clone()
                         fk = kin.forward(goal_q)
@@ -623,7 +678,13 @@ def _generate_track_cases(
                 seed = _derived_seed(suite.seed, track.id, modality, b_idx)
                 gen = torch.Generator(device="cpu").manual_seed(seed)
                 start_q = _sample_collision_free_qpos(
-                    kin, b, gen, stratum="interior", scene=track.scene
+                    kin,
+                    b,
+                    gen,
+                    stratum="interior",
+                    scene=track.scene,
+                    min_self_clearance_m=end_self_m,
+                    min_env_clearance_m=end_env_m,
                 )
                 fk_start = kin.forward(start_q)
                 dirs = torch.randn((b, 3), generator=gen, dtype=torch.float32)
@@ -636,7 +697,7 @@ def _generate_track_cases(
                 use_mod: GoalModality = (
                     "pose" if modality in ("orientation", "mixed") else modality  # type: ignore[assignment]
                 )
-                cid = f"{track.id}:{use_mod}:out_of_reach:b{b_idx}"
+                cid = f"{track.id}:{modality}:out_of_reach:b{b_idx}"
                 cases.append(
                     MotionCase(
                         case_id=cid,

@@ -19,14 +19,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import math
 from pathlib import Path
 import time
 
 import torch
 
-from .config import MethodSpec, SuiteSpec, stable_config_sha256
+from .config import (
+    MethodSpec,
+    SuiteSpec,
+    method_execution_protocol_sha256,
+    method_execution_protocol_signature,
+)
 from .contracts import (
     BenchmarkReport,
     CaseOutcome,
@@ -168,7 +173,7 @@ def run_online_case(
         else ctrl_dt
     )
 
-    # Scale horizon proportionally when reachable velocity limits are tightened (Issue #71)
+    # Scale horizon proportionally when reachable velocity limits are tightened
     if bool(case.reachable.any().item()):
         nom_v = context.robot.velocity_limit_rad_s
         min_scale = min(
@@ -351,26 +356,6 @@ def run_online_case(
     )
 
 
-def _method_execution_protocol_sha256(suite: SuiteSpec, spec: MethodSpec) -> str:
-    default_retime = "none" if spec.adapter == "nmg_nominal" else "diff_toppra"
-    return stable_config_sha256(
-        {
-            "suite_execution": suite.execution_signature,
-            "mode": spec.mode,
-            "retime": (
-                str(spec.params.get("retime", default_retime))
-                if spec.adapter in ("nmg_offline", "nmg_nominal")
-                else None
-            ),
-            "sample_dt": (
-                float(spec.params.get("sample_dt", 0.01))
-                if spec.mode == "offline"
-                else suite.online_sample_dt_s
-            ),
-        }
-    )
-
-
 def _apply_nmg_overrides(
     spec: MethodSpec,
     *,
@@ -392,7 +377,7 @@ def _apply_nmg_overrides(
         params["format"] = nmg_format
     if compile:
         params["compile"] = True
-    return replace(spec, params=params)
+    return spec.replace(params=params)
 
 
 def run_benchmark(
@@ -474,7 +459,9 @@ def run_benchmark(
                 continue
 
             suite_c_sha = corpus_digests[suite.name]
-            exec_p_sha = _method_execution_protocol_sha256(suite, spec)
+            exec_proto = method_execution_protocol_signature(suite, spec)
+            exec_p_sha = method_execution_protocol_sha256(suite, spec)
+            summary_spec = spec
             collected_step_lats: list[float] | None = None
 
             if spec.mode == "offline":
@@ -491,11 +478,15 @@ def run_benchmark(
                             unavailable_reason=reason,
                             corpus_sha256=suite_c_sha,
                             execution_protocol_sha256=exec_p_sha,
+                            execution_protocol=exec_proto,
                         )
                     )
                     continue
                 try:
                     planner.build()
+                    rt_info = getattr(planner, "runtime_info", None)
+                    if rt_info:
+                        summary_spec = spec.replace(params={**spec.params, **rt_info})
                     for w_idx in range(min(suite.warmup_cases, len(mode_cases))):
                         _ = planner.plan(mode_cases[w_idx])
                     method_outcomes: list[CaseOutcome] = []
@@ -522,11 +513,15 @@ def run_benchmark(
                             unavailable_reason=reason,
                             corpus_sha256=suite_c_sha,
                             execution_protocol_sha256=exec_p_sha,
+                            execution_protocol=exec_proto,
                         )
                     )
                     continue
                 try:
                     controller.build()
+                    rt_info = getattr(controller, "runtime_info", None)
+                    if rt_info:
+                        summary_spec = spec.replace(params={**spec.params, **rt_info})
                     for w_idx in range(min(suite.warmup_cases, len(mode_cases))):
                         _ = run_online_case(
                             controller,
@@ -554,10 +549,11 @@ def run_benchmark(
                 summarize_method_outcomes(
                     suite.name,
                     robot.robot_id,
-                    spec,
+                    summary_spec,
                     method_outcomes,
                     corpus_sha256=suite_c_sha,
                     execution_protocol_sha256=exec_p_sha,
+                    execution_protocol=exec_proto,
                     all_step_latencies_ms=collected_step_lats,
                 )
             )

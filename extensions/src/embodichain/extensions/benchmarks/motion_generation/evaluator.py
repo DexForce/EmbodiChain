@@ -29,6 +29,7 @@ __all__ = [
 _RAD_TO_DEG = 180.0 / math.pi
 _START_QPOS_TOL_RAD = 1e-4
 _START_QVEL_TOL_RAD_S = 1e-3
+_FLOAT32_POS_QUANT_SLACK_RAD = 2e-6
 
 
 def _goal_errors(
@@ -104,11 +105,76 @@ def _collapse_zero_dt_frames(
     return q_clean, steps, vel_clean, orig_to_clean, False
 
 
+def _segment_min_required_acceleration(
+    dq: torch.Tensor,  # (M, D) float64
+    steps: torch.Tensor,  # (M,) float64, > 0
+    vel_clean: torch.Tensor | None,  # (M + 1, D) float64 or None
+    start_qvel: torch.Tensor,  # (D,) float64
+    v_cap: torch.Tensor,  # (D,) float64
+) -> torch.Tensor:
+    """Exact per-segment lower bound on peak acceleration [rad/s^2] required by (dq, v0, v1, dt)."""
+    if steps.numel() == 0:
+        return dq.new_empty((0, dq.shape[1]))
+    dt = steps.unsqueeze(-1)
+    dt2 = dt * dt
+
+    if vel_clean is None:
+        dq0_excess = (
+            (dq[0] - start_qvel * steps[0]).abs() - _FLOAT32_POS_QUANT_SLACK_RAD
+        ).clamp_min(0.0)
+        return ((2.0 * dq0_excess) / (steps[0] * steps[0])).unsqueeze(0)
+
+    v0 = vel_clean[:-1]
+    v1 = vel_clean[1:]
+    dv = v1 - v0
+    trap_disp = 0.5 * (v0 + v1) * dt
+    delta = ((dq - trap_disp).abs() - _FLOAT32_POS_QUANT_SLACK_RAD).clamp_min(0.0)
+    a_req = (
+        2.0 * delta + torch.sqrt(4.0 * delta * delta + (dv * dt) * (dv * dt))
+    ) / dt2
+
+    v_max = v_cap.unsqueeze(0)
+    endpoint_v_ok = (v0.abs() <= v_max) & (v1.abs() <= v_max)
+    need_hi = (
+        endpoint_v_ok
+        & (dq > trap_disp + _FLOAT32_POS_QUANT_SLACK_RAD)
+        & (0.5 * (v0 + v1 + a_req * dt) > v_max)
+    )
+    if bool(need_hi.any().item()):
+        denom_hi = 2.0 * (v_max * dt - (dq - _FLOAT32_POS_QUANT_SLACK_RAD))
+        num_hi = (v_max - v0).square() + (v_max - v1).square()
+        a_hi = torch.where(
+            denom_hi > 1e-12,
+            num_hi / denom_hi.clamp_min(1e-12),
+            torch.full_like(a_req, float("inf")),
+        )
+        a_req = torch.where(need_hi, torch.maximum(a_req, a_hi), a_req)
+
+    need_lo = (
+        endpoint_v_ok
+        & (dq < trap_disp - _FLOAT32_POS_QUANT_SLACK_RAD)
+        & (0.5 * (v0 + v1 - a_req * dt) < -v_max)
+    )
+    if bool(need_lo.any().item()):
+        denom_lo = 2.0 * (v_max * dt + (dq + _FLOAT32_POS_QUANT_SLACK_RAD))
+        num_lo = (v_max + v0).square() + (v_max + v1).square()
+        a_lo = torch.where(
+            denom_lo > 1e-12,
+            num_lo / denom_lo.clamp_min(1e-12),
+            torch.full_like(a_req, float("inf")),
+        )
+        a_req = torch.where(need_lo, torch.maximum(a_req, a_lo), a_req)
+
+    return a_req
+
+
 def _kinodynamic_derivatives_and_speeds(
     q_row: torch.Tensor,  # (L, D) float64
     dt_row: torch.Tensor,  # (L,) float64
     reported_vel: torch.Tensor | None,  # (L, D) or None
 ) -> tuple[
+    torch.Tensor,
+    torch.Tensor,
     torch.Tensor,
     torch.Tensor | None,
     torch.Tensor,
@@ -119,7 +185,7 @@ def _kinodynamic_derivatives_and_speeds(
 ]:
     """Unified zero-dt-collapsed derivatives and per-frame rest speeds.
 
-    Returns ``(vel_fd, vel_clean, acc_fd, acc_from_vel, jerk, speeds_per_orig_frame, zero_time_jump)``.
+    Returns ``(dq_clean, steps_clean, vel_fd, vel_clean, acc_fd, acc_from_vel, jerk, speeds_per_orig_frame, zero_time_jump)``.
     """
     vel64 = reported_vel.to(torch.float64) if reported_vel is not None else None
     q_clean, steps, vel_clean, orig_to_clean, zero_jump = _collapse_zero_dt_frames(
@@ -128,20 +194,42 @@ def _kinodynamic_derivatives_and_speeds(
     dof = q_row.shape[1]
     empty = q_row.new_empty((0, dof))
 
+    empty_steps = q_row.new_empty((0,))
     if zero_jump:
         inf_speeds = torch.full(
             (q_row.shape[0],), float("inf"), dtype=torch.float64, device=q_row.device
         )
-        return empty, vel_clean, empty, None, empty, inf_speeds, True
+        return (
+            empty,
+            empty_steps,
+            empty,
+            vel_clean,
+            empty,
+            None,
+            empty,
+            inf_speeds,
+            True,
+        )
 
     if steps.numel() == 0:
         if vel_clean is not None and vel_clean.numel() > 0:
             clean_speeds = vel_clean.abs().amax(dim=-1)
         else:
             clean_speeds = q_row.new_zeros((q_clean.shape[0],))
-        return empty, vel_clean, empty, None, empty, clean_speeds[orig_to_clean], False
+        return (
+            empty,
+            empty_steps,
+            empty,
+            vel_clean,
+            empty,
+            None,
+            empty,
+            clean_speeds[orig_to_clean],
+            False,
+        )
 
-    vel_fd = q_clean.diff(dim=0) / steps.unsqueeze(-1)
+    dq_clean = q_clean.diff(dim=0)
+    vel_fd = dq_clean / steps.unsqueeze(-1)
     if vel_fd.shape[0] > 1:
         mid_gaps = 0.5 * (steps[1:] + steps[:-1])
         acc_fd = vel_fd.diff(dim=0) / mid_gaps.unsqueeze(-1)
@@ -176,6 +264,8 @@ def _kinodynamic_derivatives_and_speeds(
         clean_speeds = fd_speeds
 
     return (
+        dq_clean,
+        steps,
         vel_fd,
         vel_clean,
         acc_fd,
@@ -278,10 +368,51 @@ def _evaluate_common(
     first_completion_step: torch.Tensor | None = None,
     switch_sample_index: int | None = None,
 ) -> list[CaseOutcome]:
+    expected_b = int(case.batch_size)
+    expected_d = int(robot.dof)
+    if (
+        positions.ndim != 3
+        or positions.shape[0] != expected_b
+        or positions.shape[2] != expected_d
+    ):
+        raise ValueError(
+            f"positions must have shape ({expected_b}, T, {expected_d}), got {tuple(positions.shape)}"
+        )
+    b, max_t, _ = positions.shape
+    if time_deltas.ndim != 2 or time_deltas.shape != (expected_b, max_t):
+        raise ValueError(
+            f"time_deltas must have shape ({expected_b}, {max_t}), got {tuple(time_deltas.shape)}"
+        )
+    if velocities is not None and (
+        velocities.ndim != 3 or velocities.shape != (expected_b, max_t, expected_d)
+    ):
+        raise ValueError(
+            f"velocities must have shape ({expected_b}, {max_t}, {expected_d}), got {tuple(velocities.shape)}"
+        )
+    if valid_steps.ndim != 1 or valid_steps.shape[0] != expected_b:
+        raise ValueError(
+            f"valid_steps must have shape ({expected_b},), got {tuple(valid_steps.shape)}"
+        )
+    if reported_success.ndim != 1 or reported_success.shape[0] != expected_b:
+        raise ValueError(
+            f"reported_success must have shape ({expected_b},), got {tuple(reported_success.shape)}"
+        )
+    if reported_unreachable is not None and (
+        reported_unreachable.ndim != 1 or reported_unreachable.shape[0] != expected_b
+    ):
+        raise ValueError(
+            f"reported_unreachable must have shape ({expected_b},), got {tuple(reported_unreachable.shape)}"
+        )
+    if first_completion_step is not None and (
+        first_completion_step.ndim != 1 or first_completion_step.shape[0] != expected_b
+    ):
+        raise ValueError(
+            f"first_completion_step must have shape ({expected_b},), got {tuple(first_completion_step.shape)}"
+        )
+
     dev = positions.device
     kin = robot.kinematics(device=dev, dtype=torch.float32)
     tol = case.tolerances
-    b, max_t, _ = positions.shape
     env_checked = case.scene is not None and bool(
         case.scene.primitives or case.scene.meshes
     )
@@ -437,10 +568,10 @@ def _evaluate_common(
             )
             continue
 
-        # Initial boundary condition check: trajectories must start at case.start_qpos (and start_qvel online)
+        # Initial boundary condition check: trajectories must start at case.start_qpos (and start_qvel when timed)
         start_q_err = float((q_row64[0] - start_q_cpu64[row]).abs().amax().item())
         start_v_mismatch = (
-            mode == "online"
+            timing_is_solved
             and vel_row is not None
             and float(
                 (vel_row[0].to(torch.float64) - start_v_cpu64[row]).abs().amax().item()
@@ -480,6 +611,8 @@ def _evaluate_common(
 
         # Unified zero-dt-collapsed kinodynamic derivatives & rest speeds
         (
+            dq_clean,
+            steps_clean,
             vel_fd,
             vel_clean,
             acc_fd,
@@ -528,6 +661,16 @@ def _evaluate_common(
                         (acc_from_vel.abs() / a_lim.unsqueeze(0)).amax().item()
                     )
                     max_acc_ratio = max(max_acc_ratio, rep_a_ratio)
+                seg_a_req = _segment_min_required_acceleration(
+                    dq_clean,
+                    steps_clean,
+                    vel_clean,
+                    start_v_cpu64[row],
+                    v_lim * (1.0 + tol.limit_rel_tol),
+                )
+                if seg_a_req.numel() > 0:
+                    seg_a_ratio = float((seg_a_req / a_lim.unsqueeze(0)).amax().item())
+                    max_acc_ratio = max(max_acc_ratio, seg_a_ratio)
 
                 vel_ok = max_vel_ratio <= 1.0 + tol.limit_rel_tol
                 acc_ok = max_acc_ratio <= 1.0 + tol.limit_rel_tol
@@ -657,7 +800,7 @@ def _evaluate_common(
         )
         terminal_held = is_reachable and terminal_geom_ok and terminal_speed_ok
 
-        # Active post-arrival hold audit (Issue #72)
+        # Active post-arrival hold audit
         hold_checked = (
             (mode == "online") and (case.hold_duration_s > 0.0) and is_reachable
         )

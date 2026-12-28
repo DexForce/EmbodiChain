@@ -123,6 +123,7 @@ def summarize_method_outcomes(
     unavailable_reason: str | None = None,
     corpus_sha256: str | None = None,
     execution_protocol_sha256: str | None = None,
+    execution_protocol: dict[str, Any] | None = None,
     all_step_latencies_ms: Sequence[float] | None = None,
 ) -> MethodSummary:
     """Aggregate flat ``CaseOutcome`` records into a ``MethodSummary``."""
@@ -154,6 +155,8 @@ def summarize_method_outcomes(
             mean_step_p99_ms=None,
             corpus_sha256=corpus_sha256,
             execution_protocol_sha256=execution_protocol_sha256,
+            execution_protocol=execution_protocol,
+            params=dict(spec.params),
             env_checked_rows=0,
         )
 
@@ -231,6 +234,8 @@ def summarize_method_outcomes(
         evaluated_cases_sha256=eval_slice_sha,
         corpus_sha256=corpus_sha256,
         execution_protocol_sha256=execution_protocol_sha256,
+        execution_protocol=execution_protocol,
+        params=dict(spec.params),
         env_checked_rows=len(env_rows),
     )
 
@@ -254,7 +259,7 @@ def format_markdown_report(report: BenchmarkReport) -> str:
         "",
         "## Overall Method Comparison",
         "",
-        "| Suite | Robot | Method | Mode | Rows | Success | Goal+Hold | Limits OK | Self-Free | Env-Free | Hold (#72) | Unreach (#72) | Duration (s) | Min Clear (mm) | Latency (ms) |",
+        "| Suite | Robot | Method | Mode | Rows | Success | Goal+Hold | Limits OK | Self-Free | Env-Free | Hold | Unreach | Duration (s) | Min Clear (mm) | Latency (ms) |",
         "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for s in report.summaries:
@@ -309,9 +314,7 @@ def format_markdown_report(report: BenchmarkReport) -> str:
 
     scale_summaries = [s for s in active if s.by_limit_scale]
     if scale_summaries:
-        lines.extend(
-            ["", "## Tightened Motion-Limit Generalization (`#71` Paired)", ""]
-        )
+        lines.extend(["", "## Tightened Motion-Limit Generalization (Paired)", ""])
         all_scales = sorted({sc for s in scale_summaries for sc in s.by_limit_scale})
         header = (
             "| Suite | Method | Mode | "

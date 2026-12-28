@@ -35,6 +35,7 @@ __all__ = [
     "RobotFKResult",
     "RobotSpec",
     "build_sim_robot_cfg",
+    "builtin_robot_spec",
     "canonical_robot_id",
     "orientation_distance_rad",
     "quat_to_rotmat",
@@ -467,6 +468,11 @@ def _load_sphere_catalog() -> (
 
 
 @lru_cache(maxsize=16)
+def builtin_robot_spec(robot_id: str) -> RobotSpec:
+    """Return the static ``RobotSpec`` for a builtin robot ID or alias without loading URDF assets."""
+    return _BUILTIN_SPECS[canonical_robot_id(robot_id)]
+
+
 def resolve_benchmark_robot(robot: str | RobotSpec) -> BenchmarkRobot:
     """Resolve a builtin robot ID/alias or custom ``RobotSpec`` without constructing a simulator."""
     if isinstance(robot, str):
