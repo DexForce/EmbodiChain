@@ -1443,15 +1443,28 @@ def _bind_evaluation_joint_names(conditions, robot):
         owner, part, quantity = field.split("/")
         if owner != "robot" or quantity != "qpos":
             raise ValueError("Command presets require a native robot qpos channel.")
-        _require_control_part_dof(robot, part)
+        owner, native_part = _evaluation_part(robot, part)
+        _require_control_part_dof(owner, native_part)
         layouts[field] = tuple(
-            robot.joint_names[index] for index in robot.get_joint_ids(name=part)
+            owner.joint_names[index] for index in owner.get_joint_ids(name=native_part)
         )
     cache = {}
     return {
         ref: spec._bind_joint_names(layouts, cache=cache)
         for ref, spec in conditions.items()
     }
+
+
+def _evaluation_part(robot: Robot, part: str) -> tuple[Robot, str]:
+    """Read the native joint layout used by the control part and preset."""
+    from embodichain.lab.calibration.session import CalibrationSession
+
+    session = getattr(robot, "session", None)
+    return (
+        session.native_part(part)
+        if isinstance(session, CalibrationSession)
+        else (robot, part)
+    )
 
 
 def _require_control_part_dof(robot: Robot, control_part: str) -> int:

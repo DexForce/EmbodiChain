@@ -24,7 +24,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .._tracking import NQ, ROOT_Q
+from ._layout import NQ, PAD_RADIUS, ROOT_Q
 from ._model import ARM_LINK, LEG_LINK, SCALE, SIDES, WAIST, Side, unit
 
 __all__: list[str] = []
@@ -222,7 +222,7 @@ def transfer(
     rt = rp @ Rotation.from_euler("ZXY", -joints[:, WAIST][:, ::-1]).as_matrix()
     x[:, 3:7] = Rotation.from_matrix(rt).as_quat()[:, [3, 0, 1, 2]]
     hip = (pelvis + rp @ np.array([0.0, 0.0, -0.1027])) * SCALE
-    sole_offset = 0.041 - 0.035 * SCALE
+    sole_offset = PAD_RADIUS - pads[:, 2].min() - 0.035 * SCALE
     hip[:, 2] += sole_offset
     x[:, :3] = (
         hip + rp @ np.array([0.0, 0.0, 0.156]) + rt @ np.array([0.0, 0.0, 0.2265])
@@ -233,7 +233,7 @@ def transfer(
         # Preserve the lowest sole point through heel strike and toe-off.
         gap = ankle[:, 2] + (ra[:, 2] @ _G1_PADS.T).min(1) - 0.005
         target = SCALE * ankle
-        target[:, 2] = SCALE * gap.clip(0) - ((ra[:, 2] @ pads.T).min(1) - 0.005)
+        target[:, 2] = SCALE * gap.clip(0) - ((ra[:, 2] @ pads.T).min(1) - PAD_RADIUS)
         feet.append(target)
         gaps.append(gap)
         knee = p[f"{side.name}_knee_link"][0] * SCALE + [0, 0, sole_offset]

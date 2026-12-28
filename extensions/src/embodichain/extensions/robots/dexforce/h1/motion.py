@@ -18,70 +18,17 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 from pathlib import Path
-import re
-from tempfile import TemporaryDirectory
 from typing import Any, Literal
-import xml.etree.ElementTree as ET
 
-from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
+from ..._motion import load_tracking_profile, source_collision_overrides
 from embodichain.lab.sim.cfg import (
-    CollisionPropertiesCfg,
     JointDrivePropertiesCfg,
-    LinkPhysicsOverrideCfg,
-    RigidBodyPhysicsCfg,
 )
 
 from .cfg import DexforceH1Cfg
 
 __all__ = ["h1_motion_robot_cfg"]
-
-# Ankle-local (fore-aft position, lateral half-width) in millimetres.
-# Each nonzero width gives a pair of pads. The lowest point is z = -41 mm.
-_SOLE_MM = ((-89, 0), (-80, 19), (-55, 31), (75, 39), (140, 21), (149, 0))
-
-
-def _sphere_urdf(source: Path, model: ET.Element) -> Path:
-    """Replace only the two foot boxes in an isolated, reusable H1 description."""
-    positions = [(x, y) for x, w in _SOLE_MM for y in ((-w, w) if w else (0,))]
-    for side in ("l", "r"):
-        name = f"{side}_ankle_x_link"
-        foot = model.find(f"link[@name='{name}']")
-        if (
-            foot is None
-            or len(foot.findall("collision")) != 1
-            or foot.find("collision/geometry/box") is None
-        ):
-            raise ValueError(f"Expected one H1 foot box on {name}.")
-        foot.remove(foot.findall("collision")[0])
-        for i, (x, y) in enumerate(positions):
-            pad = ET.SubElement(foot, "collision", name=f"{side}_foot_pad_{i}")
-            ET.SubElement(pad, "origin", xyz=f"{x/1000:g} {y/1000:g} -0.036")
-            ET.SubElement(ET.SubElement(pad, "geometry"), "sphere", radius="0.005")
-
-    # DexSim resolves mesh paths relative to the URDF. Share the source GLBs
-    # and include their directory in the key so different asset roots never mix.
-    content = ET.tostring(model, encoding="utf-8", xml_declaration=True)
-    glb = (source.parent / "glb").resolve(strict=True)
-    key = sha256(bytes(glb) + b"\0" + content).hexdigest()
-    cache = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "DexforceH1" / "motion"
-    target = cache / key
-    path = target / "h1.urdf"
-    if not path.is_file():
-        cache.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=cache) as scratch:
-            staged = Path(scratch) / "model"
-            staged.mkdir()
-            (staged / "glb").symlink_to(glb, target_is_directory=True)
-            (staged / path.name).write_bytes(content)
-            try:
-                staged.rename(target)
-            except OSError:
-                # A second training process may have published the same model.
-                if not path.is_file():
-                    raise
-    return path
 
 
 def h1_motion_robot_cfg(
@@ -94,7 +41,7 @@ def h1_motion_robot_cfg(
 
     Args:
         foot_collision: Keep the authored boxes or use ten 5 mm spheres per foot.
-        fpath: Optional prepared H1 URDF with its sibling glb directory.
+        fpath: Optional H1 URDF. Mesh references require a sibling glb directory.
         joint_drive_props: Optional training-specific drive calibration.
 
     Returns:
@@ -119,25 +66,7 @@ def h1_motion_robot_cfg(
         fields["joint_drive_props"] = joint_drive_props
     cfg = DexforceH1Cfg.from_dict(fields)
     source = Path(cfg.fpath)
-    model = ET.parse(source).getroot()
-    # DexSim #301: the Skeleton importer may synthesize collision meshes from
-    # visuals. Use the source declarations, not the already populated cache.
-    visual_only = [
-        re.escape(link.attrib["name"])
-        for link in model.iterfind("link")
-        if link.find("visual") is not None and link.find("collision") is None
-    ]
-    if visual_only:
-        cfg.link_attrs = {
-            "h1_visual_only": LinkPhysicsOverrideCfg(
-                link_names_expr=visual_only,
-                attrs=RigidBodyPhysicsCfg(
-                    collision_props=CollisionPropertiesCfg(
-                        collision_enabled=False, contact_offset=None, rest_offset=None
-                    )
-                ),
-            )
-        }
+    cfg.link_attrs = source_collision_overrides(source.read_text())
     if foot_collision == "spheres":
-        cfg.fpath = str(_sphere_urdf(source, model))
+        cfg.fpath = str(load_tracking_profile("dexforce/h1").collision_asset(source))
     return cfg

@@ -27,7 +27,8 @@ import shutil
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .._tracking import DT, FPS, NQ, ROOT_Q
+from ._layout import DT, FPS, NQ, ROOT_Q
+from embodichain.data_pipeline.datasets.motion import signed_turn_windows
 
 __all__: list[str] = []
 
@@ -87,32 +88,6 @@ def differentiate(x: np.ndarray) -> np.ndarray:
             np.gradient(x[:, ROOT_Q:], DT, axis=0),
         )
     ).astype(np.float32)
-
-
-def signed_turn_windows(x: np.ndarray) -> list[tuple[int, int, float]]:
-    """Find upright turns of more than 270 degrees in 2.2 second windows.
-
-    Args:
-        x: One 50 Hz clip of MuJoCo states or poses. Columns 3 through 6
-            contain the torso quaternion in WXYZ order.
-
-    Returns:
-        Non-overlapping (first frame, last frame, signed yaw in degrees)
-        tuples in time order. Frame indices are local to the clip.
-    """
-    width = round(2.2 * FPS)
-    if len(x) <= width:
-        return []
-    rot = Rotation.from_quat(x[:, [4, 5, 6, 3]]).as_matrix()
-    yaw = np.degrees(np.unwrap(np.arctan2(rot[:, 1, 0], rot[:, 0, 0])))
-    diff = yaw[width:] - yaw[:-width]
-    upright = np.convolve(rot[:, 2, 2] > 0.45, np.ones(width + 1), "valid") == width + 1
-    ids = np.flatnonzero((abs(diff) > 270) & upright)
-    events = []
-    for i in ids[np.argsort(-abs(diff[ids]))]:
-        if all(abs(i - lo) > width for lo, _, _ in events):
-            events.append((int(i), int(i + width), float(diff[i])))
-    return sorted(events)
 
 
 def _digest(path: Path) -> str:

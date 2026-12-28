@@ -143,12 +143,10 @@ def test_development_install_uses_official_extension_sources(tmp_path: Path) -> 
         "extensions/LICENSE",
         "extensions/NOTICE",
         "extensions/README.md",
-        "extensions/licenses/YamI2rt-MIT.txt",
     ):
         destination = checkout / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_REPOSITORY_ROOT / name, destination)
-    shutil.copytree(_REPOSITORY_ROOT / "licenses", checkout / "licenses")
 
     (checkout / "embodichain/extensions/tasks").mkdir(parents=True)
     extension_root = checkout / "extensions/src/embodichain/extensions"

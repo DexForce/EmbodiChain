@@ -1,0 +1,19 @@
+embodiment_id: motion_tracking_rp1
+simulation:
+  uid: robot
+  fpath: RoboPartyRP1/rp1.urdf
+  build_pk_chain: false
+  root_props:
+    fixed_base: false
+    self_collision_enabled: false
+  attrs:
+    material_props:
+      dynamic_friction: 0.3
+  joint_drive_props:
+    limit_stiffness: 0.0
+    limit_damping: 0.0
+  init_pos:
+  - 0.0
+  - 0.0
+  - 0.78
+sensor: []

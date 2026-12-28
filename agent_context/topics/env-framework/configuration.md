@@ -52,6 +52,16 @@ from its supplied component snapshot. See
 
 ### Component ownership
 
+A deployment may supply the complete `env` block when its physical environment
+component leaves it out. Exactly one of the two owns this field. The component
+always owns the physical backend and solver configuration. It may supply
+`headless`, `renderer`, `device` and `scene_node_capacity` defaults that
+the deployment can override independently of physics. Use the resolved
+launch settings in online workers. A worker defaults to headless only when
+both files omit that setting. Use `ResolvedGymComponents.env_owner_dir` for
+relative resources declared inside `env`. A selected symlink retains its
+filename and directory.
+
 | File / component | Owns | Must not own |
 |---|---|---|
 | Reusable physical `env.yaml` | Exactly one `physics: default|newton` backend, its optional matching `physics_config`, scene entities, and ordinary environment values; `environment_id` identifies the environment | Runnable `id`, robot, sensor or Task Program fields |
@@ -165,6 +175,13 @@ Calibration may replace finite, nonnegative `joint_drive_props.stiffness` or
 `target_mode` or `passive_damping` rules, a task can extend or replace those
 rules. A declared hand's `grippers.<instance>.commands.open` or `grasp` may be
 replaced with positions for every native hand joint within the hand limits.
+
+For an independent `simulation.robots` list, each `grippers.<instance>`
+declares its own `robot_uid`. The native `motion_part` and `control_part`
+remain local to that robot. The gripper instance key is the calibrated
+logical hand ID and the control part for the grasp endpoint. Use matching
+motion and grasp owners on the resource. See the
+[calibrated pick embodiment](../../../examples/sim/task_program/calibrated_pick/embodiment.yaml).
 
 The separate `camera_overrides` mapping is keyed by camera UID. It selects
 ordinary `Camera` entries explicitly declared in the component's independent

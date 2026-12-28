@@ -30,14 +30,14 @@ import xml.etree.ElementTree as ET
 
 import numpy as np
 
-from ._archive import differentiate, load_clips, save_library, signed_turn_windows
-from .._tracking import JOINT_V
+from ._archive import differentiate, load_clips, save_library
+from ._layout import JOINT_V
 from ._model import MAX_JOINT_SPEED, build_model
 
 if TYPE_CHECKING:
     import mujoco as mj
 
-__all__ = ["retarget_g1_library", "signed_turn_windows"]
+__all__ = ["retarget_g1_library"]
 
 
 def _convert(
@@ -79,7 +79,7 @@ def retarget_g1_library(
 ) -> Path:
     """Convert a prepared 50 Hz Unitree G1 library into H1 motion references.
 
-    DexUni compiles one floating H1 with spherical soles. CPU workers fit and
+    Newton with MuJoCo Warp compiles one floating H1 with spherical soles. CPU workers fit and
     validate each clip independently. The output directory is published only
     after every selected clip passes the geometric checks and archive round trip.
 

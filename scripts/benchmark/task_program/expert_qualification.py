@@ -96,7 +96,7 @@ def inventory(root: Path) -> list[dict[str, Any]]:
                 expanded = (
                     _resolve_environment_component(
                         payload, base_dir=path.parent, selected_backend=backend
-                    )
+                    )[0]
                     if "environment" in payload
                     else payload
                 )

@@ -24,8 +24,9 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.spatial.transform import Rotation
 
+from ...._motion import limit_rate
 from ._kinematics import ARM, Targets
-from .._tracking import DT, ROOT_Q
+from ._layout import DT, ROOT_Q
 from ._model import (
     MAX_JOINT_SPEED,
     MAX_PENETRATION,
@@ -61,22 +62,6 @@ _PROFILES = (
 
 def _smooth(x: np.ndarray, sigma: float) -> np.ndarray:
     return gaussian_filter1d(x, sigma, axis=0, mode="nearest")
-
-
-def limit_rate(x: np.ndarray, limit: float) -> np.ndarray:
-    """Bound adjacent joint increments by averaging both Lipschitz envelopes."""
-    if abs(np.diff(x, axis=0)).max() <= limit:
-        return x
-    t = np.arange(len(x))[:, None] * limit
-    high = np.maximum(
-        np.maximum.accumulate(x + t, axis=0) - t,
-        np.maximum.accumulate((x - t)[::-1], axis=0)[::-1] + t,
-    )
-    low = np.minimum(
-        np.minimum.accumulate(x - t, axis=0) + t,
-        np.minimum.accumulate((x + t)[::-1], axis=0)[::-1] - t,
-    )
-    return (low + high) * 0.5
 
 
 def _between(x: np.ndarray, idx: np.ndarray, fraction: float) -> np.ndarray:

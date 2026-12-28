@@ -159,3 +159,28 @@ Implementation reference
    :members:
    :undoc-members:
    :show-inheritance:
+
+
+.. rubric:: Configurable reference motion tracking
+
+.. currentmodule:: embodichain.extensions.tasks.locomotion.tracking.motion_tracking
+
+.. autosummary::
+
+   MotionTrackingEnv
+
+.. autoclass:: MotionTrackingEnv
+
+   Build the environment through Gym ID ``MotionTrackingRL-v1``. The
+   ``env.extensions.motion_tracking`` block selects a vendor/model
+   ``profile``. The physical component selects either Newton with
+   MuJoCo Warp or Newton with DexUni.
+   Select the training algorithm independently when launching the run.
+   The task derives the actor, critic and action widths from the selected
+   joint order, history and reference preview.
+
+   A measured transition captures the state before automatic resets.
+   Gym manages episode state for every deployment. The trainer refills
+   measured replay after restoring a checkpoint. See
+   :doc:`/resources/task/locomotion/tracking` for deployment files and
+   :doc:`/overview/rl/model_based` for collection and update counts.

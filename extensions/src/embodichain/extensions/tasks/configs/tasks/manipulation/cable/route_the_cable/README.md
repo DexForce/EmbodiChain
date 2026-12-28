@@ -75,8 +75,10 @@ deterministic archive from the verified bundle and includes its MIT license,
 NOTICE and provenance. It retains the qualified geometry and all 52 original
 file hashes. Archive MD5: `23601ea820ff3e6260336c4962ef01a5`; SHA-256:
 `9125380a6240847f42730b79025aa61cd17b665f90a2586b3c6f061d769c503a`.
-The repository's `NOTICE` and `licenses/YamI2rt-MIT.txt` record the external
-asset attribution even though the binary assets are distributed separately.
+The repository's `NOTICE` and
+`extensions/src/embodichain/extensions/robots/i2rt/yam/LICENSE.YamI2rt` record
+the external asset attribution even though the binary assets are distributed
+separately.
 
 The collector accepts complete successful episodes only. A failed intermediate
 validator stops its episode. A launched expert is not evidence of task success.

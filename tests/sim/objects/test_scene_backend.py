@@ -1655,6 +1655,35 @@ def test_scene_articulation_accepts_gradient_bearing_joint_commands():
     torch.testing.assert_close(batch.force, expected + 10.0)
 
 
+def test_scene_articulation_newton_clear_dynamics_uses_inference_mode_under_no_grad():
+    observed: list[bool] = []
+    batch = _ArticulationBatch()
+
+    def record_apply_state(**kwargs):
+        observed.append(torch.is_inference_mode_enabled())
+        return len(batch)
+
+    batch.apply_state = record_apply_state
+    newton_view = SceneArticulationView(
+        SimpleNamespace(backend="newton"), batch, torch.device("cpu")
+    )
+    default_view = SceneArticulationView(
+        SimpleNamespace(backend="default"), batch, torch.device("cpu")
+    )
+    qpos = torch.zeros(2, 3)
+
+    with torch.no_grad():
+        newton_view.apply_state(None, None, qpos=qpos, clear_dynamics=True)
+        newton_view.apply_state(None, None, qpos=qpos, clear_dynamics=False)
+        default_view.apply_state(None, None, qpos=qpos, clear_dynamics=True)
+
+    newton_view.apply_state(
+        None, None, qpos=qpos.clone().requires_grad_(), clear_dynamics=True
+    )
+
+    assert observed == [True, False, False, False]
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
 def test_full_joint_writes_from_two_cuda_streams_reach_the_producer_in_order():
     device = torch.device("cuda:0")

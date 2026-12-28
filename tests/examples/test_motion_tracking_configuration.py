@@ -17,72 +17,244 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from pathlib import Path
+
+from embodichain.utils.utility import load_config
 
 import pytest
 
-from examples.learning.motion_tracking._configuration import (
-    normalize_recipe,
+from embodichain.extensions.tasks.locomotion.tracking._training.config import (
     recipe_identity,
+    compose,
+    deployment,
     validate_recipe,
 )
 
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.checkpoint import (
+    SCHEMA,
+)
+
+_ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
+
+
+@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+def test_solver_selection_is_independent_of_profile_and_method(method):
+    """Each robot keeps its controls and protocol when the solver changes."""
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
+    )
+
+    selector = load_config(f"{_ROOT}/agents/{method}.yaml")
+    shared_recipe = None
+    for robot, dof in (("g1", 29), ("h1", 31), ("rp1", 28)):
+        physical = None
+        for solver in ("mujoco_warp", "dexuni"):
+            selector["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.{solver}.yaml"
+            config = compose(selector, Path.cwd())
+            gym = deployment(config)
+            physics = gym["physics_config"]
+            assert gym["physics"] == "newton"
+            assert gym["headless"] and gym["renderer"] == "no-render"
+            assert gym["scene_node_capacity"] == 131071
+            assert physics["solver_cfg"]["solver_type"] == solver
+            assert physics["physics_dt"] * gym["env"][
+                "sim_steps_per_control"
+            ] == pytest.approx(0.02)
+            assert physics["num_substeps"] == 4
+            profile, _ = resolve_options(gym["env"]["extensions"]["motion_tracking"])
+            assert len(profile.joint_names) == dof
+            if physical is None:
+                physical = gym["env"], gym["robot"]
+            assert physical == (gym["env"], gym["robot"])
+            if shared_recipe is None:
+                shared_recipe = recipe_identity(config)
+            assert shared_recipe == recipe_identity(config)
+
+
+@pytest.mark.parametrize("robot", ["g1", "h1", "rp1"])
+def test_supermimic_retains_original_schedule_and_observations(robot):
+    """Lock down the SuperMimic baseline independently of compact method defaults."""
+    config = compose(_load_recipe(f"supermimic.{robot}"), Path.cwd())
+    validate_recipe(config, deployment(config))
+    flow = config["workflow"]
+    assert (flow["collections"], flow["updates_per_collect"], flow["wm_batches"]) == (
+        60000,
+        0.4,
+        10,
+    )
+    assert (
+        flow["prefill_steps"],
+        flow["learning_batch"],
+        flow["wm_batch"],
+        flow["horizon"],
+    ) == (64, 4096, 2048, 32)
+    assert flow["wm_hidden"] == [2048] * 3 and flow["wm_learning_rate"] == 0.0002
+    assert "mimic" not in flow and config["policy"]["cfg"]["latent_dim"] == 128
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        resolve_options,
+    )
+
+    gym = deployment(config)
+    _, options = resolve_options(gym["env"]["extensions"]["motion_tracking"])
+    assert options.reference_displacement and not options.xy_feedback
+    assert not options.randomize_com_once and not options.full_reference_residual
+    assert not options.reference_orientation_history
+    assert (
+        options.adaptive_sampling
+        and options.domain_randomization
+        and options.reset_noise
+    )
+
+
+@pytest.mark.parametrize("method", ["blinkmimic", "xmimic_v2", "supermimic"])
+def test_component_can_own_complete_task_options(tmp_path, method):
+    """The agent must not inspect an unexpanded deployment to select its settings."""
+    import json
+
+    source = _load_recipe(method + ".rp1")
+    inline = deployment(compose(source, Path.cwd()))
+    env = load_config(f"{_ROOT}/env.mujoco_warp.yaml")
+    env["env"] = inline["env"]
+    entry = {
+        "id": inline["id"],
+        "environment": {"component": "world.yaml"},
+        "robot": inline["robot"],
+        "sensor": [],
+    }
+    (tmp_path / "world.yaml").write_text(json.dumps(env))
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    target = shared / "deployment"
+    target.write_text(json.dumps(entry))
+    (tmp_path / "run.yaml").symlink_to(target)
+    source["trainer"]["gym_config"] = "run.yaml"
+    resolved = deployment(compose(source, tmp_path))
+    assert resolved["env"] == inline["env"]
+    assert resolved["physics_config"] == inline["physics_config"]
+
 
 @pytest.mark.parametrize(
-    ("owner", "name"),
-    [
-        ("algorithm", "APG_ACTOR_CRITIC"),
-        ("policy", "MOTION_TRACKING"),
-        ("learning_env", "motiontrackingmodelrl"),
-    ],
+    "owner,name", [("algorithm", "APG_ACTOR_CRITIC"), ("policy", "MOTION_TRACKING")]
 )
 def test_case_insensitive_recipe_validation_preserves_checkpoint_identity(owner, name):
-    config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},
-        "policy": {"name": "motion_tracking", "cfg": {}},
-        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
-        "workflow": {"iterations": 10},
-    }
-    block = config["trainer"][owner] if owner == "learning_env" else config[owner]
+    config = compose(_load_recipe("model_based.g1"), Path.cwd())
+    block = config[owner]
     block["name"] = name
     original = deepcopy(config)
     saved_identity = recipe_identity(config)
-    resumed = normalize_recipe(config)
-    resumed["workflow"]["iterations"] = 20
-    validate_recipe(resumed)
+    resumed = deepcopy(config)
+    resumed["workflow"]["collections"] = 20
+    validate_recipe(resumed, deployment(resumed))
     assert config == original
-    original["workflow"]["iterations"] = 20
+    original["workflow"]["collections"] = 20
     assert resumed == original
     assert recipe_identity(resumed) == saved_identity
+    resumed["workflow"]["eval_cap"] = 128
+    assert recipe_identity(resumed) != saved_identity
     assert saved_identity["algorithm"]["name"] == config["algorithm"]["name"]
 
 
 @pytest.mark.parametrize("name", ["ppo", None, 1])
 def test_recipe_validation_rejects_unsupported_algorithm_names(name):
-    config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL"}},
-        "policy": {"name": "motion_tracking"},
-        "algorithm": {"name": name},
-        "workflow": {},
-    }
+    config = compose(_load_recipe("supermimic.g1"), Path.cwd())
+    config["algorithm"]["name"] = name
     with pytest.raises(ValueError, match="requires algorithm.name='apg_actor_critic'"):
-        validate_recipe(config)
+        validate_recipe(config, deployment(config))
+
+
+def test_scene_preserves_explicit_physics_and_named_rest_positions() -> None:
+    from types import SimpleNamespace
+    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._scene import configure_scene
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        TrackingOptions,
+    )
+    from embodichain.lab.sim.cfg import RobotCfg
+
+    robot = RobotCfg.from_dict(
+        dict(
+            uid="robot",
+            root_props={"fixed_base": False, "self_collision_enabled": True},
+            attrs={"material_props": {"dynamic_friction": 0.83}},
+            link_attrs={
+                "foot": {
+                    "link_names_expr": ["sole"],
+                    "attrs": {"material_props": {"dynamic_friction": 0.7}},
+                }
+            },
+        )
+    )
+    profile = load_tracking_profile("roboparty/rp1")
+    configure_scene(
+        SimpleNamespace(robot=robot),
+        profile,
+        TrackingOptions(),
+        '<robot><link name="empty"/></robot>',
+    )
+    assert robot.root_props.self_collision_enabled
+    assert robot.attrs.material_props.dynamic_friction == 0.83
+    assert robot.link_attrs["foot"].attrs.material_props.dynamic_friction == 0.7
+    assert dict(zip(robot.init_qpos_joint_names, robot.init_qpos, strict=True)) == dict(
+        zip(profile.joint_names, profile.rest, strict=True)
+    )
+
+
+def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
+    """Changing the reference-relative convention must invalidate a saved policy."""
+    from types import SimpleNamespace
+    import torch
+    from embodichain.extensions.robots._motion import load_tracking_profile
+    from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+        identity,
+        verify_deployment,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
+
+    profile = load_tracking_profile("unitree/g1")
+    task = SimpleNamespace(
+        cfg=MotionTrackingCfg(),
+        reference_displacement=True,
+        reference_orientation_history=False,
+        xy_feedback=False,
+        reference_weight=torch.tensor(profile.reference_weights(False)),
+    )
+    env = SimpleNamespace(
+        profile=profile,
+        names=profile.joint_names,
+        rest=torch.tensor(profile.rest),
+        scale=torch.tensor(profile.scale),
+        motion=SimpleNamespace(content_digest="dance"),
+        step_dt=0.02,
+        solver_steps=4,
+        task=task,
+        urdf="<robot/>",
+    )
+    saved = {"identity": identity(env)}
+    env.motion.content_digest = "walk"
+    verify_deployment(saved, identity(env))
+    env.scale *= 2
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    env.scale /= 2
+    profile.absolute_joints = ()
+    task.reference_weight = torch.tensor(profile.reference_weights(False))
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
 
 
 @pytest.mark.parametrize("saved_digest", ["motion-v1:old", None])
 def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
-    tmp_path, monkeypatch, saved_digest
+    tmp_path, saved_digest
 ):
-    from pathlib import Path
     from types import SimpleNamespace
     from unittest.mock import Mock
     import torch
-
-    example = Path(__file__).resolve().parents[2] / "examples/learning/motion_tracking"
-    monkeypatch.syspath_prepend(str(example))
-    from examples.learning.motion_tracking.train import MotionTraining
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
 
     config = {
-        "trainer": {"learning_env": {"name": "MotionTrackingModelRL", "cfg": {}}},
+        "trainer": {},
         "policy": {"name": "motion_tracking", "cfg": {}},
         "algorithm": {"name": "apg_actor_critic", "cfg": {}},
         "workflow": {},
@@ -96,7 +268,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     saved_motion = {} if saved_digest is None else {"content_digest": saved_digest}
     path = tmp_path / "checkpoint.pt"
     torch.save(
-        {"schema": 1, "config": config, "identity": {"motion": saved_motion}}, path
+        {"schema": SCHEMA, "config": config, "identity": {"motion": saved_motion}}, path
     )
     with pytest.raises(ValueError, match="task identity differs"):
         workflow.restore(path)
@@ -108,3 +280,123 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         workflow.env.start_sampler,
     ):
         assert owner.mock_calls == []
+
+
+def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
+    """Scoring latest.pt and a numbered snapshot must select the same actor."""
+    import torch
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+        _load_evaluation_state,
+    )
+
+    path = tmp_path / "latest.pt"
+    actor = torch.nn.Linear(1, 1)
+    actor.register_buffer("count", torch.tensor(8))
+    ema = torch.optim.swa_utils.AveragedModel(actor, use_buffers=True)
+    ema.update_parameters(actor)
+    state = dict(
+        schema=SCHEMA,
+        purpose="training",
+        method="blinkmimic",
+        run_id="a",
+        num_updates=1,
+        schedule={"iterations": 3},
+        identity={},
+        gym_config={},
+        config={"workflow": {"mimic": {"name": "blinkmimic"}}},
+        policy={
+            "actor.weight": torch.zeros(1, 1),
+            "actor.bias": torch.zeros(1),
+            "actor.count": torch.tensor(2),
+            "critic.weight": torch.ones(1),
+        },
+        ema=ema.state_dict(),
+    )
+    torch.save(state, path)
+    policy = _load_evaluation_state(path)["policy"]
+    torch.testing.assert_close(policy["actor.weight"], actor.weight)
+    assert policy["actor.count"] == 8 and policy["critic.weight"] == 1
+    assert torch.load(path, weights_only=True)["policy"]["actor.count"] == 2
+    torch.save({k: v for k, v in state.items() if k != "ema"}, path)
+    with pytest.raises(ValueError, match="Averaged actor"):
+        _load_evaluation_state(path)
+    for missing in ("module.bias", "module.count"):
+        torch.save(
+            dict(state, ema={k: v for k, v in state["ema"].items() if k != missing}),
+            path,
+        )
+        with pytest.raises(ValueError, match="Averaged actor"):
+            _load_evaluation_state(path)
+    from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.runner import (
+        evaluate,
+    )
+
+    state["gym_config"] = {
+        "id": "MotionTrackingRL-v1",
+        "env": {"extensions": {"motion_tracking": {"profile": "unitree/g1"}}},
+    }
+    torch.save(state, path)
+    with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
+        evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
+    torch.save(dict(state, schema=SCHEMA - 1), path)
+    with pytest.raises(ValueError, match="self-contained"):
+        _load_evaluation_state(path)
+
+
+def _load_recipe(recipe: str) -> dict:
+    preset, robot = recipe.split(".")
+    data = load_config(f"{_ROOT}/agents/{preset}.yaml")
+    data["trainer"]["gym_config"] = f"{_ROOT}/env.{robot}.mujoco_warp.yaml"
+    return data
+
+
+@pytest.mark.parametrize(
+    "recipe",
+    ["supermimic.g1", "supermimic.h1", "xmimic_v2.g1", "blinkmimic.h1"],
+)
+def test_training_recipe_roundtrip_and_rejected_nested_workflow(recipe):
+    """An expanded run config must resolve to the same physical deployment."""
+    import json
+
+    selector = _load_recipe(recipe)
+    expanded = compose(selector, Path.cwd())
+    actual = compose(json.loads(json.dumps(expanded)), Path.cwd())
+    for source in (selector, expanded):
+        with pytest.raises(ValueError, match="seed"):
+            compose(dict(source, seed=1234), Path.cwd())
+    assert deployment(actual) == deployment(expanded)
+    assert recipe_identity(actual) == recipe_identity(expanded)
+    selector["trainer"]["workflow"] = selector.pop("workflow")
+    with pytest.raises(ValueError, match="top-level workflow"):
+        compose(selector, Path.cwd())
+
+
+@pytest.mark.parametrize("recipe", ["blinkmimic.g1", "xmimic_v2.h1"])
+def test_compact_optional_workflow_fields(recipe):
+    """Optional clip and evaluation controls share the full recipe schema."""
+    selector = _load_recipe(recipe)
+    clips = ["walk1_subject1"]
+    selector["workflow"].update(clips=clips, eval_cap=32)
+    config = compose(selector, Path.cwd())
+    options = deployment(config)["env"]["extensions"]["motion_tracking"]
+    validate_recipe(config, deployment(config))
+    assert options["clips"] == clips and config["workflow"]["eval_cap"] == 32
+    selector["workflow"]["eval_caps"] = 32
+    with pytest.raises(ValueError, match="eval_caps"):
+        compose(selector, Path.cwd())
+
+
+def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
+    config = compose(_load_recipe("supermimic.rp1"), Path.cwd())
+    gym = deployment(config)
+    settings = gym["env"]["extensions"]["motion_tracking"]
+    config["workflow"].update(buffer_steps=8, prefill_steps=4, wm_horizon=4)
+    settings["task"] = {"history_steps": 4}
+    validate_recipe(config, gym)
+    settings["task"]["history_steps"] = 5
+    with pytest.raises(ValueError, match="replay window"):
+        validate_recipe(config, gym)
+    settings["task"]["history_steps"] = 3
+    config["workflow"]["wm_horizon"] = 5
+    with pytest.raises(ValueError, match="replay window"):
+        validate_recipe(config, gym)

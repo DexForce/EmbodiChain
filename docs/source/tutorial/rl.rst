@@ -74,7 +74,9 @@ checkpoint and evaluate it using the same deployment before changing the seed.
    optional ``env.differentiation`` transition settings. See
    :doc:`/guides/configuration` to customize that file. Use
    ``trainer.learning_env`` for registered tensor-only or model environments such
-   as PointMass, NeRD, or SuperMimic. Set ``trainer.rollout_mode`` (``segmented``,
+   as PointMass or NeRD. For motion tracking, select ``trainer.gym_config``
+   and a top-level ``workflow`` as shown in :doc:`/resources/task/locomotion/tracking`.
+   For generic differentiable trainers, set ``trainer.rollout_mode`` (``segmented``,
    ``complete``, ``checkpointed_bptt``, or ``adaptive_truncated_bptt`` / ``ahac``),
    optional ``trainer.bptt_options``, and optional ``trainer.adversarial_dr`` for
    differentiable training; see :doc:`/overview/rl/model_based`.
