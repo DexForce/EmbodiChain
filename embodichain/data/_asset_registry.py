@@ -62,6 +62,13 @@ def _asset_access(*, offline: bool) -> Iterator[None]:
         _OFFLINE.reset(token)
 
 
+def _asset_directory(cls: type, name: str, data_root: str) -> Path:
+    """Resolve the dataset's extract_dir without running its constructor."""
+    directory = Path(data_root) / "extract" / getattr(cls, "cache_prefix", name)
+    resolve_root = getattr(cls, "_extract_root", None)
+    return resolve_root(directory) if resolve_root is not None else directory
+
+
 def _asset_ready(cls: type, directory: Path) -> bool:
     """Check the extracted cache without constructing a downloading dataset."""
     check = getattr(cls, "_is_complete", None)

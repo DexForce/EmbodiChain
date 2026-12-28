@@ -335,6 +335,38 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
     assert result.metrics["invalid"] == 0
 
 
+def test_run_options_restrict_robot_assets_before_composition(
+    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both Python selectors respect the run options before loading a robot."""
+    from embodichain.data import constants, dataset
+    from embodichain.extensions.robots.unitree.g1.assets import UnitreeG1Locomotion
+    from embodichain.lab.policy.config import compose_from_yaml
+
+    # Exercise real path resolution in the otherwise isolated catalog fixture.
+    monkeypatch.setattr(
+        "embodichain.lab.sim.cfg.robot._get_data_path", dataset.get_data_path
+    )
+    monkeypatch.setattr(constants, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(dataset, "get_data_class", lambda name: UnitreeG1Locomotion)
+    monkeypatch.setattr(
+        UnitreeG1Locomotion, "__init__", lambda self: pytest.fail("Unexpected download")
+    )
+    config = tmp_path / "playground.yaml"
+    recipe = "schema_version: 1\npolicy: {id: g1-supermimic}\n"
+    config.write_text(recipe)
+    missing = "data download --name UnitreeG1Locomotion"
+    with pytest.raises(FileNotFoundError, match=missing):
+        run_playground(
+            policy="g1-supermimic", options=PlaygroundRunOptions(offline=True)
+        )
+    with pytest.raises(FileNotFoundError, match=missing):
+        run_playground(config=config, options=PlaygroundRunOptions(auto_prepare=False))
+    config.write_text(recipe + "runtime: {offline: true}\n")
+    with pytest.raises(FileNotFoundError, match=missing):
+        compose_from_yaml(config)
+
+
 def test_offline_supermimic_never_constructs_a_downloading_dataset(
     official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
