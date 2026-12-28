@@ -72,6 +72,28 @@ observation statistics from a second snapshot of the same training run for a
 diagnostic replay. For older files without reward metadata, pass the original
 `--reward-mode` explicitly. A replay under a different reward must be labeled.
 
+## Check short-horizon physics derivatives
+
+Run the same two-step scalar objective at several action perturbations. This probe
+excludes the policy, observation normalization, critic and training reward.
+
+```bash
+for eps in 0.0001 0.0005 0.002; do
+    python -m "$pkg.evaluation.gradient_audit" --precisions fp32_refined \
+        --tasks go2_rough_implicit h1_flat h1_rough g1_37dof_flat g1_37dof_rough \
+        --num-samples 3 --horizon 2 --eps "$eps" --out "$root/gradient/$eps.json"
+done
+```
+
+The original pass test uses the requested contact regime. Check `regime_mismatches`
+before interpreting it. For each sample, `ncon_trace` counts normal forces above
+0.0001 after each substep. `coordinates` lists the analytic derivative, central
+difference, objectives and counts in time-major action order. `same_counts` requires
+both perturbations to match the nominal counts. Equal counts can still hide a
+change of contact pair. Compare estimates across perturbations before drawing
+conclusions about the adjoint. Use a separate output for each setting. `--resume`
+checks the stored settings and sample sizes before skipping finished tasks.
+
 ## Run a single training configuration
 
 ```bash

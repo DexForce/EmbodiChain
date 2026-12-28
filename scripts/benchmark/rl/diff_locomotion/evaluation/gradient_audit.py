@@ -17,8 +17,9 @@
 
 Implements Benchmark Proposal Metric #3 (Gradient Quality):
 - Static collider pair audit via DexSim ``unsupported_collider_pairs``
-- Exact coordinate-wise central finite differences vs analytic VJP from identical
-  initial states across three distinct contact regimes:
+- Coordinate-wise central finite differences vs analytic VJP from identical
+  initial states across three requested contact regimes. Each sample records
+  its observed regime separately after any perturbation of the initial pose.
     1. ``no_contact``        (airborne free flight: ncon == 0 throughout)
     2. ``persistent_contact`` (settled stance: ncon > 0 throughout)
     3. ``contact_switching``  (touchdown transition: ncon == 0 -> ncon > 0)
@@ -32,12 +33,15 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
 
-from ..envs.env import IsaacVelocityDiffEnv
+from .gradient_checks import contact_evidence, validate_resume
+
+if TYPE_CHECKING:
+    from ..envs.env import IsaacVelocityDiffEnv
 
 
 def _scalar_objective(
@@ -116,7 +120,7 @@ def _rollout_from_state(
 
 
 def _prepare_regime_states(env: IsaacVelocityDiffEnv) -> dict[str, torch.Tensor]:
-    """Construct verified initial states for the 3 contact regimes (B=1)."""
+    """Construct candidate states for three contact regimes (B=1)."""
     env.reset(seed=123)
     base_st = env._phys_state.detach().clone()
     if env.is_rough and env.terrain_map is not None:
@@ -175,6 +179,8 @@ def verify_per_world_dr_gradients(
     device: str = "cuda:0",
 ) -> dict[str, Any]:
     """Verify DexSim differentiable per-world mass + friction DR backward gradients vs central FD (B=4)."""
+    from ..envs.env import IsaacVelocityDiffEnv
+
     scales = [0.7, 1.0, 1.3, 1.6]
     frics = [0.5, 0.7, 0.9, 1.1]
     out: dict[str, Any] = {
@@ -344,7 +350,9 @@ def verify_task_gradients(
     num_samples: int = 3,
     device: str = "cuda:0",
 ) -> dict[str, Any]:
-    """Run collider audit and 3-regime multi-sample exact coordinate FD vs VJP verification."""
+    """Compare coordinate finite differences with analytic VJPs on three sets of states."""
+    from ..envs.env import IsaacVelocityDiffEnv
+
     report: dict[str, Any] = {
         "task": task_id,
         "horizon": horizon,
@@ -437,10 +445,10 @@ def verify_task_gradients(
                     (g_an,) = torch.autograd.grad(loss_an, u_an)
                     g_an_flat = g_an.detach().reshape(-1).double()
 
-                    # Exact coordinate-wise central FD + +/-eps contact-topology consistency check
+                    # Retain both perturbations. Equal counts alone cannot establish contact identity.
                     n_coord = int(u_base.numel())
                     g_fd_vals = np.zeros(n_coord, dtype=np.float64)
-                    consistent_coords = 0
+                    perturbations = []
                     with torch.no_grad():
                         u_flat = u_base.detach().reshape(-1)
                         for idx in range(n_coord):
@@ -462,11 +470,9 @@ def verify_task_gradients(
                                 substeps_per_step=eff_substeps,
                                 actuator_snap=act_snap,
                             )
-                            g_fd_vals[idx] = (float(lp.item()) - float(lm.item())) / (
-                                2.0 * eps
-                            )
-                            if ncon_p == ncon_m:
-                                consistent_coords += 1
+                            plus, minus = float(lp.item()), float(lm.item())
+                            g_fd_vals[idx] = (plus - minus) / (2.0 * eps)
+                            perturbations.append((ncon_p, ncon_m, plus, minus))
 
                     g_fd_flat = torch.as_tensor(
                         g_fd_vals, dtype=torch.float64, device=env.device
@@ -499,6 +505,7 @@ def verify_task_gradients(
                             float("nan"),
                         )
 
+                    # Keep the original thresholds by requested regime for archived comparisons.
                     is_pass = bool(
                         an_finite
                         and valid_frac >= 0.99
@@ -520,8 +527,13 @@ def verify_task_gradients(
                             "ncon_max": int(max(ncon_hist)),
                             "ncon_first": int(ncon_hist[0]),
                             "ncon_last": int(ncon_hist[-1]),
-                            "contact_consistent_frac": round(
-                                consistent_coords / max(1, n_coord), 4
+                            **contact_evidence(
+                                regime_name,
+                                ncon_hist,
+                                float(loss_an.item()),
+                                g_an_flat.tolist(),
+                                g_fd_vals.tolist(),
+                                perturbations,
                             ),
                             "adjoint_valid_frac": round(valid_frac, 4),
                             "finite": an_finite,
@@ -529,7 +541,9 @@ def verify_task_gradients(
                             "an_norm": (
                                 round(an_norm, 6) if np.isfinite(an_norm) else None
                             ),
-                            "fd_norm": round(fd_norm, 6),
+                            "fd_norm": (
+                                round(fd_norm, 6) if np.isfinite(fd_norm) else None
+                            ),
                             "norm_ratio": (
                                 round(norm_ratio, 6)
                                 if np.isfinite(norm_ratio)
@@ -558,6 +572,9 @@ def verify_task_gradients(
                 med_rel = float(np.median(rel_vals)) if rel_vals else None
                 med_rat = float(np.median(rat_vals)) if rat_vals else None
                 prec_res[regime_name] = {
+                    "regime_mismatches": sum(
+                        not r["regime_matches"] for r in sample_recs
+                    ),
                     "ncon_min": s0_rec["ncon_min"],
                     "ncon_max": s0_rec["ncon_max"],
                     "ncon_first": s0_rec["ncon_first"],
@@ -593,6 +610,7 @@ def verify_task_gradients(
                     f"valid={prec_res[regime_name]['adjoint_valid_frac']:.2f} "
                     f"rel_l2={med_rel if med_rel is not None else float('nan'):.5f} "
                     f"cos={med_cos if med_cos is not None else float('nan'):.6f} "
+                    f"mismatches={prec_res[regime_name]['regime_mismatches']} "
                     f"pass={pass_rate*100:.0f}%",
                     flush=True,
                 )
@@ -603,7 +621,8 @@ def verify_task_gradients(
     return report
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
+    """Build the diagnostic CLI without initializing the simulator."""
     p = argparse.ArgumentParser(
         description="Static Collider Audit & 3-Regime Gradient Check"
     )
@@ -627,7 +646,18 @@ def main() -> None:
     p.add_argument(
         "--out", type=str, default="outputs/diff_locomotion/audit/gradient_audit.json"
     )
+    return p
+
+
+def main() -> None:
+    p = build_parser()
     args = p.parse_args()
+    if min(args.horizon, args.num_samples) < 1 or (
+        args.substeps is not None and args.substeps < 1
+    ):
+        p.error("Horizon, substeps and number of samples must be positive.")
+    if not np.isfinite(args.eps) or args.eps <= 0:
+        p.error("Use a finite, positive --eps.")
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -636,8 +666,18 @@ def main() -> None:
         if (args.resume and out_path.exists())
         else {}
     )
+    if args.resume:
+        validate_resume(
+            results,
+            horizon=args.horizon,
+            substeps=args.substeps,
+            num_samples=args.num_samples,
+            eps=args.eps,
+            precisions=args.precisions,
+            check_dr=args.check_dr,
+        )
     for t in args.tasks:
-        if args.resume and t in results and results[t].get("precisions"):
+        if args.resume and t in results:
             print(f"[{t:18s}] Skipping already-verified task (--resume)", flush=True)
             continue
         results[t] = verify_task_gradients(

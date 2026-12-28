@@ -2,7 +2,7 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 # ----------------------------------------------------------------------------
-"""Test per-scene outcomes and rough terrain aggregation without a simulator."""
+"""Test evaluation outcomes, terrain aggregation and gradient probes without a simulator."""
 
 from __future__ import annotations
 
@@ -19,6 +19,11 @@ from scripts.benchmark.rl.diff_locomotion.envs.isaac import (
     stratify_rough_terrain,
 )
 from scripts.benchmark.rl.diff_locomotion.envs.robots import get_task_spec
+from scripts.benchmark.rl.diff_locomotion.evaluation.gradient_checks import (
+    contact_evidence,
+    observed_regime,
+    validate_resume,
+)
 from scripts.benchmark.rl.diff_locomotion.evaluation.metrics import (
     evaluate_velocity_policy,
 )
@@ -158,3 +163,86 @@ def test_isaac_eval_matches_transfer_settings() -> None:
     assert terrain.terrain_levels.tolist() == [0, 1, 0, 1, 0, 1, 0]
     assert terrain.terrain_types.tolist() == [0, 0, 1, 1, 2, 2, 0]
     assert torch.equal(terrain.env_origins[3], cells[1, 1])
+
+
+def test_contact_regimes_follow_recorded_substeps() -> None:
+    """A candidate touchdown can begin in contact after the pose perturbation."""
+    assert observed_regime([0, 0, 0]) == "no_contact"
+    assert observed_regime([0, 0, 2]) == "contact_switching"
+    assert observed_regime([2, 2, 0]) == "other"
+    assert observed_regime([0, 1, 0]) == "other"
+    evidence = contact_evidence(
+        "contact_switching",
+        [2, 1, 7],
+        1.0,
+        [0.5],
+        [0.4],
+        [([2, 1, 7], [2, 1, 7], 1.04, 0.96)],
+    )
+    assert not evidence["regime_matches"]
+    assert evidence["observed_regime"] == "persistent_contact"
+    assert evidence["coordinates"][0]["same_counts"]
+
+
+def test_paired_counts_can_differ_from_nominal() -> None:
+    """Matching plus and minus histories alone do not identify a stable coordinate."""
+    evidence = contact_evidence(
+        "no_contact",
+        [0, 0],
+        1.0,
+        [1.0, 2.0, float("inf")],
+        [0.9, 2.0, 3.0],
+        [
+            ([0, 1], [0, 1], 1.09, 0.91),
+            ([0, 0], [0, 0], 1.2, 0.8),
+            ([0, 0], [1, 0], 1.3, 0.7),
+        ],
+    )
+    assert evidence["contact_consistent_frac"] == 0.6667
+    assert evidence["nominal_consistent_frac"] == 0.3333
+    rows = evidence["coordinates"]
+    assert [c["same_counts"] for c in rows] == [False, True, False]
+    assert rows[0]["central"] == 0.9 and rows[2]["analytic"] is None
+    with pytest.raises(ValueError, match="length"):
+        contact_evidence("no_contact", [0], 0.0, [1.0], [1.0], [([], [0], 1.0, -1.0)])
+
+
+def test_gradient_resume_rejects_different_settings_and_incomplete_samples() -> None:
+    """An epsilon sweep must not silently reuse a previous finite difference."""
+    groups = {
+        regime: {"samples": [{"coordinates": [{"central": 1.0}], "ncon_trace": [0, 0]}]}
+        for regime in ("no_contact", "persistent_contact", "contact_switching")
+    }
+    stored = {
+        "robot": {
+            "task": "robot",
+            "eps": 0.0005,
+            "substeps_per_step": 2,
+            "num_samples": 1,
+            "horizon": 1,
+            "audit": {"action_dim": 1, "control_substeps": 2},
+            "precisions": {"fp32_refined": groups},
+        }
+    }
+    opts = dict(
+        horizon=1,
+        substeps=None,
+        num_samples=1,
+        eps=0.0005,
+        precisions=["fp32_refined"],
+        check_dr=False,
+    )
+    validate_resume(stored, **opts)
+    for change in (
+        dict(eps=0.0001),
+        dict(substeps=3),
+        dict(precisions=["fp64"]),
+        dict(num_samples=2),
+        dict(horizon=3),
+        dict(check_dr=True),
+    ):
+        with pytest.raises(ValueError, match="--out"):
+            validate_resume(stored, **(opts | change))
+    groups["persistent_contact"]["samples"].clear()
+    with pytest.raises(ValueError, match="incomplete samples"):
+        validate_resume(stored, **opts)
