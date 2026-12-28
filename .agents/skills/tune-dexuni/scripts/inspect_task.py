@@ -49,8 +49,8 @@ def _deployment(target: str) -> Path:
     return paths.pop()
 
 
-def _newton_config(path: Path) -> dict:
-    """Use the launcher's environment selection for both inspection and replay."""
+def _newton_config(path: Path) -> tuple[dict, Path]:
+    """Select Newton and preserve the directory owning the environment block."""
     from embodichain.lab.gym.utils._component_composition import (
         _resolve_environment_component,
     )
@@ -58,10 +58,10 @@ def _newton_config(path: Path) -> dict:
 
     config = load_config(path)
     if "environment" in config:
-        config = _resolve_environment_component(
+        return _resolve_environment_component(
             config, base_dir=path.parent, selected_backend="newton"
         )
-    return config
+    return config, path.parent
 
 
 def _inspect(target: str) -> dict[str, Any]:
@@ -72,7 +72,8 @@ def _inspect(target: str) -> dict[str, Any]:
     from embodichain.lab.sim.cfg.physics import _effective_newton_solver_type
 
     path = _deployment(target)
-    config = resolve_gym_components(_newton_config(path), base_dir=path.parent).config
+    data, _ = _newton_config(path)
+    config = resolve_gym_components(data, base_dir=path.parent).config
     if config.get("physics") != "newton":
         raise ValueError(
             f"DexUni requires Newton. Found physics={config.get('physics')!r}."

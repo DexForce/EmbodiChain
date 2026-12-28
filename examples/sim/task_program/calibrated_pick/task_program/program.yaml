@@ -1,0 +1,82 @@
+program_id: two_stacks
+instruction: Lift each cube over its rail and stack it on the matching block, starting in the south.
+targets: {}
+program:
+  - segment: pick_south_cube
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: south_cube
+        grasp: south_cube_grasp
+        resources:
+          primary: south
+    validators:
+      - kind: object_lifted
+        object: south_cube
+        minimum_lift: 0.05
+  - segment: place_south_cube_on_south_stand
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: south_cube
+        'on': south_stand_top
+        resources:
+          primary: south
+    post:
+      - kind: wait_stable
+        entity: south_cube
+      - kind: wait_stable
+        entity: south_stand
+    validators:
+      - kind: object_relative_position
+        object: south_cube
+        reference: south_stand
+        position_offset: [0.0, 0.0, 0.05]
+        position_tolerance: [0.025, 0.025, 0.012]
+      - kind: object_upright
+        object: south_stand
+        maximum_tilt_degrees: 45.0
+      - kind: object_upright
+        object: south_cube
+        maximum_tilt_degrees: 45.0
+  - segment: pick_north_cube
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: north_cube
+        grasp: north_cube_grasp
+        resources:
+          primary: north
+    validators:
+      - kind: object_lifted
+        object: north_cube
+        minimum_lift: 0.05
+  - segment: place_north_cube_on_north_stand
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: north_cube
+        'on': north_stand_top
+        resources:
+          primary: north
+    post:
+      - kind: wait_stable
+        entity: north_cube
+      - kind: wait_stable
+        entity: north_stand
+    validators:
+      - kind: object_relative_position
+        object: north_cube
+        reference: north_stand
+        position_offset: [0.0, 0.0, 0.05]
+        position_tolerance: [0.025, 0.025, 0.012]
+      - kind: object_upright
+        object: north_stand
+        maximum_tilt_degrees: 45.0
+      - kind: object_upright
+        object: north_cube
+        maximum_tilt_degrees: 45.0

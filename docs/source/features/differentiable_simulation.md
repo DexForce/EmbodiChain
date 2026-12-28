@@ -77,7 +77,7 @@ embodichain run-example learning/differentiable_toppra/view_path_optimization
 
 ### 2. Differentiable rigid-body dynamics with APG and Grad-AdvDR (CUDA)
 
-With `embodichain[extensions]` installed and a DexSim build supporting the
+With the official extensions installed from source and a DexSim build supporting the
 DexUni MuJoCo adjoint:
 
 ```bash

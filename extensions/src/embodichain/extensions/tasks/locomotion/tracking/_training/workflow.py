@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 import argparse
@@ -27,25 +26,23 @@ import math
 import time
 
 import torch
-import yaml
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
-from embodichain.utils.config_paths import resolve_config_path
-from .config import validate_recipe
+from .config import compose, deployment, validate_recipe
 
 __all__: list[str] = []
 
 
 def _prepare(
     recipe: dict,
-    directory: Path,
     *,
     updates: int | None,
     num_envs: int | None,
     eval_cap: int | None,
     resume: Path | None,
     wm_checkpoint: str | Path | None,
-) -> int | None:
+    collections: int | None = None,
+) -> tuple[int, dict]:
     """Resolve native budgets before allocating a replay buffer or creating a scene."""
     if updates is not None and updates < 1 or num_envs is not None and num_envs < 1:
         raise ValueError("Expected a positive update target and environment count")
@@ -64,62 +61,28 @@ def _prepare(
                 "Policy snapshots are for evaluation. Resume latest.pt instead."
             )
     trainer = recipe["trainer"]
-    if ("gym_config" in trainer) == ("learning_env" in trainer):
-        raise ValueError("Select exactly one environment for motion training")
-    if "learning_env" in trainer and "workflow" in trainer:
-        recipe["workflow"] = trainer.pop("workflow")
-    elif "gym_config" in trainer and "workflow" in recipe:
-        trainer["workflow"] = recipe.pop("workflow")
+    flow = recipe["workflow"]
+    if collections is not None and updates is not None:
+        raise ValueError("Choose either collections or updates")
     if num_envs is not None:
         trainer["num_envs"] = num_envs
-    if "workflow" in recipe:
-        validate_recipe(recipe)
-        w = recipe["workflow"]
-        if num_envs is not None:
-            w["num_envs"] = num_envs
-        for key in ("collection_env", "evaluation_env"):
-            w[key] = str(resolve_config_path(w[key], base_dir=directory).resolve())
-        if wm_checkpoint is not None:
-            w["wm_checkpoint"] = str(Path(wm_checkpoint).expanduser().resolve())
-        if w.get("learning_mode") == "fixed_world_model" and not (
-            resume or w.get("wm_checkpoint")
-        ):
-            raise ValueError(
-                "Fixed-model training requires --wm-checkpoint or --resume"
-            )
-        if (
-            not math.isfinite(w["utd"])
-            or w["utd"] <= 0
-            or min(w["iterations"], w["num_envs"], trainer["num_envs"], w["log_every"])
-            < 1
-        ):
-            raise ValueError("Invalid G1 collection schedule")
-        if updates is None:
-            return w["iterations"]
-        target = math.ceil(updates / w["utd"] - 1e-12)
-        if target > w["iterations"] or math.floor(target * w["utd"] + 1e-12) != updates:
-            raise ValueError(
-                "Requested update is outside the G1 collection budget or between collection boundaries"
-            )
-        return target
-
-    from .h1 import _validate
-
-    _validate(recipe)
+        flow["learning_batch"] = min(num_envs, flow["learning_batch"])
     if wm_checkpoint is not None:
-        raise ValueError("H1 expects a gym_config and does not support --wm-checkpoint")
-    if updates is not None and updates > trainer["iterations"]:
-        raise ValueError("--updates exceeds the configured budget")
-    if eval_cap is not None:
-        trainer["eval_cap"] = eval_cap
-    trainer.setdefault("eval_cap", None)
-    # Keep portable package references intact for old H1 checkpoint identities.
-    gym = trainer["gym_config"]
-    if not gym.startswith("embodichain/"):
-        trainer["gym_config"] = str(
-            resolve_config_path(gym, base_dir=directory).resolve()
-        )
-    return updates
+        flow["wm_checkpoint"] = str(Path(wm_checkpoint).expanduser().resolve())
+    if flow.get("learning_mode") == "fixed_world_model" and not (
+        resume or flow.get("wm_checkpoint")
+    ):
+        raise ValueError("Fixed-model training requires --wm-checkpoint or --resume")
+    gym = deployment(recipe)
+    validate_recipe(recipe, gym)
+    rate = flow["updates_per_collect"]
+    if updates is not None:
+        target = math.ceil(updates / rate - 1e-12)
+    else:
+        target = flow["collections"] if collections is None else collections
+    if not 1 <= target <= flow["collections"]:
+        raise ValueError("Requested target is outside the physical collection budget")
+    return target, gym
 
 
 def train(
@@ -132,15 +95,35 @@ def train(
     num_envs: int | None = None,
     eval_cap: int | None = None,
     wm_checkpoint: str | Path | None = None,
+    collections: int | None = None,
+    seed: int | None = None,
+    motion: Path | None = None,
+    clips: list[str] | None = None,
+    quaternion_order: str | None = None,
+    evaluate_final: bool | None = None,
 ) -> dict[str, Any]:
     """Route a motion recipe and retain one writer for the lifetime of the run."""
     import fcntl
 
-    recipe = deepcopy(config)
-    target = _prepare(
+    recipe = compose(config, config_path.absolute().parent)
+    flow = recipe["workflow"]
+    if seed is not None:
+        flow["seed"] = seed
+    if motion is not None:
+        flow["motion_path"] = str(motion.expanduser().resolve())
+    if clips is not None:
+        flow["clips"] = clips
+    if quaternion_order is not None:
+        flow["quaternion_order"] = quaternion_order
+    if evaluate_final is not None:
+        flow["evaluate_final"] = evaluate_final
+    if eval_cap is not None:
+        flow["eval_cap"] = eval_cap
+    eval_cap = flow.get("eval_cap")
+    target, gym = _prepare(
         recipe,
-        config_path.resolve().parent,
         updates=updates,
+        collections=collections,
         num_envs=num_envs,
         eval_cap=eval_cap,
         resume=resume,
@@ -163,33 +146,21 @@ def train(
             raise ValueError(
                 "This output directory already has an active training process"
             ) from exc
-        if "workflow" in recipe:
-            from .g1 import MotionTraining
+        from .session import MotionTraining
 
-            session = MotionTraining(recipe, directory, resume=resume)
-            try:
-                if not resume and recipe["workflow"].get("wm_checkpoint"):
-                    state = torch.load(
-                        recipe["workflow"]["wm_checkpoint"],
-                        map_location=session.env.device,
-                        weights_only=True,
-                    )
-                    learner = state["learner"] if "learner" in state else state["model"]
-                    session.model.load_state_dict(learner["model"])
-                (directory / "config.yaml").write_text(
-                    yaml.safe_dump(recipe, sort_keys=False)
+        session = MotionTraining(recipe, gym, directory, resume=resume)
+        try:
+            if not resume and flow.get("wm_checkpoint"):
+                state = torch.load(
+                    recipe["workflow"]["wm_checkpoint"],
+                    map_location=session.env.device,
+                    weights_only=True,
                 )
-                return session.run(cap=eval_cap, target=target)
-            finally:
-                session.close()
-        from . import h1
-
-        return h1.train(
-            recipe,
-            directory,
-            resume=resume,
-            updates=target,
-        )
+                learner = state["learner"] if "learner" in state else state["model"]
+                session.model.load_state_dict(learner["model"])
+            return session.run(cap=eval_cap, target=target)
+        finally:
+            session.close()
 
 
 def evaluate_checkpoint(
@@ -234,43 +205,26 @@ def evaluate_checkpoint(
     steps = args.control_steps
     if steps is not None and steps < 1:
         raise ValueError("--control-steps must be positive")
-    if "learning_env" in recipe["trainer"]:
-        from . import evaluate_g1
+    from .evaluation.runner import evaluate
 
-        if args.num_envs is not None:
-            raise ValueError(
-                "G1 evaluation allocates one environment per reference clip"
-            )
-        output.mkdir(parents=True, exist_ok=True)
-        with TemporaryDirectory(dir=output) as tmp:
-            report = evaluate_g1.evaluate(
-                checkpoint, Path(tmp) / "evaluation.json", max_steps=steps
-            )
-            if pretrained is not None:
-                report["pretrained"] = dict(pretrained)
-            path = write_evaluation_report(output, report)
-            (Path(tmp) / report["environment_metadata"]).rename(
-                path.parent / report["environment_metadata"]
-            )
-            return path
-    from .h1_runtime import make_env, load_policy
-    from .evaluate_h1 import evaluate
-
-    trainer = recipe["trainer"]
-    e = make_env(
-        64 if args.num_envs is None else args.num_envs,
-        motion=Path(trainer["motion"]) if trainer.get("motion") else None,
-        clips=trainer.get("clips"),
-        gym_config=trainer["gym_config"],
-        evaluation=True,
-    )
-    try:
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output) as tmp:
         report = evaluate(
-            e, load_policy(e, checkpoint), cap=steps + 1 if steps is not None else None
+            checkpoint,
+            Path(tmp) / "evaluation.json",
+            max_steps=steps,
+            num_envs=args.num_envs,
+            expected_robot=getattr(args, "expected_robot", None),
+            reference_policy=(
+                pretrained["model_id"]
+                if pretrained
+                else getattr(args, "reference_policy", None)
+            ),
         )
-        report.update(checkpoint=str(checkpoint), full_horizon=steps is None)
         if pretrained is not None:
             report["pretrained"] = dict(pretrained)
-        return write_evaluation_report(output, report)
-    finally:
-        e.close()
+        path = write_evaluation_report(output, report)
+        if "environment_metadata" in report:
+            metadata = report["environment_metadata"]
+            (Path(tmp) / metadata).rename(path.parent / metadata)
+        return path

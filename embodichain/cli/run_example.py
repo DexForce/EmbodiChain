@@ -151,7 +151,8 @@ def main(argv: Sequence[str] | None = None) -> None:
 
         if find_spec("embodichain.extensions") is None:
             print(
-                "Some examples need official extensions. Run pip install 'embodichain[extensions]'.",
+                "Some examples need official extensions. From the repository root, run "
+                "'python -m pip install -e . -e ./extensions'.",
                 file=sys.stderr,
             )
         try:

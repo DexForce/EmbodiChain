@@ -1036,7 +1036,6 @@ all = [
     { name = "colorama" },
     { name = "datasets", version = "5.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "einops" },
-    { name = "embodichain-extensions" },
     { name = "gradio", version = "6.17.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
     { name = "gradio", version = "6.33.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.12.*'" },
     { name = "langchain" },
@@ -1061,9 +1060,6 @@ all = [
 dev = [
     { name = "black" },
     { name = "pytest" },
-]
-extensions = [
-    { name = "embodichain-extensions" },
 ]
 gensim = [
     { name = "gradio", version = "6.17.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version != '3.12.*'" },
@@ -1094,12 +1090,10 @@ mcp = [
 ]
 policy-deploy = [
     { name = "colorama" },
-    { name = "embodichain-extensions" },
     { name = "onnxruntime-gpu" },
 ]
 rigidformer = [
     { name = "einops" },
-    { name = "embodichain-extensions" },
     { name = "roma" },
     { name = "trimesh" },
 ]
@@ -1118,10 +1112,7 @@ requires-dist = [
     { name = "datasets", marker = "python_full_version >= '3.12' and extra == 'learning'", specifier = ">=5.0.1" },
     { name = "dexsim-engine", specifier = "==0.7.0", index = "http://pyp.open3dv.site:2345/simple/" },
     { name = "einops", marker = "extra == 'rigidformer'", specifier = ">=0.8.1" },
-    { name = "embodichain", extras = ["extensions", "gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
-    { name = "embodichain-extensions", marker = "extra == 'extensions'", editable = "extensions" },
-    { name = "embodichain-extensions", marker = "extra == 'policy-deploy'", editable = "extensions" },
-    { name = "embodichain-extensions", marker = "extra == 'rigidformer'", editable = "extensions" },
+    { name = "embodichain", extras = ["gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
     { name = "fsspec", marker = "python_full_version >= '3.12'", specifier = ">=2026.6.0" },
     { name = "fvcore" },
     { name = "gradio", marker = "python_full_version >= '3.12' and extra == 'gensim'", specifier = ">=6.33.1,<6.34" },
@@ -1175,7 +1166,7 @@ requires-dist = [
     { name = "viser", specifier = "==1.0.21" },
     { name = "wandb", marker = "extra == 'learning'", specifier = ">=0.21.0" },
 ]
-provides-extras = ["dev", "all", "learning", "extensions", "mcp", "geometry", "rigidformer", "policy-deploy", "gensim"]
+provides-extras = ["dev", "all", "learning", "mcp", "geometry", "rigidformer", "policy-deploy", "gensim"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "embodichain", extras = ["dev"], editable = "." }]

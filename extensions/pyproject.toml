@@ -8,7 +8,8 @@ description = "Official tasks, robots, models, solvers, sensors, and benchmarks 
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
-license-files = ["LICENSE", "NOTICE", "licenses/*.txt"]
+classifiers = ["Private :: Do Not Upload"]
+license-files = ["LICENSE", "NOTICE"]
 dynamic = ["version", "dependencies"]
 
 [project.urls]
@@ -16,6 +17,7 @@ Repository = "https://github.com/DexForce/EmbodiChain"
 
 [project.entry-points."dexsim.newton_solvers"]
 nerd = "embodichain.extensions.solvers.physics.nerd.provider:NeRDProvider"
+newton_neural = "embodichain.extensions.solvers.physics.newton_neural.provider:NewtonNeuralProvider"
 worldparticle = "embodichain.extensions.solvers.physics.worldparticle.provider:WorldParticleProvider"
 
 [project.entry-points."embodichain.tasks"]

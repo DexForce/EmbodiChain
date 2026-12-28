@@ -390,4 +390,3 @@ ValidationCertificate
 - [Motion Planning 架构上下文](../../agent_context/topics/motion-planning/motion-planning.md)
 - [Environment 生命周期上下文](../../agent_context/topics/env-framework/env-framework.md)
 - [PR #729](https://github.com/DexForce/EmbodiChain/pull/729)
-- [学术风格架构图](../../GenSim-TaskSpec-architecture-academic.png)

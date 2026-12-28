@@ -79,6 +79,33 @@ def test_locomotion_deployments_resolve_matching_ppo(
         assert deployment.validation is None
 
 
+def test_motion_tracking_displays_shared_presets_per_deployment(
+    locomotion_catalog: list,
+) -> None:
+    task = catalog._select_task(locomotion_catalog, "motion_tracking")
+    assert {dep.name for dep in task.deployments} == {
+        "g1",
+        "rp1",
+        "h1",
+        "g1_dexuni",
+        "rp1_dexuni",
+        "h1_dexuni",
+    }
+    for dep in task.deployments:
+        robot, _, explicit = dep.name.partition("_")
+        assert dep.resource.name == f"env.{robot}.{explicit or 'mujoco_warp'}.yaml"
+        expected = {"supermimic.yaml", "blinkmimic.yaml", "xmimic_v2.yaml"}
+        expected.update(
+            {
+                "ppo.yaml",
+                "model_based.yaml",
+                "model_based_development.yaml",
+                "model_based_fixed_wm.yaml",
+            }
+        )
+        assert {Path(ref).name for ref in dep.agent_refs} == expected
+
+
 def test_locomotion_details_and_gallery(
     locomotion_catalog: list, capsys: pytest.CaptureFixture[str]
 ) -> None:

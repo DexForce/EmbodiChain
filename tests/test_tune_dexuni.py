@@ -55,7 +55,9 @@ def test_dexuni_uses_the_authored_newton_variant_without_changing_the_cli_defaul
     )
     assert _inspect_deployment(path)["physics"] == "default"
     summary = _inspect(str(path))
-    assert summary["physics"] == _newton_config(path)["physics"] == "newton"
+    config, env_owner_dir = _newton_config(path)
+    assert summary["physics"] == config["physics"] == "newton"
+    assert env_owner_dir == path.parent / "envs"
     assert (
         Path(summary["components"]["environment"]) == path.parent / "envs/newton.yaml"
     )

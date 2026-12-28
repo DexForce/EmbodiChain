@@ -305,7 +305,7 @@ def _inspect_deployment(
     # Keep the original selectors for the source paths in the explanation.
     config = payload
     if selected_backend is not None and "environment" in payload:
-        config = _resolve_environment_component(
+        config, _ = _resolve_environment_component(
             payload, base_dir=deployment_path.parent, selected_backend=selected_backend
         )
     physical = _resolve_gym_components(

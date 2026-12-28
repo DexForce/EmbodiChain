@@ -194,6 +194,12 @@ def test_cuda_heading_commands_match_torch_on_current_stream(yaw_limits) -> None
         update(env)
         expected = storage.clone()
         storage.copy_(before)
+        with torch.no_grad():
+            update(env)
+        torch.testing.assert_close(
+            storage, expected, atol=5e-7, rtol=1e-6, equal_nan=True
+        )
+        storage.copy_(before)
         with torch.inference_mode():
             update(env)
         torch.testing.assert_close(

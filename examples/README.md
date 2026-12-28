@@ -44,7 +44,8 @@ Options following a script path go to the script. Use the linked guides for depe
 <summary>Installation, command syntax and additional demonstrations</summary>
 
 The SDK includes the example scripts. Examples that use official tasks, robots,
-models, or benchmarks also require `pip install 'embodichain[extensions]'`.
+models, or benchmarks require the official extensions. Run
+`python -m pip install -e . -e ./extensions` from the checkout root.
 
 The [Gaussian scene Pick/Place example](gym/gaussian_pick_place/README.md)
 records the official `gaussian_pick_place` task deployments from the task

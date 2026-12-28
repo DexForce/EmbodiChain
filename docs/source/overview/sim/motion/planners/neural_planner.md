@@ -54,7 +54,7 @@ finally:
 
 The official extensions register `provider="nmg"` through the
 `embodichain.neural_providers` entry point group. Install
-`embodichain[extensions]` for the `NeuralMotionGenerator` implementation.
+the local `extensions/` project for the `NeuralMotionGenerator` implementation.
 It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
 The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
 (`franka`, `piper`, `ur5` or `tianji_left` for v3, `franka_v2` or `piper_v2` for

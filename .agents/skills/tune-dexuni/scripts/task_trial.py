@@ -239,10 +239,11 @@ def _trial(directory: Path) -> dict[str, Any] | None:
     if info["execution"] != "expert" or info["effect_assurance"] != "verified":
         raise ValueError("This adapter requires verified expert execution.")
     path = Path(info["components"]["deployment"])
-    data = _newton_config(path)
+    data, env_owner_dir = _newton_config(path)
     # Let Gym select the renderer from the deployment's enabled sensors.
     data["headless"] = True
     cfg = config_to_cfg(data, source_path=path)
+    cfg.__env_owner_dir__ = env_owner_dir
     if cfg.num_envs != 1:
         raise ValueError("Use a single-environment deployment.")
     cfg.dataset = None

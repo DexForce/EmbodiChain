@@ -335,6 +335,42 @@ class ActionManager(ManagerBase):
             dtype=np.float32,
         )
 
+    @cached_property
+    def _calibrated_request_layout(
+        self,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Map flat absolute requests to encoder columns without caching row limits."""
+        columns = [
+            i for term in self._terms.values() for i in term.controlled_joint_ids
+        ]
+
+        def parameter(name: str, default: float) -> torch.Tensor:
+            return torch.cat(
+                [
+                    torch.as_tensor(
+                        desc.term.metadata.get(name, default), dtype=self._action.dtype
+                    ).expand(desc.term.action_dim)
+                    for desc in self._descriptors
+                ]
+            ).to(self._action.device)
+
+        return (
+            torch.tensor(columns, device=self._action.device, dtype=torch.long),
+            parameter("scale", 1.0),
+            parameter("offset", 0.0),
+        )
+
+    def _validate_calibrated_request(self, action: torch.Tensor) -> None:
+        """Check raw requests in encoder space before recording or processing them."""
+        columns, scale, offset = self._calibrated_request_layout
+        limits = self._env.calibration.encoder_limits.index_select(1, columns)
+        encoder = action.to(self._action) * scale + offset
+        low, high = limits.unbind(-1)
+        if not (torch.isfinite(encoder) & (encoder >= low) & (encoder <= high)).all():
+            raise ValueError(
+                "Policy rollout actions must remain within live encoder bounds."
+            )
+
     def process_action(self, action: torch.Tensor) -> None:
         """Validate, store, and distribute one complete flat policy action.
 
@@ -370,6 +406,9 @@ class ActionManager(ManagerBase):
 
     def apply_action(self) -> None:
         """Apply every processed term command in configuration order."""
+        if getattr(self._env, "calibration", None) is not None:
+            self._env.calibration.command(self._processed_qpos())
+            return
         for term in self._terms.values():
             term.apply_actions()
 
@@ -541,6 +580,13 @@ class ActionManager(ManagerBase):
 
             implementation_contract = term_cfg.func.contract_id
             if (
+                getattr(self._env, "calibration", None) is not None
+                and implementation_contract != "joint_position.absolute@1"
+            ):
+                raise ValueError(
+                    "Calibrated control requires absolute joint position terms"
+                )
+            if (
                 term_cfg.contract is not None
                 and term_cfg.contract != implementation_contract
             ):
@@ -616,4 +662,8 @@ class ActionManager(ManagerBase):
                         )
                     owners[key] = (term_name, joint_name)
 
+        if getattr(self._env, "calibration", None) is not None and any(
+            ("qpos", int(index)) not in owners for index in self._env.active_joint_ids
+        ):
+            raise ValueError("Calibrated action terms must cover every packed joint")
         self._descriptors = tuple(descriptors)

@@ -55,11 +55,13 @@ __all__ = ["MotionPolicyProvider"]
 _EXTRA_DEPENDENCY_MAP: dict[str, tuple[str, str]] = {
     "policy-deploy": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "onnxruntime": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "huggingface-hub": (
         "huggingface_hub",
@@ -582,6 +584,9 @@ class MotionPolicyProvider:
         if session_backend == "native_gym":
             if not options.headless:
                 raise ValueError("Motion tracking requires --headless.")
+            override = options.checkpoint_override or composed.policy_overrides.get(
+                "checkpoint"
+            )
             return NativeGymPlaygroundSession(
                 policy_id=spec.policy_id,
                 robot_id=composed.robot_id,
@@ -590,9 +595,9 @@ class MotionPolicyProvider:
                 options=options,
                 reference_clip=spec.interface.kind == "reference_clip",
                 train_config=cfg["train_config"],
-                checkpoint=options.checkpoint_override
-                or composed.policy_overrides.get(
-                    "checkpoint", artifacts.paths["checkpoint"]
+                checkpoint=override or artifacts.paths["checkpoint"],
+                pretrained_source=(
+                    {"model_id": spec.policy_id} if override is None else None
                 ),
                 robot_overrides=composed.robot_overrides,
                 has_custom_robot_cfg=composed.has_custom_robot_cfg,

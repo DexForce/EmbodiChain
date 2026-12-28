@@ -61,7 +61,6 @@ from embodichain.data_pipeline.datasets import (
 from embodichain.data_pipeline.engine.data import (
     OnlineDataEngine,
     OnlineDataEngineCfg,
-    _apply_worker_simulation_overrides,
     _populate_language_indices,
 )
 from embodichain.data_pipeline.engine.language import SharedLanguageRegistry
@@ -196,7 +195,8 @@ def test_custom_episode_runner_owns_reset_and_qualification(
 
     monkeypatch.setattr(registration, "execute_init_hooks", initialize_plugins)
 
-    def decode(config, *, manager_modules, source_path):
+    def decode(config, *, manager_modules, source_path, default_headless):
+        assert default_headless is True
         assert initialized_plugins == ["tasks", "init"]
         assert "ods_external_runner" in manager_modules
         assert source_path == "/frozen/task.json"
@@ -411,36 +411,56 @@ def test_sample_owns_nested_noncontiguous_images_across_source_replacement(
 
 
 @pytest.mark.no_sim
-def test_worker_overrides_preserve_newton_device_default() -> None:
-    """Worker rendering overrides must not replace Newton's typed config."""
-    from embodichain.lab.sim import SimulationManagerCfg
+@pytest.mark.parametrize("device", [None, "cpu"])
+def test_worker_defaults_preserve_newton_physics(device: str | None) -> None:
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 
-    sim_cfg = SimulationManagerCfg(
-        physics_cfg=NewtonPhysicsCfg(num_substeps=3),
+    raw = dict(
+        id="Worker-v0",
+        robot={"uid": "robot"},
+        env={},
+        physics="newton",
+        physics_config={"num_substeps": 3},
+        device=device,
     )
-
-    _apply_worker_simulation_overrides(
-        sim_cfg,
-        {"headless": True, "renderer": "hybrid", "gpu_id": 0},
-    )
-
+    sim_cfg = config_to_cfg(raw, default_headless=True).sim_cfg
     assert isinstance(sim_cfg.physics_cfg, NewtonPhysicsCfg)
-    assert sim_cfg.device == "cuda:0"
+    assert sim_cfg.device == (device or "cuda:0")
     assert sim_cfg.physics_cfg.num_substeps == 3
+    assert sim_cfg.headless
 
 
 @pytest.mark.no_sim
-def test_worker_overrides_apply_explicit_device() -> None:
-    """An authored worker device remains an explicit runtime override."""
-    from embodichain.lab.sim import SimulationManagerCfg
-    from embodichain.lab.sim.cfg import NewtonPhysicsCfg
+@pytest.mark.parametrize("override", [False, True])
+def test_worker_preserves_composed_launch_settings(
+    tmp_path: Path, override: bool
+) -> None:
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 
-    sim_cfg = SimulationManagerCfg(physics_cfg=NewtonPhysicsCfg())
-
-    _apply_worker_simulation_overrides(sim_cfg, {"device": "cpu"})
-
-    assert sim_cfg.device == "cpu"
+    component = dict(
+        environment_id="worker",
+        physics="newton",
+        simulation={},
+        env={},
+        headless=False,
+        renderer="no-render",
+    )
+    (tmp_path / "scene.yaml").write_text(json.dumps(component))
+    raw = dict(
+        id="Worker-v0",
+        robot={"uid": "robot"},
+        environment={"component": "scene.yaml"},
+        gpu_id=2,
+    )
+    if override:
+        raw.update(headless=True, renderer="hybrid")
+    sim_cfg = config_to_cfg(
+        raw, source_path=tmp_path / "run.yaml", default_headless=True
+    ).sim_cfg
+    assert sim_cfg.headless is override
+    assert sim_cfg.render_cfg.renderer == ("hybrid" if override else "no-render")
+    assert sim_cfg.gpu_id == 2
 
 
 def _make_fake_engine(

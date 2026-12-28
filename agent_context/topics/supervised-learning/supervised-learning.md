@@ -3,7 +3,7 @@
 `embodichain.learning.sl` owns common supervised optimizer updates and offline
 training orchestration. Shared MLPs and feature normalization remain in
 `learning.models`; concrete model families and their model-specific adapters live
-in the bundled `embodichain.extensions.models` extension. Generic numerical state and geometry
+in the checkout’s `embodichain.extensions.models` extension. Generic numerical state and geometry
 operations remain in `compute`; source storage belongs to data adapters.
 
 Interactive imitation learning in `embodichain.learning.il` owns DAgger action
