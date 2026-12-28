@@ -250,7 +250,18 @@ class RobotWorldModelObjective:
         *,
         weights: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Compile the full autoregression and backward without masked indexing."""
+        """Score an autoregressive window with no masked suffixes."""
+        predicted, positions = self._predict_window(model, state, actions, contexts)
+        return self._window_loss(model, predicted, positions, target, weights)
+
+    @staticmethod
+    def _predict_window(
+        model: RobotWorldModel | KinematicWorldModel,
+        state: torch.Tensor,
+        actions: torch.Tensor,
+        contexts: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """Retain the full recurrent graph, including any shared link origins."""
         predictions = []
         origins = []
         reuse = isinstance(model, KinematicWorldModel) and model._reuse_body_positions
@@ -267,19 +278,30 @@ class RobotWorldModelObjective:
                 state = model(state, actions[:, index], context)
             predictions.append(state)
         predicted = torch.stack(predictions, 1).flatten(0, 1)
-        target = target.flatten(0, 1)
-        with torch.autocast(state.device.type, enabled=False):
-            positions = None
-            if reuse:
+        positions = None
+        if reuse:
+            with torch.autocast(state.device.type, enabled=False):
                 origins.append(model._positions(state))
                 positions = torch.stack(origins, 1).flatten(0, 1)
+        return predicted, positions
+
+    def _window_loss(
+        self,
+        model: RobotWorldModel | KinematicWorldModel,
+        predicted: torch.Tensor,
+        positions: torch.Tensor | None,
+        target: torch.Tensor,
+        weights: torch.Tensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Score predictions as one flat batch independently of the rollout."""
+        batch, horizon = target.shape[:2]
+        target = target.flatten(0, 1)
+        with torch.autocast(predicted.device.type, enabled=False):
             squared, weighted = self._step_losses(
                 model, predicted, target, weights, positions
             )
-            count = actions.shape[0] * (
-                actions.shape[1] if self.temporal_reduction == "mean" else 1
-            )
+            count = batch * (horizon if self.temporal_reduction == "mean" else 1)
             loss = weighted.sum() / count
-            by_step = squared.reshape(*actions.shape[:2], *squared.shape[1:])
+            by_step = squared.reshape(batch, horizon)
             position_error = (predicted[..., :3] - target[..., :3]).norm(dim=-1).mean()
         return loss, by_step[:, 0].mean(), by_step[:, -1].mean(), position_error

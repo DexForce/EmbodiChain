@@ -172,7 +172,7 @@ def _run_g1_state_injection_and_selected_reset(update_data_interval: int) -> Non
         del env
 
 
-def task_and_state():
+def task_and_state(**kwargs):
     urdf = """<robot name="one"><link name="root"/><link name="tip"/>
     <joint name="joint" type="revolute"><parent link="root"/><child link="tip"/>
     <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-2" upper="2"/></joint></robot>"""
@@ -185,6 +185,7 @@ def task_and_state():
         torch.tensor([[-1.0, 1.0]], dtype=scalar.dtype),
         torch.ones_like(scalar),
         ["root", "tip"],
+        **kwargs,
     )
     state = {
         "pos": torch.tensor([[0.0, 0.0, 1.0]], dtype=scalar.dtype),
@@ -293,6 +294,31 @@ def test_reference_residual_bias_and_robot_relative_goal():
         goal[..., :3],
         torch.tensor([[[2.0, 0.0, 0.0]]], dtype=action.dtype).expand(1, 10, 3),
     )
+
+
+def test_velocity_prior_and_privileged_goal_do_not_leak_root_xy() -> None:
+    task, ref = task_and_state(
+        cfg=MotionTrackingCfg(
+            velocity_feedforward=0.25, setpoint_history=True, critic_root_error=True
+        ),
+        kd_over_kp=torch.tensor([0.08], dtype=torch.float64),
+    )
+    ref["q"] = torch.full_like(ref["q"], 0.3)
+    ref["qd"] = torch.full_like(ref["q"], 5.0)
+    action = torch.full_like(ref["q"], 0.4)
+    normalized, target = task.control(
+        action, ref["q"], torch.full_like(action, 0.05), ref["qd"]
+    )
+    # q + 0.25 * (Kd/Kp) * qd + scale * residual - bias
+    torch.testing.assert_close(target, torch.full_like(action, 0.55))
+    torch.testing.assert_close(normalized, torch.full_like(action, 1.2))
+    torch.testing.assert_close(task.history_action(action, ref), normalized)
+    future = {k: v[:, None].expand(-1, 10, *v.shape[1:]) for k, v in ref.items()}
+    offset = ref["pos"].new_tensor([[1.0, -2.0, 0.0]])
+    actor, critic = task.goals({**ref, "pos": ref["pos"] + offset}, ref, future)
+    torch.testing.assert_close(actor, task.goals(ref, ref, future)[0])
+    assert actor.shape[-1] == task.goal_dim and critic.shape[-1] == task.critic_goal_dim
+    torch.testing.assert_close(critic[:, -3:], -offset)
 
 
 def test_initial_separation_preserves_clear_rows_and_unrelated_joints():

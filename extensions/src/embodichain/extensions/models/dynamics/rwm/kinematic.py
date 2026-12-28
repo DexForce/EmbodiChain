@@ -393,7 +393,7 @@ class KinematicWorldModel(nn.Module):
     def _positions(self, state: torch.Tensor) -> torch.Tensor:
         tree, _ = self._geometry(state.device)
         p, r, _, _, q, _ = _parts(state)
-        return tree.positions(p, r, q).index_select(-2, self.body_indices)
+        return tree.positions(p, r, q, link_indices=self.body_indices)
 
     def _body_error(
         self,

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import torch
@@ -105,6 +106,8 @@ def measure(
     action: torch.Tensor,
     flow: dict,
     generator: torch.Generator | None,
+    *,
+    before_publish: Callable[[], None] | None = None,
 ) -> MeasuredStep:
     """Apply the same exploration and record pre-reset successors in both paths."""
     noise = (
@@ -118,7 +121,11 @@ def measure(
         noise.masked_fill_(env.curriculum.exam_mask[:, None], 0)
     step = env.measured_step(before, action + noise)
     if "policy_action" in replay.extra_fields:
-        step.extras["policy_action"] = step.policy_action
+        step.extras["policy_action"] = (
+            step.control if env.task.cfg.setpoint_history else step.policy_action
+        )
+    if before_publish is not None:
+        before_publish()
     replay.append(
         step.state,
         step.control,

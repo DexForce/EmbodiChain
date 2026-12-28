@@ -237,24 +237,17 @@ class DifferentiableCollector:
             self.policy.get_differentiable_action,
         )
 
-        for _ in range(num_steps):
-            observation = self._flatten_observation(self._observation).clone()
-            policy_observation = (
-                self.observation_normalizer.normalize(observation)
-                if self.observation_normalizer is not None
-                else observation
-            )
+        def act(
+            policy_observation: torch.Tensor,
+            critic_observation: torch.Tensor | None = None,
+        ) -> TensorDict:
             policy_input = TensorDict(
                 {"obs": policy_observation},
                 batch_size=[self.env.num_envs],
                 device=self.device,
             )
-            critic_observation = (
-                self._critic_observation(self._observation)
-                if getattr(self.policy, "uses_separate_critic_obs", False)
-                else policy_observation
-            ).clone()
-            policy_input["critic_obs"] = critic_observation
+            if critic_observation is not None:
+                policy_input["critic_obs"] = critic_observation
             policy_output = sample_action(
                 policy_input,
                 deterministic=deterministic,
@@ -276,9 +269,43 @@ class DifferentiableCollector:
                         stats,
                     )
                 )
-            next_observation, reward, terminated, truncated, info = self.env.step(
-                action
+            return policy_output
+
+        # Some fixed-horizon models can advance from actor observations alone
+        # and score the entire trajectory at once. Only opt in when no consumer
+        # needs a completed transition between actions.
+        actor_steps = getattr(self.env, "_actor_steps", None)
+        separate = getattr(self.policy, "uses_separate_critic_obs", False)
+        batched = None
+        if (
+            actor_steps is not None
+            and getattr(self.policy, "_defer_critic_observation", False)
+            and separate
+            and self.observation_normalizer is None
+            and on_step_callback is None
+            and stop_condition is None
+        ):
+            batched = iter(actor_steps(num_steps, act))
+
+        for _ in range(num_steps):
+            observation = self._flatten_observation(self._observation).clone()
+            policy_observation = (
+                self.observation_normalizer.normalize(observation)
+                if self.observation_normalizer is not None
+                else observation
             )
+            critic_observation = (
+                self._critic_observation(self._observation)
+                if separate
+                else policy_observation
+            ).clone()
+            if batched is None:
+                policy_output = act(policy_observation, critic_observation)
+                result = self.env.step(policy_output["action"])
+            else:
+                policy_output, result = next(batched)
+                policy_output["critic_obs"] = critic_observation
+            next_observation, reward, terminated, truncated, info = result
             if info.get("requires_reset_after_backward", False):
                 raise RuntimeError(
                     "Deferred reset cannot be collected. Finish backward and reset manually."

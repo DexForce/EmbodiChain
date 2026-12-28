@@ -115,7 +115,10 @@ action gradients with the [RWM fitting example](https://github.com/DexForce/Embo
 The [motion tracking workflow](../../task/locomotion/tracking.rst) fits a
 world model from measured simulator transitions. SuperMimic uses the kinematic model.
 MimicNow enables semi-implicit integration and a body-position loss on
-tracked links. BlinkMimic, BlinkMimic 2 and XMimic v2 use structured
+tracked links. For complete windows, `workflow.execution.compile_fit`
+compiles prediction and scoring as separate regions inside the fitting
+graph. Only the supervised link positions are selected from level-wise
+forward kinematics. Gradients still span all predicted steps. BlinkMimic, BlinkMimic 2 and XMimic v2 use structured
 dynamics. All three robots share the same training and evaluation entry
 points. Frozen risk screening uses a saved policy and dynamics on training
 motions. Predictions may inform practice and actor starts. World-model

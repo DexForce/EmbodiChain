@@ -216,8 +216,10 @@ the committed policy in ``last.pt``. Full resume state and final evaluation
 can finish later. Periodic evaluation filenames count physical collections.
 
 The optional G1 BONES-SEED recipe selects structured dynamics and fits ten
-model batches per cycle through cycle 1,500, then four. The first 250 cycles
-collect and fit without actor updates. The regular MimicNow preset retains
+model batches per cycle until cycle 1,500 or 540 seconds, then four.
+The first 250 cycles collect and fit without actor updates. Averaging starts
+after 300 seconds and uses an update-based half-life. The elapsed-time
+triggers include startup and exclude downtime on resume. The regular MimicNow preset retains
 its kinematic inputs and constant rate. For a full comparison, prepare the
 same motion frames and ordering in both implementations. Set ``bank`` to that
 training corpus. Keep the held-out split separate.
@@ -226,11 +228,20 @@ training corpus. Keep the held-out split separate.
 
    cfg=$ex/mimicnow_bones_seed.yaml
    out=outputs/g1-bones-seed
-   python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" --warmup 70 --repeats 100 --output "$out-profile"
+   python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" --warmup 70 --repeats 100 --fixed-fit-schedule --output "$out-profile"
    python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
    python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
 
+Use the full training checkpoint ``latest.pt`` with ``--actor live`` or
+``--actor ema`` to compare actors without retraining. The exported
+``last.pt`` already binds one choice. Compare the mean of per-clip
+``root_xy_rmse_m`` alongside completion and coverage on the same motions.
+
 The profile records CUDA events over 100 actor updates after warmup.
+``--fixed-fit-schedule`` retains the cycle threshold and disables the timed
+fit switch for that measurement. The first three model batches read the
+previous replay snapshot while a new transition is collected. Stage intervals
+can overlap. Use the synchronized wall time for throughput.
 Use ``profile.json`` to check measured execution paths and elapsed wall time.
 The policy total includes its optimizer and critic stages. Keep profiling
 separate from timed training. To measure graph replay alone, keep the model

@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 import time
 from typing import Any
@@ -46,7 +46,7 @@ from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearn
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from ..._storage.checkpoint import evaluation_weights
 from .ema import update_ema
-from .execution import stage_path, compile_path
+from .execution import FitPipeline, stage_path, compile_path
 
 __all__: list[str] = []
 
@@ -73,6 +73,7 @@ class _GraphWorldLearner(SupervisedLearner):
     """Replay only complete RWM windows. Adam and all update checks stay eager."""
 
     _graph: CUDAGraphCallable | None = None
+    compile_fit: bool = False
 
     graph_status: str = "not_run"
 
@@ -96,6 +97,16 @@ class _GraphWorldLearner(SupervisedLearner):
             else None
         )
 
+        predict, score = objective._predict_window, objective._window_loss
+        if self.compile_fit:
+            # The outer graph owns input storage and captures both backward
+            # regions. Keep Inductor's nested CUDA Graphs disabled.
+            options = {"triton.cudagraphs": False}
+            predict = torch.compile(
+                predict, fullgraph=True, dynamic=False, options=options
+            )
+            score = torch.compile(score, fullgraph=True, dynamic=False, options=options)
+
         def gradients(
             state: torch.Tensor,
             actions: torch.Tensor,
@@ -108,8 +119,17 @@ class _GraphWorldLearner(SupervisedLearner):
             torch.Tensor,
             tuple[torch.Tensor, ...],
         ]:
-            loss, first, last, position = objective._complete_loss(
-                model, state, actions, contexts, targets, weights=weights
+            if self.compile_fit:
+                # Replay starts are strided views (windows[:, 0]). Warm up
+                # with the same layout as the graph's cloned inputs so
+                # Dynamo never has to recompile during capture.
+                state = state.contiguous()
+                actions = actions.contiguous()
+                contexts = contexts.contiguous()
+                targets = targets.contiguous()
+            predicted, positions = predict(model, state, actions, contexts)
+            loss, first, last, position = score(
+                model, predicted, positions, targets, weights
             )
             # Return the gradients as graph outputs. The learner clears .grad
             # before each update, including on replay when Python does not run.
@@ -141,6 +161,8 @@ class _GraphWorldLearner(SupervisedLearner):
         self.graph_status = (
             "cuda_graph" if self._graph.is_captured else "eager (warming up)"
         )
+        if self.compile_fit:
+            self.graph_status += f" + {compile_path('default')}"
         for parameter, grad in zip(self.model.parameters(), grads, strict=True):
             parameter.grad = grad
         return LossResult(
@@ -152,8 +174,38 @@ class _GraphWorldLearner(SupervisedLearner):
         )
 
 
+class _TrainingClock:
+    """Accumulate invocation wall seconds without charging stopped time on resume."""
+
+    def __init__(self, started: float) -> None:
+        self.started = started
+        self.carried = 0.0
+        self.last_ema = 0.0
+
+    def elapsed(self, now: float) -> float:
+        return self.carried + (now - self.started)
+
+    def state_dict(self) -> dict:
+        return dict(elapsed=self.elapsed(time.perf_counter()), last_ema=self.last_ema)
+
+    def validate_state_dict(self, state: dict) -> None:
+        if (
+            state.keys() != {"elapsed", "last_ema"}
+            or any(type(v) not in (int, float) for v in state.values())
+            or not 0 <= state["last_ema"] <= state["elapsed"] < float("inf")
+        ):
+            raise ValueError("Invalid training wall clock")
+
+    def load_state_dict(self, state: dict) -> None:
+        self.validate_state_dict(state)
+        self.carried, self.last_ema = state["elapsed"], state["last_ema"]
+
+
 class OnlineWorld(ABC):
     """Shared online RWM cycle over measured transitions and imagined rollouts."""
+
+    wall_clock: _TrainingClock | None = None
+    _pipeline: FitPipeline | None = None
 
     def setup_world(
         self,
@@ -163,8 +215,15 @@ class OnlineWorld(ABC):
     ) -> None:
         """Bind the supervised learner, replay and fractional collection schedule."""
         flow = self.workflow
+        ema = flow["method"]["ema"]
+        if flow.get("wm_switch_seconds") or (
+            ema["enabled"] and (ema["start_seconds"] or ema["half_life_seconds"])
+        ):
+            self.wall_clock = _TrainingClock(self.invocation_started)
         device = self.env.device
         execution = flow["execution"]
+        if execution["overlap_collection"] and device.type == "cuda":
+            self._pipeline = FitPipeline(device)
         use_graph = execution["fit_cuda_graph"] and device.type == "cuda"
         self.compile_mode = execution["compile_mode"]
         wm = flow["method"]["world_model"]
@@ -197,6 +256,8 @@ class OnlineWorld(ABC):
             ),
             max_grad_norm=1.0,
         )
+        if use_graph:
+            self.learner.compile_fit = execution["compile_fit"]
         self.replay = replay
         self.schedule = OnlineModelBasedSchedule(
             OnlineModelBasedScheduleCfg(
@@ -205,6 +266,7 @@ class OnlineWorld(ABC):
                 model_updates_per_cycle=flow["wm_batches"],
                 model_only_cycles=flow.get("wm_only_cycles", 0),
                 switch_cycle=flow.get("wm_switch_cycle", 0),
+                switch_seconds=flow.get("wm_switch_seconds", 0.0),
                 later_model_updates=flow.get("wm_batches_after_switch", 0),
             )
         )
@@ -236,6 +298,8 @@ class OnlineWorld(ABC):
 
         return dict(
             compile_mode=self.compile_mode,
+            overlapped_collections=self._pipeline.steps if self._pipeline else 0,
+            actor_geometry=execution["actor_geometry"],
             collection_compile_mode=self.env.motion_cfg.compile_mode,
             fit=(
                 stage_path(
@@ -290,7 +354,7 @@ class OnlineWorld(ABC):
         ]
 
     @abstractmethod
-    def collect(self) -> int:
+    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
         """Append one batch of measured transitions and return the batch size."""
         ...
 
@@ -299,7 +363,7 @@ class OnlineWorld(ABC):
         while self.replay.size < self.workflow["prefill_steps"]:
             self.schedule.collect(self.collect, prefill=True)
 
-    def update_model(self) -> dict[str, float]:
+    def update_model(self, *, batch_index: int | None = None) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
         start = time.perf_counter()
         cfg = self.workflow
@@ -312,7 +376,8 @@ class OnlineWorld(ABC):
         else:
             refresh = (
                 self.schedule.cycles % self.norm_update_every == 0
-                and self.schedule.batch_index == 0
+                and (self.schedule.batch_index if batch_index is None else batch_index)
+                == 0
             )
         if refresh:
             fields = ["state", "action", "next_state"]
@@ -335,7 +400,17 @@ class OnlineWorld(ABC):
         skipped = bool(metrics.get("skipped_update", 0))
         if not skipped:
             self._actor_stepped = True
-        update_ema(self.learning.ema, self.policy.actor, skipped=skipped)
+        clock = self.wall_clock
+        update_ema(
+            self.learning.ema,
+            self.policy.actor,
+            skipped=skipped,
+            cfg=self.workflow["method"]["ema"],
+            elapsed=clock.elapsed(start) if clock else 0.0,
+            previous=clock.last_ema if clock else 0.0,
+        )
+        if clock and self.learning.ema is not None and not skipped:
+            clock.last_ema = clock.elapsed(start)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("apg", elapsed)
         self.phase_times["apg"] += elapsed
@@ -346,4 +421,47 @@ class OnlineWorld(ABC):
     def advance(self) -> dict:
         """Perform one physical collection and the scheduled learning updates."""
         self.learning.update_rates(self.schedule, self._rates, self.algorithm.optimizer)
-        return self.schedule.step(self.collect, self.update_model, self.update_policy)
+        elapsed = (
+            self.wall_clock.elapsed(time.perf_counter()) if self.wall_clock else None
+        )
+        staged = self.workflow.get("wm_staged_batches", 0)
+        schedule = self.schedule
+        collect, update = self.collect, self.update_model
+        if staged and schedule.credit + schedule.cfg.updates_per_collect >= 1.0 - 1e-12:
+            # The staged batches always sample the last committed ring, even
+            # during warmup or on CPU. Concurrency does not change the draw order.
+            def fit() -> list[dict]:
+                return [self.update_model(batch_index=i) for i in range(staged)]
+
+            if self._pipeline is not None and self._ready_to_overlap():
+                count, metrics = self._pipeline.run(self.collect, fit)
+            else:
+                metrics, count = fit(), self.collect()
+
+            def collected() -> int:
+                return count
+
+            def fitted() -> dict:
+                i = schedule.batch_index
+                return metrics[i] if i < staged else self.update_model()
+
+            collect, update = collected, fitted
+        return schedule.step(
+            collect, update, self.update_policy, elapsed_seconds=elapsed
+        )
+
+    def _ready_to_overlap(self) -> bool:
+        """Keep global CUDA capture out of the concurrent region."""
+        execution = self.workflow["execution"]
+        return (
+            (
+                not execution["fit_cuda_graph"]
+                or self.learner.graph_status.startswith("cuda_graph")
+            )
+            and (
+                not execution["replay_cuda_graph"]
+                or self.learning.replay_status == "cuda_graph"
+            )
+            and getattr(self.learner.optimizer, "graph_status", "cuda_graph")
+            == "cuda_graph"
+        )

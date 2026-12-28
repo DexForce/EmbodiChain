@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from copy import deepcopy
+from functools import partial
 import json
 from pathlib import Path
 import time
@@ -35,6 +36,7 @@ def screen_checkpoint(
     pre_roll: int = 100,
     start_gap: float | None = None,
     graph: bool = True,
+    actor: str | None = None,
 ) -> dict:
     """Estimate risk on every training clip using frozen FP32 actor and dynamics.
 
@@ -45,13 +47,16 @@ def screen_checkpoint(
         pre_roll: Additional context transitions before each scored window.
         start_gap: Optional override of initial leg clearance in metres.
         graph: Capture a fixed-width CUDA prediction step.
+        actor: Optional live or EMA actor in place of the configured evaluation actor.
 
     Returns:
         Per-clip peak risk, zero-based peak and practice frames, peak body error in
         metres, elapsed prediction time and identity for matched physical scoring.
     """
     cfg = ScreenCfg(batch=batch, segment=segment, pre_roll=pre_roll, graph=graph)
-    state, checkpoint_digest = load_scored_checkpoint(checkpoint, load_evaluation_state)
+    state, checkpoint_digest = load_scored_checkpoint(
+        checkpoint, partial(load_evaluation_state, actor=actor)
+    )
     if state["purpose"] != "training":
         raise ValueError("Screening requires a full training checkpoint with dynamics")
     gym, flow = deepcopy(state["gym_config"]), deepcopy(state["config"]["workflow"])
@@ -88,6 +93,7 @@ def screen_checkpoint(
         torch.cuda.reset_peak_memory_stats(env.device)
         start = time.perf_counter()
         result = MotionScreen(env, model, policy.actor, cfg).run()
+        assert result.body_error is not None
         risk, frame, practice, error = (
             result.risk.tolist(),
             (result.peak_frame - m.starts).tolist(),
@@ -97,6 +103,7 @@ def screen_checkpoint(
         seconds = time.perf_counter() - start
         return dict(
             checkpoint_sha256=checkpoint_digest,
+            actor_source=state["actor_source"],
             corpus_digest=digest,
             motion_digest=m.content_digest,
             start_gap=env.motion_cfg.start_gap,
@@ -136,6 +143,11 @@ def main() -> None:
     """Score a training checkpoint and optionally validate its ranking."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
+    parser.add_argument(
+        "--actor",
+        choices=("live", "ema"),
+        help="Override the evaluation actor in a full training checkpoint",
+    )
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--physical", type=Path)
     parser.add_argument("--historical", type=Path)
@@ -156,6 +168,7 @@ def main() -> None:
         parser.error("Use a separate output path")
     result = screen_checkpoint(
         args.checkpoint,
+        actor=args.actor,
         batch=args.batch,
         segment=args.segment,
         pre_roll=args.pre_roll,

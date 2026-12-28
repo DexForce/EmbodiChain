@@ -34,7 +34,8 @@ class OnlineModelBasedScheduleCfg:
     The initial warmup consumes a fixed replay. Within the online schedule,
     the first ``model_only_cycles`` still collect fresh transitions. From
     ``switch_cycle`` (zero-based), an optional second model budget applies.
-    Leave both switch fields at zero to keep a constant model budget.
+    A wall-time switch uses the caller's cumulative elapsed seconds. The
+    first threshold reached wins. Leave both at zero for a constant budget.
     """
 
     warmup_updates: int = 500
@@ -43,6 +44,7 @@ class OnlineModelBasedScheduleCfg:
     model_only_cycles: int = 0
     switch_cycle: int = 0
     later_model_updates: int = 0
+    switch_seconds: float = 0.0
 
 
 class OnlineModelBasedSchedule:
@@ -67,10 +69,13 @@ class OnlineModelBasedSchedule:
                     cfg.later_model_updates,
                 )
             )
-            or bool(cfg.switch_cycle) != bool(cfg.later_model_updates)
+            or type(cfg.switch_seconds) not in (int, float)
+            or not 0 <= cfg.switch_seconds < math.inf
+            or bool(cfg.switch_cycle or cfg.switch_seconds)
+            != bool(cfg.later_model_updates)
             or (
                 cfg.model_updates_per_cycle == 0
-                and (cfg.model_only_cycles or cfg.switch_cycle)
+                and (cfg.model_only_cycles or cfg.later_model_updates)
             )
             or not math.isfinite(cfg.updates_per_collect)
             or cfg.updates_per_collect <= 0
@@ -81,6 +86,7 @@ class OnlineModelBasedSchedule:
         self.warmup_updates = self.model_updates = self.policy_updates = 0
         self.credit = 0.0
         self.cycles = 0
+        self.late_cycles = 0
         self.batch_index = 0
 
     def collect(self, callback: Callable[[], int], *, prefill: bool = False) -> None:
@@ -102,10 +108,23 @@ class OnlineModelBasedSchedule:
         collect: Callable[[], int],
         update_model: Callable[[], dict[str, float]],
         update_policy: Callable[[], dict[str, float]],
+        *,
+        elapsed_seconds: float | None = None,
     ) -> dict[str, float]:
         """Collect once and execute the due model/policy cycles in dependency order."""
         if self.warmup_updates != self.cfg.warmup_updates:
             raise RuntimeError("Complete model warmup before online learning.")
+        cfg = self.cfg
+        timed_due = False
+        if cfg.switch_seconds:
+            if (
+                type(elapsed_seconds) not in (int, float)
+                or not 0 <= elapsed_seconds < math.inf
+            ):
+                raise ValueError(
+                    "A timed schedule requires nonnegative elapsed seconds."
+                )
+            timed_due = elapsed_seconds >= cfg.switch_seconds
         self.collect(collect)
         self.credit += self.cfg.updates_per_collect
         metrics: dict[str, float] = {}
@@ -118,12 +137,12 @@ class OnlineModelBasedSchedule:
                 samples[name] = samples.get(name, 0) + 1
 
         while self.credit >= 1.0 - 1e-12:
-            cfg = self.cfg
-            batches = (
-                cfg.later_model_updates
-                if cfg.switch_cycle and self.cycles >= cfg.switch_cycle
-                else cfg.model_updates_per_cycle
+            late = (
+                self.late_cycles > 0
+                or (cfg.switch_cycle > 0 and self.cycles >= cfg.switch_cycle)
+                or timed_due
             )
+            batches = cfg.later_model_updates if late else cfg.model_updates_per_cycle
             for self.batch_index in range(batches):
                 merge("wm/", update_model())
                 self.model_updates += 1
@@ -132,6 +151,7 @@ class OnlineModelBasedSchedule:
                 merge("apg/", update_policy())
                 self.policy_updates += 1
             self.cycles += 1
+            self.late_cycles += int(late)
             self.credit = max(0.0, self.credit - 1.0)
         self.iterations += 1
         return {key: value / samples[key] for key, value in metrics.items()}
@@ -141,7 +161,9 @@ class OnlineModelBasedSchedule:
         config = self.cfg.to_dict()
         # A constant schedule needs only its policy count. Record the extra
         # progress and settings only when at least one phase is enabled.
-        phases = self.cfg.model_only_cycles or self.cfg.switch_cycle
+        phases = self.cfg.model_only_cycles or self.cfg.later_model_updates
+        if not self.cfg.switch_seconds:
+            del config["switch_seconds"]
         if not phases:
             for name in ("model_only_cycles", "switch_cycle", "later_model_updates"):
                 del config[name]
@@ -157,6 +179,10 @@ class OnlineModelBasedSchedule:
         )
         if phases:
             state["cycles"] = self.cycles
+        if self.cfg.switch_seconds:
+            # Unlike an iteration threshold, this boundary cannot be reconstructed
+            # from the number of completed collections.
+            state["late_cycles"] = self.late_cycles
         return state
 
     def validate_state_dict(self, state: Mapping[str, Any]) -> None:
@@ -171,14 +197,16 @@ class OnlineModelBasedSchedule:
                 )
         cycles = state.get("cycles", state["policy_updates"])
         cfg = self.cfg
-        late = max(0, cycles - cfg.switch_cycle) if cfg.switch_cycle else 0
+        required = max(0, cycles - cfg.switch_cycle) if cfg.switch_cycle else 0
+        late = state.get("late_cycles", required)
         expected_fits = (
             state["warmup_updates"]
             + (cycles - late) * cfg.model_updates_per_cycle
             + late * cfg.later_model_updates
         )
         if (
-            state["model_updates"] != expected_fits
+            not required <= late <= cycles
+            or state["model_updates"] != expected_fits
             or state["policy_updates"] != max(0, cycles - cfg.model_only_cycles)
             or not 0 <= state["credit"] < 1
             or not math.isclose(
@@ -195,6 +223,10 @@ class OnlineModelBasedSchedule:
         """Restore completed update counters and fractional scheduling credit."""
         self.validate_state_dict(state)
         self.cycles = state.get("cycles", state["policy_updates"])
+        self.late_cycles = state.get(
+            "late_cycles",
+            max(0, self.cycles - self.cfg.switch_cycle) if self.cfg.switch_cycle else 0,
+        )
         for key, value in state.items():
-            if key not in {"config", "cycles"}:
+            if key not in {"config", "cycles", "late_cycles"}:
                 setattr(self, key, value)

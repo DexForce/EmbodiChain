@@ -184,9 +184,12 @@ class TreeKinematics:
         self._axis_skew_squared = self._axis_skew @ self._axis_skew
         self._identity = torch.eye(3, device=self.device, dtype=dtype)
         self._levels = []
+        self._has_prismatic = any(slides)
+        self._level_rotations = []
         previous_level = [0]
         level_order = [0]
-        for level in range(1, max(depth) + 1):
+        deepest = max(depth)
+        for level in range(1, deepest + 1):
             selected = [i for i, d in enumerate(depth) if d == level]
             children = torch.tensor(selected, device=self.device)
             parents = torch.tensor(
@@ -204,6 +207,16 @@ class TreeKinematics:
                     self._revolute[children],
                 )
             )
+            # Position-only supervision needs rotations down to the parents of
+            # the deepest links. Select constant geometry once, before capture.
+            if level < deepest:
+                self._level_rotations.append(
+                    (
+                        self._rotations[children],
+                        self._axis_skew[children],
+                        self._axis_skew_squared[children],
+                    )
+                )
             level_order.extend(selected)
             previous_level = selected
         self._link_order = torch.tensor(
@@ -250,14 +263,44 @@ class TreeKinematics:
         )
 
     def positions(
-        self, position: torch.Tensor, rotation: torch.Tensor, qpos: torch.Tensor
+        self,
+        position: torch.Tensor,
+        rotation: torch.Tensor,
+        qpos: torch.Tensor,
+        *,
+        link_indices: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Return differentiable world link origins without propagating velocities.
 
-        Uses the same batch dimensions, joint order and link order as :meth:`evaluate`.
+        Args:
+            position: World root origins shaped ``(..., 3)``.
+            rotation: Root-to-world matrices shaped ``(..., 3, 3)``.
+            qpos: Joint coordinates in the same order as :meth:`evaluate`.
+            link_indices: Optional device indices from :meth:`link_indices`.
+
+        Returns:
+            Positions shaped ``(..., links, 3)`` in the requested order, or
+            all links in tree order when no indices are supplied.
         """
         p, _, _, _ = self._propagate(position, rotation, qpos, None)
-        return torch.cat(p, -2).index_select(-2, self._link_order)
+        order = self._link_order
+        if link_indices is not None:
+            order = order.index_select(0, link_indices)
+        return torch.cat(p, -2).index_select(-2, order)
+
+    def _relative_rotation(
+        self,
+        angles: torch.Tensor,
+        fixed: torch.Tensor,
+        skew: torch.Tensor,
+        skew_squared: torch.Tensor,
+    ) -> torch.Tensor:
+        local = (
+            self._identity
+            + angles.sin()[..., None, None] * skew
+            + (2 * (angles * 0.5).sin().square())[..., None, None] * skew_squared
+        )
+        return matrix_product(fixed, local)
 
     def _propagate(
         self,
@@ -280,35 +323,47 @@ class TreeKinematics:
             raise ValueError("Kinematics inputs must share model device and dtype")
         # The final column supplies zero motion to fixed joints.
         q = torch.cat((qpos, torch.zeros_like(qpos[..., :1])), -1)
-        # Axes are constant and already normalized. Evaluate joint rotations
-        # together; only the parent-to-child propagation depends on tree depth.
-        angles = q.index_select(-1, self._joint_ids) * self._revolute
-        local_rotation = (
-            self._identity
-            + angles.sin()[..., None, None] * self._axis_skew
-            + (2 * (angles * 0.5).sin().square())[..., None, None]
-            * self._axis_skew_squared
-        )
-        relative_rotation = matrix_product(self._rotations, local_rotation)
         p, r = [position.unsqueeze(-2)], [rotation.unsqueeze(-3)]
         v, w = [], []
         if velocities is not None:
+            # Full link states use the rotations of every joint. Keep their
+            # batched evaluation for the policy and simulation path.
+            relative_rotation = self._relative_rotation(
+                q.index_select(-1, self._joint_ids) * self._revolute,
+                self._rotations,
+                self._axis_skew,
+                self._axis_skew_squared,
+            )
             linear, angular, qvel = velocities
             v.append(linear.unsqueeze(-2))
             w.append(angular.unsqueeze(-2))
             dq = torch.cat((qvel, torch.zeros_like(qvel[..., :1])), -1)
-        for children, parents, joints, offsets, axes, slide, revolute in self._levels:
+        for depth, level in enumerate(self._levels):
+            children, parents, joints, offsets, axes, slide, revolute = level
             parent_r = r[-1].index_select(-3, parents)
-            axis_world = matrix_vector_product(parent_r, axes)
-            translation = matrix_vector_product(parent_r, offsets) + axis_world * (
-                q.index_select(-1, joints) * slide
-            ).unsqueeze(-1)
+            translation = matrix_vector_product(parent_r, offsets)
+            # A single-level revolute tree has constant link origins. Retain
+            # its zero derivative with respect to joint positions.
+            if velocities is not None or self._has_prismatic or len(self._levels) == 1:
+                axis_world = matrix_vector_product(parent_r, axes)
+                translation = translation + axis_world * (
+                    q.index_select(-1, joints) * slide
+                ).unsqueeze(-1)
             p.append(p[-1].index_select(-2, parents) + translation)
+            if velocities is None:
+                if depth == len(self._level_rotations):
+                    break
+                # Gathering from a full batched rotation tensor at every
+                # depth would scatter a full-tree gradient for each gather.
+                angles = q.index_select(-1, joints)
+                if self._has_prismatic:
+                    angles = angles * revolute
+                local = self._relative_rotation(angles, *self._level_rotations[depth])
+                r.append(matrix_product(parent_r, local))
+                continue
             r.append(
                 matrix_product(parent_r, relative_rotation.index_select(-3, children))
             )
-            if velocities is None:
-                continue
             velocity = dq.index_select(-1, joints)
             parent_w = w[-1].index_select(-2, parents)
             v.append(

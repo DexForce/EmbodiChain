@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -183,6 +184,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             horizon=flow["horizon"],
             compile_mode=flow["execution"]["compile_mode"],
             observation_noise=e.motion_cfg.observation_noise,
+            actor_geometry=flow["execution"]["actor_geometry"],
+            adjoint_clip=flow["method"]["adjoint_clip"],
             model=self.model,
             motion=e.motion,
             task=e.task,
@@ -242,7 +245,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         )
 
     @torch.no_grad()
-    def collect(self) -> int:
+    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
         """Collect with the live actor and update measured observation statistics."""
         start = time.perf_counter()
         # Physical data are copied into replay before the next learning phase.
@@ -262,6 +265,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             action,
             self.workflow,
             self.paired_generators.get("exploration"),
+            before_publish=before_publish,
         )
         collection.record(before, step, self.schedule.policy_updates)
         self.invalid_transitions += int((~step.extras["usable"]).sum())
@@ -388,8 +392,10 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         max_wall_seconds: float | None = None,
     ) -> dict:
         config = self.workflow
+        start = self.invocation_started if started_at is None else started_at
+        if self.wall_clock is not None:
+            self.wall_clock.started = start
         if max_wall_seconds is not None:
-            start = self.invocation_started if started_at is None else started_at
             self.practice.wall_fallback = start + max_wall_seconds * 0.8
             self.practice.deadline = start + max_wall_seconds
         try:
@@ -452,6 +458,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return result
 
     def close(self) -> None:
+        if self._pipeline is not None:
+            self._pipeline.close()
         if self.imagined is not None:
             self.imagined.close()
         self.env.close()

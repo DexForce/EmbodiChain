@@ -53,6 +53,7 @@ class _Window:
         self.events = defaultdict(list)
         self.start = None
         self.wall = None
+        self.origin = torch.cuda.Event(enable_timing=True)
 
     def watch(self, stack: ExitStack, owner: type, name: str, stage: str) -> None:
         call = getattr(owner, name)
@@ -76,6 +77,7 @@ class _Window:
         def iteration(session: MotionTraining) -> dict:
             if self.start is None and session.schedule.policy_updates == self.first:
                 torch.cuda.synchronize()
+                self.origin.record()
                 self.start = time.perf_counter()
             stats = step(session)
             if session.schedule.policy_updates == self.last:
@@ -107,6 +109,27 @@ class _Window:
                 for total, child in zip(samples[whole], samples[part], strict=True)
             ]
         del samples["finish"]
+
+        # A collection can wait for its concurrent fit before appending.
+        # Intersect the disjoint intervals within each stage. This is elapsed
+        # event overlap (including waits), not the amount of time saved.
+        def intervals(key: str) -> list[tuple[float, float]]:
+            return [
+                (self.origin.elapsed_time(a), self.origin.elapsed_time(b))
+                for a, b in self.events[key]
+            ]
+
+        fits = intervals("fit")
+        overlap = 0.0
+        i = 0
+        for begin, end in intervals("collection"):
+            while i < len(fits) and fits[i][1] <= begin:
+                i += 1
+            j = i
+            while j < len(fits) and fits[j][0] < end:
+                a, b = fits[j]
+                overlap += max(0.0, min(end, b) - max(begin, a))
+                j += 1
         return dict(
             gpu=torch.cuda.get_device_name(),
             torch=str(torch.__version__),
@@ -115,6 +138,7 @@ class _Window:
             warmup_updates=self.first,
             policy_updates=self.last - self.first,
             wall_s=self.wall,
+            collection_fit_overlap_ms=overlap,
             stage_ms={
                 key: dict(
                     mean=statistics.fmean(v), median=statistics.median(v), samples=v
@@ -132,14 +156,25 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--warmup", type=int, default=70)
     parser.add_argument("--repeats", type=int, default=100)
+    parser.add_argument(
+        "--fixed-fit-schedule",
+        action="store_true",
+        help="Ignore the timed fit switch during profiling and retain the cycle schedule.",
+    )
     args = parser.parse_args()
     if args.warmup < 1 or args.repeats < 1 or not torch.cuda.is_available():
         parser.error("Expected CUDA and positive warmup and repeat counts")
+    recipe = load_config(args.config)
+    if args.fixed_fit_schedule:
+        flow = recipe["workflow"]
+        flow.pop("wm_switch_seconds", None)
+        if not flow.get("wm_switch_cycle"):
+            flow.pop("wm_batches_after_switch", None)
     window = _Window(args.warmup, args.repeats)
     with ExitStack() as stack:
         window.attach(stack)
         result = train(
-            load_config(args.config),
+            recipe,
             config_path=args.config,
             output=args.output,
             corpus=args.corpus,

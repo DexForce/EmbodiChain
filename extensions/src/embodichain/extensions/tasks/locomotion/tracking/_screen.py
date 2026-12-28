@@ -26,7 +26,7 @@ class ScreenResult(NamedTuple):
     risk: torch.Tensor
     peak_frame: torch.Tensor
     practice_frame: torch.Tensor
-    body_error: torch.Tensor
+    body_error: torch.Tensor | None
 
 
 def _jobs(lengths: list[int], cfg: ScreenCfg) -> list[tuple[int, int, int, int]]:
@@ -46,9 +46,16 @@ class MotionScreen:
     """Cache a fixed-width step graph and a length-bucketed plan for one training bank."""
 
     def __init__(
-        self, env: Any, model: torch.nn.Module, actor: torch.nn.Module, cfg: ScreenCfg
+        self,
+        env: Any,
+        model: torch.nn.Module,
+        actor: torch.nn.Module,
+        cfg: ScreenCfg,
+        *,
+        measure_body: bool = True,
     ) -> None:
         self.motion, self.task = env.motion, env.task
+        self.measure_body = measure_body
         m = self.motion
         self.actor, self.model = actor, model
         self.context_dim = env.context_dim
@@ -75,39 +82,61 @@ class MotionScreen:
         context: torch.Tensor,
         frame: torch.Tensor,
         end: torch.Tensor,
-    ) -> tuple[torch.Tensor, ...]:
+        clip_last: torch.Tensor,
+    ) -> tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor | None
+    ]:
         m, task = self.motion, self.task
         state = unpack_robot_state(packed)
-        reference = m.frame(frame)
-        future = m.future(frame, task.future_offsets)
+        # Query one contiguous block. A window ends before the clip in general:
+        # hold the command at the window boundary but preview through the clip.
+        offsets = torch.minimum(
+            frame[:, None] + task.future_offsets, clip_last[:, None]
+        )
+        frames = m.frame(
+            torch.cat(
+                (frame[:, None], torch.minimum(frame + 1, end)[:, None], offsets), 1
+            )
+        )
+        reference = {k: v[:, 0] for k, v in frames.items()}
+        successor = {k: v[:, 1] for k, v in frames.items()}
+        future = {k: v[:, 2:] for k, v in frames.items()}
         goal = task.goal(
             state,
             future,
             position_frame=reference if task.reference_displacement else None,
         )
         action = self.actor(torch.cat((history.flatten(1), goal), -1))
-        successor = m.frame(torch.minimum(frame + 1, end))
         bias = context[:, 1 : 1 + task.dof]
-        control, _ = task.control(action, successor["q"], bias)
+        control, _ = task.control(action, successor["q"], bias, successor["qd"])
         predicted = self.model(packed, control, context)
         nxt = unpack_robot_state(predicted)
-        obs = task.observation(nxt, action, bias, successor)
+        remembered = control if task.cfg.setpoint_history else action
+        obs = task.observation(nxt, remembered, bias, successor)
         history = torch.cat((history[:, 1:], obs[:, None]), 1)
         risk = task.failure_margin(nxt, successor)
-        body = task.tracking_errors(nxt, successor)["body_pos"].sqrt()
         finite = (
             torch.isfinite(history).all((1, 2))
             & torch.isfinite(action).all(1)
-            & torch.isfinite(predicted).all(1)
-            & torch.isfinite(body)
+            & torch.isfinite(control).all(1)
+            # Reject nonfinite states and values that overflow squared distances
+            # even when the training caller does not request body diagnostics.
+            & torch.isfinite(predicted.square().sum(1))
             & torch.isfinite(risk)
         )
+        # Practice consumes only the root margin and crossing frames. Full
+        # diagnostics also need two FK passes for every scored transition.
+        body = None
+        if self.measure_body:
+            body = task.tracking_errors(nxt, successor)["body_pos"].sqrt()
+            finite = finite & torch.isfinite(body)
+            body = torch.where(finite, body, 0.0)
         return (
             predicted,
             history,
-            action,
+            remembered,
             torch.where(finite, risk, 2.0),
-            torch.where(finite, body, 0.0),
+            body,
         )
 
     @torch.no_grad()
@@ -118,7 +147,7 @@ class MotionScreen:
         risk = torch.full_like(m.starts, -1, dtype=torch.float32)
         peak = m.ends.clone()
         first = m.ends.clone()
-        body = torch.zeros_like(risk)
+        body = torch.zeros_like(risk) if self.measure_body else None
         for jobs, horizon in zip(
             self.jobs.split(self.batch), self.horizons, strict=True
         ):
@@ -152,7 +181,7 @@ class MotionScreen:
                 if i % 32 == 31 and not bool(active.any()):
                     break
                 packed, history, action, margin, dist = self.step(
-                    packed, history, context, frame, end
+                    packed, history, context, frame, end, clip_last
                 )
                 frame = torch.minimum(frame + 1, end)
                 # A failure during run-up is itself evidence on this same clip.
@@ -160,7 +189,8 @@ class MotionScreen:
                 better = score & (margin > worst)
                 worst = torch.where(better, margin, worst)
                 where = torch.where(better, frame, where)
-                error = torch.where(score, torch.maximum(error, dist), error)
+                if dist is not None:
+                    error = torch.where(score, torch.maximum(error, dist), error)
                 active = active & (margin <= 1)
                 if store is not None and i % 16 == 0:
                     store(
@@ -178,7 +208,8 @@ class MotionScreen:
             clip = clip[:n]
             previous = risk[clip]
             risk.scatter_reduce_(0, clip, worst[:n], "amax")
-            body.scatter_reduce_(0, clip, error[:n], "amax")
+            if body is not None:
+                body.scatter_reduce_(0, clip, error[:n], "amax")
             # Each window stops at its first crossing. Later windows may
             # score higher even though a physical attempt would already be over.
             crossing = torch.where(worst[:n] > 1, where[:n], m.ends[clip])

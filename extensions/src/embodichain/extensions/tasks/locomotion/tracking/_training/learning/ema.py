@@ -6,11 +6,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import torch
 
 __all__: list[str] = []
+
+
+def _averager(decay: float) -> Callable:
+    blend = torch.optim.swa_utils.get_ema_multi_avg_fn(decay)
+
+    def average(
+        target: list[torch.Tensor], source: list[torch.Tensor], step: torch.Tensor
+    ) -> None:
+        # AveragedModel groups buffers by dtype. Reflection permutations are
+        # discrete indices. Floating-point interpolation can change even identical IDs.
+        if decay and target[0].is_floating_point():
+            blend(target, source, step)
+        else:
+            torch._foreach_copy_(target, source)
+
+    return average
 
 
 def build_ema(
@@ -19,23 +36,10 @@ def build_ema(
     """Copy the actor only after the initial weight projection."""
     if not cfg["enabled"]:
         return None
-    blend = torch.optim.swa_utils.get_ema_multi_avg_fn(cfg["decay"])
-
-    def average(
-        target: list[torch.Tensor], source: list[torch.Tensor], step: torch.Tensor
-    ) -> None:
-        # AveragedModel groups buffers by dtype. Reflection permutations are
-        # discrete indices. Floating-point interpolation can change even identical IDs.
-        if target[0].is_floating_point():
-            blend(target, source, step)
-        else:
-            for dst, src in zip(target, source, strict=True):
-                dst.copy_(src)
-
     return torch.optim.swa_utils.AveragedModel(
         actor,
         use_buffers=cfg["use_buffers"],
-        multi_avg_fn=average,
+        multi_avg_fn=_averager(cfg["decay"]),
     )
 
 
@@ -44,10 +48,24 @@ def update_ema(
     actor: torch.nn.Module,
     *,
     skipped: bool,
+    cfg: dict,
+    elapsed: float = 0.0,
+    previous: float = 0.0,
 ) -> None:
-    """Average successful projected steps, excluding failed optimizer attempts."""
-    if ema is not None and not skipped:
-        ema.update_parameters(actor)
+    """Copy live until the delay expires, then blend only successful updates."""
+    if ema is None or skipped:
+        return
+    start = cfg.get("start_seconds", 0.0)
+    half_life = cfg.get("half_life_seconds", 0.0)
+    if start or half_life:
+        decay = cfg["decay"]
+        if elapsed < start:
+            decay = 0.0
+        elif half_life:
+            # A step crossing the boundary contributes only its post-delay time.
+            decay = 0.5 ** ((elapsed - max(previous, start)) / half_life)
+        ema.multi_avg_fn = _averager(decay)
+    ema.update_parameters(actor)
 
 
 def actor_for(session: Any, source: str) -> torch.nn.Module:

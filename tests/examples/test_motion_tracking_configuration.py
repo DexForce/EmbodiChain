@@ -321,7 +321,9 @@ def test_scored_checkpoint_identifies_loaded_weights_during_atomic_replacement(
     assert state["actor"].item() == 1 and digest == expected
 
 
-def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tmp_path):
+def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
+    tmp_path, monkeypatch
+):
     """Scoring latest.pt and a numbered snapshot must select the same actor."""
     import torch
 
@@ -374,14 +376,27 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(tm
     from embodichain.extensions.tasks.locomotion.tracking.evaluation.runner import (
         evaluate,
     )
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import physical
 
     state["gym_config"] = {
         "id": "MotionTrackingRL-v1",
+        "physics_config": {},
         "env": {"extensions": {"motion_tracking": {"profile": "unitree/g1"}}},
     }
+    state["identity"].update(policy={}, wm={})
     torch.save(state, path)
     with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
         evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
+
+    def replay(*args, state, **kwargs):
+        return {"identity": {}, "count": state["policy"]["actor.count"].item()}
+
+    monkeypatch.setattr(physical, "evaluate", replay)
+    for source, count in (("live", 2), ("ema", 8)):
+        output = tmp_path / f"{source}.json"
+        evaluate(path, output, actor=source)
+        report = json.loads(output.read_text())
+        assert (report["actor_source"], report["count"]) == (source, count)
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
         load_evaluation_state(path)

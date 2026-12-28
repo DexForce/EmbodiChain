@@ -56,6 +56,8 @@ _OPTIONAL = {
     "first_eval": 0,
     "wm_only_cycles": 0,
     "wm_switch_cycle": 0,
+    "wm_switch_seconds": 0.0,
+    "wm_staged_batches": 0,
     "wm_batches_after_switch": 0,
     "eval_cap": 0,
 }
@@ -278,6 +280,10 @@ def _validate_components(config: dict, opts: dict) -> None:
     flow = config["workflow"]
     method = flow["method"]
     wm = method["world_model"]
+    if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":
+        raise ValueError("Batched actor_geometry requires a structured world model")
+    if not 0 <= method["adjoint_clip"] < math.inf:
+        raise ValueError("adjoint_clip must be finite and nonnegative")
     from ._curriculum import CurriculumCfg
 
     curriculum = CurriculumCfg(**opts.get("curriculum", {}))
@@ -391,12 +397,23 @@ def validate_recipe(config: dict, gym: dict) -> None:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
     fixed = w.get("learning_mode") == "fixed_world_model"
     switch = w.get("wm_switch_cycle", 0)
+    switch_time = w.get("wm_switch_seconds", 0.0)
     later = w.get("wm_batches_after_switch", 0)
+    staged = w.get("wm_staged_batches", 0)
+    if not 0 <= staged <= min(w["wm_batches"], later or w["wm_batches"]):
+        raise ValueError("wm_staged_batches exceeds the smallest online fit budget")
+    if w["execution"]["overlap_collection"] and (
+        not staged or w["execution"]["compile_mode"] is not None
+    ):
+        raise ValueError(
+            "overlap_collection needs staged batches and compile_mode: null"
+        )
     initial = w.get("wm_only_cycles", 0)
     if (
         min(switch, later, initial) < 0
-        or bool(switch) != bool(later)
-        or (fixed and (switch or initial))
+        or not 0 <= switch_time < math.inf
+        or bool(switch or switch_time) != bool(later)
+        or (fixed and (switch or switch_time or initial))
         or (
             initial
             and initial

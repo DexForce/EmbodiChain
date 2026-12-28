@@ -94,3 +94,23 @@ def test_tree_gradients_and_arbitrary_batch_axes():
     original = first.detach().clone()
     evaluate(q + 1, dq)
     torch.testing.assert_close(first, original)
+
+
+@pytest.mark.parametrize("joint_type", ["prismatic", "revolute"])
+def test_selected_link_origins_preserve_order_and_gradients(joint_type: str) -> None:
+    """Depth order differs from returned tree order for this branched robot."""
+    kin = TreeKinematics(
+        URDF.replace("prismatic", joint_type), ["slide", "hinge"], dtype=torch.float64
+    )
+    q = torch.tensor([[0.1, 0.2], [-0.3, 0.4]], dtype=kin.dtype, requires_grad=True)
+    root = torch.zeros(2, 3, dtype=q.dtype, requires_grad=True)
+    rotation = torch.eye(3, dtype=q.dtype).expand(2, 3, 3).requires_grad_()
+    ids = kin.link_indices(["slider", "tip", "base", "tip"])
+    expected = kin.evaluate(root, rotation, q, root, root, q).position[:, ids]
+    selected = kin.positions(root, rotation, q, link_indices=ids)
+    torch.testing.assert_close(selected, expected, rtol=0, atol=0)
+    inputs = (root, rotation, q)
+    torch.testing.assert_close(
+        torch.autograd.grad(selected.square().sum(), inputs),
+        torch.autograd.grad(expected.square().sum(), inputs),
+    )

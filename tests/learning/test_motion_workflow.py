@@ -394,6 +394,8 @@ def test_independent_sampling_and_resume_identity(tmp_path, key, override):
     [
         ({"sampling": {"kind": "uniform", "lookahead": 2}}, "sampling.lookahead"),
         ({"ema": {"enabled": False, "evaluation": "ema"}}, "ema.evaluation"),
+        ({"ema": {"start_seconds": -1.0}}, "ema"),
+        ({"ema": {"half_life_seconds": float("inf")}}, "ema"),
         ({"muon": {"actor_encoder": 1}}, "muon.actor_encoder"),
         (
             {"world_model": {"optimizer": {"kwargs": {"beta": [0.8, 0.9]}}}},
@@ -490,6 +492,131 @@ def test_model_only_cycles_shift_update_targets_and_require_a_complete_phase(tmp
         )
 
 
+@pytest.mark.parametrize(
+    "changes,match",
+    [
+        (dict(execution=dict(compile_fit=True, fit_cuda_graph=False)), "compile_fit"),
+        (dict(execution=dict(overlap_collection=True)), "staged batches"),
+        (
+            dict(wm_staged_batches=5, wm_switch_seconds=300, wm_batches_after_switch=4),
+            "staged_batches",
+        ),
+        (
+            dict(
+                method=dict(world_model=dict(kind="kinematic")),
+                execution=dict(actor_geometry="batched"),
+            ),
+            "structured",
+        ),
+    ],
+)
+def test_split_execution_rejects_invalid_combinations(tmp_path, changes, match) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._config import (
+        compose,
+        deployment,
+        validate_recipe,
+    )
+
+    with pytest.raises(ValueError, match=match):
+        cfg = compose(
+            dict(
+                trainer=dict(gym_config=_deployment("g1")),
+                workflow=dict(preset="mimicnow", **changes),
+            ),
+            tmp_path,
+        )
+        validate_recipe(cfg, deployment(cfg).gym)
+
+
+def test_staged_fitting_reads_the_previous_ring_then_commits_before_policy() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        OnlineWorld,
+    )
+    from embodichain.learning.dynamics import (
+        OnlineModelBasedSchedule,
+        OnlineModelBasedScheduleCfg,
+    )
+
+    schedule = OnlineModelBasedSchedule(
+        OnlineModelBasedScheduleCfg(
+            warmup_updates=0,
+            updates_per_collect=0.4,
+            model_updates_per_cycle=3,
+            switch_cycle=1,
+            later_model_updates=2,
+        )
+    )
+    ring, reads, starts = [], [], []
+
+    def collect():
+        ring.append(len(ring) + 1)
+        return 4
+
+    def fit(*, batch_index=None):
+        reads.append(ring[-1])
+        return {"loss": ring[-1]}
+
+    def actor():
+        starts.append(ring[-1])
+        return {}
+
+    world = SimpleNamespace(
+        learning=SimpleNamespace(update_rates=lambda *_: None),
+        _rates=[],
+        algorithm=SimpleNamespace(optimizer=None),
+        wall_clock=None,
+        schedule=schedule,
+        workflow={"wm_staged_batches": 2},
+        _pipeline=None,
+        collect=collect,
+        update_model=fit,
+        update_policy=actor,
+    )
+    records = [OnlineWorld.advance(world) for _ in range(5)]
+    assert reads == [2, 2, 3, 4, 4] and starts == [3, 5]
+    assert records[2]["wm/loss"] == pytest.approx(7 / 3)
+    assert schedule.model_updates == 5 and schedule.physical_transitions == 20
+    schedule.validate_state_dict(schedule.state_dict())
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_fit_pipeline_orders_async_reads_before_replay_overwrite() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
+        FitPipeline,
+    )
+
+    pipeline = FitPipeline(torch.device("cuda"))
+    ring = torch.zeros(65536, device="cuda")
+    reads = []
+
+    def fit():
+        reads.append(ring.clone())
+        return [{"loss": 0.0}]
+
+    def collect(*, before_publish):
+        before_publish()
+        ring.add_(1)
+        return 1
+
+    try:
+        with torch.cuda.stream(torch.cuda.Stream()):
+            ring.fill_(1)
+            for _ in range(16):
+                assert pipeline.run(collect, fit) == (1, [{"loss": 0.0}])
+            values = torch.stack(reads).cpu()
+        torch.testing.assert_close(
+            values, torch.arange(1.0, 17.0)[:, None].expand_as(values)
+        )
+        with pytest.raises(RuntimeError, match="fit failure"):
+            pipeline.run(
+                collect, lambda: (_ for _ in ()).throw(RuntimeError("fit failure"))
+            )
+        assert ring[0].item() == 17
+    finally:
+        pipeline.close()
+
+
 def test_execution_reports_disabled_compiler():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
         OnlineWorld,
@@ -499,9 +626,13 @@ def test_execution_reports_disabled_compiler():
         device=torch.device("cpu"), motion_cfg=SimpleNamespace(compile_mode=None)
     )
     cfg = dict(
-        fit_cuda_graph=False, replay_cuda_graph=False, optimizer_cuda_graph=False
+        fit_cuda_graph=False,
+        replay_cuda_graph=False,
+        optimizer_cuda_graph=False,
+        actor_geometry="step",
     )
     world = SimpleNamespace(
+        _pipeline=None,
         workflow=dict(execution=cfg),
         first_call_seconds={"wm": 1.0},
         env=env,
@@ -954,13 +1085,13 @@ def test_restored_kinematic_model_can_compile_before_normalization() -> None:
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
-@pytest.mark.parametrize("context_dim", [0, 3])
-def test_world_graph_gradients_and_restore(context_dim: int) -> None:
-    """Exercise H1's empty context and G1's weighted, contextual loss across replay."""
+@pytest.mark.parametrize("context_dim,compile_fit", [(0, False), (3, False), (3, True)])
+def test_world_graph_gradients_and_restore(context_dim: int, compile_fit: bool) -> None:
+    """Check graph replay and resume, including compiled structured dynamics."""
     from copy import deepcopy
 
     from embodichain.extensions.models.dynamics.rwm import (
-        KinematicWorldModel,
+        build_transition_model,
         KinematicWorldModelCfg,
         RobotWorldModelObjective,
     )
@@ -971,7 +1102,7 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
 
     torch.manual_seed(7)
     fixture = Path(__file__).parents[1] / "fixtures/kinematics/seven_dof.urdf"
-    model = KinematicWorldModel(
+    model = build_transition_model(
         fixture.read_text(),
         KinematicWorldModelCfg(
             joint_names=tuple(f"j{i}" for i in range(7)),
@@ -979,8 +1110,14 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
             action_dim=7,
             context_dim=context_dim,
             hidden_dims=(32,),
+            body_links=("link6", "base") if compile_fit else (),
+            body_loss=1.0 if compile_fit else 0.0,
         ),
-    ).cuda()
+        kind="structured" if compile_fit else "kinematic",
+        hidden_norm="layer" if compile_fit else None,
+        substeps=4,
+        device=torch.device("cuda"),
+    )
     weights = (1.0,) * 12 + (2.0,) * 14 if context_dim else ()
     objective = RobotWorldModelObjective(
         None, temporal_reduction="sum", error_weights=weights
@@ -990,7 +1127,9 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
         reference, objective, torch.optim.Adam(reference.parameters())
     )
     graph = _GraphWorldLearner(model, objective, torch.optim.Adam(model.parameters()))
-    state = torch.zeros(16, model.state_dim, device="cuda")
+    graph.compile_fit = compile_fit
+    # The initial state is a strided view into an intact replay window.
+    state = torch.zeros(16, 3, model.state_dim, device="cuda")[:, 0]
     state[:, 3:12] = torch.eye(3, device="cuda").flatten()
     for step in range(8):
         if step in (3, 7):
@@ -1504,6 +1643,59 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
     torch.testing.assert_close(world.evaluation_weights(), policy.state_dict())
 
 
+@pytest.mark.parametrize("half_life,expected", [(0.0, 5.0), (2.0, 4.0)])
+def test_wall_clock_ema_copies_live_then_blends_only_successful_updates(
+    monkeypatch, half_life, expected
+):
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning import (
+        online,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.ema import (
+        build_ema,
+        update_ema,
+    )
+
+    cfg = dict(
+        enabled=True,
+        decay=0.25,
+        use_buffers=False,
+        start_seconds=10.0,
+        half_life_seconds=half_life,
+    )
+    actor = torch.nn.Linear(1, 1, bias=False)
+    ema = build_ema(actor, cfg)
+    clock = online._TrainingClock(100.0)
+
+    def advance(now, value, skipped=False):
+        actor.weight.detach().fill_(value)
+        elapsed = clock.elapsed(now)
+        update_ema(
+            ema,
+            actor,
+            skipped=skipped,
+            cfg=cfg,
+            elapsed=elapsed,
+            previous=clock.last_ema,
+        )
+        if not skipped:
+            clock.last_ema = elapsed
+
+    advance(101.0, 1)
+    advance(109.0, 2)
+    assert ema.module.weight.item() == 2
+    monkeypatch.setattr(online, "time", SimpleNamespace(perf_counter=lambda: 109.5))
+    state = clock.state_dict()
+    clock = online._TrainingClock(1000.0)
+    clock.load_state_dict(state)
+    advance(1001.5, 200, skipped=True)
+    advance(1002.5, 6)
+    assert ema.n_averaged.item() == 3
+    assert ema.module.weight.item() == pytest.approx(expected)
+    assert actor.weight.item() == 6
+    with pytest.raises(ValueError, match="wall clock"):
+        clock.load_state_dict(dict(state, last_ema=10.0))
+
+
 def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch):
     """Bind an asymmetric three-axis test rig without changing the trainer."""
     from embodichain.extensions.robots import motion
@@ -1821,9 +2013,23 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     )
     path = tmp_path / "latest.pt"
     save_weights(path, state)
-    torch.testing.assert_close(
-        load_evaluation_state(path)["policy"], result, rtol=0, atol=0
-    )
+    default = load_evaluation_state(path)
+    assert default["actor_source"] == "snapshots"
+    torch.testing.assert_close(default["policy"], result, rtol=0, atol=0)
+    for source, weight, count in (("live", -65, 10), ("ema", 63, 65)):
+        selected = load_evaluation_state(path, actor=source)
+        assert selected["actor_source"] == source
+        assert selected["policy"]["actor.weight"].item() == weight
+        assert selected["policy"]["actor.count"].item() == count
+        assert canonical_recipe(selected["config"]) == state["identity"]["training"]
+    save_weights(path, dict(state, purpose="evaluation", policy=result))
+    for source in ("live", "ema"):
+        with pytest.raises(ValueError, match="full training checkpoint"):
+            load_evaluation_state(path, actor=source)
+    ema.n_averaged.zero_()
+    save_weights(path, dict(state, num_updates=1, ema=ema.state_dict()))
+    with pytest.raises(ValueError, match="No successfully updated EMA"):
+        load_evaluation_state(path, actor="ema")
 
 
 def test_mimicnow_clock_triggers_only_on_measured_evidence():

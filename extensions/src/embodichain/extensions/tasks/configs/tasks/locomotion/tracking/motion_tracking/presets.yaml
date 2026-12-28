@@ -38,6 +38,8 @@ defaults:
       critic_epochs: 5
       critic_minibatches: 4
       actor_grad_value_clip: 0.1
+      actor_spike_scale: 0.0
+      actor_spike_window: 200
       update_critic_normalization: true
   workflow:
     kind: convergence

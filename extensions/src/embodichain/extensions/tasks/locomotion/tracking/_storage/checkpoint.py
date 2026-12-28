@@ -134,20 +134,34 @@ def evaluation_weights(
     return result
 
 
-def _checkpoint_weights(state: dict) -> dict:
+def _actor_source(cfg: dict, successful: int, snapshots: list[dict] | None) -> str:
+    if snapshots:
+        return "snapshots"
+    return cfg["evaluation"] if successful and cfg["enabled"] else "live"
+
+
+def _checkpoint_weights(state: dict, actor: str | None = None) -> tuple[dict, str]:
     """A skipped optimizer step never contributes to the averaged actor."""
-    return evaluation_weights(
-        state["policy"],
-        state["config"]["workflow"]["method"],
-        state.get("ema"),
-        state["num_updates"],
-        state["trainer"]["num_skipped_updates"],
-        state.get("practice", {}).get("snapshots"),
+    method = state["config"]["workflow"]["method"]
+    updates, skipped = state["num_updates"], state["trainer"]["num_skipped_updates"]
+    snapshots = state.get("practice", {}).get("snapshots")
+    if actor is not None:
+        if actor not in ("live", "ema"):
+            raise ValueError("Expected --actor live or ema")
+        if actor == "ema" and (not method["ema"]["enabled"] or updates <= skipped):
+            raise ValueError("No successfully updated EMA actor in this checkpoint")
+        # An explicit comparison bypasses the snapshot window without changing
+        # the saved recipe or the identity used to match reports.
+        method = dict(method, ema=dict(method["ema"], evaluation=actor))
+        snapshots = []
+    weights = evaluation_weights(
+        state["policy"], method, state.get("ema"), updates, skipped, snapshots
     )
+    return weights, _actor_source(method["ema"], updates - skipped, snapshots)
 
 
-def load_evaluation_state(checkpoint: Path) -> dict:
-    """Use the exported actor for either a policy snapshot or a resumable run."""
+def load_evaluation_state(checkpoint: Path, *, actor: str | None = None) -> dict:
+    """Use the exported actor by default, or select live/EMA from a full run."""
     # Map the full state lazily. Physical policy evaluation never needs optimizer tensors.
     state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
     check_schema(state)
@@ -162,7 +176,11 @@ def load_evaluation_state(checkpoint: Path) -> dict:
         )
     _check_recipe(state)
     if state["purpose"] == "training":
-        state["policy"] = _checkpoint_weights(state)
+        state["policy"], state["actor_source"] = _checkpoint_weights(state, actor)
+    elif actor is not None:
+        raise ValueError("--actor requires a full training checkpoint (latest.pt)")
+    else:
+        state.setdefault("actor_source", "exported")
     return state
 
 
@@ -272,6 +290,11 @@ class TrackingCheckpoints:
         return dict(
             schema=SCHEMA,
             purpose="evaluation",
+            actor_source=_actor_source(
+                self.workflow["method"]["ema"],
+                self.trainer.num_updates - self.trainer.num_skipped_updates,
+                self.practice.snapshots.state_dict(),
+            ),
             method=self.method,
             run_id=self.run_id,
             num_updates=self.trainer.num_updates,
@@ -325,6 +348,7 @@ class TrackingCheckpoints:
 
     def _lesson_state(self) -> dict:
         components = dict(
+            wall_clock=self.wall_clock,
             practice=self.practice,
             course=self.env.curriculum,
             starts=self.practice.starts,
@@ -349,7 +373,7 @@ class TrackingCheckpoints:
         validate_training(self, state)
         components = self._lesson_state()
         if (
-            state.keys() & {"course", "starts", "practice", "archive"}
+            state.keys() & {"course", "starts", "practice", "archive", "wall_clock"}
             != components.keys()
         ):
             raise ValueError("Checkpoint curriculum components differ")

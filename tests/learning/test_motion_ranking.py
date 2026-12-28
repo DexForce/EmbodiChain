@@ -19,6 +19,7 @@ def _reports():
     names = ["run", "mirror", "kick", "jump", "sit"]
     screen = dict(
         checkpoint_sha256="abc",
+        actor_source="ema",
         motion_digest="train",
         corpus_digest="bank",
         start_gap=0.01,
@@ -44,6 +45,7 @@ def _reports():
     )
     physics = dict(
         checkpoint_sha256="abc",
+        actor_source="ema",
         training_motion_digest="train",
         corpus_digest="bank",
         full_horizon=True,
@@ -121,6 +123,7 @@ def test_screen_rejects_mismatched_physics_and_future_history():
     screen, physics = _reports()
     for override in (
         dict(checkpoint_sha256="different"),
+        dict(actor_source="live"),
         dict(motion_digest="heldout"),
         dict(start_gap=0.0),
         dict(corpus_digest="different"),

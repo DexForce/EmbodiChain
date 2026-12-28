@@ -144,10 +144,17 @@ class EMACfg:
     decay: float = 0.995
     use_buffers: bool = True
     evaluation: str = "live"
+    start_seconds: float = 0.0
+    half_life_seconds: float = 0.0
 
     def __post_init__(self) -> None:
         if not 0 <= self.decay < 1:
             raise ValueError("workflow.method.ema.decay must be in [0, 1)")
+        if any(
+            type(value) not in (float, int) or not 0 <= value < float("inf")
+            for value in (self.start_seconds, self.half_life_seconds)
+        ):
+            raise ValueError("workflow.method.ema times must be finite and nonnegative")
         if self.evaluation not in ("live", "ema") or (
             self.evaluation == "ema" and not self.enabled
         ):
@@ -295,6 +302,7 @@ class SOAPCfg:
 @configclass
 class MethodCfg:
     bound_critic: bool = False
+    adjoint_clip: float = 0.0
     soap: SOAPCfg = SOAPCfg()
     archive: ArchiveCfg = ArchiveCfg()
     starts: StartCfg = StartCfg()
@@ -333,11 +341,20 @@ def _build_component(schema: _Config, values: dict) -> _Config:
 class ExecutionCfg:
     compile_mode: str | None = "reduce-overhead"
     fit_cuda_graph: bool = False
+    compile_fit: bool = False
+    overlap_collection: bool = False
+    actor_geometry: str = "step"
     replay_cuda_graph: bool = False
     optimizer_cuda_graph: bool = False
     policy_cuda_graph: bool = False
 
     def __post_init__(self) -> None:
+        if self.compile_fit and not self.fit_cuda_graph:
+            raise ValueError("compile_fit requires fit_cuda_graph")
+        if self.actor_geometry not in ("step", "batched", "compiled"):
+            raise ValueError("Expected step, batched or compiled actor_geometry")
+        if self.actor_geometry != "step" and self.compile_mode is not None:
+            raise ValueError("Batched actor_geometry requires compile_mode: null")
         if self.policy_cuda_graph and self.compile_mode is not None:
             raise ValueError("policy_cuda_graph requires compile_mode: null")
         if self.compile_mode not in (

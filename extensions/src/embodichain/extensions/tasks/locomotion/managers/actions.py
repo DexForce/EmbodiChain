@@ -39,6 +39,16 @@ class ReferenceJointPositionAction(DefaultJointPositionAction):
     def __init__(self, cfg: ActionTermCfg, env: MotionTrackingEnv) -> None:
         super().__init__(cfg, env)
         self.setpoint_actions = torch.zeros_like(self.raw_actions)
+        # The manager's raw actions stay in policy coordinates. Continuation
+        # history may instead carry the total normalized joint command.
+        self.history_actions = (
+            self.setpoint_actions if env.task.cfg.setpoint_history else self.raw_actions
+        )
+        self.previous_history_actions = (
+            torch.zeros_like(self.raw_actions)
+            if env.task.cfg.setpoint_history
+            else self.previous_raw_actions
+        )
         self._reference_offset = torch.ones(1, dtype=torch.long, device=env.device)
 
     def process_actions(self, actions: torch.Tensor) -> None:
@@ -46,8 +56,13 @@ class ReferenceJointPositionAction(DefaultJointPositionAction):
         env = self._env
         reference = env.motion.future(env.motion_frame, self._reference_offset)
         setpoint, target = env.task.control(
-            self.raw_actions, reference["q"][:, 0], self.position_bias
+            self.raw_actions,
+            reference["q"][:, 0],
+            self.position_bias,
+            reference["qd"][:, 0],
         )
+        if env.task.cfg.setpoint_history:
+            self.previous_history_actions.copy_(self.setpoint_actions)
         self.setpoint_actions.copy_(setpoint)
         self._processed_actions.copy_(target)
 
@@ -61,4 +76,7 @@ class ReferenceJointPositionAction(DefaultJointPositionAction):
 
     def reset(self, env_ids: list[int] | torch.Tensor | None = None) -> None:
         super().reset(env_ids)
-        self.setpoint_actions[slice(None) if env_ids is None else env_ids] = 0
+        rows = slice(None) if env_ids is None else env_ids
+        self.setpoint_actions[rows] = 0
+        if self._env.task.cfg.setpoint_history:
+            self.previous_history_actions[rows] = 0

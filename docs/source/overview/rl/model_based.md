@@ -234,7 +234,17 @@ The resolved challenge set forms part of the resume identity.
 Under `workflow.execution`, `compile_mode` selects the PyTorch compilation
 mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
 `replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
-leaves all three off. Fitting graphs bypass compilation of the model loss.
+leaves all three off. By default the graph records eager tensor operations.
+With `compile_fit: true`, PyTorch compiles the prediction and loss separately
+before the outer graph captures their backward passes.
+For a structured model, `actor_geometry: batched` scores the predicted
+trajectory together and `compiled` fuses that region. Both require
+`compile_mode: null`. `step` retains per-step scoring. Use
+`overlap_collection` with positive `workflow.wm_staged_batches`. Those
+batches read the committed ring before insertion in both serial
+and concurrent runs. The simulator publishes the transition after the
+worker finishes. Compare the same replay order when measuring speed.
+The execution report records `overlapped_collections`.
 Replay graphs cover selection, gather and any reflection. Optimizer graphs
 can replay hidden Muon with fused Adam and complete gradients. For MimicNow
 they also cover ordinary SOAP steps between basis refreshes. The actor

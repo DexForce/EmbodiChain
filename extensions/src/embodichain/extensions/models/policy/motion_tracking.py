@@ -130,6 +130,8 @@ class MotionTrackingPolicy(Policy):
     actor_obs_groups = ("policy",)
     critic_obs_groups = ("critic",)
     uses_separate_critic_obs = True
+    # Sampling needs only the actor observation, even under full BPTT.
+    _defer_critic_observation = True
     # Each head is a per-row MLP with externally updated observation statistics.
     critic_is_rowwise = True
 

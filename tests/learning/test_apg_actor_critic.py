@@ -313,6 +313,65 @@ def test_truncation_without_terminal_observation_is_rejected():
         algo.update(rollout)
 
 
+def test_actor_spike_guard_uses_prior_preclip_norms_after_value_clipping() -> None:
+    p = policy()
+    algo = APGActorCritic(
+        APGActorCriticCfg(
+            device="cpu",
+            critic_epochs=1,
+            critic_minibatches=1,
+            max_grad_norm=1.0,
+            actor_grad_value_clip=0.1,
+            actor_spike_scale=2.0,
+            actor_spike_window=2,
+        ),
+        p,
+    )
+
+    def step(norm: float) -> float | None:
+        batch = DifferentiableCollector(LinearEnv(), p, torch.device("cpu")).collect(
+            1, deterministic=True
+        )
+        algo.begin_update()
+        algo.accumulate_complete_rollout(batch)
+        # Inject a known raw norm at the same boundary used by graph replay.
+        p.actor.weight.grad.fill_(norm)
+        metrics = algo.finish_update()
+        if metrics["skipped_update"]:
+            return None
+        assert metrics["grad_norm"] == pytest.approx(norm)
+        return p.actor.weight.grad.item()
+
+    assert step(1.0) == pytest.approx(0.1)
+    assert step(8.0) == pytest.approx(0.1)  # window still warming
+    saved = algo.state_dict()
+    # The lower median of [1,8] is 1. Apply 2/10 to the capped gradient.
+    assert step(10.0) == pytest.approx(0.02)
+    assert step(float("inf")) is None
+    # The skipped update replaces 8 by the previous median, leaving [10,8].
+    assert step(20.0) == pytest.approx(0.08)
+    # The replacement must advance the ring, leaving [8,20] instead of [10,20].
+    assert step(32.0) == pytest.approx(0.05)
+    algo.load_state_dict(saved)
+    assert step(10.0) == pytest.approx(0.02)
+    with pytest.raises(ValueError, match="spike configuration"):
+        algorithm(policy()).validate_state_dict(saved)
+    saved["actor_spikes"]["norms"][0] = float("nan")
+    with pytest.raises(ValueError, match="spike history"):
+        algo.load_state_dict(saved)
+
+
+@pytest.mark.parametrize("scale,window", [(float("nan"), 2), (-1.0, 2), (2.0, 0)])
+def test_actor_spike_guard_requires_finite_scale_and_positive_window(
+    scale: float, window: int
+) -> None:
+    with pytest.raises(ValueError, match="actor_spike"):
+        APGActorCritic(
+            APGActorCriticCfg(actor_spike_scale=scale, actor_spike_window=window),
+            policy(),
+        )
+
+
 def test_registered_trainer_checkpoint_restores_both_adam_updates(tmp_path):
     def build():
         p = policy()

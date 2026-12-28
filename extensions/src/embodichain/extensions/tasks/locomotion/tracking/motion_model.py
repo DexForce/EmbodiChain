@@ -18,8 +18,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+import math
 from typing import Any
 
 import gymnasium as gym
@@ -146,6 +147,29 @@ class MotionModelCfg:
     action_noise: float = 0.0
     clean_previous_action: bool = False
     compile_mode: str | None = None
+    actor_geometry: str = "step"
+    adjoint_clip: float = 0.0
+
+
+class _ClipAdjoint(torch.autograd.Function):
+    """Bound each row's joint recurrent gradient relative to the batch median."""
+
+    @staticmethod
+    def forward(
+        ctx: Any, factor: float, *values: torch.Tensor
+    ) -> tuple[torch.Tensor, ...]:
+        ctx.factor = factor
+        return tuple(value.view_as(value) for value in values)
+
+    @staticmethod
+    def backward(ctx: Any, *gradients: torch.Tensor) -> tuple:
+        # State, observation history and previous action form one adjoint.
+        # A single scale per row preserves their relative contributions.
+        squared = sum(g.flatten(1).square().sum(1) for g in gradients)
+        norm = squared.sqrt()
+        limit = ctx.factor * norm.median()
+        scale = torch.where(norm > limit, limit / norm.clamp_min(1e-30), 1.0)
+        return None, *(g * scale.reshape(-1, *([1] * (g.ndim - 1))) for g in gradients)
 
 
 class MotionModelEnv:
@@ -221,6 +245,23 @@ class MotionModelEnv:
             raise ValueError(
                 "Task FK features must use the model geometry and resting pose."
             )
+        if not math.isfinite(self.cfg.adjoint_clip) or self.cfg.adjoint_clip < 0:
+            raise ValueError("adjoint_clip must be finite and nonnegative.")
+        if self.cfg.actor_geometry not in ("step", "batched", "compiled"):
+            raise ValueError("actor_geometry must be step, batched or compiled.")
+        if self.cfg.actor_geometry != "step":
+            if self.cfg.compile_mode is not None:
+                raise ValueError("Batched actor geometry requires compile_mode=None.")
+            self._actor_steps = self._batched_steps
+            self._batch_score = self._score
+            if self.cfg.actor_geometry == "compiled":
+                # The full BPTT graph owns capture, static inputs and RNG.
+                self._batch_score = torch.compile(
+                    self._score,
+                    fullgraph=True,
+                    dynamic=False,
+                    options={"triton.cudagraphs": False},
+                )
         self._transition_fn = (
             self._transition
             if self.cfg.compile_mode is None
@@ -247,7 +288,9 @@ class MotionModelEnv:
         self._generator = torch.Generator(device=self.device)
         self._generator.manual_seed(torch.initial_seed())
         policy_dim = task.observation_dim * task.cfg.history_steps + task.goal_dim
-        critic_dim = model.feature_dim + task.goal_dim + model.cfg.context_dim + 1
+        critic_dim = (
+            model.feature_dim + task.critic_goal_dim + model.cfg.context_dim + 1
+        )
         self.single_observation_space = gym.spaces.Dict(
             {
                 "policy": gym.spaces.Box(-float("inf"), float("inf"), (policy_dim,)),
@@ -399,15 +442,7 @@ class MotionModelEnv:
         )
         return self._observation
 
-    def step(
-        self, action: torch.Tensor
-    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
-        """Advance state/history and expose graph-connected reward and continuation."""
-        if self._steps >= self.cfg.horizon:
-            raise RuntimeError(
-                "Reset before collecting another complete imagination rollout."
-            )
-        index = self._steps
+    def _inputs(self, action: torch.Tensor, index: int) -> tuple:
         executed = action
         if self.cfg.action_noise:
             executed = (
@@ -424,10 +459,9 @@ class MotionModelEnv:
             else index + 1 + self.task.future_offsets
         )
         future = {k: v[:, preview] for k, v in self._reference.items()}
-        ref_links = LinkKinematics(
-            **{name: value[index + 1] for name, value in self._reference_links.items()}
+        previous_action = self.task.history_action(
+            action if self.cfg.clean_previous_action else executed, reference
         )
-        previous_action = action if self.cfg.clean_previous_action else executed
         noise = self._observation_noise((self.num_envs, self.task.observation_dim))
         goal_noise = None
         if self.cfg.goal_position_noise:
@@ -440,34 +474,57 @@ class MotionModelEnv:
                 * 2
                 - 1
             ) * self.cfg.goal_position_noise
-        (
-            self.state,
-            self.history,
-            self._features,
-            policy_observation,
-            critic_observation,
-            reward,
-            terms,
-            hard,
-            continuation,
-            actor_cost,
-        ) = self._transition_fn(
-            self.state,
-            self.history,
-            self._features,
-            self.context,
-            executed,
-            previous_action,
-            self.previous_action,
-            reference,
-            future,
-            ref_links,
-            self._remaining[:, index + 1, None],
-            noise,
-            goal_noise,
+        return executed, previous_action, reference, future, noise, goal_noise
+
+    def step(
+        self, action: torch.Tensor
+    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        """Advance state/history and expose graph-connected reward and continuation."""
+        if self._steps >= self.cfg.horizon:
+            raise RuntimeError(
+                "Reset before collecting another complete imagination rollout."
+            )
+        index = self._steps
+        executed, action, reference, future, noise, goal_noise = self._inputs(
+            action, index
         )
-        self.previous_action = previous_action
+        ref_links = LinkKinematics(
+            **{name: value[index + 1] for name, value in self._reference_links.items()}
+        )
+        self.state, self.history, self.previous_action, policy, critic, scored = (
+            self._transition_fn(
+                self.state,
+                self.history,
+                self._features,
+                self.context,
+                executed,
+                action,
+                self.previous_action,
+                reference,
+                future,
+                ref_links,
+                self._remaining[:, index + 1, None],
+                noise,
+                goal_noise,
+                self.cfg.adjoint_clip if index + 1 < self.cfg.horizon else 0.0,
+            )
+        )
+        return self._result(policy, critic, *scored)
+
+    def _result(
+        self,
+        policy_observation: torch.Tensor,
+        critic_observation: torch.Tensor,
+        features: torch.Tensor,
+        reward: torch.Tensor,
+        terms: dict[str, torch.Tensor],
+        hard: torch.Tensor,
+        continuation: torch.Tensor,
+        actor_cost: torch.Tensor | None,
+    ) -> tuple[TensorDict, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        index = self._steps
         self._steps += 1
+        self._features = features
         self._observation = output = TensorDict(
             {"policy": policy_observation, "critic": critic_observation},
             batch_size=[self.num_envs],
@@ -485,7 +542,7 @@ class MotionModelEnv:
                 "valid": self._valid[:, index],
                 "next_valid": self._valid[:, index + 1],
                 "hard_failure": hard.detach(),
-                "reward_terms": {k: v.detach() for k, v in terms.items()},
+                "reward_terms": terms,
             },
         )
 
@@ -504,16 +561,60 @@ class MotionModelEnv:
         remaining: torch.Tensor,
         noise: torch.Tensor,
         goal_noise: torch.Tensor | None,
+        clip: float,
     ) -> tuple:
         """Evaluate one tensor transition; RNG and episode bookkeeping stay outside."""
+        predicted, state, history, carry, policy, goal = self._predict(
+            state,
+            history,
+            features,
+            context,
+            executed,
+            action,
+            reference,
+            future,
+            noise,
+            goal_noise,
+            clip,
+        )
+        scored = self._score(
+            predicted, reference, action, previous, ref_links, remaining
+        )
+        critic = torch.cat((scored[0], goal, context, remaining), -1)
+        return state, history, carry, policy, critic, scored
+
+    def _predict(
+        self,
+        state: torch.Tensor,
+        history: torch.Tensor,
+        features: torch.Tensor | None,
+        context: torch.Tensor,
+        executed: torch.Tensor,
+        action: torch.Tensor,
+        reference: Mapping[str, torch.Tensor],
+        future: Mapping[str, torch.Tensor],
+        noise: torch.Tensor,
+        goal_noise: torch.Tensor | None,
+        clip: float,
+    ) -> tuple[torch.Tensor, ...]:
+        """Keep every actor input and its path through the dynamics recurrent."""
         bias = context[:, 1 : 1 + self.task.dof]
-        setpoint, _ = self.task.control(executed, reference["q"], bias)
+        setpoint, _ = self.task.control(executed, reference["q"], bias, reference["qd"])
+        # Cached FK features of the previous frame would bypass its adjoint.
+        if self.cfg.adjoint_clip:
+            features = None
         predicted = self.model(state, setpoint, context, features=features)
         state_dict = unpack_robot_state(predicted)
         observation = self.task.observation(state_dict, action, bias, reference) + noise
         history = torch.cat((history[:, 1:], observation[:, None]), 1)
-        links = self.task.links(state_dict)
-        features = self.task.features(state_dict, links)
+        # The current reward sees the unmodified VJP. Only future decisions,
+        # including state-relative goal orientation, use the clipped carry.
+        state = predicted
+        if clip:
+            state, history, action = _ClipAdjoint.apply(
+                clip, predicted, history, action
+            )
+            state_dict = unpack_robot_state(state)
         goal, critic_goal = self.task.goals(state_dict, reference, future)
         policy_goal = goal
         if goal_noise is not None:
@@ -523,7 +624,21 @@ class MotionModelEnv:
                 (split[..., :3] + goal_noise, split[..., 3:]), -1
             ).flatten(-2)
         policy_observation = torch.cat((history.flatten(1), policy_goal), -1)
-        critic_observation = torch.cat((features, critic_goal, context, remaining), -1)
+        return predicted, state, history, action, policy_observation, critic_goal
+
+    def _score(
+        self,
+        predicted: torch.Tensor,
+        reference: Mapping[str, torch.Tensor],
+        action: torch.Tensor,
+        previous: torch.Tensor,
+        ref_links: LinkKinematics,
+        remaining: torch.Tensor,
+    ) -> tuple:
+        """Score either one frame or a flat time-major prediction batch."""
+        state_dict = unpack_robot_state(predicted)
+        links = self.task.links(state_dict)
+        features = self.task.features(state_dict, links)
         reward, terms = self.task.reward(
             state_dict, reference, action, previous, links, ref_links
         )
@@ -543,17 +658,81 @@ class MotionModelEnv:
         # The last frame earns its reward but has no successor value.
         continuation = continuation * (remaining.squeeze(-1) > 0)
         return (
-            predicted,
-            history,
             features,
-            policy_observation,
-            critic_observation,
             reward,
-            {name: value.detach() for name, value in terms.items()},
+            {k: v.detach() for k, v in terms.items()},
             hard,
             continuation,
             cost,
         )
+
+    def _batched_steps(
+        self, num_steps: int, act: Callable[[torch.Tensor], TensorDict]
+    ) -> Iterator[tuple[TensorDict, tuple]]:
+        """Run only causal work per step, then score all predictions together."""
+        start = self._steps
+        stop = start + num_steps
+        if stop > self.cfg.horizon:
+            raise RuntimeError(
+                "Reset before collecting another complete imagination rollout."
+            )
+        policy = self._observation["policy"]
+        features = self._features
+        rows = []
+        for index in range(start, stop):
+            output = act(policy)
+            executed, action, reference, future, noise, goal_noise = self._inputs(
+                output["action"], index
+            )
+            predicted, self.state, self.history, carry, policy, goal = self._predict(
+                self.state,
+                self.history,
+                features,
+                self.context,
+                executed,
+                action,
+                reference,
+                future,
+                noise,
+                goal_noise,
+                self.cfg.adjoint_clip if index + 1 < self.cfg.horizon else 0.0,
+            )
+            # Structured dynamics obtain the root/joint prefix from state
+            # directly. Full FK is only needed by the critic and objectives.
+            features = None
+            rows.append((output, policy, goal, predicted, action, self.previous_action))
+            self.previous_action = carry
+
+        def flat(xs: tuple[torch.Tensor, ...]) -> torch.Tensor:
+            return torch.stack(xs).flatten(0, 1)
+
+        outputs, policies, goals, predicted, actions, previous = zip(*rows, strict=True)
+        window = slice(start + 1, stop + 1)
+        refs = {
+            k: v[:, window].transpose(0, 1).flatten(0, 1)
+            for k, v in self._reference.items()
+        }
+        links = LinkKinematics(
+            **{k: v[window].flatten(0, 1) for k, v in self._reference_links.items()}
+        )
+        remaining = self._remaining[:, window].T.reshape(-1, 1)
+        features, reward, terms, hard, cont, cost = self._batch_score(
+            flat(predicted), refs, flat(actions), flat(previous), links, remaining
+        )
+        context = self.context.unsqueeze(0).expand(num_steps, -1, -1).flatten(0, 1)
+        critic = torch.cat((features, flat(goals), context, remaining), -1)
+        for i, (output, policy) in enumerate(zip(outputs, policies, strict=True)):
+            section = slice(i * self.num_envs, (i + 1) * self.num_envs)
+            yield output, self._result(
+                policy,
+                critic[section],
+                features[section],
+                reward[section],
+                {k: v[section] for k, v in terms.items()},
+                hard[section],
+                cont[section],
+                None if cost is None else cost[section],
+            )
 
     def capture_checkpoint_state(
         self,

@@ -122,6 +122,14 @@ class MotionTrackingEnv(EmbodiedEnv):
         self._separator = None
         if options.start_gap:
             self._separator = LegSeparator(self.kin, self.profile, options.start_gap)
+        kd_over_kp = None
+        if options.task.velocity_feedforward:
+            drives = self.profile.drives
+            if any(drives["stiffness"][k] <= 0 for k in self.names):
+                raise ValueError("Velocity feedforward requires positive stiffness")
+            kd_over_kp = self.rest.new_tensor(
+                [drives["damping"][k] / drives["stiffness"][k] for k in self.names]
+            )
         self.task = MotionTrackingTask(
             self.kin,
             self.rest,
@@ -135,6 +143,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             reference_displacement=options.reference_displacement,
             reference_orientation_history=options.reference_orientation_history,
             xy_feedback=options.xy_feedback,
+            kd_over_kp=kd_over_kp,
         )
 
     def reference_action(self, frame: torch.Tensor) -> torch.Tensor:
@@ -252,7 +261,9 @@ class MotionTrackingEnv(EmbodiedEnv):
         if c.curriculum.kind == "exam":
             self.clean_history = torch.zeros_like(self._history)
         self._goal = torch.zeros(self.num_envs, self.task.goal_dim, device=self.device)
-        self._critic_goal = torch.zeros_like(self._goal)
+        self._critic_goal = torch.zeros(
+            self.num_envs, self.task.critic_goal_dim, device=self.device
+        )
         self._features = torch.zeros(
             self.num_envs, self.task.feature_dim, device=self.device
         )
@@ -315,7 +326,7 @@ class MotionTrackingEnv(EmbodiedEnv):
                 (self._friction, self.position_action.position_bias, self._com_offset),
                 -1,
             ),
-            "previous_action": self.position_action.raw_actions.clone(),
+            "previous_action": self.position_action.history_actions.clone(),
         }
 
     def write_state(
@@ -432,7 +443,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             local, measured, action, context, history = carry
             for key, value in measured.items():
                 state[key][local] = value
-            self.position_action.raw_actions[ids[local]] = action
+            self.position_action.history_actions[ids[local]] = action
             if self.motion_cfg.domain_randomization:
                 self._apply_context(ids[local], context)
         if (
@@ -502,7 +513,7 @@ class MotionTrackingEnv(EmbodiedEnv):
         obs = (
             self.task.observation(
                 state,
-                self.position_action.raw_actions[rows],
+                self.position_action.history_actions[rows],
                 self.position_action.position_bias[rows],
                 reference,
             )
@@ -604,8 +615,8 @@ class MotionTrackingEnv(EmbodiedEnv):
             state,
             reference,
             self.motion.future(self.motion_frame, self.task.future_offsets),
-            self.position_action.raw_actions,
-            self.position_action.previous_raw_actions,
+            self.position_action.history_actions,
+            self.position_action.previous_history_actions,
             self.position_action.position_bias,
             self._diagnostics.invalid,
         )
@@ -696,7 +707,7 @@ class MotionTrackingEnv(EmbodiedEnv):
                 self._transition_valid,
                 self._margin,
                 state=self._transition_state,
-                action=self.position_action.raw_actions,
+                action=self.position_action.history_actions,
                 context=torch.cat(
                     (
                         self._friction,

@@ -27,6 +27,7 @@ from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from embodichain.extensions.models.dynamics.rwm import (
     KinematicWorldModel,
     KinematicWorldModelCfg,
+    build_transition_model,
 )
 from embodichain.extensions.models.dynamics.rwm.model import frozen_world_model
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
@@ -49,13 +50,28 @@ URDF = """<robot name="one"><link name="base"/><link name="tip"/>
 <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-2" upper="2"/></joint></robot>"""
 
 
-def make_env(noise=False, compile_mode=None, actor_cost=None, device="cpu"):
+def make_env(
+    noise=False,
+    compile_mode=None,
+    actor_cost=None,
+    device="cpu",
+    *,
+    structured=False,
+    actor_geometry="step",
+    profile=None,
+    adjoint_clip=0.0,
+    task_options=None,
+):
     qpos = np.zeros((8, 8), dtype=np.float32)
     qpos[:, 2] = 1
     qpos[:, 6] = 1
+    qvel = np.zeros((8, 7), dtype=np.float32)
+    if task_options:
+        qpos[:, 7] = 0.25
+        qvel[:, 6] = 0.2
     motion = MotionLibrary(
         qpos,
-        np.zeros((8, 7), dtype=np.float32),
+        qvel,
         [8],
         ["stand"],
         ["joint"],
@@ -70,9 +86,12 @@ def make_env(noise=False, compile_mode=None, actor_cost=None, device="cpu"):
         torch.tensor([[-1.0, 1.0]], device=device),
         torch.ones(1, device=device),
         ["base", "tip"],
-        MotionTrackingCfg(history_steps=2, future_offsets=(1, 2)),
+        MotionTrackingCfg(
+            history_steps=2, future_offsets=(1, 2), **(task_options or {})
+        ),
+        kd_over_kp=torch.full((1,), 0.5, device=device),
     )
-    wm = KinematicWorldModel(
+    wm = build_transition_model(
         URDF,
         KinematicWorldModelCfg(
             joint_names=("joint",),
@@ -81,7 +100,11 @@ def make_env(noise=False, compile_mode=None, actor_cost=None, device="cpu"):
             context_dim=5,
             hidden_dims=(16, 16),
         ),
-    ).to(device)
+        device=torch.device(device),
+        kind="structured" if structured else "kinematic",
+        hidden_norm="layer" if structured else None,
+        substeps=4,
+    )
     env = MotionModelEnv(
         2,
         device,
@@ -89,7 +112,10 @@ def make_env(noise=False, compile_mode=None, actor_cost=None, device="cpu"):
         motion=motion,
         task=task,
         actor_cost=actor_cost,
+        profile=profile,
         cfg=MotionModelCfg(
+            actor_geometry=actor_geometry,
+            adjoint_clip=adjoint_clip,
             horizon=3,
             observation_noise=noise,
             goal_position_noise=0.05 if noise else 0.0,
@@ -339,6 +365,162 @@ def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     assert all(p.grad is None for p in wm.parameters())
     with pytest.raises(RuntimeError, match="Reset"):
         env.step(actions[0])
+
+
+def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
+    """The terminal critic and score must still backpropagate across noisy steps."""
+    from types import SimpleNamespace
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+    from embodichain.learning.rl.collector.differentiable import DifferentiableCollector
+
+    compile_fn = torch.compile
+    compiled_batches = []
+
+    def compile_score(fn, **kwargs):
+        # Trace an actual full AOTAutograd region on CPU and verify that the
+        # collector sent a time-major batch through the optimized path.
+        compiled = compile_fn(fn, backend="aot_eager", fullgraph=True)
+
+        def run(predicted, *args):
+            compiled_batches.append(predicted.shape[0])
+            return compiled(predicted, *args)
+
+        return run
+
+    monkeypatch.setattr(torch, "compile", compile_score)
+    profile = SimpleNamespace(
+        tracked_links=("base", "tip"),
+        clearance=dict(
+            left_leg=[("base", "base", 0.48)],
+            right_leg=[("tip", "tip", 0.49)],
+        ),
+    )
+
+    def run(mode, clip=0.0):
+        torch.manual_seed(13)
+        env, wm = make_env(
+            noise=True,
+            structured=True,
+            actor_geometry=mode,
+            adjoint_clip=clip,
+            task_options=(
+                dict(
+                    critic_root_error=True,
+                    setpoint_history=True,
+                    velocity_feedforward=0.25,
+                )
+                if clip
+                else None
+            ),
+            profile=profile,
+            actor_cost={"leg_weight": 1.0, "failure_weight": 0.3},
+        )
+        env._start.state[:, 2] += 0.23
+        env.cfg.action_noise = 0.03
+        torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
+        policy = MotionTrackingPolicy(
+            MotionTrackingPolicyCfg(
+                history_dim=env.task.observation_dim * env.task.cfg.history_steps,
+                goal_dim=env.task.goal_dim,
+                critic_dim=env.single_observation_space["critic"].shape[0],
+                action_dim=1,
+                latent_dim=4,
+                encoder_hidden=(8,),
+                decoder_hidden=(8,),
+                critic_hidden=(8,),
+            )
+        )
+        algo = APGActorCritic(APGActorCriticCfg(device="cpu"), policy)
+        collector = DifferentiableCollector(
+            env, policy, torch.device("cpu"), action_adjoint_max_norm=0.01
+        )
+        collector.reset(seed=42)
+        with frozen_world_model(wm):
+            algo.begin_update()
+            rollout = collector.collect(env.cfg.horizon, deterministic=True)
+            result = algo._fixed_backward(rollout)
+            assert result.metrics[4] and not result.metrics[5]
+            assert all(p.grad is None for p in wm.parameters())
+            assert any(g.abs().sum() > 0 for g in result.gradients)
+            return (
+                env.state.detach(),
+                env.history.detach(),
+                rollout.observations.detach(),
+                result.metrics,
+                result.batch.inputs,
+                result.batch.successors,
+                result.batch.weights,
+                result.batch.rewards,
+                result.batch.continuation,
+                [t.info["actor_cost"].detach() for t in rollout.transitions],
+                [t.info["hard_failure"] for t in rollout.transitions],
+                [t.info["reward_terms"] for t in rollout.transitions],
+                result.gradients,
+            )
+
+    reference = run("step")
+    for mode in ("batched", "compiled"):
+        torch.testing.assert_close(run(mode), reference, rtol=1e-4, atol=1e-6)
+    assert compiled_batches == [3 * 2]
+    torch.testing.assert_close(
+        run("batched", 0.5), run("step", 0.5), rtol=1e-4, atol=1e-6
+    )
+
+
+@pytest.mark.parametrize("clean", [False, True])
+def test_setpoint_history_keeps_control_and_action_noise_conventions(clean):
+    snapshots = []
+    for enabled in (False, True):
+        torch.manual_seed(7)
+        env, wm = make_env(
+            structured=True,
+            task_options=dict(setpoint_history=enabled, velocity_feedforward=0.25),
+        )
+        env.cfg.clean_previous_action = clean
+        env.cfg.action_noise = 0.1
+        env.reset(seed=42)
+        action = torch.full((2, 1), 0.2)
+        with frozen_world_model(wm):
+            _, _, _, _, info = env.step(action)
+        recorded = env.history[:, -1, -1:]
+        torch.testing.assert_close(recorded, env.previous_action)
+        torch.testing.assert_close(
+            info["reward_terms"]["action_rate"], -0.1 * recorded[:, 0].square()
+        )
+        snapshots.append((env.state, recorded))
+    # Only the history and rate penalty change. Both predictions receive the
+    # same noisy total setpoint, with the velocity lead applied exactly once.
+    torch.testing.assert_close(snapshots[0][0], snapshots[1][0])
+    residual = snapshots[0][1]
+    assert torch.equal(residual, action) is clean
+    torch.testing.assert_close(
+        snapshots[1][1], residual + (0.25 + 0.25 * 0.5 * 0.2) / 0.5
+    )
+
+
+def test_adjoint_clip_scales_only_the_joint_carry_between_steps():
+    def run(factor):
+        torch.manual_seed(7)
+        env, wm = make_env(structured=True, adjoint_clip=factor)
+        torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
+        env.reset(seed=42)
+        action = torch.full((2, 1), 0.2, requires_grad=True)
+        with frozen_world_model(wm):
+            _, reward, _, _, _ = env.step(action)
+            # All components see the same 1:8 outlier ratio. For two rows
+            # the lower median makes a 2x cap scale only row 2 by 1/4.
+            carry = torch.cat(
+                (env.state, env.history.flatten(1), env.previous_action), 1
+            )
+            loss = carry[0].sum() + 8 * carry[1].sum()
+            immediate = torch.autograd.grad(reward.sum(), action, retain_graph=True)[0]
+            recurrent = torch.autograd.grad(loss, action)[0]
+        return carry.detach(), immediate, recurrent
+
+    plain, clipped = run(0.0), run(2.0)
+    torch.testing.assert_close(clipped[:2], plain[:2])
+    assert plain[2][1].abs().sum() > 0
+    torch.testing.assert_close(clipped[2], plain[2] * torch.tensor([[1.0], [0.25]]))
 
 
 def test_imagined_failure_cost_excludes_natural_clip_end() -> None:
@@ -658,7 +840,7 @@ def test_physical_episode_metrics_own_storage_across_task_invocations(monkeypatc
     env.read_state = lambda: state
     zero = torch.zeros(2, 1)
     env.position_action = SimpleNamespace(
-        raw_actions=zero, previous_raw_actions=zero, position_bias=zero
+        history_actions=zero, previous_history_actions=zero, position_bias=zero
     )
     env._episode_steps = torch.zeros(2, dtype=torch.long)
     env._episode_discounted_return = torch.zeros(2)

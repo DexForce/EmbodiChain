@@ -142,7 +142,13 @@ and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
 between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
-process-local and reset on restore. Under `compile_mode: null`,
+process-local and reset on restore. `compile_fit` separates compiled prediction
+and scoring within that graph. Structured models can use `actor_geometry`
+to batch or compile full-horizon scoring while keeping the actor recurrent.
+`wm_staged_batches` defines which batches see the previous replay snapshot.
+`execution.overlap_collection` lets the fitter read that snapshot while
+the main thread measures the new transition. Join before ring publication.
+Under `compile_mode: null`,
 `policy_cuda_graph` captures the complete imagination and backward pass in
 `learning/rl/bptt.py` and minibatch fits in `apg_actor_critic.py`.
 Keep start sampling, finite checks and SOAP basis changes outside capture.
@@ -202,7 +208,10 @@ Restore those random streams with the training state.
 The task applies the reference residual once, during conversion to joint
 setpoints. Observation history uses the reference frame at each recorded
 time. Reset friction and bias independently of the per-world torso offset.
-Full checkpoints include EMA state when enabled. For the MimicNow and
+Full checkpoints include EMA state when enabled. `evaluate.py` and `screen.py`
+can select `--actor live|ema` from a full checkpoint. Match the reported
+source as well as the file digest. Timed EMA and model-budget switches
+restore elapsed time independently of the export deadline. For the MimicNow and
 BlinkMimic 2 presets, keep physical evidence in `tracking/_curriculum.py`,
 review and exam sampling in `_review.py` and `_exam.py`, and sparse
 state storage in `_start_cache.py`. Keep model windows and actor starts

@@ -119,3 +119,36 @@ def test_online_model_only_phase_collects_and_resumes_at_the_switch():
     assert calls[-2:] == [(2, 2), (3, 0)]
     with pytest.raises(ValueError, match="progress"):
         schedule.load_state_dict(dict(state, model_updates=6))
+
+
+@pytest.mark.parametrize(
+    "switch_cycle,expected", [(0, [3, 3, 1]), (1, [3, 1, 1]), (7, [3, 3, 1])]
+)
+def test_first_of_wall_time_and_cycle_selects_the_later_fit_budget(
+    switch_cycle, expected
+):
+    cfg = OnlineModelBasedScheduleCfg(
+        warmup_updates=0,
+        updates_per_collect=1.0,
+        model_updates_per_cycle=3,
+        model_only_cycles=1,
+        switch_seconds=5.0,
+        switch_cycle=switch_cycle,
+        later_model_updates=1,
+    )
+    schedule = OnlineModelBasedSchedule(cfg)
+    with pytest.raises(ValueError, match="elapsed"):
+        schedule.step(lambda: 8, dict, dict)
+    assert schedule.physical_transitions == 0
+    for now, fits in zip((0.0, 4.99, 5.0), expected, strict=True):
+        count = schedule.model_updates
+        schedule.step(lambda: 8, dict, dict, elapsed_seconds=now)
+        assert schedule.model_updates - count == fits
+    saved = schedule.state_dict()
+    restored = OnlineModelBasedSchedule(cfg)
+    restored.load_state_dict(saved)
+    restored.step(lambda: 8, dict, dict, elapsed_seconds=6.0)
+    assert restored.model_updates == sum(expected) + 1
+    assert restored.policy_updates == 3 and restored.physical_transitions == 32
+    with pytest.raises(ValueError, match="progress"):
+        restored.load_state_dict(dict(saved, late_cycles=4))

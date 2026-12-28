@@ -85,6 +85,9 @@ class MotionTrackingCfg:
     tilt_temperature: float = 0.04
     observation_noise: tuple[float, ...] = (0.01, 0.5, 0.2, 0.05)
     align_body_velocity_heading: bool = False
+    velocity_feedforward: float = 0.0
+    setpoint_history: bool = False
+    critic_root_error: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -102,6 +105,8 @@ class MotionTrackingCfg:
                 "Future offsets must be nonnegative, strictly increasing integers"
             )
         self.future_offsets = tuple(self.future_offsets)
+        if not 0 <= self.velocity_feedforward <= 1:
+            raise ValueError("velocity_feedforward must be in [0, 1]")
         if not isinstance(self.align_body_velocity_heading, bool):
             raise ValueError("align_body_velocity_heading must be a boolean")
         if (
@@ -160,6 +165,7 @@ class MotionTrackingTask:
         reference_displacement: bool = True,
         reference_orientation_history: bool = False,
         xy_feedback: bool = False,
+        kd_over_kp: torch.Tensor | None = None,
     ) -> None:
         self.reference_displacement = reference_displacement
         self.reference_orientation_history = reference_orientation_history
@@ -171,6 +177,16 @@ class MotionTrackingTask:
         self.soft_limits = soft_limits
         self.reference_weight = reference_weight
         self.dof = len(kinematics.joint_names)
+        self.velocity_lead = None
+        if self.cfg.velocity_feedforward:
+            if (
+                kd_over_kp is None
+                or kd_over_kp.shape != (self.dof,)
+                or not torch.isfinite(kd_over_kp).all()
+                or (kd_over_kp < 0).any()
+            ):
+                raise ValueError("Velocity feedforward requires finite per-joint Kd/Kp")
+            self.velocity_lead = kd_over_kp * self.cfg.velocity_feedforward
         if any(
             x.shape != (self.dof,)
             for x in (resting_position, action_scale, reference_weight)
@@ -222,6 +238,11 @@ class MotionTrackingTask:
                 angular=3,
             )
         )
+
+    @property
+    def critic_goal_dim(self) -> int:
+        """The critic alone may see the current root displacement."""
+        return self.goal_dim + (3 if self.cfg.critic_root_error else 0)
 
     @property
     def max_step_reward(self) -> float:
@@ -305,16 +326,35 @@ class MotionTrackingTask:
         action: torch.Tensor,
         reference_qpos: torch.Tensor,
         encoder_bias: torch.Tensor,
+        reference_qvel: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Return normalized setpoint and the actual encoder-corrected joint target."""
-        setpoint = (
+        setpoint = self._setpoint(action, reference_qpos, reference_qvel)
+        target = self.resting_position + self.action_scale * setpoint - encoder_bias
+        return setpoint, target
+
+    def _setpoint(
+        self,
+        action: torch.Tensor,
+        reference_qpos: torch.Tensor,
+        reference_qvel: torch.Tensor | None,
+    ) -> torch.Tensor:
+        if self.velocity_lead is not None:
+            if reference_qvel is None:
+                raise ValueError("Velocity feedforward requires reference velocity")
+            reference_qpos = reference_qpos + self.velocity_lead * reference_qvel
+        return (
             action
             + self.reference_weight
             * (reference_qpos - self.resting_position)
             / self.action_scale
         )
-        target = self.resting_position + self.action_scale * setpoint - encoder_bias
-        return setpoint, target
+
+    def history_action(self, action: torch.Tensor, reference: State) -> torch.Tensor:
+        """Encode the action used for observation history and rate cost."""
+        if not self.cfg.setpoint_history:
+            return action
+        return self._setpoint(action, reference["q"], reference["qd"])
 
     def _goal_terms(self, state: State, future: State) -> dict[str, torch.Tensor]:
         rotation = state["rot"].unsqueeze(-3)
@@ -355,11 +395,14 @@ class MotionTrackingTask:
         critic = torch.cat(
             preview_fields(self._displacement(state, future), **terms), -1
         ).flatten(-2)
-        if not self.reference_displacement:
-            return critic, critic
-        actor = torch.cat(
-            preview_fields(self._displacement(reference, future), **terms), -1
-        ).flatten(-2)
+        actor = critic
+        if self.reference_displacement:
+            actor = torch.cat(
+                preview_fields(self._displacement(reference, future), **terms), -1
+            ).flatten(-2)
+        if self.cfg.critic_root_error:
+            error = self._local(state["rot"], reference["pos"] - state["pos"])
+            critic = torch.cat((critic, error), -1)
         return actor, critic
 
     def features(

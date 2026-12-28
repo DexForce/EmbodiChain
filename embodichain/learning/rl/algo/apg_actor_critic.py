@@ -18,9 +18,11 @@
 
 from __future__ import annotations
 
+from collections import deque
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 import math
+from statistics import median_low
 import time
 from typing import Any, Iterator
 
@@ -95,6 +97,9 @@ class APGActorCriticCfg(APGCfg):
     statistics can be updated after actor backpropagation, before forming targets.
     Set ``value_upper_bound`` to a known upper bound on the discounted return
     to cap bootstraps and lambda targets. Critic regression uses raw predictions.
+    A positive ``actor_spike_scale`` attenuates already clipped actor gradients
+    when their original norm exceeds that multiple of the lower median of the
+    previous ``actor_spike_window`` norms. Zero disables this transform.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)
@@ -102,6 +107,8 @@ class APGActorCriticCfg(APGCfg):
     critic_minibatches: int = 4
     critic_max_grad_norm: float = 1.0
     actor_grad_value_clip: float = 0.0
+    actor_spike_scale: float = 0.0
+    actor_spike_window: int = 200
     normalize_return: bool = True
     update_critic_normalization: bool = False
     value_upper_bound: float | None = None
@@ -159,6 +166,18 @@ class APGActorCritic(APG):
             raise ValueError("Critic epochs and minibatches must be positive.")
         if cfg.critic_max_grad_norm <= 0 or cfg.actor_grad_value_clip < 0:
             raise ValueError("Invalid actor or critic gradient clipping limit.")
+        if (
+            type(cfg.actor_spike_scale) not in (int, float)
+            or not 0 <= cfg.actor_spike_scale < math.inf
+            or type(cfg.actor_spike_window) is not int
+            or cfg.actor_spike_window < 1
+        ):
+            raise ValueError(
+                "Expected finite nonnegative actor_spike_scale and positive integer actor_spike_window."
+            )
+        self._actor_norms = (
+            deque(maxlen=cfg.actor_spike_window) if cfg.actor_spike_scale else None
+        )
         if cfg.value_upper_bound is not None and (
             type(cfg.value_upper_bound) not in (int, float)
             or not math.isfinite(cfg.value_upper_bound)
@@ -801,11 +820,29 @@ class APGActorCritic(APG):
                 )
         return sequences
 
-    def _after_gradient_clip(self) -> None:
+    def _after_gradient_clip(self, grad_norm: float | None) -> None:
+        history = self._actor_norms
+        if grad_norm is None:
+            # Keep a rejected step in the time window without storing NaNs.
+            # Before the first finite sample the window remains empty.
+            if history:
+                history.append(median_low(history))
+            return
         if self.cfg.actor_grad_value_clip > 0:
             torch.nn.utils.clip_grad_value_(
                 self._actor_parameters, self.cfg.actor_grad_value_clip
             )
+        if history is not None:
+            # The finite check already read the norm. Reusing that scalar
+            # avoids another device sync and keeps the history out of captures.
+            if len(history) == history.maxlen:
+                bound = self.cfg.actor_spike_scale * median_low(history)
+                if grad_norm > bound:
+                    torch._foreach_mul_(
+                        [p.grad for p in self._actor_parameters if p.grad is not None],
+                        bound / max(grad_norm, 1e-12),
+                    )
+            history.append(grad_norm)
 
     def cancel_update(self) -> None:
         super().cancel_update()
@@ -813,17 +850,38 @@ class APGActorCritic(APG):
         self._critic_batches = []
 
     def state_dict(self) -> dict[str, Any]:
-        """Include both optimizers in trainer checkpoints."""
-        return {
-            **super().state_dict(),
-            "critic_optimizer": self.critic_optimizer.state_dict(),
-        }
+        """Include both optimizers and any enabled gradient history."""
+        state = super().state_dict()
+        state["critic_optimizer"] = self.critic_optimizer.state_dict()
+        if self._actor_norms is not None:
+            state["actor_spikes"] = {
+                "scale": self.cfg.actor_spike_scale,
+                "window": self._actor_norms.maxlen,
+                "norms": list(self._actor_norms),
+            }
+        return state
 
     def validate_state_dict(
         self, state: dict[str, Any], *, resume_scheduler: str = "restore"
     ) -> None:
         """Validate both optimizer layouts before restoring live state."""
         super().validate_state_dict(state, resume_scheduler=resume_scheduler)
+        if ("actor_spikes" in state) != (self._actor_norms is not None):
+            raise ValueError("Incompatible actor spike configuration.")
+        if self._actor_norms is not None:
+            spikes = state["actor_spikes"]
+            if (
+                not isinstance(spikes, dict)
+                or spikes.get("scale") != self.cfg.actor_spike_scale
+                or spikes.get("window") != self._actor_norms.maxlen
+                or not isinstance(spikes.get("norms"), list)
+                or len(spikes["norms"]) > self._actor_norms.maxlen
+                or any(
+                    type(n) is not float or not 0 <= n < math.inf
+                    for n in spikes["norms"]
+                )
+            ):
+                raise ValueError("Incompatible actor spike history.")
         saved = state["critic_optimizer"]
         groups = saved["param_groups"]
         if len(groups) != len(self.critic_optimizer.param_groups):
@@ -843,6 +901,9 @@ class APGActorCritic(APG):
     def _load_state_dict(self, state: dict[str, Any], *, resume_scheduler: str) -> None:
         super()._load_state_dict(state, resume_scheduler=resume_scheduler)
         self.critic_optimizer.load_state_dict(state["critic_optimizer"])
+        if self._actor_norms is not None:
+            self._actor_norms.clear()
+            self._actor_norms.extend(state["actor_spikes"]["norms"])
         self._target_graph = None
         self._critic_graph = None
         self.critic_graph_status = "not_run"

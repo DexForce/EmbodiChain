@@ -73,15 +73,18 @@ def evaluate(
     num_envs: int | None = None,
     reference_policy: str | None = None,
     expected_robot: str | None = None,
+    actor: str | None = None,
 ) -> dict[str, Any]:
-    """Replay a policy or full checkpoint, with the horizon expressed in control steps."""
+    """Replay the exported policy or select a live/EMA actor from a full checkpoint."""
     if max_steps is not None and max_steps < 1:
         raise ValueError("--max-steps must be positive")
-    loader = (
-        partial(_registered_actor, policy_id=reference_policy)
-        if reference_policy is not None
-        else load_evaluation_state
-    )
+    loader = load_evaluation_state
+    if reference_policy is not None:
+        if actor is not None:
+            raise ValueError("--actor requires a full training checkpoint (latest.pt)")
+        loader = partial(_registered_actor, policy_id=reference_policy)
+    elif actor is not None:
+        loader = partial(load_evaluation_state, actor=actor)
     state, digest = load_scored_checkpoint(checkpoint, loader)
     gym = state["gym_config"]
     options = deployment_options(gym)
@@ -175,6 +178,9 @@ def evaluate(
     report["identity"]["simulation"] = gym["physics_config"]
     report["checkpoint"] = str(checkpoint)
     report["checkpoint_sha256"] = digest
+    report["actor_source"] = (
+        "reference" if reference_policy is not None else state["actor_source"]
+    )
     output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report
 
@@ -183,6 +189,11 @@ def main() -> None:
     """Run one standalone evaluation from the command line."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
+    parser.add_argument(
+        "--actor",
+        choices=("live", "ema"),
+        help="Override the evaluation actor in a full training checkpoint",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--trajectories", type=Path)
     parser.add_argument("--motion-path", type=Path)

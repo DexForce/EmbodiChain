@@ -26,6 +26,7 @@ import torch
 from embodichain.extensions.models.dynamics.rwm.kinematic import (
     KinematicWorldModel,
     KinematicWorldModelCfg,
+    build_transition_model,
     heading_state_increment,
     integrate_heading_state,
 )
@@ -274,3 +275,61 @@ def test_world_body_error_uses_measured_displacement_and_ignores_padding() -> No
     torch.testing.assert_close(result.loss, torch.tensor(4.0), atol=0.002, rtol=0)
     result.loss.backward()
     assert torch.isfinite(model.net[-1].weight.grad).all()
+
+
+def test_split_window_compilation_matches_weighted_structured_gradients() -> None:
+    """Keep the body loss and BPTT connected across both compiled regions."""
+    torch.manual_seed(17)
+    urdf = URDF.replace(
+        "</robot>",
+        """<link name="tip"/>
+    <joint name="end" type="fixed"><parent link="arm"/><child link="tip"/>
+    <origin xyz="1 0 0"/></joint></robot>""",
+    )
+    model = build_transition_model(
+        urdf,
+        KinematicWorldModelCfg(
+            joint_names=("joint",),
+            resting_position=(0.0,),
+            action_dim=1,
+            context_dim=1,
+            hidden_dims=(16,),
+            body_links=("tip", "base"),
+            body_loss=1.0,
+            semi_implicit=0.625,
+        ),
+        device=torch.device("cpu"),
+        kind="structured",
+        hidden_norm="layer",
+        substeps=4,
+    )
+    # Exercise gradients through every layer, including the first action.
+    torch.nn.init.normal_(model.net[-1].weight, std=0.005)
+    state = torch.zeros(2, model.state_dim)
+    state[:, 3:12] = torch.eye(3).flatten()
+    actions = torch.randn(2, 3, 1, requires_grad=True)
+    contexts = torch.randn_like(actions)
+    target = state[:, None].repeat(1, 3, 1)
+    target[:, :, 18] = torch.randn(2, 3) * 0.1
+    target[:, :, 0] = 0.02
+    model.update_normalization(state, actions[:, 0], target[:, 0], contexts[:, 0])
+    weights = torch.linspace(0.5, 1.5, model.increment_dim)
+    objective = RobotWorldModelObjective(
+        None, temporal_reduction="sum", error_weights=tuple(weights.tolist())
+    )
+    reference = objective._complete_loss(
+        model, state, actions, contexts, target, weights=weights
+    )
+    predict = torch.compile(
+        objective._predict_window, backend="aot_eager", fullgraph=True, dynamic=False
+    )
+    score = torch.compile(
+        objective._window_loss, backend="aot_eager", fullgraph=True, dynamic=False
+    )
+    predicted, positions = predict(model, state, actions, contexts)
+    actual = score(model, predicted, positions, target, weights)
+    torch.testing.assert_close(actual, reference)
+    parameters = (actions, *model.parameters())
+    expected = torch.autograd.grad(reference[0], parameters)
+    assert expected[0][:, 0].abs().sum() > 0
+    torch.testing.assert_close(torch.autograd.grad(actual[0], parameters), expected)

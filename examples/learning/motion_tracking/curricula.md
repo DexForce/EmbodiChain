@@ -82,7 +82,7 @@ cfg=$ex/mimicnow_bones_seed.yaml
 bank=outputs/bones_seed/g1
 out=outputs/bones-seed-900
 python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" \
-  --warmup 70 --repeats 100 --output "$out-profile"
+  --warmup 70 --repeats 100 --fixed-fit-schedule --output "$out-profile"
 python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 \
   --max-wall-seconds 900 --no-evaluate-final --output "$out"
 python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
@@ -94,8 +94,11 @@ The profiling command records CUDA events only in the measurement window.
 Read `profile.json` for synchronized wall time, stage samples in milliseconds
 and actual execution paths. Each collection advances 4,096 worlds. Every
 five collections fund two learning cycles. The first 250 cycles fit the model
-alone while collection continues. The first 1,500 cycles use ten batches each,
-then four per cycle. The profile skips 70 actor updates after model warmup and
+alone while collection continues. In the 900-second recipe, the fit budget
+changes from ten batches to four at cycle 1,500 or 540 elapsed seconds,
+whichever comes first. Upstream uses the cycle trigger alone.
+`--fixed-fit-schedule` removes the time trigger for profiling.
+The profile skips 70 actor updates after model warmup and
 measures the next 100, with 250 collections, 1,000 fits of 2,048 eight-step
 windows and 100 actor updates of 1,024 starts over 32 steps. The policy time
 includes imagination, backward, optimizer, critic and bookkeeping. Its
@@ -115,6 +118,85 @@ replay. Empty batches never advance Adam.
 The standard recipe uses BF16 network operations and FP32 state arithmetic.
 FP8 is excluded. On devices without native FP8 GEMM, operand rounding can
 measure local errors only. It cannot establish FP8 speed or training quality.
+
+### Isolating speed and tracking quality
+
+Keep the corpus, deployment, seed and warmup window constant. Record the
+loaded DexSim build hash, Newton and MuJoCo Warp versions and GPU model.
+Upstream uses its own simulator stack.
+
+* Under `workflow.execution`, `compile_fit: true` compiles the prediction and
+  loss separately. It needs `fit_cuda_graph: true`. The outer graph owns
+  backward and storage. The integration horizon stays intact.
+* `actor_geometry: step` scores each transition. For structured dynamics with
+  `compile_mode: null`, `batched` combines geometry, reward, termination
+  and critic features across the horizon. `compiled` also compiles that region.
+  Actor inputs and predicted states remain recurrent. Per-step callbacks or
+  early stopping require stepwise collection.
+* `workflow.wm_staged_batches: 3` samples three of the scheduled batches from
+  the committed replay before appending the latest collection. Compare
+  `workflow.execution.overlap_collection` on and off at this same setting.
+  The GPU worker reads the previous ring while physics writes a separate
+  transition. The main thread waits before overwriting any row. The actor
+  stays live. Use zero staged batches and disable overlap to restore the
+  original sample eligibility. The worker stays off during graph warmup and
+  on CPU. `collection_fit_overlap_ms` includes stream waits. Compare wall time.
+* `workflow.wm_switch_seconds` and `wm_switch_cycle` can each be disabled with
+  zero. Both select `wm_batches_after_switch`. The training screen checks
+  every configured window and retains failure frames. Offline screening
+  additionally reports body errors. Record screen counts and time separately.
+* The timed recipe copies live weights for 300 seconds, then applies EMA
+  with a half-life of about 150 successful updates. Use
+  `workflow.method.ema.start_seconds: 0` for immediate averaging or a positive
+  `half_life_seconds` to replace update-based decay with elapsed time.
+  Both clocks count startup and resume from stored elapsed time,
+  excluding downtime. The per-invocation export budget is separate.
+
+Fix the selection rule before training. `last.pt` contains one exported policy.
+To compare alternatives from one unchanged `latest.pt`, run
+
+```bash
+for actor in live ema; do
+  python "$ex/evaluate.py" "$out/latest.pt" --actor "$actor" --num-envs 4096 \
+    --output "$out/physical-$actor.json"
+done
+```
+
+`screen.py` accepts the same option. Match checkpoint digest and `actor_source`
+across reports. Measure `root_xy_rmse_m` after each physics step, including the
+terminal sample and excluding the initial pose. Compute the root mean square of
+horizontal distance per clip, then average clips equally. Report completion and
+coverage. Pair the same frame prefixes if survival differs.
+
+### Algorithm ablations
+
+Add one override at a time and start from fresh weights. All five algorithmic
+changes are off in the timed recipe. The block shows their combined use.
+
+```yaml
+workflow:
+  task_options:
+    task:
+      velocity_feedforward: 0.25
+      setpoint_history: true
+      critic_root_error: true
+  method:
+    adjoint_clip: 3.0
+algorithm:
+  cfg:
+    actor_spike_scale: 2.0
+    actor_spike_window: 200
+```
+
+The feedforward term adds `rho * Kd / Kp * qd_ref` in joint position units
+to the next reference using the selected robot's drives. Setpoint history
+uses the normalized total command for history and rate cost, including in
+model rollouts and restored curriculum starts. The critic can receive the
+current root displacement in the robot frame. Actor observability is unchanged.
+Adjoint clipping bounds the combined per-sample norm of incoming state,
+history and previous-action gradients relative to the batch median.
+The optimizer scales unusually large actor updates after ordinary clipping
+using the median of the preceding window of unclipped norms.
 
 ## What changes during training
 

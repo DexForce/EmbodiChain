@@ -210,7 +210,9 @@ class Practice:
         start = time.perf_counter()
         if self.screen is None:
             actor = actor_for(session, cfg.actor)
-            self.screen = MotionScreen(session.env, session.model, actor, cfg)
+            self.screen = MotionScreen(
+                session.env, session.model, actor, cfg, measure_body=False
+            )
         store = self.starts.begin_screen() if self.starts else None
         outcome = self.screen.run(store)
         if course is not None:

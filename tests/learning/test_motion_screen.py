@@ -194,6 +194,36 @@ def test_nonfinite_prediction_is_local_failure_never_an_actor_start(env):
     assert starts[0].frame[starts[0].valid].tolist() == [8]
 
 
+def test_training_screen_matches_diagnostics_and_preserves_setpoint_history(
+    env, monkeypatch
+):
+    """Skip unused FK without dropping failed windows, valid starts or action history."""
+    cfg = ScreenCfg(batch=3, segment=2, pre_roll=1)
+    actor = torch.nn.Linear(
+        env.task.observation_dim * 2 + env.task.goal_dim, 1, bias=False
+    )
+    actor.weight.detach().zero_()
+    env.task.cfg.setpoint_history = True
+    env.task.velocity_lead = torch.ones(1)
+    model = _LevelRobot(corrupt_frame=1)
+    diagnostics = MotionScreen(env, model, actor, cfg).run()
+    monkeypatch.setattr(
+        env.task, "tracking_errors", lambda *_: pytest.fail("Unexpected FK")
+    )
+    starts = []
+    result = MotionScreen(env, model, actor, cfg, measure_body=False).run(starts.append)
+    assert result.body_error is None
+    torch.testing.assert_close(result.risk, diagnostics.risk, rtol=0, atol=0)
+    assert torch.equal(result.peak_frame, diagnostics.peak_frame)
+    assert torch.equal(result.practice_frame, diagnostics.practice_frame)
+    assert result.risk[0].item() == 2
+    assert any(s.valid.any() for s in starts)
+    for s in starts:
+        expected = s.frame[s.valid].float()
+        torch.testing.assert_close(s.previous_action[s.valid, 0], expected)
+        torch.testing.assert_close(s.history[s.valid, -1, -1], expected)
+
+
 def _starts(env, frames):
     frame = torch.tensor(frames)
 

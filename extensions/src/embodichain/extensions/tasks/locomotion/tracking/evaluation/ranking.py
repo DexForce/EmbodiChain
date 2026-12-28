@@ -91,10 +91,11 @@ def compare_screen(
     if (
         not screen.get("checkpoint_sha256")
         or screen["checkpoint_sha256"] != physical["checkpoint_sha256"]
+        or screen.get("actor_source") != physical.get("actor_source")
         or screen.get("full_horizon") is not True
         or "generalization" in screen
     ):
-        raise ValueError("Expected a full screen of the same checkpoint")
+        raise ValueError("Expected a full screen of the same checkpoint and actor")
     failures, invalid = _outcomes(physical, screen)
     previous = None
     if historical is not None:
@@ -103,6 +104,7 @@ def compare_screen(
             or not historical["training"]["run_id"]
             or historical["iteration"] >= physical["iteration"]
             or historical["checkpoint_sha256"] == physical["checkpoint_sha256"]
+            or historical.get("actor_source") != physical.get("actor_source")
             or historical["protocol"] != physical["protocol"]
             or historical["identity"] != physical["identity"]
             or any(
