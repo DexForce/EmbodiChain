@@ -54,6 +54,16 @@ from .diff_overhead_16spot import (
     replay_and_record_overhead_16spots,
     run_overhead_16spot_optimization,
 )
+from .diff_rl_env import (
+    DiffShotShootRLCfg,
+    DiffShotShootRLEnv,
+    build_diffshot_rl_env_cfg,
+)
+from .diff_rl_train import (
+    evaluate_diffshot_rl_policy,
+    load_diffshot_rl_bundle,
+    train_diffshot_rl_policy,
+)
 from .director_demo import (
     DirectorCamera,
     assemble_final_film,
@@ -93,6 +103,8 @@ __all__ = [
     "DiffShotBasketballEnv",
     "DiffShotSceneCfg",
     "DiffShotSceneHandles",
+    "DiffShotShootRLCfg",
+    "DiffShotShootRLEnv",
     "DiffShotSpot",
     "DiffShotStepTelemetry",
     "DirectorCamera",
@@ -117,6 +129,7 @@ __all__ = [
     "audit_ballistic_shot",
     "build_basketball_material",
     "build_dexuni_physics_cfg",
+    "build_diffshot_rl_env_cfg",
     "build_diffshot_scene",
     "build_hands_comparison_sheet",
     "build_max_quality_studio_rt_cfg",
@@ -125,6 +138,8 @@ __all__ = [
     "compose_g1_inspire_shooting_usd",
     "compute_min_rim_clearance_m",
     "ensure_arena_textures",
+    "evaluate_diffshot_rl_policy",
+    "load_diffshot_rl_bundle",
     "optimize_and_validate_hand_variant",
     "render_bullettime_cable_act",
     "render_compare_cut",
@@ -141,4 +156,5 @@ __all__ = [
     "solve_ballistic_velocity",
     "solve_bank_shot_velocity",
     "solve_pass_velocity",
+    "train_diffshot_rl_policy",
 ]

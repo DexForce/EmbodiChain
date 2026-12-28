@@ -3,8 +3,9 @@
 Physical half-court scene, calibrated DexUni (MuJoCo-Warp CUDA) rigid-body
 contact environment, regulation 16-segment hollow-rim scoring & clearance audit,
 batched differentiable trajectory optimization, closed-loop GradientMPC recovery,
-and native offline ray-traced showcases for humanoid basketball shooting in
-EmbodiChain (inspired by [AnyShot](https://artixzhang.github.io/anyshot/)).
+end-to-end **Differentiable RL** closed-loop policy training, and native offline
+ray-traced showcases for humanoid basketball shooting in EmbodiChain (inspired
+by [AnyShot](https://artixzhang.github.io/anyshot/)).
 
 Requires CUDA and **`dexsim-engine >= 0.7.1`** (which ships the `pure_mujoco`
 GPU analytic adjoint with `deterministic=True`, `condim=4` elliptic friction,
@@ -40,6 +41,30 @@ and fixed-base mocap root support).
     `embodichain.lab.sim.mpc.GradientMPCPlanner` (Refs `#1481`), recovering from
     an unmodeled early-lift shooting-arm actuator perturbation into pure hollow-rim
     swishes with full parity & rim-clearance reporting.
+- **`diff_rl_env.py`** & **`diff_rl_train.py`** *(Differentiable RL closed-loop shooting policy)*:
+  - Wraps the calibrated 17-DOF Unitree G1 overhead shooting physics in
+    EmbodiChain's native `DifferentiableEnv` (`_supports_replay = True`) with a
+    73-D pelvis-frame rotationally equivariant observation (using world-frame
+    `dynamics_view.body_velocities` for exact frame parity), a smooth
+    distance- and azimuth-conditioned overhead shooting prior with early-lift
+    residual authority ramp (`step_action_alpha`), and an auxiliary-free
+    $C^\infty$ closed-form ballistic terminal reward.
+  - Trains a single `[256, 256]` `ActorOnly` MLP policy via
+    `DifferentiableTrainer` + `APG` (`FullBPTTStrategy`, `rollout_mode="complete"`,
+    or optional `--algo shac` for `APGActorCritic` + `TruncatedBPTTStrategy`)
+    over continuous distances (`1.95 m – 3.25 m`), `±10°` heading yaw errors,
+    initial ball jitter (`±4 mm`), and early-lift arm disturbances.
+  - Independent 16-segment hollow-rim DexUni court verification (300 updates,
+    `32` GPU envs, zero skipped updates):
+    - **Standard 16 Half-Court Spots**: **`16/16` scored (`16/16` pure SWISH)**,
+      `mean_dr = 5.46 cm`, `min_rim_clearance = 10.8–62.4 mm`,
+      `parity_v = 0.00021 m/s`, `0.835 ms/step` inference.
+    - **Unseen Continuous 32-Spot + `±10°` Yaw Generalization**: **`28/32`
+      (`87.5%`, `27/32` pure SWISH)** zero-shot, `mean_dr = 16.13 cm`,
+      `0.733 ms/step`.
+    - **Early-Lift Arm Disturbance Recovery (`step = (1,)`)**: Open-Loop drops
+      from `4/4` SWISH (`6.20 cm`) to `0/4` (`43.13 cm`), while the closed-loop
+      DiffRL policy recovers to **`3/4` pure SWISH (`14.83 cm`)** in real time.
 - **`diff_hands_studio.py`** *(G1 Native Rubber Hand vs. USD-composed InspireHand flagship studio showcase)*:
   - Non-destructively composes `UnitreeG1Locomotion/g1.usda` with dual
     `InspireLeftHand`/`InspireRightHand` URDFs into OpenUSD (deactivating
@@ -87,6 +112,15 @@ python -m examples.sim.diffshot.diff_overhead_16spot --stage repair --iters 180 
 # 4. Closed-loop Phase-1 GradientMPC G1 shooting disturbance-recovery benchmark
 python -m examples.sim.diffshot.diff_mpc_shoot --num-spots 2 \
   --output outputs/diffshot_mpc_g1
+
+# 4b. Differentiable RL closed-loop shooting policy (APG 300 updates + 3 physical court benchmarks)
+python -m examples.sim.diffshot.diff_rl_train --updates 300 --num-envs 32 \
+  --unseen-spots 32 --disturb-spots 4 --export-director-data \
+  --output outputs/diffshot_rl
+
+# Evaluate an existing DiffRL policy bundle without retraining:
+python -m examples.sim.diffshot.diff_rl_train \
+  --eval-only outputs/diffshot_rl/best_policy.pt --output outputs/diffshot_rl_eval
 
 # 5a. Compact ~19s Before/After showcase in the bright EmbodiChain studio gym (native RT + live CableObject net)
 python -m examples.sim.diffshot.director_demo --pass compare --theme studio \
