@@ -24,7 +24,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from embodichain.lab.differentiation import DifferentiationCfg
-from embodichain.lab._mujoco_parameters import DiffMuJoCoParamBinding
+
+from ._mujoco_parameters import DiffMuJoCoParamBinding
 from ._newton_fk import _newton_fk
 from .dynamics_view import DifferentiableDynamicsView
 

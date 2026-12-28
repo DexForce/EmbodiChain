@@ -227,6 +227,9 @@ def test_asset_reset_restores_selected_environment_material(asset_type):
         asset.set_qpos = MagicMock()
         asset.clear_dynamics = MagicMock()
         asset._world = MagicMock()
+    else:
+        asset._data = SimpleNamespace()
+        asset.cfg.attrs.plasticity = None
 
     asset.reset(env_ids=[0])
 

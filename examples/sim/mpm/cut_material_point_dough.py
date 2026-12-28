@@ -160,7 +160,7 @@ def main() -> None:
         bread = scene.add_material(sim)
         if draw:
             desc = sim._spawn_scene.builder.particle_sets[0]
-            desc.render_mode = dexsim.spawn.MPMRenderMode.PARTICLES
+            desc.render_mode = dexsim.spawn.MaterialPointRenderMode.PARTICLES
             desc.render_radius = (
                 0.00001  # The particle-driven skin supplies the optical surface.
             )
@@ -187,7 +187,7 @@ def main() -> None:
         if args.frames_dir:
             args.frames_dir.mkdir(parents=True, exist_ok=True)
         tool = sim.spawn_result.get_articulation("arena_0/fixture")
-        native = sim.spawn_result.get_mpm_particle_set("arena_0/bread")
+        native = sim.spawn_result.get_material_point_set("arena_0/bread")
         mass0 = native.get_inverse_masses().numpy().copy()
         initial_n = len(cut.network.components()[1])
         assert initial_n == 1
