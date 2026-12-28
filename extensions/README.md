@@ -10,8 +10,9 @@ and exposes `embodichain.extensions.*`. Keep the checkout in place.
 | --- | --- |
 | [`embodichain.extensions.tasks`](src/embodichain/extensions/tasks/README.md) | Official tasks, deployments, and reusable task components |
 | [`embodichain.extensions.robots`](src/embodichain/extensions/robots/README.md) | Concrete robot presets and the official robot catalog |
-| [`embodichain.extensions.models`](src/embodichain/extensions/models/README.md) | Bundled model implementations |
-| [`embodichain.extensions.playground`](src/embodichain/extensions/playground/) | Policy providers, scenarios and presentations |
+| [`embodichain.extensions.scenes`](src/embodichain/extensions/scenes/README.md) | Official reusable SimReady scenes, shared prefabs, and domain scene providers (`embodichain.scenes` entry point) |
+| [`embodichain.extensions.models`](src/embodichain/extensions/models/README.md) | Bundled model implementations and policy catalog (`embodichain.policies` entry point) |
+| [`embodichain.extensions.playground`](src/embodichain/extensions/playground/) | Playground policy providers, curated demo presets (`embodichain.playground_demos`), scenarios, and presentations |
 | [`embodichain.extensions.solvers`](src/embodichain/extensions/solvers/README.md) | Native-physics deployment adapters |
 | [`embodichain.extensions.sensors`](src/embodichain/extensions/sensors/vlp16.py) | Official sensor presets |
 | [`embodichain.extensions.benchmarks`](src/embodichain/extensions/benchmarks/motion_generation/README.md) | Evaluation suites, planner adapters, scoring policies, and reports |

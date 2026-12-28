@@ -19,7 +19,7 @@ Canonical skills live under `.agents/skills/`. `.claude/skills/` and
 The distribution and primary import package are **`embodichain`**, lowercase
 and one word. The repository directory is `EmbodiChain`. The optional
 `embodichain-extensions` distribution ships the official `tasks`, `robots`,
-`models`, `playground`, `solvers`, `sensors`, and `benchmarks` packages. Put their
+`scenes`, `models`, `playground`, `solvers`, `sensors`, and `benchmarks` packages. Put their
 sources and resources in `extensions/src/embodichain/extensions/<name>/` and import them as
 `embodichain.extensions.<name>`. Declare their packaged resources and entry points
 in `extensions/pyproject.toml`. Install the paired workspace with
@@ -34,18 +34,20 @@ Keep the shared `VERSION`, plugin entry points, and installed data paths aligned
 | Online datasets and depth video | `embodichain/data_pipeline/` |
 | Scene Engine and SimReady generation | `embodichain/gen_sim/` |
 | Planner registration and provider discovery | `embodichain/planner_registry.py` |
+| Pure-metadata robot, policy, scene, and demo catalogs | `embodichain/{robot,policy,scene,demo}_registry.py` |
 | Tensor graph execution and neural planner contracts | `embodichain/learning/inference/` |
-| Simulation world, objects, sensors, solvers, planning | `embodichain/lab/sim/` |
+| Simulation world, objects, sensors, solvers, planning, scene services | `embodichain/lab/sim/` |
 | Gym environments and manager functors | `embodichain/lab/gym/` |
 | Task Program language, semantics, compiler, runtime and integrations | `embodichain/lab/task_program/` |
-| Robot-policy composition and Playground sessions | `embodichain/lab/policy/` |
+| Robot-policy composition, scene validation, and Playground sessions | `embodichain/lab/policy/` |
 | Camera display and browser visualization | `embodichain/lab/visualization/` |
 | RL algorithms, policies, collectors and trainers | `embodichain/learning/rl/` |
 | Real-device controllers / standalone tools | `embodichain/lab/devices/`, `embodichain/toolkits/` |
 | Shared config and math utilities | `embodichain/utils/` |
 | Official task entry points / components / deployments | `extensions/src/embodichain/extensions/tasks/` |
+| Official reusable scenes, prefabs, and domain scene providers | `extensions/src/embodichain/extensions/scenes/` |
 | Official model implementations and policy adapters | `extensions/src/embodichain/extensions/models/` |
-| Official Playground providers, scenarios and presentations | `extensions/src/embodichain/extensions/playground/` |
+| Official Playground providers, demos, scenarios and presentations | `extensions/src/embodichain/extensions/playground/` |
 | Official sensor presets | `extensions/src/embodichain/extensions/sensors/` |
 | Concrete robot configurations / model-owned asset definitions / calibrated defaults | `extensions/src/embodichain/extensions/robots/` |
 
@@ -57,6 +59,19 @@ namespaces in `embodichain.extensions.robots`. Shared download/cache machinery s
 `embodichain/data`; the `embodichain.assets` entry point registers robot assets.
 Concrete presets import from `embodichain.extensions.robots`; `embodichain.lab.sim.robots` owns only generic
 dual-arm composition.
+
+Reusable scene contracts follow the same core/extension split. Pure-metadata
+catalogs live in `embodichain/scene_registry.py` (`embodichain.scenes` entry
+point) and `embodichain/demo_registry.py` (`embodichain.playground_demos` entry
+point) with zero runtime imports (`torch`, `dexsim`, `open3d`, `embodichain.lab`,
+`embodichain.data`). Policy-free provider protocols and cross-subsystem bridges
+(`provider.py`, `providers.py`, `gym_adapter.py`, `expansion_bridge.py`) live
+in `embodichain/lab/sim/scene/`. Official reusable scenes, prefabs, and domain
+providers live in `embodichain.extensions.scenes` and must never import
+`embodichain.lab.policy`, `embodichain.extensions.playground`, or
+`embodichain.extensions.tasks`. Host-owned Playground execution (`DirectSceneSession`,
+`validate_scene_spec`, `run_scene_playground`, `run_demo_playground`) remains
+in `embodichain/lab/policy/` with no parallel `lab/playground` runtime.
 
 Shared numerical algorithms belong to `compute/<domain>/`, with Warp kernels
 under private `_warp/` packages. Compute must not import `lab`, simulation

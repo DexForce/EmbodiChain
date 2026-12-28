@@ -2709,7 +2709,7 @@
           "symbol": "<module>",
           "start_line": 24,
           "end_line": 35,
-          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0…DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
+          "excerpt": "\"\"\"Depth quantization/dequantization for compressed depth sidecar videos.\n\nDepth maps are packed into 12-bit integer codes (``uint16``, values\n``0\u2026DEPTH_QMAX``) so they fit the ``gray12le`` pixel format and can be encoded\nlosslessly by HEVC (``libx265``). Logarithmic quantization is the default\nbecause it allocates more quanta to near-range depth, matching the\n``1/depth`` error profile of typical depth sensors.\n\nThe math is ported from lerobot 0.6.0 (itself adapted from BEHAVIOR-1K's\n``obs_utils.py``) and depends only on :mod:`av`, :mod:`numpy` and\n:mod:`torch` -- all of which run on supported Python 3.11--3.12. See issue #424.\n\"\"\""
         }
       ],
       "documentation": [
@@ -3407,13 +3407,14 @@
       "topic_ids": [
         "scene-services"
       ],
-      "summary": "Composes explicit configurations, proposes layouts, and operates on caller-owned physical state.",
+      "summary": "Composes explicit configurations, defines policy-free scene provider/bridge contracts, proposes layouts, and operates on caller-owned physical state.",
       "details": "Scene services are shared by standalone recipes, GenSim adapters, Gym reset events, Task Program and Expansion Engine hosts. They compose existing entity configurations, solve fixed-orientation XY layouts, query or change selected-row physical state, and collect measured validation. Compute owns reusable tensor geometry kernels; scene services retain CPU support, polygon-placement, packing and SLSQP strategies. Spawn and SimulationManager retain native resource and topology ownership; callers retain stepping, task lifecycle and persistence.",
       "boundaries": [
         "Arena-local Z-up geometry in metres; AABB layout is not exact mesh collision or task-success evidence.",
         "Basic state capture, restoration and rigid pose changes support explicit ordered environment selections with fixed topology; snapshots remain owner-bound physical state, not complete backend checkpoints.",
         "GenSim retains model calls, assets, editing semantics, temporary simulation lifetime and export formats.",
-        "Tensor geometry and expansion sampling have separate CPU/CUDA batch contracts; CPU strategies do not become GPU solvers. Settling requires full-world selection; the Task Program scene expansion host prepares and restores explicit rows with independent measured acceptance."
+        "Tensor geometry and expansion sampling have separate CPU/CUDA batch contracts; CPU strategies do not become GPU solvers. Settling requires full-world selection; the Task Program scene expansion host prepares and restores explicit rows with independent measured acceptance.",
+        "Policy-free SceneProvider, Gym scene.id adapter, Expansion preset bridge, and GenSim provider stay in core sim.scene without importing lab.policy or extensions."
       ],
       "evidence": [
         {
@@ -3443,6 +3444,13 @@
           "start_line": 250,
           "end_line": 253,
           "excerpt": "    if set(view.env_ids) != set(range(view._num_envs)):\n        raise ValueError(\n            \"Settling requires a full-world selection because physics advances every row\"\n        )"
+        },
+        {
+          "path": "embodichain/lab/sim/scene/provider.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 9,
+          "excerpt": "\"\"\"Policy-free scene provider protocols, build contracts, and GenSim export helpers.\n\nThis module intentionally avoids importing ``embodichain.lab.policy`` or\n``embodichain.extensions`` so both Gym environments, Expansion Engine hosts,\nand Playground sessions can consume registered scenes without circular imports.\n\"\"\""
         }
       ],
       "documentation": [
@@ -3885,6 +3893,172 @@
         {
           "docname": "api_reference/public_api",
           "label": "Robot asset and attachment API"
+        }
+      ]
+    },
+    {
+      "id": "scene-catalog",
+      "label": "Scene & demo catalogs",
+      "kind": "module",
+      "topic_ids": [
+        "robot-system",
+        "scene-services"
+      ],
+      "summary": "Pure-metadata registries for reusable scenes and assumption-guarded Playground demo presets.",
+      "details": "Core entry-point registries discovering SceneSpec records via embodichain.scenes and DemoPresetSpec records via embodichain.playground_demos. Provides cold, simulator-free discovery, parameter schema validation, 5-axis independent capability evidence, YAML manifest loading, compatibility checks, and fail-closed demo assumption verification.",
+      "boundaries": [
+        "Pure metadata only: must not import torch, dexsim, open3d, embodichain.lab, or embodichain.data at discovery time.",
+        "Five capability-evidence axes (rendering, physical_stepping, robot_interaction, task_execution, rl_readiness) are strictly independent."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/scene_registry.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 10,
+          "excerpt": "\"\"\"Lightweight scene catalog, anchor/entity metadata, and compatibility checks.\n\nEach ``embodichain.scenes`` entry point provides a mapping from scene IDs to\npure-metadata specifications. Catalogs must defer imports of runtime models,\nPyTorch, Open3D, DexSim, ``embodichain.data``, and ``embodichain.lab`` so CLI,\nMCP, and website discovery remain fast and runtime-free.\n\"\"\""
+        },
+        {
+          "path": "embodichain/demo_registry.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 10,
+          "excerpt": "\"\"\"Lightweight Playground demo preset catalog and pre-launch validation.\n\nA saved **demo preset** combines existing scene, robot, policy, scenario, and\npresentation IDs alongside explicit physical assumptions. Changing an\nassumption-guarded parameter invalidates the preset before simulation starts.\nCatalogs must remain pure metadata with zero runtime imports.\n\"\"\""
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "features/policy_playground",
+          "label": "Policy & Scene Playground overview"
+        },
+        {
+          "docname": "guides/policy_playground",
+          "label": "Playground & Scene architecture guide"
+        },
+        {
+          "docname": "api_reference/policy_composition",
+          "label": "Scene & demo registry API reference"
+        }
+      ]
+    },
+    {
+      "id": "extensions-scenes",
+      "label": "Official scene extensions",
+      "kind": "package",
+      "topic_ids": [
+        "robot-system",
+        "scene-services"
+      ],
+      "summary": "Official reusable SimReady scenes, shared prefabs, and domain scene providers registered via embodichain.scenes.",
+      "details": "Lives in the optional embodichain-extensions distribution under embodichain.extensions.scenes. Provides a pure-metadata catalog (_catalog.py), shared calibrated prefabs and presentation packs (prefabs/), and concrete providers for household/mobile manipulation (robocasa-kitchen), precision assembly (industrial-assembly-workbench), locomotion terrain courses (locomotion-terrain-course), workcells, SimReady USD rooms, and visual-only 3DGS scans.",
+      "boundaries": [
+        "Strictly isolated from policy/task code: must never import embodichain.lab.policy, embodichain.extensions.playground, or embodichain.extensions.tasks.",
+        "Catalog entry point _catalog.py stays free of heavy runtime imports; concrete providers load lazily on demand."
+      ],
+      "evidence": [
+        {
+          "path": "extensions/src/embodichain/extensions/scenes/__init__.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 4,
+          "excerpt": "\"\"\"Official reusable SimReady scenes and scene providers, loaded on demand.\"\"\""
+        },
+        {
+          "path": "extensions/src/embodichain/extensions/scenes/_catalog.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 9,
+          "excerpt": "\"\"\"Pure-metadata official scene catalog registered via ``embodichain.scenes``.\n\nKeep this module strictly free of runtime imports (no ``torch``, ``dexsim``,\n``open3d``, ``embodichain.lab``, or ``embodichain.data``) so cold CLI and MCP\ndiscovery stays lightweight.\n\"\"\""
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "overview/sim/scene/index",
+          "label": "Scene services & extension architecture"
+        },
+        {
+          "docname": "features/policy_playground",
+          "label": "Official reusable scenes catalog"
+        }
+      ]
+    },
+    {
+      "id": "playground-runtime",
+      "label": "Playground & policy runtime",
+      "kind": "package",
+      "topic_ids": [
+        "robot-system"
+      ],
+      "summary": "Core host runtime for robot-policy composition, DirectSceneSession execution, scene validation, and demo dispatch.",
+      "details": "Owns ComposedRobotPolicy, RobotPolicyController, policy Playground sessions, DirectSceneSession, static/runtime/multi-env validate_scene_spec, run_scene_playground, and run_demo_playground. Consumes core pure-metadata catalogs and policy-free sim.scene providers without creating a parallel playground simulator stack.",
+      "boundaries": [
+        "Single host runtime under embodichain.lab.policy; no parallel lab/playground or lab/sim/playground package.",
+        "Headless sessions skip optional presentation packs unless rendering or screenshots are explicitly requested."
+      ],
+      "evidence": [
+        {
+          "path": "embodichain/lab/policy/__init__.py",
+          "symbol": "<module>",
+          "start_line": 17,
+          "end_line": 17,
+          "excerpt": "\"\"\"Robot-Policy composition, unified controllers, and Playground execution.\"\"\""
+        },
+        {
+          "path": "embodichain/lab/policy/scene_session.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 4,
+          "excerpt": "\"\"\"Direct simulation session, qualification, and demo dispatch for scenes.\"\"\""
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "guides/policy_playground",
+          "label": "Compose & register Playground policies and scenes"
+        },
+        {
+          "docname": "api_reference/policy_composition",
+          "label": "Playground & policy composition API reference"
+        }
+      ]
+    },
+    {
+      "id": "extensions-playground",
+      "label": "Official Playground extensions",
+      "kind": "package",
+      "topic_ids": [
+        "robot-system"
+      ],
+      "summary": "Official Playground demo presets, standalone policy scenario providers, and presentation assets.",
+      "details": "Lives in embodichain-extensions under embodichain.extensions.playground. Registers curated demo presets via embodichain.playground_demos (_demos.py) and supplies dedicated policy-scene providers (e.g. PartyMimic RP1 and MicroDuck scenarios and Motion Lab presentations) that plug into core embodichain.lab.policy sessions.",
+      "boundaries": [
+        "Owns concrete curated demo presets and policy-coupled showcase scenarios, separate from reusable policy-free scenes in extensions.scenes.",
+        "Presentation cameras, lighting, and decorative shells stay optional and are skipped in headless runs."
+      ],
+      "evidence": [
+        {
+          "path": "extensions/src/embodichain/extensions/playground/_demos.py",
+          "symbol": "<module>",
+          "start_line": 4,
+          "end_line": 8,
+          "excerpt": "\"\"\"Pure-metadata official Playground demo presets.\n\nRegistered through ``embodichain.playground_demos``. Each preset references\nexisting scene, robot, and policy IDs without importing runtime libraries.\n\"\"\""
+        },
+        {
+          "path": "extensions/src/embodichain/extensions/playground/providers.py",
+          "symbol": "<module>",
+          "start_line": 17,
+          "end_line": 17,
+          "excerpt": "\"\"\"Playground providers for finite policies with authored, task-specific scenes.\"\"\""
+        }
+      ],
+      "documentation": [
+        {
+          "docname": "features/policy_playground",
+          "label": "Policy & Scene Playground"
+        },
+        {
+          "docname": "guides/policy_playground",
+          "label": "Core SDK vs Official Extensions architecture"
         }
       ]
     }
@@ -6351,6 +6525,114 @@
           "excerpt": "        self.provider = create_neural_provider("
         }
       ]
+    },
+    {
+      "id": "scene-services-imports-scene-catalog",
+      "source": "scene-services",
+      "target": "scene-catalog",
+      "relation": "imports",
+      "description": "SceneProvider contracts consume pure-metadata SceneSpec and SceneRegionSpec definitions.",
+      "provenance": "source-reviewed",
+      "scope": "Policy-free core scene provider layer.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/scene/provider.py",
+          "symbol": "<module>",
+          "start_line": 22,
+          "end_line": 22,
+          "excerpt": "from embodichain.scene_registry import SceneRegionSpec, SceneSpec"
+        }
+      ]
+    },
+    {
+      "id": "extensions-scenes-implements-scene-services",
+      "source": "extensions-scenes",
+      "target": "scene-services",
+      "relation": "imports",
+      "description": "Official domain scene providers implement core policy-free SceneProvider contracts without importing lab.policy.",
+      "provenance": "source-reviewed",
+      "scope": "Official scene extension providers under embodichain.extensions.scenes.",
+      "evidence": [
+        {
+          "path": "extensions/src/embodichain/extensions/scenes/household/kitchen.py",
+          "symbol": "<module>",
+          "start_line": 13,
+          "end_line": 20,
+          "excerpt": "from embodichain.lab.sim.scene.provider import (\n    PreparedSceneArtifacts,\n    SceneArtifactStatus,\n    SceneBuildOptions,\n    SceneBuildResult,\n    apply_scene_entity_filters,\n    export_fragment_to_gensim,\n)"
+        }
+      ]
+    },
+    {
+      "id": "playground-runtime-reads-scene-catalog",
+      "source": "playground-runtime",
+      "target": "scene-catalog",
+      "relation": "calls",
+      "description": "DirectSceneSession resolves registered scene specs lazily by scene ID.",
+      "provenance": "source-reviewed",
+      "scope": "Playground direct scene session startup.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/policy/scene_session.py",
+          "symbol": "DirectSceneSession.__init__",
+          "start_line": 518,
+          "end_line": 518,
+          "excerpt": "        resolved_spec = spec if isinstance(spec, SceneSpec) else get_scene_spec(spec)"
+        }
+      ]
+    },
+    {
+      "id": "playground-runtime-uses-scene-services",
+      "source": "playground-runtime",
+      "target": "scene-services",
+      "relation": "calls",
+      "description": "DirectSceneSession resolves policy-free SceneProvider implementations through lab.sim.scene.provider.",
+      "provenance": "source-reviewed",
+      "scope": "Playground direct scene session provider dispatch.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/policy/scene_session.py",
+          "symbol": "DirectSceneSession.__init__",
+          "start_line": 521,
+          "end_line": 521,
+          "excerpt": "        self._provider = provider or resolve_scene_provider(resolved_spec)"
+        }
+      ]
+    },
+    {
+      "id": "extensions-playground-extends-playground-runtime",
+      "source": "extensions-playground",
+      "target": "playground-runtime",
+      "relation": "imports",
+      "description": "Official Playground scenario providers build on core lab.policy session and provider contracts.",
+      "provenance": "source-reviewed",
+      "scope": "Official Playground extension providers.",
+      "evidence": [
+        {
+          "path": "extensions/src/embodichain/extensions/playground/providers.py",
+          "symbol": "<module>",
+          "start_line": 30,
+          "end_line": 35,
+          "excerpt": "from embodichain.lab.policy.playground import ScenePlaygroundSession\nfrom embodichain.lab.policy.provider import (\n    ArtifactStatus,\n    PlaygroundRunOptions,\n    PreparedArtifacts,\n)"
+        }
+      ]
+    },
+    {
+      "id": "components-calls-scene-services-gym-adapter",
+      "source": "components",
+      "target": "scene-services",
+      "relation": "calls",
+      "description": "Gym component composition resolves scene.id selections and embodiment.anchor mounts via gym_adapter.",
+      "provenance": "source-reviewed",
+      "scope": "Gym deployment resolution with registered reusable scenes.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/gym/utils/_component_composition.py",
+          "symbol": "_resolve_scene_component",
+          "start_line": 737,
+          "end_line": 740,
+          "excerpt": "        from embodichain.lab.sim.scene.gym_adapter import resolve_scene_for_gym\n\n        resolved_scene = resolve_scene_for_gym(\n            scene_id,"
+        }
+      ]
     }
   ],
   "views": [
@@ -6457,7 +6739,11 @@
         "planner-registry",
         "pose-fk",
         "robot-asset",
-        "tensor-graph-executor"
+        "tensor-graph-executor",
+        "scene-catalog",
+        "extensions-scenes",
+        "playground-runtime",
+        "extensions-playground"
       ],
       "edge_ids": [
         "adapter-calls-compiler",
@@ -6550,7 +6836,13 @@
         "rwm-recipe-constructs-sl-trainer",
         "task-engine-constructs-task-spec",
         "motion-uses-planner-registry",
-        "neural-creates-provider"
+        "neural-creates-provider",
+        "scene-services-imports-scene-catalog",
+        "extensions-scenes-implements-scene-services",
+        "playground-runtime-reads-scene-catalog",
+        "playground-runtime-uses-scene-services",
+        "extensions-playground-extends-playground-runtime",
+        "components-calls-scene-services-gym-adapter"
       ],
       "groups": [
         {
@@ -6570,7 +6862,9 @@
             "configuration",
             "randomization",
             "differentiable-env",
-            "event-manager"
+            "event-manager",
+            "playground-runtime",
+            "extensions-playground"
           ]
         },
         {
@@ -6618,7 +6912,9 @@
             "lights",
             "rigid-constraints",
             "gizmo",
-            "scene-services"
+            "scene-services",
+            "scene-catalog",
+            "extensions-scenes"
           ]
         },
         {
@@ -6887,7 +7183,9 @@
         "neural-planner",
         "planner-registry",
         "pose-fk",
-        "robot-asset"
+        "robot-asset",
+        "scene-catalog",
+        "extensions-scenes"
       ],
       "edge_ids": [
         "engine-holds-motion",
@@ -6926,7 +7224,9 @@
         "scene-recipes-import-expansion-contracts",
         "motion-benchmarks-constructs-simulation",
         "motion-uses-planner-registry",
-        "neural-creates-provider"
+        "neural-creates-provider",
+        "scene-services-imports-scene-catalog",
+        "extensions-scenes-implements-scene-services"
       ],
       "groups": [
         {
@@ -6937,7 +7237,9 @@
             "physics",
             "sensors",
             "visualization",
-            "scene-services"
+            "scene-services",
+            "scene-catalog",
+            "extensions-scenes"
           ]
         },
         {

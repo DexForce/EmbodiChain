@@ -6,11 +6,86 @@ policies through a lightweight metadata catalog (`embodichain.policy_registry`),
 a reusable composition & controller runtime (`embodichain.lab.policy`), a
 unified CLI (`embodichain playground`), and automatic discovery in DexPilot MCP.
 
-To discover official built-in robot–policy pairs, inspect launch requirements,
-and launch an existing policy from the CLI, start with
-{doc}`/features/policy_playground`. Use this guide to compose policies in
-Python or YAML, connect them to DexPilot MCP, or register new policies and
-custom providers.
+To discover official built-in robot–policy pairs, reusable scenes, and demo
+presets, inspect launch requirements, and launch from the CLI, start with
+{doc}`/features/policy_playground`. Use this guide to understand the Core SDK
+vs Extensions architecture, compose policies or scenes in Python or YAML,
+connect them to DexPilot MCP, or register new policies, scenes, demos, and
+providers.
+
+## Architecture: Core SDK vs Official Extensions
+
+Playground and reusable scenes follow the same two-package split used across
+EmbodiChain: the core **`embodichain`** SDK owns lightweight metadata catalogs,
+protocols, bridges, host sessions, and CLI dispatch, while the optional
+**`embodichain-extensions`** package (or any third-party package) plugs in
+concrete catalogs, scene prefabs, policy adapters, and demo presets through
+standard Python entry points.
+
+```mermaid
+flowchart LR
+    subgraph Core["Core SDK (embodichain)"]
+        reg["Pure-metadata registries<br/>robot / policy / scene / demo_registry"]
+        scene_core["Policy-free scene contracts & bridges<br/>lab.sim.scene.{provider,providers,gym_adapter,expansion_bridge}"]
+        policy_host["Playground & policy host runtime<br/>lab.policy.{composition,controller,playground,scene_session}"]
+        cli["Unified CLI & launch export<br/>cli/{main,playground,playground_export}.py"]
+        gym_exp["Gym, Expansion Engine & GenSim hosts"]
+    end
+
+    subgraph Ext["Official Extensions (embodichain-extensions)"]
+        ext_robots["extensions.robots<br/>EP: embodichain.robots"]
+        ext_policies["extensions.models.policy<br/>EP: embodichain.policies"]
+        ext_scenes["extensions.scenes<br/>EP: embodichain.scenes"]
+        ext_pg["extensions.playground<br/>EP: embodichain.playground_demos"]
+    end
+
+    ext_robots -. "entry point" .-> reg
+    ext_policies -. "entry point" .-> reg
+    ext_scenes -. "entry point" .-> reg
+    ext_pg -. "entry point" .-> reg
+
+    ext_scenes --> scene_core
+    ext_policies --> policy_host
+    ext_pg --> policy_host
+    cli --> reg
+    cli --> policy_host
+    policy_host --> reg
+    policy_host --> scene_core
+    gym_exp --> scene_core
+    gym_exp --> reg
+```
+
+### Ownership and Dependency Boundaries
+
+| Concern | Core SDK (`embodichain`) | Official Extensions (`embodichain-extensions`) | Entry Point |
+| --- | --- | --- | --- |
+| Robot catalog & presets | `embodichain/robot_registry.py`, `lab/sim/objects/robot.py`, `lab/sim/robots/dual_arm.py` | `extensions/robots/` (`_catalog.py`, vendor/model presets) | `embodichain.robots` |
+| Policy catalog & providers | `embodichain/policy_registry.py`, `lab/policy/{composition,controller,playground}.py` | `extensions/models/policy/` (`_catalog.py`, `RLBundleProvider`, `MotionPolicyProvider`, adapters) | `embodichain.policies` |
+| Reusable scenes & prefabs | `embodichain/scene_registry.py`, `lab/sim/scene/{provider,providers,gym_adapter,expansion_bridge}.py` | `extensions/scenes/` (`_catalog.py`, `prefabs/`, `household/`, `assembly/`, `locomotion/`, `_usd_rooms.py`) | `embodichain.scenes` |
+| Playground sessions & demos | `embodichain/demo_registry.py`, `lab/policy/scene_session.py`, `cli/playground*.py` | `extensions/playground/` (`_demos.py`, standalone scenario providers, `scenarios/`, `presentations/`) | `embodichain.playground_demos` |
+
+Three architectural invariants keep this boundary enforceable and testable:
+
+1. **Zero-runtime-import cold discovery**: Entry-point catalog modules
+   (`_catalog.py`, `_demos.py`) contain pure metadata only—never import
+   `torch`, `dexsim`, `onnxruntime`, `open3d`, `embodichain.lab`, or
+   `embodichain.data` at import time. Cold CLI commands (`list-robot`,
+   `list-policy`, `list-scene`, `playground {list,scene list,demo list}`) stay
+   fast and simulator-free.
+2. **Policy-free scenes (`extensions.scenes` isolation)**: `SceneProvider` and
+   all Gym / Expansion / GenSim scene adapters live in
+   `embodichain.lab.sim.scene`, not `embodichain.lab.policy`. Accordingly,
+   `embodichain.extensions.scenes` must **never** import `embodichain.lab.policy`,
+   `embodichain.extensions.playground`, or `embodichain.extensions.tasks`. This
+   guarantees that Gym tasks, Expansion Engine jobs, and GenSim workflows can
+   consume any registered scene without pulling in Playground or policy code.
+3. **Single Playground host runtime**: `embodichain.lab.policy` owns both
+   robot-policy sessions (`ScenePlaygroundSession`, `SimulationPlaygroundSession`,
+   `MotionPolicyPlaygroundSession`) and direct scene sessions
+   (`DirectSceneSession`, `validate_scene_spec`, `run_scene_playground`,
+   `run_demo_playground`), reusing `embodichain.lab.sim.scene` and
+   `embodichain.lab.scripts._scene_preview` rather than duplicating a parallel
+   `lab/playground` runtime.
 
 ## Compose Robots and Policies in Python
 
