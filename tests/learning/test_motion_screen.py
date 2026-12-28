@@ -266,6 +266,65 @@ def test_directional_starts_keep_measured_rows_and_respect_clip_ends(env):
         StartCfg(memory_share=0.8, backward_share=0.15, lateral_share=0.1)
 
 
+def test_paired_direction_draws_preserve_other_sources_and_resume(env):
+    from embodichain.extensions.tasks.locomotion.tracking._components import MethodCfg
+    from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
+        Practice,
+    )
+
+    pos = np.zeros((14, 8), np.float32)
+    pos[:, 6] = 1
+    pos[2:4, 0], pos[9:11, 1] = -1, 1
+    env.motion = MotionLibrary(
+        pos, np.zeros((14, 7), np.float32), [7, 5, 2], ["a", "b", "c"], ["j"], 50
+    )
+    env.curriculum = None
+
+    def sampler(backward, *, lateral=0.125, seed=12):
+        cfg = StartCfg(
+            memory_share=0.125,
+            priority_share=0.125,
+            exam_share=0.125,
+            exam_start=0,
+            backward_share=backward,
+            lateral_share=lateral,
+        )
+        workflow = dict(
+            method=MethodCfg(starts=cfg).to_dict(),
+            paired_ablation=True,
+            seed=seed,
+            horizon=2,
+            collections=100,
+            updates_per_collect=1,
+        )
+        starts = Practice(SimpleNamespace(env=env, workflow=workflow)).starts
+        for pool in ("exam", "practice"):
+            starts.banks[pool].insert(_starts(env, [0, 7]))
+        return starts
+
+    plain, baseline, mixed = sampler(0.0, lateral=0), sampler(0.0), sampler(0.25)
+    for frames in ([4, 10, 12, 7], [0, 1, 7, 8]):
+        # First batch has no backward window. Either way, only its reserved
+        # slots can differ; practice and lateral draws must stay paired.
+        original, a, b = [
+            s.mix(_starts(env, frames * 8), 0).frame for s in (plain, baseline, mixed)
+        ]
+        assert torch.equal(original[:28], a[:28])
+        assert torch.equal(a[:20], b[:20]) and torch.equal(a[28:], b[28:])
+        assert torch.equal(plain.rng.get_state(), mixed.rng.get_state())
+    assert set(b[20:28].tolist()) <= {0, 1}
+    saved = mixed.state_dict()
+    restored = sampler(0.25, seed=99)
+    with pytest.raises(ValueError, match="directional sampling stream"):
+        restored.load_state_dict(plain.state_dict())
+    restored.load_state_dict(saved)
+    for step in range(1, 4):
+        a, b = [
+            s.mix(_starts(env, [0, 1, 7, 8] * 8), step).frame for s in (mixed, restored)
+        ]
+        assert torch.equal(a, b)
+
+
 def test_start_sources_are_disjoint_and_never_reinsert_imagined_rows(env):
     cfg = StartCfg(
         memory_share=0.25,

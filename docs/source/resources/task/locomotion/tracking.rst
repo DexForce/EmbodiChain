@@ -250,8 +250,11 @@ The optional reference heading preview uses only reference poses.
 Joint, aligned link and root errors are privileged critic inputs. Directional
 actor starts and the short-window progress penalty do not add measured XY
 to the deployed policy. For a comparison at 2,283 policy updates, use a
-fresh directory, ``--iterations 6333`` and an adequate wall budget. Check
-19,132 model steps and 18,264 critic steps in ``result.json`` before comparing.
+fresh directory and set ``workflow.collections: 6333`` in both recipes.
+Set ``workflow.wm_switch_seconds`` and ``workflow.method.ema.start_seconds`` to
+zero and omit the wall limit. A CLI iteration limit alone does not change
+the adaptive schedule horizon. Check the practice milestones, 19,132 model
+steps and 18,264 critic steps in ``result.json`` before comparing.
 Use ``profile.json`` to check measured execution paths and elapsed wall time.
 The policy total includes its optimizer and critic stages. Keep profiling
 separate from timed training. To measure graph replay alone, keep the model

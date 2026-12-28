@@ -60,10 +60,10 @@ class ProgressClock:
             ),
         )
 
-    def observe(self, course: Any, updates: int, first: int, wall_limit: float) -> None:
-        fallback = updates >= self.fallback or time.perf_counter() >= wall_limit
-        if self.t1 or (updates % 50 and not fallback):
-            return
+    def fallback_due(self, updates: int, wall_limit: float) -> bool:
+        return updates >= self.fallback or time.perf_counter() >= wall_limit
+
+    def observe(self, course: Any, updates: int, first: int, fallback: bool) -> None:
         active = int(course.active_clips())
         self.peak = max(self.peak, active)
         if updates >= first and active < 0.95 * self.peak and not self.t0:
@@ -174,6 +174,7 @@ class Practice:
                 flow["seed"],
                 horizon=flow["horizon"],
                 source_ids=source_ids,
+                paired_ablation=flow["paired_ablation"],
             )
         self.collection = PhysicalCollection(session, self.starts)
         self.cost = method["actor_cost"]
@@ -189,6 +190,29 @@ class Practice:
         if self.adaptive:
             session.learning.boost = self.clock.rate(updates)
 
+    def _screen_due(self, updates: int) -> bool:
+        cfg = self.screen_cfg
+        if not cfg.every or (
+            self.last_screen and updates - self.last_screen < cfg.every
+        ):
+            return False
+        return (
+            bool(self.clock.t0) if cfg.trigger == "physical" else updates >= cfg.first
+        )
+
+    def needs_current_evidence(self, updates: int) -> bool:
+        """Keep simulator counters and curriculum changes at the publication boundary."""
+        cfg = self.screen_cfg
+        clock_active = self.adaptive or (cfg.every and cfg.trigger == "physical")
+        return self._screen_due(updates) or bool(
+            clock_active
+            and not self.clock.t1
+            and (
+                updates % 50 == 0
+                or self.clock.fallback_due(updates, self.wall_fallback)
+            )
+        )
+
     @torch.no_grad()
     def after(self, session: Any, stats: dict) -> None:
         updates = session.schedule.policy_updates
@@ -196,15 +220,19 @@ class Practice:
         self.snapshots.update(session, skipped=bool(stats.get("apg/skipped_update", 0)))
         cfg = self.screen_cfg
         triggered = cfg.every and cfg.trigger == "physical"
-        if self.adaptive or triggered:
-            self.clock.observe(
-                course, updates, cfg.first if triggered else 0, self.wall_fallback
-            )
+        # A deadline crossed during concurrent learning is handled at the
+        # next publication boundary, never against speculative evidence.
+        if session.pending_collections:
+            return
+        if (self.adaptive or triggered) and not self.clock.t1:
+            fallback = self.clock.fallback_due(updates, self.wall_fallback)
+            if updates % 50 == 0 or fallback:
+                self.clock.observe(
+                    course, updates, cfg.first if triggered else 0, fallback
+                )
         if (
-            not cfg.every
-            or (not self.clock.t0 if triggered else updates < cfg.first)
+            not self._screen_due(updates)
             or time.perf_counter() + self.screen_estimate + 12.0 >= self.deadline
-            or (self.last_screen and updates - self.last_screen < cfg.every)
         ):
             return
         start = time.perf_counter()

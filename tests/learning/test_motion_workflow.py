@@ -629,28 +629,52 @@ def test_lookahead_stops_at_publication_and_checkpoint_boundaries() -> None:
         schedule=SimpleNamespace(
             cfg=SimpleNamespace(updates_per_collect=0.4), credit=0.8, policy_updates=16
         ),
-        practice=SimpleNamespace(deadline=float("inf")),
+        practice=SimpleNamespace(
+            deadline=float("inf"), needs_current_evidence=lambda u: u == 50
+        ),
         index=42,
         _target=100,
+        _pipeline_start=16,
     )
     lookahead = MotionTraining._lookahead
-    assert lookahead(session) == 2
+    assert lookahead(session) == (2, 0)
     session.schedule.credit = 0.6
-    assert lookahead(session) == 3
+    assert lookahead(session) == (3, 0)
     session._target = 44
-    assert lookahead(session) == 1
+    assert lookahead(session) == (1, 0)
     session._target = 100
-    for key in ("checkpoint_every", "snapshot_every", "eval_every", "first_eval"):
+    session.workflow["snapshot_every"] = 43
+    assert lookahead(session) == (3, 0)
+    for key in ("checkpoint_every", "eval_every", "first_eval"):
         session.workflow[key] = 44
-        assert lookahead(session) == 1
+        assert lookahead(session) == (1, 2)
         session.workflow[key] = 43
-        assert lookahead(session) == 0
+        assert lookahead(session) == (0, 3)
         session.workflow[key] = 0
     session.schedule.credit = 0.4
-    assert lookahead(session) == 0
+    assert lookahead(session) == (0, 0)
     session.schedule.credit = 0.8
+    session._pipeline_start = 116
+    session.schedule.policy_updates = 100
+    assert lookahead(session) == (0, 0)
+    session.schedule.policy_updates = 116
+    assert lookahead(session) == (2, 0)
+    session._pipeline_start = 16
+    session.schedule.policy_updates = 49
+    assert lookahead(session) == (0, 2)
+    session.schedule.policy_updates = 50
+    rate = session.schedule.cfg.updates_per_collect = 0.13548387096773548
+    session._target = 500
+    credit = 0.0
+    for _ in range(147):
+        credit += rate
+        if credit >= 1.0 - 1e-12:
+            credit = max(0.0, credit - 1)
+    session.schedule.credit = credit
+    session.index = 147
+    assert lookahead(session) == (7, 0)
     session.practice.deadline = 0
-    assert lookahead(session) == 0
+    assert lookahead(session) == (0, 7)
 
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
@@ -2041,6 +2065,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     actor.obs_norm.register_buffer("mean", torch.zeros(1))
     ema = torch.optim.swa_utils.AveragedModel(actor)
     run = object.__new__(MotionTraining)
+    run._cycles = None
     run.workflow = flow
     run.env = SimpleNamespace(device="cpu", curriculum=None)
     run.policy = policy
@@ -2146,7 +2171,16 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
             risk=torch.ones(200), practice_frame=torch.zeros(200, dtype=torch.long)
         )
     )
+    run.schedule.policy_updates = 449
+    assert not plan.needs_current_evidence(449)
+    run.pending_collections = 3
+    plan.wall_fallback = 0.0
+    plan.after(run, {})
+    assert not plan.clock.t1 and not plan.clock.peak
+    plan.wall_fallback = float("inf")
+    run.pending_collections = 0
     for update in (450, 500, 550):
+        assert plan.needs_current_evidence(update)
         run.schedule.policy_updates = update
         plan.after(run, {})
     assert (plan.clock.peak, plan.clock.t0, plan.clock.t1, plan.last_screen) == (

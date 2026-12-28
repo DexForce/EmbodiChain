@@ -409,8 +409,8 @@ class MotionTrackingTask:
     def goals(
         self, state: State, reference: State, future: State
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Share orientation, joint and velocity targets across actor and critic."""
-        if self.cfg.reference_heading_preview:
+        """Keep translation error observable to the critic in either preview."""
+        if self.cfg.reference_heading_preview and self.cfg.critic_root_error:
             actor = critic = self.goal(state, future, position_frame=reference)
         else:
             terms = self._goal_terms(state, future)
@@ -418,7 +418,9 @@ class MotionTrackingTask:
                 preview_fields(self._displacement(state, future), **terms), -1
             ).flatten(-2)
             actor = critic
-            if self.reference_displacement:
+            if self.cfg.reference_heading_preview:
+                actor = self.goal(state, future, position_frame=reference)
+            elif self.reference_displacement:
                 actor = torch.cat(
                     preview_fields(self._displacement(reference, future), **terms), -1
                 ).flatten(-2)

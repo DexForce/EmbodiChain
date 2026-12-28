@@ -22,7 +22,6 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
-import math
 import resource
 import time
 from typing import Any
@@ -142,6 +141,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.construction_seconds = time.perf_counter() - self.invocation_started
             if resume is not None:
                 self.restore(resume)
+            # Restoring resets all process-local CUDA graphs. Count warmup
+            # from this invocation, even if the saved policy is advanced.
+            self._pipeline_start = self.schedule.policy_updates + 16
         except BaseException:
             self.close()
             raise
@@ -171,12 +173,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self._build_world()
         self.paired_generators = {}
         if flow["paired_ablation"]:
-            self.paired_generators = {
-                "starts": torch.Generator(device=e.device).manual_seed(
-                    flow["seed"] + 3
-                ),
-                "exploration": exploration_generator(e.device, flow["seed"]),
-            }
+            self.paired_generators["starts"] = torch.Generator(
+                device=e.device
+            ).manual_seed(flow["seed"] + 3)
+        if flow["paired_ablation"] or flow.get("lagged_actor"):
+            self.paired_generators["exploration"] = exploration_generator(
+                e.device, flow["seed"]
+            )
         self.practice = Practice(self, sources)
         self.phase_times["screen"] = 0.0
         if flow["method"]["symmetry"]["average_actor"]:
@@ -212,9 +215,6 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
         if flow.get("lagged_actor"):
-            self.paired_generators["exploration"] = exploration_generator(
-                e.device, flow["seed"]
-            )
             self._cycles = CyclePipeline(
                 self.policy.actor, e.device, flow["execution"]["overlap_collection"]
             )
@@ -275,7 +275,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.learning.tied.normalize(self.policy.actor)
         collection = self.practice.collection
         if step is None:
-            action = collection.actions(self, obs, self.policy.actor(obs))
+            actor = self.policy.actor
+            if self._cycles and self._cycles.deferred:
+                # A durable boundary interrupted prefetch. Keep using the frozen
+                # weights and statistics for the rest of that cycle.
+                actor = self._cycles.actor
+                self._cycles.deferred -= 1
+            action = collection.actions(self, obs, actor(obs))
             step = measure(
                 self.env,
                 self.replay,
@@ -304,30 +310,37 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         """Rows whose simulator state must not be saved before publication."""
         return len(self._cycles.pending) if self._cycles else 0
 
-    def _lookahead(self) -> int:
-        """Bound speculation by the next update and all durable boundaries."""
+    def _lookahead(self) -> tuple[int, int]:
+        """Return prefetch and deferred counts for one frozen actor version."""
         cfg = self.workflow
-        schedule = self.schedule
-        rate = schedule.cfg.updates_per_collect
-        credit = schedule.credit + rate - 1
-        if credit < -1e-12 or schedule.policy_updates < 16:
-            return 0
-        # Start after graph capture. Near the deadline finish queued rows
-        # without running the environment beyond the hand-in.
-        if time.perf_counter() + 15 >= self.practice.deadline:
-            return 0
+        rate = self.schedule.cfg.updates_per_collect
+        credit = self.schedule.credit + rate
+        if credit < 1.0 - 1e-12 or self.schedule.policy_updates < self._pipeline_start:
+            return 0, 0
         index = self.index + 1
-        count = min(
-            self._target - index, math.ceil((1 - max(credit, 0) - 1e-12) / rate)
-        )
-        for key in ("checkpoint_every", "snapshot_every", "eval_every"):
+        # Mirror the schedule's floating-point addition order. A closed
+        # form can overshoot the next update by one row near the tolerance.
+        credit = max(0.0, credit - 1.0)
+        group = 0
+        while index + group < self._target and credit < 1.0 - 1e-12:
+            group += 1
+            credit += rate
+        # Near hand-in stop speculating without changing policy lag or dtype.
+        if (
+            time.perf_counter() + 15 >= self.practice.deadline
+            or self.practice.needs_current_evidence(self.schedule.policy_updates + 1)
+        ):
+            return 0, group
+        count = group
+        # Policy-only snapshots do not serialize simulator or sampler state.
+        for key in ("checkpoint_every", "eval_every"):
             period = cfg[key]
             if period:
                 count = min(count, (-index) % period)
         first = cfg.get("first_eval")
         if first and first >= index:
             count = min(count, first - index)
-        return count
+        return count, group - count
 
     @torch.no_grad()
     def _prefetch(self, cycles: CyclePipeline, count: int) -> None:
@@ -355,10 +368,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             cycles.pending.append((obs, before, step))
         self.phase_times["collect"] += time.perf_counter() - start
 
-    def _cycle(self, cycles: CyclePipeline, count: int) -> dict:
+    def _cycle(self, cycles: CyclePipeline, count: int, deferred: int) -> dict:
         # Consume the current row before the worker starts reading the ring.
         committed = self.collect()
         cycles.snapshot(self.policy.actor)
+        cycles.deferred = deferred
+        if not count:
+            return self.advance(collected_count=committed)
         if self.env.curriculum is not None:
             self.env.curriculum.set_progress(self.schedule.policy_updates + 1)
         return cycles.run(
@@ -396,8 +412,19 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         previous = self.schedule.policy_updates
         self.practice.before(self)
         cycles = self._cycles
-        count = self._lookahead() if cycles else 0
-        stats = self._cycle(cycles, count) if cycles and count else self.advance()
+        count, deferred = self._lookahead() if cycles else (0, 0)
+        stats = (
+            self._cycle(cycles, count, deferred)
+            if cycles and (count or deferred)
+            else self.advance()
+        )
+        if cycles:
+            # Curriculum evidence follows the simulator. Physical steps
+            # count only published rows until the pending group drains.
+            stats["physical/executed_steps"] = (
+                self.schedule.physical_transitions
+                + self.pending_collections * self.env.num_envs
+            )
         if previous != self.schedule.policy_updates:
             self.practice.after(self, stats)
         if (

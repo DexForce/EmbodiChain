@@ -96,6 +96,7 @@ class CyclePipeline:
         self.actor.cfg.amp_bfloat16 = False
         self.pending: deque[tuple[torch.Tensor, dict, Any]] = deque()
         self.overlapped = 0
+        self.deferred = 0
         self.stream = (
             torch.cuda.Stream(device=device)
             if overlap and device.type == "cuda"
@@ -110,7 +111,7 @@ class CyclePipeline:
     @torch.no_grad()
     def snapshot(self, actor: torch.nn.Module) -> None:
         """Include the exact normalization statistics with each parameter snapshot."""
-        if self.pending:
+        if self.pending or self.deferred:
             raise RuntimeError("Unpublished transitions before the next snapshot")
         torch._foreach_copy_(list(self.actor.parameters()), list(actor.parameters()))
         for dst, src in zip(self.actor.buffers(), actor.buffers(), strict=True):

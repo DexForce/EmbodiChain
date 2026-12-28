@@ -364,6 +364,14 @@ def test_heading_preview_uses_only_reference_yaw_and_position() -> None:
     torch.testing.assert_close(privileged[:, :-3], actor)
     assert not torch.equal(privileged[:, -3:], critic[:, -3:])
 
+    # Without an explicit root error, the critic still uses measured displacement.
+    task.cfg.critic_root_error = False
+    _, before = task.goals(state, reference, future)
+    state["pos"][:, 0] += 0.3
+    moved, after = task.goals(state, reference, future)
+    torch.testing.assert_close(moved, actor)
+    assert not torch.equal(before, after)
+
 
 def test_critic_tracking_errors_use_aligned_bodies_without_changing_model_inputs():
     env, _ = make_env(

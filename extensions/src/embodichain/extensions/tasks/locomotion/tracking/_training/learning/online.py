@@ -467,12 +467,7 @@ class OnlineWorld(ABC):
             self.model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
         batch = replay_supervised_batch(windows)
         if self.device_fit_gate and self.schedule.cycles and self.schedule.batch_count:
-            # A multi-cycle collection can cross a schedule switch. Flush
-            # every row there so the schedule retains per-batch weighting.
-            flush = (
-                self.schedule.batch_index + 1 == self.schedule.batch_count
-                or self.schedule.cfg.updates_per_collect > 1
-            )
+            flush = self.schedule.batch_index + 1 == self.schedule.batch_count
             try:
                 metrics = self.learner.fit_window(batch, flush=flush)
             except (FloatingPointError, RuntimeError):

@@ -89,6 +89,22 @@ python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$
 python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 \
   --max-wall-seconds 900 --no-evaluate-final --output "$out"
 python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
+
+# Independent equal-work run for an upstream hand-in at cycle 2,533.
+python - "$cfg" "$out-equal.yaml" <<'PYTHON'
+import sys
+from pathlib import Path
+import yaml
+cfg = yaml.safe_load(Path(sys.argv[1]).read_text())
+flow = cfg["workflow"]
+flow["collections"] = 6333
+flow["wm_switch_seconds"] = 0
+flow["method"]["ema"]["start_seconds"] = 0
+Path(sys.argv[2]).write_text(yaml.safe_dump(cfg))
+PYTHON
+python "$ex/train.py" --config "$out-equal.yaml" --corpus "$bank" --seed 0 \
+  --no-evaluate-final --output "$out-equal"
+python "$ex/evaluate.py" "$out-equal/last.pt" --num-envs 4096 --output "$out-equal/physical.json"
 ```
 
 The training process starts from fresh weights with warm kernel caches.
@@ -97,15 +113,29 @@ The profiling command records CUDA events only in the measurement window.
 Read `profile.json` for synchronized wall time, stage samples in milliseconds
 and actual execution paths. Each collection advances 4,096 worlds. Every
 five collections fund two learning cycles. The first 250 cycles fit the model
-alone while collection continues. In the 900-second recipe, the fit budget
-changes from ten batches to four at cycle 1,500 or 540 elapsed seconds,
-whichever comes first. Upstream uses the cycle trigger alone.
+alone while collection continues. The fit budget changes from ten batches
+to four after 1,500 cycles. The timed example and upstream use the same
+cycle trigger. Adding `workflow.wm_switch_seconds: 540` restores the earlier
+time cap, which changes the amount of training on slower devices.
 `--fixed-fit-schedule` removes the time trigger for profiling.
 The profile skips 70 actor updates after model warmup and
 measures the next 100, with 250 collections, 1,000 fits of 2,048 eight-step
 windows and 100 actor updates of 1,024 starts over 32 steps. The policy time
 includes imagination, backward, optimizer, critic and bookkeeping. Its
 components overlap with that total. Use the synchronized window for throughput.
+
+For an upstream log with `C` completed cycles above 1,500, use
+`ceil(C / 0.4)` physical collections. Check `result.json` before comparing.
+At 6,333 collections expect 2,283 actor steps, 19,132 model steps and
+18,264 critic steps. Check both ends of each `optimizer_steps` range,
+`invalid_transitions`, the exported actor and the time to export. A wall
+budget can terminate a run early and also sets the adaptive schedule's
+fallback time. For equal work set the collection count in the recipe.
+A CLI limit alone leaves the original schedule horizon in place. Use the same
+update-based EMA clock and check `practice.t0`, `t1`, `fallback` and
+`last_screen` in both runs. The two frameworks round physical collection credit in
+different orders and can differ by one vector step. Record that difference.
+Use fresh seeds in separate directories for repeated trials.
 
 This recipe selects structured root and joint inputs, layer normalization
 and SiLU. It keeps the three 2,048-wide hidden layers, the integration
@@ -131,11 +161,37 @@ Upstream uses its own simulator stack.
 * Under `workflow.execution`, `compile_fit: true` compiles the prediction and
   loss separately. It needs `fit_cuda_graph: true`. The outer graph owns
   backward and storage. The integration horizon stays intact.
+  `device_fit_gate` requires fused Adam and graph fitting. After the first
+  cycle it checks full windows, loss and clipped-gradient inputs on device.
+  An invalid batch blocks itself and all later steps in that cycle. The host
+  checks the result before policy learning. `workflow.task_options.masked_reset`
+  pads the read-only calculation of up to 256 reset observations. Physics
+  writes, noise and curriculum sampling use only the actual reset indices.
 * `actor_geometry: step` scores each transition. For structured dynamics with
   `compile_mode: null`, `batched` combines geometry, reward, termination
   and critic features across the horizon. `compiled` also compiles that region.
-  Actor inputs and predicted states remain recurrent. Per-step callbacks or
-  early stopping require stepwise collection.
+  `fused` also compiles the recurrent policy and prediction on interior
+  steps. The first and last steps retain their own input and adjoint rules.
+  The outer graph replays the complete gradient computation. Action-gradient
+  hooks use the regular per-step path. Inspect `execution.actor_step` and
+  `execution.actor_backward` separately.
+* `workflow.lagged_actor: true` freezes parameters and normalization together
+  before learning cycle i. From the end of warmup, the snapshot supplies the
+  next cycle's FP32 actions. A separate generator supplies exploration noise.
+  New transitions stay outside replay until learning completes. They are
+  published in physical order, with the original pre-reset successor.
+  The initial 16 policy updates after startup or restore use live collection
+  to warm up CUDA graphs. Full checkpoints, curriculum evidence updates,
+  evaluations and the last 15 seconds
+  of a timed run stop prefetch. Remaining rows use the same frozen actor on
+  demand. Policy-only snapshots do not interrupt prefetch.
+  Set `workflow.execution.overlap_collection: false` to measure serial execution
+  with the same policy lag. Compare live collection separately by disabling
+  both switches. The lagged mode requires an online non-exam deployment,
+  `compile_mode: null`, zero staged batches and 0.125–1 update per collection.
+  The profiler counts publication as `collection` and physical lookahead as
+  `prefetch`. A final drain cycle runs outside the measured window.
+  `collection_fit_overlap_ms` and `collection_policy_overlap_ms` include waits.
 * `workflow.wm_staged_batches: 3` samples three of the scheduled batches from
   the committed replay before appending the latest collection. Compare
   `workflow.execution.overlap_collection` on and off at this same setting.
@@ -173,8 +229,10 @@ coverage. Pair the same frame prefixes if survival differs.
 
 ### Algorithm ablations
 
-Add one override at a time and start from fresh weights. All five algorithmic
-changes are off in the timed recipe. The block shows their combined use.
+The standalone preset leaves these controls off. The timed example combines
+the five earlier controls below with the optional changes described next.
+To isolate the new learning components retain the following settings,
+remove the additional options and re-enable one at a time from fresh weights.
 
 ```yaml
 workflow:
@@ -200,6 +258,42 @@ Adjoint clipping bounds the combined per-sample norm of incoming state,
 history and previous-action gradients relative to the batch median.
 The optimizer scales unusually large actor updates after ordinary clipping
 using the median of the preceding window of unclipped norms.
+
+* `workflow.task_options.task.reference_heading_preview` expresses future
+  positions and orientations in the current reference yaw frame. It requires
+  reference displacement. The actor preview uses neither measured XY nor
+  measured yaw. The critic shares it when given explicit root error. Otherwise
+  its preview keeps displacement relative to the measured state.
+  With `critic_tracking_errors`, only the critic gains joint differences,
+  aligned body position errors and a six-dimensional relative orientation.
+  The optional critic root difference uses the heading frame in this mode.
+* `algorithm.cfg.critic_target_tau: 0.005` averages the critic weights after
+  each accepted critic minibatch. The detached lambda targets use this copy
+  with live normalization. The actor gradient uses the live critic. A zero
+  coefficient disables the copy. Training checkpoints preserve the weights.
+* `workflow.method.starts.backward_share` and `lateral_share` reserve disjoint
+  portions of the real actor batch, alongside memory, priority and exam
+  shares. The direction uses net reference travel over a complete rollout,
+  projected on the initial horizontal heading. Backward is beyond 135 degrees,
+  lateral is 45–135 degrees. The default minimum speed is 0.4 m/s.
+  A missing direction keeps the original draw. Each substitution copies the
+  whole measured row including history, previous action and context. It does
+  not change the world-model training distribution by inserting predictions.
+* `workflow.method.actor_cost.progress_weight` scales a bounded penalty in
+  units of maximum step reward. For every complete `progress_steps` window,
+  project the predicted displacement error on the reference travel axis.
+  Divide by the duration and `progress_speed_scale` in m/s, square, then
+  apply `1 - exp(-x)`. Very short reference chords attenuate the axis.
+  Static targets incur zero cost. A zero weight removes this term.
+
+For a directional test, fix the clip list before training. In BONES-SEED
+use the first five seconds of neutral and stylized walks. Keep the same
+start, direction labels and motion order for all policies. Project each
+actual XY displacement onto its reference chord. Report summed projections
+divided by summed chord lengths, mean signed and absolute errors, and the
+number of complete windows in each group. Use the intersection for paired
+comparisons and keep early failures in the full-library completion report.
+Use a separate held-out split to measure generalization.
 
 ## What changes during training
 
