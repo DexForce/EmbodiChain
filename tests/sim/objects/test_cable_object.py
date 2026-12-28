@@ -551,6 +551,16 @@ def test_invalid_state_write_is_rejected_before_engine_mutation(invalid) -> None
     assert batch.writes == 0
 
 
+def test_cable_reset_rejects_invalid_rows_before_native_reset() -> None:
+    cable, batch = _bound_cable()
+    batch.reset = Mock(wraps=batch.reset)
+    with pytest.raises(TypeError, match="integer"):
+        cable.reset([True, 0])
+    with pytest.raises(ValueError, match="one-dimensional"):
+        cable.reset(torch.tensor([[1]]))
+    batch.reset.assert_not_called()
+
+
 def test_defaults_are_engine_creation_state_even_after_prior_motion() -> None:
     batch = _CableBatch()
     batch.pose[..., 4:] += 20

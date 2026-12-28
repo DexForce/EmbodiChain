@@ -397,9 +397,10 @@ Key runtime contracts:
 - Enabled adjoints automatically align `mujoco_options["njmax"]` up to a
   multiple of 16 so dense constraint arrays share a uniform per-world stride,
   and disable Newton step CUDA Graph capture (`use_cuda_graph=False`) while
-  letting the analytic adjoint own its forward graph. Size `njmax` explicitly
-  for complex scenes exceeding the default budget of 64 contacts and 128
-  additional constraint rows per world.
+  letting the analytic adjoint own its forward graph. Omit `njmax` to let
+  DexSim size the constraint budget from scene topology, contact dimensions
+  and the friction cone. Check for overflow before setting explicit limits.
+  See {ref}`DexUni adjoint capacity settings <dexuni-mujoco-adjoint>`.
 - **Validity diagnostics & zero-seed safety.** `FunctionalSolverState.history`
   exposes substep-aggregated `"adjoint_valid"` (`bool[num_envs]`) and
   `"adjoint_invalid_reason"` (`int32[num_envs]` bitmask, decoded via

@@ -670,8 +670,7 @@ class Camera(BaseSensor):
         self._capture_metadata = None
         owner = self._owner_ref()
         if owner is not None:
-            for gid in self.group_ids:
-                owner._invalidate_gaussian_captures(gid)
+            owner._invalidate_gaussian_captures(self.group_ids)
         return all(results)
 
     def get_render_pipeline_state(self) -> dict[str, Any]:

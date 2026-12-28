@@ -3503,6 +3503,17 @@ def test_context_camera_uses_manager_attachment_at_the_current_revision(
         camera.attach_to_parent_nodes.assert_called_once_with(nodes)
 
 
+def test_gaussian_camera_rejects_independent_multi_arena_targets_before_allocation():
+    sim = _make_camera_attachment_manager()
+    sim._spawn_scene.has_gaussians = True
+    cfg = CameraCfg(uid="preview", independent_selection=True)
+    with pytest.raises(NotImplementedError, match="independent_selection"):
+        sim.add_sensor(cfg)
+    assert not sim._sensors
+    sim._spawn_scene.commit.assert_not_called()
+    _make_camera_attachment_manager(num_envs=1)._validate_gaussian_camera(cfg)
+
+
 @pytest.mark.parametrize("scene_first", [False, True])
 @pytest.mark.parametrize("typed_stereo", [False, True])
 @pytest.mark.parametrize("callable_factory", [False, True])

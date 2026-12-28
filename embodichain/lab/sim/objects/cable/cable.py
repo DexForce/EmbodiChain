@@ -132,7 +132,9 @@ class CableObject(BatchEntity):
             f"{self._declared_num_instances} | bound: {self.is_spawn_bound}"
         )
 
-    def _resolve_env_ids(self, env_ids: Sequence[int] | None) -> list[int]:
+    def _resolve_env_ids(
+        self, env_ids: Sequence[int] | torch.Tensor | None
+    ) -> list[int]:
         if env_ids is None:
             return list(range(self.num_instances))
         values = (
@@ -310,7 +312,11 @@ class CableObject(BatchEntity):
         """
         self._require_bound()
         assert self._data is not None
-        self._data.batch.reset(rows=env_ids)
+        if isinstance(env_ids, torch.Tensor) and env_ids.ndim != 1:
+            raise ValueError("env_ids must be one-dimensional.")
+        # Reject mixed bool/int sequences before the SDK coerces them to integers.
+        rows = None if env_ids is None else self._resolve_env_ids(env_ids)
+        self._data.batch.reset(rows=rows)
 
     def destroy(self) -> None:
         """Reject individual removal; the manager releases the owning Scene."""

@@ -74,6 +74,7 @@ def _configure_sensor_capture(environment_cfg: Any, *, capture_media: bool) -> N
         environment_cfg.sensor or environment_cfg.robot.sensors
     )
     environment_cfg.sim_cfg.render_cfg.renderer = "no-render"
+    environment_cfg.sim_cfg.render_cfg.offscreen_renderer = None
 
 
 class GymExpansionHost:
@@ -139,16 +140,19 @@ class GymExpansionHost:
         environment_cfg.sim_cfg.headless = True
         _configure_sensor_capture(environment_cfg, capture_media=cfg.capture_media)
         extensions = self._context.extensions
+        render = environment_cfg.sim_cfg.render_cfg
         if (
             self._context.schedule is not None
             and self._context.schedule.viewer_gpu is not None
         ):
             # DexSim fixes the process renderer when the first World opens.
             # The later replay World needs hybrid even with sensor capture disabled.
-            environment_cfg.sim_cfg.render_cfg.renderer = "hybrid"
+            render.renderer = "hybrid"
             environment_cfg.sim_cfg.gpu_id = self._context.schedule.viewer_gpu
         if extensions.collection_renderer is not None:
-            environment_cfg.sim_cfg.render_cfg.renderer = extensions.collection_renderer
+            render.renderer = extensions.collection_renderer
+        if render.renderer in ("no-render", "hybrid"):
+            render.offscreen_renderer = None
         from embodichain.lab.sim.profiler import ProfilerCfg
 
         environment_cfg.profiler = ProfilerCfg(

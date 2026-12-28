@@ -1072,6 +1072,13 @@ def test_backend_joint_and_articulation_configs_round_trip() -> None:
     }
     assert type(restored_root) is ArticulationRootPropertiesCfg
     assert restored_root == root
+    # The positional tail predates the optional sleeping policy.
+    assert (
+        ArticulationRootPropertiesCfg(
+            False, None, None, None, None, None, None, 0.5, True
+        )
+        == root
+    )
 
 
 @pytest.mark.parametrize(

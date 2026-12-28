@@ -2690,7 +2690,7 @@ class SimulationManager:
                     self._invalidate_gaussian_captures(group_id)
                     self._world.render_camera_group([group_id])
                     group_camera = next(
-                        (sensor for sensor in cameras if sensor.group_id == group_id),
+                        (sensor for sensor in cameras if group_id in sensor.group_ids),
                         None,
                     )
                     if (
@@ -2700,7 +2700,7 @@ class SimulationManager:
                     ):
                         self._capture_gaussian_status(group_id, camera=group_camera)
                     for sensor in cameras:
-                        if sensor.group_id == group_id:
+                        if group_id in sensor.group_ids:
                             sensor._snapshot_render_metadata()
             else:
                 self._world.render_camera_group(group_ids)
@@ -2751,19 +2751,27 @@ class SimulationManager:
             return
         self._camera_group_pool.plan(configs)
 
-    def _invalidate_gaussian_captures(self, group_id: int | None = None) -> None:
+    def _invalidate_gaussian_captures(
+        self, group_ids: int | Sequence[int] | None = None
+    ) -> None:
         """Discard capture identities before replacement or after failed writes."""
         captures = getattr(self, "_gaussian_captures", {})
-        if group_id is None:
+        if group_ids is None:
+            affected = None
             captures.clear()
         else:
-            captures.pop(group_id, None)
+            affected = (
+                {group_ids} if isinstance(group_ids, Integral) else set(group_ids)
+            )
+            for group_id in affected:
+                captures.pop(group_id, None)
         for sensor in getattr(self, "_sensors", {}).values():
-            if isinstance(sensor, Camera) and (
-                group_id is None or sensor.group_id == group_id
+            if not isinstance(sensor, Camera) or not getattr(
+                sensor, "_capture_metadata", None
             ):
-                if getattr(sensor, "_capture_metadata", {}):
-                    sensor._capture_metadata = {"valid": False}
+                continue
+            if affected is None or not affected.isdisjoint(sensor.group_ids):
+                sensor._capture_metadata = {"valid": False}
 
     def _capture_gaussian_status(
         self, group_id: int, *, camera: Camera | None = None
@@ -2800,7 +2808,7 @@ class SimulationManager:
             (
                 sensor
                 for sensor in sensors
-                if isinstance(sensor, Camera) and sensor.group_id == group_id
+                if isinstance(sensor, Camera) and group_id in sensor.group_ids
             ),
             None,
         )
@@ -4276,6 +4284,11 @@ class SimulationManager:
         ):
             raise NotImplementedError(
                 "Gaussian capture metadata is currently qualified for Camera; StereoCamera is not yet supported."
+            )
+        if getattr(cfg, "independent_selection", False) and self.num_envs > 1:
+            raise NotImplementedError(
+                "Gaussian capture requires a single camera group. Disable "
+                "independent_selection or use one environment."
             )
         if getattr(cfg, "enable_position", False):
             raise ValueError("Gaussian scenes do not support position camera outputs.")

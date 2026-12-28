@@ -44,7 +44,7 @@ def run(
     if control_part not in (cfg.control_parts or {}):
         raise ValueError(f"Unknown control part {control_part!r} for {robot_cfg!r}")
     handle = context.scene.get_articulation(object_ref)
-    names, _, units = _select_dofs(
+    names, indices, units = _select_dofs(
         handle.joint_dof_layout, cfg.control_parts[control_part]
     )
     params = dict(
@@ -60,11 +60,9 @@ def run(
     if tcp_offset is not None:
         params["tcp_offset"] = tcp_offset
     result = dispatch(context, method="articulation.solve_ik", params=params)
-    # DexSim restricts motion to joint_names but returns every active joint.
-    columns = {name: i for i, name in enumerate(result["joint_names"])}
+    # The solution spans every DOF, including frozen multi-DOF joints.
     rows = [
-        {**row, "qpos": [row["qpos"][columns[name]] for name in names]}
-        for row in result["results"]
+        {**row, "qpos": [row["qpos"][i] for i in indices]} for row in result["results"]
     ]
     return {
         **result,

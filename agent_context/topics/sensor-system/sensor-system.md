@@ -130,6 +130,8 @@ before preparation and again after DexUni's scene-based dispatch.
 `CameraCfg.independent_selection` for per-environment or per-eye output.
 The pool then creates one target per view. `StereoCamera` expands rows in
 left-then-right order. Shared training buffers reject partial selections.
+Invalidate captures by group membership. Gaussian capture tracks one group
+per camera and rejects independent per-arena targets in multi-arena scenes.
 
 Camera/StereoCamera intrinsics and local pose writes use Scene camera batches,
 preserving CPU/CUDA selection order, negative indices and last-write-wins

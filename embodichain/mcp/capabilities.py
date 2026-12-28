@@ -246,8 +246,11 @@ def create_server(
         policies (such as velocity locomotion), advances for ``steps`` or
         ``duration_s`` (falling back to the capability's ``default_duration_s``
         or 5.0 s) so execution terminates cleanly without waiting for idle.
+        Each host request has the Session's wall-clock request timeout.
+        Completed steps are retained after cancellation or timeout.
         """
         cancel = threading.Event()
+        request_scope = anyio.CancelScope()
 
         def execute() -> dict[str, Any]:
             if not execution_lock.acquire(blocking=False):
@@ -264,12 +267,17 @@ def create_server(
                     max_steps,
                     watch,
                     cancel,
+                    request_scope,
                 )
             finally:
                 execution_lock.release()
 
         try:
-            return await anyio.to_thread.run_sync(execute, abandon_on_cancel=True)
+            with request_scope:
+                return await anyio.to_thread.run_sync(execute, abandon_on_cancel=True)
+            raise ToolError(
+                "Capability request timed out. Check controller status before retrying."
+            )
         finally:
             cancel.set()
 
@@ -284,6 +292,7 @@ def create_server(
         max_steps: int,
         watch: bool,
         cancel: threading.Event,
+        request_scope: anyio.CancelScope,
     ) -> dict[str, Any]:
         path, reg_spec = find(capability)
         if path is None:
@@ -292,15 +301,26 @@ def create_server(
         if "prepare" in cap:
             raise ToolError(f"{capability} needs prepare_capability first")
 
+        timeout = session.info["request_timeout"]
+
+        def set_deadline(seconds: float) -> None:
+            # Only the event loop may reschedule the scope. The worker retains
+            # the execution lock until the SDK observes cancellation and exits.
+            request_scope.deadline = anyio.current_time() + seconds
+
         def request(module: str, **arguments: Any) -> dict[str, Any]:
             # The client can disconnect while resolving the capability or
             # while a request is still waiting for the World owner.
+            anyio.from_thread.run_sync(set_deadline, timeout)
             if cancel.is_set():
                 raise ToolError("Execution cancelled")
             try:
                 return session.invoke_cancellable(module, cancel, **arguments)
             except DexSimRuntimeError as exc:
                 raise ToolError(f"{exc.code}: {exc}") from exc
+            finally:
+                if not cancel.is_set():
+                    anyio.from_thread.run_sync(set_deadline, math.inf)
 
         if command is not None:
             request(

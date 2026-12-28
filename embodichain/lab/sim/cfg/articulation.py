@@ -128,7 +128,9 @@ class ArticulationRootPropertiesCfg:
     Contact impedance is configured separately.
     """
 
-    newton_sleep_policy: Literal["auto", "allowed", "never", "init"] | None = None
+    newton_sleep_policy: Literal["auto", "allowed", "never", "init"] | None = field(
+        default=None, kw_only=True
+    )
     """Newton MuJoCo policy for each movable tree. None preserves source defaults.
 
     Select eligibility independently of the solver's opt-in sleeping switch.

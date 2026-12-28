@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from importlib import metadata
 from pathlib import Path
@@ -185,7 +186,7 @@ def test_prepare_and_execute_continuous_registry_policy(
 
     data_dir = tmp_path / "data"
     cache_dir = tmp_path / "policy_cache"
-    session = Mock()
+    session = Mock(info={"request_timeout": 30.0})
 
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
@@ -314,7 +315,7 @@ def test_execute_episodic_capability_waits_for_controllers_idle_and_checks_outco
     pytest.importorskip("mcp.server")
     from embodichain.mcp import capabilities as mcp_caps
 
-    session = Mock()
+    session = Mock(info={"request_timeout": 30.0})
 
     def fake_invoke(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
@@ -404,7 +405,7 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     )
 
     # Case 1: Continuous policy fails on tick 0 with adapter_report=None.
-    session_fail = Mock()
+    session_fail = Mock(info={"request_timeout": 30.0})
 
     def invoke_fail(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
@@ -442,7 +443,7 @@ def test_execute_capability_propagates_control_hub_failures_and_finite_horizon_w
     assert failed_res["control_steps"] == 0
 
     # Case 2: Finite episodic adapter without busy() (busy=None) steps to declared 4.0s horizon.
-    session_finite = Mock()
+    session_finite = Mock(info={"request_timeout": 30.0})
 
     def invoke_finite(module: str, **kwargs: Any) -> dict[str, Any]:
         if module == mcp_caps._CONTROL:
@@ -603,7 +604,7 @@ def test_execute_rp1_loaded_step_up_completes_under_real_control_hub(
             state_link_names=None,
         )
 
-        session = Mock()
+        session = Mock(info={"request_timeout": 30.0})
 
         def invoke_control(module: str, **kwargs: Any) -> dict[str, Any]:
             assert module == mcp_caps._CONTROL
@@ -707,14 +708,12 @@ def test_capability_call_cancellation_reaches_session(
     tmp_path: Path, blocked: str
 ) -> None:
     """A disconnected request must not submit the next host operation."""
-    import threading
-
     pytest.importorskip("mcp.server")
     from embodichain.mcp.capabilities import create_server
 
     started = threading.Event()
     stopped = threading.Event()
-    session = Mock()
+    session = Mock(info={"request_timeout": 30.0})
     actions = []
 
     def pending(module: str, cancel: threading.Event, **args: Any) -> dict[str, Any]:
@@ -722,8 +721,8 @@ def test_capability_call_cancellation_reaches_session(
         if args["action"] != blocked:
             return {"physics_dt": 0.005}
         started.set()
-        cancel.wait()
-        stopped.set()
+        if cancel.wait(timeout=5):
+            stopped.set()
         return {"steps": 3, "physics_dt": 0.005}
 
     session.invoke_cancellable.side_effect = pending
@@ -740,17 +739,49 @@ def test_capability_call_cancellation_reaches_session(
                 },
             )
         )
-        while not started.is_set():
-            if task.done():
-                await task
-                pytest.fail("Tool returned before stepping")
-            await asyncio.sleep(0.001)
-        task.cancel()
+        try:
+            assert await asyncio.to_thread(
+                started.wait, 5
+            ), "Host operation did not start"
+        finally:
+            task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        await asyncio.to_thread(stopped.wait)
+        assert await asyncio.to_thread(
+            stopped.wait, 5
+        ), "Host did not receive cancellation"
 
     asyncio.run(interrupt())
     order = ["command", "status", "step"]
     assert actions == order[: order.index(blocked) + 1]
     session.invoke.assert_not_called()
+
+
+def test_capability_deadline_stops_a_blocked_request(tmp_path: Path) -> None:
+    """A timed-out step must cancel the host and never submit the final status."""
+    pytest.importorskip("mcp.server")
+    from mcp.server.mcpserver.exceptions import ToolError
+    from embodichain.mcp.capabilities import create_server
+
+    session = Mock(info={"request_timeout": 0.1})
+    cancelled = threading.Event()
+    actions = []
+
+    def invoke(module: str, cancel: threading.Event, **args: Any) -> dict[str, Any]:
+        actions.append(args["action"])
+        if args["action"] == "step":
+            if cancel.wait(timeout=3):
+                cancelled.set()
+            return {"steps": 1}
+        return {"physics_dt": 0.005}
+
+    session.invoke_cancellable.side_effect = invoke
+    server = create_server(session, PLUGIN_CAPS, tmp_path, include_registry=False)
+    with pytest.raises(ToolError, match="timed out"):
+        _call_tool(
+            server,
+            "execute_capability",
+            {"capability": "fr3_hand_pick_place", "robot": "arm", "steps": 1},
+        )
+    assert cancelled.wait(timeout=3)
+    assert actions == ["status", "step"]

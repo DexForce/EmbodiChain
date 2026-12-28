@@ -80,6 +80,38 @@ def test_scalar_layout_mapping() -> None:
             _select_dofs(layout, invalid)
 
 
+def test_ik_projects_results_by_dof_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unselected multi-DOF joint still occupies its full solution span."""
+    from dexsim.kit.mcp import dispatch
+    from dexsim.scene import JointDofLayout
+    from embodichain.lab.sim.dexsim_session import ik
+
+    scene = Mock(topology_revision=4)
+    scene.get_articulation.return_value.joint_dof_layout = [
+        JointDofLayout("base", 0, 6, "translation_rotation_vector"),
+        JointDofLayout("hinge", 6, 1, "angle"),
+        JointDofLayout("slide", 7, 1, "translation"),
+    ]
+    cfg = Mock(control_parts={"arm": ["slide", "hinge"]})
+    monkeypatch.setattr(ik, "resolve_robot_cfg", Mock(return_value=cfg))
+    native = {
+        "joint_names": ["base", "hinge", "slide"],
+        "results": [{"reachable": True, "qpos": [0.0] * 6 + [0.1, 0.2]}],
+    }
+    monkeypatch.setattr(dispatch, "run", Mock(return_value=native))
+    result = ik.run(
+        Mock(scene=scene),
+        object_ref="robot",
+        robot_cfg="test",
+        control_part="arm",
+        end_link="tool",
+        targets=[{"position": [0, 0, 0]}],
+    )
+    assert result["joint_names"] == ["slide", "hinge"]
+    assert result["units"] == ["m", "rad"]
+    assert result["results"] == [{"reachable": True, "qpos": [0.2, 0.1]}]
+
+
 @pytest.mark.gpu
 @pytest.mark.parametrize(
     "backend,solver",

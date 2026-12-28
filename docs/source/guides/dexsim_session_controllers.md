@@ -135,8 +135,11 @@ a remote client use `controller_status` to read its report.
 
 Use `execute_capability(..., watch=True)` to request `moved` for dynamic
 rigid bodies. The returned `steps` is the actual step count. Cancelling the
-call signals the host between updates. Let any active call finish before
-retrying, since completed steps are retained.
+call signals the host between updates. Each command, status query and step
+request uses the Session's `request_timeout` in wall-clock seconds, independently
+of the simulated duration. A timeout signals cancellation and returns a tool
+error. Completed steps are retained. Check controller status and wait for the
+active request to finish before retrying.
 
 Use DexSim's native batch queries with `object_refs` and its own
 `dexsim_save_snapshot` and `dexsim_restore_snapshot` tools. Newton posture

@@ -251,7 +251,16 @@ def test_sleeping_replicas_survive_selected_edits_and_reset(
         )
         box = sim.add_rigid_object(
             RigidObjectCfg(
-                uid="box", init_pos=(2.0, 0.0, 0.0), shape=CubeCfg(size=(0.1, 0.1, 0.1))
+                uid="box",
+                init_pos=(2.0, 0.0, 0.0),
+                shape=CubeCfg(size=(0.1, 0.1, 0.1)),
+                attrs=RigidBodyPhysicsCfg(
+                    mass_props=MassPropertiesCfg(
+                        mass=1.0,
+                        inertia=(0.002, 0.003, 0.004),
+                        com_quaternion=(0.02226, 0.43968, 0.36042, 0.82236),
+                    )
+                ),
             )
         )
         sim.prepare()
@@ -262,7 +271,13 @@ def test_sleeping_replicas_survive_selected_edits_and_reset(
         with pytest.raises(ValueError, match="unique"):
             arm.is_sleeping([0, 0])
 
-        # A clean single-body reset must not submit inertial edits.
+        # A clean reset after restoring a rotated inertia must not wake the arm.
+        moments = box.get_inertia().clone()
+        box.set_inertia(moments[1:] * 2, env_ids=[1])
+        box.reset(env_ids=[1])
+        torch.testing.assert_close(box.get_inertia(), moments, rtol=1e-6, atol=0.0)
+        sim.update(step=30)
+        assert arm.is_sleeping().all()
         box.reset(env_ids=[1])
         assert arm.is_sleeping().tolist() == [True, True]
         mass = box.get_mass().clone()

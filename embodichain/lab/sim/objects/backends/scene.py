@@ -417,7 +417,13 @@ class SceneRigidBodyView(_SceneBatchSelectionAdapter, RigidBodyViewBase):
         for name, target in defaults.items():
             current = torch.empty_like(target)
             _checked_batch_call(selected, "fetch_" + name, current)
-            changed.append((target != current).any(dim=1))
+            if name == "inertia_diagonal":
+                # Rotating to and from the COM frame rounds float32 moments.
+                # An absolute tolerance would hide real edits on small bodies.
+                different = ~torch.isclose(current, target, rtol=1e-6, atol=0.0)
+            else:
+                different = target != current
+            changed.append(different.any(dim=1))
         # One compact readback for all fields. Do not wake unchanged worlds
         # when only some of the selected replicas were randomized.
         for (name, target), mask in zip(defaults.items(), torch.stack(changed).cpu()):

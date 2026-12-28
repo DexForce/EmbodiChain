@@ -870,6 +870,47 @@ def test_failed_image_read_invalidates_capture_metadata() -> None:
 
 
 @pytest.mark.no_sim
+def test_independent_stereo_pipeline_switch_invalidates_only_its_groups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dexsim
+    from embodichain.lab.sim.sensors._camera_group_pool import _CameraGroupPool
+
+    monkeypatch.setattr(
+        dexsim,
+        "get_world_config",
+        lambda: SimpleNamespace(renderer=dexsim.types.Renderer.UNIFIED),
+    )
+    owner = object.__new__(SimulationManager)
+    camera = object.__new__(StereoCamera)
+    camera._is_destroyed = False
+    camera._owner_ref = lambda: owner
+    camera.cfg = StereoCameraCfg(uid="preview", independent_selection=True)
+    groups = (MagicMock(), MagicMock())
+    for gid, group in enumerate(groups):
+        group.get_group_id.return_value = gid
+        group.set_render_pipeline.return_value = True
+    scene = MagicMock()
+    scene.create_camera_group.side_effect = groups
+    camera._camera_groups = _CameraGroupPool(1).acquire(camera.cfg, 2, scene).groups
+    other = MagicMock(spec=Camera)
+    other.group_ids = (2,)
+    other._capture_metadata = {"valid": True}
+    owner._sensors = {"preview": camera, "other": other}
+    owner._gaussian_captures = {gid: {} for gid in (0, 1, 2)}
+
+    camera._capture_metadata = {"valid": True}
+    owner._invalidate_gaussian_captures(1)
+    assert camera.get_capture_metadata() is None
+    assert set(owner._gaussian_captures) == {0, 2}
+    assert camera.set_render_pipeline("rt")
+    assert set(owner._gaussian_captures) == {2}
+    assert other._capture_metadata == {"valid": True}
+    for group in groups:
+        group.set_render_pipeline.assert_called_once()
+
+
+@pytest.mark.no_sim
 def test_stereo_selection_is_scoped_to_the_selected_eye_and_arena():
     camera = object.__new__(StereoCamera)
     camera._is_destroyed = False

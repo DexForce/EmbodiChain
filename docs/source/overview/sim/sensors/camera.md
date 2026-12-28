@@ -82,6 +82,11 @@ pipeline_residency="lazy")`. For a preview camera set
 one framebuffer per view. Keep the default on training sensors to preserve
 batching. A pooled selection cannot address a subset of one shared target.
 
+For a multi-view preview, use `camera.group_ids` to render all views together.
+Switching the camera pipeline invalidates capture metadata for the affected
+groups. Gaussian capture requires one group per camera, so leave
+`independent_selection` off for multi-environment Gaussian scenes.
+
 Pass render IDs paired with mesh indices. Index
 `-1` selects every mesh. An empty selection clears the overlay.
 

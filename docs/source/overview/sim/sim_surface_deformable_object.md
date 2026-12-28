@@ -45,7 +45,6 @@ can be reordered by the importer. `particle_flags` and
 Register nodal trajectories before preparing the scene and clear Newton's
 `ACTIVE` flag for the driven nodes in the configuration.
 
-(cha-cloth-panels)=
 ## Permanent creases
 
 Set `TriangleSurfaceModelCfg.attrs.plasticity` to a `ClothPlasticityCfg`
@@ -84,6 +83,7 @@ example measures the angle between the fixed half and the moving edge,
 then resets only the orange sheet in arena 0. Omit `--video output/sheet.mp4`
 to watch in the native window, or use `--headless` for measurements only.
 
+(cha-cloth-panels)=
 ## Cloth panels and seams with DexUniCHA
 
 Select {ref}`DexUniCHA <dexunicha>` and provide a flat pattern for the cloth.
