@@ -1,7 +1,7 @@
 name: supermimic
 runner: dexsim
 method: supermimic
-provenance: embodichain_upstream
+provenance: benchmark_world_model
 description: >-
   Learned SE(2)-invariant residual world model + analytical FK/reward +
   imagined H=16 APG with privileged (state_features, obs) Critic and
@@ -12,7 +12,7 @@ architecture:
   actor: LocomotionActor (ELU MLP, smooth tanh action bound=3.0)
   critic: Privileged Critic (critic_epochs=5, critic_minibatches=4, fit_real_values=true)
   policy_grad_value_clip: 0.5
-  explore_std_schedule: 0.30 -> 0.05
+  explore_std_schedule: task-scaled initial std up to 0.30, linearly decayed toward 0.05
 
 # Exact CLI arguments mapped 1:1 to runners/train.py
 train_args:

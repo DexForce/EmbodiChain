@@ -49,14 +49,17 @@ ROUGH_OBJ = (
 )
 
 
-def _load_font(size: int):
+def _load_font(size: int) -> ImageFont.ImageFont | ImageFont.FreeTypeFont:
     for candidate in (
+        os.environ.get("DIFF_LOCO_FONT", ""),
+        Path.home() / ".local/share/fonts/MiSans/MiSans-Medium.ttf",
+        "/usr/share/fonts/truetype/misans/MiSans-Medium.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
     ):
-        if Path(candidate).exists():
+        if Path(candidate).is_file():
             return ImageFont.truetype(candidate, size)
     return ImageFont.load_default()
 
@@ -168,7 +171,7 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
 
     from ..envs.env import IsaacVelocityDiffEnv
     from ..envs.robots import get_task_spec
-    from .robustness import load_portable_policy
+    from ..runners.checkpoints import load_portable_policy, replay_reward
 
     device = torch.device("cuda:0")
     ckpt_path = Path(args.checkpoint)
@@ -186,17 +189,19 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
         enable_push=False,
         enable_physics_dr=False,
         max_episode_steps=2000,
+        reward_mode=replay_reward(ckpt, args.reward_mode),
     )
     is_quad = (int(env.num_joints) == 12) and ("cassie" not in task_name.lower())
     is_rough = env.is_rough
 
     def _reset_env(seed_val: int):
-        if is_rough:
-            env._terrain_level[:] = int(args.terrain_level)
-        obs0, _ = env.reset(seed=seed_val)
+        options = {"terrain_level": args.terrain_level} if is_rough else None
+        obs0, _ = env.reset(seed=seed_val, options=options)
         return obs0
 
     obs = _reset_env(42)
+    initial_level = int(env._terrain_level[0]) if is_rough else None
+    initial_xy = env._ep_start_xy[0].detach().cpu().tolist()
 
     # 4 scripted velocity segments x 5s (250 steps each) = 20s showcase
     if "spot" in task_name.lower():
@@ -315,10 +320,13 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
         if np.any(alive_mask)
         else 0.0
     )
-    eval_m = ckpt.get("eval_metrics") or {}
+    eval_m = ckpt["eval_metrics"]
 
     meta = {
         "name": args.name,
+        "reward_mode": env.reward_mode,
+        "initial_terrain_level": initial_level,
+        "initial_xy": initial_xy,
         "label": args.label or args.name,
         "task": task_name,
         "method": args.method,
@@ -330,11 +338,9 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
         "falls": int(falls),
         "mean_err_xy": round(err_xy, 4),
         "mean_err_yaw": round(err_yaw, 4),
-        "eval_success": float(eval_m.get("eval_success", 0.0)),
-        "eval_contact_slip_mps": float(
-            eval_m.get("eval_contact_slip_mps", eval_m.get("eval_foot_slip_mps", 0.0))
-        ),
-        "eval_work_j_per_m": float(eval_m.get("eval_work_j_per_m", 0.0)),
+        "eval_success": float(eval_m["eval_success"]),
+        "eval_contact_slip_mps": float(eval_m["eval_contact_slip_mps"]),
+        "eval_mech_work_jpm": float(eval_m["eval_mech_work_jpm"]),
         "accent": args.accent,
     }
     out_npz = Path(args.out_npz)
@@ -702,7 +708,10 @@ def main() -> None:
     p.add_argument("--label", type=str, default="")
     p.add_argument("--accent", type=str, default="0,114,178")
     p.add_argument("--steps", type=int, default=1000)
-    p.add_argument("--terrain-level", type=int, default=3)
+    p.add_argument("--terrain-level", type=int, choices=range(5), default=3)
+    p.add_argument(
+        "--reward-mode", choices=("diff_smooth", "diff_smooth_v2", "isaac_raw")
+    )
     p.add_argument("--out-npz", type=str, default="")
     # Render args
     p.add_argument("--npz", nargs="+", default=[])

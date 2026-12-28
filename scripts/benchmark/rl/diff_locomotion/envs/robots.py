@@ -32,21 +32,29 @@ from pathlib import Path
 from typing import Any
 
 
-def _resolve_asset_path(rel_or_abs: str) -> str:
-    """Resolve an EmbodiChain or Isaac Lab asset path from configured cache directories."""
+def resolve_asset_path(rel_or_abs: str) -> str:
+    """Resolve a robot or actuator file using the benchmark search order.
+
+    Args:
+        rel_or_abs: File name relative to the asset root or an absolute path.
+
+    Returns:
+        Existing cache path or the original path for a local file.
+    """
     p = Path(rel_or_abs)
     if p.is_absolute() and p.exists():
         return str(p)
     roots = [
         os.environ.get("DIFF_LOCO_ASSET_DIR", ""),
         os.environ.get("EMBODICHAIN_DATA_DIR", ""),
+        os.environ.get("EMBODICHAIN_DATA_ROOT", ""),
         str(Path.home() / ".cache" / "embodichain_data"),
     ]
     for root in roots:
         if not root:
             continue
         for cand in (Path(root) / "extract" / rel_or_abs, Path(root) / rel_or_abs):
-            if cand.exists():
+            if cand.is_file() and cand.stat().st_size > 0:
                 return str(cand)
     return rel_or_abs
 
@@ -232,7 +240,7 @@ class LocoTaskSpec:
     smooth_v2_charb_delta: float = 0.25
 
     def resolved_asset_path(self) -> str:
-        return _resolve_asset_path(self.asset_relpath)
+        return resolve_asset_path(self.asset_relpath)
 
 
 # ---------------------------------------------------------------------------

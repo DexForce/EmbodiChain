@@ -1,176 +1,129 @@
-# Differentiable Locomotion Benchmark (`DexSim × EmbodiChain`)
+# Differentiable locomotion benchmark
 
-Unified benchmark suite comparing model-free RL (`PPO`), analytical differentiable
-physics RL (`CG-SHAC`, `CG-NablaPO*`, `APG`, `SHAC`), and world-model RL (`SuperMimic`)
-on DexSim Newton/MJWarp against official `Isaac Lab v3.0.0-GA` (`newton_mjwarp` + RSL-RL PPO)
-across 12 locomotion tasks (7 `ImplicitPD` + 5 explicit actuator models) at unified
-$B = 4{,}096$ parallel environments and $41{,}287{,}680$ control steps.
+This package runs velocity tracking on seven implicit-PD tasks and five explicit-actuator tasks.
+The primary comparison uses the original CG-SHAC, the modified single-update SHAC
+(`robust`), EmbodiChain PPO and the local CG-NablaPO* (the `cg_nablapo` method).
+The [experiment index](configs/experiments/README.md) maps each comparison to the
+configurations used by the report. The [protocol](SPEC.md) defines rewards, budgets,
+metrics and limits on comparisons.
 
-- **Specification & Protocol**: [SPEC.md](SPEC.md)
-- **Full Benchmark Report (`Spec v1.0` + `v1.1`)**: [REPORT.md](REPORT.md)
+## Reproduce one comparison
 
-## Package Layout
-
-```text
-scripts/benchmark/rl/diff_locomotion/
-├── README.md                              # Entry points and reproduction guide
-├── SPEC.md                                # Experimental protocol, rewards, alignment disclosures
-├── REPORT.md                              # Full benchmark results and analysis (Spec v1.0 + v1.1)
-├── config.py                              # Pure-CPU YAML config loader & CLI default resolver
-├── configs/
-│   ├── algorithms/                        # Exact per-stack hyperparameters
-│   │   ├── cg_shac.yaml                   # Upstream EmbodiChain CUDA-Graph SHAC (H=16)
-│   │   ├── cg_nablapo.yaml                # Local NablaPO-inspired CUDA-Graph strategy
-│   │   ├── ppo.yaml                       # Upstream EmbodiChain PPO (H=24, 5ep x 4MB)
-│   │   ├── apg.yaml                       # Critic-free truncated CUDA-Graph APG (H=16)
-│   │   ├── supermimic.yaml                # SE(2) residual world model + imagined H=16 APG
-│   │   └── isaac_lab.yaml                 # Official Isaac Lab v3.0.0-GA anchor protocol
-│   ├── suites/                            # Exact experiment matrices & suite-level overrides
-│   │   ├── spec_v1_0.yaml                 # Spec v1.0 (diff_smooth): 12 tasks x 3 seeds
-│   │   ├── spec_v1_1.yaml                 # Spec v1.1 (diff_smooth_v2 + annealing): 12 tasks x 3 seeds
-│   │   ├── b_scaling.yaml                 # Parallelism ablation: B in {256, 512, 1024, 2048, 4096}
-│   │   └── ablations.yaml                 # Mechanistic ablations (reward, actuator, LSTM, CG, H=32, foot)
-│   └── tasks/                             # 1:1 declarative task snapshots verified against envs/robots.py
-│       ├── batch1_implicit_pd.yaml        # 7 ImplicitPD tasks (Go2, Cassie, H1, G1-37DoF)
-│       └── batch2_explicit_actuators.yaml # 5 Explicit-actuator tasks + 2 actuator ablations
-├── envs/
-│   ├── robots.py                          # Authoritative task registry (PD gains, commands, rewards, DR)
-│   ├── rewards.py                         # Pure-PyTorch diff_smooth_v2 potential & cosine RMS annealing
-│   ├── actuators.py                       # Differentiable actuators (IdealPD, DCMotor, Delayed/RemotizedPD, MLP/LSTM)
-│   ├── terrain.py                         # Procedural 5-level rough heightfield & bilinear height query
-│   ├── fk.py                              # Batched differentiable MuJoCo forward kinematics
-│   └── env.py                             # IsaacVelocityDiffEnv on DexSim Newton/MJWarp adjoint backend
-├── runners/
-│   ├── train.py                           # Unified DexSim+EmbodiChain training CLI (supports YAML configs)
-│   ├── nablapo.py                         # CUDAGraphNablaPOStrategy built on EmbodiChain's CG runner
-│   ├── supermimic.py                      # Self-contained SE(2) world-model SuperMimic trainer
-│   └── isaaclab.py                        # Standalone 2-phase official Isaac Lab v3.0.0-GA runner
-└── evaluation/
-    ├── eval_policy.py                     # One-command 256-scene physical evaluator for portable .pt checkpoints
-    ├── metrics.py                         # Unified 256-scene physical evaluator & AUC/summary aggregation
-    ├── plot_report.py                     # Pure-CPU figure generator reading results/benchmark_summary.json
-    ├── gradient_audit.py                  # Central-difference FD-VJP gradient cosine & norm-ratio audit
-    ├── throughput_vram.py                 # Batch x horizon pure-physics throughput & peak VRAM sweep
-    ├── robustness.py                      # Zero-shot +/-20% mass & friction perturbation evaluator
-    ├── isaac_fidelity.py                  # Cross-engine Isaac Lab v3.0.0 transfer & 0.5 s open-loop drift
-    ├── preflight.py                       # Pre-flight gate: deterministic A/B, throughput, LSTM detach test
-    ├── record_videos.py                   # Studio FastRT rollout video recorder (rollout + render phases)
-    └── markers.py                         # Velocity command and actual-velocity arrow overlay markers
-├── results/
-│   └── benchmark_summary.json             # Compact aggregated metrics & 22-point curves backing REPORT.md
-└── figures/                               # 6 static PNG charts rendered by evaluation/plot_report.py
-```
-
-Pure-CPU unit and config-parity tests live in `tests/benchmark/test_diff_locomotion.py`.
-
-## Environment Variables
-
-Asset paths resolve dynamically without machine-specific paths:
-
-| Variable | Purpose |
-|---|---|
-| `DIFF_LOCO_ASSET_DIR` | Root containing robot USDs (`IsaacLab/...`, `Robots/...`) and `ActuatorNets` (falls back to `EMBODICHAIN_DATA_DIR` and `~/.cache/embodichain_data`) |
-| `DIFF_LOCO_TERRAIN_DIR` | Cache directory for generated heightfield `.png` / `.obj` terrain meshes (defaults to `outputs/diff_locomotion/terrains`) |
-| `DIFF_LOCO_STUDIO_DIR` | Optional studio lighting assets directory for `evaluation/record_videos.py` |
-
-## Quickstart
-
-### 1. Pure-CPU Unit Tests & Offline Report Figure Regeneration (No GPU / DexSim Required)
+Run from the EmbodiChain repository root. Planning and scoring only need Python 3.11+
+and PyYAML. The default command prints one invocation per distinct run.
 
 ```bash
-pytest tests/benchmark/test_diff_locomotion.py -v
-python scripts/benchmark/rl/diff_locomotion/evaluation/plot_report.py
+pkg=scripts.benchmark.rl.diff_locomotion
+root=outputs/diff_locomotion/studies
+python -m "$pkg.experiments.plan" main --task h1_rough --seed 11 --root "$root"
 ```
 
-### 2. Pre-Flight Gate, Gradient Audit & Throughput Sweep (DexSim GPU Environment)
+For training, use a CUDA-enabled environment with EmbodiChain's learning dependencies
+(`python -m pip install -e '.[learning]'`), MuJoCo and a matching DexSim build.
+The reference runtime used Python 3.12, PyTorch 2.11.0 with CUDA 12.8, MuJoCo 3.17.0
+and a development build of DexSim 0.7.0 (`d612c727`). The package version alone is
+insufficient. The adjoint configuration must honor both `deterministic` and
+`hfield_contact_mode`. Check the installed build before scheduling a study.
+
+Point `DIFF_LOCO_ASSET_DIR` at the local robot and actuator assets. The lookup also
+checks `EMBODICHAIN_DATA_DIR`, `EMBODICHAIN_DATA_ROOT` and `~/.cache/embodichain_data`.
+Each root can contain an `extract/` directory. The [task registry](envs/robots.py)
+specifies the relative paths. Set `DIFF_LOCO_TERRAIN_DIR` to a writable mesh cache
+if the default `outputs/diff_locomotion/terrains` is unavailable.
 
 ```bash
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.preflight \
-  --out outputs/diff_locomotion/smoke/preflight.json
-
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.gradient_audit \
-  --tasks go2_flat_implicit go2_rough_implicit h1_flat h1_rough g1_37dof_flat g1_37dof_rough cassie_flat \
-  --precisions fp32_refined --horizon 16 --num-samples 8 \
-  --out outputs/diff_locomotion/audit/gradient_audit.json
-
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.throughput_vram \
-  --out outputs/diff_locomotion/throughput_vram/scaling.json
+python -m "$pkg.evaluation.preflight" --check-only
+python -m "$pkg.evaluation.preflight"
+python -m "$pkg.experiments.plan" main --task h1_rough --seed 11 --root "$root" --execute
+python -m "$pkg.experiments.compare" main --task h1_rough --seed 11 --root "$root" \
+    --reference cg_shac --seconds 120 --runs
 ```
 
-### 3. Training Runs (Config-Driven or Direct CLI Flags)
+`--check-only` checks the solver and asset files. The full preflight exercises the
+GPU. The four training jobs run serially. Remove the task and seed filters on both
+commands for the full matrix. Select fewer methods with `--arms cg_shac robust`.
+Use a fresh root for independent reruns. `--reuse` checks existing configurations
+and curves before skipping complete jobs. Incomplete directories require a new
+destination. Each DexSim job writes the following under
+`<root>/<suite>/<task>/<arm>_seed<seed>/`.
 
-`runners/train.py` loads exact benchmark settings directly from `configs/suites/` and
-`configs/algorithms/` while preserving 100% compatibility with explicit CLI flags:
+| File | Contents |
+| --- | --- |
+| `effective.json` | Resolved flags, experiment settings, device and runtime versions |
+| `curve.jsonl`, `summary.json` | Evaluation points, runtime, stop reason and update counts |
+| `latest.pt`, `best.pt` | Final available policy and policy selected by success, then return |
+| `windows.jsonl` or `fit.jsonl` | Per-window diagnostics for SHAC controls or instrumented actor fitting |
+
+Use `latest.pt` for endpoint comparisons. For example, record one evaluation batch
+on the separate scenario seed used in the endpoint recheck.
 
 ```bash
-# Spec v1.0 (diff_smooth, B=4096, 41.29M steps, cg_nablapo actor_lr=1e-3, constant rms=0.08)
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_0 --algo-config cg_nablapo \
-  --task go2_flat_implicit --seed 11 \
-  --out-dir outputs/diff_locomotion/spec_v1_0/tier1
-
-# Spec v1.1 (diff_smooth_v2 + cosine step-radius annealing 0.08 -> 0.015, actor_lr=2e-3)
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_1 --algo-config cg_nablapo \
-  --task h1_flat --seed 11 \
-  --out-dir outputs/diff_locomotion/spec_v1_1/tier1
-
-# Equivalent explicit CLI invocation (no YAML required)
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --task h1_flat --method cg_nablapo --seed 11 \
-  --num-envs 4096 --horizon 16 --total-steps 41287680 --eval-interval 1966080 \
-  --reward-mode diff_smooth_v2 --nabla-step-rms-final 0.015 --nabla-anneal-start-frac 0.30 \
-  --no-early-stop --out-dir outputs/diff_locomotion/spec_v1_1/tier1
-
-# Same-engine PPO / CG-SHAC / Pure APG / SuperMimic controls
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_1 --algo-config ppo --task h1_flat --seed 11
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_1 --algo-config cg_shac --task h1_flat --seed 11
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_1 --algo-config apg --task h1_flat --seed 11
-python -m scripts.benchmark.rl.diff_locomotion.runners.train \
-  --suite-config spec_v1_0 --algo-config supermimic --task go2_flat_implicit --seed 11
+run="$root/spec_v1_1/h1_rough/robust_seed11"
+python -m "$pkg.evaluation.eval_policy" --checkpoints "$run/latest.pt" \
+    --precision fp32 --eval-seed 65731 --trace "$run/recheck.npz" --out "$run/recheck.json"
 ```
 
-### 4. Official Isaac Lab v3.0.0-GA Anchor (Inside Isaac Lab Python Environment)
+The regular evaluation seed is 9999. `--normalizer-from "$run/best.pt"` substitutes
+observation statistics from a second snapshot of the same training run for a
+diagnostic replay. For older files without reward metadata, pass the original
+`--reward-mode` explicitly. A replay under a different reward must be labeled.
 
-Run directly as a script so it does not import `dexsim`:
+## Run a single training configuration
 
 ```bash
-python scripts/benchmark/rl/diff_locomotion/runners/isaaclab.py \
-  --task h1_flat --seed 11 \
-  --num-envs 4096 --total-steps 41287680 --eval-interval 1966080 \
-  --eval-scenes 256 --no-early-stop \
-  --out-dir outputs/diff_locomotion/isaac_lab
+# One short prefix of the modified SHAC schedule. Keep smoke runs outside the shared root.
+python -m "$pkg.runners.train" --task go2_flat_implicit --variant robust \
+    --seed 11 --max-updates 3 --out-dir outputs/diff_locomotion/smoke
+
+# A full original baseline with the suite's optimizer and reward overrides.
+python -m "$pkg.runners.train" --task h1_flat --suite-config spec_v1_0 \
+    --algo-config cg_nablapo --seed 11 --out-dir outputs/diff_locomotion/baselines
+
+# One historical reward control with its own budget and stopping rule.
+python -m "$pkg.runners.train" --case a_raw_go2_cg_shac \
+    --out-dir outputs/diff_locomotion/reward
 ```
 
-### 5. Post-Training Policy Eval, Robustness & Cross-Engine Fidelity Evaluation
+Use `--variant` for an experimental arm. It defaults to Spec v1.1. Explicit flags
+override algorithm, suite and variant defaults. Change the output directory or
+`--run-name` when changing settings. `--max-updates` stops the CG runner early
+while preserving the original learning-rate and action schedules.
+
+For Isaac Lab, pass `--isaac-python /path/to/python` to the `ref` or `explicit` plan
+and select `--arms isaac_lab`. Use a separate Isaac Lab 3.0.0 GA installation with PyYAML,
+the Newton backend, RSL-RL and the task packages. The
+[standalone runner](runners/isaac_ppo.py) trains first and evaluates saved snapshots
+in a new process. The planner reuses a single reference per official task and seed.
+
+## Reuse the components
+
+| Change | Entry point |
+| --- | --- |
+| Register a robot or actuator | [task registry](envs/robots.py), [actuators](envs/actuators.py), [task snapshots](configs/tasks/) |
+| Adapt a reward | [joint, gait and Spot terms](envs/reward_terms.py), [smooth shaping](envs/rewards.py), [assembly](envs/env.py) |
+| Modify the SuperMimic control | [dynamics and replay](algorithms/world_model.py), [learning loop](runners/supermimic.py) |
+| Try an actor update on another task | [SHAC](algorithms/shac.py), [action metric](algorithms/action_metric.py), [targets](algorithms/targets.py), [regression](algorithms/fitting.py) |
+| Integrate a new rollout or trainer | [rollout adapter](runners/rollout.py), [strategy selection](runners/controls.py), [training](runners/train.py) |
+| Compare a new control with existing runs | [variants](configs/experiments/variants.yaml), [studies](configs/experiments/studies.yaml), [scoring](experiments/compare.py) |
+| Recheck gradients, speed, transfer or deployment | [gradient audit](evaluation/gradient_audit.py), [throughput](evaluation/throughput_vram.py), [perturbations](evaluation/robustness.py), [transfer](evaluation/isaac_fidelity.py), [video](evaluation/record_videos.py) |
+
+The [actor update example](algorithms/README.md) runs both updates on CPU using
+PyTorch and a synthetic objective. The action metric currently requires
+a sequential Linear/ELU mean network. A different network needs matching Jacobian
+products. The CUDA Graph adapter uses private EmbodiChain runner hooks. Review
+those hooks when changing SDK versions. No changes to global trainer defaults are
+required. The historical SuperMimic control has a timeout limitation described in
+the [protocol](SPEC.md).
+
+For the focused CPU tests, install the repository dependencies and Matplotlib
+and pytest. They exercise EmbodiChain's RL hooks without running physics.
 
 ```bash
-# Single/multi-checkpoint 256-scene physical policy evaluation (DexSim environment)
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.eval_policy \
-  --checkpoints outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
-  --num-scenes 256 --batch-size 256 --eval-seed 9999 \
-  --out outputs/diff_locomotion/eval/h1_flat_cg_nablapo_s11.json
-
-# Zero-shot +/-20% mass & friction perturbation (DexSim environment)
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.robustness \
-  --checkpoints outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
-  --num-scenes 256 --batch-size 256 --eval-seed 9999 \
-  --out outputs/diff_locomotion/robustness/h1_flat_cg_nablapo_s11.json
-
-# Cross-engine transfer Stage 1 (DexSim environment) -> Stage 2 (Isaac Lab environment)
-python -m scripts.benchmark.rl.diff_locomotion.evaluation.isaac_fidelity \
-  --stage dexsim \
-  --checkpoint outputs/diff_locomotion/spec_v1_1/tier1/h1_flat/cg_nablapo_seed11/latest.pt \
-  --bundle outputs/diff_locomotion/fidelity/h1_bundle.pt \
-  --num-scenes 256 --batch-size 256 --eval-seed 9999
-
-python scripts/benchmark/rl/diff_locomotion/evaluation/isaac_fidelity.py \
-  --stage isaaclab \
-  --bundle outputs/diff_locomotion/fidelity/h1_bundle.pt \
-  --isaac-env-id Isaac-Velocity-Flat-H1 \
-  --local-usd "$DIFF_LOCO_ASSET_DIR/IsaacLab/Robots/Unitree/H1/h1_minimal.usd" \
-  --out outputs/diff_locomotion/fidelity/h1_flat_cg_nablapo_s11.json
+python -m pytest -q --noconftest tests/benchmark/test_diff_locomotion.py \
+    tests/benchmark/test_locomotion_{algorithms,evaluation,runners,studies}.py
 ```
+
+Generated data, weights and figures belong in output directories.
+[The optional figure renderer](evaluation/plot_report.py) accepts an external
+legacy aggregate via `--summary`. The study comparison command reads run files
+directly.

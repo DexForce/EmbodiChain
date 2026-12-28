@@ -38,9 +38,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 import torch
-import torch.nn.functional as F
-
-from dexsim.engine.newton_physics import DexUniSolverCfg, MuJoCoAdjointCfg
+from dexsim.engine.newton_physics import DexUniSolverCfg
 
 try:
     from embodichain.learning.rl.env import DifferentiationSpec
@@ -49,19 +47,19 @@ except ImportError:
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RobotCfg
 
-from .fk import BatchedMuJoCoFK
-
 # Always use envs.actuators so state_meta() / float32-only state_tensors()
 # keep integer delay counters off the autograd tensor path.
 from .actuators import DiffActuator, build_diff_actuator
-from .rewards import compute_diff_smooth_v2_terms, resolve_quad_diagonal_pairs
-
+from .fk import BatchedMuJoCoFK
+from .reward_terms import Gait, Joints, contact_terms, joint_regularization, spot_terms
+from .rewards import compute_smooth_reward, resolve_quad_diagonal_pairs
 from .robots import (
     LocoTaskSpec,
     find_matching_indices,
     get_task_spec,
     match_regex_map,
 )
+from .runtime import build_adjoint
 from .terrain import (
     TERRAIN_NUM_LEVELS,
     TERRAIN_RES,
@@ -111,6 +109,7 @@ class IsaacVelocityDiffEnv:
         eval_mode: bool = False,
         vel_shaping_weight: float = 0.0,
         force_branchless_step: bool = False,
+        record_tracking: bool = False,
     ) -> None:
         self.spec: LocoTaskSpec = get_task_spec(task_id)
         self.task_id = self.spec.task_id
@@ -140,6 +139,7 @@ class IsaacVelocityDiffEnv:
         self.eval_mode = bool(eval_mode)
         self.vel_shaping_weight = float(vel_shaping_weight)
         self.force_branchless_step = bool(force_branchless_step)
+        self.record_tracking = record_tracking
         self.is_rough = self.spec.terrain_mode == "rough_hfield"
         self.graph_capture_mode: bool = False
 
@@ -157,24 +157,16 @@ class IsaacVelocityDiffEnv:
             or (self._friction_scale_override is not None)
         )
         trainable_params = ("body_mass", "geom_friction") if want_params else ()
-        adjoint_kwargs: dict[str, Any] = {
-            "precision": self.precision_mode,
-            "trainable_params": trainable_params,
-            "params_batched": True,
-            "mesh_contact_mode": mesh_contact_mode,
-            "unsupported_pair_policy": unsupported_pair_policy,
-            "use_forward_cuda_graph": use_forward_cuda_graph,
-            "deterministic": self.deterministic,
-            "check_residual": check_residual,
-        }
-        import inspect
-
-        if (
-            "hfield_contact_mode"
-            in inspect.signature(MuJoCoAdjointCfg.for_rl).parameters
-        ):
-            adjoint_kwargs["hfield_contact_mode"] = hfield_contact_mode
-        adjoint_cfg = MuJoCoAdjointCfg.for_rl(**adjoint_kwargs)
+        adjoint_cfg = build_adjoint(
+            precision=self.precision_mode,
+            trainable_params=trainable_params,
+            mesh_contact_mode=mesh_contact_mode,
+            unsupported_pair_policy=unsupported_pair_policy,
+            use_forward_cuda_graph=use_forward_cuda_graph,
+            hfield_contact_mode=hfield_contact_mode,
+            deterministic=self.deterministic,
+            check_residual=check_residual,
+        )
 
         mujoco_opts: dict[str, Any] = {
             "solver": "newton",
@@ -1169,6 +1161,94 @@ class IsaacVelocityDiffEnv:
 
         return foot_in_contact, term_contact, undesired_cnt, stumbling, foot_match
 
+    def _foot_kinematics(
+        self,
+        prev_xpos: torch.Tensor,
+        prev_xmat: torch.Tensor,
+        xpos: torch.Tensor,
+        xmat: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Measure foot speeds and terrain-relative heights at the sole points."""
+        foot_pos_w = self._compute_foot_positions(xpos, xmat)
+        prev_foot_pos_w = self._compute_foot_positions(prev_xpos, prev_xmat)
+        foot_vel_xy = (foot_pos_w[:, :, :2] - prev_foot_pos_w[:, :, :2]) / self.step_dt
+        foot_speed_xy = torch.sqrt(torch.sum(torch.square(foot_vel_xy), dim=-1) + 1e-8)
+
+        # On multi-point feet a raised toe need not imply full clearance.
+        if self._foot_sole_offsets.shape[0] > 1:
+            sole_w = self._compute_foot_sole_points(xpos, xmat)  # (B, F, K, 3)
+            prev_sole_w = self._compute_foot_sole_points(prev_xpos, prev_xmat)
+            sole_vel_xy = (sole_w[..., :2] - prev_sole_w[..., :2]) / self.step_dt
+            sole_speed_xy = torch.sqrt(
+                torch.sum(torch.square(sole_vel_xy), dim=-1) + 1e-8
+            )  # (B, F, K)
+            if self.terrain_map is not None:
+                sole_gnd_z = self.terrain_map.query_height(sole_w[..., :2].detach())
+                sole_z_rel = sole_w[..., 2] - sole_gnd_z
+            else:
+                sole_z_rel = sole_w[..., 2]
+            # Smooth minimum sole clearance (if toe is on ground, sole_z_rel ~ 0 regardless of ankle pitch)
+            foot_z_rel = -0.005 * torch.logsumexp(-sole_z_rel / 0.005, dim=-1)  # (B, F)
+            sole_weights = torch.softmax(-sole_z_rel / 0.015, dim=-1)
+            foot_contact_speed_xy = torch.sum(sole_weights * sole_speed_xy, dim=-1)
+            foot_swing_speed_xy = torch.mean(sole_speed_xy, dim=-1)
+        else:
+            if self.terrain_map is not None:
+                foot_gnd_z = self.terrain_map.query_height(
+                    foot_pos_w[:, :, :2].detach()
+                )
+                foot_z_rel = foot_pos_w[:, :, 2] - foot_gnd_z
+            else:
+                foot_z_rel = foot_pos_w[:, :, 2]
+            foot_contact_speed_xy = foot_speed_xy
+            foot_swing_speed_xy = foot_speed_xy
+        return foot_speed_xy, foot_z_rel, foot_contact_speed_xy, foot_swing_speed_xy
+
+    def _update_gait(
+        self, foot_in_contact: torch.Tensor, update_gait_buffers: bool
+    ) -> Gait:
+        """Advance contact durations only for real rollouts with gait terms."""
+        if update_gait_buffers:
+            prev_c = self._feet_prev_contact > 0.5
+            first_contact = (~prev_c) & foot_in_contact
+            first_release = prev_c & (~foot_in_contact)
+            last_air = torch.where(
+                first_contact, self._feet_air_time, self._feet_last_air_time
+            )
+            last_con = torch.where(
+                first_release, self._feet_contact_time, self._feet_last_contact_time
+            )
+            new_contact_t = torch.where(
+                foot_in_contact,
+                self._feet_contact_time + self.step_dt,
+                torch.zeros_like(self._feet_contact_time),
+            )
+            new_air_t = torch.where(
+                foot_in_contact,
+                torch.zeros_like(self._feet_air_time),
+                self._feet_air_time + self.step_dt,
+            )
+            self._feet_last_air_time = last_air.detach()
+            self._feet_last_contact_time = last_con.detach()
+            self._feet_contact_time = new_contact_t.detach()
+            self._feet_air_time = new_air_t.detach()
+            self._feet_prev_contact = foot_in_contact.float().detach()
+        else:
+            last_air = self._feet_last_air_time
+            last_con = self._feet_last_contact_time
+            new_contact_t = self._feet_contact_time
+            new_air_t = self._feet_air_time
+            first_contact = torch.zeros_like(foot_in_contact)
+        return Gait(
+            foot_in_contact,
+            first_contact,
+            last_air,
+            last_con,
+            new_contact_t,
+            new_air_t,
+            update_gait_buffers,
+        )
+
     def _compute_reward_and_done(
         self,
         prev_state: torch.Tensor,
@@ -1221,7 +1301,7 @@ class IsaacVelocityDiffEnv:
             -ang_err_sq / (rew_cfg.track_ang_vel_z_std**2)
         )
 
-        # Root clearance above terrain (differentiable via qpos z and bilinear heightfield)
+        # Terrain height is sampled at detached horizontal coordinates.
         root_z = qpos[:, self._root_qadr + 2]
         if self.terrain_map is not None:
             ground_z = self.terrain_map.query_height(
@@ -1272,377 +1352,59 @@ class IsaacVelocityDiffEnv:
         foot_in_contact, term_body_contact, undesired_cnt, stumbling, foot_match = (
             self._attribute_contacts(xpos, xmat, con_out)
         )
-        foot_pos_w = self._compute_foot_positions(xpos, xmat)
-        prev_foot_pos_w = self._compute_foot_positions(prev_xpos, prev_xmat)
-        foot_vel_xy = (foot_pos_w[:, :, :2] - prev_foot_pos_w[:, :, :2]) / self.step_dt
-        foot_speed_xy = torch.sqrt(torch.sum(torch.square(foot_vel_xy), dim=-1) + 1e-8)
-
-        # Multi-point sole kinematics (for flat-sole bipeds H1/G1 prevents 31-deg tiptoe reward hacking)
-        if self._foot_sole_offsets.shape[0] > 1:
-            sole_w = self._compute_foot_sole_points(xpos, xmat)  # (B, F, K, 3)
-            prev_sole_w = self._compute_foot_sole_points(prev_xpos, prev_xmat)
-            sole_vel_xy = (sole_w[..., :2] - prev_sole_w[..., :2]) / self.step_dt
-            sole_speed_xy = torch.sqrt(
-                torch.sum(torch.square(sole_vel_xy), dim=-1) + 1e-8
-            )  # (B, F, K)
-            if self.terrain_map is not None:
-                sole_gnd_z = self.terrain_map.query_height(sole_w[..., :2].detach())
-                sole_z_rel = sole_w[..., 2] - sole_gnd_z
-            else:
-                sole_z_rel = sole_w[..., 2]
-            # Smooth minimum sole clearance (if toe is on ground, sole_z_rel ~ 0 regardless of ankle pitch)
-            foot_z_rel = -0.005 * torch.logsumexp(-sole_z_rel / 0.005, dim=-1)  # (B, F)
-            sole_weights = torch.softmax(
-                -sole_z_rel / 0.015, dim=-1
-            )  # lowest sole point gets ~99% weight
-            foot_contact_speed_xy = torch.sum(sole_weights * sole_speed_xy, dim=-1)
-            foot_swing_speed_xy = torch.mean(sole_speed_xy, dim=-1)
-        else:
-            if self.terrain_map is not None:
-                foot_gnd_z = self.terrain_map.query_height(
-                    foot_pos_w[:, :, :2].detach()
-                )
-                foot_z_rel = foot_pos_w[:, :, 2] - foot_gnd_z
-            else:
-                foot_z_rel = foot_pos_w[:, :, 2]
-            foot_contact_speed_xy = foot_speed_xy
-            foot_swing_speed_xy = foot_speed_xy
-
-        if update_gait_buffers and need_gait_buffers:
-            prev_c = self._feet_prev_contact > 0.5
-            first_contact = (~prev_c) & foot_in_contact
-            first_release = prev_c & (~foot_in_contact)
-            last_air = torch.where(
-                first_contact, self._feet_air_time, self._feet_last_air_time
-            )
-            last_con = torch.where(
-                first_release, self._feet_contact_time, self._feet_last_contact_time
-            )
-            new_contact_t = torch.where(
-                foot_in_contact,
-                self._feet_contact_time + self.step_dt,
-                torch.zeros_like(self._feet_contact_time),
-            )
-            new_air_t = torch.where(
-                foot_in_contact,
-                torch.zeros_like(self._feet_air_time),
-                self._feet_air_time + self.step_dt,
-            )
-            self._feet_last_air_time = last_air.detach()
-            self._feet_last_contact_time = last_con.detach()
-            self._feet_contact_time = new_contact_t.detach()
-            self._feet_air_time = new_air_t.detach()
-            self._feet_prev_contact = foot_in_contact.float().detach()
-        else:
-            last_air = self._feet_last_air_time
-            last_con = self._feet_last_contact_time
-            new_contact_t = self._feet_contact_time
-            new_air_t = self._feet_air_time
-            first_contact = torch.zeros_like(foot_in_contact)
-
+        foot_speed_xy, foot_z_rel, foot_contact_speed_xy, foot_swing_speed_xy = (
+            self._foot_kinematics(prev_xpos, prev_xmat, xpos, xmat)
+        )
+        gait = (
+            self._update_gait(foot_in_contact, update_gait_buffers)
+            if need_gait_buffers
+            else None
+        )
         # Termination condition (base/torso contact, collapse height, extreme tilt, or non-finite)
         nonfinite = ~torch.isfinite(next_state).all(dim=-1)
         fallen_height = root_clearance < self.spec.termination_min_z
         fallen_tilt = (-proj_grav[:, 2]) < self.spec.termination_max_tilt_cos
         terminated = term_body_contact | fallen_height | fallen_tilt | nonfinite
 
-        # Compute standard continuous joint regularization shared by raw & smooth tracks
+        joints = Joints(q_j, self._q_default, qd_j, qacc, tau, action, prev_action)
         if self.spec.reward_preset == "spot":
-            lin_err = torch.sqrt(lin_err_sq + 1e-8)
-            cmd_xy_mag = torch.sqrt(torch.sum(torch.square(cmd[:, :2]), dim=-1) + 1e-8)
-            vel_scale = torch.clamp(1.0 + 0.5 * (cmd_xy_mag - 1.0), min=1.0)
-            r_spot_lin = 5.0 * torch.exp(-lin_err / 1.0) * vel_scale
-            ang_err = torch.sqrt(ang_err_sq + 1e-8)
-            r_spot_ang = 5.0 * torch.exp(-ang_err / 2.0)
-
-            # Exact Spot standing check: avoid +1e-8 inside sqrt making (cmd_mag > 0.0) always True
-            cmd_all_sq = torch.sum(torch.square(cmd), dim=-1)
-            body_xy_mag = torch.sqrt(
-                torch.sum(torch.square(v_lin_b[:, :2]), dim=-1) + 1e-8
+            r_cont_base, r_raw_discrete = spot_terms(
+                joints,
+                gait,
+                cmd=cmd,
+                lin_err_sq=lin_err_sq,
+                ang_err_sq=ang_err_sq,
+                v_lin_b=v_lin_b,
+                omega_b=omega_b,
+                proj_grav=proj_grav,
+                foot_z_rel=foot_z_rel,
+                foot_speed_xy=foot_speed_xy,
+                hip_ids=self._spot_hip_idx,
+                pairs=self._spot_sync_pairs,
             )
-            spot_moving = (cmd_all_sq > 1e-8) | (body_xy_mag > 0.5)
-
-            foot_z_err = torch.square(foot_z_rel - 0.1)
-            r_spot_clear = 0.5 * torch.exp(
-                -torch.sum(foot_z_err * torch.tanh(2.0 * foot_speed_xy), dim=-1) / 0.05
-            )
-            p_act_smooth = -1.0 * torch.sqrt(
-                torch.sum(torch.square(action - prev_action), dim=-1) + 1e-8
-            )
-            p_base_mot = -2.0 * (
-                0.8 * torch.square(v_lin_b[:, 2])
-                + 0.2
-                * torch.sum(torch.sqrt(torch.square(omega_b[:, :2]) + 1e-8), dim=-1)
-            )
-            p_base_ori = -3.0 * torch.sqrt(
-                torch.sum(torch.square(proj_grav[:, :2]), dim=-1) + 1e-8
-            )
-            p_jacc = -1.0e-4 * torch.sqrt(
-                torch.sum(torch.square(qacc[:, self._spot_hip_idx]), dim=-1) + 1e-8
-            )
-            jpos_norm = torch.sqrt(
-                torch.sum(torch.square(q_j - self._q_default.unsqueeze(0)), dim=-1)
-                + 1e-8
-            )
-            p_jpos = -0.7 * torch.where(spot_moving, jpos_norm, 5.0 * jpos_norm)
-            p_jtau = -5.0e-4 * torch.sqrt(torch.sum(torch.square(tau), dim=-1) + 1e-8)
-            p_jvel = -1.0e-2 * torch.sqrt(
-                torch.sum(torch.square(qd_j[:, self._spot_hip_idx]), dim=-1) + 1e-8
-            )
-            r_cont_base = (
-                r_spot_lin
-                + r_spot_ang
-                + r_spot_clear
-                + p_act_smooth
-                + p_base_mot
-                + p_base_ori
-                + p_jacc
-                + p_jpos
-                + p_jtau
-                + p_jvel
-            )
-            r_raw_discrete = torch.zeros_like(r_cont_base)
-            if need_gait_buffers:
-                t_max = torch.maximum(new_air_t, new_contact_t)
-                t_min = torch.clamp(t_max, max=0.3)
-                stance_cmd = torch.clamp(new_contact_t - new_air_t, min=-0.3, max=0.3)
-                r_air_term = torch.where(
-                    spot_moving.unsqueeze(-1),
-                    torch.where(t_max < 0.3, t_min, torch.zeros_like(t_min)),
-                    stance_cmd,
-                )
-                r_spot_air = 5.0 * torch.sum(r_air_term, dim=-1)
-                p0, p1 = self._spot_sync_pairs
-
-                def _sync(f0: int, f1: int) -> torch.Tensor:
-                    se_a = torch.clamp(
-                        torch.square(new_air_t[:, f0] - new_air_t[:, f1]), max=0.04
-                    )
-                    se_c = torch.clamp(
-                        torch.square(new_contact_t[:, f0] - new_contact_t[:, f1]),
-                        max=0.04,
-                    )
-                    return torch.exp(-(se_a + se_c) / 0.1)
-
-                def _async(f0: int, f1: int) -> torch.Tensor:
-                    se_0 = torch.clamp(
-                        torch.square(new_air_t[:, f0] - new_contact_t[:, f1]), max=0.04
-                    )
-                    se_1 = torch.clamp(
-                        torch.square(new_contact_t[:, f0] - new_air_t[:, f1]), max=0.04
-                    )
-                    return torch.exp(-(se_0 + se_1) / 0.1)
-
-                gait_val = (
-                    _sync(p0[0], p0[1])
-                    * _sync(p1[0], p1[1])
-                    * _async(p0[0], p1[0])
-                    * _async(p0[1], p1[1])
-                    * _async(p0[0], p1[1])
-                    * _async(p1[0], p0[1])
-                )
-                r_spot_gait = 10.0 * torch.where(
-                    spot_moving, gait_val, torch.zeros_like(gait_val)
-                )
-                p_air_var = -1.0 * (
-                    torch.var(torch.clamp(last_air, max=0.5), dim=-1)
-                    + torch.var(torch.clamp(last_con, max=0.5), dim=-1)
-                )
-                p_foot_slip_raw = -0.5 * torch.sum(
-                    foot_speed_xy * foot_in_contact.float(), dim=-1
-                )
-                r_raw_discrete = r_spot_air + r_spot_gait + p_air_var + p_foot_slip_raw
         else:
-            r_cont_base = r_shared_cont
-            if rew_cfg.dof_torques_l2 != 0.0:
-                r_cont_base = r_cont_base + rew_cfg.dof_torques_l2 * torch.sum(
-                    torch.square(tau[:, self._torque_j_idx]), dim=-1
+            r_cont_base = joint_regularization(
+                r_shared_cont,
+                rew_cfg,
+                joints,
+                torque_ids=self._torque_j_idx,
+                acceleration_ids=self._acc_j_idx,
+                limit_ids=self._pos_lim_j_idx,
+                lower=self._soft_jnt_low,
+                upper=self._soft_jnt_high,
+                deviations=self._dev_groups,
+            )
+            r_raw_discrete = (
+                contact_terms(
+                    rew_cfg, gait, cmd, foot_speed_xy, undesired_cnt, terminated
                 )
-            if rew_cfg.dof_acc_l2 != 0.0:
-                r_cont_base = r_cont_base + rew_cfg.dof_acc_l2 * torch.sum(
-                    torch.square(qacc[:, self._acc_j_idx]), dim=-1
-                )
-            if rew_cfg.action_rate_l2 != 0.0:
-                r_cont_base = r_cont_base + rew_cfg.action_rate_l2 * torch.sum(
-                    torch.square(action - prev_action), dim=-1
-                )
-            if rew_cfg.dof_pos_limits != 0.0 and self._pos_lim_j_idx.numel() > 0:
-                qj_sub = q_j[:, self._pos_lim_j_idx]
-                lo_sub = self._soft_jnt_low[self._pos_lim_j_idx].unsqueeze(0)
-                hi_sub = self._soft_jnt_high[self._pos_lim_j_idx].unsqueeze(0)
-                out_lim = -(qj_sub - lo_sub).clamp(max=0.0) + (qj_sub - hi_sub).clamp(
-                    min=0.0
-                )
-                r_cont_base = r_cont_base + rew_cfg.dof_pos_limits * torch.sum(
-                    out_lim, dim=-1
-                )
-
-            for w_dev, idx_dev in self._dev_groups:
-                dev = torch.abs(q_j[:, idx_dev] - self._q_default[idx_dev].unsqueeze(0))
-                r_cont_base = r_cont_base + w_dev * torch.sum(dev, dim=-1)
-
-            r_raw_discrete = torch.zeros_like(r_cont_base)
-            if need_gait_buffers:
-                if update_gait_buffers:
-                    moving_mask = (torch.linalg.norm(cmd[:, :2], dim=-1) > 0.1).float()
-                    if rew_cfg.feet_air_time_weight != 0.0:
-                        if rew_cfg.feet_air_time_mode == "biped":
-                            in_mode = torch.where(
-                                foot_in_contact, new_contact_t, new_air_t
-                            )
-                            single_stance = (
-                                foot_in_contact.sum(dim=-1) == 1
-                            ).unsqueeze(-1)
-                            air_rew = (
-                                torch.where(
-                                    single_stance, in_mode, torch.zeros_like(in_mode)
-                                )
-                                .min(dim=-1)
-                                .values
-                            )
-                            air_rew = (
-                                air_rew.clamp(max=rew_cfg.feet_air_time_threshold)
-                                * moving_mask
-                            )
-                        else:
-                            air_rew = (
-                                torch.sum(
-                                    (last_air - rew_cfg.feet_air_time_threshold)
-                                    * first_contact.float(),
-                                    dim=-1,
-                                )
-                                * moving_mask
-                            )
-                        r_raw_discrete = (
-                            r_raw_discrete + rew_cfg.feet_air_time_weight * air_rew
-                        )
-                    if rew_cfg.air_time_variance_weight != 0.0:
-                        air_var = (
-                            torch.var(torch.clamp(last_air, max=0.5), dim=-1)
-                            + torch.var(torch.clamp(last_con, max=0.5), dim=-1)
-                        ) * moving_mask
-                        r_raw_discrete = (
-                            r_raw_discrete + rew_cfg.air_time_variance_weight * air_var
-                        )
-
-                if rew_cfg.feet_slide_weight != 0.0:
-                    slide = torch.sum(foot_speed_xy * foot_in_contact.float(), dim=-1)
-                    r_raw_discrete = r_raw_discrete + rew_cfg.feet_slide_weight * slide
-
-                if rew_cfg.undesired_contacts_weight != 0.0:
-                    r_raw_discrete = (
-                        r_raw_discrete
-                        + rew_cfg.undesired_contacts_weight * undesired_cnt
-                    )
-
-                if rew_cfg.termination_penalty != 0.0:
-                    r_raw_discrete = (
-                        r_raw_discrete
-                        + rew_cfg.termination_penalty * terminated.float()
-                    )
+                if gait is not None
+                else torch.zeros_like(r_cont_base)
+            )
 
         r_isaac_raw_total = r_cont_base + r_raw_discrete
-
-        if self.reward_mode == "diff_smooth":
-            # Unified smooth differentiable reward (Spec v1.0 §4.1):
-            # 1. Moderate positive alive baseline (+0.25/s = +5/ep) + shifted Charbonnier-Softplus
-            #    velocity potential (c0=1.0, delta=0.1, tau=0.2): strictly positive at standing
-            #    (eliminating terminal-value suicide) while providing a ~3x margin & strong
-            #    non-vanishing gradient (-2.1/m/s at e=0.74) for active locomotion.
-            r_smooth = r_cont_base + 0.25
-            w_lp = float(self.spec.smooth_lin_vel_pot_weight)
-            w_ap = float(self.spec.smooth_ang_vel_pot_weight)
-            if w_lp > 0.0:
-                lin_err_charb = torch.sqrt(lin_err_sq + 0.01) - 0.1
-                r_smooth = r_smooth + w_lp * (
-                    0.2 * F.softplus((1.0 - lin_err_charb) / 0.2)
-                )
-            if w_ap > 0.0:
-                ang_err_charb = torch.sqrt(ang_err_sq + 0.01) - 0.1
-                r_smooth = r_smooth + w_ap * (
-                    0.2 * F.softplus((1.0 - ang_err_charb) / 0.2)
-                )
-
-            # 2. True positive differentiable swing-foot clearance (0 when standing still v_f=0;
-            #    uses smooth-min sole clearance & biped single-stance coupling to prevent tiptoe/hopping).
-            h_gate = float(self.spec.smooth_foot_slide_gate_h)
-            soft_con = torch.sigmoid((h_gate - foot_z_rel) / 0.015)
-            if (
-                self.spec.reward_preset != "spot"
-                and self.spec.smooth_foot_clearance_weight > 0.0
-            ):
-                moving_f = torch.sigmoid(
-                    (
-                        torch.sqrt(torch.sum(torch.square(cmd[:, :2]), dim=-1) + 1e-8)
-                        - 0.1
-                    )
-                    / 0.05
-                )
-                z_tgt = float(self.spec.smooth_foot_clearance_target)
-                fz_err = torch.square(foot_z_rel - z_tgt)
-                swing_clr = torch.tanh(2.0 * foot_swing_speed_xy) * torch.exp(
-                    -fz_err / 0.0025
-                )
-                if rew_cfg.feet_air_time_mode == "biped" and self.num_feet == 2:
-                    # Smooth single-stance coupling: foot i earns clearance only while foot 1-i is in stance
-                    other_stance = torch.stack((soft_con[:, 1], soft_con[:, 0]), dim=-1)
-                    swing_clr = swing_clr * other_stance
-                r_clr = (
-                    float(self.spec.smooth_foot_clearance_weight)
-                    * torch.mean(swing_clr, dim=-1)
-                    * moving_f
-                )
-                r_smooth = r_smooth + r_clr
-
-            # 3. Soft-height gated differentiable foot slide penalty (penalizes actual lowest sole point)
-            if self.spec.smooth_foot_slide_weight != 0.0:
-                p_slide_s = float(self.spec.smooth_foot_slide_weight) * torch.sum(
-                    foot_contact_speed_xy * soft_con, dim=-1
-                )
-                r_smooth = r_smooth + p_slide_s
-
-            # 4. Smooth root-clearance & tilt safety barrier (replaces step termination penalty)
-            if self.spec.smooth_safe_barrier_weight > 0.0:
-                z_safe = (
-                    float(self.spec.smooth_safe_root_z)
-                    if self.spec.smooth_safe_root_z > 0.0
-                    else 0.72 * float(self.spec.init_root_pos[2])
-                )
-                h_pen = F.softplus((z_safe - root_clearance) / 0.04) * 0.04
-                t_pen = (
-                    F.softplus(
-                        (float(self.spec.smooth_safe_tilt_cos) - (-proj_grav[:, 2]))
-                        / 0.05
-                    )
-                    * 0.05
-                )
-                r_smooth = r_smooth - float(self.spec.smooth_safe_barrier_weight) * (
-                    torch.square(h_pen) + torch.square(t_pen)
-                )
-
-            # 5. Smooth undesired-body clearance barrier (for rough terrain thigh/hip avoidance)
-            if (
-                self._undesired_bids.numel() > 0
-                and rew_cfg.undesired_contacts_weight != 0.0
-            ):
-                u_pos = xpos[:, self._undesired_bids]  # (B, U, 3)
-                if self.terrain_map is not None:
-                    u_gz = self.terrain_map.query_height(u_pos[:, :, :2].detach())
-                    u_z = u_pos[:, :, 2] - u_gz
-                else:
-                    u_z = u_pos[:, :, 2]
-                u_pen = (
-                    F.softplus(
-                        (float(self.spec.smooth_undesired_clearance_h) - u_z) / 0.03
-                    )
-                    * 0.03
-                )
-                r_smooth = r_smooth - abs(
-                    float(rew_cfg.undesired_contacts_weight)
-                ) * 10.0 * torch.sum(u_pen, dim=-1)
-
-            r_total = r_smooth
-        elif self.reward_mode == "diff_smooth_v2":
+        if self.reward_mode in ("diff_smooth", "diff_smooth_v2"):
+            shifted = self.reward_mode == "diff_smooth"
             z_safe = (
                 float(self.spec.smooth_safe_root_z)
                 if self.spec.smooth_safe_root_z > 0.0
@@ -1659,7 +1421,7 @@ class IsaacVelocityDiffEnv:
                     undesired_z_rel = u_pos[:, :, 2] - u_gz
                 else:
                     undesired_z_rel = u_pos[:, :, 2]
-            r_total = compute_diff_smooth_v2_terms(
+            r_total = compute_smooth_reward(
                 r_cont_base=r_cont_base,
                 lin_err_sq=lin_err_sq,
                 ang_err_sq=ang_err_sq,
@@ -1669,11 +1431,24 @@ class IsaacVelocityDiffEnv:
                 foot_contact_speed_xy=foot_contact_speed_xy,
                 root_clearance=root_clearance,
                 proj_grav_z=proj_grav[:, 2],
-                alive_bonus=float(self.spec.smooth_v2_alive_bonus),
-                w_lin_pot=float(self.spec.smooth_v2_lin_vel_weight),
-                w_ang_pot=float(self.spec.smooth_v2_ang_vel_weight),
-                charb_delta=float(self.spec.smooth_v2_charb_delta),
-                w_clearance=float(self.spec.smooth_foot_clearance_weight),
+                softplus_potential=shifted,
+                alive_bonus=0.25 if shifted else float(self.spec.smooth_v2_alive_bonus),
+                w_lin_pot=float(
+                    self.spec.smooth_lin_vel_pot_weight
+                    if shifted
+                    else self.spec.smooth_v2_lin_vel_weight
+                ),
+                w_ang_pot=float(
+                    self.spec.smooth_ang_vel_pot_weight
+                    if shifted
+                    else self.spec.smooth_v2_ang_vel_weight
+                ),
+                charb_delta=0.1 if shifted else float(self.spec.smooth_v2_charb_delta),
+                w_clearance=(
+                    0.0
+                    if shifted and self.spec.reward_preset == "spot"
+                    else float(self.spec.smooth_foot_clearance_weight)
+                ),
                 z_tgt=float(self.spec.smooth_foot_clearance_target),
                 h_gate=float(self.spec.smooth_foot_slide_gate_h),
                 w_slide=float(self.spec.smooth_foot_slide_weight),
@@ -1766,6 +1541,11 @@ class IsaacVelocityDiffEnv:
                 "terrain_level": self._terrain_level,
             }
 
+            if self.record_tracking:
+                metrics["command_and_response"] = torch.cat(
+                    (cmd.detach(), v_track_xy.detach(), w_track_z[:, None].detach()),
+                    dim=1,
+                )
         return reward, terminated, metrics
 
     # ------------------------------------------------------------------
@@ -1778,7 +1558,13 @@ class IsaacVelocityDiffEnv:
         seed: int | None = None,
         options: Mapping[str, Any] | None = None,
     ) -> tuple[torch.Tensor, dict[str, Any]]:
-        del options
+        terrain_level = (options or {}).get("terrain_level")
+        if terrain_level is not None and (
+            not self.is_rough
+            or type(terrain_level) is not int
+            or not 0 <= terrain_level < TERRAIN_NUM_LEVELS
+        ):
+            raise ValueError("Select a valid terrain level for a rough task.")
         gen = self._rng
         if seed is not None:
             gen = torch.Generator(device=self.device)
@@ -1787,11 +1573,13 @@ class IsaacVelocityDiffEnv:
             self._cmd_rng.manual_seed(int(seed) + 10_007)
             self._obs_noise_rng.manual_seed(int(seed) + 20_011)
         if self.is_rough:
-            # Uniform L0..L4 initial placement (fixed during eval_mode; updated by distance curriculum in training)
+            # Apply video overrides before sampling initial root positions.
             self._terrain_level = (
                 torch.arange(self.num_envs, dtype=torch.long, device=self.device)
                 % TERRAIN_NUM_LEVELS
             )
+            if terrain_level is not None:
+                self._terrain_level.fill_(terrain_level)
         self._resample_physics_params(gen)
         self._phys_state = self._sample_initial_state(self.num_envs, gen).detach()
         self._ep_start_xy = (
@@ -2024,6 +1812,8 @@ class IsaacVelocityDiffEnv:
             "adjoint_valid": valid_all,
             **task_metrics,
         }
+        if self.record_tracking:
+            info["timer_reset"] = resample_cmd
         if not self.graph_capture_mode and torch.is_grad_enabled():
             info["contact_impulse"] = torch.quantile(con_fn_avg.detach(), 0.95)
 
@@ -2132,6 +1922,12 @@ class IsaacVelocityDiffEnv:
             r_cmd, r_head, r_stand, r_is_head = self._sample_commands(
                 self.num_envs, self._rng
             )
+            # Expose the draws already made by branchless replay. These
+            # candidates are consumed only on the corresponding reset rows.
+            if self.graph_capture_mode:
+                info["reset_velocity_candidate"] = fresh_st[:, self.nq : self.nq + 6]
+                info["command_heading_candidate"] = n_head.detach()
+                info["reset_heading_candidate"] = r_head.detach()
             self._vel_cmd = torch.where(done_f, r_cmd, self._vel_cmd).detach()
             self._heading_target = torch.where(
                 done, r_head, self._heading_target

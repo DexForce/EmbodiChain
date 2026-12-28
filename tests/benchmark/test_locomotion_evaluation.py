@@ -1,0 +1,160 @@
+# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+# ----------------------------------------------------------------------------
+"""Test per-scene outcomes and rough terrain aggregation without a simulator."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+
+from scripts.benchmark.rl.diff_locomotion.envs.isaac import (
+    prepare_evaluation,
+    stratify_rough_terrain,
+)
+from scripts.benchmark.rl.diff_locomotion.envs.robots import get_task_spec
+from scripts.benchmark.rl.diff_locomotion.evaluation.metrics import (
+    evaluate_velocity_policy,
+)
+from scripts.benchmark.rl.diff_locomotion.evaluation.trajectory import (
+    Trajectory,
+    tracking_outcomes,
+)
+from scripts.benchmark.rl.diff_locomotion.evaluation.transfer import (
+    drift_metrics,
+    joint_order,
+)
+from scripts.benchmark.rl.diff_locomotion.runners.networks import (
+    build_loco_actor_critic,
+)
+
+
+class _Episode:
+    """One failure and seven completed scenes with boundary error values."""
+
+    def __init__(self) -> None:
+        self.spec = replace(get_task_spec("go2_rough_implicit"), max_episode_steps=2)
+        self.max_episode_steps = self.spec.max_episode_steps
+        self.step_dt = 0.02
+        self.device = torch.device("cpu")
+        self.num_envs = 8
+        self.enable_push = self.enable_obs_noise = True
+        self.record_tracking = True
+        self._terrain_level = torch.arange(8) % 5
+
+    def reset(self, *, seed: int) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+        self.index = 0
+        return torch.ones(8, 3), {}
+
+    def step(
+        self, action: torch.Tensor
+    ) -> tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, torch.Tensor]
+    ]:
+        self.index += 1
+        xy = torch.tensor([0.0, 0.5, 0.0, 0.5, 0.25, 0.0, 0.25, 0.0])
+        yaw = torch.tensor([0.0, 0.0, 0.41, 0.41, 0.0, 0.25, 0.25, 0.0])
+        z = torch.zeros(8)
+        terminal = (torch.arange(8) == 0) & (self.index == 1)
+        timeout = torch.full((8,), self.index == 2)
+        info = dict(
+            error_vel_xy=xy,
+            error_vel_yaw=yaw,
+            mech_power=z,
+            foot_slip_speed=z,
+            step_dist=z,
+            command_and_response=torch.stack((xy, z, yaw, z, z, z), 1),
+            timer_reset=z.bool(),
+        )
+        return torch.zeros(8, 3), z, terminal, timeout, info
+
+
+def test_round_trip_of_eight_outcomes(tmp_path: Path) -> None:
+    """A timeout can pass, a fall cannot pass, and exact thresholds fail."""
+    env = _Episode()
+    policy = build_loco_actor_critic(3, 2, env.device, hidden=(8,))
+    trace = Trajectory()
+    scores = evaluate_velocity_policy(env, policy, num_scenes=8, trace=trace)
+    assert scores["eval_success"] == 0.5 and scores["eval_strict_success"] == 0.125
+    assert scores["eval_survival_rate"] == 0.875
+    assert scores["eval_mean_terrain_level"] == 1.625
+    assert env.enable_push and env.enable_obs_noise and policy.training
+    archive = tmp_path / "trajectory.npz"
+    outcomes = trace.save(archive, env.spec, scores)
+    assert len(outcomes) == 8 and set(outcomes.values()) == {1}
+    with np.load(archive, allow_pickle=False) as data:
+        frames = data["trace"]
+        assert frames.shape == (11, 8, 2)
+        assert tracking_outcomes(frames, env.spec) == outcomes
+        assert data["initial"].shape == (8, 3) and data["action"].shape == (8, 2)
+    frames[7, 0, 1] = 1
+    with pytest.raises(ValueError, match="active-scene"):
+        tracking_outcomes(frames, env.spec)
+    with pytest.raises(FileExistsError):
+        trace.save(archive, env.spec, scores)
+    with pytest.raises(ValueError, match="batch"):
+        evaluate_velocity_policy(env, policy, num_scenes=16, trace=Trajectory())
+
+
+def test_transfer_requires_unique_correspondence() -> None:
+    """Accept a suffix-only rename and reject ambiguous permutations."""
+    cpu = torch.device("cpu")
+    order = joint_order(["a", "b", "c"], ["b_joint", "c_joint", "a_joint"], cpu)
+    assert order is not None
+    forward, back = order
+    assert forward.tolist() == [2, 0, 1] and back.tolist() == [1, 2, 0]
+    for target in (["a", "a_joint", "c"], ["a", "b"], ["a", "b", "d"]):
+        assert joint_order(["a", "b", "c"], target, cpu) is None
+    assert joint_order(["a", "a"], ["a", "a"], cpu) is None
+
+
+def test_missing_drift_cannot_inherit_a_previous_sample() -> None:
+    """Separate a missing frame, no joint survivors and valid zero error."""
+    dx = torch.tensor([[1.0, 1.0, 1.0], [float("nan"), 0.0, 0.0]])
+    dq = torch.zeros(2, 5)
+    alive = torch.tensor([True, False])
+    items = [(alive, dx, dq)] * 24 + [(torch.zeros_like(alive), dx, dq)]
+    scores = drift_metrics(items, 0.02)
+    assert scores["active_0.2s"] == 1
+    assert (
+        scores["root_pos_rmse_0.2s_m"] == 1.0
+        and scores["joint_pos_rmse_0.2s_rad"] == 0.0
+    )
+    assert scores["active_0.5s"] == 0 and scores["root_pos_rmse_0.5s_m"] is None
+    assert scores["active_1.0s"] is None and scores["joint_pos_rmse_1.0s_rad"] is None
+    with pytest.raises(ValueError, match="Nonfinite"):
+        drift_metrics([(~alive, dx, dq)] * 10, 0.02)
+
+
+def test_isaac_eval_matches_transfer_settings() -> None:
+    """Test common evaluation flags and the level/type rotation on a small grid."""
+    cfg = SimpleNamespace(
+        events=SimpleNamespace(push_robot=1, physics_material=2),
+        curriculum=SimpleNamespace(terrain_levels=1),
+        observations=SimpleNamespace(policy=SimpleNamespace(enable_corruption=True)),
+    )
+    prepare_evaluation(cfg, 20.0)
+    assert cfg.episode_length_s > 20.0 and not cfg.observations.policy.enable_corruption
+    assert cfg.curriculum.terrain_levels is None
+    assert cfg.events.push_robot is cfg.events.physics_material is None
+    cells = torch.arange(18).reshape(2, 3, 3)
+    terrain = SimpleNamespace(
+        terrain_levels=torch.zeros(7, dtype=torch.long),
+        terrain_types=torch.zeros(7, dtype=torch.long),
+        env_origins=torch.zeros(7, 3, dtype=torch.long),
+        terrain_origins=cells,
+    )
+    env = SimpleNamespace(
+        device="cpu", scene=SimpleNamespace(terrain=terrain), num_envs=7
+    )
+    state = stratify_rough_terrain(env, 7)
+    assert state is not None and state[1:] == (2, 3)
+    assert terrain.terrain_levels.tolist() == [0, 1, 0, 1, 0, 1, 0]
+    assert terrain.terrain_types.tolist() == [0, 0, 1, 1, 2, 2, 0]
+    assert torch.equal(terrain.env_origins[3], cells[1, 1])

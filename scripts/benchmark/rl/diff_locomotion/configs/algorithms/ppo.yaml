@@ -4,8 +4,8 @@ method: ppo
 provenance: embodichain_upstream
 description: >-
   Upstream EmbodiChain model-free PPO (PPO + SyncCollector + RolloutBuffer) on
-  the exact same DexSim environments, observations, and differentiable rewards
-  as CG-SHAC / CG-NablaPO / APG, matching Isaac Lab v3.0.0 RSL-RL PPO defaults.
+  the same DexSim tasks and training rewards as CG-SHAC, CG-NablaPO and APG
+  within each suite. The optimization settings below apply to the local PPO runner.
 
 architecture:
   policy: ActorCritic (ELU MLP, hidden sizes from task spec in envs/robots.py)

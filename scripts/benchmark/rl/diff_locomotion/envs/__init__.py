@@ -17,11 +17,8 @@
 
 from __future__ import annotations
 
-from .rewards import (
-    annealed_target_step_rms,
-    compute_diff_smooth_v2_terms,
-    resolve_quad_diagonal_pairs,
-)
+from typing import TYPE_CHECKING, Any
+
 from .robots import (
     DEFAULT_EVAL_INTERVAL_STEPS,
     DEFAULT_TOTAL_STEPS,
@@ -34,6 +31,29 @@ from .robots import (
     list_tasks,
 )
 
+if TYPE_CHECKING:
+    from .rewards import (
+        annealed_target_step_rms,
+        compute_diff_smooth_v2_terms,
+        compute_smooth_reward,
+        resolve_quad_diagonal_pairs,
+    )
+
+
+def __getattr__(name: str) -> Any:
+    """Defer the tensor backend while reading the task registry offline."""
+    if name in {
+        "annealed_target_step_rms",
+        "compute_diff_smooth_v2_terms",
+        "compute_smooth_reward",
+        "resolve_quad_diagonal_pairs",
+    }:
+        from . import rewards
+
+        return getattr(rewards, name)
+    raise AttributeError(name)
+
+
 __all__ = [
     "CommandSpec",
     "DEFAULT_EVAL_INTERVAL_STEPS",
@@ -45,6 +65,7 @@ __all__ = [
     "annealed_target_step_rms",
     "compute_diff_smooth_v2_terms",
     "get_task_spec",
+    "compute_smooth_reward",
     "list_tasks",
     "resolve_quad_diagonal_pairs",
 ]

@@ -1,7 +1,7 @@
 name: ablations
 description: >-
-  Mechanistic ablation suite backing the benchmark report (seed=11, B=4,096,
-  41,287,680 steps, zero early stopping):
+  Historical diagnostic runs (seed 11, 4,096 environments). Early stopping
+  and the evaluation interval differ from the main fixed-budget comparison.
     A. Reward smoothing (isaac_raw vs diff_smooth on Go2 & H1 for CG-SHAC & PPO)
     B. Same-robot actuator isolation (Go2 ImplicitPD vs DCMotor vs Explicit IdealPD)
     C. ActuatorNet-LSTM hidden-state grad detach vs full 64-substep BPTT (ANYmal-D)
@@ -11,15 +11,15 @@ description: >-
 
 protocol:
   num_envs: 4096
-  total_steps: 41287680
-  eval_interval: 1966080
+  total_steps: 41943040
+  eval_interval: 2097152
   eval_scenes: 256
   eval_batch_size: 256
   eval_seed: 9999
   precision: fp32_refined
   deterministic: false
   enable_physics_dr: false
-  no_early_stop: true
+  no_early_stop: false
 
 cases:
   - id: a_raw_go2_cg_shac
@@ -46,6 +46,36 @@ cases:
     method: ppo
     seed: 11
     overrides: {reward_mode: isaac_raw}
+  - id: a_smooth_go2_cg_shac
+    group: reward_smoothing
+    task: go2_flat_implicit
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: a_smooth_go2_ppo
+    group: reward_smoothing
+    task: go2_flat_implicit
+    method: ppo
+    seed: 11
+    overrides: {reward_mode: diff_smooth}
+  - id: a_smooth_h1_cg_shac
+    group: reward_smoothing
+    task: h1_flat
+    method: cg_shac
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
+  - id: a_smooth_h1_ppo
+    group: reward_smoothing
+    task: h1_flat
+    method: ppo
+    seed: 11
+    overrides: {reward_mode: diff_smooth}
+  - id: model_go2
+    group: world_model
+    task: go2_flat_implicit
+    method: supermimic
+    seed: 11
+    overrides: {reward_mode: diff_smooth, horizon: 16}
   - id: b_act_go2_dcmotor
     group: actuator_isolation
     task: go2_flat

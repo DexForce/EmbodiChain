@@ -35,6 +35,8 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
     {
         "task",
         "method",
+        "variant",
+        "max_updates",
         "seed",
         "device",
         "num_envs",
@@ -109,15 +111,13 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
 def _resolve_config_path(subdir: str, name_or_path: str | Path) -> Path:
     """Resolve a bare config name (without ``.yaml``) or explicit file path."""
     candidate = Path(name_or_path)
-    if candidate.exists():
+    if candidate.is_file():
         return candidate
-    if not candidate.suffix:
-        by_name = CONFIGS_ROOT / subdir / f"{candidate.name}.yaml"
-        if by_name.exists():
-            return by_name
-    by_rel = CONFIGS_ROOT / subdir / candidate.name
-    if by_rel.exists():
-        return by_rel
+    if candidate.name == str(name_or_path):
+        filename = candidate if candidate.suffix else candidate.with_suffix(".yaml")
+        built_in = CONFIGS_ROOT / subdir / filename
+        if built_in.is_file():
+            return built_in
     raise FileNotFoundError(
         f"Config {name_or_path!r} not found under {CONFIGS_ROOT / subdir}"
     )
@@ -194,30 +194,90 @@ def _validate_train_keys(mapping: dict[str, Any], source: str) -> None:
         )
 
 
+def load_variant(name: str | None) -> dict[str, Any]:
+    """Resolve a benchmark experiment without loading the simulator.
+
+    Args:
+        name: Report arm identifier. None selects unmodified method defaults.
+
+    Returns:
+        Controls for a single variant, independent of the other arms.
+    """
+    if not name:
+        return {}
+    variants = load_yaml(CONFIGS_ROOT / "experiments" / "variants.yaml")
+    if name not in variants:
+        raise ValueError(
+            f"Unknown experiment {name!r}. Choose from {sorted(variants)}."
+        )
+    row = variants[name]
+    extra = set(row) - {
+        "method",
+        "warmup",
+        "advance_rng",
+        "measure_fit",
+        "shac",
+        "train_args",
+    }
+    if extra or row["method"] not in ("cg_shac", "cg_nablapo"):
+        raise ValueError(f"Invalid variant {name!r} ({extra}).")
+    if row.get("shac") and row["method"] != "cg_shac":
+        raise ValueError("SHAC controls require cg_shac.")
+    if row.get("measure_fit") and row["method"] != "cg_nablapo":
+        raise ValueError("Actor fit measurements require cg_nablapo.")
+    args = row.get("train_args", {})
+    _validate_train_keys(args, name)
+    if set(args) & {
+        "variant",
+        "task",
+        "method",
+        "out_dir",
+        "run_name",
+        "seed",
+        "max_updates",
+    }:
+        raise ValueError(f"{name!r} cannot override run identity.")
+    return row
+
+
 def resolve_train_defaults(
     *,
     algo_config: str | Path | None = None,
     suite_config: str | Path | None = None,
     method: str | None = None,
+    case: str | None = None,
 ) -> dict[str, Any]:
-    """Resolve merged ``runners/train.py`` defaults from algorithm and suite YAMLs.
+    """Resolve merged ``runners/options.py`` defaults from algorithm and suite YAMLs.
 
     Precedence (lowest to highest):
       1. ``runners/train.py`` argparse built-in defaults
       2. Algorithm YAML ``train_args`` (from ``algo_config``, or auto-resolved from ``method``)
       3. Suite YAML ``protocol`` (for DexSim train keys) + ``method_overrides[method]``
-      4. Explicit CLI flags passed to ``runners/train.py``
+      4. Ablation case or experiment variant settings
+      5. Explicit CLI flags passed to ``runners/train.py``
 
     Args:
         algo_config: Optional algorithm config name or YAML path.
         suite_config: Optional suite config name or YAML path.
-        method: Optional CLI ``--method`` override used to look up algorithm/suite overrides.
+        method: Optional CLI ``--method`` used to look up algorithm/suite overrides.
+        case: Required selection for a suite with multiple ablation cases.
 
     Returns:
         Flat dictionary mapping ``runners/train.py`` argparse destinations to values.
     """
     merged: dict[str, Any] = {}
     resolved_method = method
+
+    suite_cfg = load_suite_config(suite_config) if suite_config is not None else {}
+    cases = {entry["id"]: entry for entry in suite_cfg.get("cases", [])}
+    selection = {}
+    if cases or case is not None:
+        if case not in cases:
+            raise ValueError(f"Choose --case from {list(cases)} for {suite_config}.")
+        selection = cases[case]
+        if method and selection["method"] != method:
+            raise ValueError(f"Method {method!r} conflicts with case {case!r}.")
+        resolved_method = selection["method"]
 
     if algo_config is not None:
         algo_cfg = load_algorithm_config(algo_config)
@@ -226,11 +286,16 @@ def resolve_train_defaults(
                 f"Algorithm config {algo_config!r} targets runner "
                 f"{algo_cfg.get('runner')!r}, not 'dexsim' (runners/train.py)."
             )
-        if resolved_method is None and algo_cfg.get("method"):
+        if algo_cfg.get("method"):
+            if resolved_method is not None and resolved_method != algo_cfg["method"]:
+                raise ValueError(
+                    f"Method {resolved_method!r} conflicts with {algo_config!r}."
+                )
             resolved_method = str(algo_cfg["method"])
-            merged["method"] = resolved_method
         train_args = algo_cfg.get("train_args") or {}
         _validate_train_keys(train_args, f"algo_config={algo_config}")
+        if train_args.get("method", resolved_method) != resolved_method:
+            raise ValueError("Conflicting method in algorithm train_args.")
         merged.update(train_args)
     elif suite_config is not None and resolved_method is not None:
         auto_path = CONFIGS_ROOT / "algorithms" / f"{resolved_method}.yaml"
@@ -242,7 +307,6 @@ def resolve_train_defaults(
                 merged.update(train_args)
 
     if suite_config is not None:
-        suite_cfg = load_suite_config(suite_config)
         protocol = suite_cfg.get("protocol") or {}
         proto_train = {k: v for k, v in protocol.items() if k in VALID_TRAIN_ARG_KEYS}
         merged.update(proto_train)
@@ -254,6 +318,15 @@ def resolve_train_defaults(
             )
             merged.update(m_ov)
 
+    if selection:
+        overrides = selection["overrides"]
+        _validate_train_keys(overrides, f"case={case}")
+        merged.update(overrides)
+        merged.update(
+            task=selection["task"],
+            seed=selection["seed"],
+            run_name=f"{case}_seed{selection['seed']}",
+        )
     if resolved_method is not None:
         merged["method"] = resolved_method
 
@@ -269,6 +342,7 @@ __all__ = [
     "load_algorithm_config",
     "load_suite_config",
     "load_task_configs",
+    "load_variant",
     "load_yaml",
     "resolve_train_defaults",
 ]

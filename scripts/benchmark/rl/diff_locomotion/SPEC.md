@@ -1,86 +1,137 @@
-# Benchmark Spec (`v1.0` + `v1.1`): Differentiable Locomotion Evaluation Protocol
+# Velocity tracking protocol
 
-- **Baseline Stack**: DexSim Newton/MJWarp differentiable adjoint backend + EmbodiChain `main` (`f49c354c`) vs official `Isaac Lab v3.0.0-GA` (`newton_mjwarp` + RSL-RL PPO)
-- **Hardware Reference**: Single-GPU RTX PRO 5000 72GB isolated runs
-- **Concurrency & Budget**: $B = 4{,}096$ parallel environments, zero early stopping (`--no-early-stop`), exact LCM budget $T_{\max} = 41{,}287{,}680$ control steps ($105 \times 4096 \times \operatorname{lcm}(16, 24, 32)$: 630 updates at $H=16$, 420 at $H=24$, 315 at $H=32$), evaluation every $1{,}966{,}080$ steps (22 aligned evaluation points including step 0), 3 seeds `[11, 23, 37]`
-- **Machine-Readable Configs**: [configs/suites/spec_v1_0.yaml](configs/suites/spec_v1_0.yaml), [configs/suites/spec_v1_1.yaml](configs/suites/spec_v1_1.yaml), [configs/algorithms/](configs/algorithms/), and [configs/tasks/](configs/tasks/)
+The primary comparison measures how quickly each method learns to follow commands
+on the same DexSim task. Compare physical success across methods. Return depends
+on reward design and has no common scale across suites or simulators.
 
----
+## Tasks and training budgets
 
-## 1. Two-Tier Comparison Design
+| Set | Tasks | Actuation |
+| --- | --- | --- |
+| [Batch 1](configs/tasks/batch1_implicit_pd.yaml) | `go2_flat_implicit`, `go2_rough_implicit`, `cassie_flat`, `h1_flat`, `h1_rough`, `g1_37dof_flat`, `g1_37dof_rough` | Implicit PD |
+| [Batch 2](configs/tasks/batch2_explicit_actuators.yaml) | `go2_flat`, `go2_rough`, `go1_flat_actnet`, `anymal_d_flat`, `spot_flat` | DC motor, MLP, LSTM with detached history, or delayed and remotized PD |
 
-1. **Same-Engine Core Comparison (DexSim + EmbodiChain, `runners/train.py`)**:
-   - `CG-SHAC` (`configs/algorithms/cg_shac.yaml`): Upstream `APGActorCritic` + `TruncatedBPTTStrategy(use_cuda_graph=True)`, $H=16$, `capture_critic_update=True`, `actor_lr=2e-3`, `critic_lr=5e-3`, `critic_epochs=8`, fixed `adjoint_clip=10.0`.
-   - `CG-NablaPO*` (`runners/nablapo.py`, `configs/algorithms/cg_nablapo.yaml`): Same physics + critic CUDA Graph base with median-relative gradient clipping ($\kappa=3$), RMS action step target (`0.08`, constant with `actor_lr=1e-3` in v1.0; cosine-annealed to `0.015` starting at 30% progress with `actor_lr=2e-3` in v1.1), and $K=6$ regression steps per rollout.
-   - `PPO` (`configs/algorithms/ppo.yaml`): Upstream `PPO` + `SyncCollector`, $H_{\text{roll}}=24$, $5\text{ epochs} \times 4\text{ MB}$, KL-adaptive lr (`1e-3`), `ent_coef=0.01`.
-   - `Pure APG` (`configs/algorithms/apg.yaml`): Critic-free `APG` + `TruncatedBPTTStrategy(use_cuda_graph=True)`, $H=16$ (1:1 ablation of Critic vs `CG-SHAC`).
-   - `SuperMimic` (`runners/supermimic.py`, `configs/algorithms/supermimic.yaml`): Learned SE(2) residual world model + analytical FK/reward + imagined $H=16$ APG.
-2. **External Ecosystem Anchor (`Isaac Lab v3.0.0-GA`, `runners/isaaclab.py`)**:
-   - Unmodified official rewards, terrain curriculum, and RSL-RL PPO settings (`configs/algorithms/isaac_lab.yaml`), evaluated via an isolated 256-environment clean pass (noise, push, DR, and curriculum disabled) using the same 256 scenarios and physical success thresholds.
+The [registry](envs/robots.py) defines gains, observations, command ranges and
+success thresholds. Rough tasks use a five-level heightfield. Training randomizes
+initial conditions, uses observation noise and applies velocity pushes. The main
+suites disable mass and friction randomization. The perturbation study changes
+them at evaluation. With `deterministic=false` and `fp32_refined`, repeating a seed
+can still give a different contact trajectory.
 
----
+Each main run uses 4,096 environments for 41,287,680 real control steps. The initial
+evaluation and 21 more at intervals of 1,966,080 steps yield 22 checkpoints. Full
+suites disable early stopping. The [historical controls](configs/suites/ablations.yaml)
+have a separate 41,943,040-step budget, 2,097,152-step evaluation interval and
+early stopping. Compare them on their own grid.
 
-## 2. Task Matrix (12 Core Tasks)
+| Method | Work per update | Interpretation |
+| --- | --- | --- |
+| `cg_shac` | 16 steps per environment, one Adam actor update, 8 critic epochs with 4 minibatches each | Original EmbodiChain CUDA Graph strategy |
+| `robust` | Same rollout and critic, one bounded actor update | Modified SHAC with fixed exploration and an approximate natural gradient |
+| `cg_nablapo` | Same rollout and critic, six full-batch actor fits | Local NablaPO-inspired strategy, labeled CG-NablaPO* |
+| `ppo` | 24 steps, 5 epochs with 4 minibatches each | Model-free PPO with adaptive learning rate |
+| `apg` | 16 steps, one actor update | Truncated analytic gradient with an actor-only policy |
+| `supermimic` | 16 real steps after initial collection, 24 model updates, up to 8 imagined policy updates | Local world-model control in Spec v1.0, seed 11 |
+| `isaac_lab` | RSL-RL PPO in Isaac Lab 3.0.0 GA | External reference with its own task definitions and training rewards |
 
-Full per-task physical parameters, PD gains, command bounds, reward weights, and actuator configs are exported 1:1 in `configs/tasks/` and defined authoritatively in `envs/robots.py`.
+The budget matches samples. Optimizer work, precision of gradient estimates,
+exploration, parameterization and wall time differ. See the
+[actor controls](configs/experiments/README.md) for comparisons that change
+one setting at a time.
 
-### Batch 1 — Default `ImplicitPD` (7 Tasks, `configs/tasks/batch1_implicit_pd.yaml`)
+## Training rewards
 
-| # | Task ID | Official Isaac Lab v3.0.0 ID | Morphology | Terrain | Foot Geometry |
-|---|---|---|---|---|---|
-| 1 | `go2_flat_implicit` | `Isaac-Velocity-Flat-UnitreeGo2` | Quadruped | Flat | $4\times\text{Sphere}$ |
-| 2 | `go2_rough_implicit` | `Isaac-Velocity-Rough-UnitreeGo2` | Quadruped | Rough heightfield | $4\times\text{Sphere}$ |
-| 3 | `cassie_flat` | `Isaac-Velocity-Flat-Cassie` | Biped | Flat | $2\times\text{Cylinder}$ |
-| 4 | `h1_flat` | `Isaac-Velocity-Flat-H1` | Humanoid | Flat | $2\times\text{Box}$ |
-| 5 | `h1_rough` | `Isaac-Velocity-Rough-H1` | Humanoid | Rough heightfield | $2\times\text{Box}$ |
-| 6 | `g1_37dof_flat` | `Isaac-Velocity-Flat-G1` | Humanoid (37-DoF) | Flat | $2\times\text{Mesh}$ (`manifold`) |
-| 7 | `g1_37dof_rough` | `Isaac-Velocity-Rough-G1` | Humanoid (37-DoF) | Rough heightfield | $2\times\text{Mesh}$ (`manifold`) |
+Let $e_v$ be the norm of planar velocity error, $e_\omega$ the absolute yaw-rate
+error and $C_\delta(e)=\sqrt{e^2+\delta^2}-\delta$. Each DexSim reward uses
+$r_t=\Delta t\,R_t$ with $\Delta t=0.02\,\mathrm{s}$. The shared continuous
+term $B$ contains task-specific regularization and tracking rewards. For most
+robots these include $w_v\exp(-e_v^2/\sigma_v^2)+w_\omega\exp(-e_\omega^2/\sigma_\omega^2)$.
+Spot uses exponential terms in the error magnitudes and its own regularization.
 
-### Batch 2 — Explicit Actuator Models (5 Tasks, `configs/tasks/batch2_explicit_actuators.yaml`)
+| Mode | Reward per second |
+| --- | --- |
+| `isaac_raw` | $B$ plus the local task's discrete contact, gait or termination terms |
+| [Spec v1.0](configs/suites/spec_v1_0.yaml) `diff_smooth` | $B+P_1+S_1$ |
+| [Spec v1.1](configs/suites/spec_v1_1.yaml) `diff_smooth_v2` | $B+P_2+S_2$ |
 
-| # | Task ID | Official Isaac Lab v3.0.0 ID | Explicit Actuator |
-|---|---|---|---|
-| 8 | `go2_flat` (+ `go2_flat_explicit_pd` ablation) | `Isaac-Velocity-Flat-UnitreeGo2` | `DCMotor` / `Explicit IdealPD` |
-| 9 | `go2_rough` | `Isaac-Velocity-Rough-UnitreeGo2` | `DCMotor` |
-| 10 | `go1_flat_actnet` | `IsaacContrib-Velocity-Flat-UnitreeGo1` | `ActuatorNet-MLP` (`unitree_go1.pt`) |
-| 11 | `anymal_d_flat` (+ `anymal_d_flat_full_bptt` ablation) | `Isaac-Velocity-Flat-AnymalD` | `ActuatorNet-LSTM` (`anydrive_3_lstm_jit.pt`, detached hidden state across substeps) |
-| 12 | `spot_flat` | `IsaacContrib-Velocity-Flat-Spot` | `DelayedPD + RemotizedPD` (500 Hz) |
+$$
+P_1=0.25+\sum_{j\in\{v,\omega\}}0.2\,w_j^{(1)}
+  \log\left(1+\exp\left(\frac{1-C_{0.1}(e_j)}{0.2}\right)\right).
+$$
 
-Unsupported tasks recorded explicitly: `digit_flat` / `digit_rough` require closed-chain equality constraints (`mjEQ_CONNECT`), which are not yet differentiated by the MuJoCo adjoint backend.
+$$
+P_2=b-1.5\,C_{0.25}(e_v)-C_{0.25}(e_\omega).
+$$
 
----
+The default weights for $P_1$ are $(2.5,0.75)$ and $b=2.5$ for $P_2$.
+Spot uses $(3,1)$ and $b=3$. The slope of $P_1$ decays at large errors.
+$P_2$ keeps a finite corrective slope. The terms $S_i$ include swing clearance,
+height-gated slip and safety penalties where configured. Spec v1.1 also enables
+the additional swing-clearance term for Spot. Hard termination, resets and
+action bounds remain. See [reward assembly](envs/env.py) and
+[task-specific terms](envs/reward_terms.py) and [both smooth modes](envs/rewards.py).
 
-## 3. Reward Specification (`isaac_raw` → `v1.0 diff_smooth` → `v1.1 diff_smooth_v2`)
+PPO and the differentiable methods use the same DexSim training reward within
+each main suite. Spec v1.1 also raises the CG-NablaPO* actor learning rate from
+$0.001$ to $0.002$ and decays its target displacement. A change between suites
+therefore combines several effects for this method.
 
-Every step multiplies total reward by control timestep $\Delta t = 0.02\,\text{s}$: $r_t = \Delta t \cdot R_{\text{total}}(s_t, a_t, s_{t+1})$. All continuous Isaac Lab regularization terms ($v_z$, $\omega_{xy}$, projected gravity, base height, torque, joint acceleration, action rate, joint limits, joint deviation) are preserved unchanged.
+## Evaluation and aggregation
 
-1. **Velocity Tracking Potential**:
-   - `isaac_raw`: Narrow Gaussian $w_{xy}\exp(-e_{xy}^2/\sigma_{xy}^2) + w_\omega\exp(-e_\psi^2/\sigma_\omega^2)$ (gradient vanishes when $e_{xy} > 1\,\text{m/s}$).
-   - `v1.0 (diff_smooth)` (`envs/env.py`): Adds shifted Charbonnier-Softplus potential ($w_{\text{lp}}=2.5, w_{\text{ap}}=0.75, c_0=1.0, \delta=0.1, \tau_v=0.2$; Spot uses $w_{\text{lp}}=3.0, w_{\text{ap}}=1.0$) plus $+0.25$ alive baseline.
-   - `v1.1 (diff_smooth_v2)` (`envs/rewards.py`): Replaces nested softplus with stateless Charbonnier potential removing far-field slope decay and balancing yaw tracking weight:
-     $$r_{\text{pot}}^{\text{v1.1}} = 2.5 - 1.5\!\left(\sqrt{e_{xy}^2 + 0.25^2} - 0.25\right) - 1.0\!\left(\sqrt{e_\psi^2 + 0.25^2} - 0.25\right)$$
-     (Spot uses `alive_bonus=3.0`, same linear/angular weights `1.5` / `1.0`), paired with cosine RMS step annealing (`0.08 -> 0.015` starting at 30% progress) for `CG-NablaPO*`.
-2. **Foot Swing Clearance**: Smooth Gaussian target height ($z_{\text{tgt}}=0.08\text{–}0.14\,\text{m}, \sigma_z=0.05\,\text{m}$) weighted by command magnitude and swing speed, using dual-point toe+heel softmin sole height and stance coupling on bipeds; skipped for `spot_flat` in v1.0 and enabled in v1.1.
-3. **Foot Slip Penalty**: Smooth height-gated horizontal velocity weighted by lowest sole point.
-4. **Termination Safety Barrier**: Smooth softplus penalties on root clearance and uprightness cosine (hard termination remains active for episode truncation and evaluation).
-5. **Undesired Body Contact Penalty**: Smooth softplus clearance barrier on non-foot bodies (e.g., thighs/knees on rough terrain).
+[Evaluation](evaluation/metrics.py) uses `fp32`, policy means, 256 seeded scenes,
+random initial conditions, and no observation noise or pushes. Score the first
+episode per scene, up to 1,000 control steps (20 seconds). Let $F_i$ mean that
+scene $i$ completed all steps without a fall. Bars denote the time average
+of the per-step error magnitudes.
 
----
+$$
+s=\frac{1}{256}\sum_{i=1}^{256}\mathbf 1
+\{F_i \land \bar e_{v,i}<0.5 \land \bar e_{\omega,i}<\theta\}.
+$$
 
-## 4. Physics & Configuration Alignment Disclosure
+The yaw threshold $\theta$ is $0.4\,\mathrm{rad/s}$ for quadrupeds and
+$0.8\,\mathrm{rad/s}$ for bipeds. Strict success uses $0.25\,\mathrm{m/s}$
+and $0.25\,\mathrm{rad/s}$. A completed episode can fail either tracking
+threshold. Split total failures into early exits and completed episodes with
+tracking errors.
 
-- **`deterministic=False`**: Official `IsaacLab-3.0.0` `NewtonCfg` defaults to `deterministic_mode="not_guaranteed"`. DexSim is aligned to `deterministic=False` (`deterministic=True` slows pure physics forward by 9.61× and PPO stepping by 3.31×).
-- **Zero-Shot Physical DR**: Removing per-substep `trainable_params=("body_mass", "geom_friction")` avoids an 8.1× CUDA Graph forward penalty; initial state, velocity push, and observation noise DR remain active during training, and $\pm 20\%$ mass/friction robustness is evaluated post-training (`evaluation/robustness.py`).
-- **Friction Cone & `impratio`**: `ANYmal-B/D` flat tasks match official `cone="elliptic", impratio=100.0`; rough tasks match official `cone="pyramidal", impratio=1.0`.
-- **Explicit Actuator Torque Injection**: Implemented via unit-gain position drive (`stiffness=1, damping=0, ctrl = q + tau_act`, `envs/actuators.py`) so forward torque and analytical adjoints cancel $\pm q$ exactly.
-- **Documented Asset Deltas**: Go2 Batch 1 (`ImplicitPD`) uses EmbodiChain `go2.usda` (`armature=0.02`) vs official `go2.usd` (`DCMotor`, `armature=None`); Spot official config uses cobblestone terrain (`COBBLESTONE_ROAD_CFG`) and disabled observation noise vs flat terrain with observation noise on DexSim. Both deltas are explicitly evaluated in cross-engine fidelity checks (`evaluation/isaac_fidelity.py`, `REPORT.md` §5).
+For steps $x_i$ and success fractions $s_i$, the normalized area under the
+learning curve (AUC) is
 
----
+$$
+A=\frac{1}{x_m-x_0}\sum_{i=1}^{m}
+(x_i-x_{i-1})\,\frac{s_i+s_{i-1}}{2}.
+$$
 
-## 5. Unified 256-Scenario Physical Evaluation (`evaluation/metrics.py`)
+- [Study scores](experiments/compare.py) report $100A$, final percentages and
+  paired differences in percentage points. Each task receives equal weight.
+  `final_sd` averages within-task sample standard deviations across seeds.
+- Threshold time is recorded on the third consecutive evaluation at or above
+  80%. Report the hit count alongside the time difference on joint hits.
+  At a fixed time budget use the last recorded evaluation available by then.
+  Missing observations remain missing.
+- The wall-time AUC in each run summary adds the origin $(0,0)$ before the
+  first evaluation if necessary. The DexSim wall clock includes setup and
+  evaluation. Its training clock subtracts these intervals. The Isaac Lab
+  runner reconstructs elapsed time from training and isolated checkpoint
+  evaluations. Checkpoint I/O and process setup differ between runners.
 
-Across 256 deterministic held-out scenarios ($L_i \le 1{,}000$ control steps = $20\,\text{s}$, noise/push/DR disabled):
+## Interpretation limits
 
-- **Primary Success**: $\mathbb{I}[L_i = 1000 \land \text{no\_fall}_i \land \bar{e}_{xy}^{(i)} < 0.5 \land \bar{e}_{\psi}^{(i)} < \theta_\psi]$ ($\theta_\psi = 0.4\,\text{rad/s}$ quadrupeds, $0.8\,\text{rad/s}$ bipeds/humanoids).
-- **Strict Success**: $\mathbb{I}[L_i = 1000 \land \text{no\_fall}_i \land \bar{e}_{xy}^{(i)} < 0.25 \land \bar{e}_{\psi}^{(i)} < 0.25]$.
-- **Secondary Metrics**: Normalized sample/wall-clock AUC (integrated from $t=0$), contact foot slip ($\text{m/s}$), mechanical cost of transport ($\text{J/m}$), stumble rate ($\|F_{xy}\|_2 > 4|F_z|$), $\pm 20\%$ mass/friction drop, and cross-engine Isaac Lab v3.0.0 transfer success + 0.5 s open-loop drift.
+The [Isaac Lab runner](runners/isaac_ppo.py) shares the tracking thresholds
+and evaluation budget. Assets, randomization, command streams and terrain
+layouts differ. Both Go2 actuation views share one Isaac Lab DC-motor reference.
+Spot uses a flat surface in DexSim and a different native terrain in Isaac Lab.
+The [transfer runner](evaluation/isaac_fidelity.py) reorders joints and retains
+the receiving task's default pose and action scale. It passes the recorded
+root linear velocity directly to the receiving API. An offset between the
+root origin and center of mass can contribute to drift. The runner reports
+the largest default-joint offset and an active count for each replay step.
+Open-loop errors are conditional on both trajectories remaining active.
+Historical summaries lack these counts and could carry the last available
+error forward. New summaries leave missing comparisons null.
+
+The [SuperMimic runner](runners/supermimic.py) fits a [residual model](algorithms/world_model.py)
+using four-step windows and a mask that excludes transitions across resets. Its real-data value targets can propagate across a timeout into the next
+episode. Its model fitting and imagined steps consume time outside the real
+sample budget. Report this control separately from multi-seed comparisons.

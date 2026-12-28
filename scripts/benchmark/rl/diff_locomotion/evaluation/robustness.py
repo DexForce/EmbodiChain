@@ -32,115 +32,9 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn as nn
 
-from ..envs.env import IsaacVelocityDiffEnv
-from ..runners.train import build_loco_actor_critic, build_loco_actor_only
+from ..runners.checkpoints import load_portable_policy, replay_reward
 from .metrics import evaluate_velocity_policy
-
-
-class _PortableObsNorm:
-    def __init__(
-        self,
-        mean: torch.Tensor,
-        var: torch.Tensor | None = None,
-        eps: float = 1e-8,
-        std: torch.Tensor | None = None,
-        eps_mode: str = "outside_sqrt",
-        normalize_mask: torch.Tensor | None = None,
-    ) -> None:
-        self.mean = mean.reshape(-1)
-        if std is not None:
-            self.std = std.reshape(-1)
-        else:
-            assert var is not None
-            v = var.reshape(-1).clamp_min(0.0)
-            if eps_mode == "outside_sqrt":
-                # Exact parity with EmbodiChain normalization.py:133: (obs - mean) / (var.sqrt() + eps)
-                self.std = torch.sqrt(v) + float(eps)
-            else:
-                self.std = torch.sqrt(v + float(eps))
-        self.normalize_mask = (
-            normalize_mask.reshape(-1).bool() if normalize_mask is not None else None
-        )
-
-    def normalize(self, obs: torch.Tensor) -> torch.Tensor:
-        out = (obs - self.mean) / self.std
-        if self.normalize_mask is not None:
-            out = torch.where(self.normalize_mask.unsqueeze(0), out, obs)
-        return out
-
-
-def load_portable_policy(
-    ckpt_path: Path, device: torch.device
-) -> tuple[dict[str, Any], nn.Module, Any]:
-    """Reconstruct policy & optional external obs normalizer from portable checkpoint."""
-    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
-    obs_dim = int(ckpt["obs_dim"])
-    act_dim = int(ckpt["action_dim"])
-    hidden = tuple(int(h) for h in ckpt["policy_hidden"])
-    cls_name = str(ckpt["policy_class"])
-    sd = ckpt["policy_state_dict"]
-
-    external_norm: Any = None
-    if cls_name == "LocomotionActor":
-        from ..runners.supermimic import LocomotionActor
-
-        policy: nn.Module = LocomotionActor(
-            obs_dim,
-            act_dim,
-            hidden,
-            float(ckpt["action_clip"]),
-            action_tanh_bound=ckpt.get("action_tanh_bound"),
-        ).to(device)
-        policy.load_state_dict(sd)
-    elif cls_name == "ActorOnly":
-        policy = build_loco_actor_only(obs_dim, act_dim, device, hidden=hidden)
-        policy.load_state_dict(sd)
-        if ckpt.get("obs_normalizer") is not None:
-            ns = ckpt["obs_normalizer"]
-            external_norm = _PortableObsNorm(
-                ns["mean"].to(device),
-                ns["var"].to(device) if "var" in ns else None,
-                float(ns.get("eps", 1e-8)),
-                std=ns["std"].to(device) if "std" in ns else None,
-                eps_mode=str(ns.get("eps_mode", "outside_sqrt")),
-                normalize_mask=(
-                    ns["normalize_mask"].to(device)
-                    if ns.get("normalize_mask") is not None
-                    else None
-                ),
-            )
-    else:
-        has_actor_norm = any(k.startswith("actor_obs_normalizer.") for k in sd)
-        has_critic_norm = any(k.startswith("critic_obs_normalizer.") for k in sd)
-        policy = build_loco_actor_critic(
-            obs_dim,
-            act_dim,
-            device,
-            hidden=hidden,
-            actor_obs_norm=has_actor_norm,
-            critic_obs_norm=has_critic_norm,
-        )
-        policy.load_state_dict(sd)
-        if not has_actor_norm and ckpt.get("obs_normalizer") is not None:
-            ns = ckpt["obs_normalizer"]
-            external_norm = _PortableObsNorm(
-                ns["mean"].to(device),
-                ns["var"].to(device) if "var" in ns else None,
-                float(ns.get("eps", 1e-8)),
-                std=ns["std"].to(device) if "std" in ns else None,
-                eps_mode=str(ns.get("eps_mode", "outside_sqrt")),
-                normalize_mask=(
-                    ns["normalize_mask"].to(device)
-                    if ns.get("normalize_mask") is not None
-                    else None
-                ),
-            )
-
-    policy.eval()
-    return ckpt, policy, external_norm
-
 
 ROBUSTNESS_REGIMES: tuple[tuple[str, float, float], ...] = (
     ("nominal", 1.0, 1.0),
@@ -160,10 +54,14 @@ def evaluate_checkpoint_robustness(
     batch_size: int = 256,
     eval_seed: int = 9999,
     device: str = "cuda:0",
+    reward_mode: str | None = None,
 ) -> dict[str, Any]:
+    from ..envs.env import IsaacVelocityDiffEnv
+
     dev = torch.device(device)
     ckpt, policy, obs_norm = load_portable_policy(ckpt_path, dev)
     task_id = str(ckpt["task_id"])
+    reward_mode = replay_reward(ckpt, reward_mode)
 
     env = IsaacVelocityDiffEnv(
         task_id,
@@ -178,6 +76,7 @@ def evaluate_checkpoint_robustness(
         mass_scale_override=1.0,
         friction_scale_override=1.0,
         eval_mode=True,
+        reward_mode=reward_mode,
     )
     regimes_out: dict[str, Any] = {}
     try:
@@ -228,6 +127,12 @@ def evaluate_checkpoint_robustness(
         "checkpoint": str(ckpt_path),
         "task": task_id,
         "method": ckpt["method"],
+        "variant": ckpt.get("variant"),
+        "training_reward": ckpt.get("reward_mode"),
+        "reward_mode": reward_mode,
+        "eval_seed": eval_seed,
+        "num_scenes": num_scenes,
+        "batch_size": batch_size,
         "seed": ckpt["seed"],
         "env_steps": ckpt["env_steps"],
         "nominal_success": nom_succ,
@@ -256,6 +161,9 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=256)
     p.add_argument("--eval-seed", type=int, default=9999)
     p.add_argument("--device", type=str, default="cuda:0")
+    p.add_argument(
+        "--reward-mode", choices=("diff_smooth", "diff_smooth_v2", "isaac_raw")
+    )
     p.add_argument("--resume", action="store_true")
     p.add_argument("--out", type=str, required=True)
     args = p.parse_args()
@@ -266,7 +174,21 @@ def main() -> None:
     done_ckpts: set[str] = set()
     if args.resume and out_path.exists():
         results = json.loads(out_path.read_text(encoding="utf-8"))
-        done_ckpts = {str(r["checkpoint"]) for r in results}
+        for row in results:
+            mode = args.reward_mode or row.get("training_reward")
+            if (
+                not mode
+                or set(row.get("regimes", {}))
+                != {name for name, _, _ in ROBUSTNESS_REGIMES}
+                or row.get("reward_mode") != mode
+                or row.get("eval_seed") != args.eval_seed
+                or row.get("num_scenes") != args.num_scenes
+                or row.get("batch_size") != args.batch_size
+            ):
+                raise ValueError(
+                    "Cannot resume with different or incomplete evaluation settings."
+                )
+            done_ckpts.add(row["checkpoint"])
 
     for c in args.checkpoints:
         if str(c) in done_ckpts:
@@ -278,6 +200,7 @@ def main() -> None:
             batch_size=args.batch_size,
             eval_seed=args.eval_seed,
             device=args.device,
+            reward_mode=args.reward_mode,
         )
         results.append(res)
         out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")

@@ -5,7 +5,7 @@ provenance: embodichain_upstream
 description: >-
   Upstream EmbodiChain CUDA-Graph Short-Horizon Actor-Critic
   (APGActorCritic + TruncatedBPTTStrategy(use_cuda_graph=True,
-  capture_critic_update=True)) over DexSim differentiable Newton/MJWarp physics.
+  capture_critic_update=True)) on the DexSim Newton backend with MuJoCo adjoints.
 
 # Fixed architectural settings inside runners/train.py (shared across DexSim stacks)
 architecture:

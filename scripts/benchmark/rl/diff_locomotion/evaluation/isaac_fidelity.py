@@ -19,9 +19,9 @@ Two-stage standalone CLI so each simulator runs in its native Python environment
   Stage 1 (``--stage dexsim``, inside DexSim/EmbodiChain container):
     - Evaluates a portable checkpoint on 256 held-out DexSim scenes
     - Exports pure-PyTorch actor weights + normalizer + 50-step open-loop action/state bundle
-  Stage 2 (``--stage isaaclab``, inside local IsaacLab-3.0-EA ``.venv/bin/python``):
+  Stage 2 (``--stage isaaclab``, inside Isaac Lab 3.0.0 GA):
     - Loads the official Isaac Lab v3.0.0 velocity env (Newton/MJWarp backend)
-    - Reconstructs the exact policy with automatic joint-name permutation
+    - Permutes joint coordinates and retains the receiving task's reference pose
     - Evaluates closed-loop 256-scene success & error metrics + 50-step open-loop replay drift
 """
 
@@ -34,74 +34,15 @@ from pathlib import Path
 from typing import Any
 
 import torch
-import torch.nn as nn
 
-
-def _extract_pure_actor(
-    policy: nn.Module, obs_norm: Any, ckpt: dict[str, Any]
-) -> dict[str, Any]:
-    """Extract pure-PyTorch Sequential actor weights & normalization stats."""
-    if hasattr(policy, "net") and isinstance(policy.net, nn.Sequential):
-        seq = policy.net
-    elif hasattr(policy, "actor") and isinstance(policy.actor, nn.Sequential):
-        seq = policy.actor
-    else:
-        raise TypeError(f"Cannot extract Sequential actor from {type(policy).__name__}")
-
-    mean = None
-    std = None
-    if obs_norm is not None:
-        mean = obs_norm.mean.detach().cpu()
-        std = obs_norm.std.detach().cpu()
-    elif hasattr(policy, "obs_norm") and hasattr(policy.obs_norm, "mean"):
-        mean = policy.obs_norm.mean.detach().cpu()
-        std = policy.obs_norm.std().detach().cpu()
-    elif getattr(policy, "actor_obs_normalizer", None) is not None:
-        an = policy.actor_obs_normalizer
-        if hasattr(an, "mean") and hasattr(an, "scale"):
-            mean = an.mean.detach().cpu().reshape(-1)
-            std = an.scale.detach().cpu().reshape(-1)
-        elif hasattr(an, "mean") and hasattr(an, "var"):
-            mean = an.mean.detach().cpu().reshape(-1)
-            std = torch.sqrt(an.var.detach().cpu().reshape(-1) + 1e-8)
-
-    return {
-        "obs_dim": int(ckpt["obs_dim"]),
-        "action_dim": int(ckpt["action_dim"]),
-        "hidden": list(ckpt["policy_hidden"]),
-        "action_scale": float(ckpt["action_scale"]),
-        "action_clip": float(ckpt["action_clip"]),
-        "action_tanh_bound": ckpt.get(
-            "action_tanh_bound", getattr(policy, "action_tanh_bound", None)
-        ),
-        "actor_state_dict": {k: v.detach().cpu() for k, v in seq.state_dict().items()},
-        "norm_mean": mean,
-        "norm_std": std,
-    }
-
-
-def _build_pure_actor(
-    spec: dict[str, Any], device: torch.device
-) -> tuple[nn.Sequential, torch.Tensor | None, torch.Tensor | None]:
-    layers: list[nn.Module] = []
-    d = int(spec["obs_dim"])
-    for h in spec["hidden"]:
-        layers.append(nn.Linear(d, int(h)))
-        layers.append(nn.ELU())
-        d = int(h)
-    layers.append(nn.Linear(d, int(spec["action_dim"])))
-    net = nn.Sequential(*layers).to(device)
-    net.load_state_dict(spec["actor_state_dict"])
-    net.eval()
-    mean = spec["norm_mean"].to(device) if spec["norm_mean"] is not None else None
-    std = spec["norm_std"].to(device) if spec["norm_std"] is not None else None
-    return net, mean, std
+from ..envs.isaac import prepare_evaluation, stratify_rough_terrain
+from .transfer import build_actor, drift_metrics, extract_actor, joint_order
 
 
 def run_stage_dexsim(args: argparse.Namespace) -> None:
     from ..envs.env import IsaacVelocityDiffEnv
+    from ..runners.checkpoints import load_portable_policy, replay_reward
     from .metrics import evaluate_velocity_policy
-    from .robustness import load_portable_policy
 
     dev = torch.device(args.device)
     ckpt_path = Path(args.checkpoint)
@@ -119,6 +60,7 @@ def run_stage_dexsim(args: argparse.Namespace) -> None:
         enable_push=False,
         enable_physics_dr=False,
         eval_mode=True,
+        reward_mode=replay_reward(ckpt, args.reward_mode),
     )
     try:
         dex_metrics = evaluate_velocity_policy(
@@ -163,6 +105,10 @@ def run_stage_dexsim(args: argparse.Namespace) -> None:
         bundle = {
             "checkpoint": str(ckpt_path),
             "task_id": task_id,
+            "reward_mode": env.reward_mode,
+            "training_reward": ckpt.get("reward_mode"),
+            "variant": ckpt.get("variant"),
+            "eval_seed": args.eval_seed,
             "isaac_env_id": env.spec.isaac_env_id,
             "asset_relpath": env.spec.asset_relpath,
             "method": ckpt["method"],
@@ -180,7 +126,7 @@ def run_stage_dexsim(args: argparse.Namespace) -> None:
             "act_qadr": env._act_qadr.cpu().tolist(),
             "act_dadr": env._act_dadr.cpu().tolist(),
             "nq": int(env.nq),
-            "pure_actor": _extract_pure_actor(policy, obs_norm, ckpt),
+            "pure_actor": extract_actor(policy, obs_norm, ckpt),
             "dexsim_closed_loop": dex_metrics,
             "open_loop": {
                 "n_envs": n_open,
@@ -217,13 +163,12 @@ def run_stage_isaaclab(args: argparse.Namespace) -> None:
 
     wp.config.enable_backward = False
 
-    import gymnasium as gym
-    from isaaclab.app import add_launcher_args, launch_simulation
     import isaaclab_tasks  # noqa: F401
+    from isaaclab.app import add_launcher_args, launch_simulation
     from isaaclab_tasks.utils import parse_env_cfg
 
     bundle_path = Path(args.bundle)
-    bundle = torch.load(bundle_path, map_location="cpu", weights_only=False)
+    bundle = torch.load(bundle_path, map_location="cpu", weights_only=True)
     env_id = str(args.isaac_env_id or bundle["isaac_env_id"])
     dev = torch.device(args.device)
 
@@ -413,23 +358,7 @@ def run_stage_isaaclab(args: argparse.Namespace) -> None:
                     },
                 )
             }
-    if hasattr(env_cfg, "events"):
-        for ev_name in (
-            "push_robot",
-            "add_base_mass",
-            "base_com",
-            "physics_material",
-            "base_external_force_torque",
-        ):
-            if hasattr(env_cfg.events, ev_name):
-                setattr(env_cfg.events, ev_name, None)
-    if hasattr(env_cfg, "curriculum") and env_cfg.curriculum is not None:
-        if hasattr(env_cfg.curriculum, "terrain_levels"):
-            env_cfg.curriculum.terrain_levels = None
-    if hasattr(env_cfg, "observations") and hasattr(env_cfg.observations, "policy"):
-        env_cfg.observations.policy.enable_corruption = False
-    # Prevent timeout auto-reset at step H-1 so final eval frame is strictly pre-reset
-    env_cfg.episode_length_s = max(orig_ep_len_s * 5.0, 100.0)
+    prepare_evaluation(env_cfg, orig_ep_len_s)
 
     with launch_simulation(env_cfg, launcher_args):
         _run_isaaclab_body(args, bundle, env_id, env_cfg, dev, orig_max_ep_steps)
@@ -446,58 +375,62 @@ def _run_isaaclab_body(
     import gymnasium as gym
 
     env = gym.make(env_id, cfg=env_cfg)
+    try:
+        _evaluate_transfer(env, args, bundle, env_id, dev, eval_horizon)
+    finally:
+        env.close()
+
+
+def _evaluate_transfer(
+    env: Any,
+    args: argparse.Namespace,
+    bundle: dict[str, Any],
+    env_id: str,
+    dev: torch.device,
+    eval_horizon: int,
+) -> None:
     unwrapped = env.unwrapped
     robot = unwrapped.scene["robot"]
     il_jnames = list(robot.joint_names)
     dex_jnames = list(bundle["joint_names"])
 
-    # Verify joint correspondence & build permutation maps (support optional "_joint" suffix parity, e.g. Unitree H1)
-    def _canon_jname(name: str) -> str:
-        return name[:-6] if name.endswith("_joint") else name
-
-    if set(il_jnames) == set(dex_jnames):
-        il_idx_for_dex = torch.tensor(
-            [il_jnames.index(n) for n in dex_jnames], dtype=torch.long, device=dev
+    orders = joint_order(dex_jnames, il_jnames, dev)
+    if orders is None:
+        out = {
+            "task": bundle["task_id"],
+            "reward_mode": bundle.get("reward_mode"),
+            "variant": bundle.get("variant"),
+            "isaac_env_id": env_id,
+            "method": bundle["method"],
+            "seed": bundle["seed"],
+            "compatible_joints": False,
+            "dex_only_joints": sorted(set(dex_jnames) - set(il_jnames)),
+            "isaaclab_only_joints": sorted(set(il_jnames) - set(dex_jnames)),
+            "dexsim_closed_loop": bundle["dexsim_closed_loop"],
+            "note": "Robot asset joint topology differs between EmbodiChain asset and Isaac Lab official asset; fidelity replay requires matched asset topology.",
+        }
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print(
+            f"[FIDELITY-ISAACLAB] Joint mismatch ({len(dex_jnames)} vs {len(il_jnames)}); wrote note to {args.out}"
         )
-        dex_idx_for_il = torch.tensor(
-            [dex_jnames.index(n) for n in il_jnames], dtype=torch.long, device=dev
-        )
-    else:
-        il_canon = [_canon_jname(n) for n in il_jnames]
-        dex_canon = [_canon_jname(n) for n in dex_jnames]
-        if len(set(il_canon)) == len(il_jnames) and set(il_canon) == set(dex_canon):
-            il_idx_for_dex = torch.tensor(
-                [il_canon.index(c) for c in dex_canon], dtype=torch.long, device=dev
-            )
-            dex_idx_for_il = torch.tensor(
-                [dex_canon.index(c) for c in il_canon], dtype=torch.long, device=dev
-            )
-        else:
-            env.close()
-            out = {
-                "task": bundle["task_id"],
-                "isaac_env_id": env_id,
-                "method": bundle["method"],
-                "seed": bundle["seed"],
-                "compatible_joints": False,
-                "dex_only_joints": sorted(set(dex_jnames) - set(il_jnames)),
-                "isaaclab_only_joints": sorted(set(il_jnames) - set(dex_jnames)),
-                "dexsim_closed_loop": bundle["dexsim_closed_loop"],
-                "note": "Robot asset joint topology differs between EmbodiChain asset and Isaac Lab official asset; fidelity replay requires matched asset topology.",
-            }
-            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.out).write_text(json.dumps(out, indent=2), encoding="utf-8")
-            print(
-                f"[FIDELITY-ISAACLAB] Joint mismatch ({len(dex_jnames)} vs {len(il_jnames)}); wrote note to {args.out}"
-            )
-            return
+        return
+    il_idx_for_dex, dex_idx_for_il = orders
     N = len(dex_jnames)
-    actor, norm_mean, norm_std = _build_pure_actor(bundle["pure_actor"], dev)
+    actor, norm_mean, norm_std = build_actor(bundle["pure_actor"], dev)
     act_clip = float(bundle["pure_actor"]["action_clip"])
     act_tanh_bound = bundle["pure_actor"].get("action_tanh_bound")
     dex_def_q = torch.tensor(
         bundle["default_joint_pos"], dtype=torch.float32, device=dev
     )
+
+    native = robot.data.default_joint_pos
+    native = getattr(native, "torch", native)
+    pose_error = float((native[0, il_idx_for_dex] - dex_def_q).abs().max())
+    if not math.isfinite(pose_error):
+        raise ValueError("Nonfinite default joint pose.")
+    if int(bundle["pure_actor"]["action_dim"]) != N:
+        raise ValueError("The transferred action must contain one entry per joint.")
 
     def _perm_obs_il_to_dex(il_obs: torch.Tensor) -> torch.Tensor:
         # Isaac Lab obs layout: [lin_vel(3), ang_vel(3), proj_grav(3), cmd(3), q_rel(N), qd(N), prev_act(N), (optional height_scan)]
@@ -513,274 +446,239 @@ def _run_isaaclab_body(
     yaw_frame = bool(bundle.get("yaw_frame", False))
     world_w = bool(bundle.get("world_w", False))
 
-    try:
-        # 1. Closed-loop 256-scene evaluation in Isaac Lab v3.0.0-GA
-        # Stratify rough terrain across all rows x cols before reset
-        terrain = getattr(unwrapped.scene, "terrain", None)
-        if (
-            terrain is not None
-            and getattr(terrain, "terrain_origins", None) is not None
-        ):
-            n_rows, n_cols = int(terrain.terrain_origins.shape[0]), int(
-                terrain.terrain_origins.shape[1]
+    # 1. Closed-loop 256-scene evaluation in Isaac Lab v3.0.0-GA
+    stratify_rough_terrain(unwrapped, int(args.num_scenes))
+    obs_dict, _ = env.reset(seed=int(args.eval_seed))
+    obs_il = obs_dict["policy"]
+    if (
+        obs_il.shape[1] != bundle["pure_actor"]["obs_dim"]
+        or obs_il.shape[1] < 12 + 3 * N
+    ):
+        raise ValueError(
+            "Expected compatible velocity, command, joint and action observations."
+        )
+    B = obs_il.shape[0]
+    H = int(eval_horizon)
+    alive = torch.ones(B, dtype=torch.bool, device=dev)
+    survived = torch.ones(B, dtype=torch.bool, device=dev)
+    surv_steps = torch.zeros(B, dtype=torch.float32, device=dev)
+    vel_steps = torch.zeros(B, dtype=torch.float32, device=dev)
+    ep_ret = torch.zeros(B, dtype=torch.float32, device=dev)
+    sum_xy = torch.zeros(B, dtype=torch.float32, device=dev)
+    sum_yaw = torch.zeros(B, dtype=torch.float32, device=dev)
+
+    with torch.no_grad():
+        for _ in range(H):
+            cmd_pre = unwrapped.command_manager.get_command("base_velocity").clone()
+            obs_dex = _perm_obs_il_to_dex(obs_il)
+            if norm_mean is not None and norm_std is not None:
+                obs_dex = (obs_dex - norm_mean) / norm_std
+            if act_tanh_bound is not None:
+                act_dex = (
+                    float(act_tanh_bound)
+                    * torch.tanh(actor(obs_dex.clamp(-10.0, 10.0)))
+                ).clamp(-act_clip, act_clip)
+            else:
+                act_dex = actor(obs_dex).clamp(-act_clip, act_clip)
+            act_il = act_dex[:, dex_idx_for_il]
+            obs_dict, rew, term, trunc, _ = env.step(act_il)
+            obs_il = obs_dict["policy"]
+
+            if hasattr(unwrapped, "termination_manager") and hasattr(
+                unwrapped.termination_manager, "terminated"
+            ):
+                term_b = unwrapped.termination_manager.terminated.bool()
+            else:
+                term_b = term.bool()
+            state_valid = alive & (~term_b)
+
+            if yaw_frame:
+                from isaaclab.utils.math import quat_apply_inverse, yaw_quat
+
+                q_w = robot.data.root_quat_w
+                q_w_t = q_w.torch if hasattr(q_w, "torch") else q_w
+                v_w = robot.data.root_lin_vel_w
+                v_w_t = (v_w.torch if hasattr(v_w, "torch") else v_w)[:, :3]
+                lin_v = quat_apply_inverse(yaw_quat(q_w_t), v_w_t)[:, :2]
+            else:
+                vb = robot.data.root_lin_vel_b
+                lin_v = (vb.torch if hasattr(vb, "torch") else vb)[:, :2]
+            w_src = robot.data.root_ang_vel_w if world_w else robot.data.root_ang_vel_b
+            ang_v = (w_src.torch if hasattr(w_src, "torch") else w_src)[:, 2]
+            exy = torch.linalg.norm(cmd_pre[:, :2] - lin_v, dim=-1)
+            eyaw = torch.abs(cmd_pre[:, 2] - ang_v)
+
+            ep_ret += torch.where(alive, rew, torch.zeros_like(rew))
+            surv_steps += alive.float()
+            vel_steps += state_valid.float()
+            sum_xy += torch.where(state_valid, exy, torch.zeros_like(exy))
+            sum_yaw += torch.where(state_valid, eyaw, torch.zeros_like(eyaw))
+            survived &= ~(alive & term_b)
+            alive &= ~(term_b | trunc.bool())
+            if not bool(alive.any()):
+                break
+
+    denom = vel_steps.clamp_min(1.0)
+    m_xy = sum_xy / denom
+    m_yaw = sum_yaw / denom
+    full_ep = surv_steps >= float(H)
+    il_succ = (
+        survived
+        & full_ep
+        & (m_xy < float(bundle["vel_xy_success_th"]))
+        & (m_yaw < float(bundle["vel_yaw_success_th"]))
+    )
+    il_closed = {
+        "eval_scenes": float(B),
+        "eval_return": float(ep_ret.mean().item()),
+        "eval_success": float(il_succ.float().mean().item()),
+        "eval_survival_rate": float((survived & full_ep).float().mean().item()),
+        "eval_survival_time_s": float((surv_steps * unwrapped.step_dt).mean().item()),
+        "eval_error_vel_xy": float(m_xy.mean().item()),
+        "eval_error_vel_yaw": float(m_yaw.mean().item()),
+    }
+
+    # 2. Open-loop action replay drift (50 steps = 1.0s)
+    ol = bundle["open_loop"]
+    n_ol = min(int(ol["n_envs"]), B)
+    ol_steps = int(ol["steps"])
+    env.reset(seed=int(args.eval_seed))
+    init_st = ol["init_state"][:n_ol].to(dev)
+    rq, rd, nq = (
+        int(bundle["root_qadr"]),
+        int(bundle["root_dadr"]),
+        int(bundle["nq"]),
+    )
+    aq = torch.tensor(bundle["act_qadr"], dtype=torch.long, device=dev)
+    ad = torch.tensor(bundle["act_dadr"], dtype=torch.long, device=dev)
+
+    env_ids = torch.arange(n_ol, dtype=torch.long, device=dev)
+    # Set root state & joint state in Isaac Lab 3.0.0 Newton:
+    # CRITICAL: Newton expects quaternion in (x, y, z, w) whereas MuJoCo stores (w, x, y, z)!
+    root_pos = init_st[:, rq : rq + 3] + unwrapped.scene.env_origins[:n_ol]
+    root_quat_wxyz = init_st[:, rq + 3 : rq + 7]
+    root_quat_xyzw = torch.cat((root_quat_wxyz[:, 1:4], root_quat_wxyz[:, 0:1]), dim=-1)
+    root_lin = init_st[:, nq + rd : nq + rd + 3]
+    root_ang_b = init_st[:, nq + rd + 3 : nq + rd + 6]
+    qw, qx, qy, qz = root_quat_wxyz.unbind(dim=-1)
+    r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
+    r01 = 2.0 * (qx * qy - qw * qz)
+    r02 = 2.0 * (qx * qz + qw * qy)
+    r10 = 2.0 * (qx * qy + qw * qz)
+    r11 = 1.0 - 2.0 * (qx * qx + qz * qz)
+    r12 = 2.0 * (qy * qz - qw * qx)
+    r20 = 2.0 * (qx * qz - qw * qy)
+    r21 = 2.0 * (qy * qz + qw * qx)
+    r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
+    R_root = torch.stack(
+        (
+            torch.stack((r00, r01, r02), dim=-1),
+            torch.stack((r10, r11, r12), dim=-1),
+            torch.stack((r20, r21, r22), dim=-1),
+        ),
+        dim=-2,
+    )
+    root_ang_w = torch.einsum("bij,bj->bi", R_root, root_ang_b)
+    robot.write_root_state_to_sim(
+        torch.cat((root_pos, root_quat_xyzw, root_lin, root_ang_w), dim=-1),
+        env_ids=env_ids,
+    )
+    jpos0_il = init_st[:, aq][:, dex_idx_for_il]
+    jvel0_il = init_st[:, nq + ad][:, dex_idx_for_il]
+    robot.write_joint_state_to_sim(jpos0_il, jvel0_il, env_ids=env_ids)
+
+    # Verify t=0 readback alignment (catches quat convention / frame bugs immediately!)
+    rb_pos = (
+        robot.data.root_pos_w.torch
+        if hasattr(robot.data.root_pos_w, "torch")
+        else robot.data.root_pos_w
+    )[:n_ol] - unwrapped.scene.env_origins[:n_ol]
+    rb_quat = (
+        robot.data.root_quat_w.torch
+        if hasattr(robot.data.root_quat_w, "torch")
+        else robot.data.root_quat_w
+    )[:n_ol]
+    t0_pos_err = float((rb_pos - init_st[:, rq : rq + 3]).abs().max().item())
+    t0_quat_dot = float((rb_quat * root_quat_xyzw).sum(dim=-1).abs().min().item())
+
+    replay = []
+    dt = float(ol["step_dt"])
+    if not math.isclose(float(unwrapped.step_dt), dt, rel_tol=1.0e-5):
+        raise ValueError("Open-loop replay requires matching control intervals.")
+    ol_actions = ol["actions"].to(dev)
+    gt_rpos = ol["root_pos"].to(dev)
+    gt_jpos = ol["joint_pos"].to(dev)
+    dex_alive_seq = ol.get(
+        "alive_mask", torch.ones((ol_steps, n_ol), dtype=torch.bool)
+    ).to(dev)
+    il_alive = torch.ones(n_ol, dtype=torch.bool, device=dev)
+
+    with torch.no_grad():
+        for t in range(ol_steps):
+            act_full = torch.zeros((B, N), device=dev)
+            act_full[:n_ol] = ol_actions[t, :n_ol][:, dex_idx_for_il]
+            _, _, term_ol, trunc_ol, _ = env.step(act_full)
+            il_alive = il_alive & (~(term_ol[:n_ol].bool() | trunc_ol[:n_ol].bool()))
+            both_alive = il_alive & dex_alive_seq[t, :n_ol]
+            cur_rpos = (
+                robot.data.root_pos_w.torch
+                if hasattr(robot.data.root_pos_w, "torch")
+                else robot.data.root_pos_w
+            )[:n_ol] - unwrapped.scene.env_origins[:n_ol]
+            cur_jpos_dex = (
+                robot.data.joint_pos.torch
+                if hasattr(robot.data.joint_pos, "torch")
+                else robot.data.joint_pos
+            )[:n_ol][:, il_idx_for_dex]
+            replay.append(
+                (
+                    both_alive,
+                    cur_rpos - gt_rpos[t, :n_ol],
+                    cur_jpos_dex - gt_jpos[t, :n_ol],
+                )
             )
-            idx_t = torch.arange(int(args.num_scenes), dtype=torch.long, device=dev)
-            terrain.terrain_levels[: len(idx_t)] = idx_t % n_rows
-            terrain.terrain_types[: len(idx_t)] = (idx_t // n_rows) % n_cols
-            terrain.env_origins[: len(idx_t)] = terrain.terrain_origins[
-                terrain.terrain_levels[: len(idx_t)],
-                terrain.terrain_types[: len(idx_t)],
-            ]
 
-        obs_dict, _ = env.reset(seed=int(args.eval_seed))
-        obs_il = obs_dict["policy"]
-        B = obs_il.shape[0]
-        H = int(eval_horizon)
-        alive = torch.ones(B, dtype=torch.bool, device=dev)
-        survived = torch.ones(B, dtype=torch.bool, device=dev)
-        surv_steps = torch.zeros(B, dtype=torch.float32, device=dev)
-        vel_steps = torch.zeros(B, dtype=torch.float32, device=dev)
-        ep_ret = torch.zeros(B, dtype=torch.float32, device=dev)
-        sum_xy = torch.zeros(B, dtype=torch.float32, device=dev)
-        sum_yaw = torch.zeros(B, dtype=torch.float32, device=dev)
-
-        with torch.no_grad():
-            for _ in range(H):
-                cmd_pre = unwrapped.command_manager.get_command("base_velocity").clone()
-                obs_dex = _perm_obs_il_to_dex(obs_il)
-                if norm_mean is not None and norm_std is not None:
-                    obs_dex = (obs_dex - norm_mean) / norm_std
-                if act_tanh_bound is not None:
-                    act_dex = (
-                        float(act_tanh_bound)
-                        * torch.tanh(actor(obs_dex.clamp(-10.0, 10.0)))
-                    ).clamp(-act_clip, act_clip)
-                else:
-                    act_dex = actor(obs_dex).clamp(-act_clip, act_clip)
-                act_il = act_dex[:, dex_idx_for_il]
-                obs_dict, rew, term, trunc, _ = env.step(act_il)
-                obs_il = obs_dict["policy"]
-
-                if hasattr(unwrapped, "termination_manager") and hasattr(
-                    unwrapped.termination_manager, "terminated"
-                ):
-                    term_b = unwrapped.termination_manager.terminated.bool()
-                else:
-                    term_b = term.bool()
-                state_valid = alive & (~term_b)
-
-                if yaw_frame:
-                    from isaaclab.utils.math import quat_apply_inverse, yaw_quat
-
-                    q_w = robot.data.root_quat_w
-                    q_w_t = q_w.torch if hasattr(q_w, "torch") else q_w
-                    v_w = robot.data.root_lin_vel_w
-                    v_w_t = (v_w.torch if hasattr(v_w, "torch") else v_w)[:, :3]
-                    lin_v = quat_apply_inverse(yaw_quat(q_w_t), v_w_t)[:, :2]
-                else:
-                    vb = robot.data.root_lin_vel_b
-                    lin_v = (vb.torch if hasattr(vb, "torch") else vb)[:, :2]
-                w_src = (
-                    robot.data.root_ang_vel_w if world_w else robot.data.root_ang_vel_b
-                )
-                ang_v = (w_src.torch if hasattr(w_src, "torch") else w_src)[:, 2]
-                exy = torch.linalg.norm(cmd_pre[:, :2] - lin_v, dim=-1)
-                eyaw = torch.abs(cmd_pre[:, 2] - ang_v)
-
-                ep_ret += torch.where(alive, rew, torch.zeros_like(rew))
-                surv_steps += alive.float()
-                vel_steps += state_valid.float()
-                sum_xy += torch.where(state_valid, exy, torch.zeros_like(exy))
-                sum_yaw += torch.where(state_valid, eyaw, torch.zeros_like(eyaw))
-                survived &= ~(alive & term_b)
-                alive &= ~(term_b | trunc.bool())
-                if not bool(alive.any()):
-                    break
-
-        denom = vel_steps.clamp_min(1.0)
-        m_xy = sum_xy / denom
-        m_yaw = sum_yaw / denom
-        full_ep = surv_steps >= float(H)
-        il_succ = (
-            survived
-            & full_ep
-            & (m_xy < float(bundle["vel_xy_success_th"]))
-            & (m_yaw < float(bundle["vel_yaw_success_th"]))
-        )
-        il_closed = {
-            "eval_scenes": float(B),
-            "eval_return": float(ep_ret.mean().item()),
-            "eval_success": float(il_succ.float().mean().item()),
-            "eval_survival_rate": float((survived & full_ep).float().mean().item()),
-            "eval_survival_time_s": float(
-                (surv_steps * unwrapped.step_dt).mean().item()
-            ),
-            "eval_error_vel_xy": float(m_xy.mean().item()),
-            "eval_error_vel_yaw": float(m_yaw.mean().item()),
-        }
-
-        # 2. Open-loop action replay drift (50 steps = 1.0s)
-        ol = bundle["open_loop"]
-        n_ol = min(int(ol["n_envs"]), B)
-        ol_steps = int(ol["steps"])
-        env.reset(seed=int(args.eval_seed))
-        init_st = ol["init_state"][:n_ol].to(dev)
-        rq, rd, nq = (
-            int(bundle["root_qadr"]),
-            int(bundle["root_dadr"]),
-            int(bundle["nq"]),
-        )
-        aq = torch.tensor(bundle["act_qadr"], dtype=torch.long, device=dev)
-        ad = torch.tensor(bundle["act_dadr"], dtype=torch.long, device=dev)
-
-        env_ids = torch.arange(n_ol, dtype=torch.long, device=dev)
-        # Set root state & joint state in Isaac Lab 3.0.0 Newton:
-        # CRITICAL: Newton expects quaternion in (x, y, z, w) whereas MuJoCo stores (w, x, y, z)!
-        root_pos = init_st[:, rq : rq + 3] + unwrapped.scene.env_origins[:n_ol]
-        root_quat_wxyz = init_st[:, rq + 3 : rq + 7]
-        root_quat_xyzw = torch.cat(
-            (root_quat_wxyz[:, 1:4], root_quat_wxyz[:, 0:1]), dim=-1
-        )
-        root_lin = init_st[:, nq + rd : nq + rd + 3]
-        root_ang_b = init_st[:, nq + rd + 3 : nq + rd + 6]
-        qw, qx, qy, qz = root_quat_wxyz.unbind(dim=-1)
-        r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
-        r01 = 2.0 * (qx * qy - qw * qz)
-        r02 = 2.0 * (qx * qz + qw * qy)
-        r10 = 2.0 * (qx * qy + qw * qz)
-        r11 = 1.0 - 2.0 * (qx * qx + qz * qz)
-        r12 = 2.0 * (qy * qz - qw * qx)
-        r20 = 2.0 * (qx * qz - qw * qy)
-        r21 = 2.0 * (qy * qz + qw * qx)
-        r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
-        R_root = torch.stack(
-            (
-                torch.stack((r00, r01, r02), dim=-1),
-                torch.stack((r10, r11, r12), dim=-1),
-                torch.stack((r20, r21, r22), dim=-1),
-            ),
-            dim=-2,
-        )
-        root_ang_w = torch.einsum("bij,bj->bi", R_root, root_ang_b)
-        robot.write_root_state_to_sim(
-            torch.cat((root_pos, root_quat_xyzw, root_lin, root_ang_w), dim=-1),
-            env_ids=env_ids,
-        )
-        jpos0_il = init_st[:, aq][:, dex_idx_for_il]
-        jvel0_il = init_st[:, nq + ad][:, dex_idx_for_il]
-        robot.write_joint_state_to_sim(jpos0_il, jvel0_il, env_ids=env_ids)
-
-        # Verify t=0 readback alignment (catches quat convention / frame bugs immediately!)
-        rb_pos = (
-            robot.data.root_pos_w.torch
-            if hasattr(robot.data.root_pos_w, "torch")
-            else robot.data.root_pos_w
-        )[:n_ol] - unwrapped.scene.env_origins[:n_ol]
-        rb_quat = (
-            robot.data.root_quat_w.torch
-            if hasattr(robot.data.root_quat_w, "torch")
-            else robot.data.root_quat_w
-        )[:n_ol]
-        t0_pos_err = float((rb_pos - init_st[:, rq : rq + 3]).abs().max().item())
-        t0_quat_dot = float((rb_quat * root_quat_xyzw).sum(dim=-1).abs().min().item())
-
-        ol_rpos_err: list[float] = []
-        ol_jpos_err: list[float] = []
-        ol_actions = ol["actions"].to(dev)
-        gt_rpos = ol["root_pos"].to(dev)
-        gt_jpos = ol["joint_pos"].to(dev)
-        dex_alive_seq = ol.get(
-            "alive_mask", torch.ones((ol_steps, n_ol), dtype=torch.bool)
-        ).to(dev)
-        il_alive = torch.ones(n_ol, dtype=torch.bool, device=dev)
-
-        with torch.no_grad():
-            for t in range(ol_steps):
-                act_full = torch.zeros((B, N), device=dev)
-                act_full[:n_ol] = ol_actions[t, :n_ol][:, dex_idx_for_il]
-                _, _, term_ol, trunc_ol, _ = env.step(act_full)
-                il_alive = il_alive & (
-                    ~(term_ol[:n_ol].bool() | trunc_ol[:n_ol].bool())
-                )
-                both_alive = il_alive & dex_alive_seq[t, :n_ol]
-                cur_rpos = (
-                    robot.data.root_pos_w.torch
-                    if hasattr(robot.data.root_pos_w, "torch")
-                    else robot.data.root_pos_w
-                )[:n_ol] - unwrapped.scene.env_origins[:n_ol]
-                cur_jpos_dex = (
-                    robot.data.joint_pos.torch
-                    if hasattr(robot.data.joint_pos, "torch")
-                    else robot.data.joint_pos
-                )[:n_ol][:, il_idx_for_dex]
-                if bool(both_alive.any()):
-                    ol_rpos_err.append(
-                        float(
-                            torch.sqrt(
-                                (cur_rpos[both_alive] - gt_rpos[t, :n_ol][both_alive])
-                                .square()
-                                .mean()
-                            ).item()
-                        )
-                    )
-                    ol_jpos_err.append(
-                        float(
-                            torch.sqrt(
-                                (
-                                    cur_jpos_dex[both_alive]
-                                    - gt_jpos[t, :n_ol][both_alive]
-                                )
-                                .square()
-                                .mean()
-                            ).item()
-                        )
-                    )
-                else:
-                    ol_rpos_err.append(ol_rpos_err[-1] if ol_rpos_err else float("nan"))
-                    ol_jpos_err.append(ol_jpos_err[-1] if ol_jpos_err else float("nan"))
-
-        dex_closed = bundle["dexsim_closed_loop"]
-        out = {
-            "task": bundle["task_id"],
-            "isaac_env_id": env_id,
-            "method": bundle["method"],
-            "seed": bundle["seed"],
-            "env_steps": bundle["env_steps"],
-            "compatible_joints": True,
-            "dexsim_closed_loop": dex_closed,
-            "isaaclab_closed_loop": il_closed,
-            "closed_loop_success_gap": round(
-                float(dex_closed["eval_success"] - il_closed["eval_success"]), 4
-            ),
-            "closed_loop_abs_success_gap": round(
-                abs(float(dex_closed["eval_success"] - il_closed["eval_success"])), 4
-            ),
-            "open_loop_drift": {
-                "steps": ol_steps,
-                "n_envs": n_ol,
-                "t0_pos_max_err_m": round(t0_pos_err, 6),
-                "t0_quat_min_abs_dot": round(t0_quat_dot, 6),
-                "root_pos_rmse_0.2s_m": round(ol_rpos_err[min(9, ol_steps - 1)], 5),
-                "root_pos_rmse_0.5s_m": round(ol_rpos_err[min(24, ol_steps - 1)], 5),
-                "root_pos_rmse_1.0s_m": round(ol_rpos_err[-1], 5),
-                "joint_pos_rmse_0.2s_rad": round(ol_jpos_err[min(9, ol_steps - 1)], 5),
-                "joint_pos_rmse_0.5s_rad": round(ol_jpos_err[min(24, ol_steps - 1)], 5),
-                "joint_pos_rmse_1.0s_rad": round(ol_jpos_err[-1], 5),
-            },
-        }
-        out_path = Path(args.out)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
-        print(
-            f"[FIDELITY-RESULT][{bundle['task_id']}][{bundle['method']} s={bundle['seed']}] "
-            f"DexSim={dex_closed['eval_success']*100:.1f}% vs IsaacLab={il_closed['eval_success']*100:.1f}% "
-            f"(gap={out['closed_loop_success_gap']*100:+.1f}%) | "
-            f"open-loop 0.5s rpos={out['open_loop_drift']['root_pos_rmse_0.5s_m']:.4f}m "
-            f"jpos={out['open_loop_drift']['joint_pos_rmse_0.5s_rad']:.4f}rad",
-            flush=True,
-        )
-    finally:
-        env.close()
+    dex_closed = bundle["dexsim_closed_loop"]
+    out = {
+        "task": bundle["task_id"],
+        "reward_mode": bundle.get("reward_mode"),
+        "variant": bundle.get("variant"),
+        "isaac_env_id": env_id,
+        "method": bundle["method"],
+        "seed": bundle["seed"],
+        "env_steps": bundle["env_steps"],
+        "compatible_joints": True,
+        "max_default_joint_offset_rad": pose_error,
+        "observation_mapping": "native relative positions and velocities in DexSim joint order",
+        "dexsim_closed_loop": dex_closed,
+        "isaaclab_closed_loop": il_closed,
+        "closed_loop_success_gap": round(
+            float(dex_closed["eval_success"] - il_closed["eval_success"]), 4
+        ),
+        "closed_loop_abs_success_gap": round(
+            abs(float(dex_closed["eval_success"] - il_closed["eval_success"])), 4
+        ),
+        "open_loop_drift": {
+            "steps": ol_steps,
+            "n_envs": n_ol,
+            "active_by_step": torch.stack(
+                [mask.sum() for mask, _, _ in replay]
+            ).tolist(),
+            "t0_pos_max_err_m": round(t0_pos_err, 6),
+            "t0_quat_min_abs_dot": round(t0_quat_dot, 6),
+            **drift_metrics(replay, dt),
+        },
+    }
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    print(
+        f"[FIDELITY-RESULT][{bundle['task_id']}][{bundle['method']} s={bundle['seed']}] "
+        f"DexSim={dex_closed['eval_success']*100:.1f}% vs IsaacLab={il_closed['eval_success']*100:.1f}% "
+        f"(gap={out['closed_loop_success_gap']*100:+.1f}%) | "
+        f"jointly active at 0.5 s={out['open_loop_drift']['active_0.5s']}",
+        flush=True,
+    )
 
 
 def main() -> None:
@@ -789,6 +687,9 @@ def main() -> None:
     )
     p.add_argument("--stage", choices=["dexsim", "isaaclab"], required=True)
     p.add_argument("--checkpoint", type=str, default=None)
+    p.add_argument(
+        "--reward-mode", choices=("diff_smooth", "diff_smooth_v2", "isaac_raw")
+    )
     p.add_argument("--bundle", type=str, required=True)
     p.add_argument("--out", type=str, default=None)
     p.add_argument("--isaac-env-id", type=str, default=None)
@@ -803,9 +704,18 @@ def main() -> None:
     p.add_argument("--device", type=str, default="cuda:0")
     args = p.parse_args()
 
+    if (
+        min(args.num_scenes, args.batch_size, args.open_loop_envs, args.open_loop_steps)
+        < 1
+    ):
+        p.error("Scene, batch and open-loop counts must be positive.")
     if args.stage == "dexsim":
+        if not args.checkpoint:
+            p.error("Choose --checkpoint for the DexSim stage.")
         run_stage_dexsim(args)
     else:
+        if not args.out:
+            p.error("Choose --out for the Isaac Lab stage.")
         run_stage_isaaclab(args)
 
 

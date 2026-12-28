@@ -40,7 +40,6 @@ import numpy as np
 import torch
 
 from ..envs.env import IsaacVelocityDiffEnv
-from ..envs.robots import list_tasks
 
 
 def _probe_batch_size(

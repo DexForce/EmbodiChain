@@ -20,14 +20,14 @@ resolution ``0.25 m``) converted natively by DexSim's ``NewtonCollisionDesc``
 into a MuJoCo ``mjGEOM_HFIELD`` (differentiable via DexSim differentiable
 ``hfield_contact_mode='manifold'``).
 
-Reads the compiled ``MjModel`` heightfield arrays directly onto GPU so
-spawn heights, ground-relative fall checks, and differentiable yaw-aligned
-height-scan observations match the physical heightfield to < 10 um.
+The observation sampler interpolates the compiled heightfield grid. Contact
+resolution on the triangulated surface may give a different height.
 """
 
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 import mujoco
@@ -125,17 +125,30 @@ def ensure_curriculum_hfield_obj(cache_dir: str | Path | None = None) -> Path:
     v01 = (i_idx * ny + (j_idx + 1) + 1).reshape(-1)
     v11 = ((i_idx + 1) * ny + (j_idx + 1) + 1).reshape(-1)
 
-    tmp_path = obj_path.with_suffix(".obj.tmp")
-    with tmp_path.open("w", encoding="utf-8") as f:
-        f.write(
-            "# DexSim MuJoCo differentiable 5-level curriculum rough heightfield terrain\n"
-        )
-        for vx, vy, vz in verts:
-            f.write(f"v {vx:.5f} {vy:.5f} {vz:.5f}\n")
-        for a, b, c, d in zip(v00, v10, v11, v01):
-            f.write(f"f {a} {b} {c}\n")
-            f.write(f"f {a} {c} {d}\n")
-    tmp_path.replace(obj_path)
+    # Concurrent workers may build the same terrain on the first launch.
+    # Publish only a closed file and clean up this worker's temporary path.
+    tmp = tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=base,
+        prefix=obj_path.name + ".",
+        suffix=".tmp",
+        delete=False,
+    )
+    tmp_path = Path(tmp.name)
+    try:
+        with tmp as f:
+            f.write(
+                "# DexSim MuJoCo differentiable 5-level curriculum rough heightfield terrain\n"
+            )
+            for vx, vy, vz in verts:
+                f.write(f"v {vx:.5f} {vy:.5f} {vz:.5f}\n")
+            for a, b, c, d in zip(v00, v10, v11, v01):
+                f.write(f"f {a} {b} {c}\n")
+                f.write(f"f {a} {c} {d}\n")
+        tmp_path.replace(obj_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
     return obj_path
 
 

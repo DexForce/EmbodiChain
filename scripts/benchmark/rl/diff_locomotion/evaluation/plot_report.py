@@ -15,9 +15,8 @@
 # ----------------------------------------------------------------------------
 """Pure-CPU static figure generator for the differentiable locomotion benchmark report.
 
-Reads ``results/benchmark_summary.json`` (no GPU or simulator required) and
-renders 6 lightweight, publication-style PNG charts into ``figures/`` for
-direct Markdown viewing in ``REPORT.md``:
+Reads a separately supplied historical summary and writes six PNG files to
+a user-selected directory. The summary schema predates the study interface.
   1. ``01_throughput_wallclock.png`` — Batch throughput (SPS) & per-task 41.29M wall-clock
   2. ``02_reward_potential_evolution.png`` — ``isaac_raw`` vs ``v1.0`` vs ``v1.1`` potential & gradient
   3. ``03_v10_to_v11_success.png`` — Spec v1.0 -> v1.1 macro shift & 12-task strict success
@@ -39,9 +38,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-_PKG_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SUMMARY_PATH = _PKG_ROOT / "results" / "benchmark_summary.json"
-DEFAULT_FIGURES_DIR = _PKG_ROOT / "figures"
+DEFAULT_FIGURES_DIR = Path("outputs/diff_locomotion/figures")
 
 # Colorblind-safe Okabe-Ito + Continuity slate palette
 COLORS: dict[str, str] = {
@@ -85,7 +82,7 @@ def _configure_style() -> None:
     plt.rcParams.update(
         {
             "font.family": "sans-serif",
-            "font.sans-serif": ["DejaVu Sans", "Liberation Sans", "Arial"],
+            "font.sans-serif": ["MiSans", "DejaVu Sans", "Liberation Sans", "Arial"],
             "font.size": 9.5,
             "axes.titlesize": 10.5,
             "axes.titleweight": "bold",
@@ -186,9 +183,9 @@ def plot_throughput_wallclock(data: dict[str, Any], out_dir: Path) -> Path:
             entry = (
                 all_tasks[tid]["isaac_lab"]
                 if m == "isaac_lab"
-                else all_tasks[tid]["v1_1"].get(m)
+                else all_tasks[tid]["v1_1"][m]
             )
-            mins.append((entry["train_wall_sec"] / 60.0) if entry else 0.0)
+            mins.append(entry["train_wall_sec"] / 60.0)
         ax2.barh(
             y + (1.5 - idx) * h_bar,
             mins,
@@ -216,7 +213,7 @@ def plot_throughput_wallclock(data: dict[str, Any], out_dir: Path) -> Path:
         fontsize=8.8,
     )
     fig.suptitle(
-        "DexSim Differentiable Physics Throughput & Wall-Clock vs Isaac Lab v3.0.0-GA",
+        "Training throughput and time by method and task",
         fontsize=11.5,
         fontweight="bold",
         y=1.01,
@@ -251,7 +248,7 @@ def plot_reward_potential_evolution(out_dir: Path) -> Path:
         3.0,
         color="#FEF2F2",
         alpha=0.65,
-        label="Raw Gaussian dead zone (e > 1 m/s)",
+        label="Large error (e > 1 m/s)",
     )
     ax1.plot(
         e,
@@ -259,7 +256,7 @@ def plot_reward_potential_evolution(out_dir: Path) -> Path:
         color=COLORS["isaac_lab"],
         linestyle="--",
         linewidth=2.0,
-        label="Original Isaac Lab (isaac_raw)",
+        label="Local Gaussian term (isaac_raw)",
     )
     ax1.plot(
         e,
@@ -292,7 +289,7 @@ def plot_reward_potential_evolution(out_dir: Path) -> Path:
         color=COLORS["isaac_lab"],
         linestyle="--",
         linewidth=2.0,
-        label="isaac_raw (vanishes past 1 m/s)",
+        label="isaac_raw (Gaussian)",
     )
     ax2.plot(
         e,
@@ -308,26 +305,10 @@ def plot_reward_potential_evolution(out_dir: Path) -> Path:
         color=COLORS["cg_nablapo"],
         linestyle="-",
         linewidth=2.4,
-        label="Spec v1.1 (constant 1.5 far-field slope)",
+        label="Spec v1.1 (slope approaches 1.5)",
     )
     ax2.axhline(
         1.5, color=COLORS["cg_nablapo"], linewidth=0.8, linestyle=":", alpha=0.6
-    )
-    ax2.annotate(
-        "Zero distortion at e=0\nConstant slope -> 1.5 at large error",
-        xy=(2.1, 1.49),
-        xytext=(1.15, 2.65),
-        fontsize=8.2,
-        color=COLORS["cg_nablapo"],
-        arrowprops={"arrowstyle": "->", "color": COLORS["cg_nablapo"], "lw": 1.1},
-    )
-    ax2.annotate(
-        "Raw gradient ~ 0\n(CG-SHAC stalls at 7.4%)",
-        xy=(1.55, 0.06),
-        xytext=(1.35, 0.85),
-        fontsize=8.2,
-        color=COLORS["isaac_lab"],
-        arrowprops={"arrowstyle": "->", "color": COLORS["isaac_lab"], "lw": 1.1},
     )
     ax2.set_xlabel("Planar Velocity Error $e_{xy}$ (m/s)")
     ax2.set_ylabel(
@@ -340,7 +321,7 @@ def plot_reward_potential_evolution(out_dir: Path) -> Path:
     ax2.legend(loc="upper right", fontsize=8.3)
 
     fig.suptitle(
-        "Velocity Potential Evolution: Removing Both Far-Field Dead Zone and Near-Zero Distortion",
+        "Illustrative planar reward and slope with yaw and regularization held fixed",
         fontsize=11.2,
         fontweight="bold",
         y=1.01,
@@ -355,7 +336,6 @@ def plot_v10_to_v11_success(data: dict[str, Any], out_dir: Path) -> Path:
         1, 2, figsize=(13.6, 5.5), gridspec_kw={"width_ratios": [1.0, 1.55]}
     )
 
-    methods = ["cg_nablapo", "cg_shac", "ppo", "apg"]
     labels = [
         "CG-NablaPO*\n(B1)",
         "CG-SHAC\n(B1)",
@@ -397,7 +377,7 @@ def plot_v10_to_v11_success(data: dict[str, Any], out_dir: Path) -> Path:
         linewidth=1.1,
         label="Spec v1.0 (diff_smooth)",
     )
-    bars_11 = ax1.bar(
+    ax1.bar(
         x + w / 2,
         v11_vals,
         width=w,
@@ -469,9 +449,9 @@ def plot_v10_to_v11_success(data: dict[str, Any], out_dir: Path) -> Path:
             entry = (
                 all_tasks[tid]["isaac_lab"]
                 if m == "isaac_lab"
-                else all_tasks[tid]["v1_1"].get(m)
+                else all_tasks[tid]["v1_1"][m]
             )
-            vals.append(entry["strict_pct"] if entry else 0.0)
+            vals.append(entry["strict_pct"])
         ax2.barh(
             y + (1.5 - idx) * h_bar,
             vals,
@@ -498,7 +478,7 @@ def plot_v10_to_v11_success(data: dict[str, Any], out_dir: Path) -> Path:
     )
 
     fig.suptitle(
-        "Spec v1.0 -> v1.1 Strict Tracking Accuracy Gain Across ImplicitPD & Explicit Actuators",
+        "Strict tracking accuracy under the two training protocols",
         fontsize=11.4,
         fontweight="bold",
         y=1.02,
@@ -659,7 +639,7 @@ def plot_b_scaling_and_stability(data: dict[str, Any], out_dir: Path) -> Path:
     ax2.set_xticks(x)
     ax2.set_xticklabels(x_labels, fontsize=8.0)
     ax2.set_ylabel("Pure Training Wall-Clock for 41.29M Steps (min)")
-    ax2.set_title("Wall-Clock Cost vs Parallelism B (10.8x Penalty at B=256)")
+    ax2.set_title("Training time by parallel environment count")
     _clean_axes(ax2, "both")
 
     handles, labels = ax1.get_legend_handles_labels()
@@ -672,7 +652,7 @@ def plot_b_scaling_and_stability(data: dict[str, Any], out_dir: Path) -> Path:
         fontsize=8.6,
     )
     fig.suptitle(
-        "Parallelism B-Scaling Diagnosis: Why Large-Batch CG-SHAC Needs Multi-Step Regression",
+        "Go2 parallelism study at a fixed sample budget (one seed)",
         fontsize=11.2,
         fontweight="bold",
         y=1.015,
@@ -745,8 +725,8 @@ def plot_robustness_and_fidelity(data: dict[str, Any], out_dir: Path) -> Path:
     y = np.arange(len(fid_tasks))
     h_bar = 0.24
     for idx, m in enumerate(["cg_nablapo", "cg_shac", "ppo"]):
-        dex_vals = [fid[t].get(m, {}).get("dexsim_pct", 0.0) for t in fid_tasks]
-        il_vals = [fid[t].get(m, {}).get("isaaclab_pct", 0.0) for t in fid_tasks]
+        dex_vals = [fid[t][m]["dexsim_pct"] for t in fid_tasks]
+        il_vals = [fid[t][m]["isaaclab_pct"] for t in fid_tasks]
         offs = y + (1 - idx) * h_bar
         ax2.barh(
             offs,
@@ -779,7 +759,7 @@ def plot_robustness_and_fidelity(data: dict[str, Any], out_dir: Path) -> Path:
     )
     ax2.set_xlim(0, 106)
     ax2.set_title(
-        "Cross-Engine Transfer to Official Isaac Lab v3.0.0-GA\n(* Known Asset/Terrain Delta: Go2 Armature & Spot Cobblestone)",
+        "Cross-engine transfer to adapted Isaac Lab tasks\n(* Known Asset/Terrain Delta: Go2 Armature & Spot Cobblestone)",
         pad=26,
     )
     _clean_axes(ax2, "x")
@@ -791,7 +771,7 @@ def plot_robustness_and_fidelity(data: dict[str, Any], out_dir: Path) -> Path:
     )
 
     fig.suptitle(
-        "Spec v1.1 Generalization: Physical Perturbation Robustness & Cross-Engine Fidelity",
+        "Perturbation and transfer checks (training seed 11, selected tasks)",
         fontsize=11.4,
         fontweight="bold",
         y=1.02,
@@ -801,19 +781,20 @@ def plot_robustness_and_fidelity(data: dict[str, Any], out_dir: Path) -> Path:
 
 
 def generate_all_figures(
-    summary_path: Path = DEFAULT_SUMMARY_PATH,
+    summary_path: Path,
     out_dir: Path = DEFAULT_FIGURES_DIR,
 ) -> list[Path]:
     """Generate all 6 benchmark report PNG figures from ``benchmark_summary.json``.
 
     Args:
-        summary_path: Path to ``results/benchmark_summary.json``.
+        summary_path: Path to the external benchmark summary JSON.
         out_dir: Destination directory for generated PNG files.
 
     Returns:
         Ordered list of generated PNG file paths.
     """
     _configure_style()
+    out_dir.mkdir(parents=True, exist_ok=True)
     data = json.loads(Path(summary_path).read_text(encoding="utf-8"))
     return [
         plot_throughput_wallclock(data, out_dir),
@@ -829,7 +810,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Regenerate static PNG figures for the differentiable locomotion benchmark report."
     )
-    p.add_argument("--summary", type=Path, default=DEFAULT_SUMMARY_PATH)
+    p.add_argument("--summary", type=Path, required=True)
     p.add_argument("--out-dir", type=Path, default=DEFAULT_FIGURES_DIR)
     return p
 

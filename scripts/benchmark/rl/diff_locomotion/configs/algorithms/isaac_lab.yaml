@@ -3,12 +3,11 @@ runner: isaaclab
 method: isaac_lab
 provenance: official_isaaclab_v3_0_0_ga
 description: >-
-  External ecosystem anchor: unmodified official Isaac Lab v3.0.0-GA
-  (newton_mjwarp backend + RSL-RL PPO) trained uninterrupted with native
-  rewards, DR, and curriculum, then evaluated in a clean isolated 256-env
-  process using identical physical success thresholds (runners/isaaclab.py).
+  External reference using Isaac Lab v3.0.0 GA and RSL-RL PPO with native
+  rewards and training events. A separate process evaluates 256 scenes
+  with shared success thresholds (runners/isaac_ppo.py).
 
-# Exact CLI arguments mapped 1:1 to runners/isaaclab.py
+# Exact CLI arguments mapped 1:1 to runners/isaac_ppo.py
 cli_args:
   num_envs: 4096
   total_steps: 41287680

@@ -27,44 +27,27 @@ from __future__ import annotations
 
 import ast
 import dataclasses
-import importlib.util
 import json
 import math
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import torch
 
+from scripts.benchmark.rl.diff_locomotion import config as _config
+from scripts.benchmark.rl.diff_locomotion.algorithms.targets import (
+    annealed_target_step_rms,
+)
+from scripts.benchmark.rl.diff_locomotion.envs import robots as _robots
+from scripts.benchmark.rl.diff_locomotion.envs.rewards import (
+    compute_diff_smooth_v2_terms,
+    resolve_quad_diagonal_pairs,
+)
+from scripts.benchmark.rl.diff_locomotion.evaluation import plot_report as _plot_report
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PKG_ROOT = _REPO_ROOT / "scripts" / "benchmark" / "rl" / "diff_locomotion"
-
-
-def _load_isolated_module(module_name: str, file_path: Path):
-    """Load a pure-CPU module without triggering scripts.benchmark.rl.__init__ (dexsim)."""
-    spec = importlib.util.spec_from_file_location(module_name, file_path)
-    assert spec is not None and spec.loader is not None
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[module_name] = mod
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_rewards = _load_isolated_module(
-    "_diff_loco_rewards_isolated", _PKG_ROOT / "envs" / "rewards.py"
-)
-_robots = _load_isolated_module(
-    "_diff_loco_robots_isolated", _PKG_ROOT / "envs" / "robots.py"
-)
-_config = _load_isolated_module("_diff_loco_config_isolated", _PKG_ROOT / "config.py")
-_plot_report = _load_isolated_module(
-    "_diff_loco_plot_report_isolated", _PKG_ROOT / "evaluation" / "plot_report.py"
-)
-
-annealed_target_step_rms = _rewards.annealed_target_step_rms
-compute_diff_smooth_v2_terms = _rewards.compute_diff_smooth_v2_terms
-resolve_quad_diagonal_pairs = _rewards.resolve_quad_diagonal_pairs
 
 
 # ---------------------------------------------------------------------------
@@ -287,8 +270,8 @@ def test_diagonal_pair_name_resolution() -> None:
 
 
 def _extract_train_parser_dests() -> set[str]:
-    """Parse runners/train.py build_parser() via AST to extract all argparse dests."""
-    tree = ast.parse((_PKG_ROOT / "runners" / "train.py").read_text(encoding="utf-8"))
+    """Parse runners/options.py build_parser() via AST to extract all argparse dests."""
+    tree = ast.parse((_PKG_ROOT / "runners" / "options.py").read_text(encoding="utf-8"))
     dests: set[str] = set()
     for node in tree.body:
         if isinstance(node, ast.FunctionDef) and node.name == "build_parser":
@@ -314,10 +297,14 @@ def _extract_train_parser_dests() -> set[str]:
 
 
 def test_train_parser_keys_match_valid_config_keys() -> None:
-    """Ensure config.VALID_TRAIN_ARG_KEYS stays 1:1 with runners/train.py build_parser()."""
-    parser_dests = _extract_train_parser_dests() - {"algo_config", "suite_config"}
+    """Ensure config.VALID_TRAIN_ARG_KEYS stays 1:1 with runners/options.py build_parser()."""
+    parser_dests = _extract_train_parser_dests() - {
+        "algo_config",
+        "suite_config",
+        "case",
+    }
     assert parser_dests == set(_config.VALID_TRAIN_ARG_KEYS), (
-        f"Mismatch between train.py parser and config.VALID_TRAIN_ARG_KEYS: "
+        f"Mismatch between options.py parser and config.VALID_TRAIN_ARG_KEYS: "
         f"only_in_parser={sorted(parser_dests - _config.VALID_TRAIN_ARG_KEYS)}, "
         f"only_in_config={sorted(_config.VALID_TRAIN_ARG_KEYS - parser_dests)}"
     )
@@ -478,18 +465,54 @@ def test_package_imports_and_headers_valid() -> None:
 
 
 def test_benchmark_summary_json_and_plot_regeneration() -> None:
-    """Verify benchmark_summary.json schema and pure-CPU figure regeneration."""
-    summary_path = _PKG_ROOT / "results" / "benchmark_summary.json"
-    assert summary_path.exists(), f"Missing summary JSON: {summary_path}"
-    data = json.loads(summary_path.read_text(encoding="utf-8"))
-    assert data["protocol"]["num_envs"] == 4096
-    assert data["protocol"]["total_steps"] == 41_287_680
-    assert len(data["tasks"]["batch1_implicit_pd"]) == 7
-    assert len(data["tasks"]["batch2_explicit_actuators"]) == 5
+    """Render all historical plots from a complete, synthetic suite."""
+    suite = _config.load_suite_config("spec_v1_1")
+    tasks = suite["tasks"]
+    assert suite["protocol"]["num_envs"] == 4096
+    assert suite["protocol"]["total_steps"] == 41_287_680
+    assert len(tasks["batch1_implicit_pd"]) == 7
+    assert len(tasks["batch2_explicit_actuators"]) == 5
+    methods = ("cg_nablapo", "cg_shac", "ppo")
+    cell = dict(
+        train_sps_k=120,
+        train_wall_sec=340,
+        strict_pct=65,
+        curve=dict(
+            steps_m=[0, 20, 41.28], strict_mean=[0, 50, 65], strict_std=[0, 4, 2]
+        ),
+    )
+    point = dict(isaac_lab=cell, v1_1=dict.fromkeys(methods, cell))
+    labels = [t for batch in tasks.values() for t in batch]
+    scaling = {
+        str(b): dict(final_primary_pct=62, train_wall_sec=340)
+        for b in (256, 512, 1024, 2048, 4096)
+    }
+    pair = dict.fromkeys(
+        methods,
+        dict(nominal_pct=70, single_factor_pct=60, dexsim_pct=65, isaaclab_pct=51),
+    )
+    data = {
+        "macro": {
+            f"batch{b}_v1_{v}": dict.fromkeys((*methods, "isaac_lab"), cell)
+            for b in (1, 2)
+            for v in (0, 1)
+        },
+        "tasks": {group: dict.fromkeys(batch, point) for group, batch in tasks.items()},
+        "b_scaling": {
+            task: dict.fromkeys(methods[:2], scaling)
+            for task in labels
+            if task.startswith("go2_")
+        },
+        "robustness_v1_1": dict.fromkeys(labels, pair),
+        "isaac_fidelity_v1_1": dict.fromkeys(
+            [t for t in labels if "rough" not in t], pair
+        ),
+    }
     assert len(data["robustness_v1_1"]) == 12
     assert len(data["isaac_fidelity_v1_1"]) == 8
-
     with tempfile.TemporaryDirectory() as tmp_dir:
+        summary_path = Path(tmp_dir) / "summary.json"
+        summary_path.write_text(json.dumps(data), encoding="utf-8")
         generated = _plot_report.generate_all_figures(summary_path, Path(tmp_dir))
         assert len(generated) == 6
         for png in generated:

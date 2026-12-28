@@ -13,34 +13,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Pure-PyTorch, CUDA-Graph-safe minimal ``diff_smooth_v2`` velocity potential & annealing.
-
-Minimal principled revision over v1 ``diff_smooth``:
-  - Keeps 100% of Isaac Lab continuous tracking + regularization unchanged.
-  - Keeps Terms 2-5 of v1 ``diff_smooth`` (Gaussian multi-point sole clearance,
-    soft-height slide, smooth safety barrier, smooth undesired-contact clearance)
-    unchanged (with Spot clearance enabled too).
-  - Simplifies ONLY Term 1 from nested ``softplus((c0 - charb)/tau) + 0.25`` to an
-    unbounded, near-zero-undistorted Charbonnier potential + positive alive bonus:
-        r_pot = alive_bonus
-                - w_lin_pot * (sqrt(lin_err_sq + delta^2) - delta)
-                - w_ang_pot * (sqrt(ang_err_sq + delta^2) - delta)
-    Zero extra state buffers, zero per-terrain exceptions, zero extra heuristics.
-"""
+"""Torch rewards for velocity tracking, gait and smooth contact penalties."""
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 import torch
 import torch.nn.functional as F
 
+# Re-export the original schedule for users of the benchmark module.
+from ..algorithms.targets import annealed_target_step_rms as annealed_target_step_rms
+
+__all__ = [
+    "annealed_target_step_rms",
+    "compute_diff_smooth_v2_terms",
+    "compute_smooth_reward",
+    "resolve_quad_diagonal_pairs",
+]
+
 
 def resolve_quad_diagonal_pairs(
     foot_names: Sequence[str],
 ) -> tuple[tuple[int, int], tuple[int, int]]:
-    """Resolve diagonal quadruped foot index pairs ``((FL, RR), (FR, RL))`` by body name."""
+    """Match diagonal foot pairs by body name.
+
+    Args:
+        foot_names: Contact bodies in the order used by the reward.
+
+    Returns:
+        Front-left with rear-right and front-right with rear-left indices.
+    """
     if len(foot_names) != 4:
         return ((0, 3), (1, 2))
     slots: dict[str, int] = {}
@@ -67,30 +70,7 @@ def resolve_quad_diagonal_pairs(
     return ((0, 3), (1, 2))
 
 
-def annealed_target_step_rms(
-    update_idx: int,
-    *,
-    initial_rms: float,
-    final_rms: float | None,
-    total_updates: int,
-    anneal_start_frac: float = 0.30,
-) -> float:
-    """Cosine-anneal CG-NablaPO action target RMS step radius after warmup plateau."""
-    r0 = float(initial_rms)
-    if final_rms is None or total_updates <= 1:
-        return r0
-    r_min = float(final_rms)
-    if r_min >= r0:
-        return r0
-    p = min(max(float(update_idx) / float(total_updates - 1), 0.0), 1.0)
-    p0 = min(max(float(anneal_start_frac), 0.0), 0.999)
-    if p <= p0:
-        return r0
-    s = (p - p0) / max(1.0 - p0, 1e-8)
-    return r_min + 0.5 * (r0 - r_min) * (1.0 + math.cos(math.pi * s))
-
-
-def compute_diff_smooth_v2_terms(
+def compute_smooth_reward(
     *,
     r_cont_base: torch.Tensor,
     lin_err_sq: torch.Tensor,
@@ -116,19 +96,55 @@ def compute_diff_smooth_v2_terms(
     undesired_z_rel: torch.Tensor | None = None,
     w_undesired_raw: float = 0.0,
     h_undesired: float = 0.12,
+    softplus_potential: bool = False,
 ) -> torch.Tensor:
-    """Minimal stateless ``diff_smooth_v2`` reward (returns ``r_total_per_sec``)."""
+    """Add motion shaping to the task's continuous reward per second.
+
+    Args:
+        r_cont_base: Continuous tracking and joint terms.
+        lin_err_sq: Squared planar velocity error per scene.
+        ang_err_sq: Squared yaw-rate error per scene.
+        cmd_xy: Commanded planar velocity.
+        foot_z_rel: Foot heights relative to the terrain.
+        foot_swing_speed_xy: Mean speed of sole points per foot.
+        foot_contact_speed_xy: Foot speed weighted toward the lowest points.
+        root_clearance: Base height above terrain.
+        proj_grav_z: Vertical component of gravity in the body frame.
+        alive_bonus: Constant reward for the current step before time scaling.
+        w_lin_pot: Planar potential weight.
+        w_ang_pot: Yaw potential weight.
+        charb_delta: Smoothing radius of the Charbonnier error.
+        w_clearance: Swing reward weight. Zero disables the term.
+        z_tgt: Swing height target.
+        h_gate: Contact height for soft gating.
+        w_slide: Sliding penalty weight.
+        w_safe_barrier: Weight on root height and tilt penalties.
+        z_safe: Minimum target root height.
+        tilt_safe_cos: Minimum target upright cosine.
+        is_biped: Couple each foot's clearance to stance on the other foot.
+        undesired_z_rel: Heights of bodies subject to a contact penalty.
+        w_undesired_raw: Original contact weight.
+        h_undesired: Smooth clearance target for penalized bodies.
+        softplus_potential: Use the shifted Spec v1.0 potential.
+
+    Returns:
+        Per-scene rewards before multiplication by the control interval.
+    """
     delta = float(charb_delta)
     delta_sq = delta * delta
-    r_v2 = r_cont_base + float(alive_bonus)
-    if w_lin_pot > 0.0:
-        r_v2 = r_v2 - float(w_lin_pot) * (torch.sqrt(lin_err_sq + delta_sq) - delta)
-    if w_ang_pot > 0.0:
-        r_v2 = r_v2 - float(w_ang_pot) * (torch.sqrt(ang_err_sq + delta_sq) - delta)
+    total = r_cont_base + float(alive_bonus)
+    for err_sq, weight in ((lin_err_sq, w_lin_pot), (ang_err_sq, w_ang_pot)):
+        if weight <= 0.0:
+            continue
+        error = torch.sqrt(err_sq + delta_sq) - delta
+        if softplus_potential:
+            total = total + float(weight) * (0.2 * F.softplus((1.0 - error) / 0.2))
+        else:
+            total = total - float(weight) * error
 
     soft_con = torch.sigmoid((float(h_gate) - foot_z_rel) / 0.015)
 
-    # Term 2: identical Gaussian multi-point sole clearance as v1 (enabled for Spot too)
+    # Swing clearance uses the stance probability of the other foot on bipeds.
     num_feet = int(foot_z_rel.shape[-1])
     if w_clearance > 0.0:
         moving_f = torch.sigmoid(
@@ -139,25 +155,29 @@ def compute_diff_smooth_v2_terms(
         if is_biped and num_feet == 2:
             other_stance = torch.stack((soft_con[:, 1], soft_con[:, 0]), dim=-1)
             swing_clr = swing_clr * other_stance
-        r_v2 = r_v2 + float(w_clearance) * torch.mean(swing_clr, dim=-1) * moving_f
+        total = total + float(w_clearance) * torch.mean(swing_clr, dim=-1) * moving_f
 
-    # Term 3: identical soft-height gated foot slide penalty as v1
+    # Foot slip is weighted by the estimated contact probability.
     if w_slide != 0.0:
-        r_v2 = r_v2 + float(w_slide) * torch.sum(
+        total = total + float(w_slide) * torch.sum(
             foot_contact_speed_xy * soft_con, dim=-1
         )
 
-    # Term 4: identical smooth root-clearance & tilt safety barrier as v1
+    # Smooth root clearance and tilt barriers.
     if w_safe_barrier > 0.0:
         h_pen = F.softplus((float(z_safe) - root_clearance) / 0.04) * 0.04
         t_pen = F.softplus((float(tilt_safe_cos) - (-proj_grav_z)) / 0.05) * 0.05
-        r_v2 = r_v2 - float(w_safe_barrier) * (
+        total = total - float(w_safe_barrier) * (
             torch.square(h_pen) + torch.square(t_pen)
         )
 
-    # Term 5: identical smooth undesired-body clearance barrier as v1
+    # Penalize insufficient clearance on selected bodies.
     if undesired_z_rel is not None and w_undesired_raw != 0.0:
         u_pen = F.softplus((float(h_undesired) - undesired_z_rel) / 0.03) * 0.03
-        r_v2 = r_v2 - abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
+        total = total - abs(float(w_undesired_raw)) * 10.0 * torch.sum(u_pen, dim=-1)
 
-    return r_v2
+    return total
+
+
+# Preserve the original callable for Spec v1.1 users.
+compute_diff_smooth_v2_terms = compute_smooth_reward

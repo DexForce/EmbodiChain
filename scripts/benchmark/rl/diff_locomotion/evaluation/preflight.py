@@ -13,7 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ----------------------------------------------------------------------------
-"""Pre-Flight Unit Tests, Throughput Verification & Batch 1 Smoke Test."""
+"""Check installed solver options and asset paths before benchmarking."""
 
 from __future__ import annotations
 
@@ -25,10 +25,40 @@ from typing import Any
 
 import torch
 
+from ..config import load_suite_config
 from ..envs.actuators import ActuatorNetLSTMActuator
-from ..envs.env import IsaacVelocityDiffEnv
-from ..runners.train import build_loco_actor_critic
-from .metrics import evaluate_velocity_policy
+from ..envs.robots import get_task_spec, resolve_asset_path
+from ..envs.runtime import build_adjoint, runtime_versions
+
+
+def check_setup() -> dict[str, Any]:
+    """Check the constructor and assets without starting a simulation.
+
+    Returns:
+        Runtime versions and the files found for the suite.
+    """
+    for deterministic in (False, True):
+        build_adjoint(deterministic=deterministic)
+    spec = load_suite_config("spec_v1_1")
+    assets = set()
+    for group in spec["tasks"].values():
+        for task in group:
+            robot = get_task_spec(task)
+            assets.add(robot.asset_relpath)
+            cfg = robot.actuator_cfg or {}
+            if "network_file" in cfg:
+                assets.add(cfg["network_file"])
+    missing = []
+    for name in sorted(assets):
+        file = Path(resolve_asset_path(name))
+        if not file.is_file() or file.stat().st_size == 0:
+            missing.append(name)
+    if missing:
+        raise FileNotFoundError(
+            "Set EMBODICHAIN_DATA_DIR and DIFF_LOCO_ASSET_DIR. Missing files: "
+            + ", ".join(missing)
+        )
+    return {"versions": runtime_versions(), "assets": sorted(assets)}
 
 
 def test_lstm_truncated_bptt(device: torch.device) -> dict[str, Any]:
@@ -84,7 +114,9 @@ def test_lstm_truncated_bptt(device: torch.device) -> dict[str, Any]:
 
 
 def bench_det_and_hotpath(device: torch.device) -> list[dict[str, Any]]:
-    """Verify optimized B=4096 PPO env.step(), CG-SHAC/BPTT, and deterministic=True vs False."""
+    """Measure physics, environment stepping and eager backward at B=4096."""
+    from ..envs.env import IsaacVelocityDiffEnv
+
     rows: list[dict[str, Any]] = []
     cases = [
         ("go2_flat_implicit", 4096, False),
@@ -202,6 +234,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--device", type=str, default="cuda:0")
     p.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Check solver options and asset files without stepping.",
+    )
+    p.add_argument(
         "--out",
         type=str,
         default="outputs/diff_locomotion/smoke/preflight.json",
@@ -212,9 +249,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     args = build_parser().parse_args()
     dev = torch.device(args.device)
-    out: dict[str, Any] = {}
-    out["lstm_unit_test"] = test_lstm_truncated_bptt(dev)
-    out["batch1_smoke_and_det_ab"] = bench_det_and_hotpath(dev)
+    out = check_setup()
+    if not args.check_only:
+        out["lstm_unit_test"] = test_lstm_truncated_bptt(dev)
+        out["batch1_smoke_and_det_ab"] = bench_det_and_hotpath(dev)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")

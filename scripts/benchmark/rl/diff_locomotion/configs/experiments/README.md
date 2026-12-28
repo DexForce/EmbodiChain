@@ -1,0 +1,127 @@
+# Experiment index
+
+Use the [quickstart](../../README.md) to select a study and check its commands.
+[studies.yaml](studies.yaml) defines tasks, seeds and method labels.
+[variants.yaml](variants.yaml) maps each experimental label to its implementation
+and overrides. A study can refer to runs shared with another study.
+
+| Study | Comparison |
+| --- | --- |
+| `main` | Original CG-SHAC, modified SHAC (`robust`), PPO, CG-NablaPO*. Batch 1, seeds 11, 23, 37, 47, 59 |
+| `ref`, `explicit` | Spec v1.1, batches 1 and 2 including APG and the shared Isaac Lab reference |
+| `old`, `old2`, `model` | Spec v1.0, both batches and a separate Batch 1 comparison with SuperMimic |
+| `scaling` | Go2, seed 11, 256 to 4,096 environments. Reuses the 4,096-environment runs from `old` |
+| `startup`, `screen`, `pilot` | First 30, 300 or 300 updates. The pilot uses the first 300 updates of the full `std` run |
+| `fail`, `align`, `explore`, `ladder` | Startup on H1/G1 rough, common startup across algorithms, fixed exploration, cumulative SHAC changes |
+| `controls`, `stock` | One versus six actor fits, clipping and the effect of startup changes on CG-NablaPO* |
+| `cap` | Paired direction, step-size and clipping controls, seven tasks, seeds 11 and 23 |
+| `go2`, `matchgo`, `tuned` | Go2 step bound and clipping controls, then the robot-specific recipe on all tasks |
+| `hold`, `holdgo`, `clip` | Seeds 71 and 83. The last two comparisons restrict the tasks to Go2 |
+| `minibatch` | Instrumented CG-NablaPO* actor fitting, seven tasks, seeds 11, 23 and 37 |
+
+Unless overridden, the suite supplies seeds 11, 23 and 37. The standard
+`cg_shac` entry calls the SDK directly. `startup` uses the same update with
+extra diagnostics. Keep short runs separate from full-budget comparisons.
+The [historical cases](../suites/ablations.yaml) use `runners.train --case`.
+
+## SHAC controls
+
+| Arm | Difference from the preceding reference | Code |
+| --- | --- | --- |
+| `warmonly` | Starting at 5%, ramp actor and critic learning rates to their peaks over 20 windows, then apply cosine decay | [startup](../../experiments/startup.py) |
+| `direct` | Add to `warmonly` by retaining the advancing reset, command and observation-noise generator states after graph replay | [rollout](../../runners/rollout.py) |
+| `std` | After the `direct` update, restore the exploration standard deviation to 0.30. Preserve optimizer moments and joint gradient clipping | [strategy](../../runners/shac.py) |
+| `cap` | Shrink the `std` Adam proposal if necessary to satisfy the bound on changes in action means | [bounded step](../../algorithms/shac.py) |
+| `natural` | Keep the `cap` bound and replace Adam's direction with the damped action-metric solve | [action metric](../../algorithms/action_metric.py) |
+| `robust` | Add relative clipping to `natural` after the existing per-step limit. Each action derivative is capped at three times the full window's lower median length, including zero rows | [bounded step](../../algorithms/shac.py) |
+| `wide`, `natural40` | Double the peak bound from 0.020 to 0.040 for `robust` and `natural`, respectively | [variants](variants.yaml) |
+
+For the natural direction, let $J$ be the Jacobian of the policy means on
+fixed observations and $g$ the full parameter gradient for ascent. A rotating
+quarter of the rows $Q$ estimates the metric. Use 16 conjugate-gradient iterations
+on
+
+$$
+\left(\frac{J_Q^\top J_Q}{|Q|}+0.020I\right)d=g.
+$$
+
+The trial step limits the parameter norm to one and the predicted RMS action
+change to the scheduled bound. Measure the actual mean-action change over all
+rows and reduce the step until it fits. The bound ramps up for 20 windows,
+stays at its peak to 30% of training, then decays to 15% of that peak. This
+procedure commits one policy change per rollout. The `cap` control can only
+shorten Adam's proposal.
+
+`scaled` selects `wide` on implicit Go2 and `robust` elsewhere. `tuned` selects
+`natural40` on implicit Go2 and `robust` elsewhere. These aliases share the
+same biped runs. Treat a robot-specific recipe as a selected configuration.
+
+Short controls isolate the effect of detaching the bootstrap gradient (`stopv`),
+changing the first critic layer after normalization (`rebase`), gradual statistics
+(`slow`), lower actor or critic rates (`actor`, `critic`), a shrinking Adam update
+with learned noise (`radius`), and per-step absolute or median clipping (`abs1`,
+`med3`). [Window diagnostics](../../experiments/diagnostics.py) compare the same
+observations with old and new statistics. These traces describe a rerun.
+They cannot identify an unrecorded first failure in a prior run.
+
+## CG-NablaPO* controls
+
+[Target construction](../../algorithms/targets.py) clips finite positive-length
+derivatives at three times their lower median. It normalizes the displacement
+by the RMS over valid live rows. Both the initial mean and target are bounded
+at $\pm6$. Means outside that range receive a restoring target even with a zero
+adjoint. [Actor fitting](../../algorithms/fitting.py) optimizes the masked
+mean-squared error against fixed targets without repeating the physics rollout.
+
+`n6` adds the `direct` startup settings to the six-fit baseline. `n1` performs
+one fit under those same settings. `n6raw` disables relative clipping for
+six fits. The `minibatch` study uses the original CG-NablaPO* startup for all
+five arms, including an independent full-batch control.
+
+| Arm | Fits per rollout | Rows per fit | Sampling |
+| --- | ---: | ---: | --- |
+| `f6` | 6 | 65,536 | All |
+| `q6` | 6 | 16,384 | With replacement |
+| `f8` | 8 | 65,536 | All |
+| `q8` | 8 | 16,384 | With replacement |
+| `e8` | 8 | 8,192 | With replacement |
+
+The rollout has $4096\times16$ rows. With $K$ independent fits of $m$ draws
+from $N$ rows, the expected proportion seen at least once is
+$1-(1-1/N)^{Km}$. Compare `f6` with `q6` for batch size and `q6` with `q8`
+for fit count. The `q8` control matches the draw count and minibatch size in
+[NablaMimic, Table 18](https://arxiv.org/pdf/2611.39503v1#page=22).
+`e8` matches its ratio of draws to rollout rows. The task, rollout dimensions
+and optimizer settings differ.
+
+```bash
+pkg=scripts.benchmark.rl.diff_locomotion
+python -m "$pkg.experiments.plan" minibatch --task go2_flat_implicit --seed 11
+# After running the same plan with --execute
+python -m "$pkg.experiments.compare" minibatch --task go2_flat_implicit \
+    --seed 11 --reference f6 --runs
+```
+
+The planner rotates the order within each task and seed. The row sampler uses
+an independent generator per rollout. [Fit probes](../../experiments/fit_probe.py)
+measure costs, distinct rows and target error. Compare stage timings only among
+instrumented runs. The norm-check interval includes synchronization with the host.
+
+## Paired differences
+
+For matched multi-seed runs, add `--resamples 20000` to `experiments.compare`.
+This draws training seeds with replacement within each task and keeps the same
+draws for both methods. `sensitivity` contains the 2.5th and 97.5th percentiles,
+the range of per-seed means and the range after omitting each robot in turn.
+Robot families are grouped by the first component of the task identifier.
+The intervals describe the fixed benchmark tasks. They do not estimate
+performance on new robots. Missing metric pairs are excluded from sensitivity
+analysis for that metric as a whole.
+
+`train_at_budget` and `wall_at_budget` use the latest available checkpoint.
+Their `budget_auc` counterparts integrate the last observed success over time
+and assign zero before the first evaluation. Both clocks use `--seconds`.
+`all_drop` is the mean percentage reduction in squared target error per probe.
+`all_step` is the RMS movement as a percentage of the distance to the target.
+`all_projection` measures how far that movement proceeds along the target
+direction, relative to the target distance.

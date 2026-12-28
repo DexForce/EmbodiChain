@@ -20,7 +20,7 @@ All actuator models map desired joint positions ``q_des`` and current joint stat
 support and branchless state updates (no GPU->CPU syncs, safe for CUDA Graph
 capture and checkpoint replay).
 
-Implemented models (exact mathematical parity with Isaac Lab v3.0.0):
+Actuator models adapted from Isaac Lab v3.0.0:
 - ``IdealPDActuator``: explicit PD + symmetric box effort clamp.
 - ``DCMotorActuator``: four-quadrant linear torque-speed saturation envelope.
 - ``DelayedPDActuator``: per-environment configurable physics-step command delay.
@@ -32,32 +32,15 @@ Implemented models (exact mathematical parity with Isaac Lab v3.0.0):
 
 from __future__ import annotations
 
-import os
 import re
-from pathlib import Path
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-
-def _resolve_checkpoint_path(rel_or_abs: str) -> str:
-    p = Path(rel_or_abs)
-    if p.is_absolute() and p.exists():
-        return str(p)
-    roots = [
-        os.environ.get("DIFF_LOCO_ASSET_DIR", ""),
-        os.environ.get("EMBODICHAIN_DATA_DIR", ""),
-        str(Path.home() / ".cache" / "embodichain_data"),
-    ]
-    for root in roots:
-        if not root:
-            continue
-        cand = Path(root) / rel_or_abs
-        if cand.exists():
-            return str(cand)
-    return rel_or_abs
+from .robots import resolve_asset_path
 
 
 def _resolve_joint_param(
@@ -467,7 +450,7 @@ class ActuatorNetMLPActuator(DCMotorActuator):
             saturation_effort=saturation_effort,
             velocity_limit=velocity_limit,
         )
-        ckpt_path = _resolve_checkpoint_path(network_file)
+        ckpt_path = resolve_asset_path(network_file)
         jit_net = torch.jit.load(ckpt_path, map_location="cpu").eval()
         sd = jit_net.state_dict()
         self.register_buffer(
@@ -610,7 +593,7 @@ class ActuatorNetLSTMActuator(DCMotorActuator):
             velocity_limit=velocity_limit,
         )
         self.detach_hidden_grad = bool(detach_hidden_grad)
-        ckpt_path = _resolve_checkpoint_path(network_file)
+        ckpt_path = resolve_asset_path(network_file)
         jit_net = torch.jit.load(ckpt_path, map_location="cpu").eval()
         sd = jit_net.state_dict()
         self.register_buffer(

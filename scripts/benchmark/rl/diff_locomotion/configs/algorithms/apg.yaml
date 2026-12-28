@@ -5,8 +5,8 @@ provenance: embodichain_upstream
 description: >-
   Upstream EmbodiChain Critic-free Analytic Policy Gradient
   (APG + TruncatedBPTTStrategy(use_cuda_graph=True)) with continuous-state
-  H=16 rollouts, isolating the contribution of the value function as a 1:1
-  ablation against CG-SHAC.
+  H=16 rollouts and an actor-only policy. This comparison changes both the
+  value bootstrap and the policy construction.
 
 architecture:
   policy: ActorOnly (ELU MLP, hidden sizes from task spec in envs/robots.py)

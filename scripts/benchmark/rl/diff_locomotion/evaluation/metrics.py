@@ -30,13 +30,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 import torch
 import torch.nn as nn
 from tensordict import TensorDict
 
+from .scoring import summarize_learning_curve
+
+__all__ = ["evaluate_velocity_policy", "summarize_learning_curve"]
+
 if TYPE_CHECKING:
     from ..envs.env import IsaacVelocityDiffEnv
+    from .trajectory import Trajectory
 
 
 @torch.no_grad()
@@ -48,8 +52,15 @@ def evaluate_velocity_policy(
     num_scenes: int = 256,
     eval_seed: int = 9999,
     horizon: int | None = None,
+    trace: Trajectory | None = None,
 ) -> dict[str, float]:
     """Evaluate a deterministic policy on ``num_scenes`` held-out initial scenes."""
+    if trace is not None and (
+        env.num_envs != num_scenes or not env.record_tracking or trace.frames
+    ):
+        raise ValueError(
+            "A trajectory needs a fresh recording and one full evaluation batch."
+        )
     was_training = policy.training
     policy.eval()
     prev_noise = env.enable_obs_noise
@@ -111,7 +122,11 @@ def evaluate_velocity_policy(
                 action = out["action"].clamp(
                     -float(env.spec.action_clip), float(env.spec.action_clip)
                 )
+                if trace is not None and step_i == 0:
+                    trace.begin(obs, action)
                 obs, reward, terminated, truncated, info = env.step(action)
+                if trace is not None:
+                    trace.append(info, alive, terminated, truncated)
 
                 ep_ret = _safe_add(ep_ret, reward, alive)
                 raw_r = info.get("isaac_raw_reward", reward)
@@ -230,76 +245,6 @@ def evaluate_velocity_policy(
         out["eval_max_terrain_level_contiguous"] = float(max_lvl_contig)
         out["eval_max_terrain_level_any"] = float(max_lvl_any)
         out["eval_avg_level_success"] = avg_lvl_succ
-        out["eval_mean_terrain_level"] = float(sum(lvl_succs))
+        out["eval_sum_level_success"] = float(sum(lvl_succs))
+        out["eval_mean_terrain_level"] = float(tlevel.float().mean())
     return out
-
-
-def summarize_learning_curve(
-    records: list[dict[str, Any]],
-    *,
-    success_threshold: float = 0.80,
-    consecutive: int = 3,
-    drop_margin: float = 0.10,
-) -> dict[str, Any]:
-    """Compute sample/learning efficiency AUCs, time-to-threshold, and stability stats."""
-    if not records:
-        return {}
-    steps = np.array([float(r["env_steps"]) for r in records], dtype=np.float64)
-    walls = np.array([float(r["wall_sec"]) for r in records], dtype=np.float64)
-    succ = np.array([float(r["eval_success"]) for r in records], dtype=np.float64)
-    rets = np.array([float(r["eval_return"]) for r in records], dtype=np.float64)
-
-    def _norm_auc(x: np.ndarray, y: np.ndarray, *, anchor_zero: bool = False) -> float:
-        if anchor_zero and len(x) > 0 and x[0] > 0.0:
-            x = np.concatenate(([0.0], x))
-            y = np.concatenate(([0.0], y))
-        span = float(x[-1] - x[0])
-        if span <= 0.0:
-            return float(y[-1])
-        return float(np.trapezoid(y, x) / span)
-
-    # First index reaching `consecutive` consecutive evals >= success_threshold
-    streak = 0
-    reached_idx: int | None = None
-    for i, s in enumerate(succ):
-        if s >= success_threshold:
-            streak += 1
-            if streak >= consecutive and reached_idx is None:
-                reached_idx = i
-        else:
-            streak = 0
-
-    post_drops_below_th = 0
-    post_drops_major = 0
-    post_drop_events_80 = 0
-    if reached_idx is not None and reached_idx + 1 < len(succ):
-        after = succ[reached_idx + 1 :]
-        post_drops_below_th = int(np.sum(after < success_threshold))
-        post_drops_major = int(np.sum(after < (success_threshold - drop_margin)))
-        prev_ge = True
-        for s_val in after:
-            now_ge = bool(s_val >= success_threshold)
-            if prev_ge and not now_ge:
-                post_drop_events_80 += 1
-            prev_ge = now_ge
-
-    return {
-        "final_env_steps": int(steps[-1]),
-        "final_wall_sec": float(walls[-1]),
-        "final_success": float(succ[-1]),
-        "best_success": float(np.max(succ)),
-        "final_return": float(rets[-1]),
-        "best_return": float(np.max(rets)),
-        "sample_efficiency_auc": _norm_auc(steps, succ, anchor_zero=False),
-        "learning_efficiency_auc": _norm_auc(walls, succ, anchor_zero=True),
-        "steps_to_80pct_3x": (
-            int(steps[reached_idx]) if reached_idx is not None else None
-        ),
-        "wall_sec_to_80pct_3x": (
-            float(walls[reached_idx]) if reached_idx is not None else None
-        ),
-        "post_threshold_drops_below_80": post_drops_below_th,
-        "post_threshold_drops_below_70": post_drops_major,
-        "post_threshold_drop_events_below_80": post_drop_events_80,
-        "end_to_end_sps": float(steps[-1] / max(walls[-1], 1e-6)),
-    }

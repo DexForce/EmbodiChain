@@ -1,0 +1,44 @@
+# Names are the arm identifiers in the report's exported curves.
+# The benchmark suite supplies the environment and optimization defaults.
+warmonly: {method: cg_shac, warmup: 20}
+direct: &direct {method: cg_shac, warmup: 20, advance_rng: true}
+std: {<<: *direct, shac: {fixed_std: true}}
+cap:
+  <<: *direct
+  shac: {direction: adam, fixed_std: true, limit: 0.020}
+natural:
+  <<: *direct
+  shac: &natural {direction: natural, fixed_std: true, limit: 0.020, damping: 0.020, iterations: 16}
+robust:
+  <<: *direct
+  shac: {<<: *natural, relative_clip: 3.0}
+wide:
+  <<: *direct
+  shac: {<<: *natural, limit: 0.040, relative_clip: 3.0}
+natural40:
+  <<: *direct
+  shac: {<<: *natural, limit: 0.040}
+
+# Short controls retain the full learning-rate schedule.
+startup: {method: cg_shac}
+stopv: {method: cg_shac, shac: {startup: stop_value}}
+rebase: {method: cg_shac, shac: {startup: rebase}}
+slow: {method: cg_shac, shac: {startup: gradual}}
+actor: {<<: *direct, train_args: {actor_lr: 0.0002}}
+critic: {<<: *direct, train_args: {critic_lr: 0.0002}}
+radius: {<<: *direct, shac: {direction: radius}}
+abs1: {<<: *direct, train_args: {action_adjoint_max_norm: 1.0}}
+med3: {<<: *direct, shac: {step_median: true}}
+
+# Controls aligned with direct. All use the corrected replay and warmup.
+n6: &aligned {method: cg_nablapo, warmup: 20, advance_rng: true}
+n1: {<<: *aligned, train_args: {nabla_steps: 1}}
+n6raw: {<<: *aligned, train_args: {nabla_kappa: 0.0}}
+
+# Five independent reruns with the original startup behavior.
+# Every row sampler has a separate generator for each training window.
+f6: &fit {method: cg_nablapo, measure_fit: true, train_args: {nabla_steps: 6, nabla_minibatch_size: 0}}
+q6: {<<: *fit, train_args: {nabla_steps: 6, nabla_minibatch_size: 16384}}
+q8: {<<: *fit, train_args: {nabla_steps: 8, nabla_minibatch_size: 16384}}
+f8: {<<: *fit, train_args: {nabla_steps: 8, nabla_minibatch_size: 0}}
+e8: {<<: *fit, train_args: {nabla_steps: 8, nabla_minibatch_size: 8192}}
