@@ -42,6 +42,7 @@ from .contracts import (
     SceneSpec,
     ToleranceSpec,
     VALID_MODALITIES,
+    json_safe_value,
 )
 from .robots import builtin_robot_spec, canonical_robot_id
 
@@ -77,7 +78,9 @@ _VALID_TRACK_KINDS = frozenset(
 
 def stable_config_sha256(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest of a JSON-convertible object."""
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    raw = json.dumps(
+        json_safe_value(payload), sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
 
 

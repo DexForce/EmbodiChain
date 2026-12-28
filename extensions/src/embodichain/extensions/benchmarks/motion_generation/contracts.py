@@ -18,11 +18,18 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, replace
+from collections.abc import Mapping
+from dataclasses import MISSING, asdict, dataclass, field, replace
 import math
+import os
 from typing import Any, Literal
 
 import torch
+
+from embodichain.utils.configclass import (
+    _validate as _configclass_validate,
+    configclass,
+)
 
 GoalModality = Literal["joint", "position", "orientation", "pose"]
 ExecutionMode = Literal["offline", "online"]
@@ -56,7 +63,33 @@ __all__ = [
     "SceneSpec",
     "ToleranceSpec",
     "VALID_MODALITIES",
+    "json_safe_value",
 ]
+
+
+def json_safe_value(value: Any) -> Any:
+    """Recursively normalize arbitrary parameter payloads (including ``Path``) into JSON-safe types."""
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, os.PathLike):
+        return str(os.fspath(value))
+    if isinstance(value, Mapping):
+        return {str(k): json_safe_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe_value(v) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return [json_safe_value(v) for v in sorted(value, key=str)]
+    if isinstance(value, torch.Tensor):
+        return json_safe_value(value.detach().cpu().tolist())
+    item_fn = getattr(value, "item", None)
+    if callable(item_fn):
+        try:
+            return json_safe_value(item_fn())
+        except Exception:
+            pass
+    return str(value)
 
 
 def _check_finite_tuple(
@@ -155,7 +188,7 @@ class MotionLimitSpec:
         )
 
 
-@dataclass(frozen=True)
+@configclass
 class ToleranceSpec:
     """Goal arrival, rest, and clearance thresholds."""
 
@@ -167,7 +200,7 @@ class ToleranceSpec:
     min_env_clearance_m: float = 0.0
     limit_rel_tol: float = 5e-3
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
         for name in (
             "joint_rad",
             "position_m",
@@ -175,12 +208,36 @@ class ToleranceSpec:
             "stop_velocity_rad_s",
         ):
             val = getattr(self, name)
-            if not math.isfinite(val) or val <= 0.0:
+            if (
+                not isinstance(val, (int, float))
+                or not math.isfinite(val)
+                or val <= 0.0
+            ):
                 raise ValueError(f"{name} must be positive and finite")
         for name in ("min_self_clearance_m", "min_env_clearance_m", "limit_rel_tol"):
             val = getattr(self, name)
-            if not math.isfinite(val):
+            if not isinstance(val, (int, float)) or not math.isfinite(val):
                 raise ValueError(f"{name} must be finite")
+
+    def __post_init__(self) -> None:
+        if any(
+            getattr(self, name) is MISSING
+            for name in (
+                "joint_rad",
+                "position_m",
+                "orientation_rad",
+                "stop_velocity_rad_s",
+                "min_self_clearance_m",
+                "min_env_clearance_m",
+                "limit_rel_tol",
+            )
+        ):
+            return
+        self._check_invariants()
+
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
 
 
 @dataclass(frozen=True)
@@ -253,25 +310,34 @@ class AttachedSphere:
         object.__setattr__(self, "center_local_m", (c[0], c[1], c[2]))
 
 
-@dataclass(frozen=True)
+@configclass
 class SceneSpec:
     """Unified extrinsic obstacle & payload description (table + objects together)."""
 
-    scene_id: str
+    scene_id: str = MISSING  # type: ignore[assignment]
     primitives: tuple[PrimitiveObstacle, ...] = ()
     meshes: tuple[MeshObstacle, ...] = ()
     attached_spheres: tuple[AttachedSphere, ...] = ()
     esdf_path: str | None = None
 
-    def __post_init__(self) -> None:
-        if not self.scene_id:
+    def _check_invariants(self) -> None:
+        if not self.scene_id or not isinstance(self.scene_id, str):
             raise ValueError("scene_id must be non-empty")
-        object.__setattr__(self, "primitives", tuple(self.primitives))
-        object.__setattr__(self, "meshes", tuple(self.meshes))
-        object.__setattr__(self, "attached_spheres", tuple(self.attached_spheres))
+        self.primitives = tuple(self.primitives)
+        self.meshes = tuple(self.meshes)
+        self.attached_spheres = tuple(self.attached_spheres)
         ids = [p.id for p in self.primitives] + [m.id for m in self.meshes]
         if len(ids) != len(set(ids)):
             raise ValueError("Scene obstacle IDs must be unique")
+
+    def __post_init__(self) -> None:
+        if self.scene_id is MISSING:
+            return
+        self._check_invariants()
+
+    def validate(self) -> None:
+        _configclass_validate(self)
+        self._check_invariants()
 
     @property
     def has_obstacles(self) -> bool:
@@ -501,8 +567,21 @@ class MethodSummary:
     params: dict[str, Any] = field(default_factory=dict)
     env_checked_rows: int = 0
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "params", json_safe_value(dict(self.params)))
+        if self.execution_protocol is not None:
+            object.__setattr__(
+                self,
+                "execution_protocol",
+                json_safe_value(dict(self.execution_protocol)),
+            )
+
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        raw = asdict(self)
+        raw["params"] = json_safe_value(raw.get("params", {}))
+        if raw.get("execution_protocol") is not None:
+            raw["execution_protocol"] = json_safe_value(raw["execution_protocol"])
+        return raw
 
 
 @dataclass(frozen=True)

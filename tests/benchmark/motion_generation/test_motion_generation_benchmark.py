@@ -1734,3 +1734,98 @@ def test_round2_protocol_orthogonality_clearance_tolerances_asset_free_load_and_
                         .all()
                         .item()
                     )
+
+
+def test_path_params_export_and_nested_tolerance_scene_configclass_methods(
+    tmp_path: Path,
+) -> None:
+    """Verify Path values in MethodSpec.params serialize cleanly to summary.json and nested specs expose @configclass APIs."""
+    from dataclasses import MISSING
+
+    from embodichain.extensions.benchmarks.motion_generation import (
+        summarize_method_outcomes,
+        write_benchmark_artifacts,
+    )
+
+    loaded = load_suite("piper_smoke")[0]
+    # ToleranceSpec loaded from YAML supports validate(), to_dict(), and replace()
+    loaded.tolerances.validate()
+    tol_dict = loaded.tolerances.to_dict()
+    assert tol_dict["joint_rad"] == pytest.approx(0.01)
+    tighter_tol = loaded.tolerances.replace(joint_rad=0.005)
+    assert tighter_tol.joint_rad == pytest.approx(0.005)
+    assert loaded.tolerances.joint_rad == pytest.approx(0.01)
+
+    # SceneSpec supports MISSING sentinel + validate(), to_dict(), and replace()
+    incomplete_scene = SceneSpec()
+    assert incomplete_scene.scene_id is MISSING
+    with pytest.raises(TypeError):
+        incomplete_scene.validate()
+
+    scene = SceneSpec(
+        scene_id="cfg_scene",
+        primitives=(PrimitiveObstacle("ball", "sphere", (0.3, 0.0, 0.2), (0.04,)),),
+    )
+    scene.validate()
+    assert scene.to_dict()["scene_id"] == "cfg_scene"
+    renamed_scene = scene.replace(scene_id="cfg_scene_v2")
+    assert renamed_scene.scene_id == "cfg_scene_v2"
+    assert scene.scene_id == "cfg_scene"
+
+    # MethodSpec with raw pathlib.Path in params exports summary.json without TypeError
+    bundle_dir = tmp_path / "custom_bundle_dir"
+    spec_with_path = MethodSpec(
+        id="nmg_offline",
+        adapter="nmg_offline",
+        mode="offline",
+        params={"bundle_path": bundle_dir, "steps_per_goal": 40},
+    )
+    summary = summarize_method_outcomes(
+        "piper_smoke",
+        "piper",
+        spec_with_path,
+        (),
+        available=False,
+        unavailable_reason="synthetic path serialization test",
+    )
+    assert summary.params["bundle_path"] == str(bundle_dir)
+
+    suite = SuiteSpec(
+        name="path_export_suite",
+        robot_id="piper",
+        seed=7,
+        warmup_cases=0,
+        tolerances=tighter_tol,
+        tracks=(
+            TrackSpec(
+                id="reaching",
+                kind="reaching",
+                batch_size=2,
+                modalities=("joint",),
+                modes=("offline",),
+                scene=scene,
+            ),
+        ),
+        methods=(
+            MethodSpec(
+                id="toppra",
+                adapter="toppra",
+                mode="offline",
+                role="baseline",
+                params={"custom_log_path": tmp_path / "toppra_trace"},
+            ),
+        ),
+    )
+    suite.validate()
+    out_dir = tmp_path / "exported_report"
+    rep = run_benchmark(
+        [suite],
+        device="cpu",
+        corpus_root=tmp_path / "corpora",
+        output_dir=out_dir,
+    )
+    write_benchmark_artifacts(rep, out_dir / "copy")
+    exported_json = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+    assert exported_json["summaries"][0]["params"]["custom_log_path"] == str(
+        tmp_path / "toppra_trace"
+    )
