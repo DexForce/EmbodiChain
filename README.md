@@ -115,7 +115,7 @@ from the same checkout. See the [workspace guide](extensions/README.md).
 | `embodichain.extensions.playground` | Policy providers, scenarios and presentations. | [Playground sources](https://github.com/DexForce/EmbodiChain/tree/main/extensions/src/embodichain/extensions/playground) |
 | `embodichain.extensions.solvers` | Native physics deployment adapters. | [Solver adapters](extensions/src/embodichain/extensions/solvers/README.md) |
 | `embodichain.extensions.sensors` | Official sensor presets, including the nominal VLP-16 lidar. | [Sensor backend support](docs/source/overview/sim/sensors/backend_support.md) |
-| `embodichain.extensions.benchmarks` | Motion planning and Atomic Skill evaluation suites with scenarios, planner adapters, scoring, and reports. | [Benchmark suites and usage](extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md) |
+| `embodichain.extensions.benchmarks` | Motion-generation evaluation suites for offline planners and online controllers, with workloads, adapters, scoring, and reports. | [Benchmark suites and usage](extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md) |
 
 The core provides shared simulation, data, and learning infrastructure.
 Extensions build on those APIs for specific workflows. See each workflow's

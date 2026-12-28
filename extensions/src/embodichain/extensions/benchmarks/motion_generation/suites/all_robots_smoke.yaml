@@ -1,0 +1,9 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
+
+suites:
+- franka_smoke
+- piper_smoke
+- ur5_smoke
+- tianji_left_smoke
+- w1_smoke

@@ -14,18 +14,11 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Compatibility launcher for the packaged motion-generation benchmark."""
+"""CLI wrapper for Motion Generation Benchmark."""
 
 from __future__ import annotations
 
-from embodichain.extensions.benchmarks.motion_generation.cli import (
-    add_parser_arguments,
-    main,
-    run_all_benchmarks,
-    run_from_args,
-)
-
-__all__ = ["add_parser_arguments", "run_all_benchmarks", "run_from_args"]
+from embodichain.extensions.benchmarks.motion_generation.cli import main
 
 if __name__ == "__main__":
     main()
