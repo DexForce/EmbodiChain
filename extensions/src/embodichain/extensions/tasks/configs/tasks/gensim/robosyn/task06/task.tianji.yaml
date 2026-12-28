@@ -4,8 +4,7 @@ collection:
   max_attempts: 1
 environment:
   component: envs/default.yaml
-embodiment:
-  component: embodiments/tianji.yaml
+embodiment: embodiments/tianji.yaml
 evaluation:
   component: task_program/evaluation.yaml
 task_program:
