@@ -9,4 +9,4 @@ default_deployment: dynamics
 deployments:
   dynamics:
     config: env.yaml
-    note: Requires CUDA and a DexSim build with per-world static mocap and DexUni MuJoCo analytic adjoint support (MR !1815).
+    note: Requires CUDA and a DexSim build with the DexUni MuJoCo analytic adjoint.
