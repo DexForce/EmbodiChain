@@ -78,3 +78,44 @@ def test_prefill_warmup_and_resumed_fractional_update_credit():
     )
     assert restored.prefill_steps == 1 and restored.physical_transitions == 48
     assert restored.credit == pytest.approx(0.0)
+
+
+def test_online_model_only_phase_collects_and_resumes_at_the_switch():
+    cfg = OnlineModelBasedScheduleCfg(
+        warmup_updates=0,
+        updates_per_collect=0.5,
+        model_updates_per_cycle=3,
+        model_only_cycles=2,
+        switch_cycle=3,
+        later_model_updates=1,
+    )
+    schedule = OnlineModelBasedSchedule(cfg)
+    calls = []
+
+    def advance():
+        return schedule.step(
+            lambda: 8,
+            lambda: calls.append((schedule.cycles, schedule.batch_index))
+            or {"mse": 1.0},
+            lambda: {"reward": 2.0},
+        )
+
+    for _ in range(2):
+        assert advance() == {}
+        assert advance() == {"wm/mse": 1.0}
+    assert schedule.physical_transitions == 32 and schedule.policy_updates == 0
+    assert calls == [(i, j) for i in range(2) for j in range(3)]
+    for _ in range(3):
+        advance()
+    state = schedule.state_dict()
+    schedule = OnlineModelBasedSchedule(cfg)
+    schedule.load_state_dict(state)
+    assert advance() == {"wm/mse": 1.0, "apg/reward": 2.0}
+    assert (schedule.cycles, schedule.model_updates, schedule.policy_updates) == (
+        4,
+        10,
+        2,
+    )
+    assert calls[-2:] == [(2, 2), (3, 0)]
+    with pytest.raises(ValueError, match="progress"):
+        schedule.load_state_dict(dict(state, model_updates=6))

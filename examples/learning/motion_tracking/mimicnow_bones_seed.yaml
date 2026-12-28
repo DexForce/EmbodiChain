@@ -1,0 +1,16 @@
+# Timed G1 comparison. Pass the prepared training bank with --corpus.
+trainer:
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml
+  num_envs: 4096
+workflow:
+  preset: mimicnow
+  wm_only_cycles: 250
+  wm_batches: 10
+  wm_switch_cycle: 1500
+  wm_batches_after_switch: 4
+  checkpoint_every: 0
+  snapshot_every: 0
+  # Reuse the root/joint model input and layer-normalized SiLU network.
+  # Keep 2048-wide hidden layers, 0.625 drift and body-position supervision.
+  method:
+    world_model: {kind: structured, hidden_norm: layer}

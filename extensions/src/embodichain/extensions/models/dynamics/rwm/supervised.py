@@ -218,6 +218,7 @@ class RobotWorldModelObjective:
         predicted: torch.Tensor,
         target: torch.Tensor,
         weights: torch.Tensor | None = None,
+        positions: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         error = model.state_error(predicted, target)
         scale = model.error_scale()
@@ -235,7 +236,7 @@ class RobotWorldModelObjective:
             weighted = (per_feature * weights).mean(-1)
         if isinstance(model, KinematicWorldModel) and model.cfg.body_loss:
             weighted = weighted + model.cfg.body_loss * model._body_error(
-                predicted, target
+                predicted, target, positions
             )
         return squared, weighted
 
@@ -251,17 +252,30 @@ class RobotWorldModelObjective:
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         """Compile the full autoregression and backward without masked indexing."""
         predictions = []
+        origins = []
+        reuse = isinstance(model, KinematicWorldModel) and model._reuse_body_positions
         for index in range(actions.shape[1]):
-            state = model(
-                state,
-                actions[:, index],
-                None if contexts is None else contexts[:, index],
-            )
+            context = None if contexts is None else contexts[:, index]
+            if reuse and index:
+                # This step's input is the previous prediction. Keep both uses
+                # on the same autograd graph, local to this window.
+                with torch.autocast(state.device.type, enabled=False):
+                    features, links = model._features_and_positions(state)
+                    origins.append(links.index_select(-2, model.body_indices))
+                state = model(state, actions[:, index], context, features=features)
+            else:
+                state = model(state, actions[:, index], context)
             predictions.append(state)
         predicted = torch.stack(predictions, 1).flatten(0, 1)
         target = target.flatten(0, 1)
         with torch.autocast(state.device.type, enabled=False):
-            squared, weighted = self._step_losses(model, predicted, target, weights)
+            positions = None
+            if reuse:
+                origins.append(model._positions(state))
+                positions = torch.stack(origins, 1).flatten(0, 1)
+            squared, weighted = self._step_losses(
+                model, predicted, target, weights, positions
+            )
             count = actions.shape[0] * (
                 actions.shape[1] if self.temporal_reduction == "mean" else 1
             )

@@ -77,7 +77,7 @@ def _prepare(
     validate_recipe(recipe, resolved.gym)
     rate = flow["updates_per_collect"]
     if updates is not None:
-        target = math.ceil(updates / rate - 1e-12)
+        target = math.ceil((updates + flow.get("wm_only_cycles", 0)) / rate - 1e-12)
     else:
         target = flow["collections"] if collections is None else collections
     if not 1 <= target <= flow["collections"]:

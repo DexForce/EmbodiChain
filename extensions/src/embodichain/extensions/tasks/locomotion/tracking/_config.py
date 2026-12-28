@@ -54,6 +54,9 @@ _OPTIONAL = {
     "learning_mode": "online",
     "wm_checkpoint": "",
     "first_eval": 0,
+    "wm_only_cycles": 0,
+    "wm_switch_cycle": 0,
+    "wm_batches_after_switch": 0,
     "eval_cap": 0,
 }
 
@@ -387,6 +390,20 @@ def validate_recipe(config: dict, gym: dict) -> None:
     if type(clip) not in (int, float) or not math.isfinite(clip) or clip < 0:
         raise ValueError("action_adjoint_max_norm must be finite and nonnegative")
     fixed = w.get("learning_mode") == "fixed_world_model"
+    switch = w.get("wm_switch_cycle", 0)
+    later = w.get("wm_batches_after_switch", 0)
+    initial = w.get("wm_only_cycles", 0)
+    if (
+        min(switch, later, initial) < 0
+        or bool(switch) != bool(later)
+        or (fixed and (switch or initial))
+        or (
+            initial
+            and initial
+            >= math.floor(w["collections"] * w["updates_per_collect"] + 1e-12)
+        )
+    ):
+        raise ValueError("Invalid online world model schedule")
     if (
         w["kind"] not in ("test", "convergence")
         or w.get("learning_mode", "online") not in ("online", "fixed_world_model")

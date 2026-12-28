@@ -59,6 +59,7 @@ def trainer_config(flow: dict) -> DifferentiableTrainerCfg:
     """Use the same complete-horizon APG settings for all robots."""
     return DifferentiableTrainerCfg(
         rollout_mode="complete",
+        use_cuda_graph=flow.get("execution", {}).get("policy_cuda_graph", False),
         segment_length=flow["horizon"],
         deterministic_actions=True,
         action_adjoint_max_norm=flow.get("action_adjoint_max_norm", 0.0),

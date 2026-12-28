@@ -50,7 +50,14 @@ class ProgressClock:
         self.peak = 0
         self.t0 = self.t1 = None
         self.fallback = max(
-            1, math.ceil(flow["collections"] * flow["updates_per_collect"] * 0.8)
+            1,
+            math.ceil(
+                (
+                    flow["collections"] * flow["updates_per_collect"]
+                    - flow.get("wm_only_cycles", 0)
+                )
+                * 0.8
+            ),
         )
 
     def observe(self, course: Any, updates: int, first: int, wall_limit: float) -> None:
@@ -152,6 +159,7 @@ class Practice:
         self.adaptive = method["lr_schedule"]["adaptive"]
         self.wall_fallback = math.inf
         self.deadline = math.inf
+        self.screen_estimate = 30.0
         self.starts = None
         if any(v for k, v in method["starts"].items() if k.endswith("_share")):
             source_ids = None
@@ -195,7 +203,7 @@ class Practice:
         if (
             not cfg.every
             or (not self.clock.t0 if triggered else updates < cfg.first)
-            or time.perf_counter() >= self.deadline
+            or time.perf_counter() + self.screen_estimate + 12.0 >= self.deadline
             or (self.last_screen and updates - self.last_screen < cfg.every)
         ):
             return
@@ -212,6 +220,7 @@ class Practice:
             self.starts.risk.copy_(outcome.risk)
         failures = int((outcome.risk > 1).sum())
         elapsed = time.perf_counter() - start
+        self.screen_estimate = elapsed
         session.phase_times["screen"] += elapsed
         self.last_screen = updates
         session.record(

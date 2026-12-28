@@ -46,7 +46,7 @@ from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearn
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from ..._storage.checkpoint import evaluation_weights
 from .ema import update_ema
-from .execution import run_graph, stage_path, compile_path
+from .execution import stage_path, compile_path
 
 __all__: list[str] = []
 
@@ -121,7 +121,9 @@ class _GraphWorldLearner(SupervisedLearner):
                 torch.autograd.grad(loss, parameters),
             )
 
-        return CUDAGraphCallable(gradients, device=device, use_capture_guards=False)
+        return CUDAGraphCallable(
+            gradients, device=device, use_capture_guards=False, isolated_workspace=True
+        )
 
     def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
         state = batch.inputs["initial_state"]
@@ -130,9 +132,7 @@ class _GraphWorldLearner(SupervisedLearner):
             return super()._loss_and_backward(batch)
         if self._graph is None:
             self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = run_graph(
-            self._graph,
-            state.device,
+        loss, first, last, position, grads = self._graph(
             state,
             batch.inputs["actions"],
             batch.inputs["contexts"],
@@ -203,6 +203,9 @@ class OnlineWorld(ABC):
                 warmup_updates=flow.get("warmup_updates", 0),
                 updates_per_collect=flow["updates_per_collect"],
                 model_updates_per_cycle=flow["wm_batches"],
+                model_only_cycles=flow.get("wm_only_cycles", 0),
+                switch_cycle=flow.get("wm_switch_cycle", 0),
+                later_model_updates=flow.get("wm_batches_after_switch", 0),
             )
         )
 
@@ -219,7 +222,16 @@ class OnlineWorld(ABC):
             return stage_path(
                 execution["optimizer_cuda_graph"],
                 device,
-                getattr(optimizer, "graph_status", "eager (no Muon group)"),
+                getattr(optimizer, "graph_status", "eager (native optimizer)"),
+            )
+
+        def policy_path(owner: Any, attribute: str) -> str:
+            if not self._actor_stepped:
+                return "not_run"
+            return stage_path(
+                execution["policy_cuda_graph"],
+                device,
+                getattr(owner, attribute, "eager"),
             )
 
         return dict(
@@ -246,6 +258,11 @@ class OnlineWorld(ABC):
                 self.algorithm.optimizer, self._actor_stepped
             ),
             world_model_optimizer=optimizer_path(self.learner.optimizer, fitted),
+            actor_backward=policy_path(
+                self.trainer.bptt_strategy if self._actor_stepped else None,
+                "actor_graph_status",
+            ),
+            critic=policy_path(self.algorithm, "critic_graph_status"),
         )
 
     def evaluation_weights(self) -> dict[str, Any]:
@@ -294,8 +311,8 @@ class OnlineWorld(ABC):
             refresh = self.learner.num_updates % self.norm_update_every == 0
         else:
             refresh = (
-                self.schedule.policy_updates % self.norm_update_every == 0
-                and (self.schedule.model_updates - warmup) % cfg["wm_batches"] == 0
+                self.schedule.cycles % self.norm_update_every == 0
+                and self.schedule.batch_index == 0
             )
         if refresh:
             fields = ["state", "action", "next_state"]

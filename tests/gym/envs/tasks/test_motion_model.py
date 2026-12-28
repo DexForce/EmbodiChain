@@ -49,20 +49,26 @@ URDF = """<robot name="one"><link name="base"/><link name="tip"/>
 <origin xyz="1 0 0"/><axis xyz="0 0 1"/><limit lower="-2" upper="2"/></joint></robot>"""
 
 
-def make_env(noise=False, compile_mode=None, actor_cost=None):
+def make_env(noise=False, compile_mode=None, actor_cost=None, device="cpu"):
     qpos = np.zeros((8, 8), dtype=np.float32)
     qpos[:, 2] = 1
     qpos[:, 6] = 1
     motion = MotionLibrary(
-        qpos, np.zeros((8, 7), dtype=np.float32), [8], ["stand"], ["joint"], 50
+        qpos,
+        np.zeros((8, 7), dtype=np.float32),
+        [8],
+        ["stand"],
+        ["joint"],
+        50,
+        device=device,
     )
-    kin = TreeKinematics(URDF, ["joint"])
+    kin = TreeKinematics(URDF, ["joint"], device=device)
     task = MotionTrackingTask(
         kin,
-        torch.zeros(1),
-        torch.ones(1) * 0.5,
-        torch.tensor([[-1.0, 1.0]]),
-        torch.ones(1),
+        torch.zeros(1, device=device),
+        torch.ones(1, device=device) * 0.5,
+        torch.tensor([[-1.0, 1.0]], device=device),
+        torch.ones(1, device=device),
         ["base", "tip"],
         MotionTrackingCfg(history_steps=2, future_offsets=(1, 2)),
     )
@@ -75,10 +81,10 @@ def make_env(noise=False, compile_mode=None, actor_cost=None):
             context_dim=5,
             hidden_dims=(16, 16),
         ),
-    )
+    ).to(device)
     env = MotionModelEnv(
         2,
-        "cpu",
+        device,
         model=wm,
         motion=motion,
         task=task,
@@ -91,18 +97,18 @@ def make_env(noise=False, compile_mode=None, actor_cost=None):
             compile_mode=compile_mode,
         ),
     )
-    frame = torch.tensor([0, 6])
+    frame = torch.tensor([0, 6], device=device)
     state = motion.frame(frame)
-    prev = torch.zeros(2, 1)
+    prev = torch.zeros(2, 1, device=device)
     starts = MotionModelStart(
         pack_robot_state(state),
-        torch.zeros(2, 5),
+        torch.zeros(2, 5, device=device),
         frame,
         task.observation(state, prev, torch.zeros_like(prev))[:, None].expand(
             -1, 2, -1
         ),
         prev,
-        torch.ones(2, dtype=torch.bool),
+        torch.ones(2, dtype=torch.bool, device=device),
     )
     env.set_starts(starts)
     return env, wm
@@ -1016,6 +1022,97 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
     torch.testing.assert_close(
         replay_norm.variance, full_norm.variance, rtol=1e-4, atol=1e-6
     )
+
+
+@pytest.mark.gpu
+def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates():
+    """Compare real warmup, capture and replay across a curriculum switch."""
+    if not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    from dataclasses import replace
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    def run(graph):
+        torch.manual_seed(17)
+        device = torch.device("cuda:0")
+        env, wm = make_env(noise=True, device=device)
+        env.cfg.action_noise = 0.03
+        start = env._start
+        policy = MotionTrackingPolicy(
+            MotionTrackingPolicyCfg(
+                history_dim=env.task.observation_dim * env.task.cfg.history_steps,
+                goal_dim=env.task.goal_dim,
+                critic_dim=env.single_observation_space["critic"].shape[0],
+                action_dim=1,
+                latent_dim=4,
+                encoder_hidden=(8,),
+                decoder_hidden=(8,),
+                critic_hidden=(8,),
+                twin_critic=True,
+            ),
+            device=device,
+        )
+        algo = APGActorCritic(
+            APGActorCriticCfg(
+                device=str(device),
+                critic_epochs=1,
+                critic_minibatches=2,
+                update_critic_normalization=True,
+            ),
+            policy,
+        )
+        trainer = DifferentiableTrainer(
+            DifferentiableTrainerCfg(
+                rollout_mode="complete",
+                deterministic_actions=True,
+                use_cuda_graph=graph,
+                action_adjoint_max_norm=0.01,
+                rollout_seed=5,
+            ),
+            env,
+            policy,
+            algo,
+        )
+        history = []
+        with frozen_world_model(wm):
+            for i in range(9):
+                if i == 4:
+                    # A hard failure affects soft survival and the cost but
+                    # never resets a fixed-horizon motion-model trajectory.
+                    start.state[0, 2] += env.task.cfg.height_threshold + 0.02
+                valid = start.valid.clone()
+                if i in (3, 5, 7):
+                    valid[1] = False  # Odd number of rows, unequal minibatches.
+                env.start_provider = lambda: replace(
+                    start,
+                    context=start.context + 0.01 * i,
+                    valid=valid & (i < 8),
+                )
+                env.actor_cost.failure_weight = 3.0 if i >= 4 else 0.0
+                algo.critic_optimizer.param_groups[0]["lr"] *= 0.9
+                metrics = trainer.update_once()
+                assert metrics["critic_updates"] == (2 if i < 8 else 0)
+                if graph and i in (3, 7):
+                    assert trainer.bptt_strategy.actor_graph_status == "cuda_graph"
+                    assert algo.critic_graph_status == "cuda_graph"
+                history.append(
+                    {k: v for k, v in metrics.items() if k != "critic_seconds"}
+                )
+        assert all(p.grad is None for p in wm.parameters())
+        return history, policy.state_dict(), env.detach_state()
+
+    expected, weights, obs = run(False)
+    actual, graph_weights, graph_obs = run(True)
+    for a, b in zip(actual, expected, strict=True):
+        assert a == pytest.approx(b, rel=1e-4, abs=1e-6)
+    for name, tensor in weights.items():
+        if isinstance(tensor, torch.Tensor):
+            torch.testing.assert_close(
+                graph_weights[name], tensor, rtol=1e-4, atol=1e-6
+            )
+    for field in ("policy", "critic"):
+        torch.testing.assert_close(graph_obs[field], obs[field], rtol=1e-4, atol=1e-6)
 
 
 @pytest.mark.gpu

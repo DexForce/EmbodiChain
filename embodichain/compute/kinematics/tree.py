@@ -159,7 +159,7 @@ class TreeKinematics:
         self.position_limits = torch.tensor(
             [limits[n] for n in self.joint_names], device=self.device, dtype=dtype
         )
-        self._positions = torch.tensor(positions, device=self.device, dtype=dtype)
+        offsets = torch.tensor(positions, device=self.device, dtype=dtype)
         # URDF fixed-axis roll/pitch/yaw equals intrinsic ZYX with reversed angles.
         self._rotations = matrix_from_euler(
             torch.tensor(angles, device=self.device, dtype=dtype).flip(-1), "ZYX"
@@ -172,9 +172,10 @@ class TreeKinematics:
         ):
             raise ValueError("Movable joint axes must be nonzero")
         self._axes = axes_tensor / norms.clamp_min(1e-12)
-        self._slides = torch.tensor(slides, device=self.device, dtype=dtype)
+        slide = torch.tensor(slides, device=self.device, dtype=dtype)
+        self._revolute = 1 - slide
         self._joint_ids = torch.tensor(joint_ids, device=self.device, dtype=torch.long)
-        self._parent_axes = (self._rotations @ self._axes.unsqueeze(-1)).squeeze(-1)
+        parent_axes = (self._rotations @ self._axes.unsqueeze(-1)).squeeze(-1)
         x, y, z = self._axes.unbind(-1)
         zero = torch.zeros_like(x)
         self._axis_skew = torch.stack(
@@ -187,14 +188,20 @@ class TreeKinematics:
         level_order = [0]
         for level in range(1, max(depth) + 1):
             selected = [i for i, d in enumerate(depth) if d == level]
+            children = torch.tensor(selected, device=self.device)
+            parents = torch.tensor(
+                [previous_level.index(parent[i]) for i in selected], device=self.device
+            )
+            # Geometry and permutations are constant across all FK calls.
             self._levels.append(
-                tuple(
-                    torch.tensor(a, device=self.device, dtype=torch.long)
-                    for a in (
-                        selected,
-                        [previous_level.index(parent[i]) for i in selected],
-                        [joint_ids[i] for i in selected],
-                    )
+                (
+                    children,
+                    parents,
+                    self._joint_ids[children],
+                    offsets[children],
+                    parent_axes[children],
+                    slide[children],
+                    self._revolute[children],
                 )
             )
             level_order.extend(selected)
@@ -225,25 +232,57 @@ class TreeKinematics:
         Linear velocities refer to link origins, including the floating root.
         Returned tensors own their storage and retain the input computation graph.
         """
-        batch = qpos.shape[:-1]
         if (
-            qpos.shape[-1] != len(self.joint_names)
-            or qvel.shape != qpos.shape
-            or position.shape != (*batch, 3)
-            or rotation.shape != (*batch, 3, 3)
+            qvel.shape != qpos.shape
             or linear_velocity.shape != position.shape
             or angular_velocity.shape != position.shape
         ):
             raise ValueError("Inconsistent root/joint batch shapes")
-        values = (position, rotation, qpos, linear_velocity, angular_velocity, qvel)
-        if any(x.device != self.device or x.dtype != self.dtype for x in values):
+        velocities = (linear_velocity, angular_velocity, qvel)
+        if any(x.device != self.device or x.dtype != self.dtype for x in velocities):
+            raise ValueError("Kinematics inputs must share model device and dtype")
+        p, r, v, w = self._propagate(position, rotation, qpos, velocities)
+        return LinkKinematics(
+            torch.cat(p, -2).index_select(-2, self._link_order),
+            torch.cat(r, -3).index_select(-3, self._link_order),
+            torch.cat(v, -2).index_select(-2, self._link_order),
+            torch.cat(w, -2).index_select(-2, self._link_order),
+        )
+
+    def positions(
+        self, position: torch.Tensor, rotation: torch.Tensor, qpos: torch.Tensor
+    ) -> torch.Tensor:
+        """Return differentiable world link origins without propagating velocities.
+
+        Uses the same batch dimensions, joint order and link order as :meth:`evaluate`.
+        """
+        p, _, _, _ = self._propagate(position, rotation, qpos, None)
+        return torch.cat(p, -2).index_select(-2, self._link_order)
+
+    def _propagate(
+        self,
+        position: torch.Tensor,
+        rotation: torch.Tensor,
+        qpos: torch.Tensor,
+        velocities: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None,
+    ) -> tuple[list[torch.Tensor], ...]:
+        batch = qpos.shape[:-1]
+        if (
+            qpos.shape[-1] != len(self.joint_names)
+            or position.shape != (*batch, 3)
+            or rotation.shape != (*batch, 3, 3)
+        ):
+            raise ValueError("Inconsistent root/joint batch shapes")
+        if any(
+            x.device != self.device or x.dtype != self.dtype
+            for x in (position, rotation, qpos)
+        ):
             raise ValueError("Kinematics inputs must share model device and dtype")
         # The final column supplies zero motion to fixed joints.
         q = torch.cat((qpos, torch.zeros_like(qpos[..., :1])), -1)
-        dq = torch.cat((qvel, torch.zeros_like(qvel[..., :1])), -1)
         # Axes are constant and already normalized. Evaluate joint rotations
         # together; only the parent-to-child propagation depends on tree depth.
-        angles = q.index_select(-1, self._joint_ids) * (1 - self._slides)
+        angles = q.index_select(-1, self._joint_ids) * self._revolute
         local_rotation = (
             self._identity
             + angles.sin()[..., None, None] * self._axis_skew
@@ -252,34 +291,30 @@ class TreeKinematics:
         )
         relative_rotation = matrix_product(self._rotations, local_rotation)
         p, r = [position.unsqueeze(-2)], [rotation.unsqueeze(-3)]
-        v, w = [linear_velocity.unsqueeze(-2)], [angular_velocity.unsqueeze(-2)]
-        for children, parents, joints in self._levels:
+        v, w = [], []
+        if velocities is not None:
+            linear, angular, qvel = velocities
+            v.append(linear.unsqueeze(-2))
+            w.append(angular.unsqueeze(-2))
+            dq = torch.cat((qvel, torch.zeros_like(qvel[..., :1])), -1)
+        for children, parents, joints, offsets, axes, slide, revolute in self._levels:
             parent_r = r[-1].index_select(-3, parents)
-            slide = self._slides[children]
-            coordinate = q.index_select(-1, joints)
-            velocity = dq.index_select(-1, joints)
-            axis_world = matrix_vector_product(parent_r, self._parent_axes[children])
-            translation = matrix_vector_product(
-                parent_r, self._positions[children]
-            ) + axis_world * (coordinate * slide).unsqueeze(-1)
-            child_p = p[-1].index_select(-2, parents) + translation
-            child_r = matrix_product(
-                parent_r, relative_rotation.index_select(-3, children)
+            axis_world = matrix_vector_product(parent_r, axes)
+            translation = matrix_vector_product(parent_r, offsets) + axis_world * (
+                q.index_select(-1, joints) * slide
+            ).unsqueeze(-1)
+            p.append(p[-1].index_select(-2, parents) + translation)
+            r.append(
+                matrix_product(parent_r, relative_rotation.index_select(-3, children))
             )
+            if velocities is None:
+                continue
+            velocity = dq.index_select(-1, joints)
             parent_w = w[-1].index_select(-2, parents)
-            child_v = (
+            v.append(
                 v[-1].index_select(-2, parents)
                 + torch.cross(parent_w, translation, dim=-1)
                 + axis_world * (velocity * slide).unsqueeze(-1)
             )
-            child_w = parent_w + axis_world * (velocity * (1 - slide)).unsqueeze(-1)
-            p.append(child_p)
-            r.append(child_r)
-            v.append(child_v)
-            w.append(child_w)
-        return LinkKinematics(
-            torch.cat(p, -2).index_select(-2, self._link_order),
-            torch.cat(r, -3).index_select(-3, self._link_order),
-            torch.cat(v, -2).index_select(-2, self._link_order),
-            torch.cat(w, -2).index_select(-2, self._link_order),
-        )
+            w.append(parent_w + axis_world * (velocity * revolute).unsqueeze(-1))
+        return p, r, v, w

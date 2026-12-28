@@ -13,6 +13,8 @@ from typing import Any
 import torch
 from torch import nn
 
+from embodichain.utils.cuda_graph import CUDAGraphCallable
+
 __all__: list[str] = []
 
 
@@ -24,6 +26,38 @@ def _project(
     if 1 in bases:
         value = value @ (bases[1].T if inverse else bases[1])
     return value
+
+
+def _direction(
+    state: dict[str, Any],
+    gradient: torch.Tensor,
+    group: dict[str, Any],
+    inverse_bias: tuple[torch.Tensor, torch.Tensor] | None = None,
+) -> torch.Tensor:
+    beta1, beta2 = group["betas"]
+    bases = state["bases"]
+    mean = state["mean"].lerp_(gradient, 1 - beta1)
+    variance = state["variance"].lerp_(_project(gradient, bases).square(), 1 - beta2)
+    numerator = _project(mean, bases)
+    if inverse_bias is None:
+        numerator = numerator / (1 - beta1 ** state["step"])
+        corrected = variance / (1 - beta2 ** state["step"])
+    else:
+        numerator = numerator * inverse_bias[0]
+        corrected = variance * inverse_bias[1]
+    denominator = corrected.sqrt().add_(group["eps"])
+    return _project(numerator / denominator, bases, inverse=True)
+
+
+def _state_storage(state: dict[str, Any]) -> tuple:
+    """Identify the buffers read and mutated directly by a captured update."""
+    tensors = (
+        state["mean"],
+        state["variance"],
+        *state["bases"].values(),
+        *state["grams"].values(),
+    )
+    return tuple((t.data_ptr(), t.stride()) for t in tensors)
 
 
 class ActorSOAP(torch.optim.Optimizer):
@@ -44,6 +78,7 @@ class ActorSOAP(torch.optim.Optimizer):
         *,
         precondition_every: int = 50,
         encoder_lr_multiplier: float = 0.1,
+        use_cuda_graph: bool = False,
     ) -> None:
         if (
             not isinstance(optimizer, torch.optim.Adam)
@@ -85,10 +120,23 @@ class ActorSOAP(torch.optim.Optimizer):
                 precondition_every=precondition_every,
             ),
         )
+        self._use_cuda_graph = use_cuda_graph
+        self._graph: CUDAGraphCallable | None = None
+        if use_cuda_graph:
+            self.register_load_state_dict_post_hook(ActorSOAP._reset_graph)
+
+    def _reset_graph(self) -> None:
+        self._graph = None
+        self.graph_status = "eager (restored)"
 
     @staticmethod
     def _update_factors(
-        state: dict[str, Any], g: torch.Tensor, rate: float, refresh: bool
+        state: dict[str, Any],
+        g: torch.Tensor,
+        rate: float,
+        refresh: bool,
+        *,
+        reuse_storage: bool = False,
     ) -> None:
         for axis, gram in state["grams"].items():
             flat = g if axis == 0 else g.T
@@ -118,23 +166,105 @@ class ActorSOAP(torch.optim.Optimizer):
                 # under a nonzero projected first moment.
                 overlap = (next_basis.T @ basis).square_()
                 variance = state["variance"]
-                state["variance"] = (
-                    overlap @ variance if axis == 0 else variance @ overlap.T
-                )
-                basis = next_basis
+                rotated = overlap @ variance if axis == 0 else variance @ overlap.T
+                if reuse_storage:
+                    # Keep the storage read by the next non-refresh replay.
+                    variance.copy_(rotated)
+                    basis.copy_(next_basis)
+                else:
+                    state["variance"] = rotated
+                    basis = next_basis
             state["bases"][axis] = basis
+
+    def _try_graph_step(self) -> bool:
+        rows = [
+            (group, p, self.state.get(p))
+            for group in self.param_groups
+            for p in group["params"]
+        ]
+        first = rows[0][1]
+        if (
+            not first.is_cuda
+            or first.dtype not in (torch.float32, torch.float64)
+            or any(
+                not state
+                or p.grad is None
+                or p.device != first.device
+                or p.dtype != first.dtype
+                for _, p, state in rows
+            )
+        ):
+            self.graph_status = "eager (initialization or incompatible gradients)"
+            return False
+        step = rows[0][2]["step"] + 1
+        betas = tuple(rows[0][0]["betas"])
+        if any(
+            state["step"] + 1 != step or tuple(group["betas"]) != betas
+            for group, _, state in rows
+        ):
+            self.graph_status = "eager (different SOAP steps or betas)"
+            return False
+        if any(step % group["precondition_every"] == 0 for group in self.param_groups):
+            self.graph_status = "eager (SOAP refresh)"
+            return False
+
+        # Gradients are fresh APG outputs passed through static graph inputs.
+        # Moments, Gram matrices and bases are captured directly by address.
+        signature = (
+            betas,
+            first.device,
+            first.dtype,
+            tuple(
+                (group["eps"], p.shape, _state_storage(state))
+                for group, p, state in rows
+            ),
+        )
+        if self._graph is None or signature != self._signature:
+            self._one = first.new_ones(())
+            inverse = self._inverse_bias = (first.new_empty(()), first.new_empty(()))
+
+            def compute(gradients: tuple[torch.Tensor, ...]) -> list[torch.Tensor]:
+                directions = []
+                for (group, _, state), grad in zip(rows, gradients, strict=True):
+                    directions.append(_direction(state, grad, group, inverse))
+                    ActorSOAP._update_factors(state, grad, 1 - betas[1], False)
+                return directions
+
+            self._graph = CUDAGraphCallable(
+                compute,
+                device=first.device,
+                isolated_workspace=True,
+                use_capture_guards=False,
+            )
+            self._signature = signature
+
+        # CUDA scalar division multiplies by the rounded reciprocal. Divide a
+        # unit value through the same kernel to preserve its rounding each step.
+        for beta, dest in zip(betas, self._inverse_bias, strict=True):
+            torch.div(self._one, 1 - beta**step, out=dest)
+        directions = self._graph(tuple(p.grad for _, p, _ in rows))
+        for (group, p, state), direction in zip(rows, directions, strict=True):
+            p.add_(direction, alpha=-group["lr"])
+            state["step"] = step
+        self.graph_status = (
+            "cuda_graph" if self._graph.is_captured else "eager (warming up)"
+        )
+        return True
 
     @torch.no_grad()
     def step(
         self, closure: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor | None:
-        """Take one eager step, retaining preconditioners for subsequent updates."""
+        """Apply one update, keeping initialization and basis refreshes eager."""
         loss = None
         if closure is not None:
             with torch.enable_grad():
                 loss = closure()
+            self.graph_status = "eager (closure)"
+        elif self._use_cuda_graph and self._try_graph_step():
+            return None
         for group in self.param_groups:
-            beta1, beta2 = group["betas"]
+            beta2 = group["betas"][1]
             for parameter in group["params"]:
                 if parameter.grad is None:
                     continue
@@ -155,19 +285,21 @@ class ActorSOAP(torch.optim.Optimizer):
                 state["step"] += 1
                 step = state["step"]
                 bases = state["bases"]
-                mean = state["mean"].lerp_(gradient, 1 - beta1)
-                variance = state["variance"].lerp_(
-                    _project(gradient, bases).square(), 1 - beta2
-                )
-                numerator = _project(mean, bases) / (1 - beta1**step)
-                denominator = (variance / (1 - beta2**step)).sqrt().add_(group["eps"])
-                direction = _project(numerator / denominator, bases, inverse=True)
+                direction = _direction(state, gradient, group)
                 parameter.add_(direction, alpha=-group["lr"])
                 refresh = step == 1 or step % group["precondition_every"] == 0
-                self._update_factors(state, gradient, 1 - beta2, refresh)
+                self._update_factors(
+                    state,
+                    gradient,
+                    1 - beta2,
+                    refresh,
+                    reuse_storage=self._graph is not None,
+                )
                 if step == 1 and bases:
                     # The first update is plain Adam. Its diagonal second moment
                     # cannot be reused after the initial rotation. At this point
                     # the complete gradient history consists of this one sample.
-                    variance.copy_(_project(gradient, bases).square().mul_(1 - beta2))
+                    state["variance"].copy_(
+                        _project(gradient, bases).square().mul_(1 - beta2)
+                    )
         return loss

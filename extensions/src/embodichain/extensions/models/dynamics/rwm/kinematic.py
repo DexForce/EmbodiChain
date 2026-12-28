@@ -183,6 +183,10 @@ class KinematicWorldModel(nn.Module):
             13 + 2 * len(cfg.joint_names) + 6 * (len(tree.moving_link_names) - 1)
         )
         self.input_dim = self._input_features() + cfg.action_dim + cfg.context_dim
+        # Structured models consume only the root/joint prefix, without FK.
+        self._reuse_body_positions = bool(
+            cfg.body_loss and self._input_features() == self.feature_dim
+        )
         self.register_buffer(
             "resting_position", torch.tensor(cfg.resting_position, dtype=torch.float32)
         )
@@ -227,6 +231,12 @@ class KinematicWorldModel(nn.Module):
 
     def features(self, state: torch.Tensor) -> torch.Tensor:
         """Return differentiable heading-frame root/joint/link features."""
+        return self._features_and_positions(state)[0]
+
+    def _features_and_positions(
+        self, state: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Share the same world origins between heading features and supervision."""
         if (
             state.ndim < 2
             or state.shape[-1] != self.state_dim
@@ -236,7 +246,7 @@ class KinematicWorldModel(nn.Module):
         p, r, v, w, q, qd = _parts(state)
         tree, moving = self._geometry(state.device)
         links = tree.evaluate(p, r, q, v, w, qd)
-        return heading_kinematic_features(
+        features = heading_kinematic_features(
             p,
             r,
             v,
@@ -247,6 +257,7 @@ class KinematicWorldModel(nn.Module):
             links.position.index_select(-2, moving),
             links.linear_velocity.index_select(-2, moving),
         )
+        return features, links.position
 
     def inputs(
         self,
@@ -356,8 +367,13 @@ class KinematicWorldModel(nn.Module):
         """Merge measured training transitions; validation and imagined data stay excluded."""
         if self._statistics_frozen:
             raise RuntimeError("World model normalization is frozen during prediction")
+        features = None
+        if self._reuse_body_positions:
+            features, origins = self._features_and_positions(state)
         self.input_normalizer.update(
-            self.inputs(state, action, context).reshape(-1, self.input_dim)
+            self.inputs(state, action, context, features=features).reshape(
+                -1, self.input_dim
+            )
         )
         increment = heading_state_increment(state, next_state)
         if self.semi_implicit is not None:
@@ -365,24 +381,32 @@ class KinematicWorldModel(nn.Module):
             increment = self._correct(state, increment, -1.0)
         self.output_normalizer.update(increment.reshape(-1, self.increment_dim))
         if self.cfg.body_loss:
-            displacement = self._positions(next_state) - self._positions(state)
+            current = (
+                origins.index_select(-2, self.body_indices)
+                if self._reuse_body_positions
+                else self._positions(state)
+            )
+            displacement = self._positions(next_state) - current
             self.body_squared_sum.add_(displacement.square().sum())
             self.body_count.add_(displacement.numel())
 
     def _positions(self, state: torch.Tensor) -> torch.Tensor:
         tree, _ = self._geometry(state.device)
-        p, r, v, w, q, qd = _parts(state)
-        return tree.evaluate(p, r, q, v, w, qd).position.index_select(
-            -2, self.body_indices
-        )
+        p, r, _, _, q, _ = _parts(state)
+        return tree.positions(p, r, q).index_select(-2, self.body_indices)
 
     def _body_error(
-        self, predicted: torch.Tensor, target: torch.Tensor
+        self,
+        predicted: torch.Tensor,
+        target: torch.Tensor,
+        positions: torch.Tensor | None = None,
     ) -> torch.Tensor:
         # Estimate the one-step displacement RMS exclusively from measurements.
         # The 1 mm floor bounds the penalty on stationary training batches.
         scale2 = (self.body_squared_sum / self.body_count.clamp_min(1)).clamp_min(1e-6)
-        difference = self._positions(predicted) - self._positions(target.detach())
+        if positions is None:
+            positions = self._positions(predicted)
+        difference = positions - self._positions(target.detach())
         return difference.square().mean((-1, -2)) / scale2
 
     def state_error(

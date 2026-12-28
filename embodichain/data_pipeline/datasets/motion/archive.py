@@ -9,9 +9,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 from typing import Literal
+from zipfile import BadZipFile, ZIP_STORED
+import zlib
+
 import numpy as np
 
 __all__ = [
@@ -21,6 +25,9 @@ __all__ = [
     "pose_digest",
     "validate_states",
 ]
+
+
+_MMAP_THRESHOLD = 64 << 20
 
 
 def validate_states(pos: np.ndarray, vel: np.ndarray) -> None:
@@ -43,6 +50,38 @@ def pose_digest(poses: np.ndarray) -> str:
     q *= np.where(pivot < 0, -1.0, 1.0).astype(np.float32)
     canonical[canonical == 0] = 0.0
     return hashlib.sha256(canonical).hexdigest()
+
+
+def _read_states(data: np.lib.npyio.NpzFile, key: str) -> np.ndarray:
+    """Map large stored NPY members without allocating a second host bank."""
+    archive = data.zip
+    info = archive.getinfo(key + ".npy")
+    if info.compress_type != ZIP_STORED or info.file_size < _MMAP_THRESHOLD:
+        return data[key]
+
+    # ZipFile.open validates the local header and positions the shared handle
+    # after its variable-length name and ZIP64 extras. Keep that same handle
+    # across metadata, data and integrity checks, even on atomic replacement.
+    with archive.open(info) as member:
+        offset = archive.fp.tell()
+        if np.lib.format.read_magic(member) != (1, 0):
+            return data[key]
+        shape, fortran, dtype = np.lib.format.read_array_header_1_0(member)
+        header = member.tell()
+    if (
+        len(shape) != 2
+        or min(shape) < 0
+        or dtype.kind not in "iuf"
+        or info.file_size != header + math.prod(shape) * dtype.itemsize
+        or info.compress_size != info.file_size
+    ):
+        raise ValueError(f"Invalid source {key} shape or dtype")
+    raw = np.memmap(
+        archive.fp, dtype=np.uint8, mode="c", offset=offset, shape=info.file_size
+    )
+    if zlib.crc32(raw) != info.CRC:
+        raise BadZipFile(f"Bad CRC-32 for {info.filename!r}")
+    return raw[header:].view(dtype).reshape(shape, order="F" if fortran else "C")
 
 
 def read_archive(
@@ -96,9 +135,9 @@ def read_archive(
         arrays = []
         for key, width in (("qpos", 7), ("qvel", 6)):
             if work is None:
-                a = data[key]
+                a = _read_states(data, key)
             else:
-                # NPZ members cannot be memory-mapped in place, even when uncompressed.
+                # Conversion can request a private scratch copy, including for compressed data.
                 with data.zip.open(key + ".npy") as src, (work / key).open("wb") as dst:
                     shutil.copyfileobj(src, dst, length=1 << 20)
                 a = np.load(work / key, mmap_mode="r", allow_pickle=False)

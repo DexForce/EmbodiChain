@@ -236,8 +236,16 @@ mode or `null`. BlinkMimic and XMimic v2 enable `fit_cuda_graph`,
 `replay_cuda_graph` and `optimizer_cuda_graph` independently. SuperMimic
 leaves all three off. Fitting graphs bypass compilation of the model loss.
 Replay graphs cover selection, gather and any reflection. Optimizer graphs
-require hidden Muon with fused Adam and complete gradients. The actor
-projection hooks and EMA update stay outside the captured optimizer work.
+can replay hidden Muon with fused Adam and complete gradients. For MimicNow
+they also cover ordinary SOAP steps between basis refreshes. The actor
+projection hooks, finite checks and EMA update stay outside the captured
+optimizer work. With `compile_mode: null`, `policy_cuda_graph` enables
+complete motion-model rollouts, actor backward and critic minibatch
+replay. For row-independent critics, minibatches are padded with zero
+weight after splitting the valid rows. Empty batches skip the optimizer.
+The start sampler runs each update. A change of actor cost
+invalidates the captured rollout. Check `actor_backward`, `actor_optimizer`
+and `critic` separately in the execution report.
 The `execution` report in `result.json` and checkpoints shows the actual
 path per stage, including unavailable or warming-up graphs. A stage that
 has not run in this process reports `not_run`, including model fitting
@@ -310,7 +318,7 @@ TD(lambda) targets after actor backward.
 
 | `trainer.rollout_mode` (aliases) | Temporal boundary | Requirements & typical use |
 | --- | --- | --- |
-| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. |
+| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. CUDA Graph replay requires a graph-aware fixed-horizon model, APG actor-critic and one microbatch. |
 | `segmented` (`truncated_bptt`, default) | Fixed `segment_length` windows separated by `detach_state()` up to `update_horizon`. | Requires `same_step` auto-reset. Paired with `apg_actor_critic`, this yields SHAC (Short-Horizon Actor-Critic). Set `trainer.use_cuda_graph: true` (or `TruncatedBPTTStrategy(use_cuda_graph=True)`) to capture the `segment_length` rollout + frozen-critic bootstrap + backward pass (and optional critic TD(lambda) Adam loop) into CUDA Graphs via {mod}`embodichain.utils.cuda_graph` (requires CUDA, `update_horizon == segment_length`, `checkpoint_replay=True`, 1-D `Box` observations, and `adversarial_dr` disabled; checkpoints remain interchangeable with eager `segmented`). |
 | `checkpointed_bptt` (`checkpointed`) | Two-pass exact full-horizon BPTT: a no-grad forward sweep storing block boundaries, followed by reverse-order differentiable replay. | Requires {class}`~embodichain.learning.rl.env.CheckpointedDifferentiableEnvProtocol` (and `_supports_replay = True` on Scene tasks). Caps graph/tape memory at `O(segment_length)` while matching `complete` gradients. |
 | `adaptive_truncated_bptt` (`ahac`) | Online event/contact cutting plus closed-loop horizon control between `min_segment_length` and `segment_length`. | Continuous `same_step` trajectories. Cuts immediately on truthy `cut_info_key` or `contact_metric_key` exceeding `contact_threshold` (or non-finite), and shrinks the active cap after skipped updates, non-finite adjoints, or excessive clipping. Paired with `apg_actor_critic`, this yields AHAC. |

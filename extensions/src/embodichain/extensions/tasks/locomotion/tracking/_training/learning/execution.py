@@ -6,25 +6,9 @@
 
 from __future__ import annotations
 
-from typing import Any
 import torch
-from embodichain.utils.cuda_graph import CUDAGraphCallable
 
 __all__: list[str] = []
-
-
-def run_graph(graph: CUDAGraphCallable, device: torch.device, *inputs: Any) -> Any:
-    """Run a captured stage with the correct cuBLAS workspace lifetime."""
-    # Inductor can clear cuBLAS workspaces between recordings. Use fresh
-    # workspaces owned by the captured pool, never the warmup allocation.
-    if not graph.is_captured and graph.call_count == graph.warmup_steps:
-        torch.cuda.synchronize(device)
-        torch._C._cuda_clearCublasWorkspaces()
-        try:
-            return graph(*inputs)
-        finally:
-            torch._C._cuda_clearCublasWorkspaces()
-    return graph(*inputs)
 
 
 def stage_path(

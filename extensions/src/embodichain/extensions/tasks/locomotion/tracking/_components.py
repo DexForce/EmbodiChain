@@ -335,8 +335,11 @@ class ExecutionCfg:
     fit_cuda_graph: bool = False
     replay_cuda_graph: bool = False
     optimizer_cuda_graph: bool = False
+    policy_cuda_graph: bool = False
 
     def __post_init__(self) -> None:
+        if self.policy_cuda_graph and self.compile_mode is not None:
+            raise ValueError("policy_cuda_graph requires compile_mode: null")
         if self.compile_mode not in (
             None,
             "default",

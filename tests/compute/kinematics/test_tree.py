@@ -84,6 +84,13 @@ def test_tree_gradients_and_arbitrary_batch_axes():
 
     assert torch.autograd.gradcheck(evaluate, (q, dq))
     first = evaluate(q, dq)[0]
+    # Position-only supervision must include prismatic and fixed descendants.
+    positions = kin.positions(root, rot, q)
+    torch.testing.assert_close(positions, first, rtol=0, atol=0)
+    torch.testing.assert_close(
+        torch.autograd.grad(positions.sum(), q)[0],
+        torch.autograd.grad(first.sum(), q)[0],
+    )
     original = first.detach().clone()
     evaluate(q + 1, dq)
     torch.testing.assert_close(first, original)

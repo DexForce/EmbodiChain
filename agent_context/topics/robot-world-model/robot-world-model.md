@@ -142,7 +142,12 @@ and parameter gradients with `CUDAGraphCallable`. Capture uses its own cuBLAS
 workspace because compiled policy recording can release eager workspaces
 between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
-process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
+process-local and reset on restore. Under `compile_mode: null`,
+`policy_cuda_graph` captures the complete imagination and backward pass in
+`learning/rl/bptt.py` and minibatch fits in `apg_actor_critic.py`.
+Keep start sampling, finite checks and SOAP basis changes outside capture.
+Use `optimizer_cuda_graph` independently for regular SOAP updates.
+See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 
 `_training/loop.py` and `_storage/checkpoint.py` share logging,
 policy snapshots, trainer state and run manifests across deployments.
@@ -260,6 +265,10 @@ a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 without physics steps. The visualization interfaces are supplied by #833.
 
 The model-based schedule owns learning order and update credit; device replay
-owns measured episode sequences. The
+owns measured episode sequences. The optional `mimicnow_bones_seed.yaml`
+recipe counts model-only cycles separately from policy updates. Its
+`wm_switch_cycle` changes the number of fits without changing collection
+credit. Profile with `scripts/benchmark/learning/motion_tracking.py` in a
+separate invocation from the time-limited run. The
 [G1 workflow guide](../../../examples/learning/motion_tracking/README.md#train-from-scratch)
 defines padding, masks and controls.

@@ -89,6 +89,7 @@ class TrackingMethod:
                 algorithm.optimizer,
                 precondition_every=soap["precondition_every"],
                 encoder_lr_multiplier=soap["encoder_lr_multiplier"],
+                use_cuda_graph=self.execution["optimizer_cuda_graph"],
             )
         bind_parameters(learner.model, learner.optimizer)
         bind_parameters(actor, algorithm.optimizer)

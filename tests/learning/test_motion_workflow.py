@@ -445,6 +445,51 @@ def test_positive_fraction_needs_at_least_one_window(tmp_path, component, field)
     workflow.validate_recipe(cfg, workflow.deployment(cfg).gym)
 
 
+def test_model_only_cycles_shift_update_targets_and_require_a_complete_phase(tmp_path):
+    from embodichain.extensions.tasks.locomotion.tracking._config import compose
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        trainer_config,
+    )
+
+    flow = dict(
+        preset="mimicnow",
+        wm_only_cycles=250,
+        wm_batches=10,
+        wm_switch_cycle=1500,
+        wm_batches_after_switch=4,
+    )
+    recipe = dict(trainer={"gym_config": _deployment("g1")}, workflow=flow)
+    options = dict(
+        updates=1,
+        collections=None,
+        num_envs=None,
+        eval_cap=None,
+        resume=None,
+        wm_checkpoint=None,
+    )
+    config = compose(recipe, tmp_path)
+    target, _ = workflow._prepare(config, **options)
+    assert target == 628
+    assert trainer_config(config["workflow"]).use_cuda_graph
+    for change in (
+        dict(collections=627),
+        dict(wm_batches_after_switch=0),
+        dict(wm_only_cycles=-1),
+    ):
+        with pytest.raises(ValueError, match="world model schedule"):
+            workflow._prepare(
+                compose({**recipe, "workflow": {**flow, **change}}, tmp_path), **options
+            )
+    with pytest.raises(ValueError, match="policy_cuda_graph"):
+        compose(
+            {
+                **recipe,
+                "workflow": {**flow, "execution": {"compile_mode": "reduce-overhead"}},
+            },
+            tmp_path,
+        )
+
+
 def test_execution_reports_disabled_compiler():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
         OnlineWorld,
@@ -1104,6 +1149,52 @@ def test_soap_uses_actor_groups_and_resumes_across_basis_refresh(
             torch.testing.assert_close(basis.T @ basis, torch.eye(basis.shape[0]))
 
 
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="Requires CUDA")
+def test_soap_graph_matches_eager_across_refresh_and_restore() -> None:
+    """Replay must use fresh gradients, rates, moments and rotating bases."""
+    from copy import deepcopy
+
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.soap import (
+        ActorSOAP,
+    )
+
+    def build(actor, capture):
+        adam = torch.optim.Adam(actor.parameters(), lr=0.01, betas=(0.9, 0.95))
+        return ActorSOAP(actor, adam, precondition_every=6, use_cuda_graph=capture)
+
+    actor = torch.nn.Module()
+    actor.encoder = torch.nn.Linear(5, 4, device="cuda")
+    actor.decoder = torch.nn.Linear(4, 3, device="cuda")
+    reference = deepcopy(actor)
+    graph = build(actor, True)
+    eager = build(reference, False)
+    generator = torch.Generator(device="cuda").manual_seed(52)
+    for step in range(1, 19):
+        if step == 8:
+            # Replace storage without changing the shape or current value.
+            state = graph.state[actor.encoder.weight]
+            state["mean"] = state["mean"].clone()
+        if step == 13:
+            graph.load_state_dict(deepcopy(eager.state_dict()))
+        for p, q in zip(actor.parameters(), reference.parameters(), strict=True):
+            p.grad = q.grad = torch.randn(p.shape, generator=generator, device="cuda")
+        if step == 17:
+            actor.decoder.bias.grad = reference.decoder.bias.grad = None
+        for optimizer in (graph, eager):
+            for group, rate in zip(optimizer.param_groups, (0.001, 0.01), strict=True):
+                group["lr"] = rate / step
+            optimizer.step()
+        assert eager.graph_status.startswith("eager")
+        if step in (5, 7, 11, 16):
+            assert graph.graph_status == "cuda_graph"
+        if step in (6, 12, 17, 18):
+            assert graph.graph_status.startswith("eager")
+        for p, q in zip(actor.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(p, q, atol=0, rtol=0)
+            torch.testing.assert_close(graph.state[p], eager.state[q], atol=0, rtol=0)
+
+
 def test_soap_preserves_adam_for_a_single_active_gradient_coordinate():
     """Changing basis must not lose variance along the sole active direction."""
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.soap import (
@@ -1521,6 +1612,63 @@ def test_soft_budget_exports_one_complete_boundary(tmp_path):
     assert result["evaluation"]["reward"] == 1
     for name in ("latest.pt", "last.pt"):
         assert torch.load(tmp_path / name, weights_only=True)["num_updates"] == 1
+
+
+def test_periodic_reports_survive_model_only_cycles(tmp_path):
+    session = _Session()
+    collect = session.update
+
+    def model_only():
+        record = collect()
+        session.trainer.num_updates = 0
+        return record
+
+    session.update = model_only
+    run_loop(
+        session,
+        tmp_path,
+        {},
+        target=2,
+        save_every=0,
+        eval_every=1,
+        evaluate_final=False,
+        cap=None,
+    )
+    for step in (1, 2):
+        report = json.loads((tmp_path / f"eval_{step:06d}.json").read_text())
+        assert (report["iteration"], report["update"]) == (step, 0)
+
+
+def test_budget_stops_after_slow_periodic_checkpoint(tmp_path, monkeypatch):
+    from embodichain.extensions.tasks.locomotion.tracking._training import loop
+
+    session = _Session()
+    elapsed = 1.0
+    original = session.checkpoint
+
+    def slow_save(path):
+        nonlocal elapsed
+        original(path)
+        elapsed += 12
+
+    session.checkpoint = slow_save
+    monkeypatch.setattr(loop, "time", SimpleNamespace(perf_counter=lambda: elapsed))
+    result = run_loop(
+        session,
+        tmp_path,
+        {},
+        target=10,
+        save_every=1,
+        eval_every=0,
+        evaluate_final=True,
+        cap=None,
+        started_at=0,
+        max_wall_seconds=10,
+    )
+    assert result["iteration"] == 1
+    assert result["wall_seconds_to_export"] == 1
+    assert result["budget_overrun_seconds"] == 0
+    assert result["evaluation"]["complete"] == 1
 
 
 def test_recipe_uses_verified_mirror_pairs_only():

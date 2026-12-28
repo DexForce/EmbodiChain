@@ -211,7 +211,37 @@ From the checkout root, set ``bank`` to the prepared G1 corpus directory.
 For a timed run add ``--max-wall-seconds 900`` to the training command.
 The wall limit is checked between collections. Check ``wall_seconds_to_export``
 and ``budget_overrun_seconds`` before comparing runs. Screening, construction,
-refill and saving count toward this time. Final physical evaluation is separate.
+refill and intermediate saves count toward this time. The clock stops at
+the committed policy in ``last.pt``. Full resume state and final evaluation
+can finish later. Periodic evaluation filenames count physical collections.
+
+The optional G1 BONES-SEED recipe selects structured dynamics and fits ten
+model batches per cycle through cycle 1,500, then four. The first 250 cycles
+collect and fit without actor updates. The regular MimicNow preset retains
+its kinematic inputs and constant rate. For a full comparison, prepare the
+same motion frames and ordering in both implementations. Set ``bank`` to that
+training corpus. Keep the held-out split separate.
+
+.. code-block:: bash
+
+   cfg=$ex/mimicnow_bones_seed.yaml
+   out=outputs/g1-bones-seed
+   python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" --warmup 70 --repeats 100 --output "$out-profile"
+   python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
+   python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
+
+The profile records CUDA events over 100 actor updates after warmup.
+Use ``profile.json`` to check measured execution paths and elapsed wall time.
+The policy total includes its optimizer and critic stages. Keep profiling
+separate from timed training. To measure graph replay alone, keep the model
+and schedule fixed and toggle ``workflow.execution.policy_cuda_graph`` with
+``compile_mode: null``. This covers complete rollouts, actor backpropagation
+and critic minibatches. SOAP replay uses ``optimizer_cuda_graph`` independently.
+Neither run enables FP8.
+
+Screening and physical evaluation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 Use ``--segment 0`` for uninterrupted predictions. A paired comparison
 requires the same complete training checkpoint, initial gap and training
 motions. Each scorer binds the digest to the open checkpoint. Preserve a

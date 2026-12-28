@@ -300,3 +300,35 @@ def test_cluster_balancing_and_failure_replay_remain_clip_local():
         restored.load_state_dict(
             {**sampler.state_dict(), "failures": torch.tensor([float("nan")] * 4)}
         )
+
+
+def test_stored_motion_mapping_preserves_order_crc_and_private_writes(
+    tmp_path, monkeypatch
+):
+    from zipfile import BadZipFile, ZipFile
+    from embodichain.data_pipeline.datasets.motion import archive
+
+    monkeypatch.setattr(archive, "_MMAP_THRESHOLD", 1)
+    path = tmp_path / "bank.npz"
+    pos, vel = data()
+    vel[:, 1] = np.arange(len(vel))
+    fields = dict(
+        qpos=np.asfortranarray(pos), qvel=vel, lengths=[3, 2], names=["a", "b"], fps=50
+    )
+    for save in (np.savez_compressed, np.savez):
+        save(path, **fields)
+        x, y, *_ = archive.read_archive(path, ["hinge"], quaternion_order="xyzw")
+        np.testing.assert_array_equal(x, pos)
+        np.testing.assert_array_equal(y, vel)
+        assert isinstance(y, np.memmap) == (save is np.savez)
+        y[0] = 42
+        with np.load(path) as persisted:
+            np.testing.assert_array_equal(persisted["qvel"], vel)
+
+    with ZipFile(path) as stored, stored.open("qvel.npy") as member:
+        index = stored.fp.tell() + stored.getinfo("qvel.npy").file_size - 1
+    buf = bytearray(path.read_bytes())
+    buf[index] ^= 1
+    path.write_bytes(buf)
+    with pytest.raises(BadZipFile, match="CRC"):
+        archive.read_archive(path, ["hinge"], quaternion_order="xyzw")

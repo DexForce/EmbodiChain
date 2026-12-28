@@ -63,7 +63,7 @@ class MotionScreen:
         self.jobs = torch.tensor(jobs, device=m.device)
         self.horizons = [end - origin for _, origin, _, end in jobs[:: self.batch]]
         self.step = (
-            CUDAGraphCallable(self._step, device=m.device)
+            CUDAGraphCallable(self._step, device=m.device, isolated_workspace=True)
             if cfg.graph and m.device.type == "cuda"
             else self._step
         )

@@ -116,6 +116,10 @@ def run_loop(
         started_at + max_wall_seconds if max_wall_seconds is not None else math.inf
     )
     export_seconds = 0.0
+    # Timed hand-ins need one more complete collection and a durable policy.
+    # Track the recent slowest step, excluding occasional full-library screens.
+    step_reserve = 0.0
+    export_reserve = 3.0
     config = output / "configs" / "train.json"
     config.parent.mkdir(exist_ok=True)
     latest = output / "latest.pt"
@@ -139,6 +143,13 @@ def run_loop(
             train_config=config,
             latest_checkpoint=latest,
             best_checkpoint=best if best.is_file() else None,
+        )
+
+    def budget_spent() -> bool:
+        return (
+            max_wall_seconds is not None
+            and time.perf_counter() + max(5.0, 1.5 * step_reserve) + export_reserve
+            >= deadline
         )
 
     review = None
@@ -183,31 +194,44 @@ def run_loop(
                 training_s=session.training_s,
                 peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20,
             )
-            final = i == target or time.perf_counter() >= deadline
+            if max_wall_seconds is not None:
+                step_reserve = max(step_reserve * 0.99, min(elapsed, 5.0))
+            final = i == target or budget_spent()
             session.record_step(record, stream, final=final)
             due = (
                 i == first_eval
                 or (eval_every and i % eval_every == 0)
                 or (evaluate_final and final)
             )
-            if due or final or (save_every and i % save_every == 0):
+            saved = due or final or (save_every and i % save_every == 0)
+            if saved:
                 # The evaluator can fail independently of the completed update.
                 stream.flush()
-                save_progress()
+                export_start = time.perf_counter()
                 save_weights(output / "last.pt", session.snapshot())
-                export_seconds = time.perf_counter() - started_at
+                committed = time.perf_counter()
+                export_seconds = committed - started_at
+                export_reserve = max(export_reserve, 1.5 * (committed - export_start))
+                # A full training checkpoint can take many seconds to write. It
+                # remains available for resume but is not the policy hand-in.
+                save_progress()
+                if not final and budget_spent():
+                    final = True
+                    due = due or evaluate_final
             if due:
                 report = session.evaluate(str(i), cap)
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
-                save_json(output / f"eval_{update:06d}.json", report)
+                save_json(output / f"eval_{i:06d}.json", report)
                 score = None if review["invalid"] else checkpoint_rank(review)
                 if score is not None and (session.best is None or score > session.best):
                     session.best = score
                     save_weights(best, session.snapshot())
                     # Persist the new best score for subsequent resumes.
                     save_progress()
-            if final:
+            # Scoring or writing a periodic checkpoint may have consumed
+            # the remaining budget. Keep the committed policy in that case.
+            if final or (due and budget_spent()):
                 break
     result = {
         k: record[k]

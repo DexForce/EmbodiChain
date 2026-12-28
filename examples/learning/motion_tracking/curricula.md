@@ -49,17 +49,72 @@ respect the physical limits. The reference remains unchanged.
 The held-out set is only for `evaluate.py --generalization "$bank"` after selection.
 
 `--max-wall-seconds` is a soft limit. The CLI includes imports and construction,
-checks the clock after each collection and saves a complete training boundary
+reserves time for a last collection and policy export, and saves a complete training boundary
 even if startup consumes the budget. `result.json` reports `wall_seconds_to_export`,
 `budget_overrun_seconds`, `physical_steps`, the policy update count `update`
 and `phase_seconds.screen`. Flag overruns and compare snapshots exported
-within budget. Final physical evaluation runs after export. Intermediate
+within budget. The clock stops at the committed `last.pt` policy. The final
+resume file `latest.pt` and final physical evaluation can finish later. Intermediate
 evaluations and writes count against the budget. A resumed invocation has its
 own clock. Give `--resume "$out/latest.pt"` with the same recipe, data and
 output directory and a higher absolute collection target. Training restores the
 practice posterior, random streams, bounded starting states, historical windows
 and actor averaging state, then resets simulation and refills recent replay.
 Full training checkpoints are tied to the recipe and implementation revision.
+
+## Timed BONES-SEED comparison
+
+Use [the G1 configuration](mimicnow_bones_seed.yaml) for a matched workload.
+The controls below assume a complete G1 training corpus with the same clip
+order, boundaries and mirror pairs as the baseline. Check the content digest
+and total frames too. A matching number of motions alone is insufficient.
+The upstream 50 Hz store at `5b88138` has 129,514 motions and 47,333,530
+frames. The independently resampled EC manifest has 1,062 extra frames.
+For a direct comparison convert the same upstream states to EC's XYZW archive,
+retain the upstream lengths and names, and use that frame count in a copy of
+the manifest before building the corpus. Record the conversion error. Compare
+in-library completion and the mean fraction survived per clip from frame zero.
+Keep each implementation's rewards separate because the action priors differ.
+
+```bash
+ex=examples/learning/motion_tracking
+cfg=$ex/mimicnow_bones_seed.yaml
+bank=outputs/bones_seed/g1
+out=outputs/bones-seed-900
+python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" \
+  --warmup 70 --repeats 100 --output "$out-profile"
+python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 \
+  --max-wall-seconds 900 --no-evaluate-final --output "$out"
+python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
+```
+
+The training process starts from fresh weights with warm kernel caches.
+Use separate output directories and report the cold run independently.
+The profiling command records CUDA events only in the measurement window.
+Read `profile.json` for synchronized wall time, stage samples in milliseconds
+and actual execution paths. Each collection advances 4,096 worlds. Every
+five collections fund two learning cycles. The first 250 cycles fit the model
+alone while collection continues. The first 1,500 cycles use ten batches each,
+then four per cycle. The profile skips 70 actor updates after model warmup and
+measures the next 100, with 250 collections, 1,000 fits of 2,048 eight-step
+windows and 100 actor updates of 1,024 starts over 32 steps. The policy time
+includes imagination, backward, optimizer, critic and bookkeeping. Its
+components overlap with that total. Use the synchronized window for throughput.
+
+This recipe selects structured root and joint inputs, layer normalization
+and SiLU. It keeps the three 2,048-wide hidden layers, the integration
+coefficient and body-position loss. For a pure execution ablation, keep the
+model and schedule fixed. Toggle `workflow.execution.policy_cuda_graph` for
+the complete rollout, actor backward and critic minibatches. Set
+`compile_mode: null` with that flag. The other independent controls are
+`fit_cuda_graph`, `replay_cuda_graph` and `optimizer_cuda_graph`. Actor
+starts, gradient checks and SOAP basis refresh remain outside replay.
+The critic normalizer uses measured active rows before shuffling. For
+row-independent heads, the last short batches use zero-weight padding for
+replay. Empty batches never advance Adam.
+The standard recipe uses BF16 network operations and FP32 state arithmetic.
+FP8 is excluded. On devices without native FP8 GEMM, operand rounding can
+measure local errors only. It cannot establish FP8 speed or training quality.
 
 ## What changes during training
 
@@ -143,8 +198,9 @@ observation history come from the recorded state.
 
 The presets retain EC controls, replay, critic and update schedule. MimicNow
 uses the shared residual action without reference velocity feed-forward.
-It uses five dynamics fits per policy update throughout, with no dedicated
-local-search worlds. The policy optimizer transports diagonal variances when
+The standard `--agent mimicnow` configuration uses five dynamics fits per
+policy update throughout. Both training recipes omit dedicated local-search
+worlds. The policy optimizer transports diagonal variances when
 its basis rotates. BlinkMimic 2 obtains nominal starts from periodic full-clip
 predictions. Its training exams disable action noise and change assignments
 at reset without refilling the entire replay buffer. Both use the same

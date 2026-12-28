@@ -292,6 +292,11 @@ class MotionModelEnv:
         self, *, seed: int | None = None, options: Mapping[str, Any] | None = None
     ) -> tuple[TensorDict, dict[str, Any]]:
         """Start from a replay sample, adding fresh noise to its clean history."""
+        return self._reset_from_start(self._sample_start(seed, options)), {}
+
+    def _sample_start(
+        self, seed: int | None, options: Mapping[str, Any] | None = None
+    ) -> MotionModelStart:
         if seed is not None:
             self._generator.manual_seed(seed)
         if options and "starts" in options:
@@ -303,7 +308,22 @@ class MotionModelEnv:
                 "Inject measured starts before resetting the model environment."
             )
         self._rollout_generation += 1
-        s = self._start
+        return self._start
+
+    def _prepare_graph_rollout(
+        self, seed: int | None
+    ) -> tuple[dict[str, torch.Tensor], torch.Generator, tuple[Any, ...]]:
+        # Sampling and the curriculum clock are host-side work. The failure
+        # cost switches on at a scheduled update and changes the captured loss.
+        if self.cfg.compile_mode is not None:
+            raise ValueError("Complete CUDA Graph rollouts require compile_mode=None.")
+        start = self._sample_start(seed)
+        return vars(start), self._generator, (self.actor_cost.failure_weight,)
+
+    def _reset_graph_rollout(self, inputs: dict[str, torch.Tensor]) -> TensorDict:
+        return self._reset_from_start(MotionModelStart(**inputs))
+
+    def _reset_from_start(self, s: MotionModelStart) -> TensorDict:
         self.state = s.state.clone()
         self.context, self.frame = s.context.clone(), s.frame.clone()
         self.previous_action = s.previous_action.clone()
@@ -331,7 +351,7 @@ class MotionModelEnv:
                 name: value.transpose(0, 1).clone(memory_format=torch.contiguous_format)
                 for name, value in vars(links).items()
             }
-        return self._refresh(), {}
+        return self._refresh()
 
     def _observation_noise(self, shape: torch.Size | tuple[int, ...]) -> torch.Tensor:
         if not self.cfg.observation_noise:

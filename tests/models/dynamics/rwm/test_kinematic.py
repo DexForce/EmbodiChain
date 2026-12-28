@@ -246,6 +246,21 @@ def test_world_body_error_uses_measured_displacement_and_ignores_padding() -> No
     expected = state[:, None].expand(-1, 2, -1).clone()
     objective = RobotWorldModelObjective(error_floor=1.0)
     dense = objective._complete_loss(model, state, actions, None, expected)[0]
+    # The unshared masked path evaluates FK from stacked predictions. The
+    # complete path reuses each subsequent input's FK except the final state.
+    unshared = objective.compute_loss(
+        model,
+        SupervisedBatch(
+            {"initial_state": state, "actions": actions},
+            expected,
+            {"valid": torch.ones(2, 2, dtype=torch.bool)},
+        ),
+    ).loss
+    torch.testing.assert_close(dense, unshared)
+    torch.testing.assert_close(
+        torch.autograd.grad(dense, tuple(model.parameters())),
+        torch.autograd.grad(unshared, tuple(model.parameters())),
+    )
     mask = torch.tensor([[True, True], [True, False]])
     expected[~mask] = torch.nan
     result = objective.compute_loss(

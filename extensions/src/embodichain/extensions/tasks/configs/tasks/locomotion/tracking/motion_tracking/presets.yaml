@@ -172,6 +172,8 @@ methods:
         compile_mode: null
         fit_cuda_graph: true
         replay_cuda_graph: true
+        optimizer_cuda_graph: true
+        policy_cuda_graph: true
       task_options:
         <<: *residual_task
         compact_motion: true
