@@ -27,8 +27,8 @@ workflow:
       critic_root_error: true
       critic_tracking_errors: true
   method:
-    starts: {backward_share: 0.10, lateral_share: 0.05}
-    actor_cost: {progress_weight: 0.06, progress_steps: 16, progress_speed_scale: 0.25}
+    starts: {backward_share: 0.05, lateral_share: 0.025}
+    actor_cost: {progress_weight: 0.03, progress_steps: 16, progress_speed_scale: 0.25}
     adjoint_clip: 3.0
     ema: {start_seconds: 300}
     world_model: {kind: structured, hidden_norm: layer}

@@ -279,12 +279,18 @@ using the median of the preceding window of unclipped norms.
   A missing direction keeps the original draw. Each substitution copies the
   whole measured row including history, previous action and context. It does
   not change the world-model training distribution by inserting predictions.
+  The timed example requests 5% backward and 2.5% lateral starts. These
+  are quotas for substitutions. The initial sample can already include both
+  directions and matching candidates can be drawn more than once.
+  Use `workflow.paired_ablation: true` in both arms to keep independent
+  direction draws from shifting memory and priority draws.
 * `workflow.method.actor_cost.progress_weight` scales a bounded penalty in
   units of maximum step reward. For every complete `progress_steps` window,
   project the predicted displacement error on the reference travel axis.
   Divide by the duration and `progress_speed_scale` in m/s, square, then
   apply `1 - exp(-x)`. Very short reference chords attenuate the axis.
-  Static targets incur zero cost. A zero weight removes this term.
+  Static targets incur zero cost. A zero weight removes this term. The
+  example uses a 0.03 weight over 16 steps with a 0.25 m/s scale.
 
 For a directional test, fix the clip list before training. In BONES-SEED
 use the first five seconds of neutral and stylized walks. Keep the same
