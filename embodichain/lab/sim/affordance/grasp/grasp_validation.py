@@ -138,6 +138,8 @@ class GraspValidator:
             optional disturbance. The default observes three seconds.
         settle_on_init: Set to False when sampling placements by free fall before validation.
         physics_config: Optional native substeps and Newton solver settings for the trials.
+            Both backends default to 32 substeps per 10 ms interval. Set
+            ``num_substeps`` to override the integration resolution.
         prepare_target_collision: Optional callback to configure the resolved target's
             collision geometry once before the scene creates its replicated arenas.
         prepare_hand_collision: Optional callback receiving the resolved hand and

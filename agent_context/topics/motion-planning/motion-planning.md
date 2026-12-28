@@ -153,7 +153,10 @@ Tests target production owners rather than importing tutorial implementations.
 ## Physical grasp validation
 
 `embodichain.lab.sim.affordance.grasp.grasp_validation.GraspValidator` validates
-one object-from-TCP pose per replicated arena. Pass `open_length` in metres per
+one object-from-TCP pose per replicated arena. Gripper trials default to 32
+native solver substeps per 10 ms on both backends. An explicit
+`physics_config.num_substeps` takes precedence. Validation revision 13
+invalidates older label keys and placement checkpoints. Pass `open_length` in metres per
 arena to `validate()` for collision-calibrated closure. Omitting widths retains
 the fixed command. For a one-sided pivot, supply the nominal TCP. Validation
 applies the contact-frame translation and opposite half-angle rotation once.
@@ -212,7 +215,8 @@ world. Hands with self-collision disabled use one negative collision group so
 their fingers still receive contact forces from the target. The benchmark
 uses an analytical support plane and multi-point MuJoCo contacts. Per-hand
 `dexuni` settings in the packaged suite configure solver substeps, drives,
-pad response and link masses. The suite derives pad centers of mass and
+pad response and link masses. Both backends include the effective
+`solver_substeps` in the checkpoint key. The suite derives pad centers of mass and
 inertia from collision geometry at the configured mass per pad. Other mass
 overrides scale the source tensor when available. These settings also apply
 to standalone cases. Each case records its calibration

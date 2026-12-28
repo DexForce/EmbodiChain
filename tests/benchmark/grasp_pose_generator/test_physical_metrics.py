@@ -1355,7 +1355,7 @@ def test_validate_case_inherits_and_overrides_dexuni_settings(tmp_path: Path) ->
     original = validate({"link_masses_kg": mass})
     assert len(original) == 1
     assert original[0]["protocol"]["link_masses_kg"] == mass
-    assert original[0]["protocol"]["solver_substeps"] == 4
+    assert original[0]["protocol"]["solver_substeps"] == 32
     assert original[0]["protocol"]["collision_link_mass_scale"] == 1000
     assert original[0]["protocol"]["pad_condim"] == 4
     assert original[0]["protocol"]["pad_mu_torsional"] == 0.01
@@ -1780,7 +1780,7 @@ def test_short_pair_and_partial_resume_use_only_pending_arenas(
     report = json.loads((out / "report.json").read_text())
     assert report["complete"]
     assert report["protocol"]["solver"] == "dexuni"
-    assert report["protocol"]["solver_substeps"] == 4
+    assert report["protocol"]["solver_substeps"] == 32
     assert report["protocol"]["gripper_overrides"] == {block["gripper"]: custom}
     assert report["protocol"]["candidate_limit"] == (512 if limits else 256)
     assert report["protocol"]["arena_limit"] == 256

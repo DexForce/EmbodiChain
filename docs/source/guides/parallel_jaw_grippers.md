@@ -98,6 +98,21 @@ An explicit solver TCP must agree with the binding. GraspKit converts canonical
 candidates to the selected TCP once; consumers must not add another copy of the
 hand calibration. Fixed TCP/object-to-EEF inputs retain their existing bypass.
 
+## Grasp validation timing
+
+`GraspValidator` uses 32 solver substeps per 10 ms interval on Default
+(PhysX) and Newton. Each substep integrates 0.3125 ms. The control rate and
+hold duration stay unchanged. Pass `physics_config={"num_substeps": 16}`
+to the validator to select a different resolution.
+
+The grasp-pose-generator benchmark uses the same default. Explicit per-hand
+`dexuni.solver_substeps` values still apply. The benchmark records the
+effective count in the checkpoint key, so a run using the former default of
+four substeps will be recomputed on resume. Offline label caches and labeling
+checkpoints use validation revision 13. Regenerate physical labels from
+earlier revisions before using them for planning. Gym tasks retain their own
+physics settings.
+
 ## Python and migration
 
 ```python

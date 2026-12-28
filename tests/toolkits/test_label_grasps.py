@@ -600,7 +600,10 @@ def test_stable_orientations_ignore_translation_and_nearby_rotations() -> None:
 
 
 def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) -> None:
-    from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        ValidatedGraspCache,
+        _cache_key,
+    )
     from embodichain.toolkits.graspkit.pg_grasp import ParallelJawGraspCollisionCfg
 
     hand = tmp_path / "hand.urdf"
@@ -628,6 +631,8 @@ def test_label_cache_key_uses_effective_validation_directions(tmp_path: Path) ->
         keys.append(key)
     assert keys[0] == keys[1]
     assert keys[0] != keys[2]
+    # Revision 12 generated physical evidence with only four substeps.
+    assert keys[-1] != _cache_key(hand, *mesh, signature | {"schema": 12})
 
     # The same world approach on a reoriented handle needs fresh physical trials.
     cache.validation_support_up_axis = (0.0, -1.0, 0.0)

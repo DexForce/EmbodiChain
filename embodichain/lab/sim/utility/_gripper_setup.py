@@ -314,18 +314,16 @@ def _gripper_scene_cfg(
     overrides = dict(physics_config or {})
     if set(overrides) - {"num_substeps", "solver_cfg"}:
         raise ValueError("Gripper physics accepts num_substeps and solver_cfg.")
+    overrides.setdefault("num_substeps", 32)
     if physics == "default":
         if "solver_cfg" in overrides:
             raise ValueError("Gripper solver_cfg requires Newton physics.")
-        physics_cfg = DefaultPhysicsCfg(
-            **(dict(device="cuda:0", physics_dt=DT, num_substeps=4) | overrides)
-        )
+        physics_cfg = DefaultPhysicsCfg(device="cuda:0", physics_dt=DT, **overrides)
     elif physics == "newton":
         physics_cfg = NewtonPhysicsCfg(
             **(
                 dict(
                     physics_dt=DT,
-                    num_substeps=4,
                     solver_cfg={"solver_type": "dexuni", "coupling": "two_way"},
                 )
                 | overrides

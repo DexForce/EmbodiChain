@@ -479,10 +479,18 @@ def test_window_opens_at_first_pregrasp_and_is_reused(
 
 
 @pytest.mark.parametrize(
-    ("options", "renderer"), [({}, "no-render"), ({"headless": False}, "fast-rt")]
+    ("options", "renderer", "substeps"),
+    [
+        ({}, "no-render", 32),
+        ({"physics": "newton"}, "no-render", 32),
+        ({"headless": False, "physics_config": {"num_substeps": 8}}, "fast-rt", 8),
+    ],
 )
 def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
-    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], renderer: str
+    monkeypatch: pytest.MonkeyPatch,
+    options: dict[str, object],
+    renderer: str,
+    substeps: int,
 ) -> None:
     manager = Mock(side_effect=RuntimeError("stop before native startup"))
     monkeypatch.setattr(grasp_validation, "SimulationManager", manager)
@@ -491,6 +499,8 @@ def test_validator_starts_without_a_window_and_selects_the_requested_renderer(
     (cfg,) = manager.call_args.args
     assert cfg.headless
     assert cfg.render_cfg.renderer == renderer
+    assert cfg.physics_cfg.num_substeps == substeps
+    assert cfg.physics_cfg.physics_dt == pytest.approx(0.01)
 
 
 @pytest.mark.parametrize(
