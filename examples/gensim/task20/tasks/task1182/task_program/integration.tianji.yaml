@@ -67,11 +67,11 @@ profile:
       approach_direction: [0.674, -0.41, -0.614]
       kind: axis_align
       pick_object_part: center
-      pre_grasp_distance: 0.108
+      pre_grasp_distance: 0.14
       lift_height: 0.16
       hand_interp_steps: 12
       target_axis: [0.0, 0.0, 1.0]
-    place: &simulation_place_relati_1 {kind: place, hand_interp_steps: 12, release_settle_steps: 16, lift_height: 0.1,
+    place: &simulation_place_relati_1 {kind: place, hand_interp_steps: 12, release_settle_steps: 16, lift_height: 0.18,
       cartesian_waypoint_count: 2, preserve_current_object_orientation: true}
     simulation.place_relative: *simulation_place_relati_1
     simulation.park: {kind: move_joints}

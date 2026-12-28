@@ -44,13 +44,13 @@ can use the same label filename with different contents.
 
 Start at the repository root with a writable copy of the suite, Python 3.12
 and EmbodiChain's pinned py312 dependencies. The preparation tool downloads
-missing files from the [Task20 release on Hugging Face](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/c7e300a4ae81feeb4fd789b51db0a07893fe831b/gen_sim_assets/task20)
-and the official robot and simulator packages from their own pinned revisions.
-It verifies the [manifest lock](sources.yaml), archive sizes and SHA-256 digests,
-selected members and all six configuration files. When switching releases,
-use a fresh cache and a suite without previously staged assets. The manifest
-and frozen ZIP reuse the previous filenames. The tool rejects stale files
-instead of overwriting them.
+missing Task20 files from the [Hugging Face release](https://huggingface.co/datasets/DexForceAI/embodichain_data/tree/05fda6771cd2b6c207839b87dd4db04099aa1977/gen_sim_assets/task20)
+at the revision pinned in [sources.yaml](sources.yaml). Official robot and
+simulator packages have their own pinned revisions. The tool verifies the
+manifest, archive sizes and SHA-256 digests, selected members and all six
+configuration files. When switching releases, use a fresh cache and a suite
+without previously staged assets. The tool rejects a stale manifest rather
+than overwriting it, even when all the ZIP files are unchanged.
 
 To use a network mirror, pass `--source-url https://mirror.example/dataset`.
 The mirror must serve every selected dataset-relative path, including robot
@@ -59,7 +59,7 @@ apply. For a local mirror without network access, use `--offline` as described b
 
 ```bash
 suite=examples/gensim/task20
-mirror="${TASK20_DATASET:-$HOME/.cache/task20-c7e300a4}"
+mirror="${TASK20_DATASET:-$HOME/.cache/task20-f4446e21}"
 task=1172
 robot=tianji
 state="$(mktemp -d /tmp/t20.XXXXXX)"
@@ -123,6 +123,38 @@ the original measured outcome. The pour tasks demonstrate motion, not liquid
 transfer.
 
 ## Standalone Docker checks
+
+### Four Tianji integration updates
+
+The changes cover grasp and release timing for Task1181, approach and lift
+distances for Task1182, grasp selection and coordinated motion for Task1186,
+and two bottle transport waypoints for Task1188. Only those four integration
+digests changed in the asset manifest. No task programs, acceptance criteria,
+scene archives, robot packages or grasp labels changed.
+
+Two offline Docker runs used the same 60 deployments, default physics, seed 0
+and a 25 Hz control rate. The runtime was
+[EmbodiChain main `bb69ce336`](https://github.com/DexForce/EmbodiChain/commit/bb69ce3368cd94f5590db827b72b20090b4af7bb)
+with DexSim 0.7.0. Each trial started from reset without a recorded trajectory.
+
+| Run | First-attempt demonstrations | First-attempt native `success=true` | Tianji demonstrations that failed on the first attempt |
+| --- | ---: | ---: | --- |
+| 1 | 55/60 | 28/60 | 1173, 1179, 1181, 1182, 1186 |
+| 2 | 58/60 | 29/60 | 1181, 1184 |
+
+Across both runs, **113/120 first attempts passed the demonstration checks**
+(94.17%). Of the 60 deployments, 54 passed on the first attempt in both runs.
+After six additional trials with unchanged inputs, run 1 reached **60/60
+cumulative demonstration coverage** and 31/60 native successes. These trials
+included two extra attempts for Task1181/Tianji and do not count toward the
+first-attempt rate.
+
+Task1181/Tianji can fail to plan the cup hover after grasping. In run 2,
+Task1184/Tianji did not meet the bottle support requirement in the tray.
+These results describe the tested revision and inputs, not a guarantee for
+other seeds, later runtime revisions or the original full TaskSpec.
+
+### Earlier standalone checks
 
 **60/60 deployments met the demonstration criteria cumulatively**, 20 per
 robot. This is not a first-attempt success rate. The tested runtime was

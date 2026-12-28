@@ -46,12 +46,13 @@ profile:
   defaults: {pick_up: {primary: left}, place: {primary: left}, coordinated_pickment: {left: left, right: right}}
   skill_options:
     pick:
+      prefer_least_joint_motion_within_pair: true
       kind: pick_up
       pick_object_part: center
       pre_grasp_distance: 0.1
       lift_height: 0.1
       approach_alignment_max_angle: 0.4
-      hand_interp_steps: 22
+      hand_interp_steps: 12
       grasp_settle_steps: 6
       grasp_commit_fraction: 1.0
     place:
@@ -61,13 +62,13 @@ profile:
       lift_height: 0.09
       cartesian_waypoint_count: 2
       preserve_current_object_orientation: false
-      approach_lift_height: 0.095
+      approach_lift_height: 0.075
     simulation.park: {kind: move_joints}
     simulation.coordinated_transport:
       kind: coordinated_pickment
-      object_motion_keyframes: 8
+      object_motion_keyframes: 16
       pre_grasp_distance: 0.17
-      lift_height: 0.085
+      lift_height: 0.052
       hand_interp_steps: 10
       hold_steps: 4
       release: true
