@@ -60,7 +60,10 @@ own clock. Give `--resume "$out/latest.pt"` with the same recipe, data and
 output directory and a higher absolute collection target. Training restores the
 practice posterior, random streams, bounded starting states, historical windows
 and actor averaging state, then resets simulation and refills recent replay.
-Full training checkpoints are tied to the recipe and implementation revision.
+To resume a previous run, pass `--config "$out/configs/train.json"` to keep
+the original learning settings. Omitted opt-in controls and explicit off
+values have the same effect. Changing a control, the model batch schedule
+or the averaging clock requires a new run.
 
 ## Timed BONES-SEED comparison
 

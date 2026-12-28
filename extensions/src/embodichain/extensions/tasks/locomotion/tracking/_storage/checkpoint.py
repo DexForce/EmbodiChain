@@ -24,7 +24,7 @@ import time
 from typing import TYPE_CHECKING, Any
 import torch
 
-from .identity import canonical_recipe
+from .identity import canonical_recipe, resume_identity
 
 from embodichain.learning.rl.checkpoint import _atomic_write, _capture_rng, _restore_rng
 
@@ -361,7 +361,7 @@ class TrackingCheckpoints:
         started = time.perf_counter()
         state = torch.load(path, weights_only=True, map_location="cpu")
         check_schema(state)
-        if state.get("identity") != self.identity:
+        if resume_identity(state.get("identity", {})) != resume_identity(self.identity):
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."
             )

@@ -59,15 +59,57 @@ def identity(env: MotionTrackingEnv) -> dict:
     )
 
 
+def _controls(values: dict) -> dict:
+    """An absent opt-in control and an explicitly disabled one are equivalent."""
+    result = values.copy()
+    for key in ("velocity_feedforward", "setpoint_history", "critic_root_error"):
+        if result.get(key) == 0:
+            del result[key]
+    return result
+
+
+def resume_identity(saved: dict) -> dict:
+    """Compare effective settings without rewriting the stored recipe or clip bank."""
+    result = saved.copy()
+    if "observation" in saved:
+        result["observation"] = _controls(saved["observation"])
+    if "task" in saved.get("task", {}):
+        task = saved["task"]
+        result["task"] = dict(task, task=_controls(task["task"]))
+    if "training" in saved:
+        recipe = result["training"] = deepcopy(saved["training"])
+        cfg = recipe["algorithm"]["cfg"]
+        if cfg.get("actor_spike_scale", 0) == 0:
+            cfg.pop("actor_spike_scale", None)
+            cfg.pop("actor_spike_window", None)
+        flow = recipe["workflow"]
+        method = flow["method"]
+        for block, key in (
+            (flow, "wm_switch_seconds"),
+            (flow, "wm_staged_batches"),
+            (method, "adjoint_clip"),
+            (method["ema"], "start_seconds"),
+            (method["ema"], "half_life_seconds"),
+        ):
+            if block.get(key) == 0:
+                del block[key]
+    return result
+
+
 def verify_deployment(state: dict, current: dict) -> None:
     """Allow independent motions while checking the saved simulation and controls."""
     if "reference_policy" in state:
         if state["physics"] is not None and state["physics"] != current["physics"]:
             raise ValueError("Registered policy and deployment physics differ")
-    elif any(
-        state["identity"].get(k) != v for k, v in current.items() if k != "motion"
-    ):
-        raise ValueError("Checkpoint and deployment physics or controls differ")
+        return
+    for key, value in current.items():
+        if key == "motion":
+            continue
+        saved = state["identity"].get(key)
+        if key == "observation" and isinstance(saved, dict):
+            saved, value = _controls(saved), _controls(value)
+        if saved != value:
+            raise ValueError("Checkpoint and deployment physics or controls differ")
 
 
 def canonical_recipe(config: dict[str, Any]) -> dict[str, Any]:

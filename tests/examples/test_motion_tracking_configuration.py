@@ -32,6 +32,7 @@ from embodichain.extensions.tasks.locomotion.tracking._config import (
 
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
+    resume_identity,
     training_digest,
 )
 from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
@@ -241,8 +242,14 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
         urdf="<robot/>",
     )
     saved = {"identity": identity(env)}
+    for key in ("velocity_feedforward", "setpoint_history", "critic_root_error"):
+        del saved["identity"]["observation"][key]
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    task.cfg.velocity_feedforward = 0.25
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    task.cfg.velocity_feedforward = 0.0
     original = profile.clearance["left_leg"][0][-1]
     profile.clearance["left_leg"][0][-1] += 0.02
     with pytest.raises(ValueError, match="controls differ"):
@@ -467,6 +474,39 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
     config["workflow"]["wm_horizon"] = 5
     with pytest.raises(ValueError, match="replay window"):
         validate_recipe(config, gym)
+
+
+def test_resume_compares_effective_learning_and_control_settings(tmp_path, monkeypatch):
+    config = compose(_load_recipe("mimicnow.g1"), tmp_path)
+    controls = dict(
+        velocity_feedforward=0.0, setpoint_history=False, critic_root_error=False
+    )
+    current = dict(
+        training=canonical_recipe(config),
+        task=dict(task=controls),
+        observation=controls,
+    )
+    saved = deepcopy(current)
+    saved["task"]["task"].clear()
+    cfg = saved["training"]["algorithm"]["cfg"]
+    del cfg["actor_spike_scale"], cfg["actor_spike_window"]
+    method = saved["training"]["workflow"]["method"]
+    del (
+        method["adjoint_clip"],
+        method["ema"]["start_seconds"],
+        method["ema"]["half_life_seconds"],
+    )
+    assert resume_identity(current) == resume_identity(saved)
+    assert "actor_spike_window" in current["training"]["algorithm"]["cfg"]
+    for block, key in (
+        (controls, "critic_root_error"),
+        (current["training"]["workflow"], "wm_staged_batches"),
+        (current["training"]["workflow"]["method"]["ema"], "start_seconds"),
+        (current["training"]["algorithm"]["cfg"], "actor_spike_scale"),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setitem(block, key, 1)
+            assert resume_identity(current) != resume_identity(saved)
 
 
 def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_path):
