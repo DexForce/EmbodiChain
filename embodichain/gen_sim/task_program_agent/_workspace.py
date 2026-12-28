@@ -136,45 +136,36 @@ def _resolve_component(
     )
 
 
-def _hardlink_tree(src: Path, dst: Path, *, overwrite: bool = False) -> None:
-    """Copy a directory tree using O(1) hardlinks where possible, preserving relative symlinks."""
-    src = src.resolve()
+def _hardlink_tree(src: Path, dst: Path) -> None:
+    """Merge assets without changing what a component-relative path resolves to."""
     dst.mkdir(parents=True, exist_ok=True)
-    for root, dirs, files in os.walk(src, followlinks=False):
-        rel = Path(root).relative_to(src)
-        target_root = dst / rel
-        target_root.mkdir(parents=True, exist_ok=True)
-        kept_dirs: list[str] = []
-        for dname in dirs:
-            s_dir = Path(root) / dname
-            t_dir = target_root / dname
-            if s_dir.is_symlink():
-                if overwrite and (t_dir.exists() or t_dir.is_symlink()):
-                    if t_dir.is_symlink() or t_dir.is_file():
-                        t_dir.unlink()
-                    else:
-                        shutil.rmtree(t_dir)
-                if not t_dir.exists() and not t_dir.is_symlink():
-                    os.symlink(os.readlink(s_dir), t_dir)
-            else:
-                kept_dirs.append(dname)
-        dirs[:] = kept_dirs
-        for fname in files:
-            s_file = Path(root) / fname
-            t_file = target_root / fname
-            if t_file.exists() or t_file.is_symlink():
-                if not overwrite:
-                    continue
-                t_file.unlink()
-            if s_file.is_symlink():
-                os.symlink(os.readlink(s_file), t_file)
+    for source in src.iterdir():
+        target = dst / source.name
+        # Never descend through a link installed by another asset root.
+        if target.is_symlink():
+            if source.is_symlink() and os.readlink(source) == os.readlink(target):
                 continue
+        elif source.is_symlink():
+            if not target.exists():
+                target.symlink_to(os.readlink(source))
+                continue
+        elif source.is_dir():
+            if not target.exists() or target.is_dir():
+                _hardlink_tree(source, target)
+                continue
+        elif not target.exists():
             try:
-                os.link(s_file, t_file)
+                os.link(source, target)
             except OSError as err:
                 if err.errno not in (errno.EXDEV, errno.EPERM, errno.EACCES):
                     raise
-                shutil.copy2(s_file, t_file)
+                shutil.copy2(source, target)
+            continue
+        elif target.is_file() and (
+            source.samefile(target) or sha256_file(source) == sha256_file(target)
+        ):
+            continue
+        raise ValueError(f"Conflicting asset paths: {source} and {target}")
 
 
 def _localize_relative_resources(
@@ -909,16 +900,8 @@ def stage_workspace(
     has_assets = bool(asset_roots)
     if has_assets:
         host_assets = host_meta / "assets"
-        # Stage component asset roots first, then selector assets with overwrite so scene assets win.
-        ordered_roots = [
-            r
-            for r in asset_roots
-            if not (selector_assets.is_dir() and r == selector_assets.resolve())
-        ]
-        if selector_assets.is_dir():
-            ordered_roots.append(selector_assets.resolve())
-        for idx_root, root in enumerate(ordered_roots):
-            _hardlink_tree(root, host_assets, overwrite=(idx_root > 0))
+        for root in asset_roots:
+            _hardlink_tree(root, host_assets)
         _hardlink_tree(host_assets, work_dir / "assets")
         frozen_assets_link = frozen_dir / "assets"
         if not frozen_assets_link.exists() and not frozen_assets_link.is_symlink():

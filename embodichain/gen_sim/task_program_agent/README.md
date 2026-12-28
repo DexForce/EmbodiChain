@@ -8,6 +8,8 @@ The preflight and final audit use the same frozen contract. Rejected inputs retu
 
 Use a fresh source tree and output directory. The host hides its outputs, Git directory, and `embodichain/gen_sim/task_program_agent`, and `--blind-mask` additionally hides the original deployment directory. Supply prepared labels via `--grasp-cache-seed` when required. The development label store is read-only; even with `--cache-dir`, simulation and evaluation caches are separate. Confirmation seeds are sampled privately unless explicitly supplied; the host manifest records them. Compare `independent_eval.diversity` with the recorded count: identical physical tensors show repetition, not generalization.
 
+The selector and component directories share a staged `./assets/` tree to preserve mesh and texture references. Identical files can share a path. Conflicting contents or incompatible file, directory or symlink entries stop staging instead of letting the last component overwrite an earlier one.
+
 ## Architecture
 
 | Module | Responsibility |

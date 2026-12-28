@@ -1792,9 +1792,8 @@ for line in sys.stdin:
         assert bridge.stats["resident_boots"] == 1
 
 
-def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
-    tmp_path: Path,
-) -> None:
+@pytest.fixture
+def inline_asset_selector(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     comp_dir = root / "components"
     scene_dir = root / "scenes/01"
@@ -1806,7 +1805,6 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
     (assets / "robot/Collision/link.obj").write_text("v 0 0 0\n")
     (assets / "table/table.obj").write_text("v 0 0 0\n")
     (assets / "table/table.mtl").write_text("newmtl m\n")
-    (comp_dir / "assets").symlink_to("../scenes/01/assets")
 
     (comp_dir / "dual.yaml").write_text(
         yaml.safe_dump(
@@ -1906,8 +1904,21 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
         )
     )
 
+    return selector
+
+
+@pytest.mark.parametrize("shared_root", [True, False])
+def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
+    tmp_path: Path, inline_asset_selector: Path, shared_root: bool
+) -> None:
+    root = tmp_path / "repo"
+    component_assets = root / "components/assets"
+    if shared_root:
+        component_assets.symlink_to("../scenes/01/assets")
+    else:
+        shutil.copytree(inline_asset_selector.parent / "assets", component_assets)
     staged = workspace.stage_workspace(
-        selector,
+        inline_asset_selector,
         tmp_path / "out",
         repo_root=root,
         skill_dir=SKILL,
@@ -1950,6 +1961,23 @@ def test_staging_supports_inline_env_assets_tree_variant_and_program_json(
     bundle = Path(audit["eval_bundle"])
     assert (bundle / "assets/table/table.mtl").is_file()
     assert (bundle / "frozen/assets/robot/Collision/link.obj").is_file()
+
+
+@pytest.mark.parametrize("conflict", ["mesh", "directory_link"])
+def test_staging_rejects_ambiguous_component_assets(
+    tmp_path: Path, inline_asset_selector: Path, conflict: str
+) -> None:
+    assets = tmp_path / "repo/components/assets"
+    source = inline_asset_selector.parent / "assets/robot"
+    if conflict == "mesh":
+        shutil.copytree(source, assets / "robot")
+        (assets / "robot/Collision/link.obj").write_text("v 1 0 0\n")
+    else:
+        shutil.copytree(source, assets / "other_robot")
+        (assets / "robot").symlink_to("other_robot")
+
+    with pytest.raises(ValueError, match="Conflicting asset.*robot"):
+        _stage(inline_asset_selector, tmp_path / "out")
 
 
 def test_terminal_events_and_compact_diagnosis_replace_generic_wrapper() -> None:
