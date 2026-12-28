@@ -179,20 +179,39 @@ def _flat_velocity_spec(
 
 
 _H1_MOTION = "dexforce-h1-motion-rwm-dexuni"
-_G1_MOTION = "g1-supermimic"
-_G1_SOURCE = {
-    "repo_id": "DexForceAI/embodichain_model",
-    "revision": "91fc38ab46030238eeb8762d38b3f3aac618ae18",
-    "subpath": "neural_dynamics/motion_tracking/g1/v1",
-}
-POLICY_SPECS: dict[str, dict[str, Any]] = {
-    _G1_MOTION: {
-        "policy_id": _G1_MOTION,
-        "title": "Unitree G1 SuperMimic",
-        "description": "Track 40 LAFAN1 whole-body motions with the 29-joint G1 SuperMimic policy.",
+
+
+def _motion_inference(
+    policy_id: str,
+    *,
+    title: str,
+    description: str,
+    robot: dict[str, Any],
+    agent: str,
+    gym: str,
+    reference_displacement: bool,
+    dependencies: tuple[str, ...],
+    revision: str,
+    subpath: str,
+    files: dict[str, dict[str, str]],
+    physics: str | None = None,
+) -> dict[str, Any]:
+    """Bind a published motion policy to its training recipe and robot deployment."""
+    configs = (
+        "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
+    )
+    source = {
+        "repo_id": "DexForceAI/embodichain_model",
+        "revision": revision,
+        "subpath": subpath,
+    }
+    return {
+        "policy_id": policy_id,
+        "title": title,
+        "description": description,
         "family": "motion_tracking",
         "provider_path": _MOTION_POLICY_PROVIDER,
-        "robot": {"robot_id": "UnitreeG1", "required_dof": 29},
+        "robot": robot,
         "runtime": {
             "physics_backends": ("newton",),
             "default_physics_backend": "newton",
@@ -210,50 +229,95 @@ POLICY_SPECS: dict[str, dict[str, Any]] = {
         },
         "artifacts": {
             "requires_prepare": True,
-            "cache_subdir": "g1-supermimic/v1",
-            "provenance": {**_G1_SOURCE, "format": "embodichain-motion-inference-v1"},
+            "cache_subdir": f"{policy_id}/v1",
+            "provenance": {**source, "format": "embodichain-motion-inference-v1"},
         },
-        "tags": ("locomotion", "humanoid", "motion_tracking", "supermimic", "rwm"),
+        "tags": ("locomotion", "humanoid", "motion_tracking", agent, "rwm"),
         "source": "official",
         "provider_config": {
             "session_backend": "native_gym",
-            "train_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents/supermimic.yaml",
+            "train_config": f"{configs}/agents/{agent}.yaml",
             "motion_inference": {
-                "reference_displacement": False,
-                "gym_config": "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml",
+                "reference_displacement": reference_displacement,
+                "gym_config": f"{configs}/{gym}",
+                **({"physics": physics} if physics is not None else {}),
             },
             "playground_setup": {
                 "downloads": ("motion_inference",),
-                "dependencies": (
-                    "NVIDIA GPU",
-                    "LAFAN1G1/motion.npz",
-                    "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf",
-                ),
+                "dependencies": ("NVIDIA GPU", *dependencies),
             },
-            "artifact_source": {
-                "kind": "hf_hub",
-                **_G1_SOURCE,
-                "files": {
-                    "checkpoint": {
-                        "file": "weights.pt",
-                        "sha256": "75a9cb9dc4f909f92dddfe8294a0dd6acf3af833d88c1f3ab5f8e840ececb92b",
-                    },
-                    "manifest": {
-                        "file": "manifest.json",
-                        "sha256": "6ff67ec0b9590f58b55a75f9af32fece58a62215a134867df0d0daf85f37a175",
-                    },
-                    "notice": {
-                        "file": "NOTICE",
-                        "sha256": "09a51343e68f378fafdfc33fe6c2559711796f169b5ba217cf7892672d02d608",
-                    },
-                    "robot_license": {
-                        "file": "robot-LICENSE.txt",
-                        "sha256": "b7301c8023df98434b61ae4c6730ffc0a13c9b7764ed166dbcfad0131177ba71",
-                    },
-                },
+            "artifact_source": {"kind": "hf_hub", **source, "files": files},
+        },
+    }
+
+
+POLICY_SPECS: dict[str, dict[str, Any]] = {
+    "g1-supermimic": _motion_inference(
+        "g1-supermimic",
+        title="Unitree G1 SuperMimic",
+        description="Track 40 LAFAN1 whole-body motions with the 29-joint G1 SuperMimic policy.",
+        robot={"robot_id": "UnitreeG1", "required_dof": 29},
+        agent="supermimic",
+        gym="env.g1.mujoco_warp.yaml",
+        reference_displacement=False,
+        dependencies=("LAFAN1G1/motion.npz", "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf"),
+        revision="91fc38ab46030238eeb8762d38b3f3aac618ae18",
+        subpath="neural_dynamics/motion_tracking/g1/v1",
+        files={
+            "checkpoint": {
+                "file": "weights.pt",
+                "sha256": "75a9cb9dc4f909f92dddfe8294a0dd6acf3af833d88c1f3ab5f8e840ececb92b",
+            },
+            "manifest": {
+                "file": "manifest.json",
+                "sha256": "6ff67ec0b9590f58b55a75f9af32fece58a62215a134867df0d0daf85f37a175",
+            },
+            "notice": {
+                "file": "NOTICE",
+                "sha256": "09a51343e68f378fafdfc33fe6c2559711796f169b5ba217cf7892672d02d608",
+            },
+            "robot_license": {
+                "file": "robot-LICENSE.txt",
+                "sha256": "b7301c8023df98434b61ae4c6730ffc0a13c9b7764ed166dbcfad0131177ba71",
             },
         },
-    },
+    ),
+    "rp1-xmimic-v2": _motion_inference(
+        "rp1-xmimic-v2",
+        title="RoboParty RP1 XMimic v2",
+        description="Track 40 retargeted LAFAN1 motions with the 28-joint RP1 XMimic v2 policy.",
+        robot={
+            "robot_id": "RoboPartyRP1",
+            "variants": ("28dof",),
+            "default_variant": "28dof",
+            "required_dof": 28,
+        },
+        agent="xmimic_v2",
+        gym="env.rp1.mujoco_warp.yaml",
+        reference_displacement=True,
+        physics="9b2a475f763249a683c306b5ca0625b527882531c13d892c81bbce3533e9d689",
+        dependencies=("LAFAN1RP1/motion.npz",),
+        revision="4d2113c569a113b414886daf49f36aec2189331f",
+        subpath="neural_dynamics/motion_tracking/rp1/xmimic_v2/v1",
+        files={
+            "checkpoint": {
+                "file": "weights.pt",
+                "sha256": "ce2179850bb4d0c33f13d503dae7f61285cd5b68b98a4d185a852aa24781d3d5",
+            },
+            "manifest": {
+                "file": "manifest.json",
+                "sha256": "5a8baf70b58dbd949d0c06a26aa1ee5110a9fb63a04857895db121996cfc01c1",
+            },
+            "notice": {
+                "file": "NOTICE",
+                "sha256": "71a279cfb06d9f491a9d5737601de0c7d51e2fc9e03f6565b84bbef09f3d2708",
+            },
+            "license": {
+                "file": "xmimic-v2.LICENSE",
+                "sha256": "de875619656006894a9f062d41a0f06ec7ef51c03f6f43eb1f93c3cf97de4648",
+            },
+        },
+    ),
     _H1_MOTION: {
         "policy_id": _H1_MOTION,
         "title": "DexForce H1 Motion Tracking (RWM / DexUni)",
