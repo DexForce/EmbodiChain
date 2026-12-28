@@ -3270,25 +3270,29 @@ def _make_camera_with_fake_views(
     camera.device = torch.device("cpu")
     camera._num_instances = num_envs
     camera._is_attached = False
-    native_views = []
-
-    def make_view() -> MagicMock:
-        view = MagicMock()
+    camera._is_destroyed = False
+    native_views = [MagicMock() for _ in range(num_envs * (2 if stereo else 1))]
+    for view in native_views:
         view.get_local_pose.return_value = np.eye(4, dtype=np.float32)
-        view.set_local_pose.side_effect = lambda pose: setattr(
-            view.get_local_pose, "return_value", pose.copy()
-        )
-        native_views.append(view)
-        return view
 
-    camera._entities = [
-        (
-            PairCameraView(make_view(), make_view(), cfg.left_to_right.numpy())
-            if stereo
-            else make_view()
-        )
-        for _ in range(num_envs)
-    ]
+    def apply_pose(poses: torch.Tensor, *, rows: list[int] | None, frame: str) -> None:
+        assert rows is None and frame == "local"
+        for view, pose in zip(native_views, poses, strict=True):
+            view.get_local_pose.return_value = pose.numpy().copy()
+
+    camera._scene = SimpleNamespace(topology_revision=1)
+    camera._batch_revision = 1
+    camera._camera_batch = SimpleNamespace(apply_pose=apply_pose)
+    if stereo:
+        camera._half_baseline = cfg.left_to_right[:3, 3] * 0.5
+        camera._entities = [
+            PairCameraView(
+                native_views[i], native_views[i + num_envs], cfg.left_to_right.numpy()
+            )
+            for i in range(num_envs)
+        ]
+    else:
+        camera._entities = native_views
     return camera, native_views
 
 
