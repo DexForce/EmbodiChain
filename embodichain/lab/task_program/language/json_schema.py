@@ -975,6 +975,31 @@ def _integration_schema() -> dict[str, Any]:
                         "type": "array",
                         "items": {"type": "object"},
                     },
+                    "parallel_safety": {
+                        "oneOf": [
+                            {"const": "calibrated_empty_arena"},
+                            {
+                                "type": "object",
+                                "required": ["kind"],
+                                "properties": {
+                                    "kind": {"const": "calibrated_workcell"},
+                                    "pad_contacts": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "object",
+                                            "required": ["eef", "object"],
+                                            "properties": {
+                                                "eef": _IDENTIFIER,
+                                                "object": _IDENTIFIER,
+                                            },
+                                            "additionalProperties": False,
+                                        },
+                                    },
+                                },
+                                "additionalProperties": False,
+                            },
+                        ]
+                    },
                     "control_part_evidence": {"type": "object"},
                     "settle_presets": {"type": "object"},
                     "cable_material": {"type": "object"},
