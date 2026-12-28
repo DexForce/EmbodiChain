@@ -182,7 +182,12 @@ def train_differentiable(
     upd_horizon = trainer.cfg.update_horizon
     trace = None
     if variant and not variant.get("measure_fit"):
-        trace = WindowTrace(trainer, upd_horizon, record.folder / "windows.jsonl")
+        trace = WindowTrace(
+            trainer,
+            upd_horizon,
+            record.folder / "windows.jsonl",
+            split_gradient=getattr(args, "split_gradient", False),
+        )
         trainer.bptt_strategy._cuda_graph_runner.trace = trace
     trainer.collector.reset(seed=args.seed)
     record.evaluate(trainer.policy, trainer.observation_normalizer, 0, 0, {})

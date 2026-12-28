@@ -17,6 +17,7 @@ and overrides. A study can refer to runs shared with another study.
 | `cap` | Paired direction, step-size and clipping controls, seven tasks, seeds 11 and 23 |
 | `go2`, `matchgo`, `tuned` | Go2 step bound and clipping controls, then the robot-specific recipe on all tasks |
 | `hold`, `holdgo`, `clip` | Seeds 71 and 83. The last two comparisons restrict the tasks to Go2 |
+| `step_limit` | Six actor fits with and without SHAC clipping during backpropagation, seven tasks, seeds 11, 23 and 37 |
 | `minibatch` | Instrumented CG-NablaPO* actor fitting, seven tasks, seeds 11, 23 and 37 |
 
 Unless overridden, the suite supplies seeds 11, 23 and 37. The standard
@@ -75,7 +76,17 @@ mean-squared error against fixed targets without repeating the physics rollout.
 
 `n6` adds the `direct` startup settings to the six-fit baseline. `n1` performs
 one fit under those same settings. `n6raw` disables relative clipping for
-six fits. The `minibatch` study uses the original CG-NablaPO* startup for all
+six fits.
+
+In `step_limit`, both arms keep the same warmup, advancing random streams,
+target construction and six full-batch fits. `fit_shac` additionally clips each
+scene's action gradient to norm 10 during backpropagation. That changes the
+gradient reaching earlier actions. The threshold uses the sum of per-scene
+returns, equivalent to SHAC's loss-scaled limit. The window trace includes the
+counts of clipped and invalid rows, and the largest input and output norms.
+Compare these runs in a separate output root for fresh paired repeats of `n6`.
+
+The `minibatch` study uses the original CG-NablaPO* startup for all
 five arms, including an independent full-batch control.
 
 | Arm | Fits per rollout | Rows per fit | Sampling |

@@ -15,18 +15,11 @@
 # ----------------------------------------------------------------------------
 """Benchmark CG-NablaPO strategy built on EmbodiChain ``_TruncatedBPTTCUDAGraphRunner``.
 
-Local benchmark extension inspired by Nabla Engine's NablaPO algorithm
-(scoped to the locomotion benchmark rather than ``embodichain.learning.rl`` core).
-
-Shares the exact same DexSim MuJoCo differentiable physics + Critic TD(lambda) CUDA Graph
-as native ``cg_shac``, and adds NablaPO's three stabilization pillars:
-  1. Graph-safe per-sample live median-relative action-adjoint clipping (``kappa``),
-     using a threshold relative to the current batch.
-  2. RMS-normalized fixed-radius policy-space targets
-     ``y_t = clamp(clamp(pi(o_t), -B, B) + delta * g_tilde / RMS(g_tilde), -B, B)``.
-  3. ``K`` multi-step actor MSE regression updates per physics backward pass
-     (recovering multi-update policy step density at large ``B = 4,096`` at near-zero
-     extra physics cost).
+Both methods share a physics rollout and critic update. For each rollout,
+CG-NablaPO constructs bounded targets from the policy mean and the normalized
+action gradients, then fits the actor to those fixed targets. It clips the
+gradients relative to the median of live rows after backpropagation. The
+optional step-limit control also clips each action during backpropagation.
 """
 
 from __future__ import annotations
@@ -41,6 +34,7 @@ import torch.nn as nn
 
 from embodichain.learning.rl.algo import APGActorCritic
 from embodichain.learning.rl.bptt import TruncatedBPTTStrategy
+from embodichain.learning.rl.gradients import clip_batched_gradient_norm
 
 from ..algorithms.fitting import fit_actions
 from ..algorithms.targets import (
@@ -75,6 +69,7 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
         advance_rng: bool = False,
+        step_adjoint_limit: float = 0.0,
         sample_seed: int | None = None,
         fit_log: Path | None = None,
     ) -> None:
@@ -96,11 +91,33 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
         self.target_action_bound = float(target_action_bound)
         if target_steps <= 0 or target_minibatch_size < 0:
             raise ValueError("Check the number of actor fits and the minibatch size.")
+        if not math.isfinite(step_adjoint_limit) or step_adjoint_limit < 0:
+            raise ValueError("Expected a finite, nonnegative action gradient limit.")
+        self.step_adjoint_limit = float(step_adjoint_limit)
         self._advance_rng = advance_rng
         self._sample_seed = sample_seed
         self._generator: torch.Generator | None = None
         self._fit_log = fit_log
         self._probe: FitProbe | None = None
+
+    def _on_action(self, t: int, raw: torch.Tensor, action: torch.Tensor) -> None:
+        if not self.step_adjoint_limit or not action.requires_grad:
+            return
+
+        def limit_step(g: torch.Tensor) -> torch.Tensor:
+            if self.trace is not None:
+                self.trace.raw_adjoint[t].copy_(g.detach())
+            # This runner differentiates a sum. SHAC differentiates a reduced
+            # loss and scales the threshold by the same reduction factor.
+            clipped = clip_batched_gradient_norm(g, self.step_adjoint_limit)
+            # autograd.grad can return an action's incoming gradient even when
+            # the hook passed a clipped value to its predecessors.
+            assert self._g_action_grad_buf is not None
+            self._g_action_grad_buf[t].copy_(clipped.detach())
+            return clipped
+
+        # The hook also changes gradients passed to earlier actions.
+        action.register_hook(limit_step)
 
     def _differentiate(
         self,
@@ -110,6 +127,10 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
     ) -> None:
         assert self._g_action_grad_buf is not None
         # Differentiate closed-loop ascent objective w.r.t. action sequence inside CUDA Graph
+        if self.step_adjoint_limit:
+            self._g_action_grad_buf.zero_()
+            if self.trace is not None:
+                self.trace.raw_adjoint.zero_()
         ascent_total = returns.sum()
         raw_grads = torch.autograd.grad(
             ascent_total, actions_list, retain_graph=False, allow_unused=True
@@ -117,7 +138,7 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
         for t, g in enumerate(raw_grads):
             if g is None:
                 self._g_action_grad_buf[t].zero_()
-            else:
+            elif not self.step_adjoint_limit:
                 self._g_action_grad_buf[t].copy_(g.detach())
 
     def _actor_mean_from_norm_obs(
@@ -345,6 +366,7 @@ class CUDAGraphNablaPOStrategy(TruncatedBPTTStrategy):
         capture_critic_update: bool = True,
         track_episode_stats: bool = False,
         advance_rng: bool = False,
+        step_adjoint_limit: float = 0.0,
         sample_seed: int | None = None,
         fit_log: Path | None = None,
     ) -> None:
@@ -356,6 +378,7 @@ class CUDAGraphNablaPOStrategy(TruncatedBPTTStrategy):
         )
         self._cuda_graph_runner = _NablaPOCUDAGraphRunner(
             advance_rng=advance_rng,
+            step_adjoint_limit=step_adjoint_limit,
             sample_seed=sample_seed,
             fit_log=fit_log,
             median_kappa=median_kappa,

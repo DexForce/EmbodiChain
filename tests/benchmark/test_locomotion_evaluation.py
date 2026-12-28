@@ -27,6 +27,10 @@ from scripts.benchmark.rl.diff_locomotion.evaluation.gradient_checks import (
 from scripts.benchmark.rl.diff_locomotion.evaluation.metrics import (
     evaluate_velocity_policy,
 )
+from scripts.benchmark.rl.diff_locomotion.evaluation.return_metrics import (
+    compare_directions,
+)
+from scripts.benchmark.rl.diff_locomotion.evaluation.return_probe import probe_window
 from scripts.benchmark.rl.diff_locomotion.evaluation.trajectory import (
     Trajectory,
     tracking_outcomes,
@@ -246,3 +250,89 @@ def test_gradient_resume_rejects_different_settings_and_incomplete_samples() -> 
     groups["persistent_contact"]["samples"].clear()
     with pytest.raises(ValueError, match="incomplete samples"):
         validate_resume(stored, **opts)
+
+
+class _Feedback:
+    """Linear feedback with a different validity and termination mask per scene."""
+
+    num_envs = 3
+    action_dim = 2
+    device = torch.device("cpu")
+
+    def restore_checkpoint_state(self, tensors, meta):
+        (self.state,) = tensors
+        self.steps = 0
+        return self.state
+
+    def step(self, action):
+        self.steps += 1
+        self.state = self.state + action
+        reward = self.state[:, 0] - self.state[:, 1]
+        self._last_con_out = torch.ones(self.num_envs, 1, 17)
+        info = {"adjoint_valid": torch.tensor([True, self.steps > 1, True])}
+        term = torch.tensor([False, False, self.steps == 1])
+        return self.state, reward, term, torch.zeros_like(term), info
+
+
+def test_frozen_policy_return_probe() -> None:
+    """A later feedback action contributes to the derivative of the first action."""
+    env = _Feedback()
+    actor = SimpleNamespace(actor=lambda x: x * 0.25, critic=lambda x: x[:, :1] * -2)
+    state = ((torch.ones(env.num_envs, 2),), {})
+    rng = torch.random.get_rng_state()
+    with torch.no_grad():
+        data = probe_window(
+            env,
+            state,
+            actor,
+            lambda x: 2 * x,
+            horizon=2,
+            seed=7,
+            gamma=0.5,
+            epsilons=(0.01,),
+        )
+    assert torch.equal(rng, torch.random.get_rng_state())
+    assert torch.all(state[0][0] == 1)
+    expected = torch.tensor([[1.75, -1.75], [0.25, -1.75]])
+    assert torch.allclose(data["gradient"], expected[:, None, :])
+    assert torch.all(data["contacts"] == 1)
+    assert torch.all(data["valid"] == torch.tensor([True, False, True]))
+    assert torch.all(data["completed"] == torch.tensor([True, True, False]))
+    assert torch.allclose(data["directions"].square().mean(-1), torch.ones(3, 3))
+    y = data["objective"]
+    assert torch.equal(y[0], y[1])
+    assert torch.allclose(y[0, :, 0], torch.tensor([0.0, -2.25]))
+    for i, direction in enumerate(data["directions"]):
+        plus = 2 + 2 * i
+        fd = (y[plus] - y[plus + 1]) / 0.02
+        predicted = (direction * data["gradient"]).sum(-1)
+        assert torch.allclose(fd, predicted, atol=0.00005)
+    assert not y.requires_grad
+    raw = {k: v.numpy() for k, v in data.items()}
+    summary = compare_directions(raw)
+    assert len(summary) == 6 and all(x["eligible"] == 1 for x in summary)
+    assert summary[0]["above_reverse"] == summary[3]["above_base"] == 1
+    raw["objective"][1, 0, 0] += 0.1
+    assert all(x["eligible"] == 0 for x in compare_directions(raw))
+    raw["trials"][2] = raw["trials"][3]
+    with pytest.raises(ValueError, match="offset"):
+        compare_directions(raw)
+
+
+def test_return_probe_handles_zero_direction() -> None:
+    """A constant objective on one action path must not perturb the other path."""
+    env = _Feedback()
+    state = ((torch.zeros(3, 2),), {})
+    policy = SimpleNamespace(
+        actor=lambda x: x * 0, critic=lambda x: x[:, 1:2] - x[:, :1]
+    )
+    out = probe_window(env, state, policy, lambda x: x, horizon=1, seed=8, gamma=1.0)
+    assert torch.count_nonzero(out["directions"][1]) == 0
+    assert torch.isfinite(out["objective"]).all()
+    assert torch.count_nonzero(out["gradient"][0]) == 6
+    stats = compare_directions({k: v.numpy() for k, v in out.items()})
+    assert len(stats) == 18 and not any(x["eligible"] for x in stats)
+    with pytest.raises(ValueError):
+        probe_window(
+            env, state, policy, lambda x: x, horizon=1, seed=8, epsilons=(0.0,)
+        )

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 
 from ..config import load_variant, resolve_train_defaults
 from ..envs.robots import get_task_spec, list_tasks
@@ -52,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         help="Named control from configs/experiments/variants.yaml.",
+    )
+    p.add_argument(
+        "--split-gradient",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Reconstruct two disjoint environment gradients for direct or n6.",
     )
     p.add_argument(
         "--max-updates",
@@ -213,6 +220,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.max_updates <= 0 or args.method not in ("cg_shac", "cg_nablapo")
     ):
         p.error("--max-updates requires a positive CG-SHAC or CG-NablaPO prefix.")
+    if getattr(args, "split_gradient", False) and (
+        args.variant not in ("direct", "n6")
+        or args.num_envs < 2
+        or (args.variant == "n6" and args.nabla_minibatch_size)
+    ):
+        p.error(
+            "--split-gradient requires direct or full-batch n6 and at least two environments."
+        )
+    if variant.get("clip_during_bptt") and not (
+        math.isfinite(args.action_adjoint_max_norm) and args.action_adjoint_max_norm > 0
+    ):
+        p.error("The step limit control needs a finite positive adjoint limit.")
     if args.nabla_steps < 1 or args.nabla_minibatch_size < 0:
         p.error("Actor regression requires positive steps and nonnegative batch size.")
     if args.no_physics_dr:

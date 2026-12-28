@@ -55,6 +55,10 @@ def read_windows(trial: Trial, root: Path, updates: int) -> Iterator[Row]:
                 or v.get("skipped_update") not in (0, 1)
             ):
                 raise ValueError(f"{path}: invalid update {i}.")
+            if variant.get("clip_during_bptt"):
+                _check_step_limit(v, rows, args["action_adjoint_max_norm"])
+            elif "step_clipped_rows" in v:
+                raise ValueError(f"{path}: unexpected step limit at update {i}.")
             if i == 2 and "target_identity" not in v:
                 raise ValueError(f"{path}: missing second-window diagnostic.")
             if not v["skipped_update"]:
@@ -83,6 +87,27 @@ def _number(row: Row, key: str) -> float:
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError(f"Missing or nonfinite {key} at update {row.get('update')}.")
     return float(value)
+
+
+def _check_step_limit(row: Row, rows: int, limit: float) -> None:
+    clipped = _number(row, "step_clipped_rows")
+    invalid = _number(row, "step_invalid_rows")
+    incoming = _number(row, "step_incoming_max")
+    outgoing = _number(row, "step_outgoing_max")
+    if not (
+        all(v >= 0 and v.is_integer() for v in (clipped, invalid))
+        and clipped + invalid <= rows
+        and math.isfinite(limit)
+        and limit > 0
+        and 0 <= outgoing <= limit * 1.000002
+        and incoming >= 0
+        and (incoming <= limit * 1.000002 or clipped > 0)
+        and (
+            not clipped
+            or (incoming >= limit * 0.999998 and outgoing >= limit * 0.999998)
+        )
+    ):
+        raise ValueError(f"Invalid action gradient clipping at update {row['update']}.")
 
 
 def _direction(
@@ -164,6 +189,10 @@ def window_summary(runs: Iterable[Iterable[Row]], *, shrink_only: bool = False) 
         for row in rows:
             update = _number(row, "update")
             counts["windows"] += 1
+            if "step_clipped_rows" in row:
+                counts["step_rows"] += int(row["rows"])
+                counts["step_clipped_rows"] += int(row["step_clipped_rows"])
+                counts["step_invalid_rows"] += int(row["step_invalid_rows"])
             if update >= 3:
                 size = _number(row, "rows")
                 matches = [

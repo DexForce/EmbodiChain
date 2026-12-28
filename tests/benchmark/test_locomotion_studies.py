@@ -65,6 +65,36 @@ def test_shared_runs_keep_logical_task_labels() -> None:
         plan.comparison("main", arms=["unknown"])
 
 
+def test_step_limit_changes_only_backward_clipping(tmp_path: Path) -> None:
+    trials = list(plan.comparison("step_limit").values())
+    assert len(trials) == 42
+    for index in range(0, len(trials), 2):
+        a, b = trials[index : index + 2]
+        assert a.task == b.task and a.seed == b.seed
+        assert {a.arm, b.arm} == {"n6", "fit_shac"}
+        args = []
+        for trial in (a, b):
+            cfg = vars(parse_args(trial.command(tmp_path)[3:]))
+            assert cfg.pop("variant") == trial.arm
+            cfg.pop("run_name")
+            assert cfg["action_adjoint_max_norm"] == 10.0
+            assert cfg["nabla_steps"] == 6 and not cfg["nabla_minibatch_size"]
+            args.append(cfg)
+        assert args[0] == args[1]
+    for value in ("0", "-1", "inf", "nan"):
+        with pytest.raises(SystemExit):
+            parse_args(
+                [
+                    "--variant",
+                    "fit_shac",
+                    "--task",
+                    "h1_flat",
+                    "--action-adjoint-max-norm",
+                    value,
+                ]
+            )
+
+
 def test_fitting_plan_has_balanced_cells_and_no_training_drift(tmp_path: Path) -> None:
     """The five actor fits have identical physics, rollout and critic settings."""
     controls = {
@@ -625,6 +655,40 @@ def test_partial_fit_does_not_count_as_six_attempts(tmp_path: Path) -> None:
     for invalid in (0, 2.5, 7):
         path.write_text(json.dumps(dict(row, actual_fit_steps=invalid)) + "\n")
         with pytest.raises(ValueError, match="invalid fit count"):
+            list(read_windows(trial, tmp_path, 1))
+
+
+def test_step_clipping_requires_bounded_outputs_and_valid_counts(
+    tmp_path: Path,
+) -> None:
+    trial = plan.Trial("spec_v1_1", "h1_rough", 11, "fit_shac", 1)
+    folder = trial.folder(tmp_path)
+    folder.mkdir(parents=True)
+    cfg = dict(horizon=2, num_envs=4, action_adjoint_max_norm=10.0, nabla_steps=6)
+    (folder / "effective.json").write_text(json.dumps({"args": cfg}))
+    # Skipped training updates still carry adjoint measurements.
+    row = dict(
+        update=1,
+        rows=8,
+        skipped_update=1,
+        step_invalid_rows=1,
+        step_clipped_rows=7,
+        step_incoming_max=20,
+        step_outgoing_max=10.000001,
+    )
+    path = folder / "windows.jsonl"
+    path.write_text(json.dumps(row) + "\n")
+    stats = window_summary([read_windows(trial, tmp_path, 1)])
+    assert stats["step_rows"] == 8 and stats["step_clipped_rows"] == 7
+    for change in [
+        dict(step_outgoing_max=10.1),
+        dict(step_clipped_rows=8),
+        dict(step_invalid_rows=-1),
+        dict(step_clipped_rows=0),
+        dict(step_outgoing_max=0.0),
+    ]:
+        path.write_text(json.dumps(dict(row, **change)) + "\n")
+        with pytest.raises(ValueError, match="action gradient clipping"):
             list(read_windows(trial, tmp_path, 1))
 
 

@@ -103,7 +103,13 @@ class _RolloutEnv:
 
 
 def _rollout(
-    arm: str | None, tmp_path: Path, trace: bool = False, horizon: int = 5
+    arm: str | None,
+    tmp_path: Path,
+    trace: bool = False,
+    horizon: int = 5,
+    *,
+    split_gradient: bool = False,
+    entropy: float = 0.005,
 ) -> tuple[SimpleNamespace, Any]:
     env = _RolloutEnv()
     policy = build_loco_actor_critic(
@@ -123,7 +129,7 @@ def _rollout(
             normalize_return=True,
             gamma=0.99,
             gae_lambda=0.95,
-            ent_coef=0.005,
+            ent_coef=entropy,
             skip_nonfinite_updates=True,
         ),
         policy,
@@ -141,11 +147,13 @@ def _rollout(
     )
     trainer.observation_normalizer.update(torch.randn(31, 3) + 0.1)
     flags = ["--variant", arm] if arm else ["--method", "cg_shac"]
-    args = parse_args(["--task", "h1_flat", *flags])
+    args = parse_args(["--task", "h1_flat", "--action-adjoint-max-norm", "0.1", *flags])
     graph = graph_strategy(args, load_variant(arm), 630, tmp_path)._cuda_graph_runner
     trainer.bptt_strategy = SimpleNamespace(_cuda_graph_runner=graph)
     if trace:
-        graph.trace = WindowTrace(trainer, horizon, tmp_path / "windows.jsonl")
+        graph.trace = WindowTrace(
+            trainer, horizon, tmp_path / "windows.jsonl", split_gradient=split_gradient
+        )
     graph._allocate_static_buffers(trainer, horizon)
     with algo.rollout_context():
         graph._rollout_and_backward(trainer, horizon, zero_grads_inplace=False)
@@ -209,7 +217,47 @@ def test_trace_observes_existing_draws_without_perturbing_them(tmp_path: Path) -
     assert records[2]["sensor_matches"] == records[2]["sensor_rows"] == 60
 
 
-@pytest.mark.parametrize("arm", ["direct", "n6"])
+@pytest.mark.parametrize("horizon", [1, 5, 16])
+def test_fit_with_shac_limits_matches_recursive_action_gradients(
+    tmp_path: Path, horizon: int
+) -> None:
+    """Compare every incoming and outgoing gradient before any policy update."""
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(23)
+        # The benchmark uses zero entropy. With a differentiable soft
+        # continuation, weighting entropy also changes earlier adjoints.
+        _, shac = _rollout("std", tmp_path, trace=True, entropy=0.0, horizon=horizon)
+        torch.manual_seed(23)
+        _, plain = _rollout("n6", tmp_path, trace=True, entropy=0.0, horizon=horizon)
+        torch.manual_seed(23)
+        trainer, control = _rollout(
+            "fit_shac", tmp_path, trace=True, entropy=0.0, horizon=horizon
+        )
+
+    before = control.trace.raw_adjoint
+    after = control._g_action_grad_buf
+    rows = len(before.flatten(0, 1))
+    assert plain.step_adjoint_limit == 0
+    assert control.step_adjoint_limit == 0.1
+    for graph in (plain, shac):
+        torch.testing.assert_close(graph.trace.raw, control.trace.raw, rtol=0, atol=0)
+        torch.testing.assert_close(graph._g_rew_buf, control._g_rew_buf, rtol=0, atol=0)
+    torch.testing.assert_close(before, -rows * shac.trace.raw_adjoint)
+    torch.testing.assert_close(after, -rows * shac._g_action_grad_buf)
+    # Only the last action has no future actions influencing its input gradient.
+    torch.testing.assert_close(before[-1], plain._g_action_grad_buf[-1])
+    if horizon > 1:
+        assert (before[:-1] - plain._g_action_grad_buf[:-1]).abs().max() > 1e-4
+    assert before.norm(dim=-1).max() > 0.1
+    assert after.norm(dim=-1).max() <= 0.100001
+    control.trace.record(trainer, 1, {})
+    row = json.loads((tmp_path / "windows.jsonl").read_text())
+    assert row["step_clipped_rows"] == int((before.double().norm(dim=-1) > 0.1).sum())
+    assert row["step_invalid_rows"] == 0
+    assert row["step_outgoing_max"] == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("arm", ["direct", "n6", "fit_shac"])
 def test_advancing_generators_is_replay_only(arm: str, tmp_path: Path) -> None:
     """Explicit checkpoint restore must still restore all random streams."""
     args = parse_args(["--variant", arm, "--task", "h1_flat"])
@@ -450,11 +498,64 @@ def test_alive_bonus_with_fixed_boundaries(
     assert float(-24 * g[0, 0]) == pytest.approx(expected)
 
 
-def test_aligned_fit_probe_matches_separate_updates(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--variant", "robust"],
+        ["--variant", "n6", "--nabla-minibatch-size", "256"],
+        ["--variant", "direct", "--num-envs", "1"],
+    ],
+)
+def test_gradient_split_rejects_incompatible_rollouts(flags: list[str]) -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["--task", "h1_flat", "--split-gradient", *flags])
+
+
+def test_shac_split_checks_the_recorded_gradient(tmp_path: Path) -> None:
+    """Compare independent backpropagation on two environment groups with the trace."""
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(11)
+        trainer, graph = _rollout("direct", tmp_path, trace=True, split_gradient=True)
+        graph._bind_env_to_static_state(trainer.env, obs=graph._out_obs)
+        rng = torch.random.get_rng_state()
+        x = graph._g_actor_obs_buf.flatten(0, 1).detach()
+        raw = graph.trace.raw.detach().requires_grad_()
+        clipped = torch.maximum(
+            torch.minimum(raw, graph._g_action_high), graph._g_action_low
+        )
+        (derivative,) = torch.autograd.grad(
+            clipped, raw, graph._g_action_grad_buf.detach()
+        )
+        group = (
+            torch.randperm(15, generator=torch.Generator().manual_seed(20261226)) < 7
+        )
+        model = trainer.policy.actor
+        parts = []
+        for side in (group, ~group):
+            result = model(x).view_as(raw)[:, side]
+            grads = torch.autograd.grad(
+                result, tuple(model.parameters()), derivative[:, side]
+            )
+            parts.append(torch.cat([v.flatten() for v in grads]).double())
+        expected = float(nn.functional.cosine_similarity(*parts, dim=0))
+        graph.trace.record(trainer, 1, {})
+        assert torch.equal(torch.random.get_rng_state(), rng)
+    row = json.loads((tmp_path / "windows.jsonl").read_text())
+    assert row["split_reference_norm"] > 0
+    assert row["split_gradient_cosine"] == pytest.approx(expected, abs=2e-6)
+    assert row["split_gradient_error"] < 5e-5
+
+
+@pytest.mark.parametrize("split_gradient", [True, False])
+def test_aligned_fit_probe_matches_separate_updates(
+    tmp_path: Path, split_gradient: bool
+) -> None:
     """Measure first and last errors without changing either fit or random stream."""
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(23)
-        trainer, graph = _rollout("n6", tmp_path, trace=True)
+        trainer, graph = _rollout(
+            "n6", tmp_path, trace=True, split_gradient=split_gradient
+        )
         actor = trainer.policy.actor
         reference = copy.deepcopy(actor)
         x = graph._g_actor_obs_buf.flatten(0, 1).detach()
@@ -502,3 +603,9 @@ def test_aligned_fit_probe_matches_separate_updates(tmp_path: Path) -> None:
     assert sample["target_error_initial"] == pytest.approx(0.08)
     assert sample["target_error_first"] == pytest.approx(first)
     assert sample["target_error_final"] == pytest.approx(error())
+    if split_gradient:
+        assert sample["split_reference_norm"] > 0
+        assert sample["split_gradient_error"] < 5e-5
+        assert abs(sample["split_gradient_cosine"]) <= 1
+    else:
+        assert "split_gradient_cosine" not in sample

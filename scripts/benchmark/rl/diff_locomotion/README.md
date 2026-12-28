@@ -94,6 +94,53 @@ change of contact pair. Compare estimates across perturbations before drawing
 conclusions about the adjoint. Use a separate output for each setting. `--resume`
 checks the stored settings and sample sizes before skipping finished tasks.
 
+### Compare actor gradients within one rollout
+
+```bash
+for arm in direct n6; do
+    python -m "$pkg.runners.train" --task h1_rough --seed 11 --variant "$arm" \
+        --suite-config spec_v1_1 --max-updates 150 --split-gradient \
+        --out-dir "outputs/diff_locomotion/split/$arm"
+done
+```
+
+Each window splits environments into two groups, keeping all time steps of
+each environment together. Both groups use the same network and normalization.
+`direct` measures the SHAC mean-network gradient after action-level clipping.
+`n6` measures the first full-batch regression gradient with fixed targets.
+`windows.jsonl` includes the cosine between groups and the relative error of
+their sum against the recorded gradient before global clipping. A zero group
+norm gives a null cosine. Agreement cannot rule out a shared bias or establish
+that the simulator derivatives are correct. Exclude these runs from timing.
+
+### Replay a learned policy under a first-action perturbation
+
+Use an implicit-PD v1.1 SHAC or NablaPO* checkpoint. Each entry starts from
+the same 128 scenarios, runs the policy for 100 control steps, and snapshots
+that policy's own state. The next two or sixteen steps use the frozen policy
+with no exploration. Only the first action is perturbed. The remaining actions
+respond to the state reached on each replay.
+
+```bash
+python -m "$pkg.evaluation.return_probe" --task h1_rough \
+    --checkpoints "$root/spec_v1_1/h1_rough/robust_seed11/latest.pt" \
+    --out "$root/first_action"
+```
+
+Choose a fresh output directory. Older checkpoints without reward metadata
+require `--reward-mode diff_smooth_v2`. The output contains one NumPy archive per
+checkpoint and horizon. Each row of `trials` gives the direction index and signed
+RMS offset. Rows 0 and 1 repeat the unmodified rollout. Direction indices 0, 1
+and 2 select the reward gradient, the gradient including terminal value, and
+independent random signs. The two channels of `objective` are discounted reward
+and reward plus terminal value. Its axes are replay, channel and scene.
+`gradient` and `directions` store vectors in scene and action order.
+
+The accompanying JSON compares both signs on a common set of scenes. It excludes
+terminated, invalid, nonfinite or zero-gradient cases and requires both baseline
+objectives to agree within 0.00001. A positive difference tests local sensitivity of the controller and
+environment together. It cannot predict the effect of a network update.
+
 ## Run a single training configuration
 
 ```bash

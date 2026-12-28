@@ -21,6 +21,9 @@ holdgo: {tasks: *go2, seeds: *extra, arms: [robust, scaled, cg_nablapo]}
 clip: {tasks: *go2, seeds: *extra, arms: [robust, natural, scaled, natural40, cg_nablapo]}
 matchgo: {tasks: *go2, seeds: *five, arms: [cg_shac, robust, wide, natural40, ppo, cg_nablapo]}
 tuned: {tasks: batch1_implicit_pd, seeds: *five, arms: [cg_shac, robust, tuned, ppo, cg_nablapo]}
+# Both arms use six fitting steps. Only fit_shac limits the backward pass at every action.
+step_limit: {tasks: batch1_implicit_pd, seeds: [11, 23, 37], arms: [n6, fit_shac], rotate: true}
+
 # Seed blocks and arm order match the paired actor-fitting trials.
 minibatch:
   tasks: [go2_flat_implicit, g1_37dof_rough, h1_rough, go2_rough_implicit, g1_37dof_flat, cassie_flat, h1_flat]

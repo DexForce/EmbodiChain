@@ -32,6 +32,7 @@ med3: {<<: *direct, shac: {step_median: true}}
 
 # Controls aligned with direct. All use the corrected replay and warmup.
 n6: &aligned {method: cg_nablapo, warmup: 20, advance_rng: true}
+fit_shac: {<<: *aligned, clip_during_bptt: true}
 n1: {<<: *aligned, train_args: {nabla_steps: 1}}
 n6raw: {<<: *aligned, train_args: {nabla_kappa: 0.0}}
 

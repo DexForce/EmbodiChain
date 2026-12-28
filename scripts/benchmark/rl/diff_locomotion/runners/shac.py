@@ -172,6 +172,8 @@ class _SHACGraph(_LocomotionGraph):
 
     def _bind_env_to_static_state(self, env: Any, *, obs: Tensor | None = None) -> None:
         super()._bind_env_to_static_state(env, obs=obs)
+        if obs is not None and self.trace is not None and self.trace.split is not None:
+            self.trace.split.capture()
         if obs is not None and self.options.limit:
             # Replay has finished. Preserve the unclipped parameter gradient
             # before the native runner applies global clipping and Adam.

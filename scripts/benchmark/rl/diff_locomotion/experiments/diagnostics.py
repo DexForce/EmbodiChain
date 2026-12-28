@@ -18,6 +18,8 @@ from torch import Tensor, nn
 
 from embodichain.learning.rl.algo.apg_actor_critic import differentiable_lambda_returns
 
+from .gradient_agreement import GradientAgreement
+
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 
@@ -78,14 +80,21 @@ class WindowTrace:
         trainer: Locomotion actor-critic trainer before graph capture.
         horizon: Number of control steps per rollout.
         path: Window log inside the fresh output directory.
+        split_gradient: Compare disjoint environment groups on the same rollout.
     """
 
     def __init__(
-        self, trainer: DifferentiableTrainer, horizon: int, path: Path
+        self,
+        trainer: DifferentiableTrainer,
+        horizon: int,
+        path: Path,
+        *,
+        split_gradient: bool = False,
     ) -> None:
         env = trainer.env
         shape = (horizon, env.num_envs)
         self.path = path
+        self.split = GradientAgreement(trainer.policy.actor) if split_gradient else None
         self.actor = copy.deepcopy(trainer.policy.actor).eval().requires_grad_(False)
         self.std = trainer.policy.action_std.detach().clone()
         self.critic: nn.Module | None = None
@@ -139,6 +148,9 @@ class WindowTrace:
 
         @torch.no_grad()
         def capture(attempt: int, phase: int, indices: Tensor | None) -> None:
+            # Boundary 3 follows backward, before global gradient clipping.
+            if self.split is not None and attempt == 0 and phase == 3:
+                self.split.capture()
             # Boundary 5 follows the optimizer attempt (including a skipped step).
             if attempt == 0 and phase == 5:
                 self._fit = (batch, clipped, predict().detach())
@@ -220,7 +232,12 @@ class WindowTrace:
         after = policy.actor(new)
         applied = self.raw.clamp(min=graph._g_action_low, max=graph._g_action_high)
         g = graph._g_action_grad_buf.flatten(0, 1)
-        raw_adjoint = g if self._fit is not None else self.raw_adjoint.flatten(0, 1)
+        step_limit = getattr(graph, "step_adjoint_limit", 0.0)
+        raw_adjoint = (
+            g
+            if self._fit is not None and not step_limit
+            else self.raw_adjoint.flatten(0, 1)
+        )
         measurements = {
             "max_obs_std": norm.var.sqrt().max(),
             "max_obs_column": norm.var.argmax(),
@@ -240,6 +257,27 @@ class WindowTrace:
             "raw_top_percent_mass": _top_share(raw_adjoint),
             "age_500_fraction": (self.age >= 500).float().mean(),
         }
+        if step_limit:
+            lengths = raw_adjoint.double().norm(dim=-1)
+            finite = lengths.isfinite()
+            measurements.update(
+                step_clipped_rows=(finite & (lengths > step_limit)).sum(),
+                step_invalid_rows=(~finite).sum(),
+                step_incoming_max=lengths.masked_fill(~finite, 0.0).max(),
+                step_outgoing_max=g.double().norm(dim=-1).max(),
+            )
+        if self.split is not None:
+            measurements.update(
+                self.split.measure(
+                    self.actor,
+                    old,
+                    update,
+                    self.raw,
+                    g,
+                    (graph._g_action_low, graph._g_action_high),
+                    self._fit[0] if self._fit is not None else None,
+                )
+            )
         if self._fit is not None:
             measurements.update(self._fit_measures(before))
         else:

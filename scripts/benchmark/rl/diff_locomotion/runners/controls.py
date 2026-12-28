@@ -48,6 +48,9 @@ def graph_strategy(
 
     measure = variant.get("measure_fit", False)
     return CUDAGraphNablaPOStrategy(
+        step_adjoint_limit=(
+            args.action_adjoint_max_norm if variant.get("clip_during_bptt") else 0.0
+        ),
         median_kappa=args.nabla_kappa,
         target_step_rms=args.nabla_step_rms,
         target_step_rms_final=args.nabla_step_rms_final,

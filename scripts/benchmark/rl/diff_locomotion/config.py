@@ -36,6 +36,7 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
         "task",
         "method",
         "variant",
+        "split_gradient",
         "max_updates",
         "seed",
         "device",
@@ -216,6 +217,7 @@ def load_variant(name: str | None) -> dict[str, Any]:
         "warmup",
         "advance_rng",
         "measure_fit",
+        "clip_during_bptt",
         "shac",
         "train_args",
     }
@@ -223,6 +225,8 @@ def load_variant(name: str | None) -> dict[str, Any]:
         raise ValueError(f"Invalid variant {name!r} ({extra}).")
     if row.get("shac") and row["method"] != "cg_shac":
         raise ValueError("SHAC controls require cg_shac.")
+    if row.get("clip_during_bptt") and row["method"] != "cg_nablapo":
+        raise ValueError("The step limit control belongs to target fitting.")
     if row.get("measure_fit") and row["method"] != "cg_nablapo":
         raise ValueError("Actor fit measurements require cg_nablapo.")
     args = row.get("train_args", {})
