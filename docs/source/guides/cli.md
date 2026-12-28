@@ -945,7 +945,7 @@ embodichain benchmark rl --tasks push_cube --algorithms ppo
 
 # Kinematic solver and motion-generation benchmarks
 embodichain benchmark robotics-kinematic-solver --solvers all
-embodichain benchmark motion-generation --suite smoke
+embodichain benchmark motion-generation --suite franka_smoke
 
 # Atomic Skills, grasp generation, and workspace analysis
 embodichain benchmark atomic-skill-profile --smoke

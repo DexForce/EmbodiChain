@@ -1,0 +1,1548 @@
+embodiment_id: dual_franka_robotiq_arg2f_140
+simulation:
+  uid: DualFrankaPanda
+  urdf_cfg:
+    fname: dual_franka_robotiq_arg2f_140
+    name_case:
+      joint: original
+      link: original
+    components:
+    - component_type: left_arm
+      urdf_path: Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - 0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+    - component_type: right_arm
+      urdf_path: Franka/Panda/Panda.urdf
+      transform:
+      - - 1.0
+        - 0.0
+        - 0.0
+        - -1.25
+      - - 0.0
+        - 1.0
+        - 0.0
+        - -0.3
+      - - 0.0
+        - 0.0
+        - 1.0
+        - 0.4
+      - - 0.0
+        - 0.0
+        - 0.0
+        - 1.0
+  init_pos:
+  - 1.34
+  - 0
+  - 0.425
+  init_rot:
+  - 0
+  - 0
+  - 0
+  init_qpos:
+  - 0.0
+  - 0.0
+  - -0.569
+  - -0.569
+  - 0.0
+  - 0.0
+  - -2.81
+  - -2.81
+  - 0.0
+  - 0.0
+  - 3.037
+  - 3.037
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 0.0
+  joint_drive_props:
+    stiffness:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 50.0
+      right_eef: 500.0
+    damping:
+      left_arm: 1000.0
+      right_arm: 1000.0
+      left_eef: 5.0
+      right_eef: 20.0
+    max_effort:
+      left_arm: 10000.0
+      right_arm: 10000.0
+      left_eef: 500.0
+      right_eef: 500.0
+  control_parts:
+    left_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    right_arm:
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    dual_arm:
+    - left_fr3_joint1
+    - left_fr3_joint2
+    - left_fr3_joint3
+    - left_fr3_joint4
+    - left_fr3_joint5
+    - left_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint1
+    - right_fr3_joint2
+    - right_fr3_joint3
+    - right_fr3_joint4
+    - right_fr3_joint5
+    - right_fr3_joint6
+    - right_fr3_joint7
+    left_jaw_open: &id001
+    - left_finger_joint
+    - left_inner_knuckle_joint
+    - left_inner_finger_joint
+    - left_right_outer_knuckle_joint
+    - left_right_inner_knuckle_joint
+    - left_right_inner_finger_joint
+    left_jaw_close: *id001
+    right_jaw_open: &id002
+    - right_finger_joint
+    - right_left_inner_knuckle_joint
+    - right_left_inner_finger_joint
+    - right_outer_knuckle_joint
+    - right_inner_knuckle_joint
+    - right_inner_finger_joint
+    right_jaw_close: *id002
+    dry_pose_open_right_hand_0: &id003
+    - left_fr3_joint1
+    - right_fr3_joint1
+    - left_fr3_joint2
+    - right_fr3_joint2
+    - left_fr3_joint3
+    - right_fr3_joint3
+    - left_fr3_joint4
+    - right_fr3_joint4
+    - left_fr3_joint5
+    - right_fr3_joint5
+    - left_fr3_joint6
+    - right_fr3_joint6
+    - left_fr3_joint7
+    - right_fr3_joint7
+    - left_finger_joint
+    - left_inner_knuckle_joint
+    - left_right_inner_knuckle_joint
+    - left_right_outer_knuckle_joint
+    - right_finger_joint
+    - right_inner_knuckle_joint
+    - right_left_inner_knuckle_joint
+    - right_outer_knuckle_joint
+    - left_inner_finger_joint
+    - left_right_inner_finger_joint
+    - right_left_inner_finger_joint
+    - right_inner_finger_joint
+    dry_pose_pick_approach_0: *id003
+    dry_pose_pick_contact_0: *id003
+    dry_pose_close_right_hand_0: *id003
+    dry_pose_pick_lift_0: *id003
+    dry_pose_hold_upright_over_beaker_0: *id003
+    dry_pose_hold_upright_over_beaker_1: *id003
+    dry_pose_hold_upright_over_beaker_2: *id003
+    dry_pose_hold_upright_over_beaker_3: *id003
+    dry_pose_close_left_hand_0: *id003
+    dry_pose_press_approach_0: *id003
+    dry_pose_reach_plunger_0: *id003
+    dry_pose_depress_plunger_0: *id003
+    dry_pose_depress_plunger_1: *id003
+    dry_pose_retract_plunger_0: *id003
+    dry_pose_retract_plunger_1: *id003
+    dry_pose_open_left_hand_0: *id003
+    dry_pose_park_left_before_tool_recovery_0: *id003
+    dry_pose_withdraw_tool_up_and_outboard_0: *id003
+    dry_pose_withdraw_tool_up_and_outboard_1: *id003
+    dry_pose_withdraw_tool_up_and_outboard_2: *id003
+    dry_pose_withdraw_tool_up_and_outboard_3: *id003
+    dry_pose_lower_tool_to_table_0: *id003
+    dry_pose_release_tool_0: *id003
+    dry_pose_retreat_right_hand_0: *id003
+    dry_pose_return_right_0: *id003
+  solver_cfg:
+    left_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: left_fr3_link8
+      root_link_name: left_base
+      num_samples: 15
+      pos_eps: 0.0007
+    right_arm:
+      class_type: PytorchSolver
+      urdf_path: null
+      end_link_name: right_fr3_link8
+      root_link_name: right_base
+      num_samples: 15
+      pos_eps: 0.0007
+sensor:
+- sensor_type: Camera
+  uid: cam_high
+  width: 960
+  height: 540
+  intrinsics:
+  - 420
+  - 420
+  - 480
+  - 270
+  extrinsics:
+    pos:
+    - 0.4
+    - 0.0
+    - 2.2
+    eye:
+    - -0.6
+    - 0.0
+    - 1.8
+    target:
+    - 0.0
+    - 0.0
+    - 0.75
+    up:
+    - 1.0
+    - 0.0
+    - 0.0
+skill_profile:
+  contract_id: dual_arm_parallel_gripper
+  profile_id: dual_franka_robotiq_arg2f_140
+  resources:
+  - resource_id: left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_arm
+      command_preset: left_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: left_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: left_parallel_gripper
+      gripper: left_eef
+  - resource_id: right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_arm
+      command_preset: right_arm_postures
+      capabilities:
+      - kinematics.inverse
+      - kinematics.batch_inverse
+      - motion.cartesian_pose
+      - motion.joint_position
+      - kinematics.forward
+    - endpoint_id: grasp
+      control_part: right_eef
+      capabilities:
+      - interaction.grasp
+      command_preset: right_parallel_gripper
+      gripper: right_eef
+  - resource_id: left_jaw_open
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_jaw_open
+      command_preset: left_jaw_open
+      capabilities:
+      - motion.joint_position
+  - resource_id: left_jaw_close
+    members:
+    - left
+    endpoints:
+    - endpoint_id: motion
+      control_part: left_jaw_close
+      command_preset: left_jaw_close
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_jaw_open
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_jaw_open
+      command_preset: right_jaw_open
+      capabilities:
+      - motion.joint_position
+  - resource_id: right_jaw_close
+    members:
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: right_jaw_close
+      command_preset: right_jaw_close
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_open_right_hand_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_open_right_hand_0
+      command_preset: dry_pose_open_right_hand_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_pick_approach_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_pick_approach_0
+      command_preset: dry_pose_pick_approach_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_pick_contact_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_pick_contact_0
+      command_preset: dry_pose_pick_contact_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_close_right_hand_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_close_right_hand_0
+      command_preset: dry_pose_close_right_hand_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_pick_lift_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_pick_lift_0
+      command_preset: dry_pose_pick_lift_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_hold_upright_over_beaker_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_hold_upright_over_beaker_0
+      command_preset: dry_pose_hold_upright_over_beaker_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_hold_upright_over_beaker_1
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_hold_upright_over_beaker_1
+      command_preset: dry_pose_hold_upright_over_beaker_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_hold_upright_over_beaker_2
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_hold_upright_over_beaker_2
+      command_preset: dry_pose_hold_upright_over_beaker_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_hold_upright_over_beaker_3
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_hold_upright_over_beaker_3
+      command_preset: dry_pose_hold_upright_over_beaker_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_close_left_hand_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_close_left_hand_0
+      command_preset: dry_pose_close_left_hand_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_press_approach_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_press_approach_0
+      command_preset: dry_pose_press_approach_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_reach_plunger_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_reach_plunger_0
+      command_preset: dry_pose_reach_plunger_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_depress_plunger_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_depress_plunger_0
+      command_preset: dry_pose_depress_plunger_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_depress_plunger_1
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_depress_plunger_1
+      command_preset: dry_pose_depress_plunger_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_retract_plunger_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_retract_plunger_0
+      command_preset: dry_pose_retract_plunger_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_retract_plunger_1
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_retract_plunger_1
+      command_preset: dry_pose_retract_plunger_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_open_left_hand_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_open_left_hand_0
+      command_preset: dry_pose_open_left_hand_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_park_left_before_tool_recovery_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_park_left_before_tool_recovery_0
+      command_preset: dry_pose_park_left_before_tool_recovery_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_withdraw_tool_up_and_outboard_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_withdraw_tool_up_and_outboard_0
+      command_preset: dry_pose_withdraw_tool_up_and_outboard_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_withdraw_tool_up_and_outboard_1
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_withdraw_tool_up_and_outboard_1
+      command_preset: dry_pose_withdraw_tool_up_and_outboard_1
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_withdraw_tool_up_and_outboard_2
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_withdraw_tool_up_and_outboard_2
+      command_preset: dry_pose_withdraw_tool_up_and_outboard_2
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_withdraw_tool_up_and_outboard_3
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_withdraw_tool_up_and_outboard_3
+      command_preset: dry_pose_withdraw_tool_up_and_outboard_3
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_lower_tool_to_table_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_lower_tool_to_table_0
+      command_preset: dry_pose_lower_tool_to_table_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_release_tool_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_release_tool_0
+      command_preset: dry_pose_release_tool_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_retreat_right_hand_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_retreat_right_hand_0
+      command_preset: dry_pose_retreat_right_hand_0
+      capabilities:
+      - motion.joint_position
+  - resource_id: dry_pose_return_right_0
+    members:
+    - left
+    - right
+    endpoints:
+    - endpoint_id: motion
+      control_part: dry_pose_return_right_0
+      command_preset: dry_pose_return_right_0
+      capabilities:
+      - motion.joint_position
+  command_presets:
+  - preset_id: left_arm_postures
+    control_part: left_arm
+    commands:
+      park:
+      - 0.0005772251752205193
+      - -0.5649448037147522
+      - 0.00045189738739281893
+      - -2.8141748905181885
+      - -0.00029330208781175315
+      - 3.036667823791504
+      - 1.4592867046303581e-05
+  - preset_id: right_arm_postures
+    control_part: right_arm
+    commands:
+      park:
+      - 0.0005771780270151794
+      - -0.564944863319397
+      - 0.000451885221991688
+      - -2.8141746520996094
+      - -0.0002931845956481993
+      - 3.036668300628662
+      - 1.4521789125865325e-05
+      standby:
+      - -0.7461467064074938
+      - 0.20080267740867486
+      - 1.1077337634092042
+      - -2.169866168558924
+      - -0.4189877022537893
+      - 2.129794724374577
+      - 0.7858432438824539
+  - preset_id: left_jaw_open
+    control_part: left_jaw_open
+    commands:
+      park:
+      - 0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - 0.32
+  - preset_id: left_jaw_close
+    control_part: left_jaw_close
+    commands:
+      park:
+      - 0.7
+      - -0.7
+      - 0.7
+      - -0.7
+      - -0.7
+      - 0.7
+  - preset_id: right_jaw_open
+    control_part: right_jaw_open
+    commands:
+      park:
+      - 0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - 0.32
+  - preset_id: right_jaw_close
+    control_part: right_jaw_close
+    commands:
+      park:
+      - 0.59
+      - -0.59
+      - 0.59
+      - -0.59
+      - -0.59
+      - 0.59
+  - preset_id: dry_pose_open_right_hand_0
+    control_part: dry_pose_open_right_hand_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.00028153255698271096
+      - -0.5665083527565002
+      - -0.5665082931518555
+      - 0.0002509647165425122
+      - 0.00025096212630160153
+      - -2.8130714893341064
+      - -2.8130714893341064
+      - -0.00017594225937500596
+      - -0.00017591071082279086
+      - 3.036724328994751
+      - 3.036724328994751
+      - 9.100411261897534e-06
+      - 9.082019460038282e-06
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.32
+      - 0.32
+  - preset_id: dry_pose_pick_approach_0
+    control_part: dry_pose_pick_approach_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.06478822287313364
+      - -0.5665083527565002
+      - 0.04222233187019798
+      - 0.0002509647165425122
+      - 0.058761591191781024
+      - -2.8130714893341064
+      - -2.379634629198237
+      - -0.00017594225937500596
+      - 0.009687169177772766
+      - 3.036724328994751
+      - 2.446711180626746
+      - 9.100411261897534e-06
+      - 0.1161724167007011
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.32
+      - 0.32
+  - preset_id: dry_pose_pick_contact_0
+    control_part: dry_pose_pick_contact_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.06885057152614146
+      - -0.5665083527565002
+      - 0.18397312490920903
+      - 0.0002509647165425122
+      - 0.05490210743722088
+      - -2.8130714893341064
+      - -2.398566707701428
+      - -0.00017594225937500596
+      - -0.0026275436950218673
+      - 3.036724328994751
+      - 2.607211106410151
+      - 9.100411261897534e-06
+      - 0.1250168156421844
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.32
+      - 0.32
+  - preset_id: dry_pose_close_right_hand_0
+    control_part: dry_pose_close_right_hand_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.06885057152614146
+      - -0.5665083527565002
+      - 0.18397312490920903
+      - 0.0002509647165425122
+      - 0.05490210743722088
+      - -2.8130714893341064
+      - -2.398566707701428
+      - -0.00017594225937500596
+      - -0.0026275436950218673
+      - 3.036724328994751
+      - 2.607211106410151
+      - 9.100411261897534e-06
+      - 0.1250168156421844
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_pick_lift_0
+    control_part: dry_pose_pick_lift_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.06956349641396326
+      - -0.5665083527565002
+      - -0.01689074747916148
+      - 0.0002509647165425122
+      - 0.054814490528075084
+      - -2.8130714893341064
+      - -2.346731043086151
+      - -0.00017594225937500596
+      - 0.013534855336386823
+      - 3.036724328994751
+      - 2.3547781647109804
+      - 9.100411261897534e-06
+      - 0.11501351708090406
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_hold_upright_over_beaker_0
+    control_part: dry_pose_hold_upright_over_beaker_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.27008684640959585
+      - -0.5665083527565002
+      - -0.3752477978682604
+      - 0.0002509647165425122
+      - 0.8534675785185486
+      - -2.8130714893341064
+      - -2.9759608404759903
+      - -0.00017594225937500596
+      - -1.6674322212842936
+      - 3.036724328994751
+      - 1.912877639277478
+      - 9.100411261897534e-06
+      - 2.7705751282146904
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_hold_upright_over_beaker_1
+    control_part: dry_pose_hold_upright_over_beaker_1
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.5640899559115586
+      - -0.5665083527565002
+      - -0.5749836676546799
+      - 0.0002509647165425122
+      - 0.5147750825396178
+      - -2.8130714893341064
+      - -3.0043507478761624
+      - -0.00017594225937500596
+      - -1.6591958552714123
+      - 3.036724328994751
+      - 1.9642912876324745
+      - 9.100411261897534e-06
+      - 2.5498735744647747
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_hold_upright_over_beaker_2
+    control_part: dry_pose_hold_upright_over_beaker_2
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.7162122357965053
+      - -0.5665083527565002
+      - 0.07696315448535102
+      - 0.0002509647165425122
+      - 0.5993630469981183
+      - -2.8130714893341064
+      - -2.675715778240997
+      - -0.00017594225937500596
+      - -1.583148598925972
+      - 3.036724328994751
+      - 1.5285050225379304
+      - 9.100411261897534e-06
+      - 2.737629861660143
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_hold_upright_over_beaker_3
+    control_part: dry_pose_hold_upright_over_beaker_3
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.9423671947810531
+      - -0.5665083527565002
+      - 0.3170618041609833
+      - 0.0002509647165425122
+      - 0.36497303064466585
+      - -2.8130714893341064
+      - -2.6068339986661897
+      - -0.00017594225937500596
+      - -1.615160294244238
+      - 3.036724328994751
+      - 1.4664351111549834
+      - 9.100411261897534e-06
+      - 2.8993965211667607
+      - 0.0010925722308456898
+      - -0.004964794032275677
+      - -0.00557984784245491
+      - -0.007018730044364929
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.002398864598944783
+      - 0.011563767679035664
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_close_left_hand_0
+    control_part: dry_pose_close_left_hand_0
+    commands:
+      park:
+      - 0.0002815412590280175
+      - 0.9423671947810531
+      - -0.5665083527565002
+      - 0.3170618041609833
+      - 0.0002509647165425122
+      - 0.36497303064466585
+      - -2.8130714893341064
+      - -2.6068339986661897
+      - -0.00017594225937500596
+      - -1.615160294244238
+      - 3.036724328994751
+      - 1.4664351111549834
+      - 9.100411261897534e-06
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_press_approach_0
+    control_part: dry_pose_press_approach_0
+    commands:
+      park:
+      - -0.3678243385199348
+      - 0.9423671947810531
+      - 0.10538550662182808
+      - 0.3170618041609833
+      - -0.2838426474403682
+      - 0.36497303064466585
+      - -1.6197856274557203
+      - -2.6068339986661897
+      - -0.025502634311698507
+      - -1.615160294244238
+      - 1.6097799750590933
+      - 1.4664351111549834
+      - -0.6479648172659779
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_reach_plunger_0
+    control_part: dry_pose_reach_plunger_0
+    commands:
+      park:
+      - -0.3672288858660671
+      - 0.9423671947810531
+      - 0.09009961582648483
+      - 0.3170618041609833
+      - -0.28399184317858045
+      - 0.36497303064466585
+      - -1.7297370823822933
+      - -2.6068339986661897
+      - -0.029970445496446427
+      - -1.615160294244238
+      - 1.7049799958171767
+      - 1.4664351111549834
+      - -0.6444314579300902
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_depress_plunger_0
+    control_part: dry_pose_depress_plunger_0
+    commands:
+      park:
+      - -0.36736663116368584
+      - 0.9423671947810531
+      - 0.08780200951230577
+      - 0.3170618041609833
+      - -0.2842043818130992
+      - 0.36497303064466585
+      - -1.7601486249623135
+      - -2.6068339986661897
+      - -0.03077044214324876
+      - -1.615160294244238
+      - 1.7331834638310855
+      - 1.4664351111549834
+      - -0.6437986629685171
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_depress_plunger_1
+    control_part: dry_pose_depress_plunger_1
+    commands:
+      park:
+      - -0.3676254909662819
+      - 0.9423671947810531
+      - 0.08653081354591352
+      - 0.3170618041609833
+      - -0.28447409808150315
+      - 0.36497303064466585
+      - -1.7893449081091848
+      - -2.6068339986661897
+      - -0.03132416639831458
+      - -1.615160294244238
+      - 1.7611660890603629
+      - 1.4664351111549834
+      - -0.6433631339862272
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_retract_plunger_0
+    control_part: dry_pose_retract_plunger_0
+    commands:
+      park:
+      - -0.3672315902889078
+      - 0.9423671947810531
+      - 0.09009953986709668
+      - 0.3170618041609833
+      - -0.28398900345362826
+      - 0.36497303064466585
+      - -1.7297370880767573
+      - -2.6068339986661897
+      - -0.029970699078050472
+      - -1.615160294244238
+      - 1.7049799959999714
+      - 1.4664351111549834
+      - -0.6444312714770655
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_retract_plunger_1
+    control_part: dry_pose_retract_plunger_1
+    commands:
+      park:
+      - -0.3679069737852798
+      - 0.9423671947810531
+      - 0.10538303483460658
+      - 0.3170618041609833
+      - -0.2837543954323751
+      - 0.36497303064466585
+      - -1.619785503961408
+      - -2.6068339986661897
+      - -0.0255116111644857
+      - -1.615160294244238
+      - 1.6097797018099393
+      - 1.4664351111549834
+      - -0.6479583122596427
+      - 2.8993965211667607
+      - 0.7
+      - -0.7
+      - -0.7
+      - -0.7
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.7
+      - 0.7
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_open_left_hand_0
+    control_part: dry_pose_open_left_hand_0
+    commands:
+      park:
+      - -0.3679069737852798
+      - 0.9423671947810531
+      - 0.10538303483460658
+      - 0.3170618041609833
+      - -0.2837543954323751
+      - 0.36497303064466585
+      - -1.619785503961408
+      - -2.6068339986661897
+      - -0.0255116111644857
+      - -1.615160294244238
+      - 1.6097797018099393
+      - 1.4664351111549834
+      - -0.6479583122596427
+      - 2.8993965211667607
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_park_left_before_tool_recovery_0
+    control_part: dry_pose_park_left_before_tool_recovery_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.9423671947810531
+      - -0.5649448037147522
+      - 0.3170618041609833
+      - 0.00045189738739281893
+      - 0.36497303064466585
+      - -2.8141748905181885
+      - -2.6068339986661897
+      - -0.00029330208781175315
+      - -1.615160294244238
+      - 3.036667823791504
+      - 1.4664351111549834
+      - 1.4592867046303581e-05
+      - 2.8993965211667607
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_withdraw_tool_up_and_outboard_0
+    control_part: dry_pose_withdraw_tool_up_and_outboard_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.9738165731565039
+      - -0.5649448037147522
+      - 0.23230195025026829
+      - 0.00045189738739281893
+      - 0.36653126969680205
+      - -2.8141748905181885
+      - -2.623138576095046
+      - -0.00029330208781175315
+      - -1.6099399715116158
+      - 3.036667823791504
+      - 1.3680072645429902
+      - 1.4592867046303581e-05
+      - 2.8370323786760347
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_withdraw_tool_up_and_outboard_1
+    control_part: dry_pose_withdraw_tool_up_and_outboard_1
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.912684233574011
+      - -0.5649448037147522
+      - -0.3200509813970834
+      - 0.00045189738739281893
+      - 0.22838349168776745
+      - -2.8141748905181885
+      - -2.984112203484625
+      - -0.00029330208781175315
+      - -1.7521397443337865
+      - 3.036667823791504
+      - 1.6039817477649154
+      - 1.4592867046303581e-05
+      - 2.694609740493759
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_withdraw_tool_up_and_outboard_2
+    control_part: dry_pose_withdraw_tool_up_and_outboard_2
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.9153578122397125
+      - -0.5649448037147522
+      - -0.04763946112099654
+      - 0.00045189738739281893
+      - 0.23700993069129297
+      - -2.8141748905181885
+      - -2.931963199733984
+      - -0.00029330208781175315
+      - -1.7491742485336501
+      - 3.036667823791504
+      - 1.5024007060166134
+      - 1.4592867046303581e-05
+      - 2.8924619562451284
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_withdraw_tool_up_and_outboard_3
+    control_part: dry_pose_withdraw_tool_up_and_outboard_3
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.9537829241794084
+      - -0.5649448037147522
+      - -0.16857106294327615
+      - 0.00045189738739281893
+      - -0.8190701636770339
+      - -2.8141748905181885
+      - -2.4834995802831994
+      - -0.00029330208781175315
+      - -0.22230205513797965
+      - 3.036667823791504
+      - 2.50311290673485
+      - 1.4592867046303581e-05
+      - 0.30590734090818095
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_lower_tool_to_table_0
+    control_part: dry_pose_lower_tool_to_table_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 1.0652508212625422
+      - -0.5649448037147522
+      - 0.11038793287420466
+      - 0.00045189738739281893
+      - -0.8629403016900771
+      - -2.8141748905181885
+      - -2.6542807331307636
+      - -0.00029330208781175315
+      - 0.24225349585849856
+      - 3.036667823791504
+      - 2.9864483538686355
+      - 1.4592867046303581e-05
+      - -0.015446386628716346
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.59
+      - -0.59
+      - -0.59
+      - -0.59
+      - 0.32
+      - 0.32
+      - 0.59
+      - 0.59
+  - preset_id: dry_pose_release_tool_0
+    control_part: dry_pose_release_tool_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 1.0652508212625422
+      - -0.5649448037147522
+      - 0.11038793287420466
+      - 0.00045189738739281893
+      - -0.8629403016900771
+      - -2.8141748905181885
+      - -2.6542807331307636
+      - -0.00029330208781175315
+      - 0.24225349585849856
+      - 3.036667823791504
+      - 2.9864483538686355
+      - 1.4592867046303581e-05
+      - -0.015446386628716346
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - 0.32
+      - 0.32
+      - 0.32
+  - preset_id: dry_pose_retreat_right_hand_0
+    control_part: dry_pose_retreat_right_hand_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.8023852492433399
+      - -0.5649448037147522
+      - -0.3844040675309033
+      - 0.00045189738739281893
+      - -0.6510948478745568
+      - -2.8141748905181885
+      - -2.538005460503201
+      - -0.00029330208781175315
+      - -0.41920956707319956
+      - 3.036667823791504
+      - 2.4575373046901263
+      - 1.4592867046303581e-05
+      - 0.4555923004420548
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - 0.32
+      - 0.32
+      - 0.32
+  - preset_id: dry_pose_return_right_0
+    control_part: dry_pose_return_right_0
+    commands:
+      park:
+      - 0.0005772251752205193
+      - 0.0005771780270151794
+      - -0.5649448037147522
+      - -0.564944863319397
+      - 0.00045189738739281893
+      - 0.000451885221991688
+      - -2.8141748905181885
+      - -2.8141746520996094
+      - -0.00029330208781175315
+      - -0.0002931845956481993
+      - 3.036667823791504
+      - 3.036668300628662
+      - 1.4592867046303581e-05
+      - 1.4521789125865325e-05
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      - 0.32
+      - 0.32
+      - 0.32
+  runtime_services:
+    grasp_pose_generators:
+      left_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 10000
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 500
+        center_mode: centroid
+        filter_ground_collision: false
+        point_spacing: 0.012
+        max_opening_width: 0.128
+      right_eef:
+        kind: antipodal_parallel_jaw
+        sample_count: 10000
+        approach_deviation_angle: 0.3490658503988659
+        approach_direction_samples: 4
+        max_candidates: 500
+        center_mode: centroid
+        filter_ground_collision: false
+        point_spacing: 0.012
+        max_opening_width: 0.128
+    control_part_evidence:
+      kind: joint_position_constraint
+      control_parts:
+      - right_eef
+      open_qpos:
+      - 0.32
+      - -0.32
+      - 0.32
+      - -0.32
+      - -0.32
+      - 0.32
+      minimum_displacement: 0.05
+    hand_geometries:
+      left_eef:
+        kind: sampled_parallel_jaw
+        motion_part: left_arm
+        hand_part: left_eef
+        command_preset: left_parallel_gripper
+        hand_root_link: left_robotiq_arg2f_base_link
+        pad_link_names:
+        - left_inner_finger_pad
+        - left_right_inner_finger_pad
+        sample_count: 65
+        body_max_edge: 0.01
+        pad_max_edge: 0.004
+        max_subdivisions: 10
+      right_eef:
+        kind: sampled_parallel_jaw
+        motion_part: right_arm
+        hand_part: right_eef
+        command_preset: right_parallel_gripper
+        hand_root_link: right_robotiq_arg2f_base_link
+        pad_link_names:
+        - right_left_inner_finger_pad
+        - right_inner_finger_pad
+        sample_count: 65
+        body_max_edge: 0.01
+        pad_max_edge: 0.004
+        max_subdivisions: 10
+grippers:
+  left_eef:
+    class_type: RobotiqArg2F140
+    mode: mounted
+    motion_part: left_arm
+    control_part: left_eef
+    component_type: left_hand
+    root_from_tcp:
+    - - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.2
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+  right_eef:
+    class_type: RobotiqArg2F140
+    mode: mounted
+    motion_part: right_arm
+    control_part: right_eef
+    component_type: right_hand
+    root_from_tcp:
+    - - 0.0
+      - -1.0
+      - 0.0
+      - 0.0
+    - - 1.0
+      - 0.0
+      - 0.0
+      - 0.0
+    - - 0.0
+      - 0.0
+      - 1.0
+      - 0.2
+    - - 0.0
+      - 0.0
+      - 0.0
+      - 1.0
+    commands:
+      open:
+        finger_joint: 0.32
+        left_inner_knuckle_joint: -0.32
+        left_inner_finger_joint: 0.32
+        right_outer_knuckle_joint: -0.32
+        right_inner_knuckle_joint: -0.32
+        right_inner_finger_joint: 0.32
+      grasp:
+        finger_joint: 0.7
+        left_inner_knuckle_joint: -0.7
+        left_inner_finger_joint: 0.7
+        right_outer_knuckle_joint: -0.7
+        right_inner_knuckle_joint: -0.7
+        right_inner_finger_joint: 0.7

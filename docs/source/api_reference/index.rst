@@ -73,6 +73,7 @@ The core ``embodichain`` framework includes these top-level packages:
    :maxdepth: 2
 
    policy_composition
+   calibrated_randomization
    embodichain.mcp <embodichain/embodichain.mcp>
    embodichain/embodichain.gen_sim
 

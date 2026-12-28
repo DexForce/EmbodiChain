@@ -277,6 +277,19 @@ Check that the two `configs/train.json` files differ only in
 schedule. See the
 [resolved learning fields](../../../docs/source/overview/rl/model_based.md#motion-recipe-components).
 
+## Try the pretrained RoboParty RP1 policy
+
+[Retarget the G1 motions](#retarget-motion) to `roboparty/rp1` to create
+`$EMBODICHAIN_DATA_ROOT/LAFAN1RP1/motion.npz`. Then run
+
+```bash
+embodichain playground run rp1-xmimic-v2 --headless
+```
+
+Playground downloads the 28-joint XMimic v2 checkpoint and scores all 40
+local clips with Newton and MuJoCo Warp. Add `--control-steps 250` for a
+short check. For training, select either [RP1 deployment](#environment-and-physical-state).
+
 ## Try the pretrained DexForce H1 policy
 
 The [H1 v1 bundle](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc38ab46030238eeb8762d38b3f3aac618ae18/policies/dexforce-h1-motion-rwm-dexuni)

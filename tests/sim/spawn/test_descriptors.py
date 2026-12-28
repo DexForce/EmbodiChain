@@ -32,7 +32,7 @@ import dexsim
 from dexsim.types import DriveType
 from dexsim.spawn import (
     ArticulationDesc,
-    ClothDesc,
+    TriangleSurfaceBodyDesc,
     CollisionDesc,
     CollisionApproximation,
     ConstraintDesc,
@@ -46,7 +46,7 @@ from dexsim.spawn import (
     ObjectDesc,
     RigidBodyPhysicsDesc,
     SceneDesc,
-    SoftBodyDesc,
+    TetrahedralBodyDesc,
 )
 
 from embodichain.lab.sim.cfg import (
@@ -430,7 +430,7 @@ def test_soft_descriptor_uses_newton_particle_schema() -> None:
 
     descriptor, materials = volume_deformable_desc_from_cfg(cfg, per_env=False)
 
-    assert isinstance(descriptor, SoftBodyDesc)
+    assert isinstance(descriptor, TetrahedralBodyDesc)
     assert descriptor.mesh.file_path == DEFORMABLE_MESH_PATH
     assert descriptor.particle_radius == pytest.approx(0.02)
     assert descriptor.particle_flags == 0
@@ -445,9 +445,9 @@ def test_soft_descriptor_uses_newton_particle_schema() -> None:
     assert descriptor.physics.surface_tri_ke == pytest.approx(1.0)
     assert descriptor.physics.surface_edge_ke == pytest.approx(2.0)
     assert descriptor.physics.dexsim is None
-    assert descriptor.meshing.proxy_simplify_target == 40
-    assert descriptor.meshing.proxy_remesh_resolution == 12
-    assert descriptor.meshing.voxel_resolution == 16
+    assert descriptor.meshing.triangle_simplify_target == 40
+    assert descriptor.meshing.triangle_remesh_resolution == 12
+    assert descriptor.meshing.simulation_mesh_resolution == 16
     assert descriptor.meshing.voxel_num_relaxation_iters == 7
     assert descriptor.meshing.voxel_rel_min_tet_volume == pytest.approx(0.08)
     assert descriptor.meshing.voxel_surface_dist_ratio == pytest.approx(0.3)
@@ -479,7 +479,7 @@ def test_cloth_descriptor_uses_newton_particle_schema() -> None:
 
     descriptor, materials = surface_deformable_desc_from_cfg(cfg, per_env=False)
 
-    assert isinstance(descriptor, ClothDesc)
+    assert isinstance(descriptor, TriangleSurfaceBodyDesc)
     assert descriptor.mesh.file_path == DEFORMABLE_MESH_PATH
     assert descriptor.particle_radius == pytest.approx(0.01)
     np.testing.assert_array_equal(descriptor.particle_flags, [0, 1, 0])
@@ -1501,13 +1501,36 @@ def test_articulation_newton_gravity_compensation_is_creation_intent(mode) -> No
     assert resolved.newton_gravity_compensation == 1.0
 
 
+@pytest.mark.parametrize("policy", ["auto", "allowed", "never", "init"])
+def test_newton_sleep_policy_survives_articulation_resolution(policy):
+    cfg = ArticulationCfg.from_dict(
+        {
+            "uid": "arm",
+            "fpath": "arm.urdf",
+            "root_props": {"newton_sleep_policy": policy},
+        }
+    )
+    cfg = ArticulationCfg.from_dict(cfg.to_dict())
+    desc = articulation_desc_from_cfg(cfg, newton_solver_type="dexuni")
+    assert desc.newton_sleep_policy.value == policy
+    resolved = _resolved_articulation_desc()
+    configure_articulation_desc(resolved, cfg, newton_solver_type="dexuni")
+    assert resolved.newton_sleep_policy.value == policy
+    with pytest.raises(ValueError, match="Newton backend"):
+        articulation_desc_from_cfg(cfg)
+
+
 def test_articulation_unconfigured_gravity_compensation_preserves_source() -> None:
     descriptor = _resolved_articulation_desc()
+    from dexsim.spawn import NewtonSleepPolicy
+
     descriptor.newton_gravity_compensation = 0.5
+    descriptor.newton_sleep_policy = NewtonSleepPolicy.NEVER
     configure_articulation_desc(
         descriptor, ArticulationCfg(), newton_solver_type="dexuni"
     )
     assert descriptor.newton_gravity_compensation == 0.5
+    assert descriptor.newton_sleep_policy.value == "never"
 
 
 @pytest.mark.parametrize("mode", ["preserve", "overlay"])
@@ -1526,11 +1549,15 @@ def test_usd_articulation_forwards_gravity_compensation(monkeypatch, mode) -> No
             "uid": "robot",
             "fpath": "robot.usd",
             "asset_physics_mode": mode,
-            "root_props": {"newton_gravity_compensation": 0.5},
+            "root_props": {
+                "newton_gravity_compensation": 0.5,
+                "newton_sleep_policy": "never",
+            },
         }
     )
     descriptor, _ = articulation_desc_from_usd(cfg, newton_solver_type="dexuni")
     assert descriptor.newton_gravity_compensation == 0.5
+    assert descriptor.newton_sleep_policy.value == "never"
 
 
 @pytest.mark.parametrize("value", [-0.1, 1.1, float("nan"), float("inf")])

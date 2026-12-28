@@ -148,6 +148,7 @@ from embodichain.lab.task_program.semantics import (
 
 if TYPE_CHECKING:
     from .environment import TaskProgramEnvironmentAdapter
+    from .extensions import ParallelCommandSafetyValidatorFactory
 
 __all__: list[str] = []
 
@@ -3456,6 +3457,7 @@ class _DecodedRuntimeServices:
         | _TrajectoryPhaseFactory,
         ...,
     ] = ()
+    parallel_safety: ParallelCommandSafetyValidatorFactory | None = None
     control_part_evidence: _JointPositionConstraintEvidenceProviderFactory | None = None
     nominal_motion_sources: tuple[_ConfiguredPrototypeSource, ...] = ()
     cable_material: object | None = None
@@ -3573,6 +3575,7 @@ def _decode_runtime_services(
                 "hand_geometries",
                 "handover_pose_providers",
                 "registered_semantic_lowerers",
+                "parallel_safety",
                 "control_part_evidence",
                 "nominal_motion_sources",
                 "cable_material",
@@ -3580,6 +3583,7 @@ def _decode_runtime_services(
             }
         ),
     )
+    safety: ParallelCommandSafetyValidatorFactory | None = None
     generators_value = config.get("grasp_pose_generators", {})
     if not isinstance(generators_value, Mapping):
         raise TypeError(f"{path}.grasp_pose_generators must be a mapping.")
@@ -3680,6 +3684,39 @@ def _decode_runtime_services(
         raise ValueError(
             f"{path}.registered_semantic_lowerers contains duplicate call IDs."
         )
+    if "parallel_safety" in config:
+        from .simulation._calibrated_safety import (
+            _EmptyArenaSafetyFactory,
+            _WorkcellSafetyFactory,
+        )
+
+        spec = config["parallel_safety"]
+        if spec == "calibrated_empty_arena":
+            safety = _EmptyArenaSafetyFactory()
+        else:
+            scope = f"{path}.parallel_safety"
+            service = _mapping(
+                spec,
+                path=scope,
+                required=frozenset({"kind"}),
+                optional=frozenset({"pad_contacts"}),
+            )
+            if service["kind"] != "calibrated_workcell":
+                raise ValueError(f"{scope}: unknown calibrated collision service")
+            contacts = []
+            for item in _sequence(
+                service.get("pad_contacts", ()), path=f"{scope}.pad_contacts"
+            ):
+                row = _mapping(item, path=scope, required=frozenset({"eef", "object"}))
+                contacts.append(
+                    (
+                        _identifier(row["eef"], path=scope),
+                        _identifier(row["object"], path=scope),
+                    )
+                )
+            if len(set(contacts)) != len(contacts):
+                raise ValueError(f"{scope}: duplicate pad contact")
+            safety = _WorkcellSafetyFactory(pad_contacts=tuple(contacts))
     evidence = (
         None
         if "control_part_evidence" not in config
@@ -3832,6 +3869,7 @@ def _decode_runtime_services(
         registered_semantic_lowerers=lowerers,
         cable_material=cable,
         control_part_evidence=evidence,
+        parallel_safety=safety,
         nominal_motion_sources=tuple(nominal),
         settle_presets=(
             None
@@ -4151,6 +4189,7 @@ def _decode_configured_task_program_integration(
         episode_measurement=measurement_plan,
         robot_profile_binding=robot_profile_binding,
         call_catalog=call_catalog,
+        parallel_safety_factory=services.parallel_safety,
         handover_pose_providers=services.handover_pose_providers,
         control_part_evidence_factory=services.control_part_evidence,
         registered_semantic_lowerer_factories=(services.registered_semantic_lowerers),

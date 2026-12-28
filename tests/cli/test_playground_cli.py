@@ -184,10 +184,15 @@ def test_catalog_commands_match_cli_and_scene_preparation(
     (h1,) = catalog["dexforce-h1-motion-rwm-dexuni"]["launches"]
     assert h1["mode"] == "headless"
     assert "LAFAN1H1/motion.npz" in h1["dependencies"]
-    (g1,) = catalog["g1-supermimic"]["launches"]
-    assert g1["run"] == "embodichain playground run g1-supermimic --headless"
-    assert "LAFAN1G1/motion.npz" in g1["dependencies"]
-    assert "UnitreeG1Motion/g1_29dof_rev_1_0.urdf" in g1["dependencies"]
+    for policy_id, library, urdf in (
+        ("g1-supermimic", "LAFAN1G1", "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"),
+        ("rp1-xmimic-v2", "LAFAN1RP1", "RoboPartyRP1/rp1.urdf"),
+    ):
+        (launch,) = catalog[policy_id]["launches"]
+        assert launch["run"] == f"embodichain playground run {policy_id} --headless"
+        assert f"{library}/motion.npz" in launch["dependencies"]
+        assert urdf in launch["dependencies"]
+        assert launch["downloads"] == ["motion_inference"]
     rp = catalog["rp1-partymimic-sparse5"]
     assert {(row["scenario"], row["mode"]) for row in rp["launches"]} == {
         (scene, mode)

@@ -141,7 +141,11 @@ def test_find_policies_for_robot_and_index(
     rp1_24 = pr.find_policies_for_robot("RoboPartyRP1", variant="24dof")
     assert rp1_24 == ()
     rp1_28 = pr.find_policies_for_robot("RoboPartyRP1", variant="28dof")
-    assert [s.policy_id for s in rp1_28] == ["rp1-partymimic-sparse5"]
+    assert [s.policy_id for s in rp1_28] == ["rp1-partymimic-sparse5", "rp1-xmimic-v2"]
+    assert rp1_28[0].default_for_robot and not rp1_28[1].default_for_robot
+    for variant in ("hand", "hand_fixed"):
+        policies = pr.find_policies_for_robot("RoboPartyRP1", variant=variant)
+        assert [spec.policy_id for spec in policies] == ["rp1-partymimic-sparse5"]
 
     duck = pr.find_policies_for_robot("MicroDuck")
     assert [p.policy_id for p in duck if p.default_for_robot] == ["microduck-walking"]

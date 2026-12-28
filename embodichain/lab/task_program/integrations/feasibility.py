@@ -674,6 +674,7 @@ def build_feasibility_host(
             c.enable_sensor = adapter["enable_sensor"]
             if not c.enable_sensor:
                 c.sim_cfg.render_cfg.renderer = "no-render"
+                c.sim_cfg.render_cfg.offscreen_renderer = None
                 c.light.direct = []
                 c.light.indirect = None
         c.dataset = None

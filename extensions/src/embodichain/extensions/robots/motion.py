@@ -26,7 +26,6 @@ import xml.etree.ElementTree as ET
 from dataclasses import MISSING, asdict
 import math
 import os
-import re
 from typing import TYPE_CHECKING
 
 import yaml
@@ -36,7 +35,6 @@ from .locomotion_profiles import load_locomotion_robot_profile
 
 if TYPE_CHECKING:
     from embodichain.compute.motion import RetargetRig
-    from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
 
 
 __all__ = [
@@ -45,7 +43,6 @@ __all__ = [
     "load_motion_profile",
     "load_retarget_rig",
     "load_tracking_profile",
-    "source_collision_overrides",
 ]
 
 
@@ -161,31 +158,6 @@ class TrackingProfile(MotionProfile):
                     "Mirrored joints require symmetric rest positions and scales"
                 )
         return indices, signs
-
-
-def source_collision_overrides(urdf: str) -> dict[str, LinkPhysicsOverrideCfg]:
-    """Prevent the importer from adding collision shapes to bare URDF links."""
-    from embodichain.lab.sim.cfg import (
-        CollisionPropertiesCfg,
-        LinkPhysicsOverrideCfg,
-        RigidBodyPhysicsCfg,
-    )
-
-    excluded = [
-        re.escape(link.attrib["name"])
-        for link in ET.fromstring(urdf).findall("link")
-        if link.find("collision") is None
-    ]
-    if not excluded:
-        return {}
-    return {
-        "source_without_collision": LinkPhysicsOverrideCfg(
-            link_names_expr=excluded,
-            attrs=RigidBodyPhysicsCfg(
-                collision_props=CollisionPropertiesCfg(collision_enabled=False)
-            ),
-        )
-    }
 
 
 def _cache_collision_asset(source: Path, model: ET.Element) -> Path:

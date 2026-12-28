@@ -121,6 +121,7 @@ def test_all_official_providers_resolve_and_report_cold_status(
     expected_types = {
         "g1-flat-ppo-newton": RLBundleProvider,
         "g1-supermimic": MotionPolicyProvider,
+        "rp1-xmimic-v2": MotionPolicyProvider,
         "anymal-c-newton-velocity": MotionPolicyProvider,
         "rp1-partymimic-sparse5": MotionPolicyProvider,
         "microduck-roulade": MotionPolicyProvider,
@@ -289,15 +290,19 @@ def test_reference_bundle_forwards_per_clip_budget_and_reports_motion_metrics(
     assert result.control_steps is None
 
 
-def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
-    official_registries: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("policy_id", ["g1-supermimic", "rp1-xmimic-v2"])
+def test_reference_policy_uses_published_checkpoint_and_registered_workflow(
+    policy_id: str,
+    official_registries: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The G1 export has no run manifest and must reach the per-clip evaluator."""
+    """Standalone motion weights must reach the per-clip evaluator without a run manifest."""
     from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
         runner,
     )
 
-    composed = _fake_composed("g1-supermimic", tmp_path)
+    composed = _fake_composed(policy_id, tmp_path)
     provider = resolve_policy_provider(composed.policy_spec)
     weights = tmp_path / "weights.pt"
     clips = [{"clip": "walk1_subject1", "steps": 250}]
@@ -313,7 +318,7 @@ def test_supermimic_uses_explicit_checkpoint_and_registered_g1_workflow(
     ) -> dict[str, Any]:
         assert expected_robot == composed.robot_id
         assert checkpoint == weights and max_steps == 250
-        assert num_envs is None and reference_policy == "g1-supermimic"
+        assert num_envs is None and reference_policy == policy_id
         metadata = output.with_name("metadata.json")
         metadata.write_text("{}")
         return {

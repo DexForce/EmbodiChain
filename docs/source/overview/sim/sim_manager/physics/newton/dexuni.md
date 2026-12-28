@@ -107,7 +107,7 @@ scene combinations are summarized at the end of this page.
 | Object material settings | Supported | Object-specific elasticity, friction, and damping |
 | GPU execution and CUDA Graphs | Supported | CUDA simulation and repeated execution for compatible scenes |
 | Batched environments | Supported | Independent environments, batched state access, and selected-environment reset |
-| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, convex meshes, and 8 named physics parameter groups via `solver_cfg.adjoint` and `requires_grad=True`; see {ref}`dexuni-mujoco-adjoint`, {doc}`runtime_qualification`, and {doc}`/overview/rl/model_based` |
+| Differentiable rigid dynamics (MuJoCo adjoint) | Supported on CUDA | Analytic backward gradients through rigid controls, contacts, convex meshes, and 9 named physics parameter groups via `solver_cfg.adjoint` and `requires_grad=True`; see {ref}`dexuni-mujoco-adjoint`, {doc}`runtime_qualification`, and {doc}`/overview/rl/model_based` |
 
 ## Typical applications
 
@@ -193,6 +193,38 @@ scenes that need contact feedback, select `coupling="two_way"`.
 Elasticity, friction, and damping belong to the object or articulation material
 configuration. See the asset guides linked above for material settings.
 
+## Sleeping and dynamic solve capacity
+
+Sleeping is off by default. Enable it for CUDA forward simulation with
+dynamic joints and native MuJoCo contacts. A tree can sleep after it
+settles. To reduce the solve width when fewer trees are awake, also set
+`nvmax_buckets` in the composed solver.
+
+```yaml
+solver_cfg:
+  solver_type: dexuni
+  mujoco_options:
+    enable_sleeping: true
+    nvmax_buckets: auto
+```
+
+A strictly increasing list of positive DOF limits can replace `auto`.
+The solver retains full capacity for wake-up. Omit fixed `nvmax`.
+Use pure MuJoCo or a supported two-way rigid coupling. CPU execution,
+one-way coupling, VBD particles, MJMPM, CHA and the analytical adjoint
+do not support these buckets.
+
+Each substep uses the smallest bucket that fits the busiest world after
+contact and force wake-up. Automatic limits depend on the model. Conditional
+CUDA Graph replay requires a supported driver and Warp build. More buckets
+can increase graph preparation time and memory. Leave buckets unset to keep
+fixed capacity. The independent `njmax` and `nconmax` budgets still apply.
+
+Use `root_props.newton_sleep_policy` to control which articulation trees may
+sleep. See {doc}`/overview/sim/sim_articulation` for policy values and queries.
+Capsule cables can transfer endpoint loads to a sleeping articulation in
+dynamic two-way coupling without VBD particles.
+
 (dexuni-mujoco-adjoint)=
 ## Differentiable rigid dynamics (MuJoCo adjoint)
 
@@ -261,8 +293,10 @@ CUDA graph defaults):
 | `check_residual` | `False` | Check linear-solve residual during backward and flag failing worlds with `residual_check_failed` (`True` in `for_verification`). |
 | `max_contacts` | `None` | Per-world differentiable contact buffer capacity (`None` follows solver capacity). Overflow marks the world invalid (`max_contacts_exceeded`). |
 | `mesh_contact_mode` | `"manifold"` | Convex-hull mesh contact VJP mode: `"manifold"` (default; full closed-form vertex-face, clipped/skew edge-edge, and parallel-face VJP), `"face_following"` (lightweight supporting-face normal rotation VJP), or `"invalid"` (disable mesh VJP and mark contacting worlds invalid, zero-seed safe). |
+| `hfield_contact_mode` | `"manifold"` | Use `"surface"` for a surface approximation or `"invalid"` to exclude heightfield derivatives. |
+| `deterministic` | `False` | The verification preset enables deterministic replay. The RL presets leave it disabled by default. |
 | `unsupported_pair_policy` | `"warn"` | Build-time static check on potentially colliding geom pairs outside adjoint coverage or non-plane mesh pairs missing `enable_multiccd=True`: `"warn"` (`UserWarning`), `"raise"` (`ValueError`), or `"ignore"`. |
-| `trainable_params` | `()` | Sequence of whole physics parameter groups exposed as differentiable tensors. Supported keys: scalar per-entity `body_mass`, `dof_damping`, `actuator_kp`, `actuator_kv`, `geom_friction`; 2-element per-entity `pair_friction`, `pair_solref`, `geom_solref`. |
+| `trainable_params` | `()` | Sequence of whole physics parameter groups exposed as differentiable tensors. Use `gravity` for the three world axes. Other keys are scalar per-entity `body_mass`, `dof_damping`, `actuator_kp`, `actuator_kv`, `geom_friction`; 2-element per-entity `pair_friction`, `pair_solref`, `geom_solref`. |
 | `params_batched` | `False` | Allocate `trainable_params` per world `(num_envs, ...)` when `True` or shared across worlds when `False`. |
 | `use_forward_cuda_graph` | `True` | Capture the adjoint's own forward CUDA graph independently of `NewtonPhysicsCfg.use_cuda_graph` (`False` in `for_verification`). |
 | `use_tiled_linalg` / `use_split_vjp` | `True` / `True` | Enable tiled CUDA linear algebra and split VJP kernels in the backward pass. |
@@ -278,32 +312,35 @@ CUDA graph defaults):
 | `NewtonPhysicsCfg.requires_grad` | Must be `True` | Enables functional stepping and disables Newton's outer `use_cuda_graph`; the adjoint keeps Warp model `.grad` buffers unallocated and owns its forward graph. |
 | `NewtonPhysicsCfg.dexuni_mujoco_joints_per_arena` | `None` | Optional explicit count of all joints per arena (including fixed and free joints) to force rigid ownership onto MuJoCo when automatic dispatch would split. |
 | `solver_cfg.request_body_acceleration` | `True` (set `False` when unused) | Setting `False` skips unnecessary post-constraint RNE body-acceleration work during differentiable rollouts. |
-| `mujoco_options["njmax"]` | Auto-aligned to a multiple of 16 | Dense constraint rows per world. EmbodiChain rounds `njmax` up to a multiple of 16 (default budget `4 * max(nconmax or 64, max_contacts or 0) + 128`, aligned to 16) so padded and unpadded MuJoCo Warp constraint arrays share one stride across worlds. Increase explicitly for contact-dense scenes. |
+| `mujoco_options["njmax"]` | Aligned to 16 rows per world | Omit for topology-based sizing. DexSim uses contact dimensions, cone type and joint/equality rows, with at least 128 non-contact rows. Explicit budgets are rounded up. Check overflow in contact-dense scenes. |
 | `mujoco_options["nconmax"]` | `None` (`max(64, 8 * shapes)`) | Contact point budget per world; increase for dense contact scenes so neither forward contacts nor `max_contacts` overflow. |
 | `mujoco_options["enable_multiccd"]` | `False` (set `True` for non-plane meshes) | Generates up to 4 contact points per convex pair. Required for multi-point manifolds on non-plane convex mesh pairs (`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`); omitting it triggers `mesh_contact_without_multiccd` under `unsupported_pair_policy`. |
 | `mujoco_options["use_mujoco_contacts"]` | Must remain `True` | Native MuJoCo collision detection is required; external Newton contacts (`False`) are rejected. |
 | `mujoco_options["update_data_interval"]` | Must remain `1` | Required by the adjoint validator. |
-| `mujoco_options["solver"]` / `integrator` / `cone` | `"newton"` / `"implicitfast"` / pyramidal | Required solver, integrator, and friction cone. |
+| `mujoco_options["solver"]` / `integrator` / `cone` | `"newton"` / `"implicitfast"` / pyramidal | Newton and implicitfast are required. The cone may also be elliptic. |
 | `mujoco_options["iterations"]` / `ls_iterations` | Model / MuJoCo defaults (`100` / `50`) | Higher forward convergence improves implicit-differentiation stationarity accuracy on stiff contacts. |
 
 ### Supported scope and boundaries
 
-- **Scene and solver requirements.** CUDA only (`use_mujoco_cpu=False`),
-  rigid-only `pure_mujoco` dispatch, dense MuJoCo Warp constraints
-  (`nv <= 60`), native MuJoCo contacts (no speculative contacts),
-  `mjSOL_NEWTON` + `mjINT_IMPLICITFAST` + `mjCONE_PYRAMIDAL`, zero fluid
-  density/viscosity, and `noslip_iterations == 0`.
-- **Joints and actuators.** At most one joint per movable body: standalone
-  6-DOF `free` trees, `hinge`, and `slide` joints (with joint limits and
-  passive `dof_damping`). Actuators must be stateless fixed-gain joint
-  actuators (`mjTRN_JOINT`, `mjDYN_NONE`, `mjGAIN_FIXED`, `mjBIAS_NONE` or
-  `mjBIAS_AFFINE`, never targeting free joints); external body `wrench` inputs
-  are also differentiable.
-- **Contact coverage.** Supports `condim` in `{1, 3}` across 11 primitive
-  pairs (`plane`/`sphere` vs `sphere`/`capsule`/`cylinder`/`box`,
-  `capsule`-`capsule`, `capsule`-`box`, `box`-`box`) plus 6 convex mesh pairs
-  (`plane`/`sphere`/`capsule`/`cylinder`/`box`/`mesh` vs `mesh`, enabled by
-  default via `mesh_contact_mode="manifold"`).
+- **Scene and solver requirements.** Use CUDA, rigid-only `pure_mujoco`,
+  native MuJoCo contacts, `update_data_interval=1`, Newton and implicitfast.
+  Dense and CSR sparse constraint Jacobians are supported. Use
+  `mujoco_options.jacobian="sparse"` to select sparse storage.
+- **Contacts.** The SDK differentiates the 33 supported rigid geometry pairs,
+  including ellipsoids and heightfields, with pyramidal or elliptic cones
+  and `condim` 1, 3, 4 or 6. For 64 simultaneous six-dimensional pyramidal
+  contacts, allow 640 contact rows before budgeting joint and equality rows.
+  Set `enable_multiccd=True` for the mesh pairs listed above.
+- **Joints and equalities.** The native adjoint covers free, hinge and slide
+  joints, joint friction loss, gravity compensation, fixed joint tendons,
+  and supported connect, weld and joint equalities. This applies to the
+  compiled model. The manager's dynamic weld operations require gradients off.
+  USD import keeps connect and weld body references across namespace and UID
+  overrides. Joint equalities keep their original joint names.
+- **Gravity gradients.** Select `gravity` in `trainable_params`. The SDK stores
+  an XYZ vector per world when batched. Bind individual axes by name or
+  index with {doc}`/overview/rl/model_based`. The ordinary scene gravity
+  setting and the named differentiable overrides have separate lifetimes.
 - **Validity diagnostics and zero-seed safety.** Forward stepping stays finite
   even when a world encounters an uncovered contact or capacity overflow.
   `FunctionalSolverState.history` exposes `"contacts"`, substep-aggregated
@@ -315,15 +352,10 @@ CUDA graph defaults):
   `normal_force`, and `tangent_force`. Invalid worlds are zero-seed safe:
   masking their loss to zero keeps shared policy and parameter gradients finite
   while unmasked invalid rows fail loudly with `NaN`.
-- **Current limitations.** Fixed-root articulations lowered to mocap
-  bodies (`nmocap > 0`), sparse constraint matrices (`nv > 60`), elliptic
-  friction cones, `condim` in `{4, 6}`, collider pairs (`capsule-cylinder`,
-  `cylinder-cylinder`, `cylinder-box`, `ellipsoid-*`, `hfield-*`), equalities
-  (`neq > 0`, including mimic/connect/weld), tendons (`ntendon > 0`), stateful
-  actuator activations (`na > 0`), `dof_frictionloss`, passive `jnt_stiffness`,
-  `body_gravcomp` / `jnt_actgravcomp`, polynomial stiffness/damping, flex or
-  plugins, external Newton collision pipelines, and any deformable/particle/fluid
-  content.
+- **Current limitations.** Use stateless actuators. Spatial tendons, passive
+  joint springs, polynomial damping, flex, plugins, external Newton collision
+  pipelines and deformable, particle or fluid content are outside this path.
+  Do not combine the analytic adjoint with dynamic sleeping buckets.
 
 ## Composed kernel limitations
 

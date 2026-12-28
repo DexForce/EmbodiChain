@@ -276,13 +276,12 @@
       "label": "Motion benchmarks",
       "kind": "package",
       "topic_ids": [
-        "motion-planning",
-        "atomic-actions"
+        "motion-planning"
       ],
-      "summary": "Evaluates motion planners and Atomic Skills using installed suites and external adapters.",
-      "details": "Call run_benchmark from another Python project, or use the motion-generation CLI, to select a packaged suite and planner adapters. The benchmark owns seeded case generation, simulation lifetime, evaluation, and report artifacts. Motion Planning and Atomic Skills retain separate evaluation criteria.",
+      "summary": "Evaluates offline motion planners and online reactive controllers on shared robot workloads.",
+      "details": "Call run_benchmark from Python, or use the motion-generation CLI, to evaluate offline planners and online controllers across built-in robot suites. Simulator-free forward kinematics and swept MorphIt/SceneSpec collision audits score trajectories; simulator-backed planners instantiate headless scenes lazily.",
       "boundaries": [
-        "Loading a suite does not construct a simulator. Run evaluations serially within a process."
+        "Loading suites, resolving robots, or evaluating trajectories never constructs a simulator."
       ],
       "evidence": [
         {
@@ -290,7 +289,7 @@
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 21,
-          "excerpt": "\"\"\"Evaluate motion planners using installed suites and external adapters.\n\nConfiguration and evaluation contracts load on access. Importing the package\nor loading a suite does not construct a simulator.\n\"\"\""
+          "excerpt": "\"\"\"Motion Generation Benchmark: Offline Planning and Online Reactive evaluation.\n\nLoading suites, resolving robots, or evaluating trajectories never constructs a\nsimulator. Simulator-backed planners instantiate headless scenes lazily.\n\"\"\""
         }
       ],
       "documentation": [
@@ -4071,9 +4070,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 775,
-          "end_line": 775,
-          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
+          "start_line": 831,
+          "end_line": 835,
+          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
         }
       ]
     },
@@ -4333,9 +4332,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 775,
-          "end_line": 775,
-          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
+          "start_line": 831,
+          "end_line": 835,
+          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
         }
       ]
     },
@@ -6224,16 +6223,16 @@
       "source": "motion-benchmarks",
       "target": "simulation-manager",
       "relation": "constructs",
-      "description": "Create a simulation manager for a fixed benchmark scenario batch.",
+      "description": "Construct a headless SimulationManager lazily for simulator-backed offline planning.",
       "provenance": "source-reviewed",
-      "scope": "BenchmarkRunner._create_simulation.",
+      "scope": "CuroboOfflinePlanner._ensure_sim.",
       "evidence": [
         {
-          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/runner.py",
-          "symbol": "BenchmarkRunner._create_simulation",
-          "start_line": 276,
-          "end_line": 287,
-          "excerpt": "        sim = SimulationManager(\n            SimulationManagerCfg(\n                headless=self.headless,\n                sim_device=str(self.device),\n                num_envs=batch_size,\n                arena_space=2.0,\n                physics_cfg=DefaultPhysicsCfg(\n                    num_substeps=self.suite.protocol.physics_substeps\n                ),\n            ),\n            requires_native_renderer=not self.headless or self.video.enabled,\n        )"
+          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/planners/curobo.py",
+          "symbol": "CuroboOfflinePlanner._ensure_sim",
+          "start_line": 223,
+          "end_line": 233,
+          "excerpt": "        self._sim = SimulationManager(\n            SimulationManagerCfg(\n                headless=True,\n                sim_device=str(self.context.device),\n                num_envs=batch_size,\n                arena_space=2.0,\n                physics_cfg=DefaultPhysicsCfg(),\n            ),\n            requires_native_renderer=False,\n        )"
         }
       ]
     },

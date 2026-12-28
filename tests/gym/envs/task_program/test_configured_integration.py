@@ -254,7 +254,86 @@ def _deployment_from_path(
         task_program=physical.config["task_program"],
         skill_profile=physical.embodiment_skill_profile,
         base_dir=path.parent,
+        evaluation=physical.evaluation,
     )
+
+
+def _robosyn_condition(task: str, robot: str, ref: str, checkpoints: tuple[str, ...]):
+    from embodichain.lab.task_program.compiler import CompiledConditionValidator
+
+    path = _CONFIG_DIRECTORY.parent / "gensim/robosyn" / task / f"task.{robot}.yaml"
+    deployment = _deployment_from_path(path)
+    registration = deployment.integration.registration
+    assert ref in registration.evaluation_final_refs
+    program = registration.catalog.preflight(deployment.load_program())
+    checked_at = tuple(
+        segment.name
+        for segment in program.iter_segments()
+        for validator in segment.validators
+        if isinstance(validator, CompiledConditionValidator)
+        and validator.cfg.ref == ref
+    )
+    assert checked_at == checkpoints
+    return registration.evaluation_conditions[ref]
+
+
+@pytest.mark.parametrize("robot", ["franka", "tianji"])
+def test_robosyn_utensils_must_be_parallel_after_release_and_return(robot: str) -> None:
+    from embodichain.lab.evaluation import EvaluationStatus
+
+    ref = "utensils_parallel"
+    condition = _robosyn_condition("task04", robot, ref, ("place_both", "return_right"))
+    fork = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).repeat(5, 1)
+    spoon = fork.clone()
+    yaw = torch.deg2rad(torch.tensor([7.0, 9.0, 90.0, 180.0])) / 2
+    spoon[:4, 5] = yaw.sin()
+    spoon[:4, 6] = yaw.cos()
+    spoon[4, 4:] = torch.tensor([0.5**0.5, 0.0, 0.5**0.5])  # Vertical axis
+    result = condition.evaluate(
+        {"rigid_objects/fork/frame": fork, "rigid_objects/spoon/frame": spoon},
+        batch_size=len(fork),
+    )
+    assert result[ref].status.tolist() == [
+        EvaluationStatus.SATISFIED,
+        EvaluationStatus.FAILED,
+        EvaluationStatus.FAILED,
+        EvaluationStatus.SATISFIED,
+        EvaluationStatus.UNAVAILABLE,
+    ]
+
+
+@pytest.mark.parametrize("robot", ["franka", "tianji"])
+def test_robosyn_connectors_require_engagement_in_socket_frame(robot: str) -> None:
+    from embodichain.lab.evaluation import EvaluationStatus
+
+    ref = "connectors_axial"
+    last = "right" if robot == "franka" else "left"
+    condition = _robosyn_condition(
+        "task08", robot, ref, ("dock_left_tube", f"release_seated_{last}_tube")
+    )
+    socket = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]]).repeat(6, 1)
+    plug = socket.clone()
+    plug[:, 0] = 0.166
+    quarter_turn = torch.tensor([0.5**0.5, 0.5**0.5])
+    socket[1, 5:] = plug[1, 5:] = quarter_turn
+    plug[1, :2] = torch.tensor([0.0, 0.166])  # Assembly rotated together
+    plug[2, 5:] = quarter_turn  # Disconnected despite correct origin spacing
+    plug[2, 2] = 0.00346
+    plug[3, 0] = 0.173  # Shallow
+    plug[4, 0] = 0.160  # Beyond socket floor
+    plug[5, 1] = 0.004  # Off axis
+    result = condition.evaluate(
+        {"rigid_objects/guijiao2/frame": plug, "rigid_objects/guijiao1/frame": socket},
+        batch_size=len(plug),
+    )
+    assert result[ref].status.tolist() == [
+        EvaluationStatus.SATISFIED,
+        EvaluationStatus.SATISFIED,
+        EvaluationStatus.FAILED,
+        EvaluationStatus.FAILED,
+        EvaluationStatus.FAILED,
+        EvaluationStatus.FAILED,
+    ]
 
 
 def _tableware_config_path(task_name: str, *, variant: str = "cobotmagic") -> Path:

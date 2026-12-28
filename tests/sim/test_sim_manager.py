@@ -3270,25 +3270,29 @@ def _make_camera_with_fake_views(
     camera.device = torch.device("cpu")
     camera._num_instances = num_envs
     camera._is_attached = False
-    native_views = []
-
-    def make_view() -> MagicMock:
-        view = MagicMock()
+    camera._is_destroyed = False
+    native_views = [MagicMock() for _ in range(num_envs * (2 if stereo else 1))]
+    for view in native_views:
         view.get_local_pose.return_value = np.eye(4, dtype=np.float32)
-        view.set_local_pose.side_effect = lambda pose: setattr(
-            view.get_local_pose, "return_value", pose.copy()
-        )
-        native_views.append(view)
-        return view
 
-    camera._entities = [
-        (
-            PairCameraView(make_view(), make_view(), cfg.left_to_right.numpy())
-            if stereo
-            else make_view()
-        )
-        for _ in range(num_envs)
-    ]
+    def apply_pose(poses: torch.Tensor, *, rows: list[int] | None, frame: str) -> None:
+        assert rows is None and frame == "local"
+        for view, pose in zip(native_views, poses, strict=True):
+            view.get_local_pose.return_value = pose.numpy().copy()
+
+    camera._scene = SimpleNamespace(topology_revision=1)
+    camera._batch_revision = 1
+    camera._camera_batch = SimpleNamespace(apply_pose=apply_pose)
+    if stereo:
+        camera._half_baseline = cfg.left_to_right[:3, 3] * 0.5
+        camera._entities = [
+            PairCameraView(
+                native_views[i], native_views[i + num_envs], cfg.left_to_right.numpy()
+            )
+            for i in range(num_envs)
+        ]
+    else:
+        camera._entities = native_views
     return camera, native_views
 
 
@@ -3497,6 +3501,17 @@ def test_context_camera_uses_manager_attachment_at_the_current_revision(
         sim.prepare()
         assert sim._camera_attachment_topology_revision == revision
         camera.attach_to_parent_nodes.assert_called_once_with(nodes)
+
+
+def test_gaussian_camera_rejects_independent_multi_arena_targets_before_allocation():
+    sim = _make_camera_attachment_manager()
+    sim._spawn_scene.has_gaussians = True
+    cfg = CameraCfg(uid="preview", independent_selection=True)
+    with pytest.raises(NotImplementedError, match="independent_selection"):
+        sim.add_sensor(cfg)
+    assert not sim._sensors
+    sim._spawn_scene.commit.assert_not_called()
+    _make_camera_attachment_manager(num_envs=1)._validate_gaussian_camera(cfg)
 
 
 @pytest.mark.parametrize("scene_first", [False, True])
@@ -4298,6 +4313,12 @@ def test_newton_reset_clears_all_articulations_in_selected_worlds_together(
     articulation.reset.assert_called_once_with([1], clear_dynamics=False)
     spawn_result.create_articulation_batch.assert_called_once_with(["robot_1", "arm_1"])
     native_batch.clear_dynamics.assert_called_once_with()
+    native_batch.check_state.side_effect = ValueError("incompatible target")
+    with pytest.raises(ValueError, match="incompatible target"):
+        sim.reset_objects_state(env_ids=[0])
+    robot.reset.assert_called_once()
+    articulation.reset.assert_called_once()
+    native_batch.clear_dynamics.assert_called_once()
 
 
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
@@ -5500,3 +5521,23 @@ def test_group_file_batches_reject_before_losing_appearance(explicit):
     cfg = RigidObjectGroupCfg(uid="group", rigid_objects={"piece": member})
     with pytest.raises(NotImplementedError, match="declare individual RigidObjects"):
         SimulationManager.add_rigid_object_group(SimpleNamespace(), cfg)
+
+
+@pytest.mark.parametrize("sampling", ["legacy", "energy", "mixture"])
+def test_split_render_pipeline_and_offline_sampling(sampling: str) -> None:
+    config = RenderCfg.from_dict(
+        {
+            "renderer": "fast-rt",
+            "offscreen_renderer": "rt",
+            "offline_lobe_sampling": sampling,
+        }
+    )
+    world = dexsim.WorldConfig()
+    config.apply_to_dexsim_config(world)
+    assert world.render_pipeline.window == dexsim.types.Renderer.FASTRT
+    assert world.render_pipeline.offscreen == dexsim.types.Renderer.OFFLINERT
+    assert world.raytrace_config.offline_lobe_sampling.name == sampling.upper()
+    with pytest.raises(ValueError, match="fixed"):
+        RenderCfg(
+            renderer="rt", offscreen_renderer="fast-rt", pipeline_residency="fixed"
+        )

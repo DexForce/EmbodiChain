@@ -558,6 +558,13 @@ Use `corner_containment_in_object` to check object-local points against a
 region in another rigid object's measured frame. Asymmetric points can check
 which face leads when placing an object at an oriented target.
 
+Bind `pose` and `reference` to measured object frames for axis checks.
+`planar_parallel` compares the two local X axes projected onto world XY
+and accepts either direction. A vertical axis has no usable heading.
+`axial_insertion` measures the local `tip` of the moving object from the
+reference object's local `mouth`. Depth increases along reference −X,
+radial error lies in reference YZ, and the two positive X axes must align.
+
 For material-point deployments, `simulation.mpm_metrics` declares named
 observations per material volume. Bind scalar rules to
 `material_points/<uid>/<metric>` for a mass fraction in a region, slab

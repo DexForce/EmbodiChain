@@ -14,21 +14,70 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Built-in planner adapters and their registry side effects."""
+"""Planner and controller registries for Motion Generation Benchmark."""
 
 from __future__ import annotations
 
-from .base import PlannerAdapter, PlannerContext
-from .curobo import CuroboAdapter
-from .ik_interpolate import IkInterpolateAdapter
-from .nmg_onnx import NmgOnnxAdapter
-from .toppra import ToppraAdapter
+from ..config import MethodSpec
+from .base import OfflinePlanner, OnlineController, PlannerContext
+from .curobo import CuroboOfflinePlanner
+from .nmg import NmgOfflinePlanner, NmgOnlineController
+from .servo import DlsServoOnlineController
+from .toppra import ToppraOfflinePlanner
 
 __all__ = [
-    "CuroboAdapter",
-    "IkInterpolateAdapter",
-    "NmgOnnxAdapter",
-    "PlannerAdapter",
+    "CuroboOfflinePlanner",
+    "DlsServoOnlineController",
+    "NmgOfflinePlanner",
+    "NmgOnlineController",
+    "OfflinePlanner",
+    "OnlineController",
     "PlannerContext",
-    "ToppraAdapter",
+    "ToppraOfflinePlanner",
+    "create_offline_planner",
+    "create_online_controller",
+    "register_offline_planner",
+    "register_online_controller",
 ]
+
+_OFFLINE_REGISTRY: dict[str, type[OfflinePlanner]] = {
+    "nmg_offline": NmgOfflinePlanner,
+    "nmg_nominal": NmgOfflinePlanner,
+    "toppra": ToppraOfflinePlanner,
+    "curobo": CuroboOfflinePlanner,
+}
+
+_ONLINE_REGISTRY: dict[str, type[OnlineController]] = {
+    "nmg_online": NmgOnlineController,
+    "dls_servo": DlsServoOnlineController,
+}
+
+
+def register_offline_planner(name: str, cls: type[OfflinePlanner]) -> None:
+    if not name or not issubclass(cls, OfflinePlanner):
+        raise ValueError("Invalid offline planner registration")
+    _OFFLINE_REGISTRY[name] = cls
+
+
+def register_online_controller(name: str, cls: type[OnlineController]) -> None:
+    if not name or not issubclass(cls, OnlineController):
+        raise ValueError("Invalid online controller registration")
+    _ONLINE_REGISTRY[name] = cls
+
+
+def create_offline_planner(spec: MethodSpec, context: PlannerContext) -> OfflinePlanner:
+    if spec.adapter not in _OFFLINE_REGISTRY:
+        raise ValueError(
+            f"Unknown offline adapter {spec.adapter!r}; available: {sorted(_OFFLINE_REGISTRY)}"
+        )
+    return _OFFLINE_REGISTRY[spec.adapter](spec, context)
+
+
+def create_online_controller(
+    spec: MethodSpec, context: PlannerContext
+) -> OnlineController:
+    if spec.adapter not in _ONLINE_REGISTRY:
+        raise ValueError(
+            f"Unknown online adapter {spec.adapter!r}; available: {sorted(_ONLINE_REGISTRY)}"
+        )
+    return _ONLINE_REGISTRY[spec.adapter](spec, context)

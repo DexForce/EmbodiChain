@@ -26,7 +26,24 @@ import sys
 import pytest
 import torch
 
-from embodichain.extensions.benchmarks.motion_generation.evaluation import TOLERANCES
+from collections.abc import Mapping
+from types import MappingProxyType
+
+TOLERANCES: Mapping[str, float] = MappingProxyType(
+    {
+        "primitive_position_m": 0.01,
+        "primitive_joint_l2_rad": 0.1,
+        "task_position_m": 0.01,
+        "task_rotation_rad": 0.1,
+        "grasp_contact_distance_m": 0.005,
+        "pick_min_lift_m": 0.04,
+        "press_min_stroke_ratio": 0.80,
+        "drop_margin_m": 0.15,
+        "handover_xy_m": 0.03,
+        "handover_z_lower_m": -0.10,
+        "handover_z_upper_m": 0.03,
+    }
+)
 
 _ROOT = Path(__file__).resolve().parents[3]
 _RIGID = {

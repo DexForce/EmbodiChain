@@ -94,7 +94,7 @@ def _licenses() -> dict[str, object]:
         expression = metadata.get("License-Expression")
         files = metadata.get_all("License-File", [])
         if name == "dexsim-engine":
-            # The pinned 0.7.0 wheels carry only the legacy license label.
+            # DexSim 0.7.0 wheels carried only the legacy license label.
             if (
                 dist.version == "0.7.0"
                 and metadata.get("License") == "Proprietary"

@@ -1,0 +1,204 @@
+program_id: robosyn_item_assembly
+targets:
+  seated_left_tube:
+    kind: scene_relative
+    entity: left_tube
+    frame: parent
+    position:
+    - 0.0
+    - 0.0
+    - 0.0
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  seated_right_tube:
+    kind: scene_relative
+    entity: right_tube
+    frame: parent
+    position:
+    - 0.0
+    - 0.0
+    - 0.0
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: pick_right_tube
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: right_tube
+        resources:
+          primary: right
+    validators:
+    - kind: object_lifted
+      object: right_tube
+      minimum_lift: 0.06
+    instruction: Pick right tube.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: present_right_tube
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: right_docking_datum
+        resources:
+          primary: right
+    instruction: Present right tube.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: right_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: pick_left_tube
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: left_tube
+        resources:
+          primary: left
+    validators:
+    - kind: object_lifted
+      object: left_tube
+      minimum_lift: 0.06
+    instruction: Pick left tube.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: dock_left_tube
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.move_held_object
+        arguments:
+          target: horizontal_end_to_end
+        resources:
+          primary: left
+    post:
+    - kind: wait_stable
+      entity: left_tube
+      preset: dock_still
+    instruction: Dock left tube.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: left_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: post_policy
+        ref: 0
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: condition
+      ref: connectors_axial
+  - kind: segment
+    name: release_seated_right_tube
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: right_tube
+        at:
+          kind: target_ref
+          target: seated_right_tube
+        resources:
+          primary: right
+    instruction: Release seated right tube.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: right_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+  - kind: segment
+    name: release_seated_left_tube
+    steps:
+      kind: invoke
+      call:
+        kind: place
+        object: left_tube
+        at:
+          kind: target_ref
+          target: seated_left_tube
+        resources:
+          primary: left
+    instruction: Release seated left tube.
+    contract:
+      prerequisites:
+      - kind: held
+        ref: left_tube
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+    validators:
+    - kind: condition
+      ref: connectors_axial
+  - kind: segment
+    name: return_left
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: left
+    instruction: Return left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+  - kind: segment
+    name: return_right
+    steps:
+      kind: invoke
+      call:
+        kind: registered
+        call_id: simulation.park
+        arguments: {}
+        resources:
+          primary: right
+    instruction: Return right.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+instruction: Item assembly.
