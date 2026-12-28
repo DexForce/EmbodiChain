@@ -334,10 +334,23 @@ def derive_grasp_expansion_deployment(
     from embodichain.utils.config_paths import resolve_config_path
     import yaml
 
-    snapshot = load_mapping(deployment)
-    integration_path = resolve_config_path(
-        snapshot["task_program"]["integration"], base_dir=deployment.parent
+    def _resolve_relative_files(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: _resolve_relative_files(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [_resolve_relative_files(item) for item in value]
+        if isinstance(value, str) and value.endswith((".yaml", ".yml", ".json")):
+            return str(resolve_config_path(value, base_dir=deployment.parent).resolve())
+        return value
+
+    snapshot = _resolve_relative_files(load_mapping(deployment))
+    raw_integration = snapshot["task_program"]["integration"]
+    integration_ref = (
+        raw_integration["component"]
+        if isinstance(raw_integration, Mapping)
+        else raw_integration
     )
+    integration_path = resolve_config_path(integration_ref, base_dir=deployment.parent)
     integration = load_mapping(integration_path)
     action_options = settings.get("action_options", {})
     if action_options:

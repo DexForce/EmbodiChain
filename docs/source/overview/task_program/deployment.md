@@ -194,9 +194,11 @@ fingerprint parity verification and rollback on any drift):
 embodichain task-program migrate path/to/task_dir --write
 ```
 
-Draft 2020-12 JSON Schemas are checked in under `schemas/task_program/` and
-wired into `.vscode/settings.json` for out-of-the-box IDE autocompletion. You
-can also export schemas directly:
+Draft 2020-12 JSON Schemas are checked in under `schemas/task_program/`. You
+can wire them into your editor with `embodichain task-program init --with-schema`
+(per-file `# yaml-language-server: $schema=...` headers), map them under
+`yaml.schemas` in your local `.vscode/settings.json`, or export fresh copies
+directly:
 
 ```bash
 embodichain task-program schema --kind all --output schemas/task_program

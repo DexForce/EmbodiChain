@@ -46,15 +46,24 @@ _WRAP_SKILLS = {
 
 
 def _resolve_selector(selector: Any, *, category: str | None = None) -> Path:
-    from embodichain.utils.config_paths import (
-        resolve_component_path,
-        resolve_config_path,
-    )
-
     ref = selector["component"] if isinstance(selector, dict) else selector
+    candidate = _TASK / ref
+    if candidate.is_file():
+        return candidate.resolve()
     if category is not None:
-        return resolve_component_path(ref, category=category, base_dir=_TASK).resolve()
-    return resolve_config_path(ref, base_dir=_TASK).resolve()
+        comp_dir = _CONFIGS / "components" / category
+        for name in (ref, f"{ref}.yaml", f"{ref}.yml"):
+            named = comp_dir / name
+            if named.is_file():
+                return named.resolve()
+    marker = "embodichain/extensions/tasks/configs/"
+    if isinstance(ref, str) and marker in ref:
+        pkg_candidate = _CONFIGS / ref.split(marker, 1)[1]
+        if pkg_candidate.is_file():
+            return pkg_candidate.resolve()
+    raise FileNotFoundError(
+        f"Could not resolve selector {selector!r} (category={category!r}) from {_TASK}"
+    )
 
 
 def _scene_paths() -> tuple[Path, Path, Path]:
@@ -102,7 +111,7 @@ def input_metadata(recording: Path, robot_urdf: Path) -> dict[str, dict[str, str
             "execution_policy": _resolve_selector(
                 program["execution_policy"], category="execution_policies"
             ),
-            "evaluation": _TASK / deployment["evaluation"]["component"],
+            "evaluation": _resolve_selector(deployment["evaluation"]),
         }.items()
     }
 

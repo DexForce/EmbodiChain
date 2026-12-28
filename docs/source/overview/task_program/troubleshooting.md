@@ -101,10 +101,10 @@ hint pointing to `execution_policy.yaml`, `integration.yaml`, or
 automatically valid in another.
 
 **Repair:** remove the field or move it to the owning configuration file. Use
-`embodichain task-program schema --kind program` (or the repository's
-`.vscode/settings.json` schema mapping) for editor autocompletion and consult
-[motion timing](recipes.md#change-motion-timing) for execution-policy changes.
-This reproduced error also occurred before stepping.
+`embodichain task-program schema --kind program` (or map the checked-in schemas
+under `schemas/task_program/` in your local `.vscode/settings.json`) for editor
+autocompletion and consult [motion timing](recipes.md#change-motion-timing) for
+execution-policy changes. This reproduced error also occurred before stepping.
 
 ## The MLLM response fails at a `call` path
 

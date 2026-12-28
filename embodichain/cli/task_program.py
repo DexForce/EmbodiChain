@@ -1188,6 +1188,11 @@ def _run_init(args: argparse.Namespace) -> int:
     )
     if args.env is None:
         targets_to_write.append(env_file)
+    if args.with_schema:
+        schema_dir = output_dir / "schemas"
+        targets_to_write.extend(
+            schema_dir / f"{schema_kind}.schema.json" for schema_kind in SCHEMA_KINDS
+        )
     if not args.force:
         existing = [p for p in targets_to_write if p.exists()]
         if existing:
@@ -1515,8 +1520,29 @@ def _run_split(args: argparse.Namespace) -> int:
                     value["component"] = _relpath_posix(resolved, out_dir)
             return value
 
-        if isinstance(doc.get("environment"), dict):
-            _rebase_selector(doc["environment"])
+        def _rebase_environment(env_val: object) -> object:
+            if isinstance(env_val, str):
+                return _rebase_selector(env_val)
+            if not isinstance(env_val, dict):
+                return env_val
+            if isinstance(env_val.get("component"), str):
+                _rebase_selector(env_val)
+                return env_val
+            if isinstance(env_val.get("variants"), dict):
+                for variant_key, variant_val in list(env_val["variants"].items()):
+                    env_val["variants"][variant_key] = _rebase_selector(variant_val)
+            for backend_key, backend_val in list(env_val.items()):
+                if backend_key == "variants":
+                    continue
+                if isinstance(backend_val, str) or (
+                    isinstance(backend_val, dict)
+                    and isinstance(backend_val.get("component"), str)
+                ):
+                    env_val[backend_key] = _rebase_selector(backend_val)
+            return env_val
+
+        if "environment" in doc:
+            doc["environment"] = _rebase_environment(doc["environment"])
         if "evaluation" in doc:
             doc["evaluation"] = _rebase_selector(doc["evaluation"])
         if "embodiment" in doc:

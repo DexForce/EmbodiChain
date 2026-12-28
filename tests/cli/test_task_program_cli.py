@@ -612,3 +612,96 @@ def test_migrate_dry_run_is_read_only_and_preserves_sibling_shared_integration(
     # Sibling deployment must still preflight cleanly without broken overrides.
     sib_summary = _inspect_deployment(dep_dual, explain=True)
     assert sib_summary["call_count"] == 2
+
+
+def test_init_with_schema_refuses_to_overwrite_existing_schemas_without_force(
+    tmp_path: Path,
+) -> None:
+    """init --with-schema checks existing schemas/*.schema.json before writing."""
+    out_dir = tmp_path / "custom_schema_task"
+    custom_schema = out_dir / "schemas" / "program.schema.json"
+    custom_schema.parent.mkdir(parents=True)
+    custom_schema.write_text('{"custom": true}\n', encoding="utf-8")
+
+    with pytest.raises(FileExistsError, match="program.schema.json"):
+        main(
+            [
+                "init",
+                str(out_dir),
+                "--embodiment",
+                "franka_panda",
+                "--policy",
+                "open_loop",
+                "--with-schema",
+            ]
+        )
+    assert custom_schema.read_text(encoding="utf-8") == '{"custom": true}\n'
+
+
+def test_split_output_dir_rebases_environment_variants(tmp_path: Path) -> None:
+    """split --output-dir rebases backend-keyed and variants environment selectors."""
+    import shutil
+    import yaml
+
+    src_dir = tmp_path / "src_variant_task"
+    envs_dir = src_dir / "envs"
+    envs_dir.mkdir(parents=True)
+    default_env = envs_dir / "default.yaml"
+    shutil.copyfile(
+        _OFFICIAL_CONFIGS / "tasks/manipulation/repeated_pick_place/envs/default.yaml",
+        default_env,
+    )
+    inline_program = {
+        "program_id": "variant_split_demo",
+        "targets": {"drop": {"position": [-0.4, 0.1, 0.05]}},
+        "program": [
+            {"segment": "pick_cube", "steps": {"pick": {"object": "cube"}}},
+            {
+                "segment": "place_cube",
+                "steps": {"place": {"object": "cube", "at": "drop"}},
+            },
+        ],
+    }
+    inline_integration = {
+        "program_id": "variant_split_demo",
+        "scene_binding": {
+            "rigid_objects": [
+                {
+                    "entity_id": "cube",
+                    "affordances": [
+                        {"entity_id": "cube_grasp", "kind": "antipodal_grasp"}
+                    ],
+                }
+            ]
+        },
+    }
+
+    for case_name, env_block in (
+        ("backend_str", {"default": "envs/default.yaml"}),
+        ("backend_dict", {"default": {"component": "envs/default.yaml"}}),
+        (
+            "variants_dict",
+            {"variants": {"default": {"component": "envs/default.yaml"}}},
+        ),
+    ):
+        dep_path = src_dir / f"task.{case_name}.yaml"
+        dep_path.write_text(
+            yaml.safe_dump(
+                {
+                    "id": f"VariantSplit_{case_name}-v1",
+                    "environment": env_block,
+                    "embodiment": "franka_panda",
+                    "task_program": {
+                        "program": {"inline": inline_program},
+                        "integration": {"inline": inline_integration},
+                        "execution_policy": "open_loop",
+                    },
+                },
+                sort_keys=False,
+            ),
+            encoding="utf-8",
+        )
+        out_dir = tmp_path / f"split_{case_name}"
+        main(["split", str(dep_path), "--output-dir", str(out_dir)])
+        summary = _inspect_deployment(out_dir / dep_path.name, explain=True)
+        assert summary["call_count"] == 2

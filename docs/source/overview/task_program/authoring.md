@@ -163,9 +163,11 @@ identity (`program_fingerprint`) of equivalent explicit declarations:
   | `coordinated_transport` | `simulation.coordinated_transport` |
 
 - **Editor autocompletion & offline schema check**: Draft 2020-12 JSON Schemas
-  are checked in under `schemas/task_program/` (pre-wired in
-  `.vscode/settings.json`), or export fresh copies via
-  `embodichain task-program schema --kind all --output schemas/task_program`.
+  are checked in under `schemas/task_program/` (or export fresh copies via
+  `embodichain task-program schema --kind all --output schemas/task_program`).
+  Point your editor at them with `embodichain task-program init --with-schema`
+  (writes per-file `# yaml-language-server: $schema=...` headers) or map them
+  under `yaml.schemas` in your local `.vscode/settings.json`.
 - **Actionable misplaced-field hints**: putting an execution-policy or
   integration field (such as `speed`, `velocity_limit`, `sample_count`,
   `planner`, `timeout`, `lift_height`, `embodiment`, or `physics`) inside

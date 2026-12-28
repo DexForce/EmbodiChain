@@ -327,8 +327,11 @@ def test_derive_affordance_deployment_handles_omitted_profile(tmp_path):
     from pathlib import Path
     import yaml
     from embodichain.lab.expansion.task_program_jobs import (
+        _load_deployment,
         derive_grasp_expansion_deployment,
     )
+    from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
+    from gymnasium.envs.registration import registry as gym_registry
 
     root = Path(__file__).resolve().parents[3]
     deployment = (
@@ -336,34 +339,45 @@ def test_derive_affordance_deployment_handles_omitted_profile(tmp_path):
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation"
         / "repeated_pick_place/task.ur5.yaml"
     )
-    derived_gen_only = derive_grasp_expansion_deployment(
-        deployment,
-        tmp_path / "gen_only",
-        {
-            "action_options": {},
-            "grasp_generators": {"eef": {"sample_count": 32}},
-        },
-    )
-    gen_doc = json.loads(derived_gen_only.read_text())
-    emb = yaml.safe_load(Path(gen_doc["embodiment"]["component"]).read_text())
-    assert (
-        emb["skill_profile"]["runtime_services"]["grasp_pose_generators"]["eef"][
-            "sample_count"
-        ]
-        == 32
-    )
+    derived_id = "TaskProgramRepeatedPickPlace-v1-Affordance-v1"
+    try:
+        derived_gen_only = derive_grasp_expansion_deployment(
+            deployment,
+            tmp_path / "gen_only",
+            {
+                "action_options": {},
+                "grasp_generators": {"eef": {"sample_count": 32}},
+            },
+        )
+        gen_doc = json.loads(derived_gen_only.read_text())
+        emb = yaml.safe_load(Path(gen_doc["embodiment"]["component"]).read_text())
+        assert (
+            emb["skill_profile"]["runtime_services"]["grasp_pose_generators"]["eef"][
+                "sample_count"
+            ]
+            == 32
+        )
+        REGISTERED_ENVS.pop(derived_id, None)
+        gym_registry.pop(derived_id, None)
+        _load_deployment(derived_gen_only)
 
-    derived_with_action = derive_grasp_expansion_deployment(
-        deployment,
-        tmp_path / "with_action",
-        {
-            "action_options": {"pick": {"lift_height": 0.12}},
-            "grasp_generators": {},
-        },
-    )
-    act_doc = json.loads(derived_with_action.read_text())
-    integ = yaml.safe_load(Path(act_doc["task_program"]["integration"]).read_text())
-    assert integ["profile"]["skill_options"]["pick"] == {
-        "kind": "pick_up",
-        "lift_height": 0.12,
-    }
+        derived_with_action = derive_grasp_expansion_deployment(
+            deployment,
+            tmp_path / "with_action",
+            {
+                "action_options": {"pick": {"lift_height": 0.12}},
+                "grasp_generators": {},
+            },
+        )
+        act_doc = json.loads(derived_with_action.read_text())
+        integ = yaml.safe_load(Path(act_doc["task_program"]["integration"]).read_text())
+        assert integ["profile"]["skill_options"]["pick"] == {
+            "kind": "pick_up",
+            "lift_height": 0.12,
+        }
+        REGISTERED_ENVS.pop(derived_id, None)
+        gym_registry.pop(derived_id, None)
+        _load_deployment(derived_with_action)
+    finally:
+        REGISTERED_ENVS.pop(derived_id, None)
+        gym_registry.pop(derived_id, None)
