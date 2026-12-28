@@ -280,3 +280,251 @@ def test_cached_canonical_manipulation_scenes_enforce_domain_constraints(
     )
     assert (exported / "scene_config.json").is_file()
     assert (exported / "scene_graph.json").is_file()
+
+
+def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
+    tmp_path: Path,
+) -> None:
+    """Locomotion rejects zero-obstacle expansion, enforces oriented box clearance, and keeps ground plane False."""
+    from embodichain.lab.sim.scene.providers import load_gensim_scene_spec
+
+    spec = get_scene_spec("locomotion-terrain-course")
+    provider = resolve_scene_provider(spec)
+    artifacts = provider.prepare(spec, offline=True)
+
+    # Zero obstacle density must fail closed on expansion / layout export (no absent UIDs).
+    zero_opts = SceneBuildOptions(
+        params={"terrain_type": "flat", "obstacle_density": 0.0}
+    )
+    with pytest.raises(ValueError, match="zero movable corridor obstacles"):
+        provider.build_expansion_source(
+            spec, artifacts=artifacts, options=zero_opts, preset_id="obstacle_corridor"
+        )
+    with pytest.raises(ValueError, match="zero movable corridor obstacles"):
+        provider.export_layout_input(
+            spec, artifacts=artifacts, options=zero_opts, preset_id="obstacle_corridor"
+        )
+
+    # Full 0.36x0.36 m oriented box footprint stays >= 1.25 m outside every spawn pad.
+    build = provider.build_scene(
+        spec, artifacts=artifacts, options=SceneBuildOptions(seed=0)
+    )
+    assert build.terrain_data is not None and build.fragment is not None
+    origins_xy = build.terrain_data.origins.reshape(-1, 3)[:, :2]
+    hx = hy = 0.18
+
+    def _obb_point_dist(
+        cx: float, cy: float, yaw: float, px: float, py: float
+    ) -> float:
+        dx, dy = px - cx, py - cy
+        c, s = math.cos(yaw), math.sin(yaw)
+        lx, ly = c * dx + s * dy, -s * dx + c * dy
+        return math.hypot(max(abs(lx) - hx, 0.0), max(abs(ly) - hy, 0.0))
+
+    for cfg in build.fragment.entities:
+        if cfg.uid.startswith("corridor_obstacle_"):
+            for sx, sy in origins_xy:
+                assert (
+                    _obb_point_dist(
+                        float(cfg.init_pos[0]),
+                        float(cfg.init_pos[1]),
+                        0.0,
+                        float(sx),
+                        float(sy),
+                    )
+                    >= 1.25 - 1e-6
+                )
+
+    bundle = prepare_scene_expansion(
+        spec, preset_id="obstacle_corridor", seed=0, candidate_count=6, offline=True
+    )
+    for variant in bundle.candidate_source:
+        for change in variant.pose_changes:
+            ox, oy = float(change.arena_pose[0][3]), float(change.arena_pose[1][3])
+            yaw = math.atan2(
+                float(change.arena_pose[1][0]), float(change.arena_pose[0][0])
+            )
+            for sx, sy in origins_xy:
+                assert _obb_point_dist(ox, oy, yaw, float(sx), float(sy)) >= 1.25 - 1e-6
+
+    # Reopened stepping_stones export preserves enable_ground_plane=False.
+    stepping_dir = provider.export_editable_gensim(
+        spec,
+        artifacts=artifacts,
+        options=SceneBuildOptions(
+            seed=0, params={"terrain_type": "stepping_stones", "obstacle_density": 0.0}
+        ),
+        output_dir=tmp_path / "stepping_export",
+    )
+    reopened = load_gensim_scene_spec(stepping_dir)
+    assert reopened.runtime.enable_ground_plane is False
+    assert reopened.supports_editable_gensim is False
+
+
+def test_microwave_joint_names_workbench_6_parts_tabletop_children_and_robocasa_bridges(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify microwave joint names, workbench 6-part solve, tabletop expansion/export, and RoboCasa bridges."""
+    import json
+
+    from embodichain.extensions.scenes.household import _robocasa_convert as rc_conv
+    from embodichain.extensions.scenes.household.kitchen import (
+        RobocasaKitchenSceneProvider,
+    )
+    from embodichain.extensions.scenes.prefabs._furniture import (
+        make_microwave_articulation,
+    )
+    from embodichain.lab.sim.scene.provider import PreparedSceneArtifacts
+
+    # 1. Microwave binds opening angle by explicit joint name.
+    mw = make_microwave_articulation(
+        tmp_path / "microwave.urdf", door_open_rad=math.radians(55.0)
+    )
+    assert mw.init_qpos == pytest.approx([math.radians(55.0), 0.0, 0.0, 0.0])
+    assert tuple(mw.init_qpos_joint_names) == (
+        "door_hinge",
+        "turntable_joint",
+        "knob_joint",
+        "button_joint",
+    )
+
+    # 2. _find_examples_robocasa_dir() delegates to installed-aware _examples_root().
+    fake_examples = tmp_path / "installed_share" / "examples"
+    rc_dir = fake_examples / "sim" / "robocasa365"
+    rc_dir.mkdir(parents=True)
+    (rc_dir / "_sources.py").write_text("# stub\n", encoding="utf-8")
+    (rc_dir / "_prepare.py").write_text("# stub\n", encoding="utf-8")
+    monkeypatch.setattr(
+        "embodichain.cli.run_example._examples_root", lambda: fake_examples
+    )
+    assert rc_conv._find_examples_robocasa_dir() == rc_dir
+
+    # 3. Converted RoboCasa branch exposes measured anchors to Gym and fails closed on export_editable_gensim.
+    rc_spec = get_scene_spec("robocasa-kitchen")
+    rc_provider = RobocasaKitchenSceneProvider()
+    fake_usd = tmp_path / "KitchenScene.usdc"
+    fake_usd.write_bytes(b"PXR-USDC")
+    fake_artifacts = PreparedSceneArtifacts(
+        data_root=tmp_path,
+        paths={"usd": fake_usd},
+        metadata={
+            "task_preset": "open_microwave",
+            "robocasa_meta": {
+                "anchors": {
+                    "robot_mount_mobile": {
+                        "pos": [1.25, -2.35, 0.0],
+                        "quat_xyzw": [0.0, 0.0, 0.0, 1.0],
+                        "role": "robot_mount",
+                    }
+                },
+                "camera_eye": [1.0, -3.0, 2.0],
+                "camera_target": [1.0, -1.0, 0.9],
+            },
+        },
+    )
+    built_rc = rc_provider.build_scene(
+        rc_spec,
+        artifacts=fake_artifacts,
+        options=SceneBuildOptions(params={"task_preset": "open_microwave"}),
+    )
+    assert built_rc.anchors["robot_mount_mobile"].pos == pytest.approx(
+        (1.25, -2.35, 0.0)
+    )
+    with pytest.raises(ValueError, match="cannot be exported"):
+        rc_provider.export_editable_gensim(
+            rc_spec,
+            artifacts=fake_artifacts,
+            options=SceneBuildOptions(params={"task_preset": "open_microwave"}),
+            output_dir=tmp_path / "rc_export",
+        )
+
+    # 4. Industrial assembly workbench solves 6-part seeded layout without double-subtracting margins.
+    wb_spec = get_scene_spec("industrial-assembly-workbench")
+    wb_provider = resolve_scene_provider(wb_spec)
+    if wb_provider.artifact_status(wb_spec).ready:
+        wb_arts = wb_provider.prepare(wb_spec, offline=True)
+        wb_base = wb_provider.build_scene(
+            wb_spec,
+            artifacts=wb_arts,
+            options=SceneBuildOptions(
+                seed=0, params={"part_count": 6, "hole_shape": "hex"}
+            ),
+        )
+        wb_seeded = wb_provider.build_scene(
+            wb_spec,
+            artifacts=wb_arts,
+            options=SceneBuildOptions(
+                seed=7, params={"part_count": 6, "hole_shape": "hex"}
+            ),
+        )
+        assert wb_seeded.metadata.get("layout_status") == "solved"
+        base_pos = {c.uid: c.init_pos for c in wb_base.fragment.entities}
+        seed_pos = {c.uid: c.init_pos for c in wb_seeded.fragment.entities}
+        assert any(
+            not np.allclose(base_pos[uid], seed_pos[uid])
+            for uid in base_pos
+            if uid in {"target_peg", "spare_pin_a", "spare_pin_b", "hex_block"}
+        )
+
+    # 5. TabletopFourBases: children follow moved bases in expansion AND export honors seed + SceneExportImporter.
+    tb_spec = get_scene_spec("tabletop-four-bases")
+    tb_provider = resolve_scene_provider(tb_spec)
+    if tb_provider.artifact_status(tb_spec).ready:
+        from embodichain.gen_sim.scene_engine.pipeline.utils.scene_importer import (
+            SceneExportImporter,
+        )
+
+        tb_arts = tb_provider.prepare(tb_spec, offline=True)
+        tb_orig, _, _, children_by_parent = tb_provider._load_tabletop_entities(
+            tb_arts, needs_rendering=False
+        )
+        tb_bundle = prepare_scene_expansion(
+            tb_spec,
+            preset_id="four_bases_layout",
+            seed=12,
+            candidate_count=3,
+            offline=True,
+        )
+        for variant in tb_bundle.candidate_source:
+            by_uid = {c.entity_uid: c.arena_pose for c in variant.pose_changes}
+            for base_uid in children_by_parent.get("table", ()):
+                assert base_uid in by_uid
+                dx = float(by_uid[base_uid][0][3]) - float(
+                    tb_orig[base_uid].init_pos[0]
+                )
+                dy = float(by_uid[base_uid][1][3]) - float(
+                    tb_orig[base_uid].init_pos[1]
+                )
+                for child_uid in children_by_parent.get(base_uid, ()):
+                    assert child_uid in by_uid
+                    assert float(by_uid[child_uid][0][3]) == pytest.approx(
+                        float(tb_orig[child_uid].init_pos[0]) + dx, abs=1e-6
+                    )
+                    assert float(by_uid[child_uid][1][3]) == pytest.approx(
+                        float(tb_orig[child_uid].init_pos[1]) + dy, abs=1e-6
+                    )
+
+        # Seeded export reflects build_scene poses and passes SceneExportImporter.
+        seeded_build = tb_provider.build_scene(
+            tb_spec, artifacts=tb_arts, options=SceneBuildOptions(seed=42)
+        )
+        tb_export = tb_provider.export_editable_gensim(
+            tb_spec,
+            artifacts=tb_arts,
+            options=SceneBuildOptions(seed=42),
+            output_dir=tmp_path / "tb_seeded_export",
+        )
+        SceneExportImporter(
+            output_root=tb_export.parent, scene_export_root=tb_export
+        ).read_scene_and_graph()
+        exported_cfg = json.loads(
+            (tb_export / "scene_config.json").read_text(encoding="utf-8")
+        )
+        exported_pos = {
+            item["uid"]: item["init_pos"]
+            for sec in ("background", "rigid_object")
+            for item in exported_cfg.get(sec, ())
+        }
+        for cfg in seeded_build.fragment.entities:
+            assert exported_pos[cfg.uid] == pytest.approx(list(cfg.init_pos), abs=1e-6)

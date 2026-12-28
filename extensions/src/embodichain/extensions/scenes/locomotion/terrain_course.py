@@ -21,7 +21,7 @@ from embodichain.lab.sim.scene.provider import (
     apply_scene_entity_filters,
     export_fragment_to_gensim,
 )
-from embodichain.scene_registry import SceneRegionSpec, SceneSpec
+from embodichain.scene_registry import SceneAnchorSpec, SceneRegionSpec, SceneSpec
 
 from ..prefabs._assets import (
     data_root as resolve_data_root,
@@ -40,6 +40,14 @@ from ._terrain_gen import (
 __all__: list[str] = []
 
 _SPAWN_PAD_CLEARANCE_M = 1.25
+_OBSTACLE_SIZE_XYZ = (0.36, 0.36, 0.42)
+_OBSTACLE_HALF_EXTENTS_XY = (
+    _OBSTACLE_SIZE_XYZ[0] * 0.5,
+    _OBSTACLE_SIZE_XYZ[1] * 0.5,
+)
+_OBSTACLE_CIRCUMRADIUS_M = math.hypot(*_OBSTACLE_HALF_EXTENTS_XY)
+_ROBOT_SPAWN_CLEARANCE_Z_M = 0.85
+_GOAL_TARGET_CLEARANCE_Z_M = 0.50
 
 
 def _coerce_build_options(options: Any) -> SceneBuildOptions:
@@ -122,6 +130,7 @@ class LocomotionTerrainCourseSceneProvider:
         GeneratedTerrain,
         list[Any],
         list[str],
+        dict[str, SceneAnchorSpec],
         dict[str, SceneRegionSpec],
         dict[str, Any],
     ]:
@@ -185,6 +194,8 @@ class LocomotionTerrainCourseSceneProvider:
         ymax = terrain.bounds_max[1] - margin
 
         placed_obs: list[tuple[float, float]] = []
+        min_center_pad_dist = _SPAWN_PAD_CLEARANCE_M + _OBSTACLE_CIRCUMRADIUS_M
+        min_center_obs_dist = 0.95 + 2.0 * max(_OBSTACLE_HALF_EXTENTS_XY)
         for idx in range(obstacle_count):
             chosen: tuple[float, float] | None = None
             for _attempt in range(64):
@@ -192,11 +203,14 @@ class LocomotionTerrainCourseSceneProvider:
                 oy = float(rng.uniform(ymin, ymax))
                 if any(
                     math.hypot(ox - float(orig[0]), oy - float(orig[1]))
-                    < _SPAWN_PAD_CLEARANCE_M
+                    < min_center_pad_dist
                     for orig in flat_origins
                 ):
                     continue
-                if any(math.hypot(ox - px, oy - py) < 0.95 for px, py in placed_obs):
+                if any(
+                    math.hypot(ox - px, oy - py) < min_center_obs_dist
+                    for px, py in placed_obs
+                ):
                     continue
                 chosen = (ox, oy)
                 break
@@ -209,8 +223,12 @@ class LocomotionTerrainCourseSceneProvider:
             entities.append(
                 make_static_box_cfg(
                     uid,
-                    size=(0.36, 0.36, 0.42),
-                    init_pos=(chosen[0], chosen[1], oz + 0.21),
+                    size=_OBSTACLE_SIZE_XYZ,
+                    init_pos=(
+                        chosen[0],
+                        chosen[1],
+                        oz + _OBSTACLE_SIZE_XYZ[2] * 0.5,
+                    ),
                     base_color=[0.86, 0.42, 0.16, 1.0],
                     roughness=0.55,
                 )
@@ -218,6 +236,31 @@ class LocomotionTerrainCourseSceneProvider:
 
         o0 = terrain.origins[0, 0]
         o_last = terrain.origins[-1, -1]
+        start_ground_z = _sample_height(terrain, float(o0[0]), float(o0[1]))
+        goal_ground_z = _sample_height(terrain, float(o_last[0]), float(o_last[1]))
+        dynamic_anchors = dict(spec.anchor_map())
+        dynamic_anchors["robot_spawn_origin"] = SceneAnchorSpec(
+            name="robot_spawn_origin",
+            pos=(
+                float(o0[0]),
+                float(o0[1]),
+                float(start_ground_z + _ROBOT_SPAWN_CLEARANCE_Z_M),
+            ),
+            quat_xyzw=(0.0, 0.0, 0.0, 1.0),
+            role="robot_mount",
+            description="Obstacle-free spawn origin centered on tile (0, 0) at sampled terrain height + 0.85 m.",
+        )
+        dynamic_anchors["goal_target"] = SceneAnchorSpec(
+            name="goal_target",
+            pos=(
+                float(o_last[0]),
+                float(o_last[1]),
+                float(goal_ground_z + _GOAL_TARGET_CLEARANCE_Z_M),
+            ),
+            quat_xyzw=(0.0, 0.0, 0.0, 1.0),
+            role="navigation",
+            description="High-difficulty target tile center at grid corner (-1, -1).",
+        )
         regions = {
             "start_pad": SceneRegionSpec(
                 name="start_pad",
@@ -264,7 +307,7 @@ class LocomotionTerrainCourseSceneProvider:
                 description="Complete traversable bounds of the procedural terrain grid.",
             ),
         }
-        return terrain, entities, obstacle_uids, regions, resolved
+        return terrain, entities, obstacle_uids, dynamic_anchors, regions, resolved
 
     def build_recipe(
         self,
@@ -276,11 +319,13 @@ class LocomotionTerrainCourseSceneProvider:
         del artifacts
         from embodichain.lab.sim.scene import LayoutProblem, SceneFragment, SceneRecipe
 
-        terrain, entities, obstacle_uids, _, _ = self._generate_core(spec, options)
+        terrain, entities, obstacle_uids, dynamic_anchors, _, _ = self._generate_core(
+            spec, options
+        )
         if not obstacle_uids:
             return None
         by_uid = {cfg.uid: cfg for cfg in entities}
-        anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
+        anchors = {name: anchor.to_matrix() for name, anchor in dynamic_anchors.items()}
         return SceneRecipe(
             f"{spec.scene_id}/obstacles/v1",
             SceneFragment(
@@ -314,10 +359,10 @@ class LocomotionTerrainCourseSceneProvider:
         from embodichain.lab.sim.scene import SceneFragment
 
         opts = _coerce_build_options(options)
-        terrain, entities, obstacle_uids, regions, resolved = self._generate_core(
-            spec, opts
+        terrain, entities, obstacle_uids, dynamic_anchors, regions, resolved = (
+            self._generate_core(spec, opts)
         )
-        anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
+        anchors = {name: anchor.to_matrix() for name, anchor in dynamic_anchors.items()}
         fragment = SceneFragment(entities, anchors=anchors)
         if opts.exclude_uids or opts.entity_overrides:
             fragment = apply_scene_entity_filters(
@@ -358,6 +403,7 @@ class LocomotionTerrainCourseSceneProvider:
             lights=lights,
             camera_eye_target=(cam_eye, cam_target),
             terrain_data=terrain_data,
+            anchors=dynamic_anchors,
             regions=regions,
             fingerprint=spec.fingerprint(
                 params=resolved,
@@ -395,19 +441,13 @@ class LocomotionTerrainCourseSceneProvider:
             SceneRandomizationPolicyCfg,
         )
 
-        # Guarantee at least two obstacles exist for layout input export.
-        opts_with_obs = options
-        if float(options.params.get("obstacle_density", 0.35)) <= 0.0:
-            opts_with_obs = SceneBuildOptions(
-                physics_backend=options.physics_backend,
-                seed=options.seed,
-                params={**dict(options.params), "obstacle_density": 0.35},
-                include_presentation=False,
-                needs_rendering=False,
+        terrain, entities, obstacle_uids, _, _, _ = self._generate_core(spec, options)
+        if not obstacle_uids:
+            raise ValueError(
+                f"Scene {spec.scene_id!r} has zero movable corridor obstacles for the "
+                "selected parameters (obstacle_density <= 0); set obstacle_density > 0 "
+                "to export obstacle layout inputs."
             )
-        terrain, entities, obstacle_uids, _, _ = self._generate_core(
-            spec, opts_with_obs
-        )
         by_uid = {cfg.uid: cfg for cfg in entities}
         poses: dict[str, np.ndarray] = {"terrain_mesh": np.eye(4, dtype=np.float64)}
         vertices: dict[str, np.ndarray] = {
@@ -468,34 +508,25 @@ class LocomotionTerrainCourseSceneProvider:
 
         preset_name = preset_id or "obstacle_corridor"
         preset = spec.expansion_preset_map().get(preset_name)
-        opts_with_obs = options
-        if float(options.params.get("obstacle_density", 0.35)) <= 0.0:
-            opts_with_obs = SceneBuildOptions(
-                physics_backend=options.physics_backend,
-                seed=options.seed,
-                params={**dict(options.params), "obstacle_density": 0.35},
-                include_presentation=False,
-                needs_rendering=False,
+        terrain, entities, obstacle_uids, _, _, _ = self._generate_core(spec, options)
+        if not obstacle_uids:
+            raise ValueError(
+                f"Scene {spec.scene_id!r} preset {preset_name!r} has zero movable "
+                "corridor obstacles for the selected parameters (obstacle_density <= 0); "
+                "set obstacle_density > 0 to expand obstacle placements."
             )
-        terrain, entities, obstacle_uids, _, _ = self._generate_core(
-            spec, opts_with_obs
-        )
         by_uid = {cfg.uid: cfg for cfg in entities}
         flat_origins = terrain.origins.reshape(-1, 3)
 
         def _obstacle_z(x: float, y: float) -> float:
-            return _sample_height(terrain, x, y) + 0.21
+            return _sample_height(terrain, x, y) + _OBSTACLE_SIZE_XYZ[2] * 0.5
 
-        fallback_xy = (terrain.bounds_min[0] + 1.0, terrain.bounds_min[1] + 1.0)
         placements = tuple(
             EntityPlacementSpec(
                 entity_uid=uid,
                 nominal_pos=tuple(float(v) for v in by_uid[uid].init_pos),
-                fallback_pos=(
-                    fallback_xy[0],
-                    fallback_xy[1],
-                    _obstacle_z(fallback_xy[0], fallback_xy[1]),
-                ),
+                half_extents_xy=_OBSTACLE_HALF_EXTENTS_XY,
+                fallback_pos=tuple(float(v) for v in by_uid[uid].init_pos),
                 height_fn=_obstacle_z,
             )
             for uid in obstacle_uids
@@ -546,7 +577,7 @@ class LocomotionTerrainCourseSceneProvider:
     ) -> Path:
         build = self.build_scene(spec, artifacts=artifacts, options=options)
         assert build.fragment is not None
-        terrain, _, obstacle_uids, _, _ = self._generate_core(spec, options)
+        terrain, _, obstacle_uids, _, _, _ = self._generate_core(spec, options)
         parents = {uid: "terrain_mesh" for uid in obstacle_uids}
         out = export_fragment_to_gensim(
             spec,
@@ -555,6 +586,7 @@ class LocomotionTerrainCourseSceneProvider:
             support_uid="terrain_mesh",
             parent_by_uid=parents,
             metadata=build.metadata,
+            enable_ground_plane=spec.runtime.enable_ground_plane,
         )
         save_terrain_bundle(terrain, out)
         return out

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
 from threading import RLock
+from types import MappingProxyType
 from typing import Any
 
 __all__ = [
@@ -406,10 +407,11 @@ class SceneEntityDecl:
     control_hints: tuple[SceneControlHintSpec, ...] = ()
     role: str | None = None
     source_asset: str | None = None
+    when_params: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize into plain JSON-compatible primitives."""
-        return {
+        out: dict[str, Any] = {
             "uid": self.uid,
             "kind": self.kind,
             "body_type": self.body_type,
@@ -420,6 +422,9 @@ class SceneEntityDecl:
             "role": self.role,
             "source_asset": self.source_asset,
         }
+        if self.when_params:
+            out["when_params"] = dict(self.when_params)
+        return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -545,6 +550,23 @@ class SceneSpec:
     def entity_map(self) -> dict[str, SceneEntityDecl]:
         """Return declared entities indexed by their unique UID."""
         return {entity.uid: entity for entity in self.entities}
+
+    def active_entities(
+        self, params: Mapping[str, Any] | None = None
+    ) -> tuple[SceneEntityDecl, ...]:
+        """Return entities active under the resolved scene parameter values."""
+        resolved = {param.name: param.default for param in self.params}
+        if params:
+            for key, value in params.items():
+                resolved[key] = value
+        active: list[SceneEntityDecl] = []
+        for entity in self.entities:
+            if entity.when_params and any(
+                resolved.get(k) != v for k, v in entity.when_params.items()
+            ):
+                continue
+            active.append(entity)
+        return tuple(active)
 
     def param_map(self) -> dict[str, SceneParamSpec]:
         """Return declared scene parameters indexed by name."""
@@ -1137,6 +1159,12 @@ def _parse_entity(raw: Any, scene_id: str) -> SceneEntityDecl:
             source_asset = _require_nonempty_str(
                 source_asset, f"Scene {scene_id!r} entity {uid!r} source_asset"
             )
+        raw_when = raw.get("when_params") or {}
+        if not isinstance(raw_when, Mapping):
+            raise TypeError(
+                f"Scene {scene_id!r} entity {uid!r} when_params must be a mapping."
+            )
+        when_params = MappingProxyType({str(k): v for k, v in raw_when.items()})
         entity = SceneEntityDecl(
             uid=uid,
             kind=kind,
@@ -1147,6 +1175,7 @@ def _parse_entity(raw: Any, scene_id: str) -> SceneEntityDecl:
             control_hints=control_hints,
             role=role,
             source_asset=source_asset,
+            when_params=when_params,
         )
     else:
         raise TypeError(
@@ -1527,7 +1556,12 @@ def _discover_scene_specs() -> dict[str, SceneSpec]:
 def _all_scene_specs() -> dict[str, SceneSpec]:
     merged = _discover_scene_specs()
     with _CACHE_LOCK:
-        merged.update(_MANUAL_SPECS)
+        for manual_id, manual_spec in _MANUAL_SPECS.items():
+            folded = manual_id.casefold()
+            stale = [key for key in merged if key.casefold() == folded]
+            for key in stale:
+                del merged[key]
+            merged[manual_id] = manual_spec
     return merged
 
 
@@ -1547,6 +1581,9 @@ def register_scene_spec(
             "Pass override=True to replace it."
         )
     with _CACHE_LOCK:
+        folded = normalized.scene_id.casefold()
+        for key in [k for k in _MANUAL_SPECS if k.casefold() == folded]:
+            del _MANUAL_SPECS[key]
         _MANUAL_SPECS[normalized.scene_id] = normalized
     return normalized
 
@@ -1751,8 +1788,29 @@ def check_scene_compatibility(
             "satisfy a physical interaction requirement."
         )
 
-    if require_articulated and not spec.has_articulations():
-        reasons.append(f"Scene {spec.scene_id!r} declares no articulated entities.")
+    resolved_params: dict[str, Any] = {}
+    if params:
+        try:
+            resolved_params = validate_scene_params(spec, params)
+        except (TypeError, ValueError) as exc:
+            reasons.append(str(exc))
+            resolved_params = {
+                **{p.name: p.default for p in spec.params},
+                **(dict(params) if isinstance(params, Mapping) else {}),
+            }
+    else:
+        resolved_params = {p.name: p.default for p in spec.params}
+
+    active_entities = spec.active_entities(resolved_params)
+
+    if require_articulated and not any(
+        entity.kind == "articulation" or bool(entity.joints)
+        for entity in active_entities
+    ):
+        suffix = f" for params={resolved_params!r}" if resolved_params else ""
+        reasons.append(
+            f"Scene {spec.scene_id!r} declares no articulated entities{suffix}."
+        )
 
     if require_multi_env and not spec.supports_multi_env:
         reasons.append(
@@ -1776,7 +1834,7 @@ def check_scene_compatibility(
             )
 
     declared_roles = {
-        entity.role for entity in spec.entities if entity.role is not None
+        entity.role for entity in active_entities if entity.role is not None
     }
     for role in required_roles:
         if role not in declared_roles:
@@ -1800,12 +1858,6 @@ def check_scene_compatibility(
                 f"Scene {spec.scene_id!r} does not declare presentation pack "
                 f"{presentation_pack!r}. Available packs: {sorted(packs)}."
             )
-
-    if params:
-        try:
-            validate_scene_params(spec, params)
-        except (TypeError, ValueError) as exc:
-            reasons.append(str(exc))
 
     if mode is not None:
         if mode not in _VALID_MODES:

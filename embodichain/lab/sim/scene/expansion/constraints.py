@@ -60,6 +60,16 @@ def _yaw_pose_matrix(
     )
 
 
+def _rotated_half_extents(
+    half_extents_xy: tuple[float, float], yaw_rad: float
+) -> tuple[float, float]:
+    """Return the axis-aligned XY half-extents of a box rotated by ``yaw_rad``."""
+    hx, hy = float(half_extents_xy[0]), float(half_extents_xy[1])
+    c = abs(math.cos(float(yaw_rad)))
+    s = abs(math.sin(float(yaw_rad)))
+    return (c * hx + s * hy, s * hx + c * hy)
+
+
 @dataclass(frozen=True)
 class PlanarRegionConstraint:
     """Axis-aligned XY sampling domain in local arena coordinates.
@@ -172,10 +182,26 @@ class PlanarCircleExclusion:
         object.__setattr__(self, "radius_m", r)
 
     def violates(
-        self, x: float, y: float, half_extents_xy: tuple[float, float] = (0.0, 0.0)
+        self,
+        x: float,
+        y: float,
+        half_extents_xy: tuple[float, float] = (0.0, 0.0),
+        *,
+        yaw_rad: float | None = None,
     ) -> bool:
-        """Return ``True`` if ``(x, y)`` intrudes within ``radius_m`` of ``center_xy``."""
-        footprint_r = max(float(half_extents_xy[0]), float(half_extents_xy[1]))
+        """Return ``True`` if the entity footprint intrudes within ``radius_m`` of ``center_xy``."""
+        hx, hy = float(half_extents_xy[0]), float(half_extents_xy[1])
+        if yaw_rad is not None:
+            dx = self.center_xy[0] - float(x)
+            dy = self.center_xy[1] - float(y)
+            c = math.cos(float(yaw_rad))
+            s = math.sin(float(yaw_rad))
+            local_x = c * dx + s * dy
+            local_y = -s * dx + c * dy
+            nearest_dx = max(abs(local_x) - hx, 0.0)
+            nearest_dy = max(abs(local_y) - hy, 0.0)
+            return math.hypot(nearest_dx, nearest_dy) < self.radius_m
+        footprint_r = math.hypot(hx, hy)
         return math.hypot(x - self.center_xy[0], y - self.center_xy[1]) < (
             self.radius_m + footprint_r
         )
@@ -375,6 +401,7 @@ def sample_constrained_variants(
         placed: list[tuple[float, float, tuple[float, float]]] = []
         dynamic_exclusions: list[PlanarBoxExclusion] = []
         pose_changes: list[ScenePoseChange] = []
+        failed_entity: str | None = None
 
         for entity in spec.placements:
             region = entity.region or spec.default_region
@@ -382,7 +409,6 @@ def sample_constrained_variants(
                 raise ValueError(
                     f"Entity {entity.entity_uid!r} has neither entity.region nor default_region"
                 )
-            (x_lo, y_lo), (x_hi, y_hi) = region.effective_bounds(entity.half_extents_xy)
             active_exclusions: list[PlanarBoxExclusion | PlanarCircleExclusion] = [
                 *entity.exclusions,
                 *dynamic_exclusions,
@@ -390,61 +416,108 @@ def sample_constrained_variants(
             if not entity.ignore_global_exclusions:
                 active_exclusions.extend(spec.exclusions)
 
-            chosen_xy: tuple[float, float] | None = None
-            if x_lo <= x_hi and y_lo <= y_hi:
-                for _attempt in range(spec.max_attempts_per_entity):
-                    x = float(rng.uniform(x_lo, x_hi)) if x_lo < x_hi else x_lo
-                    y = float(rng.uniform(y_lo, y_hi)) if y_lo < y_hi else y_lo
-                    if any(
-                        excl.violates(x, y, entity.half_extents_xy)
-                        for excl in active_exclusions
-                    ):
-                        continue
-                    if (
-                        entity.participates_in_pairwise_clearance
-                        and spec.pairwise_clearance is not None
-                        and any(
-                            spec.pairwise_clearance.violates(
-                                x, y, entity.half_extents_xy, px, py, phalf
-                            )
-                            for px, py, phalf in placed
+            def _is_valid(
+                cand_x: float,
+                cand_y: float,
+                cand_half: tuple[float, float],
+                cand_yaw: float,
+            ) -> bool:
+                if not region.contains(cand_x, cand_y, cand_half):
+                    return False
+                for excl in active_exclusions:
+                    if isinstance(excl, PlanarCircleExclusion):
+                        if excl.violates(
+                            cand_x,
+                            cand_y,
+                            entity.half_extents_xy,
+                            yaw_rad=cand_yaw,
+                        ):
+                            return False
+                    elif excl.violates(cand_x, cand_y, cand_half):
+                        return False
+                if (
+                    entity.participates_in_pairwise_clearance
+                    and spec.pairwise_clearance is not None
+                    and any(
+                        spec.pairwise_clearance.violates(
+                            cand_x, cand_y, cand_half, px, py, phalf
                         )
-                    ):
-                        continue
-                    chosen_xy = (x, y)
+                        for px, py, phalf in placed
+                    )
+                ):
+                    return False
+                return True
+
+            chosen: tuple[float, float, float, float, tuple[float, float]] | None = None
+            yaw_lo, yaw_hi = entity.yaw_range_rad
+            for _attempt in range(spec.max_attempts_per_entity):
+                yaw = (
+                    float(rng.uniform(yaw_lo, yaw_hi))
+                    if yaw_lo < yaw_hi
+                    else float(yaw_lo)
+                )
+                rot_half = _rotated_half_extents(entity.half_extents_xy, yaw)
+                (x_lo, y_lo), (x_hi, y_hi) = region.effective_bounds(rot_half)
+                if x_lo > x_hi or y_lo > y_hi:
+                    if yaw_lo == yaw_hi:
+                        break
+                    continue
+                x = float(rng.uniform(x_lo, x_hi)) if x_lo < x_hi else x_lo
+                y = float(rng.uniform(y_lo, y_hi)) if y_lo < y_hi else y_lo
+                if not _is_valid(x, y, rot_half, yaw):
+                    continue
+                z = (
+                    float(entity.height_fn(x, y))
+                    if entity.height_fn is not None
+                    else float(entity.nominal_pos[2])
+                )
+                chosen = (x, y, z, yaw, rot_half)
+                break
+
+            if chosen is None:
+                fallback = entity.fallback_pos or entity.nominal_pos
+                fb_yaw = 0.0 if yaw_lo <= 0.0 <= yaw_hi else float(yaw_lo)
+                fb_half = _rotated_half_extents(entity.half_extents_xy, fb_yaw)
+                if _is_valid(float(fallback[0]), float(fallback[1]), fb_half, fb_yaw):
+                    fb_z = (
+                        float(entity.height_fn(float(fallback[0]), float(fallback[1])))
+                        if entity.height_fn is not None
+                        else float(fallback[2])
+                    )
+                    chosen = (
+                        float(fallback[0]),
+                        float(fallback[1]),
+                        fb_z,
+                        fb_yaw,
+                        fb_half,
+                    )
+                else:
+                    failed_entity = entity.entity_uid
                     break
 
-            if chosen_xy is None:
-                fallback = entity.fallback_pos or entity.nominal_pos
-                chosen_xy = (fallback[0], fallback[1])
-
+            cx, cy, cz, cyaw, chalf = chosen
             if entity.participates_in_pairwise_clearance:
-                placed.append((chosen_xy[0], chosen_xy[1], entity.half_extents_xy))
+                placed.append((cx, cy, chalf))
             if entity.dynamic_exclusion_half_extents_xy is not None:
-                ex, ey = entity.dynamic_exclusion_half_extents_xy
+                ex, ey = _rotated_half_extents(
+                    entity.dynamic_exclusion_half_extents_xy, cyaw
+                )
                 dynamic_exclusions.append(
                     PlanarBoxExclusion(
-                        bounds_min_xy=(chosen_xy[0] - ex, chosen_xy[1] - ey),
-                        bounds_max_xy=(chosen_xy[0] + ex, chosen_xy[1] + ey),
+                        bounds_min_xy=(cx - ex, cy - ey),
+                        bounds_max_xy=(cx + ex, cy + ey),
                     )
                 )
 
-            z = (
-                float(entity.height_fn(chosen_xy[0], chosen_xy[1]))
-                if entity.height_fn is not None
-                else float(entity.nominal_pos[2])
-            )
-            yaw = (
-                float(rng.uniform(entity.yaw_range_rad[0], entity.yaw_range_rad[1]))
-                if entity.yaw_range_rad[0] < entity.yaw_range_rad[1]
-                else entity.yaw_range_rad[0]
-            )
             pose_changes.append(
                 ScenePoseChange(
                     entity_uid=entity.entity_uid,
-                    arena_pose=_yaw_pose_matrix(chosen_xy[0], chosen_xy[1], z, yaw),
+                    arena_pose=_yaw_pose_matrix(cx, cy, cz, cyaw),
                 )
             )
+
+        if failed_entity is not None:
+            continue
 
         physics_changes: list[ScenePhysicsChange] = []
         for uid in sorted(spec.physics_ranges):
@@ -500,13 +573,19 @@ def sample_constrained_variants(
             SceneVariant(
                 parent_scene_id=spec.scene_id,
                 seed=int(seed),
-                ordinal=ordinal,
+                ordinal=len(variants),
                 pose_changes=tuple(pose_changes),
                 metadata=spec.metadata,
                 physics_changes=tuple(physics_changes),
                 joint_init_changes=tuple(joint_init_changes),
                 asset_swaps=tuple(asset_swaps),
             )
+        )
+
+    if not variants:
+        raise RuntimeError(
+            f"Constrained expansion sampling exhausted for scene {spec.scene_id!r}: "
+            "no candidate satisfied all placement bounds, exclusions, and clearances."
         )
 
     exp_cfg = SceneExpansionCfg(
@@ -573,14 +652,22 @@ def apply_scene_variant_to_fragment(
         )
         merged = deepcopy(base_attrs)
         if phys_change.mass is not None:
-            merged.setdefault("mass_props", {})["mass"] = float(phys_change.mass)
-        mat_props = merged.setdefault("material_props", {})
-        if phys_change.static_friction is not None:
-            mat_props["static_friction"] = float(phys_change.static_friction)
-        if phys_change.dynamic_friction is not None:
-            mat_props["dynamic_friction"] = float(phys_change.dynamic_friction)
-        if phys_change.restitution is not None:
-            mat_props["restitution"] = float(phys_change.restitution)
+            mass_props = dict(merged.get("mass_props") or {})
+            mass_props["mass"] = float(phys_change.mass)
+            merged["mass_props"] = mass_props
+        if (
+            phys_change.static_friction is not None
+            or phys_change.dynamic_friction is not None
+            or phys_change.restitution is not None
+        ):
+            mat_props = dict(merged.get("material_props") or {})
+            if phys_change.static_friction is not None:
+                mat_props["static_friction"] = float(phys_change.static_friction)
+            if phys_change.dynamic_friction is not None:
+                mat_props["dynamic_friction"] = float(phys_change.dynamic_friction)
+            if phys_change.restitution is not None:
+                mat_props["restitution"] = float(phys_change.restitution)
+            merged["material_props"] = mat_props
         cfg.attrs = RigidBodyPhysicsCfg.from_dict(merged)
 
     joint_orders = dict(joint_order_by_uid or {})
@@ -624,34 +711,23 @@ def apply_scene_variant_to_fragment(
     return _SceneFragment(cloned_entities, anchors=deepcopy(dict(fragment.anchors)))
 
 
-def apply_scene_variant_extras(
+def _preflight_variant_extras(
     sim: SimulationManager,
     variants: Sequence[SceneVariant],
     *,
     env_ids: Sequence[int],
-) -> dict[str, tuple[str, ...]]:
-    """Apply live physics and joint-initialization channels from ``variants``.
-
-    Complements :func:`apply_scene_variants` (which writes rigid poses) by
-    applying ``physics_changes`` through :mod:`embodichain.lab.sim.scene.physics`
-    and ``joint_init_changes`` through :meth:`Articulation.set_qpos` on the
-    selected environment rows.
-
-    Args:
-        sim: Prepared caller-owned :class:`SimulationManager`.
-        variants: One :class:`SceneVariant` per environment row in ``env_ids``.
-        env_ids: Unique selected environment indices.
-
-    Returns:
-        Dictionary ``{"physics": (uids...), "joints": (uids...)}`` naming the
-        entities updated in each channel.
-    """
+    baseline: Any | None = None,
+) -> tuple[
+    Any | None,
+    Any | None,
+    dict[str, Any],
+    dict[str, Any],
+    list[tuple[Any, int, list[int], list[float], str]],
+]:
+    """Validate all physics, joint, and asset-swap channels before any write."""
     import torch
 
-    from embodichain.lab.sim.scene.physics import (
-        apply_rigid_physics,
-        capture_rigid_physics,
-    )
+    from embodichain.lab.sim.scene.physics import capture_rigid_physics
     from embodichain.lab.sim.scene.query import SceneView
 
     rows = [int(i) for i in env_ids]
@@ -666,7 +742,34 @@ def apply_scene_variant_extras(
     for row_idx, variant in enumerate(variants):
         if not isinstance(variant, SceneVariant):
             raise TypeError("variants must contain SceneVariant objects")
+        if variant.asset_swaps:
+            swapped = [swap.entity_uid for swap in variant.asset_swaps]
+            raise ValueError(
+                f"Live variant application does not support asset_swaps ({swapped}); "
+                "rebuild the scene with swapped assets instead."
+            )
         for phys_change in variant.physics_changes:
+            if phys_change.restitution is not None:
+                raise ValueError(
+                    f"Live rigid physics updates do not support restitution for "
+                    f"{phys_change.entity_uid!r}."
+                )
+            if (
+                phys_change.static_friction is not None
+                and phys_change.dynamic_friction is not None
+                and not math.isclose(
+                    phys_change.static_friction,
+                    phys_change.dynamic_friction,
+                    rel_tol=0.0,
+                    abs_tol=1e-6,
+                )
+            ):
+                raise ValueError(
+                    f"Live rigid physics updates use a single friction coefficient and "
+                    f"cannot represent distinct static_friction={phys_change.static_friction} "
+                    f"and dynamic_friction={phys_change.dynamic_friction} for "
+                    f"{phys_change.entity_uid!r}."
+                )
             physics_by_uid.setdefault(phys_change.entity_uid, []).append(
                 (row_idx, phys_change)
             )
@@ -675,14 +778,19 @@ def apply_scene_variant_extras(
                 (row_idx, joint_change)
             )
 
+    view = None
+    resolved_baseline = baseline
+    mass_scale: dict[str, torch.Tensor] = {}
+    friction: dict[str, torch.Tensor] = {}
     if physics_by_uid:
         uids = tuple(sorted(physics_by_uid))
         view = SceneView(sim, env_ids=tuple(rows))
-        baseline = capture_rigid_physics(view, uids)
-        base_mass_by_uid = {uid: masses for uid, masses, _, _ in baseline.bodies}
-        base_fric_by_uid = {uid: frics for uid, _, _, frics in baseline.bodies}
-        mass_scale: dict[str, torch.Tensor] = {}
-        friction: dict[str, torch.Tensor] = {}
+        if resolved_baseline is None:
+            resolved_baseline = capture_rigid_physics(view, uids)
+        base_mass_by_uid = {
+            uid: masses for uid, masses, _, _ in resolved_baseline.bodies
+        }
+        base_fric_by_uid = {uid: frics for uid, _, _, frics in resolved_baseline.bodies}
         for uid, entries in physics_by_uid.items():
             scales = [1.0] * len(rows)
             frics = list(base_fric_by_uid[uid])
@@ -709,14 +817,8 @@ def apply_scene_variant_extras(
                 friction[uid] = torch.tensor(
                     frics, dtype=torch.float32, device=sim.device
                 )
-        if mass_scale or friction:
-            apply_rigid_physics(
-                view,
-                baseline,
-                mass_scale=mass_scale or None,
-                friction=friction or None,
-            )
 
+    joint_writes: list[tuple[Any, int, list[int], list[float], str]] = []
     if joints_by_uid:
         available_artics = set(sim.get_articulation_uid_list())
         for uid in sorted(joints_by_uid):
@@ -725,7 +827,10 @@ def apply_scene_variant_extras(
                     f"Variant joint_init_changes references unknown articulation {uid!r}"
                 )
             art = sim.get_articulation(uid)
-            assert art is not None
+            if art is None:
+                raise ValueError(
+                    f"Variant joint_init_changes articulation {uid!r} is unavailable"
+                )
             joint_names = list(art.joint_names)
             for row_idx, change in joints_by_uid[uid]:
                 env_id = rows[row_idx]
@@ -739,11 +844,63 @@ def apply_scene_variant_extras(
                         )
                     j_ids.append(joint_names.index(jname))
                     j_vals.append(float(jval))
-                qpos = torch.tensor([j_vals], dtype=torch.float32, device=sim.device)
-                art.set_qpos(qpos, joint_ids=j_ids, env_ids=[env_id], target=False)
-        sim.sync_render_state()
+                joint_writes.append((art, env_id, j_ids, j_vals, uid))
+
+    return view, resolved_baseline, mass_scale, friction, joint_writes
+
+
+def apply_scene_variant_extras(
+    sim: SimulationManager,
+    variants: Sequence[SceneVariant],
+    *,
+    env_ids: Sequence[int],
+) -> dict[str, tuple[str, ...]]:
+    """Apply live physics and joint-initialization channels from ``variants``.
+
+    Complements :func:`apply_scene_variants` (which writes rigid poses) by
+    preflighting every physics and joint target across the batch, then applying
+    ``physics_changes`` through :mod:`embodichain.lab.sim.scene.physics` and
+    ``joint_init_changes`` through :meth:`Articulation.set_qpos` on the
+    selected environment rows.
+
+    Args:
+        sim: Prepared caller-owned :class:`SimulationManager`.
+        variants: One :class:`SceneVariant` per environment row in ``env_ids``.
+        env_ids: Unique selected environment indices.
+
+    Returns:
+        Dictionary ``{"physics": (uids...), "joints": (uids...)}`` naming only
+        the entities actually written in each channel.
+    """
+    import torch
+
+    from embodichain.lab.sim.scene.physics import apply_rigid_physics
+
+    view, baseline, mass_scale, friction, joint_writes = _preflight_variant_extras(
+        sim, variants, env_ids=env_ids
+    )
+
+    applied_physics: tuple[str, ...] = ()
+    if view is not None and baseline is not None and (mass_scale or friction):
+        apply_rigid_physics(
+            view,
+            baseline,
+            mass_scale=mass_scale or None,
+            friction=friction or None,
+        )
+        applied_physics = tuple(sorted(set(mass_scale) | set(friction)))
+
+    applied_joints: list[str] = []
+    if joint_writes:
+        for art, env_id, j_ids, j_vals, uid in joint_writes:
+            qpos = torch.tensor([j_vals], dtype=torch.float32, device=sim.device)
+            art.set_qpos(qpos, joint_ids=j_ids, env_ids=[env_id], target=False)
+            if uid not in applied_joints:
+                applied_joints.append(uid)
+        if hasattr(sim, "sync_render_state"):
+            sim.sync_render_state()
 
     return {
-        "physics": tuple(sorted(physics_by_uid)),
-        "joints": tuple(sorted(joints_by_uid)),
+        "physics": applied_physics,
+        "joints": tuple(sorted(applied_joints)),
     }

@@ -93,12 +93,24 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
 
 
 def _rigid_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    import numpy as np
+
     out: dict[str, Any] = {
         "uid": str(cfg.uid),
         "body_type": str(cfg.body_type or "dynamic"),
         "init_pos": [float(v) for v in cfg.init_pos],
         "init_rot": [float(v) for v in cfg.init_rot],
     }
+    if getattr(cfg, "init_local_pose", None) is not None:
+        out["init_local_pose"] = np.asarray(
+            cfg.init_local_pose, dtype=np.float64
+        ).tolist()
+    if getattr(cfg, "render_enabled", True) is False:
+        out["render_enabled"] = False
+    if getattr(cfg, "source_pose_mode", "auto") != "auto":
+        out["source_pose_mode"] = str(cfg.source_pose_mode)
+    if getattr(cfg, "asset_physics_mode", "preserve") != "preserve":
+        out["asset_physics_mode"] = str(cfg.asset_physics_mode)
     if cfg.shape is not None:
         out["shape"] = _shape_to_gym_dict(cfg.shape)
     if cfg.body_scale is not None:
@@ -124,15 +136,40 @@ def _rigid_to_gym_dict(cfg: Any) -> dict[str, Any]:
 
 
 def _articulation_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    import numpy as np
+
     out: dict[str, Any] = {
         "uid": str(cfg.uid),
-        "fpath": str(cfg.fpath),
         "init_pos": [float(v) for v in cfg.init_pos],
         "init_rot": [float(v) for v in cfg.init_rot],
         "asset_physics_mode": str(getattr(cfg, "asset_physics_mode", "overlay")),
     }
+    if getattr(cfg, "source", None) is not None:
+        out["source"] = (
+            cfg.source.to_dict()
+            if hasattr(cfg.source, "to_dict")
+            else {"file_path": str(cfg.source.file_path)}
+        )
+    elif getattr(cfg, "fpath", None) is not None:
+        out["fpath"] = str(cfg.fpath)
+    if getattr(cfg, "init_local_pose", None) is not None:
+        out["init_local_pose"] = np.asarray(
+            cfg.init_local_pose, dtype=np.float64
+        ).tolist()
+    if getattr(cfg, "body_scale", None) is not None:
+        out["body_scale"] = [float(v) for v in cfg.body_scale]
     if getattr(cfg, "init_qpos", None) is not None:
         out["init_qpos"] = [float(v) for v in cfg.init_qpos]
+    if getattr(cfg, "init_qpos_joint_names", None) is not None:
+        out["init_qpos_joint_names"] = [str(name) for name in cfg.init_qpos_joint_names]
+    if getattr(cfg, "qpos_limits", None) is not None:
+        limits = cfg.qpos_limits
+        if isinstance(limits, Mapping):
+            out["qpos_limits"] = {
+                str(k): [float(x) for x in v] for k, v in limits.items()
+            }
+        else:
+            out["qpos_limits"] = np.asarray(limits, dtype=np.float64).tolist()
     if getattr(cfg, "root_props", None) is not None and hasattr(
         cfg.root_props, "to_dict"
     ):
@@ -145,18 +182,113 @@ def _articulation_to_gym_dict(cfg: Any) -> dict[str, Any]:
         attrs_dict = cfg.attrs.to_dict()
         if attrs_dict:
             out["attrs"] = attrs_dict
+    if getattr(cfg, "link_attrs", None):
+        out["link_attrs"] = {
+            str(name): (item.to_dict() if hasattr(item, "to_dict") else deepcopy(item))
+            for name, item in cfg.link_attrs.items()
+        }
+    if getattr(cfg, "source_pose_mode", "auto") != "auto":
+        out["source_pose_mode"] = str(cfg.source_pose_mode)
+    if getattr(cfg, "urdf_read_inertia", True) is False:
+        out["urdf_read_inertia"] = False
+    if getattr(cfg, "build_pk_chain", True) is False:
+        out["build_pk_chain"] = False
+    if getattr(cfg, "compute_uv", False):
+        out["compute_uv"] = True
     return out
 
 
 def _visual_to_gym_dict(cfg: Any) -> dict[str, Any]:
+    import numpy as np
+
     out: dict[str, Any] = {
         "uid": str(cfg.uid),
         "init_pos": [float(v) for v in cfg.init_pos],
         "init_rot": [float(v) for v in cfg.init_rot],
     }
+    if getattr(cfg, "init_local_pose", None) is not None:
+        out["init_local_pose"] = np.asarray(
+            cfg.init_local_pose, dtype=np.float64
+        ).tolist()
+    if getattr(cfg, "source_pose_mode", "auto") != "auto":
+        out["source_pose_mode"] = str(cfg.source_pose_mode)
     if cfg.shape is not None:
         out["shape"] = _shape_to_gym_dict(cfg.shape)
     return out
+
+
+_SUPPORTED_GYM_RIGID_OVERRIDES = frozenset(
+    {
+        "init_pos",
+        "init_rot",
+        "init_local_pose",
+        "body_type",
+        "body_scale",
+        "render_enabled",
+        "attrs",
+        "shape",
+        "visuals",
+        "asset_physics_mode",
+        "source_pose_mode",
+    }
+)
+_SUPPORTED_GYM_ARTICULATION_OVERRIDES = frozenset(
+    {
+        "init_pos",
+        "init_rot",
+        "init_local_pose",
+        "body_scale",
+        "init_qpos",
+        "init_qpos_joint_names",
+        "qpos_limits",
+        "root_props",
+        "joint_drive_props",
+        "attrs",
+        "link_attrs",
+        "asset_physics_mode",
+        "source_pose_mode",
+        "urdf_read_inertia",
+        "build_pk_chain",
+        "compute_uv",
+    }
+)
+_SUPPORTED_GYM_VISUAL_OVERRIDES = frozenset(
+    {
+        "init_pos",
+        "init_rot",
+        "init_local_pose",
+        "source_pose_mode",
+        "shape",
+    }
+)
+
+
+def _validate_gym_entity_overrides(
+    fragment: Any,
+    entity_overrides: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Reject entity_overrides fields that the Gym adapter cannot preserve."""
+    from embodichain.lab.sim.cfg import ArticulationCfg, RigidObjectCfg, VisualObjectCfg
+
+    by_uid = {str(cfg.uid): cfg for cfg in fragment.entities}
+    for uid, patch in entity_overrides.items():
+        cfg = by_uid.get(str(uid))
+        if cfg is None:
+            continue
+        if isinstance(cfg, ArticulationCfg):
+            allowed = _SUPPORTED_GYM_ARTICULATION_OVERRIDES
+        elif isinstance(cfg, VisualObjectCfg):
+            allowed = _SUPPORTED_GYM_VISUAL_OVERRIDES
+        elif isinstance(cfg, RigidObjectCfg):
+            allowed = _SUPPORTED_GYM_RIGID_OVERRIDES
+        else:
+            continue
+        unsupported = sorted(set(patch) - allowed)
+        if unsupported:
+            raise ValueError(
+                f"Gym scene adapter cannot preserve entity_overrides fields "
+                f"{unsupported} for entity {uid!r} ({type(cfg).__name__})."
+            )
 
 
 def _light_to_gym_dict(cfg: Any) -> dict[str, Any]:
@@ -222,7 +354,7 @@ def resolve_scene_for_gym(
 
     build_opts = SceneBuildOptions(
         physics_backend=physics_backend,
-        seed=seed if seed is not None else spec.runtime.default_seed,
+        seed=seed,
         params=resolved_params,
         include_presentation=include_presentation,
         presentation_pack=presentation_pack,
@@ -255,6 +387,8 @@ def resolve_scene_for_gym(
     visual_object: list[dict[str, Any]] = []
 
     fragment = build.fragment
+    if fragment is not None and entity_overrides:
+        _validate_gym_entity_overrides(fragment, entity_overrides)
     if fragment is not None and (exclude_uids or entity_overrides):
         # Providers that already filtered entities will not contain excluded UIDs.
         present = {cfg.uid for cfg in fragment.entities}
@@ -299,10 +433,14 @@ def resolve_scene_for_gym(
             "direct": [_light_to_gym_dict(light) for light in build.lights]
         }
 
+    resolved_anchors = dict(spec.anchor_map())
+    if build.anchors:
+        resolved_anchors.update(build.anchors)
+
     return ResolvedGymScene(
         scene_id=spec.scene_id,
         simulation=simulation,
-        anchors=spec.anchor_map(),
+        anchors=resolved_anchors,
         regions=dict(build.regions) if build.regions else spec.region_map(),
         terrain_data=build.terrain_data,
         recipe=build.recipe,
@@ -310,7 +448,11 @@ def resolve_scene_for_gym(
         fingerprint=build.fingerprint
         or spec.fingerprint(
             params=resolved_params,
-            seed=build_opts.seed,
+            seed=(
+                build_opts.seed
+                if build_opts.seed is not None
+                else spec.runtime.default_seed
+            ),
             presentation_pack=presentation_pack,
             physics_backend=physics_backend,
         ),

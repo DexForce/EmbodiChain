@@ -19,7 +19,7 @@ from pathlib import Path
 from threading import RLock
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from embodichain.scene_registry import SceneRegionSpec, SceneSpec
+from embodichain.scene_registry import SceneAnchorSpec, SceneRegionSpec, SceneSpec
 
 if TYPE_CHECKING:
     from embodichain.lab.sim.cfg import LightCfg, UsdImportCfg
@@ -138,6 +138,7 @@ class SceneBuildResult:
         tuple[tuple[float, float, float], tuple[float, float, float]] | None
     ) = None
     terrain_data: SceneTerrainData | None = None
+    anchors: Mapping[str, SceneAnchorSpec] = field(default_factory=dict)
     regions: Mapping[str, SceneRegionSpec] = field(default_factory=dict)
     fingerprint: str = ""
     metadata: Mapping[str, Any] = field(default_factory=dict)
@@ -321,6 +322,28 @@ def apply_scene_entity_filters(
                     setattr(cloned, key, tuple(float(v) for v in val))
                     if hasattr(cloned, "init_local_pose"):
                         cloned.init_local_pose = None
+                elif key == "init_local_pose":
+                    if val is None:
+                        cloned.init_local_pose = None
+                    else:
+                        import numpy as np
+                        from scipy.spatial.transform import Rotation
+
+                        pose = np.asarray(val, dtype=np.float64).reshape(4, 4).copy()
+                        cloned.init_local_pose = pose
+                        cloned.init_pos = tuple(float(v) for v in pose[:3, 3])
+                        cloned.init_rot = tuple(
+                            float(v)
+                            for v in Rotation.from_matrix(pose[:3, :3]).as_euler(
+                                "XYZ", degrees=True
+                            )
+                        )
+                elif key == "body_scale":
+                    setattr(
+                        cloned,
+                        key,
+                        None if val is None else tuple(float(v) for v in val),
+                    )
                 elif hasattr(cloned, key):
                     setattr(cloned, key, deepcopy(val))
                 else:
@@ -372,6 +395,58 @@ def _entity_trimesh_zup(cfg: Any) -> Any | None:
     return None
 
 
+def _bundle_articulation_asset(src_path: Path, *, export_root: Path, uid: str) -> Path:
+    """Copy an articulation asset (and relative URDF meshes) into ``articulated_assets/<uid>/``."""
+    import shutil
+    import xml.etree.ElementTree as ET
+
+    art_dir = export_root / "articulated_assets" / uid
+    art_dir.mkdir(parents=True, exist_ok=True)
+    suffix = src_path.suffix.lower()
+    if suffix == ".usdc":
+        dst = art_dir / f"{uid}.usdc"
+        shutil.copy2(src_path, dst)
+        return Path("articulated_assets") / uid / f"{uid}.usdc"
+    if suffix != ".urdf":
+        dst = art_dir / src_path.name
+        shutil.copy2(src_path, dst)
+        return Path("articulated_assets") / uid / src_path.name
+
+    src_dir = src_path.parent.resolve()
+    tree = ET.parse(src_path)
+    root_elem = tree.getroot()
+    copied_idx = 0
+    for mesh_elem in root_elem.iter("mesh"):
+        filename = mesh_elem.get("filename")
+        if not filename or filename.startswith("package://") or "://" in filename:
+            continue
+        mesh_ref = Path(filename)
+        src_mesh = (
+            mesh_ref.expanduser().resolve()
+            if mesh_ref.is_absolute()
+            else (src_dir / mesh_ref).resolve()
+        )
+        if not src_mesh.is_file():
+            continue
+        if not mesh_ref.is_absolute() and src_mesh.is_relative_to(src_dir):
+            rel_inside = src_mesh.relative_to(src_dir)
+            dst_mesh = art_dir / rel_inside
+            dst_mesh.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_mesh, dst_mesh)
+            mesh_elem.set("filename", rel_inside.as_posix())
+        else:
+            rel_inside = Path("meshes") / f"{copied_idx}_{src_mesh.name}"
+            copied_idx += 1
+            dst_mesh = art_dir / rel_inside
+            dst_mesh.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_mesh, dst_mesh)
+            mesh_elem.set("filename", rel_inside.as_posix())
+
+    dst_urdf = art_dir / src_path.name
+    tree.write(dst_urdf, encoding="utf-8", xml_declaration=True)
+    return Path("articulated_assets") / uid / src_path.name
+
+
 def export_fragment_to_gensim(
     spec: SceneSpec,
     fragment: SceneFragment,
@@ -380,12 +455,14 @@ def export_fragment_to_gensim(
     support_uid: str | None = None,
     parent_by_uid: Mapping[str, str] | None = None,
     metadata: Mapping[str, Any] | None = None,
+    enable_ground_plane: bool | None = None,
 ) -> Path:
     """Export a :class:`SceneFragment` into a portable GenSim ``scene_export/`` directory.
 
     Meshes are written as editable Y-up GLBs under ``mesh_assets/<uid>/<uid>.glb``
     alongside ``scene_config.json`` and ``scene_graph.json`` matching the GenSim
-    portable scene contract so ``gensim scene edit`` or :class:`GenSimSceneProvider`
+    portable scene contract so :class:`GenSimSceneProvider` (and, for tabletop
+    layouts with a ``table`` support and USDC articulations, ``gensim scene edit``)
     can re-import the scene cleanly.
     """
     import numpy as np
@@ -402,36 +479,76 @@ def export_fragment_to_gensim(
     rigid_entries: list[dict[str, Any]] = []
     articulation_entries: list[dict[str, Any]] = []
     nodes: list[dict[str, Any]] = []
-    edges: list[dict[str, Any]] = []
+    extents_zup_by_uid: dict[str, list[float]] = {}
 
     for cfg in fragment.entities:
         uid = str(cfg.uid)
         pos = [float(v) for v in getattr(cfg, "init_pos", (0.0, 0.0, 0.0))]
         rot = [float(v) for v in getattr(cfg, "init_rot", (0.0, 0.0, 0.0))]
+        parent_id = parents.get(uid)
 
         if isinstance(cfg, ArticulationCfg):
-            artic_entry = {
+            raw_fpath = str(cfg.fpath) if cfg.fpath is not None else ""
+            src_path = Path(raw_fpath).expanduser()
+            if src_path.is_file():
+                rel_artic = _bundle_articulation_asset(
+                    src_path.resolve(), export_root=root, uid=uid
+                )
+                exported_fpath = rel_artic.as_posix()
+            else:
+                exported_fpath = raw_fpath
+
+            attrs_dict = (
+                cfg.attrs.to_dict()
+                if getattr(cfg, "attrs", None) is not None
+                and hasattr(cfg.attrs, "to_dict")
+                else {}
+            )
+            artic_entry: dict[str, Any] = {
                 "uid": uid,
-                "fpath": str(cfg.fpath),
+                "fpath": exported_fpath,
                 "init_pos": pos,
                 "init_rot": rot,
+                "body_scale": [
+                    float(v)
+                    for v in (
+                        cfg.body_scale
+                        if getattr(cfg, "body_scale", None) is not None
+                        else (1.0, 1.0, 1.0)
+                    )
+                ],
+                "is_articulated": True,
+                "asset_physics_mode": str(
+                    getattr(cfg, "asset_physics_mode", "overlay")
+                ),
                 "fixed_base": bool(getattr(cfg.root_props, "fixed_base", True)),
             }
+            if getattr(cfg, "root_props", None) is not None and hasattr(
+                cfg.root_props, "to_dict"
+            ):
+                artic_entry["root_props"] = cfg.root_props.to_dict()
+            if getattr(cfg, "init_qpos", None) is not None:
+                artic_entry["init_qpos"] = [float(v) for v in cfg.init_qpos]
+            if getattr(cfg, "init_qpos_joint_names", None) is not None:
+                artic_entry["init_qpos_joint_names"] = [
+                    str(name) for name in cfg.init_qpos_joint_names
+                ]
+            if getattr(cfg, "joint_drive_props", None) is not None and hasattr(
+                cfg.joint_drive_props, "to_dict"
+            ):
+                artic_entry["joint_drive_props"] = cfg.joint_drive_props.to_dict()
+            if attrs_dict:
+                artic_entry["attrs"] = attrs_dict
             articulation_entries.append(artic_entry)
             nodes.append(
                 {
                     "object_id": uid,
-                    "kind": "articulation",
-                    "parent_id": parents.get(uid),
-                    "position": pos,
-                    "rotation_deg": rot,
-                    "source_asset": str(cfg.fpath),
+                    "parent_id": parent_id,
+                    "parent_relation": "on" if parent_id is not None else None,
+                    "table_region": None,
+                    "pose_description": None,
                 }
             )
-            if uid in parents and parents[uid] is not None:
-                edges.append(
-                    {"parent_id": parents[uid], "child_id": uid, "relation": "on"}
-                )
             continue
 
         if not isinstance(cfg, RigidObjectCfg):
@@ -440,8 +557,13 @@ def export_fragment_to_gensim(
         mesh_zup = _entity_trimesh_zup(cfg)
         if mesh_zup is None:
             continue
+        # Apply body_scale exactly once in Z-up space before baking editable Y-up GLB.
+        scale_zup = np.asarray(
+            cfg.body_scale if cfg.body_scale is not None else (1.0, 1.0, 1.0),
+            dtype=np.float64,
+        )
+        verts_zup = np.asarray(mesh_zup.vertices, dtype=np.float64) * scale_zup
         # Convert Z-up vertices to editable glTF Y-up: (x, y, z)_zup -> (x, z, -y)_yup
-        verts_zup = np.asarray(mesh_zup.vertices, dtype=np.float64)
         verts_yup = np.column_stack(
             [verts_zup[:, 0], verts_zup[:, 2], -verts_zup[:, 1]]
         )
@@ -456,16 +578,33 @@ def export_fragment_to_gensim(
         mesh_yup.export(abs_mesh)
 
         bmin, bmax = verts_zup.min(axis=0), verts_zup.max(axis=0)
+        extents_zup = [float(v) for v in (bmax - bmin)]
+        extents_zup_by_uid[uid] = extents_zup
+        raw_attrs = (
+            cfg.attrs.to_dict()
+            if getattr(cfg, "attrs", None) is not None and hasattr(cfg.attrs, "to_dict")
+            else {}
+        )
+        attrs_dict = {k: v for k, v in raw_attrs.items() if v is not None}
+        if not attrs_dict:
+            attrs_dict = {"mass_props": {"mass": 1.0}}
+        is_bg = cfg.body_type == "static" or uid == support_uid
+        exported_body_type = str(cfg.body_type or "dynamic")
+        if uid == "table" and exported_body_type == "static":
+            # GenSim ObjectPhysics uses "kinematic" for fixed table supports.
+            exported_body_type = "kinematic"
         entry: dict[str, Any] = {
             "uid": uid,
-            "body_type": str(cfg.body_type or "dynamic"),
+            "body_type": exported_body_type,
             "body_scale": [1.0, 1.0, 1.0],
+            "is_articulated": False,
             "init_pos": pos,
             "init_rot": rot,
+            "extents_zup": extents_zup,
             "shape": {"shape_type": "Mesh", "fpath": rel_mesh.as_posix()},
-            "attrs": (cfg.attrs.to_dict() if hasattr(cfg.attrs, "to_dict") else {}),
+            "attrs": attrs_dict,
         }
-        if cfg.body_type == "static" or uid == support_uid:
+        if is_bg:
             background_entries.append(entry)
         else:
             rigid_entries.append(entry)
@@ -473,34 +612,37 @@ def export_fragment_to_gensim(
         nodes.append(
             {
                 "object_id": uid,
-                "kind": "rigid",
-                "body_type": str(cfg.body_type or "dynamic"),
-                "parent_id": parents.get(uid),
-                "position": pos,
-                "rotation_deg": rot,
-                "extents_zup": [float(v) for v in (bmax - bmin)],
-                "mesh_path": rel_mesh.as_posix(),
+                "parent_id": parent_id,
+                "parent_relation": "on" if parent_id is not None else None,
+                "table_region": None,
+                "pose_description": None,
             }
         )
-        if uid in parents and parents[uid] is not None:
-            edges.append({"parent_id": parents[uid], "child_id": uid, "relation": "on"})
+
+    effective_ground_plane = (
+        bool(spec.runtime.enable_ground_plane)
+        if enable_ground_plane is None
+        else bool(enable_ground_plane)
+    )
+    merged_metadata = deepcopy(dict(metadata or {}))
+    merged_metadata["enable_ground_plane"] = effective_ground_plane
+    merged_metadata["extents_zup_by_uid"] = extents_zup_by_uid
 
     scene_config = {
         "schema": "embodichain.gensim-scene-export/v1",
         "source_scene_id": spec.scene_id,
         "support_uid": support_uid,
+        "enable_ground_plane": effective_ground_plane,
         "background": background_entries,
         "rigid_object": rigid_entries,
         "articulation": articulation_entries,
         "anchors": [anchor.to_dict() for anchor in spec.anchors],
         "regions": [region.to_dict() for region in spec.regions],
-        "metadata": deepcopy(dict(metadata or {})),
+        "metadata": merged_metadata,
     }
     scene_graph = {
-        "scene_id": spec.scene_id,
-        "support_uid": support_uid,
         "nodes": nodes,
-        "edges": edges,
+        "relations": [],
     }
     (root / "scene_config.json").write_text(
         json.dumps(scene_config, indent=2) + "\n", encoding="utf-8"

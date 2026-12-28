@@ -342,6 +342,23 @@ class SceneVariant:
                 tuple(sorted(typed_items, key=lambda item: item.entity_uid)),
             )
 
+    def _plain_dict(self) -> dict[str, object]:
+        """Serialize canonical fields, omitting empty multi-modal channels for legacy IDs."""
+        data: dict[str, object] = {
+            "parent_scene_id": self.parent_scene_id,
+            "seed": self.seed,
+            "ordinal": self.ordinal,
+            "pose_changes": self.pose_changes,
+            "metadata": self.metadata,
+        }
+        if self.physics_changes:
+            data["physics_changes"] = self.physics_changes
+        if self.joint_init_changes:
+            data["joint_init_changes"] = self.joint_init_changes
+        if self.asset_swaps:
+            data["asset_swaps"] = self.asset_swaps
+        return data
+
     @property
     def variant_id(self) -> str:
         """Return a stable identity including geometry, source, seed, and ordinal.

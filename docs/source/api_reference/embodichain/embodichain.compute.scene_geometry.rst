@@ -164,13 +164,6 @@ clearances outward in the caller's tensor dtype.
 
    transform_vertex_bounds
    aabb_sphere_cover
-   CURRICULUM_TERRAIN_SEQUENCE
-   GeneratedTerrain
-   VALID_TERRAIN_TYPES
-   generate_curriculum_terrain
-   generate_terrain_tile_heightfield
-   sample_heightfield_elevation
-   triangulate_heightfield
    input_mesh_bounds
    input_mesh_radius
    maximum_halfspace_violation

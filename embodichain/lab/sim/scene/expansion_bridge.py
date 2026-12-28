@@ -25,7 +25,67 @@ from .provider import (
     resolve_scene_provider,
 )
 
-__all__ = ["SceneExpansionBundle", "prepare_scene_expansion"]
+from embodichain.lab.sim.scene.expansion import FixedSceneCandidateSource
+from embodichain.lab.sim.scene.feasibility.contracts import (
+    JointSceneCandidate,
+    RobotDeploymentCandidate,
+)
+
+__all__ = [
+    "SceneExpansionBundle",
+    "SceneExpansionCandidateSource",
+    "prepare_scene_expansion",
+]
+
+
+class SceneExpansionCandidateSource(FixedSceneCandidateSource):
+    """Bounded scene-variant source satisfying both ``FixedSceneCandidateSource``
+    and ``ExpansionEngine``'s ``candidate(ordinal) -> JointSceneCandidate`` contract.
+
+    Args:
+        source: Bounded :class:`FixedSceneCandidateSource` of :class:`SceneVariant`s.
+        request_id: Stable request identifier attached to each emitted
+            :class:`JointSceneCandidate`.
+        deployment: Optional robot deployment poses applied alongside each scene
+            variant. Defaults to an empty pose mapping for pose-only scene
+            expansion without robot relocation.
+        mode_id: Mode label attached to each :class:`JointSceneCandidate`.
+    """
+
+    def __init__(
+        self,
+        source: FixedSceneCandidateSource,
+        *,
+        request_id: str,
+        deployment: RobotDeploymentCandidate | None = None,
+        mode_id: str = "scene_expansion",
+    ) -> None:
+        if not isinstance(source, FixedSceneCandidateSource):
+            raise TypeError("source must be a FixedSceneCandidateSource")
+        self._variants = source.variants
+        self.request_id = str(request_id)
+        self.mode_id = str(mode_id)
+        self.deployment = (
+            deployment if deployment is not None else RobotDeploymentCandidate(poses={})
+        )
+        self.candidates = tuple(
+            JointSceneCandidate(
+                request_id=self.request_id,
+                scene=variant,
+                deployment=self.deployment,
+                mode_id=self.mode_id,
+                parameters=(),
+            )
+            for variant in self._variants
+        )
+
+    def candidate(self, ordinal: int) -> JointSceneCandidate:
+        """Return the ``JointSceneCandidate`` for ``ordinal`` for ExpansionEngine."""
+        if type(ordinal) is not int or ordinal < 0:
+            raise ValueError("ordinal must be nonnegative")
+        if not self.candidates:
+            raise ValueError("scene expansion source contains no candidates")
+        return self.candidates[ordinal % len(self.candidates)]
 
 
 @dataclass(frozen=True)
@@ -119,6 +179,7 @@ def prepare_scene_expansion(
     physics_backend: str | None = None,
     data_root: Path | None = None,
     offline: bool = True,
+    deployment: RobotDeploymentCandidate | None = None,
 ) -> SceneExpansionBundle:
     """Resolve one scene expansion preset into a ready :class:`FixedSceneCandidateSource`.
 
@@ -205,11 +266,16 @@ def prepare_scene_expansion(
             seed=seed,
             candidate_count=candidate_count,
         )
+        wrapped = SceneExpansionCandidateSource(
+            source,
+            request_id=f"{spec.scene_id}:{resolved_preset_id or 'default'}",
+            deployment=deployment,
+        )
         return SceneExpansionBundle(
             scene_id=spec.scene_id,
             preset_id=resolved_preset_id or "default",
             preset=preset,
-            candidate_source=source,
+            candidate_source=wrapped,
             layout_input=layout_input,
             policy=policy,
             fingerprint=fingerprint,
@@ -229,11 +295,16 @@ def prepare_scene_expansion(
     source = _variants_from_recipe(
         spec, recipe, seed=seed, candidate_count=candidate_count, preset=preset
     )
+    wrapped = SceneExpansionCandidateSource(
+        source,
+        request_id=f"{spec.scene_id}:{resolved_preset_id or 'recipe_default'}",
+        deployment=deployment,
+    )
     return SceneExpansionBundle(
         scene_id=spec.scene_id,
         preset_id=resolved_preset_id or "recipe_default",
         preset=preset,
-        candidate_source=source,
+        candidate_source=wrapped,
         fingerprint=fingerprint,
         metadata=deepcopy({"mode": "recipe_sampling", "recipe_id": recipe.recipe_id}),
     )

@@ -104,7 +104,11 @@ def playground_launch(
 
 def scene_launch(spec: SceneSpec, *, manifest: Path | None = None) -> dict[str, Any]:
     """Describe a reusable scene's launch, preparation, and validation commands."""
-    target = ["--manifest", str(manifest)] if manifest else ["--scene", spec.scene_id]
+    target = (
+        ["--scene", spec.scene_id, "--manifest", str(manifest)]
+        if manifest
+        else ["--scene", spec.scene_id]
+    )
     prepare_target = ["--manifest", str(manifest)] if manifest else [spec.scene_id]
     cli = ["embodichain", "playground"]
     prepare_steps = (
@@ -159,7 +163,11 @@ def demo_launch(
     spec: DemoPresetSpec, *, manifest: Path | None = None
 ) -> dict[str, Any]:
     """Describe a saved demo preset's default launch commands."""
-    target = ["--manifest", str(manifest)] if manifest else ["--demo", spec.demo_id]
+    target = (
+        ["--demo", spec.demo_id, "--manifest", str(manifest)]
+        if manifest
+        else ["--demo", spec.demo_id]
+    )
     cli = ["embodichain", "playground", "run", *target]
     return {
         "schema_version": 1,

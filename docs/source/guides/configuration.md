@@ -453,6 +453,8 @@ scene:
 embodiment:
   component: embodichain/extensions/tasks/configs/components/embodiments/franka_panda.yaml
   anchor: robot_mount_front
+env:
+  events: {}
 ```
 
 `scene.id` supports `params`, `seed`, `include_presentation`, `presentation_pack`,

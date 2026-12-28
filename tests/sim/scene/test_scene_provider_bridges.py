@@ -135,8 +135,60 @@ simulation:
     assert "terrain_mesh" in bg_uids
     rigid_uids = [item["uid"] for item in cfg["rigid_object"]]
     assert "task_marker" in rigid_uids
-    # Anchor position from locomotion-terrain-course robot_spawn_origin: (-6.0, -9.0, 0.85)
-    assert cfg["robot"]["init_pos"] == pytest.approx([-6.0, -9.0, 0.85])
+    # Single-tile slope spawn anchor is centered on tile (0, 0) within the mesh footprint
+    # and sits at sampled terrain height + 0.85 m (NOT stale catalog (-6, -9, 0.85)).
+    terrain_bg = next(
+        item for item in cfg["background"] if item["uid"] == "terrain_mesh"
+    )
+    verts = np.asarray(terrain_bg["shape"]["vertices"], dtype=np.float64)
+    spawn_pos = cfg["robot"]["init_pos"]
+    assert float(verts[:, 0].min()) < spawn_pos[0] < float(verts[:, 0].max())
+    assert float(verts[:, 1].min()) < spawn_pos[1] < float(verts[:, 1].max())
+    assert spawn_pos[:2] == pytest.approx([0.0, 0.0], abs=1e-6)
+    from embodichain.extensions.scenes.locomotion._terrain_gen import (
+        sample_heightfield_elevation,
+    )
+
+    flat_scene = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params={"terrain_type": "flat", "obstacle_density": 0.0},
+        offline=True,
+    )
+    flat_spawn = flat_scene.anchors["robot_spawn_origin"].pos
+    assert flat_spawn == pytest.approx((0.0, 0.0, 0.85), abs=1e-5)
+    slope_scene = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params={"terrain_type": "slope", "obstacle_density": 0.0},
+        seed=5,
+        offline=True,
+    )
+    slope_td = slope_scene.terrain_data
+    assert slope_td is not None and slope_td.heightfield is not None
+    slope_z = sample_heightfield_elevation(
+        slope_td.heightfield,
+        x=0.0,
+        y=0.0,
+        x_origin=float(slope_td.vertices[:, 0].min()),
+        y_origin=float(slope_td.vertices[:, 1].min()),
+        horizontal_scale=0.25,
+    )
+    assert spawn_pos == pytest.approx([0.0, 0.0, slope_z + 0.85], abs=1e-5)
+
+    # Cross-section duplicate UID (background vs rigid_object) must fail closed.
+    deployment_cross_dup = {
+        **deployment,
+        "rigid_object": [
+            {
+                "uid": "terrain_mesh",
+                "body_type": "dynamic",
+                "shape": {"shape_type": "Cube", "size": [0.1, 0.1, 0.1]},
+            }
+        ],
+    }
+    with pytest.raises(ValueError, match="duplicate"):
+        resolve_gym_components(deployment_cross_dup, base_dir=tmp_path)
 
     # Combining embodiment.anchor with overrides.init_pos fails closed.
     deployment_override = {
@@ -179,9 +231,195 @@ simulation:
     with pytest.raises(ValueError, match="visual-only"):
         resolve_scene_for_gym("robosplatter-office-gs", physics_backend="default")
 
+    # Component resolver passes effective deployment num_envs into multi-env validation.
+    from dataclasses import replace as dc_replace
+    from embodichain import scene_registry as sr
+
+    base_terrain = sr.get_scene_spec("locomotion-terrain-course")
+    single_only = dc_replace(
+        base_terrain,
+        scene_id="unit-single-env-terrain",
+        supports_multi_env=False,
+    )
+    sr.register_scene_spec(single_only, override=True)
+    try:
+        multi_deployment = {
+            **deployment,
+            "num_envs": 2,
+            "scene": {
+                "id": "unit-single-env-terrain",
+                "params": {"terrain_type": "flat", "obstacle_density": 0.0},
+                "offline": True,
+            },
+        }
+        with pytest.raises(ValueError, match="multi-environment"):
+            resolve_gym_components(multi_deployment, base_dir=tmp_path)
+    finally:
+        sr.unregister_scene_spec("unit-single-env-terrain")
+
+    # Applying embodiment.anchor clears component init_local_pose so Spawn honors the anchor.
+    from embodichain.lab.gym.utils.gym_utils import _robot_cfg_from_dict
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
+
+    emb_with_matrix = tmp_path / "franka_matrix.yaml"
+    emb_with_matrix.write_text(
+        """embodiment_id: franka_matrix
+sensor: []
+simulation:
+  class_type: Franka
+  arm_model: fr3
+  uid: FrankaPanda
+  init_local_pose:
+    - [1.0, 0.0, 0.0, 0.0]
+    - [0.0, 1.0, 0.0, 0.0]
+    - [0.0, 0.0, 1.0, 0.0]
+    - [0.0, 0.0, 0.0, 1.0]
+""",
+        encoding="utf-8",
+    )
+    anchor_deployment = {
+        "id": "TestAnchorMatrixClear-v1",
+        "physics": "newton",
+        "scene": {
+            "id": "locomotion-terrain-course",
+            "params": {"terrain_type": "flat", "obstacle_density": 0.0},
+            "offline": True,
+        },
+        "embodiment": {
+            "component": "./franka_matrix.yaml",
+            "anchor": "robot_spawn_origin",
+        },
+    }
+    resolved_anchor = resolve_gym_components(anchor_deployment, base_dir=tmp_path)
+    assert "init_local_pose" not in resolved_anchor.config["robot"]
+    robot_cfg = _robot_cfg_from_dict(resolved_anchor.config["robot"])
+    spawn_pose = _pose_from_cfg(robot_cfg)
+    assert spawn_pose[:3, 3] == pytest.approx([0.0, 0.0, 0.85], abs=1e-5)
+
+
+def test_gym_config_to_cfg_registers_and_reregisters_mesh_scene_and_honors_params_seed(
+    tmp_path: Path,
+) -> None:
+    """Full config_to_cfg registration works with array-backed meshes, params.seed, and overrides."""
+    from gymnasium.envs.registration import registry as gym_registry
+
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+
+    # params.seed takes precedence when top-level seed is omitted.
+    s0 = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params={
+            "terrain_type": "rough_heightfield",
+            "seed": 0,
+            "obstacle_density": 0.0,
+        },
+        offline=True,
+    )
+    s314 = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params={
+            "terrain_type": "rough_heightfield",
+            "seed": 314,
+            "obstacle_density": 0.0,
+        },
+        offline=True,
+    )
+    assert s0.metadata["seed"] == 0
+    assert s314.metadata["seed"] == 314
+    v0 = np.asarray(s0.simulation["background"][0]["shape"]["vertices"])
+    v314 = np.asarray(s314.simulation["background"][0]["shape"]["vertices"])
+    assert not np.allclose(v0, v314)
+
+    # Supported entity overrides (render_enabled, init_local_pose) round-trip through Gym decoding.
+    shifted_pose = np.eye(4, dtype=np.float64)
+    shifted_pose[2, 3] = 12.0
+    overridden = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params={"terrain_type": "flat", "obstacle_density": 0.0},
+        entity_overrides={
+            "terrain_mesh": {
+                "render_enabled": False,
+                "init_local_pose": shifted_pose.tolist(),
+            }
+        },
+        offline=True,
+    )
+    decoded_terrain = RigidObjectCfg.from_dict(overridden.simulation["background"][0])
+    assert decoded_terrain.render_enabled is False
+    assert decoded_terrain.init_pos[2] == pytest.approx(12.0)
+
+    # Full config_to_cfg registration and idempotent re-registration with array-backed mesh scene.
+    env_id = "UnitMeshSceneRegTest-v1"
+    emb_file = tmp_path / "franka_emb.yaml"
+    emb_file.write_text(
+        """embodiment_id: franka_emb
+sensor: []
+simulation:
+  class_type: Franka
+  arm_model: fr3
+  uid: FrankaPanda
+""",
+        encoding="utf-8",
+    )
+    cfg_dict: dict[str, Any] = {
+        "id": env_id,
+        "physics": "newton",
+        "max_episode_steps": 100,
+        "scene": {
+            "id": "locomotion-terrain-course",
+            "params": {"terrain_type": "flat", "obstacle_density": 0.0},
+            "seed": 3,
+            "offline": True,
+        },
+        "embodiment": {"component": "./franka_emb.yaml"},
+        "env": {"events": {}},
+        "rl_task": {},
+    }
+    try:
+        first_cfg = config_to_cfg(
+            cfg_dict, source_path=tmp_path / "task.yaml", _register_env=True
+        )
+        assert first_cfg is not None
+        assert env_id in REGISTERED_ENVS
+        # Re-registering the exact same mesh declaration is idempotent.
+        second_cfg = config_to_cfg(
+            cfg_dict, source_path=tmp_path / "task.yaml", _register_env=True
+        )
+        assert second_cfg is not None
+        # Mutating the mesh scene declaration under the same ID fails closed.
+        changed = {
+            **cfg_dict,
+            "scene": {
+                "id": "locomotion-terrain-course",
+                "params": {"terrain_type": "slope", "obstacle_density": 0.0},
+                "seed": 3,
+                "offline": True,
+            },
+        }
+        with pytest.raises(ValueError, match="already has a different declaration"):
+            config_to_cfg(
+                changed, source_path=tmp_path / "task.yaml", _register_env=True
+            )
+    finally:
+        REGISTERED_ENVS.pop(env_id, None)
+        gym_registry.pop(env_id, None)
+
 
 def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
-    """prepare_scene_expansion builds a deterministic FixedSceneCandidateSource."""
+    """prepare_scene_expansion returns a source consumable by ExpansionEngine."""
+    from types import SimpleNamespace
+    import torch
+
+    from embodichain.lab.expansion.scene import apply_joint_scene_candidates
+    from embodichain.lab.sim.scene import SceneView
+    from embodichain.lab.sim.scene.expansion_bridge import SceneExpansionCandidateSource
+    from embodichain.lab.sim.scene.feasibility.contracts import JointSceneCandidate
+
     bundle = prepare_scene_expansion(
         "locomotion-terrain-course",
         preset_id="obstacle_corridor",
@@ -190,6 +428,8 @@ def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
         offline=True,
     )
     assert isinstance(bundle.candidate_source, FixedSceneCandidateSource)
+    assert isinstance(bundle.candidate_source, SceneExpansionCandidateSource)
+    assert callable(getattr(bundle.candidate_source, "candidate", None))
     assert len(bundle.candidate_source) == 6
     repeat = prepare_scene_expansion(
         "locomotion-terrain-course",
@@ -202,6 +442,60 @@ def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
         v.variant_id for v in repeat.candidate_source
     ]
 
+    # Exercise ExpansionEngine's candidate(ordinal) -> JointSceneCandidate + apply_joint_scene_candidates.
+    joint = bundle.candidate_source.candidate(0)
+    assert isinstance(joint, JointSceneCandidate)
+    assert joint.deployment.poses == {}
+
+    applied_poses: dict[str, torch.Tensor] = {}
+
+    class _FakeRigid:
+        body_type = "static"
+
+        def __init__(self, uid: str) -> None:
+            self.uid = uid
+            self.pose = torch.tensor([[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]])
+
+        @property
+        def body_state(self) -> torch.Tensor:
+            return torch.cat([self.pose, torch.zeros(1, 6)], dim=1)
+
+        def set_local_pose(self, value: torch.Tensor, *, env_ids: list[int]) -> None:
+            applied_poses[self.uid] = value.clone()
+
+        def clear_dynamics(self, *, env_ids: list[int]) -> None:
+            pass
+
+    class _FakeSim:
+        device = torch.device("cpu")
+        num_envs = 1
+
+        def __init__(self, uids: list[str]) -> None:
+            self._rigid = {u: _FakeRigid(u) for u in uids}
+            self.synced = False
+
+        def get_rigid_object_uid_list(self) -> list[str]:
+            return list(self._rigid)
+
+        def get_articulation_uid_list(self) -> list[str]:
+            return []
+
+        def get_robot_uid_list(self) -> list[str]:
+            return []
+
+        def get_rigid_object(self, uid: str):
+            return self._rigid.get(uid)
+
+        def sync_render_state(self) -> None:
+            self.synced = True
+
+    uids = [c.entity_uid for c in joint.scene.pose_changes]
+    fake_sim = _FakeSim(uids)
+    view = SceneView(fake_sim, env_ids=(0,))
+    apply_joint_scene_candidates(view, {0: joint})
+    assert fake_sim.synced is True
+    assert set(applied_poses) == set(uids)
+
     with pytest.raises(ValueError, match="expansion preset"):
         prepare_scene_expansion(
             "locomotion-terrain-course",
@@ -212,34 +506,59 @@ def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
 
 def test_gensim_export_and_reimport_preserves_zup_extents_and_unverified_evidence(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """GenSim export -> load_gensim_scene_spec -> GenSimSceneProvider roundtrip preserves Z-up bounds."""
+    """GenSim export -> SceneExportImporter / GenSimSceneProvider roundtrip preserves geometry, joints, ground plane, and relative paths."""
+    import json
+    import zipfile
+
+    from embodichain.gen_sim.scene_engine.pipeline.utils.scene_importer import (
+        SceneExportImporter,
+    )
+    from embodichain.lab.sim.cfg import (
+        ArticulationCfg,
+        ArticulationRootPropertiesCfg,
+        JointDrivePropertiesCfg,
+    )
+
     spec = get_scene_spec("locomotion-terrain-course")
-    box_support = RigidObjectCfg(
-        uid="bench",
+
+    # 1. Tabletop layout with uid="table" passes GenSim SceneExportImporter AND preserves body_scale=(2,3,4) once.
+    table_support = RigidObjectCfg(
+        uid="table",
         shape=CubeCfg(size=[1.2, 0.6, 0.4]),
         body_type="static",
         init_pos=(0.0, 0.0, 0.2),
     )
-    box_part = RigidObjectCfg(
-        uid="peg",
-        shape=CubeCfg(size=[0.04, 0.06, 0.12]),
+    scaled_box = RigidObjectCfg(
+        uid="scaled_cube",
+        shape=CubeCfg(size=[1.0, 1.0, 1.0]),
+        body_scale=(2.0, 3.0, 4.0),
         body_type="dynamic",
-        init_pos=(0.2, -0.1, 0.46),
+        init_pos=(0.2, -0.1, 2.4),
         attrs=RigidBodyPhysicsCfg.from_dict({"mass_props": {"mass": 0.15}}),
     )
-    out_dir = export_fragment_to_gensim(
+    table_dir = export_fragment_to_gensim(
         spec,
-        SceneFragment([box_support, box_part]),
-        output_dir=tmp_path / "exported_scene",
-        support_uid="bench",
-        parent_by_uid={"peg": "bench"},
+        SceneFragment([table_support, scaled_box]),
+        output_dir=tmp_path / "editable_table_scene",
+        support_uid="table",
+        parent_by_uid={"scaled_cube": "table"},
+        enable_ground_plane=False,
     )
-    assert (out_dir / "scene_config.json").is_file()
-    assert (out_dir / "scene_graph.json").is_file()
+    assert (table_dir / "scene_config.json").is_file()
+    assert (table_dir / "scene_graph.json").is_file()
 
-    reloaded_spec = load_gensim_scene_spec(out_dir)
+    # GenSim editor importer must accept this tabletop layout cleanly.
+    imported_scene, imported_graph = SceneExportImporter(
+        output_root=table_dir.parent, scene_export_root=table_dir
+    ).read_scene_and_graph()
+    assert {obj.id for obj in imported_scene.objects} == {"table", "scaled_cube"}
+    assert set(imported_graph.node_by_id()) == {"table", "scaled_cube"}
+
+    reloaded_spec = load_gensim_scene_spec(table_dir)
     assert reloaded_spec.supports_editable_gensim is True
+    assert reloaded_spec.runtime.enable_ground_plane is False
     # Imported GenSim bundles must honestly keep all 5 evidence axes unverified.
     ev = reloaded_spec.evidence
     assert (
@@ -259,7 +578,92 @@ def test_gensim_export_and_reimport_preserves_zup_extents_and_unverified_evidenc
     )
     assert built.fragment is not None
     by_uid = {cfg.uid: cfg for cfg in built.fragment.entities}
-    assert set(by_uid) == {"bench", "peg"}
-    peg_verts = np.asarray(by_uid["peg"].shape.vertices, dtype=np.float64)
-    extents = peg_verts.max(axis=0) - peg_verts.min(axis=0)
-    assert extents == pytest.approx([0.04, 0.06, 0.12], abs=1e-4)
+    assert set(by_uid) == {"table", "scaled_cube"}
+    cube_verts = np.asarray(by_uid["scaled_cube"].shape.vertices, dtype=np.float64)
+    extents = cube_verts.max(axis=0) - cube_verts.min(axis=0)
+    assert extents == pytest.approx([2.0, 3.0, 4.0], abs=1e-4)
+    cfg_json = json.loads((table_dir / "scene_config.json").read_text(encoding="utf-8"))
+    assert cfg_json["metadata"]["extents_zup_by_uid"]["scaled_cube"] == pytest.approx(
+        [2.0, 3.0, 4.0], abs=1e-4
+    )
+
+    # 2. Non-table bundle with URDF articulation is portable (supports_editable_gensim=False),
+    # bundles relative URDF path (resolving from another cwd), and round-trips joint init & drives.
+    src_urdf_dir = tmp_path / "src_urdf"
+    src_urdf_dir.mkdir()
+    urdf_file = src_urdf_dir / "mini_oven.urdf"
+    urdf_file.write_text(
+        '<robot name="mini_oven"><link name="base"/><link name="door"/>'
+        '<joint name="door_hinge" type="revolute"><parent link="base"/><child link="door"/>'
+        '<limit lower="0" upper="1.5" effort="5" velocity="1"/></joint></robot>',
+        encoding="utf-8",
+    )
+    bench = RigidObjectCfg(
+        uid="bench",
+        shape=CubeCfg(size=[1.2, 0.6, 0.4]),
+        body_type="static",
+        init_pos=(0.0, 0.0, 0.2),
+    )
+    oven = ArticulationCfg(
+        uid="microwave",
+        fpath=str(urdf_file),
+        init_pos=(-0.2, 0.1, 0.4),
+        init_rot=(0.0, 0.0, 0.0),
+        root_props=ArticulationRootPropertiesCfg(fixed_base=True),
+        init_qpos=[0.95993],
+        init_qpos_joint_names=("door_hinge",),
+        joint_drive_props=JointDrivePropertiesCfg(drive_type="none"),
+    )
+    portable_dir = export_fragment_to_gensim(
+        spec,
+        SceneFragment([bench, oven]),
+        output_dir=tmp_path / "portable_workcell",
+        support_uid="bench",
+        parent_by_uid={"microwave": "bench"},
+    )
+    portable_cfg = json.loads(
+        (portable_dir / "scene_config.json").read_text(encoding="utf-8")
+    )
+    artic_fpath = portable_cfg["articulation"][0]["fpath"]
+    assert not Path(artic_fpath).is_absolute()
+    assert (portable_dir / artic_fpath).is_file()
+
+    # Load from a completely different working directory.
+    other_cwd = tmp_path / "elsewhere"
+    other_cwd.mkdir()
+    monkeypatch.chdir(other_cwd)
+    portable_spec = load_gensim_scene_spec(portable_dir)
+    assert portable_spec.supports_editable_gensim is False
+    p_arts = provider.prepare(portable_spec, offline=True)
+    p_built = provider.build_scene(
+        portable_spec,
+        artifacts=p_arts,
+        options=SceneBuildOptions(needs_rendering=False),
+    )
+    assert p_built.fragment is not None
+    p_by_uid = {cfg.uid: cfg for cfg in p_built.fragment.entities}
+    reloaded_oven = p_by_uid["microwave"]
+    assert Path(reloaded_oven.fpath).is_file()
+    assert reloaded_oven.init_qpos == pytest.approx([0.95993], abs=1e-5)
+    assert tuple(reloaded_oven.init_qpos_joint_names) == ("door_hinge",)
+    assert reloaded_oven.joint_drive_props is not None
+    assert reloaded_oven.joint_drive_props.drive_type == "none"
+
+    # 3. AssetRevision scene_package.zip with asset.json selecting asset.usda prepares cleanly.
+    from embodichain.gen_sim.scene_engine.pipeline.utils.scene_package import (
+        _export_scene_package,
+    )
+
+    usda_src = tmp_path / "kitchen.usda"
+    usda_src.write_text(
+        '#usda 1.0\n(\n  upAxis = "Z"\n  metersPerUnit = 1\n)\ndef Xform "World" {}\n',
+        encoding="utf-8",
+    )
+    pkg_zip = tmp_path / "scene_package.zip"
+    _export_scene_package(scene_usd_path=usda_src, destination=pkg_zip)
+    with zipfile.ZipFile(pkg_zip, "r") as zf:
+        assert "asset.json" in zf.namelist()
+    pkg_spec = load_gensim_scene_spec(pkg_zip)
+    pkg_arts = provider.prepare(pkg_spec, offline=True)
+    assert pkg_arts.paths["usd"] == pkg_zip.resolve()
+    assert pkg_arts.metadata["package_entrypoint"].endswith(".usda")

@@ -291,6 +291,271 @@ def test_direct_scene_session_accepts_scene_id_string() -> None:
     session.close()
 
 
+@pytest.mark.no_sim
+def test_validate_scene_spec_checks_options_offline_and_forwards_viser_config() -> None:
+    """Static validation checks scene options before prepare, and Viser options forward cleanly."""
+    from embodichain.lab.policy.scene_session import _build_scene_sim_cfg
+    from embodichain.scene_registry import get_scene_spec
+
+    with pytest.raises(ValueError, match="difficulty"):
+        validate_scene_spec(
+            "locomotion-terrain-course",
+            offline=True,
+            runtime=False,
+            options=SceneRunOptions(headless=True, scene_overrides={"difficulty": 2.0}),
+        )
+    with pytest.raises(ValueError, match="presentation pack"):
+        validate_scene_spec(
+            "locomotion-terrain-course",
+            offline=True,
+            runtime=False,
+            options=SceneRunOptions(headless=True, presentation_pack="unknown-pack"),
+        )
+
+    spec = get_scene_spec("locomotion-terrain-course")
+    sim_cfg = _build_scene_sim_cfg(
+        spec,
+        physics_backend="newton",
+        options=SceneRunOptions(
+            viser=True,
+            num_envs=2,
+            viser_env_ids=[1],
+            viser_fps=3.0,
+            viser_image_fps=1.0,
+            viser_soft_body_fps=0.5,
+        ),
+    )
+    assert sim_cfg.visualization is not None
+    assert sim_cfg.visualization.env_ids == [1]
+    assert sim_cfg.visualization.scene_fps == pytest.approx(3.0)
+    assert sim_cfg.visualization.sensor_image_fps == pytest.approx(1.0)
+    assert sim_cfg.visualization.soft_body_fps == pytest.approx(0.5)
+
+
+@pytest.mark.no_sim
+def test_usd_reset_check_detects_articulation_drift_and_missing_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """USD check_deterministic_reset compares full per-env orientation/qpos and marks missing snapshots unverified."""
+    from types import SimpleNamespace
+
+    from embodichain.lab.sim.scene import EntityState, SceneState
+
+    usd_spec = SceneSpec(
+        scene_id="unit-usd-artic",
+        title="Unit USD Artic",
+        description="USD articulated scene.",
+        kind="usd",
+        provider_path="tests.lab.policy.test_scene_session:_StaticFileSceneProvider",
+        runtime=SceneRuntimeSpec(
+            physics_backends=("newton",), default_physics_backend="newton"
+        ),
+        anchors=(SceneAnchorSpec(name="origin", pos=(0.0, 0.0, 0.0)),),
+        entities=(SceneEntityDecl(uid="door", kind="articulation"),),
+        artifacts=SceneArtifactSpec(source="unit-test", license="Apache-2.0"),
+    )
+    session = DirectSceneSession(
+        usd_spec,
+        options=SceneRunOptions(headless=True, num_envs=2),
+        provider=_StaticFileSceneProvider({}),
+    )
+    session._sim = SimpleNamespace(
+        num_envs=2,
+        update=lambda step=1: None,
+        get_rigid_object_uid_list=lambda: [],
+        get_articulation_uid_list=lambda: ["door"],
+        get_visual_object_uid_list=lambda: [],
+        get_articulation=lambda _u: SimpleNamespace(joint_names=("door_hinge",)),
+    )
+    session._build = SceneBuildResult(usd_cfg=SimpleNamespace(name="unit"))
+    session._initial_state = None
+    monkeypatch.setattr(session, "reset", lambda: True)
+
+    row_env0 = EntityState(
+        uid="door",
+        kind="articulation",
+        body_type=None,
+        pose=(0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0),
+        velocity=(0.0,) * 6,
+        joint_names=("door_hinge",),
+        qpos=(0.2,),
+        qvel=(0.0,),
+        target_qpos=(0.2,),
+        target_qvel=(0.0,),
+        qf=(0.0,),
+    )
+    row_env1_first = EntityState(
+        uid="door",
+        kind="articulation",
+        body_type=None,
+        pose=(0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0),
+        velocity=(0.0,) * 6,
+        joint_names=("door_hinge",),
+        qpos=(0.2,),
+        qvel=(0.0,),
+        target_qpos=(0.2,),
+        target_qvel=(0.0,),
+        qf=(0.0,),
+    )
+    row_env1_second = EntityState(
+        uid="door",
+        kind="articulation",
+        body_type=None,
+        pose=(0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 1.0),
+        velocity=(0.0,) * 6,
+        joint_names=("door_hinge",),
+        qpos=(1.2,),  # 1 rad door drift in second env only
+        qvel=(0.0,),
+        target_qpos=(1.2,),
+        target_qvel=(0.0,),
+        qf=(0.0,),
+    )
+    snaps = iter(
+        [
+            SceneState(
+                env_ids=(0, 1),
+                batches=((row_env0,), (row_env1_first,)),
+                physics_backend="newton",
+                _owner=session._sim,
+                _topology=(),
+            ),
+            SceneState(
+                env_ids=(0, 1),
+                batches=((row_env0,), (row_env1_second,)),
+                physics_backend="newton",
+                _owner=session._sim,
+                _topology=(),
+            ),
+        ]
+    )
+    monkeypatch.setattr(session, "_capture_physical_state", lambda: next(snaps))
+
+    passed, checks = session.check_deterministic_reset(steps=5)
+    assert passed is False
+    assert checks[0]["status"] == "failed"
+    assert checks[0]["metrics"]["max_qpos_diff"] == pytest.approx(1.0)
+    assert "env1:door" in checks[0]["message"]
+
+    # Missing snapshot must leave check unverified, not passed.
+    monkeypatch.setattr(session, "_capture_physical_state", lambda: None)
+    passed_none, checks_none = session.check_deterministic_reset(steps=5)
+    assert passed_none is False
+    assert checks_none[0]["status"] == "unverified"
+
+
+@pytest.mark.no_sim
+def test_direct_scene_session_cleans_up_sim_when_initial_snapshot_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If _capture_physical_state raises during start, _close_after_failure runs and references clear."""
+    import embodichain.lab.sim as sim_pkg
+
+    closed_with: list[BaseException] = []
+
+    class _FakeSim:
+        num_envs = 1
+
+        def __init__(self, cfg: Any, requires_native_renderer: bool = False) -> None:
+            del cfg, requires_native_renderer
+
+        def prepare(self) -> None:
+            pass
+
+        def _close_after_failure(self, err: BaseException) -> None:
+            closed_with.append(err)
+
+    monkeypatch.setattr(sim_pkg, "SimulationManager", _FakeSim)
+    session = DirectSceneSession(
+        "locomotion-terrain-course",
+        options=SceneRunOptions(headless=True),
+        provider=_StaticFileSceneProvider({}),
+    )
+
+    def _boom() -> None:
+        raise ValueError("non-finite rigid state")
+
+    monkeypatch.setattr(session, "_capture_physical_state", _boom)
+    with pytest.raises(ValueError, match="non-finite rigid state"):
+        with session:
+            pass
+    assert len(closed_with) == 1
+    assert session.sim is None
+    assert session._build is None
+    assert session._initial_state is None
+
+
+@pytest.mark.no_sim
+def test_validate_scene_spec_preserves_explicit_check_reset_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """validate_scene_spec honors check_reset=False and leaves reset-dependent evidence unverified."""
+    from types import SimpleNamespace
+
+    from embodichain.lab.policy.scene_session import ScenePlaygroundResult
+
+    captured_opts: list[SceneRunOptions] = []
+
+    class _FakeSession:
+        def __init__(
+            self, spec: Any, *, options: SceneRunOptions, **kwargs: Any
+        ) -> None:
+            del kwargs
+            self._spec = spec
+            self._options = options
+            self._build = SceneBuildResult()
+            self.sim = SimpleNamespace(num_envs=options.num_envs)
+            captured_opts.append(options)
+
+        def __enter__(self) -> _FakeSession:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            pass
+
+        def _capture_physical_state(self) -> Any:
+            return SimpleNamespace(batches=((), ()))
+
+        def run(self) -> ScenePlaygroundResult:
+            return ScenePlaygroundResult(
+                scene_id=self._spec.scene_id,
+                kind=self._spec.kind,
+                mode="headless",
+                physics_backend="default",
+                reason="physics steps reached",
+                physics_steps=self._options.steps or 0,
+                resets=0,
+                entities=(),
+                checks=(),
+                deterministic_reset_passed=None,
+            )
+
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.DirectSceneSession", _FakeSession
+    )
+    report = validate_scene_spec(
+        "locomotion-terrain-course",
+        offline=True,
+        runtime=True,
+        num_envs=2,
+        options=SceneRunOptions(
+            headless=True,
+            physics_backend="default",
+            steps=3,
+            num_envs=2,
+            check_reset=False,
+        ),
+    )
+    assert captured_opts[0].check_reset is False
+    assert report.runtime_result is not None
+    assert report.runtime_result.physics_steps == 3
+    assert report.runtime_result.resets == 0
+    assert "physical_stepping" not in report.evidence_observed
+    assert "rl_readiness" not in report.evidence_observed
+    by_name = {c["name"]: c["status"] for c in report.checks}
+    assert by_name["scene.deterministic_reset"] == "unverified"
+    assert by_name["runtime.multi_env_rl_readiness"] == "unverified"
+
+
 @pytest.mark.requires_sim
 class TestDirectSceneSessionRuntime:
     """Real SimulationManager verification of fragment stepping and deterministic reset."""

@@ -35,54 +35,11 @@ def data_root(options_root: Path | None) -> Path:
     return Path(EMBODICHAIN_DEFAULT_DATA_ROOT).expanduser().resolve()
 
 
-def _asset_cache_prefix(asset_name: str) -> str:
-    from embodichain.data import get_data_class
-
-    asset_cls = get_data_class(asset_name)
-    if asset_cls is None:
-        return asset_name
-    return str(getattr(asset_cls, "cache_prefix", asset_cls.__name__))
-
-
-def _extract_dir(asset_name: str, root: Path) -> Path:
-    return root / "extract" / _asset_cache_prefix(asset_name)
-
-
 def resolve_asset_subpath(subpath: str, *, root: Path, prepare: bool) -> Path:
     """Resolve an absolute path or ``AssetClass/relative/path`` inside ``root``."""
-    candidate = Path(subpath).expanduser()
-    if candidate.is_absolute():
-        if candidate.exists():
-            return candidate.resolve()
-        raise FileNotFoundError(f"Scene asset path does not exist: {candidate}")
-    parts = Path(subpath).parts
-    if not parts:
-        raise ValueError("Asset subpath cannot be empty.")
-    asset_name = parts[0]
-    rel = Path(*parts[1:]) if len(parts) > 1 else Path()
-    expected = _extract_dir(asset_name, root) / rel
-    if expected.exists():
-        return expected.resolve()
-    if not prepare:
-        raise FileNotFoundError(
-            f"Scene asset {subpath!r} is not cached under {root}. "
-            "Run 'embodichain playground scene prepare <scene_id>' or omit --offline."
-        )
-    from embodichain.data import get_data_class
+    from embodichain.data.dataset import _resolve_data_subpath
 
-    asset_cls = get_data_class(asset_name)
-    if asset_cls is None:
-        raise FileNotFoundError(
-            f"Unknown data asset {asset_name!r} while resolving {subpath!r}."
-        )
-    dataset = asset_cls(data_root=str(root))
-    resolved = Path(dataset.extract_dir) / rel
-    if not resolved.exists():
-        raise FileNotFoundError(
-            f"Prepared data asset {asset_name!r} did not contain {rel.as_posix()!r} "
-            f"(checked {resolved})."
-        )
-    return resolved.resolve()
+    return _resolve_data_subpath(subpath, data_root=root, download=prepare)
 
 
 def status_for_data_assets(
@@ -93,22 +50,9 @@ def status_for_data_assets(
     missing: list[str] = []
     paths: dict[str, Path] = {}
     for key, subpath in required_subpaths.items():
-        candidate = Path(subpath).expanduser()
-        if candidate.is_absolute():
-            if candidate.exists():
-                paths[key] = candidate.resolve()
-            else:
-                missing.append(subpath)
-            continue
-        parts = Path(subpath).parts
-        expected = (
-            _extract_dir(parts[0], root) / Path(*parts[1:])
-            if len(parts) > 1
-            else _extract_dir(parts[0], root)
-        )
-        if expected.exists():
-            paths[key] = expected.resolve()
-        else:
+        try:
+            paths[key] = resolve_asset_subpath(subpath, root=root, prepare=False)
+        except FileNotFoundError:
             missing.append(subpath)
     return SceneArtifactStatus(
         ready=not missing,
@@ -157,7 +101,7 @@ def load_zup_mesh(
         scale_vec = np.array([float(scale)] * 3, dtype=np.float64)
     else:
         scale_vec = np.asarray(scale, dtype=np.float64)
-    verts = np.asarray(loaded.vertices, dtype=np.float64) * scale_vec
+    verts = np.asarray(loaded.vertices, dtype=np.float64)
     up = (
         "Y"
         if source_up == "auto" and path.suffix.lower() in {".glb", ".gltf"}
@@ -165,6 +109,7 @@ def load_zup_mesh(
     )
     if up == "Y":
         verts = verts[:, [0, 2, 1]] * np.array([1.0, -1.0, 1.0])
+    verts = verts * scale_vec
     faces = np.asarray(loaded.faces, dtype=np.int32)
     bmin = tuple(float(v) for v in verts.min(axis=0))
     bmax = tuple(float(v) for v in verts.max(axis=0))

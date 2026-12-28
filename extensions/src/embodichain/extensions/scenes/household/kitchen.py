@@ -18,7 +18,7 @@ from embodichain.lab.sim.scene.provider import (
     apply_scene_entity_filters,
     export_fragment_to_gensim,
 )
-from embodichain.scene_registry import SceneRegionSpec, SceneSpec
+from embodichain.scene_registry import SceneAnchorSpec, SceneRegionSpec, SceneSpec
 
 from ..prefabs._assets import (
     camera_pair,
@@ -300,8 +300,8 @@ class RobocasaKitchenSceneProvider:
             pad = (hx + 0.015, hy + 0.015)
             half_xy[uid] = pad
             bounds_xy[uid] = (
-                (prep.bounds_min[0] + pad[0], prep.bounds_min[1] + pad[1]),
-                (prep.bounds_max[0] - pad[0], prep.bounds_max[1] - pad[1]),
+                (prep.bounds_min[0], prep.bounds_min[1]),
+                (prep.bounds_max[0], prep.bounds_max[1]),
             )
         anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
         return SceneRecipe(
@@ -341,6 +341,24 @@ class RobocasaKitchenSceneProvider:
                 if cam_eye and cam_target
                 else camera_pair(spec)
             )
+            dynamic_anchors = dict(spec.anchor_map())
+            raw_anchors = meta.get("anchors")
+            if isinstance(raw_anchors, Mapping):
+                for anchor_name, raw_anchor in raw_anchors.items():
+                    if not isinstance(raw_anchor, Mapping) or "pos" not in raw_anchor:
+                        continue
+                    pos = tuple(float(v) for v in raw_anchor["pos"])
+                    quat = tuple(
+                        float(v)
+                        for v in raw_anchor.get("quat_xyzw", (0.0, 0.0, 0.0, 1.0))
+                    )
+                    dynamic_anchors[str(anchor_name)] = SceneAnchorSpec(
+                        name=str(anchor_name),
+                        pos=pos,  # type: ignore[arg-type]
+                        quat_xyzw=quat,  # type: ignore[arg-type]
+                        role=str(raw_anchor.get("role", "generic")),
+                        description=f"Measured in-room anchor from RoboCasa365 preset {preset!r}.",
+                    )
             _, lights = build_presentation_bundle("clean-lab", artifact_paths={})
             return SceneBuildResult(
                 usd_cfg=UsdImportCfg(
@@ -349,6 +367,7 @@ class RobocasaKitchenSceneProvider:
                 ),
                 lights=lights,
                 camera_eye_target=cam,
+                anchors=dynamic_anchors,
                 regions=spec.region_map(),
                 fingerprint=spec.fingerprint(
                     params=resolved,
@@ -684,41 +703,12 @@ class RobocasaKitchenSceneProvider:
         options: SceneBuildOptions,
         output_dir: Path,
     ) -> Path:
-        if artifacts.metadata.get("task_preset") != "modular_kitchen":
-            from embodichain.lab.sim.scene import SceneFragment
-
-            meta = dict(artifacts.metadata.get("robocasa_meta", {}))
-            counter_h = 0.85
-            proxy_entities = [
-                make_counter_cfg(
-                    "main_counter",
-                    size=(1.8, 0.72, counter_h),
-                    center_xy=(0.0, 0.40),
-                )
-            ]
-            parents: dict[str, str] = {}
-            for item in meta.get("free_bodies", ())[:8]:
-                uid = str(item["uid"])
-                pos = item["pos"]
-                proxy_entities.append(
-                    make_static_box_cfg(
-                        uid,
-                        size=(0.07, 0.07, 0.09),
-                        init_pos=(float(pos[0]), float(pos[1]), float(pos[2])),
-                    )
-                )
-                proxy_entities[-1].body_type = "dynamic"
-                parents[uid] = "main_counter"
-            fragment = SceneFragment(proxy_entities)
-            return export_fragment_to_gensim(
-                spec,
-                fragment,
-                output_dir=output_dir,
-                support_uid="main_counter",
-                parent_by_uid=parents,
-                metadata={
-                    "source_robocasa_preset": artifacts.metadata.get("task_preset")
-                },
+        task_preset = str(artifacts.metadata.get("task_preset", "modular_kitchen"))
+        if task_preset != "modular_kitchen":
+            raise ValueError(
+                f"Converted RoboCasa365 USD preset {task_preset!r} cannot be exported "
+                "as a portable or editable GenSim scene_export/ bundle; load the "
+                "converted USD directly or select task_preset='modular_kitchen'."
             )
 
         build = self.build_scene(spec, artifacts=artifacts, options=options)

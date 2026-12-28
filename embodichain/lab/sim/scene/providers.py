@@ -49,46 +49,10 @@ def _default_data_root(data_root: Path | None) -> Path:
     return Path(EMBODICHAIN_DEFAULT_DATA_ROOT).expanduser().resolve()
 
 
-def _asset_cache_prefix(asset_name: str) -> str:
-    from embodichain.data import get_data_class
-
-    asset_cls = get_data_class(asset_name)
-    if asset_cls is None:
-        return asset_name
-    return str(getattr(asset_cls, "cache_prefix", asset_cls.__name__))
-
-
 def _resolve_subpath(subpath: str, *, data_root: Path, prepare: bool) -> Path:
-    candidate = Path(subpath).expanduser()
-    if candidate.is_absolute():
-        if candidate.exists():
-            return candidate.resolve()
-        raise FileNotFoundError(f"Scene asset path does not exist: {candidate}")
-    parts = Path(subpath).parts
-    if not parts:
-        raise ValueError("Asset subpath cannot be empty.")
-    asset_name = parts[0]
-    rel = Path(*parts[1:]) if len(parts) > 1 else Path()
-    expected = data_root / "extract" / _asset_cache_prefix(asset_name) / rel
-    if expected.exists():
-        return expected.resolve()
-    if not prepare:
-        raise FileNotFoundError(
-            f"Scene asset {subpath!r} is not cached under {data_root}. "
-            "Run 'embodichain playground scene prepare <scene_id>' or omit --offline."
-        )
-    from embodichain.data import get_data_class
+    from embodichain.data.dataset import _resolve_data_subpath
 
-    asset_cls = get_data_class(asset_name)
-    if asset_cls is None:
-        raise FileNotFoundError(f"Unknown data asset {asset_name!r} for {subpath!r}.")
-    dataset = asset_cls(data_root=str(data_root))
-    resolved = Path(dataset.extract_dir) / rel
-    if not resolved.exists():
-        raise FileNotFoundError(
-            f"Prepared data asset {asset_name!r} did not contain {rel.as_posix()!r}."
-        )
-    return resolved.resolve()
+    return _resolve_data_subpath(subpath, data_root=data_root, download=prepare)
 
 
 def default_scene_lights() -> tuple[Any, ...]:
@@ -217,6 +181,47 @@ class UsdSceneProvider:
         )
 
 
+def _resolve_asset_json_usd_entrypoint(root: Path) -> Path | None:
+    """Resolve a declared AssetRevision USD entrypoint from ``asset.json``."""
+    asset_json = root / "asset.json"
+    if not asset_json.is_file():
+        return None
+    metadata = json.loads(asset_json.read_text(encoding="utf-8"))
+    entries = {
+        item["entrypoint"]
+        for item in metadata.get("representations", ())
+        if isinstance(item, Mapping)
+        and item.get("entrypoint")
+        and Path(str(item["entrypoint"])).suffix.lower()
+        in {".usd", ".usda", ".usdc", ".usdz"}
+    }
+    if len(entries) != 1:
+        raise ValueError("USD scene package requires one declared USD entrypoint.")
+    entrypoint = (root / entries.pop()).resolve(strict=True)
+    if not entrypoint.is_relative_to(root.resolve()):
+        raise ValueError("USD scene entrypoint must remain inside its package.")
+    return entrypoint
+
+
+def _verify_gensim_editor_import(export_root: Path) -> tuple[bool, str | None]:
+    """Return whether GenSim's ``SceneExportImporter`` accepts ``export_root``."""
+    try:
+        from embodichain.gen_sim.scene_engine.pipeline.utils.scene_importer import (
+            SceneExportImporter,
+        )
+    except Exception as exc:
+        return False, f"SceneExportImporter unavailable: {exc}"
+    resolved = export_root.expanduser().resolve()
+    try:
+        SceneExportImporter(
+            output_root=resolved.parent,
+            scene_export_root=resolved,
+        ).read_scene_and_graph()
+    except Exception as exc:
+        return False, str(exc)
+    return True, None
+
+
 def _detect_gensim_layout(source: Path) -> tuple[str, Path]:
     """Identify whether ``source`` is ``scene_export``, ``scene_usd``, or ``scene_package``."""
     resolved = source.expanduser().resolve()
@@ -235,6 +240,9 @@ def _detect_gensim_layout(source: Path) -> tuple[str, Path]:
         return "scene_export", resolved
     if (resolved / "scene_export" / "scene_config.json").is_file():
         return "scene_export", resolved / "scene_export"
+    declared_entry = _resolve_asset_json_usd_entrypoint(resolved)
+    if declared_entry is not None:
+        return "scene_usd", declared_entry
     for usd_candidate in (
         resolved / "scene.usda",
         resolved / "scene.usdc",
@@ -250,8 +258,8 @@ def _detect_gensim_layout(source: Path) -> tuple[str, Path]:
     if (resolved / "scene_usd" / "scene_package.zip").is_file():
         return "scene_package_zip", resolved / "scene_usd" / "scene_package.zip"
     raise FileNotFoundError(
-        f"No GenSim scene_export/scene_config.json, scene_usd/scene.usd*, or "
-        f"scene_package.zip found under {resolved}."
+        f"No GenSim scene_export/scene_config.json, scene_usd/scene.usd*, "
+        f"asset.json USD entrypoint, or scene_package.zip found under {resolved}."
     )
 
 
@@ -276,9 +284,16 @@ def load_gensim_scene_spec(
     expansion_presets: list[SceneExpansionPresetSpec] = []
     support_uid: str | None = None
     parent_by_uid: dict[str, str] = {}
+    enable_ground_plane = mode == "scene_export"
 
     if mode == "scene_export":
         cfg = json.loads((target / "scene_config.json").read_text(encoding="utf-8"))
+        if "enable_ground_plane" in cfg and cfg["enable_ground_plane"] is not None:
+            enable_ground_plane = bool(cfg["enable_ground_plane"])
+        elif isinstance(cfg.get("metadata"), Mapping) and (
+            "enable_ground_plane" in cfg["metadata"]
+        ):
+            enable_ground_plane = bool(cfg["metadata"]["enable_ground_plane"])
         graph_file = target / "scene_graph.json"
         graph = (
             json.loads(graph_file.read_text(encoding="utf-8"))
@@ -390,7 +405,7 @@ def load_gensim_scene_spec(
                 )
             )
         entry_path = str((target / "scene_config.json").resolve())
-        supports_editable = True
+        supports_editable, _ = _verify_gensim_editor_import(target)
     else:
         anchors.append(
             SceneAnchorSpec(
@@ -423,7 +438,7 @@ def load_gensim_scene_spec(
         runtime=SceneRuntimeSpec(
             physics_backends=("default", "newton"),
             default_physics_backend="newton",
-            enable_ground_plane=(mode == "scene_export"),
+            enable_ground_plane=enable_ground_plane,
             default_seed=0,
         ),
         anchors=tuple(anchors),
@@ -496,11 +511,44 @@ class GenSimSceneProvider:
             raise ValueError(f"GenSim scene {spec.scene_id!r} missing gensim_path.")
         mode, target = _detect_gensim_layout(Path(str(raw_path)))
         if mode == "scene_package_zip":
-            extract_dir = Path(tempfile.mkdtemp(prefix="embodichain_gensim_pkg_"))
             with zipfile.ZipFile(target, "r") as zf:
-                zf.extractall(extract_dir)
-            sub_mode, sub_target = _detect_gensim_layout(extract_dir)
-            mode, target = sub_mode, sub_target
+                names = set(zf.namelist())
+            has_asset_json = "asset.json" in names
+            has_scene_config = any(
+                name == "scene_config.json" or name.endswith("/scene_config.json")
+                for name in names
+            )
+            if has_asset_json:
+                # Validate via the SDK's standard AssetRevision reader and keep
+                # the .zip itself as the USD source so SimulationManager.add_usd()
+                # keeps the extracted package alive through import and cleans up.
+                from embodichain.lab.sim.cfg import UsdImportCfg, UsdSourceCfg
+                from embodichain.lab.sim.spawn._usd_scene import _open_usd_scene_source
+
+                probe = UsdImportCfg(
+                    name=spec.scene_id.replace("-", "_"),
+                    source=UsdSourceCfg(file_path=str(target)),
+                )
+                with _open_usd_scene_source(probe) as resolved_usd:
+                    entrypoint_name = Path(resolved_usd.source.file_path).name
+                return PreparedSceneArtifacts(
+                    data_root=root,
+                    paths={"usd": target},
+                    metadata={
+                        "gensim_mode": mode,
+                        "package_entrypoint": entrypoint_name,
+                    },
+                )
+            if has_scene_config:
+                extract_dir = Path(tempfile.mkdtemp(prefix="embodichain_gensim_pkg_"))
+                with zipfile.ZipFile(target, "r") as zf:
+                    zf.extractall(extract_dir)
+                mode, target = _detect_gensim_layout(extract_dir)
+            else:
+                raise FileNotFoundError(
+                    f"GenSim scene package {target} contains neither an AssetRevision "
+                    "asset.json nor a portable scene_config.json."
+                )
         if mode == "scene_export":
             paths = {"scene_config": target / "scene_config.json"}
             if (target / "scene_graph.json").is_file():
@@ -534,6 +582,7 @@ class GenSimSceneProvider:
         from embodichain.lab.sim.cfg import (
             ArticulationCfg,
             ArticulationRootPropertiesCfg,
+            JointDrivePropertiesCfg,
             RigidBodyPhysicsCfg,
             RigidObjectCfg,
             VisualElementCfg,
@@ -574,8 +623,8 @@ class GenSimSceneProvider:
                 scale = np.asarray(
                     entry.get("body_scale", (1.0, 1.0, 1.0)), dtype=np.float64
                 )
-                verts_yup = np.asarray(loaded.vertices, dtype=np.float64) * scale
-                verts_zup = verts_yup[:, [0, 2, 1]] * np.array([1.0, -1.0, 1.0])
+                verts_yup = np.asarray(loaded.vertices, dtype=np.float64)
+                verts_zup = verts_yup[:, [0, 2, 1]] * np.array([1.0, -1.0, 1.0]) * scale
                 faces = np.asarray(loaded.faces, dtype=np.int32)
                 bmin, bmax = verts_zup.min(axis=0), verts_zup.max(axis=0)
                 zup_half_extents[uid] = (
@@ -619,15 +668,61 @@ class GenSimSceneProvider:
 
         for entry in scene_cfg.get("articulation", ()):
             uid = str(entry["uid"])
+            raw_fpath = str(entry["fpath"])
+            artic_path = Path(raw_fpath).expanduser()
+            if not artic_path.is_absolute():
+                artic_path = (export_root / artic_path).resolve()
+            else:
+                artic_path = artic_path.resolve()
+            if not artic_path.is_file():
+                raise FileNotFoundError(
+                    f"Missing GenSim articulation asset {raw_fpath!r} for {uid!r} "
+                    f"under {export_root}."
+                )
+            root_props = (
+                ArticulationRootPropertiesCfg.from_dict(entry["root_props"])
+                if isinstance(entry.get("root_props"), Mapping)
+                else ArticulationRootPropertiesCfg(
+                    fixed_base=bool(entry.get("fixed_base", True))
+                )
+            )
+            joint_drive_props = (
+                JointDrivePropertiesCfg.from_dict(entry["joint_drive_props"])
+                if isinstance(entry.get("joint_drive_props"), Mapping)
+                else None
+            )
+            attrs = (
+                RigidBodyPhysicsCfg.from_dict(entry["attrs"])
+                if isinstance(entry.get("attrs"), Mapping) and entry["attrs"]
+                else RigidBodyPhysicsCfg()
+            )
+            init_qpos = (
+                [float(v) for v in entry["init_qpos"]]
+                if entry.get("init_qpos") is not None
+                else None
+            )
+            init_qpos_joint_names = (
+                tuple(str(name) for name in entry["init_qpos_joint_names"])
+                if entry.get("init_qpos_joint_names") is not None
+                else None
+            )
+            body_scale = (
+                tuple(float(v) for v in entry["body_scale"])
+                if entry.get("body_scale") is not None
+                else (1.0, 1.0, 1.0)
+            )
             entities_by_uid[uid] = ArticulationCfg(
                 uid=uid,
-                fpath=str(entry["fpath"]),
-                asset_physics_mode="overlay",
-                root_props=ArticulationRootPropertiesCfg(
-                    fixed_base=bool(entry.get("fixed_base", True))
-                ),
+                fpath=str(artic_path),
+                asset_physics_mode=str(entry.get("asset_physics_mode", "overlay")),
+                body_scale=body_scale,
+                root_props=root_props,
+                joint_drive_props=joint_drive_props,
+                attrs=attrs,
                 init_pos=tuple(float(v) for v in entry["init_pos"]),
                 init_rot=tuple(float(v) for v in entry["init_rot"]),
+                init_qpos=init_qpos,
+                init_qpos_joint_names=init_qpos_joint_names,
             )
             ordered_uids.append(uid)
 
@@ -674,12 +769,12 @@ class GenSimSceneProvider:
             extents_xy[uid] = half
             bounds_xy[uid] = (
                 (
-                    spos[0] - max(shx - half[0] - 0.02, 0.02),
-                    spos[1] - max(shy - half[1] - 0.02, 0.02),
+                    spos[0] - max(shx - 0.02, 0.02),
+                    spos[1] - max(shy - 0.02, 0.02),
                 ),
                 (
-                    spos[0] + max(shx - half[0] - 0.02, 0.02),
-                    spos[1] + max(shy - half[1] - 0.02, 0.02),
+                    spos[0] + max(shx - 0.02, 0.02),
+                    spos[1] + max(shy - 0.02, 0.02),
                 ),
             )
         anchors = {a.name: a.to_matrix() for a in spec.anchors}

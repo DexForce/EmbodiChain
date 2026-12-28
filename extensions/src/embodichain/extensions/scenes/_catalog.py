@@ -611,7 +611,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         ),
         "source": "official",
         "status": "verified",
-        "supports_editable_gensim": True,
+        "supports_editable_gensim": False,
         "provider_config": {
             "camera_eye": [2.15, -2.55, 2.25],
             "camera_target": [-0.05, 0.0, 0.78],
@@ -895,6 +895,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
                 "has_collider": True,
                 "role": "storage",
                 "source_asset": "Drawer/model_split_links_with_inertials.urdf",
+                "when_params": {"include_drawer": True},
                 "control_hints": (
                     {
                         "joint_name": "cabinet_to_drawer",
@@ -982,7 +983,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         ),
         "source": "official",
         "status": "verified",
-        "supports_editable_gensim": True,
+        "supports_editable_gensim": False,
         "provider_config": {
             "camera_eye": [1.15, -1.25, 1.65],
             "camera_target": [0.15, 0.25, 0.72],
@@ -1213,7 +1214,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         ),
         "source": "official",
         "status": "verified",
-        "supports_editable_gensim": True,
+        "supports_editable_gensim": False,
         "provider_config": {
             "camera_eye": [17.0, -18.5, 13.0],
             "camera_target": [0.0, 0.0, 0.25],
@@ -1425,7 +1426,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         ),
         "source": "official",
         "status": "verified",
-        "supports_editable_gensim": True,
+        "supports_editable_gensim": False,
         "presentation_packs": (
             {
                 "pack_id": "demo-studio",
@@ -1592,7 +1593,7 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         ),
         "source": "official",
         "status": "verified",
-        "supports_editable_gensim": True,
+        "supports_editable_gensim": False,
         "expansion_presets": (
             {
                 "preset_id": "pickup_cube",
@@ -1777,13 +1778,33 @@ SCENE_SPECS: dict[str, dict[str, Any]] = {
         "expansion_presets": (
             {
                 "preset_id": "four_bases_layout",
-                "description": "Sample seeded tabletop arrangements for the four support base groups.",
+                "description": "Sample seeded tabletop arrangements for the four support base groups and their supported objects.",
                 "support_uid": "table",
+                "parent_by_uid": {
+                    "serving_tray_001": "table",
+                    "bottle_001": "serving_tray_001",
+                    "mug_001": "serving_tray_001",
+                    "cutting_board_001": "table",
+                    "apple_001": "cutting_board_001",
+                    "orange_001": "cutting_board_001",
+                    "tray_001": "table",
+                    "cube_001": "tray_001",
+                    "cylinder_001": "tray_001",
+                    "saucer_001": "table",
+                    "mug_002": "saucer_001",
+                },
                 "movable_entity_ids": (
                     "serving_tray_001",
+                    "bottle_001",
+                    "mug_001",
                     "cutting_board_001",
+                    "apple_001",
+                    "orange_001",
                     "tray_001",
+                    "cube_001",
+                    "cylinder_001",
                     "saucer_001",
+                    "mug_002",
                 ),
                 "fixed_entity_ids": ("table",),
             },

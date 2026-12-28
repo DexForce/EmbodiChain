@@ -93,6 +93,7 @@ __all__ = [
     "ResolvedGymScene",
     "resolve_scene_for_gym",
     "SceneExpansionBundle",
+    "SceneExpansionCandidateSource",
     "prepare_scene_expansion",
 ]
 
@@ -163,6 +164,7 @@ _EXPORT_MODULES = {
     "ResolvedGymScene": "gym_adapter",
     "resolve_scene_for_gym": "gym_adapter",
     "SceneExpansionBundle": "expansion_bridge",
+    "SceneExpansionCandidateSource": "expansion_bridge",
     "prepare_scene_expansion": "expansion_bridge",
 }
 

@@ -177,3 +177,311 @@ def test_apply_scene_variant_to_fragment_updates_pose_physics_and_joints() -> No
     # Original fragment remains untouched.
     assert part.init_pos == (0.0, 0.0, 0.75)
     assert drawer.init_qpos is None
+
+
+def test_rotated_footprint_and_fallback_constraints_are_enforced() -> None:
+    """Sampler checks yaw-rotated bounds, validates fallback, and preserves fallback Z."""
+    # A (0.20, 0.01) bar in a [-0.20, 0.20] x [-0.01, 0.01] region cannot fit at 90 deg yaw.
+    impossible_yaw_spec = ConstrainedExpansionSpec(
+        scene_id="rotated-bar-test",
+        placements=(
+            EntityPlacementSpec(
+                entity_uid="bar",
+                nominal_pos=(0.0, 0.0, 0.5),
+                half_extents_xy=(0.20, 0.01),
+                region=PlanarRegionConstraint((-0.20, -0.01), (0.20, 0.01)),
+                yaw_range_rad=(math.pi * 0.5, math.pi * 0.5),
+            ),
+        ),
+        max_attempts_per_entity=8,
+    )
+    with pytest.raises(RuntimeError, match="exhausted"):
+        sample_constrained_variants(impossible_yaw_spec, seed=0, candidate_count=1)
+
+    # Overlapping fallback poses must NOT be silently emitted when pairwise clearance fails.
+    overlap_fallback_spec = ConstrainedExpansionSpec(
+        scene_id="overlap-fallback-test",
+        placements=(
+            EntityPlacementSpec(
+                entity_uid="a",
+                nominal_pos=(0.0, 0.0, 0.4),
+                half_extents_xy=(0.18, 0.18),
+                region=PlanarRegionConstraint((-0.20, -0.20), (0.20, 0.20)),
+                yaw_range_rad=(0.0, 0.0),
+                fallback_pos=(0.0, 0.0, 0.4),
+            ),
+            EntityPlacementSpec(
+                entity_uid="b",
+                nominal_pos=(0.0, 0.0, 0.4),
+                half_extents_xy=(0.18, 0.18),
+                region=PlanarRegionConstraint((-0.20, -0.20), (0.20, 0.20)),
+                yaw_range_rad=(0.0, 0.0),
+                fallback_pos=(0.0, 0.0, 0.4),
+            ),
+        ),
+        pairwise_clearance=MinPairwiseClearance(0.95, metric="euclidean"),
+        max_attempts_per_entity=8,
+    )
+    with pytest.raises(RuntimeError, match="exhausted"):
+        sample_constrained_variants(overlap_fallback_spec, seed=0, candidate_count=1)
+
+    # When fallback is valid and height_fn is omitted, fallback Z is preserved.
+    fb_z_spec = ConstrainedExpansionSpec(
+        scene_id="fallback-z-test",
+        placements=(
+            EntityPlacementSpec(
+                entity_uid="box",
+                nominal_pos=(0.0, 0.0, 0.25),
+                half_extents_xy=(0.05, 0.05),
+                region=PlanarRegionConstraint((-0.5, -0.5), (0.5, 0.5)),
+                exclusions=(PlanarBoxExclusion((-0.5, -0.5), (0.40, 0.5)),),
+                fallback_pos=(0.45, 0.0, 1.25),
+                yaw_range_rad=(0.0, 0.0),
+            ),
+        ),
+        max_attempts_per_entity=2,
+    )
+    # Exclude almost everything except fallback area (0.45, 0.0); Z must be 1.25 if fallback triggers.
+    res = sample_constrained_variants(
+        ConstrainedExpansionSpec(
+            scene_id="fallback-z-exact",
+            placements=(
+                EntityPlacementSpec(
+                    entity_uid="box",
+                    nominal_pos=(0.0, 0.0, 0.25),
+                    half_extents_xy=(0.0, 0.0),
+                    region=PlanarRegionConstraint((-1.0, -1.0), (1.0, 1.0)),
+                    exclusions=(PlanarBoxExclusion((-1.0, -1.0), (0.99999, 1.0)),),
+                    fallback_pos=(1.0, 0.0, 1.25),
+                    yaw_range_rad=(0.0, 0.0),
+                ),
+            ),
+            max_attempts_per_entity=2,
+        ),
+        seed=0,
+        candidate_count=1,
+    )
+    assert res.variants[0].pose_changes[0].arena_pose[2][3] == pytest.approx(1.25)
+    del fb_z_spec
+
+
+def test_apply_scene_variant_to_fragment_initializes_none_physics_groups() -> None:
+    """Mass-only and friction-only variants work on default RigidBodyPhysicsCfg()."""
+    from embodichain.lab.sim.scene.expansion import (
+        ScenePhysicsChange,
+        SceneVariant,
+    )
+
+    default_part = RigidObjectCfg(
+        uid="block",
+        shape=CubeCfg(size=[0.05, 0.05, 0.05]),
+        body_type="dynamic",
+        init_pos=(0.0, 0.0, 0.5),
+        attrs=RigidBodyPhysicsCfg(),
+    )
+    frag = SceneFragment([default_part])
+
+    mass_only = SceneVariant(
+        "s", 0, 0, (), physics_changes=(ScenePhysicsChange("block", mass=0.33),)
+    )
+    updated_mass = apply_scene_variant_to_fragment(frag, mass_only)
+    assert updated_mass.entities[0].attrs.mass_props.mass == pytest.approx(0.33)
+
+    fric_only = SceneVariant(
+        "s",
+        0,
+        1,
+        (),
+        physics_changes=(ScenePhysicsChange("block", static_friction=0.72),),
+    )
+    updated_fric = apply_scene_variant_to_fragment(frag, fric_only)
+    assert updated_fric.entities[
+        0
+    ].attrs.material_props.static_friction == pytest.approx(0.72)
+    assert updated_fric.entities[0].attrs.material_props.dynamic_friction is None
+
+    # Existing properties in the group are preserved when patching one field.
+    part_with_dyn = RigidObjectCfg(
+        uid="block",
+        shape=CubeCfg(size=[0.05, 0.05, 0.05]),
+        body_type="dynamic",
+        init_pos=(0.0, 0.0, 0.5),
+        attrs=RigidBodyPhysicsCfg.from_dict(
+            {"material_props": {"dynamic_friction": 0.4, "restitution": 0.2}}
+        ),
+    )
+    preserved = apply_scene_variant_to_fragment(
+        SceneFragment([part_with_dyn]), fric_only
+    )
+    assert preserved.entities[0].attrs.material_props.static_friction == pytest.approx(
+        0.72
+    )
+    assert preserved.entities[0].attrs.material_props.dynamic_friction == pytest.approx(
+        0.4
+    )
+    assert preserved.entities[0].attrs.material_props.restitution == pytest.approx(0.2)
+
+
+def test_apply_scene_variant_extras_preflights_all_targets_and_unsupported_physics() -> (
+    None
+):
+    """apply_scene_variant_extras validates every channel before any write."""
+    from types import SimpleNamespace
+    import torch
+
+    from embodichain.lab.sim.scene.expansion import (
+        SceneAssetSwapChange,
+        SceneJointInitChange,
+        ScenePhysicsChange,
+        SceneVariant,
+        apply_scene_variant_extras,
+    )
+
+    writes: list[tuple[str, str]] = []
+
+    class _FakeRigid:
+        body_type = "dynamic"
+
+        def __init__(self) -> None:
+            self.mass = torch.tensor([4.0, 4.0, 4.0, 4.0])
+            self.inertia = torch.ones(4, 3)
+            self.friction = torch.tensor([0.5, 0.5, 0.5, 0.5])
+            self.body_data = SimpleNamespace(
+                mass=self.mass,
+                inertia=self.inertia,
+                body_view=SimpleNamespace(is_ready=True),
+            )
+
+        def get_mass(self, *, env_ids: list[int]) -> torch.Tensor:
+            return self.mass[env_ids]
+
+        def get_inertia(self, *, env_ids: list[int]) -> torch.Tensor:
+            return self.inertia[env_ids]
+
+        def get_friction(self, *, env_ids: list[int]) -> torch.Tensor:
+            return self.friction[env_ids]
+
+        def set_mass(self, values: torch.Tensor, *, env_ids: list[int]) -> None:
+            writes.append(("mass", str(env_ids)))
+            self.mass[env_ids] = values
+
+        def set_inertia(self, values: torch.Tensor, *, env_ids: list[int]) -> None:
+            writes.append(("inertia", str(env_ids)))
+            self.inertia[env_ids] = values
+
+        def set_friction(self, values: torch.Tensor, *, env_ids: list[int]) -> None:
+            writes.append(("friction", str(env_ids)))
+            self.friction[env_ids] = values
+
+    class _FakeArtic:
+        joint_names = ("door_hinge",)
+
+        def __init__(self) -> None:
+            self.qpos = torch.zeros(4, 1)
+
+        def get_qpos(self) -> torch.Tensor:
+            return self.qpos
+
+        def set_qpos(
+            self,
+            qpos: torch.Tensor,
+            *,
+            env_ids: list[int],
+            joint_ids=None,
+            target: bool = False,
+        ) -> None:
+            del target
+            writes.append(("qpos", str(env_ids)))
+            if joint_ids is None:
+                self.qpos[env_ids] = qpos
+            else:
+                self.qpos[env_ids, joint_ids] = qpos
+
+    class _FakeSim:
+        device = torch.device("cpu")
+        physics_backend = "default"
+        num_envs = 4
+
+        def __init__(self) -> None:
+            self.rigid = {"a": _FakeRigid()}
+            self.artic = {"drawer": _FakeArtic()}
+
+        def get_rigid_object_uid_list(self) -> list[str]:
+            return list(self.rigid)
+
+        def get_articulation_uid_list(self) -> list[str]:
+            return list(self.artic)
+
+        def get_robot_uid_list(self) -> list[str]:
+            return []
+
+        def get_rigid_object(self, uid: str):
+            return self.rigid.get(uid)
+
+        def get_articulation(self, uid: str):
+            return self.artic.get(uid)
+
+    sim = _FakeSim()
+
+    # Unknown joint must fail BEFORE mass write mutates row 3.
+    bad_joint = SceneVariant(
+        "s",
+        0,
+        0,
+        (),
+        physics_changes=(ScenePhysicsChange("a", mass=0.3),),
+        joint_init_changes=(SceneJointInitChange("drawer", {"missing_joint": 0.2}),),
+    )
+    with pytest.raises(ValueError, match="missing_joint"):
+        apply_scene_variant_extras(sim, [bad_joint], env_ids=[3])
+    assert writes == []
+    assert float(sim.rigid["a"].mass[3]) == pytest.approx(4.0)
+
+    # Restitution-only or distinct static/dynamic friction must fail closed before writes.
+    restitution_only = SceneVariant(
+        "s", 0, 1, (), physics_changes=(ScenePhysicsChange("a", restitution=0.8),)
+    )
+    with pytest.raises(ValueError, match="restitution"):
+        apply_scene_variant_extras(sim, [restitution_only], env_ids=[3])
+    assert writes == []
+
+    split_friction = SceneVariant(
+        "s",
+        0,
+        2,
+        (),
+        physics_changes=(
+            ScenePhysicsChange("a", static_friction=0.9, dynamic_friction=0.4),
+        ),
+    )
+    with pytest.raises(ValueError, match="distinct static_friction"):
+        apply_scene_variant_extras(sim, [split_friction], env_ids=[3])
+    assert writes == []
+
+    # Asset swaps fail closed before any write.
+    swap_var = SceneVariant(
+        "s",
+        0,
+        3,
+        (),
+        physics_changes=(ScenePhysicsChange("a", mass=0.3),),
+        asset_swaps=(SceneAssetSwapChange("a", "slot", "alt_mesh"),),
+    )
+    with pytest.raises(ValueError, match="asset_swaps"):
+        apply_scene_variant_extras(sim, [swap_var], env_ids=[3])
+    assert writes == []
+
+    # Valid physics + joint patch succeeds and reports applied UIDs.
+    good = SceneVariant(
+        "s",
+        0,
+        4,
+        (),
+        physics_changes=(ScenePhysicsChange("a", mass=0.3, static_friction=0.7),),
+        joint_init_changes=(SceneJointInitChange("drawer", {"door_hinge": 0.5}),),
+    )
+    applied = apply_scene_variant_extras(sim, [good], env_ids=[3])
+    assert applied == {"physics": ("a",), "joints": ("drawer",)}
+    assert float(sim.rigid["a"].mass[3]) == pytest.approx(0.3)
+    assert float(sim.rigid["a"].friction[3]) == pytest.approx(0.7)
+    assert float(sim.artic["drawer"].qpos[3, 0]) == pytest.approx(0.5)

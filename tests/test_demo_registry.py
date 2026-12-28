@@ -176,3 +176,57 @@ def test_demo_manifest_loading_and_invalid_bindings(
     )
     with pytest.raises(ValueError, match="at least one of scene_id or policy_id"):
         dr.load_demo_manifest(bad_manifest)
+
+
+def test_demo_registry_case_insensitive_override_unloaded_and_mixed_rejection(
+    isolated_all_registries: dict[str, list[Any]],
+) -> None:
+    """Demo registry enforces single case-insensitive keys, effective payload, and mixed-mode guard."""
+    # Case-insensitive override replaces the prior entry so listing and lookup agree.
+    orig = dr.get_demo_spec("rp1-carry-step")
+    replacement = dr.DemoPresetSpec(
+        demo_id="RP1-CARRY-STEP",
+        title="Replaced RP1 Carry",
+        description=orig.description,
+        robot_id=orig.robot_id,
+        policy_id=orig.policy_id,
+        scenario=orig.scenario,
+        physics_backend=orig.physics_backend,
+        policy_overrides=orig.policy_overrides,
+        assumptions=orig.assumptions,
+    )
+    dr.register_demo_spec(replacement, override=True)
+    matching = [did for did in dr.list_demo_ids() if did.casefold() == "rp1-carry-step"]
+    assert matching == ["RP1-CARRY-STEP"]
+    assert dr.get_demo_spec("rp1-carry-step").title == "Replaced RP1 Carry"
+    assert dr.get_demo_spec("RP1-CARRY-STEP").title == "Replaced RP1 Carry"
+
+    # Both explicit payload_mass_kg=0 and unloaded=True invalidate the 1.5 kg assumption.
+    zero_mass = dr.validate_demo_preset(
+        "RP1-CARRY-STEP", policy_overrides={"payload_mass_kg": 0.0}
+    )
+    assert not zero_mass.valid
+    assert "payload_mass_kg" in zero_mass.invalidated_assumptions
+
+    unloaded = dr.validate_demo_preset(
+        "RP1-CARRY-STEP", policy_overrides={"unloaded": True}
+    )
+    assert not unloaded.valid
+    assert "payload_mass_kg" in unloaded.invalidated_assumptions
+
+    # Mixed policy_id + scene_id / anchor presets fail closed until composition is supported.
+    mixed = dr.DemoPresetSpec(
+        demo_id="mixed-invalid-demo",
+        title="Mixed Invalid Demo",
+        description="Combines policy_id with scene_id and anchor.",
+        robot_id="MicroDuck",
+        policy_id="microduck-walking",
+        scene_id="locomotion-terrain-course",
+        anchor="robot_spawn_origin",
+        physics_backend="newton",
+    )
+    mixed_check = dr.validate_demo_preset(mixed)
+    assert not mixed_check.valid
+    assert any(
+        "combines policy" in r and "scene/anchor" in r for r in mixed_check.reasons
+    )

@@ -101,6 +101,9 @@ class SimulationSceneInitialState:
     _states: tuple[_EntityInitialState, ...] = field(repr=False)
     _owner: object = field(repr=False, compare=False)
     _env_id: int = field(repr=False, compare=False)
+    _applied_physics: tuple[tuple[str, float, float], ...] = field(
+        default=(), repr=False
+    )
 
     def __post_init__(self) -> None:
         if type(self._env_id) is not int or self._env_id < 0:
@@ -147,13 +150,19 @@ class SimulationSceneInitialState:
             JSON-compatible poses, velocities, joint/controller state and scene
             provenance. Native handles and temporary environment IDs are absent.
         """
-        return {
+        out: dict[str, object] = {
             "schema": "simulation-scene-initial/v1",
             "parent_scene_id": self.parent_scene_id,
             "physics_backend": self.physics_backend,
             "step_dt": self.step_dt,
             "entities": [asdict(state) for state in self._states],
         }
+        if self._applied_physics:
+            out["applied_physics"] = [
+                {"uid": uid, "mass": mass, "friction": friction}
+                for uid, mass, friction in self._applied_physics
+            ]
+        return out
 
 
 class SimulationSceneExpansionHost:
@@ -219,6 +228,7 @@ class SimulationSceneExpansionHost:
         self._initial_states: Mapping[int, SimulationSceneInitialState] | None = None
         self._topology = self._describe_entities()
         self._physical_properties = self._measure_physical_properties()
+        self._active_physics_baseline: object | None = None
 
     @property
     def initial_states(self) -> Mapping[int, SimulationSceneInitialState] | None:
@@ -266,8 +276,21 @@ class SimulationSceneExpansionHost:
             self._topology,
         )
 
+    def _restore_active_physics_baseline(self) -> None:
+        if self._active_physics_baseline is not None:
+            from embodichain.lab.sim.scene.physics import restore_rigid_physics
+
+            restore_rigid_physics(self._view, self._active_physics_baseline)
+            self._active_physics_baseline = None
+
     def capture_initial_states(
-        self, *, parent_scene_ids: Mapping[int, str]
+        self,
+        *,
+        parent_scene_ids: Mapping[int, str],
+        _check_physical_properties: bool = True,
+        _applied_physics_by_row: (
+            Mapping[int, tuple[tuple[str, float, float], ...]] | None
+        ) = None,
     ) -> Mapping[int, SimulationSceneInitialState]:
         """Capture every supported physical entity without advancing physics.
 
@@ -287,7 +310,8 @@ class SimulationSceneExpansionHost:
         ):
             raise ValueError("parent_scene_ids must contain nonempty stripped strings")
         self._check_topology()
-        self._check_physical_properties()
+        if _check_physical_properties:
+            self._check_physical_properties()
         physical = capture_state(self._view)
         snapshots = {}
         for row, states in zip(physical.env_ids, physical.batches, strict=True):
@@ -298,6 +322,7 @@ class SimulationSceneExpansionHost:
                 states,
                 self._owner,
                 row,
+                tuple((_applied_physics_by_row or {}).get(row, ())),
             )
             snapshot.initial_state_id
             snapshots[row] = snapshot
@@ -424,6 +449,7 @@ class SimulationSceneExpansionHost:
             if self._settling.mode != "convergence":
                 raise ValueError("settling must explicitly select convergence mode")
             self._settling.__post_init__()
+        self._restore_active_physics_baseline()
         parent_ids = {row: variant.parent_scene_id for row, variant in variants.items()}
         self.capture_initial_states(parent_scene_ids=parent_ids)
         changes = {
@@ -439,10 +465,61 @@ class SimulationSceneExpansionHost:
         for row, change in changes.items():
             _preflight_changes(SceneView(self._env.sim, env_ids=(row,)), change)
 
+        ordered_variants = tuple(variants[row] for row in self._view.env_ids)
+        has_extras = any(
+            variant.physics_changes or variant.joint_init_changes or variant.asset_swaps
+            for variant in ordered_variants
+        )
+        phys_uids = tuple(
+            sorted(
+                {
+                    change.entity_uid
+                    for variant in ordered_variants
+                    for change in variant.physics_changes
+                }
+            )
+        )
+        if has_extras:
+            from embodichain.lab.sim.scene.expansion.constraints import (
+                _preflight_variant_extras,
+            )
+
+            _preflight_variant_extras(
+                self._env.sim, ordered_variants, env_ids=self._view.env_ids
+            )
+
         def prepare() -> Mapping[int, ScenePreparationResult]:
             self._check_topology()
+            self._restore_active_physics_baseline()
             self._check_physical_properties()
             apply_changes_batch(self._view, changes)
+            applied_physics_by_row: dict[int, tuple[tuple[str, float, float], ...]] = {}
+            if has_extras:
+                from embodichain.lab.sim.scene.expansion.constraints import (
+                    apply_scene_variant_extras,
+                )
+                from embodichain.lab.sim.scene.physics import capture_rigid_physics
+
+                if phys_uids:
+                    self._active_physics_baseline = capture_rigid_physics(
+                        self._view, phys_uids
+                    )
+                applied = apply_scene_variant_extras(
+                    self._env.sim, ordered_variants, env_ids=self._view.env_ids
+                )
+                if applied["physics"]:
+                    measured = capture_rigid_physics(self._view, applied["physics"])
+                    for row_idx, (row, var) in enumerate(
+                        zip(self._view.env_ids, ordered_variants, strict=True)
+                    ):
+                        row_phys_uids = {pc.entity_uid for pc in var.physics_changes}
+                        if not row_phys_uids:
+                            continue
+                        applied_physics_by_row[row] = tuple(
+                            (uid, float(masses[row_idx]), float(frics[row_idx]))
+                            for uid, masses, _, frics in measured.bodies
+                            if uid in row_phys_uids
+                        )
             self._settling_report = None
             if self._settling is not None:
                 self._settling_report = settle_scene(
@@ -454,7 +531,11 @@ class SimulationSceneExpansionHost:
                 self._env.sim.update(step=self._settle_steps)
             self._after_state_write()
             return self._result(
-                self.capture_initial_states(parent_scene_ids=parent_ids)
+                self.capture_initial_states(
+                    parent_scene_ids=parent_ids,
+                    _check_physical_properties=not bool(applied_physics_by_row),
+                    _applied_physics_by_row=applied_physics_by_row,
+                )
             )
 
         return self._run_reset(prepare)
@@ -496,17 +577,68 @@ class SimulationSceneExpansionHost:
                     "Snapshot backend/control period differs from the environment"
                 )
         physical = self._physical_state(snapshots)
+        self._restore_active_physics_baseline()
         self._check_physical_properties()
         _preflight_restore(self._view, physical, qpos_tolerance=1e-4)
 
         def prepare() -> Mapping[int, ScenePreparationResult]:
+            self._restore_active_physics_baseline()
             self._check_physical_properties()
             restore_state(self._view, physical, qpos_tolerance=1e-4)
+            applied_physics_by_row: dict[int, tuple[tuple[str, float, float], ...]] = {}
+            phys_uids = tuple(
+                sorted(
+                    {
+                        uid
+                        for snapshot in snapshots.values()
+                        for uid, _, _ in snapshot._applied_physics
+                    }
+                )
+            )
+            if phys_uids:
+                from embodichain.lab.sim.scene.physics import (
+                    apply_rigid_physics,
+                    capture_rigid_physics,
+                )
+
+                baseline = capture_rigid_physics(self._view, phys_uids)
+                self._active_physics_baseline = baseline
+                base_mass = {uid: masses for uid, masses, _, _ in baseline.bodies}
+                base_fric = {uid: frics for uid, _, _, frics in baseline.bodies}
+                mass_scale: dict[str, torch.Tensor] = {}
+                friction: dict[str, torch.Tensor] = {}
+                for uid in phys_uids:
+                    scales = [1.0] * len(self._view.env_ids)
+                    frics = list(base_fric[uid])
+                    for row_idx, row in enumerate(self._view.env_ids):
+                        for p_uid, p_mass, p_fric in snapshots[row]._applied_physics:
+                            if p_uid == uid:
+                                scales[row_idx] = float(p_mass) / float(
+                                    base_mass[uid][row_idx]
+                                )
+                                frics[row_idx] = float(p_fric)
+                    mass_scale[uid] = torch.tensor(
+                        scales, dtype=torch.float32, device=self._env.sim.device
+                    )
+                    friction[uid] = torch.tensor(
+                        frics, dtype=torch.float32, device=self._env.sim.device
+                    )
+                apply_rigid_physics(
+                    self._view, baseline, mass_scale=mass_scale, friction=friction
+                )
+                measured = capture_rigid_physics(self._view, phys_uids)
+                for row_idx, row in enumerate(self._view.env_ids):
+                    applied_physics_by_row[row] = tuple(
+                        (uid, float(masses[row_idx]), float(frics[row_idx]))
+                        for uid, masses, _, frics in measured.bodies
+                    )
             self._after_state_write()
             actual = self.capture_initial_states(
                 parent_scene_ids={
                     row: snapshot.parent_scene_id for row, snapshot in snapshots.items()
-                }
+                },
+                _check_physical_properties=not bool(applied_physics_by_row),
+                _applied_physics_by_row=applied_physics_by_row,
             )
             return self._result(actual, restored_from=snapshots)
 

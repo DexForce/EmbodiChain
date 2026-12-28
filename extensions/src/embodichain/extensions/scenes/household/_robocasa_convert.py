@@ -215,7 +215,21 @@ def strip_robot_from_mjcf(
 
 
 def _find_examples_robocasa_dir() -> Path | None:
-    """Locate ``examples/sim/robocasa365`` in the repository checkout if present."""
+    """Locate pinned RoboCasa365 inputs in source checkouts or wheel installs."""
+    try:
+        from embodichain.cli.run_example import _examples_root
+
+        examples_root = _examples_root()
+    except FileNotFoundError:
+        examples_root = None
+
+    if examples_root is not None:
+        candidate = examples_root / "sim" / "robocasa365"
+        if (candidate / "_sources.py").is_file() and (
+            candidate / "_prepare.py"
+        ).is_file():
+            return candidate
+
     here = Path(__file__).resolve()
     for parent in here.parents:
         candidate = parent / "examples" / "sim" / "robocasa365"

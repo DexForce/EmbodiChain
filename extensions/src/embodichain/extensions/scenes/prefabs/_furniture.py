@@ -195,8 +195,15 @@ def make_microwave_articulation(
         ),
     }
     if abs(door_open_rad) > 1e-6:
-        # Microwave URDF has 4 scalar joints; door_hinge is the first joint.
+        # Bind opening angle explicitly by joint name so backend joint order cannot
+        # assign the door angle to button_joint.
         kwargs["init_qpos"] = [float(door_open_rad), 0.0, 0.0, 0.0]
+        kwargs["init_qpos_joint_names"] = (
+            "door_hinge",
+            "turntable_joint",
+            "knob_joint",
+            "button_joint",
+        )
     return ArticulationCfg(**kwargs)
 
 

@@ -89,7 +89,7 @@ class SceneRunOptions:
     presentation: bool | None = None
     presentation_pack: str | None = None
     num_envs: int = 1
-    check_reset: bool = False
+    check_reset: bool | None = None
     report_path: Path | None = None
     screenshot_path: Path | None = None
     resolution: tuple[int, int] = (1280, 720)
@@ -99,6 +99,10 @@ class SceneRunOptions:
     auto_prepare: bool = True
     viser_host: str = "127.0.0.1"
     viser_port: int = 8080
+    viser_fps: float | None = None
+    viser_image_fps: float | None = None
+    viser_soft_body_fps: float | None = None
+    viser_env_ids: tuple[int | str, ...] | list[int | str] | None = None
     web_port: int | None = None
     web_fps: float | None = None
     scene_overrides: dict[str, Any] = field(default_factory=dict)
@@ -366,13 +370,42 @@ def _inspect_portable_export_dependencies(config_path: Path) -> list[str]:
             fpath = item.get("shape", {}).get("fpath")
             if not isinstance(fpath, str) or not fpath:
                 continue
-            target = (export_root / fpath).resolve()
+            ref = Path(fpath)
+            if ref.is_absolute():
+                errors.append(
+                    f"{config_path.name} asset {fpath!r} must be relative to {export_root}."
+                )
+                continue
+            target = (export_root / ref).resolve()
             if not target.is_relative_to(export_root):
                 errors.append(
                     f"{config_path.name} asset {fpath!r} escapes export root {export_root}."
                 )
             elif not target.is_file():
                 errors.append(f"{config_path.name} references missing asset {fpath!r}.")
+    for item in payload.get("articulation", ()):
+        for field_name in ("fpath", "proxy_glb_fpath"):
+            fpath = item.get(field_name)
+            if not isinstance(fpath, str) or not fpath:
+                continue
+            ref = Path(fpath)
+            if ref.is_absolute():
+                errors.append(
+                    f"{config_path.name} articulation {field_name} {fpath!r} "
+                    f"must be relative to {export_root}."
+                )
+                continue
+            target = (export_root / ref).resolve()
+            if not target.is_relative_to(export_root):
+                errors.append(
+                    f"{config_path.name} articulation {field_name} {fpath!r} "
+                    f"escapes export root {export_root}."
+                )
+            elif not target.is_file():
+                errors.append(
+                    f"{config_path.name} articulation {field_name} references "
+                    f"missing asset {fpath!r}."
+                )
     return errors
 
 
@@ -413,8 +446,10 @@ def _build_scene_sim_cfg(
 
     visualization = None
     if options.viser or options.web:
+        from embodichain.lab.visualization.cfg import VisualizationCfg
         from embodichain.lab.visualization.cli import visualization_cfg_from_args
 
+        vis_defaults = VisualizationCfg()
         vis_args = argparse.Namespace(
             web=options.web,
             viser=options.viser,
@@ -422,10 +457,24 @@ def _build_scene_sim_cfg(
             web_fps=options.web_fps,
             viser_host=options.viser_host,
             viser_port=options.viser_port,
-            viser_fps=15.0,
-            viser_image_fps=2.0,
-            viser_soft_body_fps=5.0,
-            viser_env_ids=[0],
+            viser_fps=(
+                vis_defaults.scene_fps
+                if options.viser_fps is None
+                else options.viser_fps
+            ),
+            viser_image_fps=(
+                vis_defaults.sensor_image_fps
+                if options.viser_image_fps is None
+                else options.viser_image_fps
+            ),
+            viser_soft_body_fps=(
+                vis_defaults.soft_body_fps
+                if options.viser_soft_body_fps is None
+                else options.viser_soft_body_fps
+            ),
+            viser_env_ids=(
+                [0] if options.viser_env_ids is None else list(options.viser_env_ids)
+            ),
         )
         visualization = visualization_cfg_from_args(vis_args)
 
@@ -656,17 +705,20 @@ class DirectSceneSession(AbstractContextManager):
             sim.prepare()
             if self._options.needs_rendering:
                 sim.sync_render_state()
+            self._sim = sim
+            self._build = build
+            self._imported = imported
+            if build.usd_cfg is None:
+                self._initial_state = self._capture_physical_state()
+            else:
+                self._initial_state = None
         except BaseException as error:
+            self._sim = None
+            self._build = None
+            self._imported = None
+            self._initial_state = None
             sim._close_after_failure(error)
             raise
-
-        self._sim = sim
-        self._build = build
-        self._imported = imported
-        if build.usd_cfg is None:
-            self._initial_state = self._capture_physical_state()
-        else:
-            self._initial_state = None
 
     def start(self) -> None:
         """Prepare assets and initialize the owned SimulationManager."""
@@ -863,35 +915,90 @@ class DirectSceneSession(AbstractContextManager):
         second_entities = _describe_live_entities(self._sim, self._imported)
         second_state = self._capture_physical_state()
 
-        same_count = len(first_entities) == len(second_entities)
+        if first_state is None or second_state is None:
+            checks.append(
+                {
+                    "name": "scene.deterministic_reset",
+                    "status": "unverified",
+                    "message": (
+                        "USD scene reset could not be verified because one or both "
+                        "physical state snapshots were unavailable."
+                    ),
+                    "metrics": {
+                        "entity_count": float(len(second_entities)),
+                    },
+                }
+            )
+            return False, checks
+
+        pose_tol_m = 1e-4
+        quat_tol = 1e-3
+        qpos_tol = 1e-3
+        same_topology = len(first_entities) == len(second_entities) and len(
+            first_state.batches
+        ) == len(second_state.batches)
         max_pose_diff = 0.0
-        if first_state is not None and second_state is not None:
-            for b1, b2 in zip(first_state.batches, second_state.batches, strict=True):
+        max_quat_diff = 0.0
+        max_qpos_diff = 0.0
+        diverged: list[str] = []
+        if same_topology:
+            for env_idx, (b1, b2) in enumerate(
+                zip(first_state.batches, second_state.batches, strict=True)
+            ):
                 if len(b1) != len(b2):
-                    same_count = False
+                    same_topology = False
                     break
                 for r1, r2 in zip(b1, b2, strict=True):
-                    if r1.uid != r2.uid:
-                        same_count = False
+                    if (
+                        r1.uid != r2.uid
+                        or r1.joint_names != r2.joint_names
+                        or len(r1.qpos) != len(r2.qpos)
+                    ):
+                        same_topology = False
                         break
-                    diff = max(
+                    p_diff = max(
                         abs(a - b)
                         for a, b in zip(r1.pose[:3], r2.pose[:3], strict=True)
                     )
-                    max_pose_diff = max(max_pose_diff, diff)
-        passed = restored_ok and same_count and max_pose_diff <= 1e-4
+                    q2 = r2.pose[3:]
+                    if sum(a * b for a, b in zip(r1.pose[3:], q2, strict=True)) < 0.0:
+                        q2 = tuple(-v for v in q2)
+                    q_diff = max(
+                        abs(a - b) for a, b in zip(r1.pose[3:], q2, strict=True)
+                    )
+                    j_diff = max(
+                        (abs(a - b) for a, b in zip(r1.qpos, r2.qpos, strict=True)),
+                        default=0.0,
+                    )
+                    max_pose_diff = max(max_pose_diff, p_diff)
+                    max_quat_diff = max(max_quat_diff, q_diff)
+                    max_qpos_diff = max(max_qpos_diff, j_diff)
+                    if p_diff > pose_tol_m or q_diff > quat_tol or j_diff > qpos_tol:
+                        diverged.append(f"env{env_idx}:{r1.uid}")
+                if not same_topology:
+                    break
+        passed = restored_ok and same_topology and not diverged
         checks.append(
             {
                 "name": "scene.deterministic_reset",
                 "status": "passed" if passed else "failed",
                 "message": (
-                    "USD scene reload reproduced entity topology and physical poses."
+                    "USD scene reload reproduced entity topology, poses, orientations, "
+                    "and articulation joints across all environments."
                     if passed
-                    else f"USD scene reload diverged (same_count={same_count}, max_pose_diff={max_pose_diff:.6f})."
+                    else (
+                        f"USD scene reload diverged on {diverged} "
+                        f"(same_topology={same_topology}, max_pose_diff_m={max_pose_diff:.6f}, "
+                        f"max_quat_diff={max_quat_diff:.6f}, max_qpos_diff={max_qpos_diff:.6f})."
+                    )
                 ),
                 "metrics": {
                     "entity_count": float(len(second_entities)),
                     "max_pose_diff_m": float(max_pose_diff),
+                    "max_quat_diff": float(max_quat_diff),
+                    "max_qpos_diff": float(max_qpos_diff),
+                    "pose_tolerance_m": float(pose_tol_m),
+                    "qpos_tolerance": float(qpos_tol),
                 },
             }
         )
@@ -912,7 +1019,9 @@ class DirectSceneSession(AbstractContextManager):
         opts = self._options
         effective_simulate = opts.simulate if simulate is None else simulate
         effective_steps = opts.steps if steps is None else steps
-        effective_check_reset = opts.check_reset if check_reset is None else check_reset
+        effective_check_reset = (
+            bool(opts.check_reset) if check_reset is None else check_reset
+        )
 
         if effective_steps is not None and not effective_simulate:
             raise ValueError("steps requires simulate=True.")
@@ -1105,6 +1214,17 @@ def validate_scene_spec(
         options.use_presentation if options is not None else False
     )
 
+    compat = check_scene_compatibility(
+        spec,
+        physics_backend=effective_backend,
+        require_multi_env=effective_num_envs > 1,
+        presentation_pack=effective_pack,
+        params=effective_params or None,
+        mode=(options.mode if options is not None else None),
+    )
+    if not compat.compatible:
+        raise ValueError("; ".join(compat.reasons))
+
     # 1. Coordinate & unit conventions.
     coord_ok = spec.runtime.coordinate_frame == "Z-up" and spec.runtime.units == "m"
     checks.append(
@@ -1263,7 +1383,7 @@ def validate_scene_spec(
                 num_envs=effective_num_envs,
             )
             gym_ok = bool(gym_scene.simulation) and (
-                set(gym_scene.anchors) == {a.name for a in spec.anchors}
+                set(gym_scene.anchors) >= {a.name for a in spec.anchors}
             )
             checks.append(
                 {
@@ -1383,6 +1503,13 @@ def validate_scene_spec(
                         if cfg_path.is_file()
                         else [f"Missing {cfg_path}"]
                     )
+                    from embodichain.lab.sim.scene.providers import (
+                        _verify_gensim_editor_import,
+                    )
+
+                    editor_ok, editor_err = _verify_gensim_editor_import(written_dir)
+                    if not editor_ok and editor_err:
+                        export_errs.append(f"GenSim editor import failed: {editor_err}")
                     reloaded_spec = load_gensim_scene_spec(written_dir)
                     gs_provider = GenSimSceneProvider()
                     gs_artifacts = gs_provider.prepare(reloaded_spec, offline=True)
@@ -1394,14 +1521,16 @@ def validate_scene_spec(
                             needs_rendering=False,
                         ),
                     )
-                    roundtrip_ok = not export_errs and gs_build.fragment is not None
+                    roundtrip_ok = (
+                        not export_errs and editor_ok and gs_build.fragment is not None
+                    )
                     checks.append(
                         {
                             "name": "contract.gensim_export_roundtrip",
                             "status": "passed" if roundtrip_ok else "failed",
                             "message": (
                                 f"Exported editable GenSim bundle ({len(reloaded_spec.entities)} "
-                                "entities) and re-imported cleanly."
+                                "entities) verified by SceneExportImporter and GenSimSceneProvider."
                                 if roundtrip_ok
                                 else "; ".join(
                                     export_errs
@@ -1444,7 +1573,11 @@ def validate_scene_spec(
             check_reset=(
                 False
                 if spec.runtime.visual_only
-                else (True if base_opts.check_reset is False else base_opts.check_reset)
+                else (
+                    True
+                    if base_opts.check_reset is None
+                    else bool(base_opts.check_reset)
+                )
             ),
             data_root=data_root if data_root is not None else base_opts.data_root,
             offline=offline,
@@ -1537,35 +1670,62 @@ def validate_scene_spec(
                     }
                 )
                 checks.extend(dict(item) for item in runtime_result.checks)
-                if stepping_ok and runtime_result.deterministic_reset_passed:
+                if not run_opts.check_reset:
+                    checks.append(
+                        {
+                            "name": "scene.deterministic_reset",
+                            "status": "unverified",
+                            "message": (
+                                "Deterministic reset verification was skipped by caller "
+                                "(--no-check-reset / check_reset=False)."
+                            ),
+                            "metrics": {},
+                        }
+                    )
+                reset_verified = bool(
+                    run_opts.check_reset and runtime_result.deterministic_reset_passed
+                )
+                reset_unverified = (not run_opts.check_reset) or any(
+                    item.get("name") == "scene.deterministic_reset"
+                    and item.get("status") == "unverified"
+                    for item in runtime_result.checks
+                )
+                if stepping_ok and reset_verified:
                     evidence_observed["physical_stepping"] = "verified"
                 if effective_num_envs > 1:
-                    multi_ok = (
-                        stepping_ok
-                        and bool(runtime_result.deterministic_reset_passed)
-                        and batch_count == effective_num_envs
-                    )
+                    batches_ok = stepping_ok and batch_count == effective_num_envs
+                    if batches_ok and reset_verified:
+                        multi_status = "passed"
+                        multi_msg = (
+                            f"Verified batched stepping and reset across "
+                            f"{effective_num_envs} parallel environments."
+                        )
+                        evidence_observed["rl_readiness"] = "verified"
+                    elif batches_ok and reset_unverified:
+                        multi_status = "unverified"
+                        multi_msg = (
+                            f"Stepped {effective_num_envs} parallel environments cleanly, "
+                            "but reset verification was skipped or unavailable so RL readiness "
+                            "remains unverified."
+                        )
+                    else:
+                        multi_status = "failed"
+                        multi_msg = (
+                            f"Multi-env check failed (expected {effective_num_envs} "
+                            f"batches, observed {batch_count}, "
+                            f"reset_verified={reset_verified})."
+                        )
                     checks.append(
                         {
                             "name": "runtime.multi_env_rl_readiness",
-                            "status": "passed" if multi_ok else "failed",
-                            "message": (
-                                f"Verified batched stepping and reset across "
-                                f"{effective_num_envs} parallel environments."
-                                if multi_ok
-                                else (
-                                    f"Multi-env check failed (expected {effective_num_envs} "
-                                    f"batches, observed {batch_count})."
-                                )
-                            ),
+                            "status": multi_status,
+                            "message": multi_msg,
                             "metrics": {
                                 "num_envs": float(effective_num_envs),
                                 "observed_batches": float(batch_count),
                             },
                         }
                     )
-                    if multi_ok:
-                        evidence_observed["rl_readiness"] = "verified"
             if runtime_result.screenshot_path is not None:
                 shot_ok = (
                     runtime_result.screenshot_path.is_file()
@@ -1657,13 +1817,16 @@ def run_demo_playground(
         physics_backend if physics_backend is not None else spec.physics_backend
     )
     mode: str | None = None
-    if spec.policy_id is not None and policy_options is not None:
-        if policy_options.web:
-            mode = "web"
-        elif policy_options.viewer and not policy_options.headless:
-            mode = "viewer"
-        else:
-            mode = "headless"
+    if spec.policy_id is not None:
+        if scene_options is not None and scene_options.viser:
+            mode = "viser"
+        elif policy_options is not None:
+            if policy_options.web:
+                mode = "web"
+            elif policy_options.viewer and not policy_options.headless:
+                mode = "viewer"
+            else:
+                mode = "headless"
     elif spec.scene_id is not None and scene_options is not None:
         mode = scene_options.mode
 

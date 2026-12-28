@@ -406,8 +406,8 @@ class IndustrialAssemblyWorkbenchSceneProvider:
             pad = (hx + 0.015, hy + 0.015)
             half_xy[uid] = pad
             bounds_xy[uid] = (
-                (staging.bounds_min[0] + pad[0], staging.bounds_min[1] + pad[1]),
-                (staging.bounds_max[0] - pad[0], staging.bounds_max[1] - pad[1]),
+                (staging.bounds_min[0], staging.bounds_min[1]),
+                (staging.bounds_max[0], staging.bounds_max[1]),
             )
         anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
         return SceneRecipe(
@@ -1023,8 +1023,8 @@ class TabletopFourBasesSceneProvider:
             half = (hx + 0.015, hy + 0.015)
             half_extents_xy[uid] = half
             bounds_xy[uid] = (
-                (-0.92 + half[0], -0.56 + half[1]),
-                (0.92 - half[0], 0.56 - half[1]),
+                (-0.92, -0.56),
+                (0.92, 0.56),
             )
         anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
         return SceneRecipe(
@@ -1117,6 +1117,158 @@ class TabletopFourBasesSceneProvider:
             metadata=metadata,
         )
 
+    def export_layout_input(
+        self,
+        spec: SceneSpec,
+        *,
+        artifacts: PreparedSceneArtifacts,
+        options: SceneBuildOptions,
+        preset_id: str | None = None,
+    ) -> tuple[Any, Any]:
+        del options, preset_id
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+
+        from embodichain.lab.sim.scene.expansion import (
+            SceneLayoutInput,
+            SceneRandomizationPolicyCfg,
+        )
+
+        entities_by_uid, ordered_uids, _, children_by_parent = (
+            self._load_tabletop_entities(artifacts, needs_rendering=False)
+        )
+        parent_by_uid: dict[str, str] = {}
+        for parent_uid, children in children_by_parent.items():
+            for child_uid in children:
+                parent_by_uid[child_uid] = parent_uid
+        poses: dict[str, np.ndarray] = {}
+        vertices: dict[str, np.ndarray] = {}
+        faces: dict[str, np.ndarray] = {}
+        for uid in ordered_uids:
+            cfg = entities_by_uid[uid]
+            mat = np.eye(4, dtype=np.float64)
+            mat[:3, :3] = Rotation.from_euler(
+                "XYZ", cfg.init_rot, degrees=True
+            ).as_matrix()
+            mat[:3, 3] = np.asarray(cfg.init_pos, dtype=np.float64)
+            poses[uid] = mat
+            vertices[uid] = np.asarray(cfg.shape.vertices, dtype=np.float64)
+            faces[uid] = np.asarray(cfg.shape.triangles, dtype=np.int64)
+        movable = tuple(uid for uid in ordered_uids if uid != "table")
+        layout_input = SceneLayoutInput(
+            scene_id=spec.scene_id,
+            support_uid="table",
+            poses=poses,
+            vertices=vertices,
+            faces=faces,
+            parent_by_uid=parent_by_uid,
+            movable_entity_ids=movable,
+        )
+        policy = SceneRandomizationPolicyCfg(
+            backend="batched", device="cpu", collision_margin_m=0.015
+        )
+        return layout_input, policy
+
+    def build_expansion_source(
+        self,
+        spec: SceneSpec,
+        *,
+        artifacts: PreparedSceneArtifacts,
+        options: SceneBuildOptions,
+        preset_id: str | None = None,
+        seed: int = 0,
+        candidate_count: int = 16,
+    ) -> Any:
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+
+        from embodichain.lab.sim.scene import generate
+        from embodichain.lab.sim.scene.expansion import (
+            FixedSceneCandidateSource,
+            SceneExpansionCfg,
+            ScenePoseChange,
+        )
+
+        entities_by_uid, _, _, children_by_parent = self._load_tabletop_entities(
+            artifacts, needs_rendering=False
+        )
+        base_uids = [
+            uid for uid in children_by_parent.get("table", ()) if uid in entities_by_uid
+        ]
+        recipe = self.build_recipe(spec, artifacts=artifacts, options=options)
+
+        def _pose_mat(
+            pos: tuple[float, float, float], rot: tuple[float, float, float]
+        ) -> np.ndarray:
+            mat = np.eye(4, dtype=np.float64)
+            mat[:3, :3] = Rotation.from_euler("XYZ", rot, degrees=True).as_matrix()
+            mat[:3, 3] = np.asarray(pos, dtype=np.float64)
+            return mat
+
+        candidate_lists: list[tuple[ScenePoseChange, ...]] = []
+        observed_movable: set[str] = set()
+        for idx in range(max(1, int(candidate_count))):
+            gen = generate(recipe, seed=int(seed) + idx)
+            if gen.fragment is None:
+                continue
+            solved_by_uid = {cfg.uid: cfg for cfg in gen.fragment.entities}
+            changes: list[ScenePoseChange] = []
+            for base_uid in base_uids:
+                old_base = entities_by_uid[base_uid]
+                new_base = solved_by_uid[base_uid]
+                dx = float(new_base.init_pos[0]) - float(old_base.init_pos[0])
+                dy = float(new_base.init_pos[1]) - float(old_base.init_pos[1])
+                changes.append(
+                    ScenePoseChange(
+                        entity_uid=base_uid,
+                        arena_pose=_pose_mat(
+                            tuple(float(v) for v in new_base.init_pos),
+                            tuple(float(v) for v in old_base.init_rot),
+                        ),
+                    )
+                )
+                observed_movable.add(base_uid)
+                for child_uid in children_by_parent.get(base_uid, ()):
+                    if child_uid not in entities_by_uid:
+                        continue
+                    child_cfg = entities_by_uid[child_uid]
+                    cpos = (
+                        float(child_cfg.init_pos[0]) + dx,
+                        float(child_cfg.init_pos[1]) + dy,
+                        float(child_cfg.init_pos[2]),
+                    )
+                    changes.append(
+                        ScenePoseChange(
+                            entity_uid=child_uid,
+                            arena_pose=_pose_mat(
+                                cpos,
+                                tuple(float(v) for v in child_cfg.init_rot),
+                            ),
+                        )
+                    )
+                    observed_movable.add(child_uid)
+            if changes:
+                candidate_lists.append(tuple(changes))
+
+        if not candidate_lists:
+            raise RuntimeError(
+                f"Scene {spec.scene_id!r} produced no valid four_bases_layout variants."
+            )
+        exp_cfg = SceneExpansionCfg(
+            seed=int(seed),
+            max_candidates=len(candidate_lists),
+            movable_entity_ids=tuple(sorted(observed_movable)),
+        )
+        return FixedSceneCandidateSource(
+            exp_cfg,
+            spec.scene_id,
+            candidate_lists,
+            metadata=(
+                ("preset_id", preset_id or "four_bases_layout"),
+                ("recipe_id", str(recipe.recipe_id)),
+            ),
+        )
+
     def export_editable_gensim(
         self,
         spec: SceneSpec,
@@ -1125,11 +1277,29 @@ class TabletopFourBasesSceneProvider:
         options: SceneBuildOptions,
         output_dir: Path,
     ) -> Path:
-        del options
         import shutil
 
         src = artifacts.paths["scene_config"].parent.resolve()
         dst = Path(output_dir).expanduser().resolve()
         if src != dst:
             shutil.copytree(src, dst, dirs_exist_ok=True)
+        build = self.build_scene(spec, artifacts=artifacts, options=options)
+        if build.fragment is not None:
+            pose_by_uid = {
+                str(cfg.uid): (
+                    [float(v) for v in cfg.init_pos],
+                    [float(v) for v in cfg.init_rot],
+                )
+                for cfg in build.fragment.entities
+            }
+            cfg_path = dst / "scene_config.json"
+            payload = json.loads(cfg_path.read_text(encoding="utf-8"))
+            for section in ("background", "rigid_object"):
+                for entry in payload.get(section, ()):
+                    uid = str(entry.get("uid", ""))
+                    if uid in pose_by_uid:
+                        pos, rot = pose_by_uid[uid]
+                        entry["init_pos"] = pos
+                        entry["init_rot"] = rot
+            cfg_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
         return dst

@@ -1340,6 +1340,12 @@ def _handle_scene_validate(
         parser.error("Pass either a scene_id or --manifest, not both.")
     if not args.scene_id and args.manifest is None:
         parser.error("Specify a scene_id or --manifest to validate.")
+    if (
+        args.manifest is not None
+        and args.report is not None
+        and args.manifest.expanduser().resolve() == args.report.expanduser().resolve()
+    ):
+        parser.error("--report cannot point to the same path as --manifest.")
 
     try:
         spec = (
@@ -1501,9 +1507,29 @@ def _handle_demo_list(
         )
         manifests: dict[str, Path] = {}
         existing_ids = {spec.demo_id for spec in specs}
+        required_tags = {tag.casefold() for tag in (args.tag or ())}
         for manifest_path in args.manifest or ():
             manifest_spec = load_demo_manifest(manifest_path)
             if manifest_spec.demo_id in existing_ids:
+                continue
+            if args.scene is not None and (
+                manifest_spec.scene_id is None
+                or manifest_spec.scene_id.casefold() != args.scene.casefold()
+            ):
+                continue
+            if args.robot is not None and (
+                manifest_spec.robot_id is None
+                or manifest_spec.robot_id.casefold() != args.robot.casefold()
+            ):
+                continue
+            if args.policy is not None and (
+                manifest_spec.policy_id is None
+                or manifest_spec.policy_id.casefold() != args.policy.casefold()
+            ):
+                continue
+            if required_tags and not required_tags.issubset(
+                {t.casefold() for t in manifest_spec.tags}
+            ):
                 continue
             manifests[manifest_spec.demo_id] = manifest_path
             specs.append(manifest_spec)
@@ -1635,6 +1661,25 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         parser.error("--headless cannot be combined with --viewer or --web.")
 
     if selected_scene is not None or selected_gensim is not None:
+        if selected_gensim is not None and args.manifest is not None:
+            parser.error("--gensim cannot be combined with --manifest.")
+        if (
+            args.manifest is not None
+            and getattr(args, "report", None) is not None
+            and args.manifest.expanduser().resolve()
+            == args.report.expanduser().resolve()
+        ):
+            parser.error("--report cannot point to the same path as --manifest.")
+        if selected_scene is not None and args.manifest is not None:
+            try:
+                manifest_scene = load_scene_manifest(args.manifest)
+            except (ValueError, TypeError, OSError) as error:
+                parser.error(str(error))
+            if manifest_scene.scene_id.casefold() != selected_scene.casefold():
+                parser.error(
+                    f"--scene {selected_scene!r} does not match manifest scene_id "
+                    f"{manifest_scene.scene_id!r}."
+                )
         scene_overrides = _parse_json_mapping(
             getattr(args, "scene_params", None),
             flag_name="--scene-params",
@@ -1669,6 +1714,10 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
             auto_prepare=not args.no_auto_prepare,
             viser_host=getattr(args, "viser_host", "127.0.0.1"),
             viser_port=getattr(args, "viser_port", 8080),
+            viser_fps=getattr(args, "viser_fps", None),
+            viser_image_fps=getattr(args, "viser_image_fps", None),
+            viser_soft_body_fps=getattr(args, "viser_soft_body_fps", None),
+            viser_env_ids=getattr(args, "viser_env_ids", None),
             web_port=getattr(args, "web_port", None),
             web_fps=getattr(args, "web_fps", None),
             scene_overrides=scene_overrides or {},
@@ -1676,7 +1725,8 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         try:
             with _progress_output(args.as_json):
                 scene_result = run_scene_playground(
-                    selected_scene,
+                    None if args.manifest is not None else selected_scene,
+                    manifest=args.manifest,
                     gensim=selected_gensim,
                     options=scene_opts,
                 )
@@ -1699,6 +1749,34 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
         return
 
     if selected_demo is not None:
+        if (
+            args.manifest is not None
+            and getattr(args, "report", None) is not None
+            and args.manifest.expanduser().resolve()
+            == args.report.expanduser().resolve()
+        ):
+            parser.error("--report cannot point to the same path as --manifest.")
+        try:
+            demo_spec = (
+                load_demo_manifest(args.manifest)
+                if args.manifest is not None
+                else get_demo_spec(selected_demo)
+            )
+        except (ValueError, TypeError, OSError) as error:
+            parser.error(str(error))
+        if (
+            args.manifest is not None
+            and demo_spec.demo_id.casefold() != selected_demo.casefold()
+        ):
+            parser.error(
+                f"--demo {selected_demo!r} does not match manifest demo_id "
+                f"{demo_spec.demo_id!r}."
+            )
+        if is_viser and demo_spec.policy_id is not None:
+            parser.error(
+                "--viser is supported for --scene and scene-based --demo launches; "
+                "use --viewer, --web, or --headless for policy demos."
+            )
         policy_overrides = _parse_json_mapping(
             args.policy_params, flag_name="--policy-params", parser=parser
         )
@@ -1753,6 +1831,8 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
             gpu_id=0 if args.gpu_id is None else args.gpu_id,
             renderer=args.renderer,
             presentation=False if getattr(args, "no_presentation", False) else None,
+            presentation_pack=getattr(args, "presentation_pack", None),
+            num_envs=args.num_envs if args.num_envs is not None else 1,
             check_reset=bool(getattr(args, "check_reset", False)),
             report_path=getattr(args, "report", None),
             screenshot_path=getattr(args, "screenshot", None),
@@ -1762,13 +1842,18 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
             auto_prepare=not args.no_auto_prepare,
             viser_host=getattr(args, "viser_host", "127.0.0.1"),
             viser_port=getattr(args, "viser_port", 8080),
+            viser_fps=getattr(args, "viser_fps", None),
+            viser_image_fps=getattr(args, "viser_image_fps", None),
+            viser_soft_body_fps=getattr(args, "viser_soft_body_fps", None),
+            viser_env_ids=getattr(args, "viser_env_ids", None),
             web_port=getattr(args, "web_port", None),
             web_fps=getattr(args, "web_fps", None),
         )
         try:
             with _progress_output(args.as_json):
                 demo_result = run_demo_playground(
-                    selected_demo,
+                    None if args.manifest is not None else selected_demo,
+                    manifest=args.manifest,
                     physics_backend=args.physics,
                     policy_overrides=policy_overrides,
                     scene_overrides=scene_overrides,

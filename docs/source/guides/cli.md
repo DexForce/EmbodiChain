@@ -41,33 +41,23 @@ installations and upgrades.
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
 
-## Task Program CLI (`inspect`, `init`, `list-components`, `schema`)
+## Inspect a Task Program
 
-Use `embodichain task-program` to inspect deployments, list official
-components, scaffold starter tasks, and export IDE JSON Schemas without
-starting a simulator:
+Use `embodichain task-program inspect` to check a deployment without starting a
+simulator. Pass one or more runnable deployment files. The following example
+uses the official repeated pick-and-place task.
 
 ```bash
-# Inspect and preflight a runnable deployment
 embodichain task-program inspect \
   embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
   --explain --json
-
-# List official embodiments, execution policies, and registered call shorthands
-embodichain task-program list-components
-
-# Scaffold a minimal, preflight-verified task directory (standalone or bound to --env)
-embodichain task-program init ./my_pick_place \
-  --embodiment franka_panda --policy open_loop --with-schema
-
-# Export Draft 2020-12 JSON Schemas for YAML Language Server autocompletion
-embodichain task-program schema --kind all --output ./schemas
 ```
 
-`inspect --explain` adds compiled calls, scene bindings, effective parameter
-values and their sources (including derived defaults). `--strict-contracts`
-requires complete segment contracts. `--json` returns one report containing
-`deployments` and `errors`. Static checks do not measure physical success.
+`--explain` adds compiled calls, scene bindings, effective parameter values and
+their sources. `--strict-contracts` requires complete segment contracts.
+`--json` returns one report containing `deployments` and `errors`. The command
+processes every input and exits with status 1 if any deployment fails.
+Static checks do not measure physical success.
 
 ---
 

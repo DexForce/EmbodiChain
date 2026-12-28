@@ -361,7 +361,12 @@ def _discover_demo_specs() -> dict[str, DemoPresetSpec]:
 def _all_demo_specs() -> dict[str, DemoPresetSpec]:
     merged = _discover_demo_specs()
     with _CACHE_LOCK:
-        merged.update(_MANUAL_SPECS)
+        for manual_id, manual_spec in _MANUAL_SPECS.items():
+            folded = manual_id.casefold()
+            stale = [key for key in merged if key.casefold() == folded]
+            for key in stale:
+                del merged[key]
+            merged[manual_id] = manual_spec
     return merged
 
 
@@ -381,6 +386,9 @@ def register_demo_spec(
             "Pass override=True to replace it."
         )
     with _CACHE_LOCK:
+        folded = normalized.demo_id.casefold()
+        for key in [k for k in _MANUAL_SPECS if k.casefold() == folded]:
+            del _MANUAL_SPECS[key]
         _MANUAL_SPECS[normalized.demo_id] = normalized
     return normalized
 
@@ -555,12 +563,25 @@ def validate_demo_preset(
         if spec.robot_id not in robots:
             reasons.append(f"Unknown robot ID {spec.robot_id!r}.")
 
+    if spec.policy_id is not None and (
+        spec.scene_id is not None or spec.anchor is not None
+    ):
+        reasons.append(
+            f"Demo {spec.demo_id!r} combines policy {spec.policy_id!r} with "
+            f"scene/anchor ({spec.scene_id!r}, {spec.anchor!r}), which is not yet "
+            "supported by Playground demo dispatch."
+        )
+
     merged_overrides: dict[str, Any] = {
         **dict(spec.scene_overrides),
         **dict(spec.policy_overrides),
         **dict(scene_overrides or {}),
         **dict(policy_overrides or {}),
     }
+    if bool(merged_overrides.get("unloaded")):
+        # PartyMimic unloaded runs unconditionally drop the crate and wrist welds (0 kg).
+        merged_overrides["payload_mass_kg"] = 0.0
+        merged_overrides["wrist_welds"] = False
     for assumption in spec.assumptions:
         if assumption.name in merged_overrides:
             actual = merged_overrides[assumption.name]

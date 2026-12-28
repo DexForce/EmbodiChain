@@ -358,10 +358,13 @@ def test_extensions_scenes_runtime_providers_never_import_policy_or_playground()
     None
 ):
     """Importing official scene providers must remain isolated from policy/playground/tasks."""
+    import os
+
     root = Path(__file__).resolve().parents[1]
     script = """
 import importlib.abc
 import sys
+from importlib import metadata
 
 class RejectForbiddenDeps(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
@@ -373,6 +376,22 @@ class RejectForbiddenDeps(importlib.abc.MetaPathFinder):
             raise AssertionError("extensions.scenes imported forbidden module: " + fullname)
 
 sys.meta_path.insert(0, RejectForbiddenDeps())
+_ORIG_EPS = metadata.entry_points
+_SCENE_EP = metadata.EntryPoint(
+    name="official",
+    value="embodichain.extensions.scenes._catalog:SCENE_SPECS",
+    group="embodichain.scenes",
+)
+
+def _patched_entry_points(*, group=None):
+    if group == "embodichain.scenes":
+        return metadata.EntryPoints([_SCENE_EP])
+    if group is None:
+        return metadata.EntryPoints([*_ORIG_EPS(), _SCENE_EP])
+    return _ORIG_EPS(group=group)
+
+metadata.entry_points = _patched_entry_points
+
 from embodichain.scene_registry import get_scene_spec
 from embodichain.lab.sim.scene.provider import resolve_scene_provider
 
@@ -388,13 +407,68 @@ for sid in (
     prov = resolve_scene_provider(get_scene_spec(sid))
     assert prov is not None
 """
-    env = {"PYTHONPATH": f"{root}:{root / 'extensions' / 'src'}"}
+    env = {
+        **os.environ,
+        "PYTHONPATH": f"{root}:{root / 'extensions' / 'src'}",
+    }
     result = subprocess.run(
         [sys.executable, "-c", script],
         cwd=root,
         env=env,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
+    assert (
+        result.returncode == 0
+    ), f"Subprocess failed:\nSTDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"
     assert result.stderr == ""
+
+
+def test_scene_registry_case_insensitive_override_replaces_existing_key(
+    isolated_scene_registry: dict[str, list[Any]],
+) -> None:
+    """Case-insensitive override replaces the prior key so listing and lookup agree."""
+    original = sr.get_scene_spec("demo-studio")
+    replacement = sr.SceneSpec(
+        scene_id="DEMO-STUDIO",
+        title="Replaced Demo Studio",
+        description=original.description,
+        kind=original.kind,
+        provider_path=original.provider_path,
+        runtime=original.runtime,
+        anchors=original.anchors,
+        entities=original.entities,
+        artifacts=original.artifacts,
+    )
+    sr.register_scene_spec(replacement, override=True)
+
+    matching_ids = [
+        sid for sid in sr.list_scene_ids() if sid.casefold() == "demo-studio"
+    ]
+    assert matching_ids == ["DEMO-STUDIO"]
+    assert sr.get_scene_spec("demo-studio").title == "Replaced Demo Studio"
+    assert sr.get_scene_spec("DEMO-STUDIO").title == "Replaced Demo Studio"
+
+
+def test_scene_compatibility_tracks_parameter_conditional_entities(
+    isolated_scene_registry: dict[str, list[Any]],
+) -> None:
+    """Structural compatibility evaluates entities active for the selected params."""
+    with_drawer = sr.check_scene_compatibility(
+        "industrial-assembly-workbench",
+        params={"include_drawer": True},
+        require_articulated=True,
+        required_roles=["storage"],
+    )
+    assert with_drawer.compatible
+
+    without_drawer = sr.check_scene_compatibility(
+        "industrial-assembly-workbench",
+        params={"include_drawer": False},
+        require_articulated=True,
+        required_roles=["storage"],
+    )
+    assert not without_drawer.compatible
+    assert any("no articulated entities" in r for r in without_drawer.reasons)
+    assert any("storage" in r for r in without_drawer.reasons)

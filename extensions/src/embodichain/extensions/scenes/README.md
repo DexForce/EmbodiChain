@@ -1,7 +1,9 @@
 # embodichain.extensions.scenes
 
 From the repository root, install the SDK and official extensions together with
-`python -m pip install -e . -e ./extensions` (or `uv sync --locked --all-packages`).
+`uv sync --locked --all-packages` (or with pip using the configured DexSim
+package index: `python -m pip install -e . -e ./extensions`; see
+[extensions/README.md](../../../../README.md)).
 Official reusable scenes are registered through the `embodichain.scenes` entry
 point in `extensions/pyproject.toml`.
 
@@ -64,7 +66,8 @@ extensions/src/embodichain/extensions/scenes/
 embodichain list-scene
 embodichain playground scene info industrial-assembly-workbench --no-cache-check
 
-# Validate static contracts, multi-env stepping, Gym/Expansion/GenSim bridges
+# Prepare cached assets, then validate static contracts, multi-env stepping, and bridges
+embodichain playground scene prepare industrial-assembly-workbench
 embodichain playground scene validate industrial-assembly-workbench \
   --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
 

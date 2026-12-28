@@ -1330,8 +1330,8 @@
           "path": "embodichain/lab/sim/scene/expansion/__init__.py",
           "symbol": "<module>",
           "start_line": 28,
-          "end_line": 31,
-          "excerpt": "from .cfg import SceneExpansionCfg\nfrom .contracts import ScenePoseChange, SceneVariant\nfrom .conditions import SceneLayoutCondition\nfrom .source import FixedSceneCandidateSource"
+          "end_line": 37,
+          "excerpt": "from .cfg import SceneExpansionCfg\nfrom .contracts import (\n    SceneAssetSwapChange,\n    SceneJointInitChange,\n    ScenePhysicsChange,\n    ScenePoseChange,\n    SceneVariant,\n)\nfrom .conditions import SceneLayoutCondition\nfrom .source import FixedSceneCandidateSource"
         },
         {
           "path": "embodichain/lab/sim/scene/expansion/source.py",
@@ -6540,7 +6540,7 @@
           "symbol": "<module>",
           "start_line": 22,
           "end_line": 22,
-          "excerpt": "from embodichain.scene_registry import SceneRegionSpec, SceneSpec"
+          "excerpt": "from embodichain.scene_registry import SceneAnchorSpec, SceneRegionSpec, SceneSpec"
         }
       ]
     },
