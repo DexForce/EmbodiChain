@@ -704,9 +704,6 @@ def add_deformable_cable_net(
             dynamic_friction=0.22, ke=1.8e4, kd=80.0
         ),
     )
-    # Forward compatibility with dexsim-engine >= 0.7.1 CablePhysicsDesc.plasticity
-    if not hasattr(cable_attrs, "plasticity"):
-        setattr(cable_attrs, "plasticity", None)
 
     cables: list[Any] = []
     a_span = math.radians(132.0)
