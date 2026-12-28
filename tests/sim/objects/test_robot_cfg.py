@@ -1764,6 +1764,51 @@ def test_ur5_assembled_arm_mass_properties() -> None:
             assert 0 < min(diagonal) <= max(diagonal) < mass * 0.085**2, name
 
 
+@pytest.mark.parametrize(
+    ("robot_type", "masses", "forearm_com", "forearm_iyz"),
+    [
+        (
+            "ur3e",
+            (1.98, 3.4445, 1.437, 0.871, 0.805, 0.261),
+            (0, -0.0032, 0.163),
+            3.31e-5,
+        ),
+        (
+            "ur5e",
+            (3.761, 8.058, 2.846, 1.37, 1.3, 0.365),
+            (0, 0.0195, 0.242),
+            -0.00137272,
+        ),
+        ("ur10", (7.1, 12.7, 4.27, 2.0, 2.0, 0.365), (0, 0.018959, 0.3323), -0.00916),
+        (
+            "ur10e",
+            (7.369, 13.051, 3.989, 2.1, 1.98, 0.615),
+            (0, 0.029, 0.331),
+            -0.00916,
+        ),
+    ],
+)
+def test_ur_family_assembled_inertials(
+    robot_type: str,
+    masses: tuple[float, ...],
+    forearm_com: tuple[float, float, float],
+    forearm_iyz: float,
+) -> None:
+    """Check the nominal UR model in joint frames after assembly and URDF parsing."""
+    import pinocchio as pin
+
+    cfg = URRobotCfg.from_dict({"robot_type": robot_type})
+    model = pin.buildModelFromUrdf(str(cfg.urdf_cfg.assemble_urdf()))
+    links = list(model.inertias)[1:]
+    np.testing.assert_allclose([link.mass for link in links], masses)
+    np.testing.assert_allclose(links[2].lever, forearm_com, atol=1e-8)
+    # A diagonal-only export loses the forearm's coupling about the y and z axes.
+    assert links[2].inertia[1, 2] == pytest.approx(forearm_iyz)
+    for link in links:
+        i_min, i_mid, i_max = np.linalg.eigvalsh(link.inertia)
+        assert i_min > 0 and i_max <= i_min + i_mid
+
+
 @pytest.mark.parametrize("variant", ["ur5_dh_pgi_140_80", "ur5_dh_pgi_140_80_rgbd"])
 def test_ur5_pgi_wrist_and_pad_settings_survive_composition(variant: str) -> None:
     from embodichain.extensions.tasks.configs import get_config_path

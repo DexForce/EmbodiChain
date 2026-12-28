@@ -281,10 +281,11 @@ a different robot's base position, grasp offset or workspace.
 The ARG2F-140 deployments share a known-cube grasp selection and program,
 with independent physical environments and robot placement. The object-frame
 pose selects a center top grasp with surface clearance; it is not an extra
-hand-frame conversion. They use 400 Hz Default physics, a 25 Hz control clock,
-and position/velocity controller targets. The smaller physics interval improves
-coupled-linkage contact stability; GenSim drive/friction changes are confined
-to the new embodiment variants.
+hand-frame conversion. They use a 400 Hz Default simulation clock, a 25 Hz
+control clock and position/velocity controller targets. Both UR10 deployments
+split each simulation step into two native steps for 800 Hz contact integration
+(32 per control command). This reduces cube displacement during closure with
+the V5 arm dynamics. The Franka deployments retain 400 Hz contact integration.
 
 `sequential_ik_verified.yaml` seeds each keyframe from its preceding solution and
 retimes to the existing velocity/acceleration limits. This avoids the large

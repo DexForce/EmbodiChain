@@ -19,19 +19,35 @@ Images use `RenderCfg(renderer="rt")` (OfflineRT), default lighting and a common
 display pose. Camera and rendering settings are recorded
 in the [render manifest](../../_static/robots/ur/render_manifest.json).
 
-**UR5 mass properties**
+**Moving-link mass properties**
 
-The V5 bundle updates the six moving links of `ur5`. The forearm mass changes
-from 2.275 kg to 2.33 kg. Masses and centers of mass follow the
-[UR5 dynamics table](https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/).
-The central inertia tensors use the cylinder approximations in the
-[UR ROS 2 model](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/d2d53bb3dd80ff343852c01464474fd2aee18453/config/ur5/physical_parameters.yaml).
-Centers and tensors are expressed in the existing URDF link frames.
-Geometry, joint frames and the other five variants, including `ur5e`, are unchanged.
+The V5 bundle updates all six moving links of each model below. The fixed
+bases, joint frames, meshes and the entire `ur3` model are unchanged.
 
-Keep using `UniversalRobots/UR5/UR5.urdf`. The first load downloads
-`robot_assets/UniversalRobots_v5.zip` into a separate `UniversalRobotsV5`
-cache so mounted tools are reassembled with the updated arm.
+| Model | V4 forearm mass (kg) | V5 forearm mass (kg) |
+|---|---:|---:|
+| `ur3e` | 1.26 | 1.437 |
+| `ur5` | 2.275 | 2.33 |
+| `ur5e` | 2.275 | 2.846 |
+| `ur10` | 3.87 | 4.27 |
+| `ur10e` | 3.87 | 3.989 |
+
+Masses and centers of mass follow the
+[UR dynamics tables](https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/).
+The conversion uses the joint spacing in each URDF, including rounded lengths.
+Central inertia tensors from the
+[UR ROS 2 models](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/tree/d2d53bb3dd80ff343852c01464474fd2aee18453/config)
+are rotated into the same link frames, including the off-diagonal terms.
+UR5 uses the manufacturer's cylinder approximation. UR10e uses the full
+[wrist tensor](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/d2d53bb3dd80ff343852c01464474fd2aee18453/config/ur10e/physical_parameters.yaml)
+because the web table lists a zero principal moment. The nominal final wrist
+tensors for UR5, UR5e and UR10 imply a mass distribution extending beyond
+the modeled wrist shells.
+
+Keep using paths such as `UniversalRobots/UR5/UR5.urdf`. On first use,
+the downloader checks `robot_assets/UniversalRobots_v5.zip` against the
+registered checksum in the `UniversalRobotsV5` cache. Changed arm URDFs
+trigger reassembly with mounted tools.
 
 The single-arm `ur5_dh_pgi_140_80` and `ur5_dh_pgi_140_80_rgbd` embodiments
 add 0.03 kg·m² of simulated armature to `joint4` for the mounted gripper.
@@ -39,6 +55,11 @@ Their Newton finger pads use explicit MuJoCo contact parameters to reduce
 slip during a sustained grasp. These settings are local to the two
 embodiments. The bare arm and the dual-arm configuration retain their drive
 and contact settings.
+
+Both dual UR10 + Robotiq 2F-140 `repeated_pick_place` deployments use two
+native substeps per 2.5 ms Default simulation step to reduce placement error.
+This gives 32 contact integration steps per 25 Hz control command. Drive gains
+and placement tolerances are unchanged.
 
 **Key Features**
 

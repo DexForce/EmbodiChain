@@ -34,8 +34,8 @@ robot_assets = "robot_assets"
 class UniversalRobots(EmbodiChainDataset):
     """Dataset class for the Universal Robots.
 
-    V5 updates UR5 moving-link inertials in the existing URDF frames and
-    retains the UR3/UR3e material corrections from V4.
+    V5 updates the moving-link inertials of UR3e, UR5, UR5e, UR10 and UR10e
+    in their existing URDF frames and retains the V4 material corrections.
 
     Reference:
         https://www.universal-robots.com/products/ur-series/
@@ -62,6 +62,8 @@ class UniversalRobots(EmbodiChainDataset):
         >>> print(get_data_path("UniversalRobots/UR10e/UR10e.urdf"))
     """
 
+    cache_prefix = "UniversalRobotsV5"
+
     def __init__(self, data_root: str = None):
         filename = f"{robot_assets}/UniversalRobots_v5.zip"
         hub_prefix = (
@@ -71,11 +73,8 @@ class UniversalRobots(EmbodiChainDataset):
         if EMBODICHAIN_DOWNLOAD_PREFIX != hub_prefix:
             urls.append(f"{hub_prefix}{filename}")
         data_descriptor = o3d.data.DataDescriptor(
-            urls, "e948d60eae4752a2af716ede7ca1a4ea"
+            urls, "0b675c049d4218057671a707b8531bc7"
         )
-        # Assembly signatures include URDF paths, not referenced mesh contents.
-        # A versioned source directory invalidates assemblies built with V4 inertials.
-        prefix = f"{type(self).__name__}V5"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)
