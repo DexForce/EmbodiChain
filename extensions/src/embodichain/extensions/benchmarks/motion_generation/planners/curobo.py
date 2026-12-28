@@ -421,6 +421,58 @@ class CuroboOfflinePlanner(OfflinePlanner):
                         kin.forward_tcp_matrix,
                         mod,
                     )
+                    # Retry colliding IK branches from perturbed seeds so cuRobo receives collision-free joint targets
+                    from ..collision import evaluate_config_clearances
+
+                    sc_ik, ec_ik = evaluate_config_clearances(
+                        kin, solved, scene=c.scene
+                    )
+                    clr_ok = sc_ik >= 0.002
+                    if ec_ik is not None:
+                        clr_ok = clr_ok & (ec_ik >= 0.002)
+                    if not bool((~ok | clr_ok).all().item()):
+                        span_ik = kin.upper - kin.lower
+                        gen_ik = torch.Generator(device=dev).manual_seed(
+                            int(c.seed) + k * 97 + 13
+                        )
+                        for _ in range(4):
+                            need_ik = ok & (~clr_ok)
+                            if not bool(need_ik.any().item()):
+                                break
+                            seed_q = (
+                                kin.lower
+                                + (
+                                    0.1
+                                    + 0.8
+                                    * torch.rand(
+                                        current.shape,
+                                        generator=gen_ik,
+                                        device=dev,
+                                        dtype=current.dtype,
+                                    )
+                                )
+                                * span_ik
+                            )
+                            ok_alt, alt_q = _solve_masked_ik(
+                                mat,
+                                seed_q,
+                                kin.lower,
+                                kin.upper,
+                                kin.forward_tcp_matrix,
+                                mod,
+                            )
+                            sc_alt, ec_alt = evaluate_config_clearances(
+                                kin, alt_q, scene=c.scene
+                            )
+                            alt_clr = sc_alt >= 0.002
+                            if ec_alt is not None:
+                                alt_clr = alt_clr & (ec_alt >= 0.002)
+                            take_alt = need_ik & ok_alt & alt_clr
+                            if bool(take_alt.any().item()):
+                                solved = torch.where(
+                                    take_alt.unsqueeze(-1), alt_q, solved
+                                )
+                                clr_ok = clr_ok | take_alt
                 alive &= ok
                 current = torch.where(alive.unsqueeze(-1), solved, c.start_qpos)
                 targets.append(

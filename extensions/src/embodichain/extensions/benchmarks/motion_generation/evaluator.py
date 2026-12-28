@@ -27,6 +27,8 @@ __all__ = [
 ]
 
 _RAD_TO_DEG = 180.0 / math.pi
+_START_QPOS_TOL_RAD = 1e-4
+_START_QVEL_TOL_RAD_S = 1e-3
 
 
 def _goal_errors(
@@ -57,65 +59,205 @@ def _goal_errors(
     return pos_err, rot_err, joint_err
 
 
-def _compact_divided_differences(
+def _collapse_zero_dt_frames(
     q_row: torch.Tensor,  # (L, D) float64
     dt_row: torch.Tensor,  # (L,) float64, dt_row[0] == 0
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, bool]:
-    """Planner-agnostic compact divided differences in float64.
+    vel_row: torch.Tensor | None,  # (L, D) float64 or None
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor, bool]:
+    """Collapse zero-dt duplicate hold frames synchronously across ``(q, dt, vel)``.
 
-    Returns ``(vel, acc, jerk, zero_time_jump)`` after collapsing zero-dt holds.
+    Returns ``(q_clean, steps_clean, vel_clean, orig_to_clean_idx, zero_time_jump)``.
+    Any state jump (``|dq| > 1e-6`` or ``|dv| > 1e-5``) over ``dt <= 0`` flags ``zero_time_jump``.
     """
-    if q_row.shape[0] <= 1:
-        empty = q_row.new_empty((0, q_row.shape[1]))
-        return empty, empty, empty, False
+    l_cnt = q_row.shape[0]
+    if l_cnt <= 1:
+        empty_steps = q_row.new_empty((0,))
+        idx0 = torch.zeros((l_cnt,), dtype=torch.int64, device=q_row.device)
+        return q_row, empty_steps, vel_row, idx0, False
 
     steps_raw = dt_row[1:]
-    moved = (q_row.diff(dim=0).abs().amax(dim=-1)) > 1e-6
-    if bool(((steps_raw <= 0.0) & moved).any().item()):
-        empty = q_row.new_empty((0, q_row.shape[1]))
-        return empty, empty, empty, True
+    zero_dt = steps_raw <= 0.0
+    q_moved = (q_row.diff(dim=0).abs().amax(dim=-1)) > 1e-6
+    v_moved = (
+        (vel_row.diff(dim=0).abs().amax(dim=-1)) > 1e-5
+        if vel_row is not None
+        else torch.zeros_like(q_moved)
+    )
+    if bool((zero_dt & (q_moved | v_moved)).any().item()):
+        empty_steps = q_row.new_empty((0,))
+        idx0 = torch.zeros((l_cnt,), dtype=torch.int64, device=q_row.device)
+        return (
+            q_row[:1],
+            empty_steps,
+            (vel_row[:1] if vel_row is not None else None),
+            idx0,
+            True,
+        )
 
-    keep = torch.ones(q_row.shape[0], dtype=torch.bool, device=q_row.device)
-    keep[1:] = steps_raw > 0.0
+    keep = torch.ones((l_cnt,), dtype=torch.bool, device=q_row.device)
+    keep[1:] = ~zero_dt
+    # Map each original frame t in [0..L-1] to its collapsed frame index in [0..L_clean-1]
+    orig_to_clean = torch.cumsum(keep.to(torch.int64), dim=0) - 1
     q_clean = q_row[keep]
     steps = dt_row[keep][1:]
-    if steps.numel() == 0:
-        empty = q_row.new_empty((0, q_row.shape[1]))
-        return empty, empty, empty, False
-
-    vel = q_clean.diff(dim=0) / steps.unsqueeze(-1)
-    if vel.shape[0] <= 1:
-        empty = q_row.new_empty((0, q_row.shape[1]))
-        return vel, empty, empty, False
-
-    mid_gaps = 0.5 * (steps[1:] + steps[:-1])
-    acc = vel.diff(dim=0) / mid_gaps.unsqueeze(-1)
-    if acc.shape[0] <= 1:
-        empty = q_row.new_empty((0, q_row.shape[1]))
-        return vel, acc, empty, False
-
-    centre_gaps = (steps[:-2] + steps[1:-1] + steps[2:]) / 3.0
-    jerk = acc.diff(dim=0) / centre_gaps.unsqueeze(-1)
-    return vel, acc, jerk, False
+    vel_clean = vel_row[keep] if vel_row is not None else None
+    return q_clean, steps, vel_clean, orig_to_clean, False
 
 
-def _sample_speeds(
+def _kinodynamic_derivatives_and_speeds(
     q_row: torch.Tensor,  # (L, D) float64
     dt_row: torch.Tensor,  # (L,) float64
     reported_vel: torch.Tensor | None,  # (L, D) or None
-) -> torch.Tensor:
-    """Per-sample joint speed infinity-norm ``(L,)`` for rest-gate checks."""
-    l_cnt = q_row.shape[0]
-    if reported_vel is not None:
-        return reported_vel.to(torch.float64).abs().amax(dim=-1)
-    speeds = q_row.new_zeros((l_cnt,))
-    if l_cnt > 1:
-        dt_pos = dt_row[1:].clamp_min(1e-9).unsqueeze(-1)
-        seg_v = (q_row.diff(dim=0).abs() / dt_pos).amax(dim=-1)
-        speeds[1:-1] = torch.minimum(seg_v[:-1], seg_v[1:]) if l_cnt > 2 else seg_v[:0]
-        speeds[0] = seg_v[0]
-        speeds[-1] = seg_v[-1]
-    return speeds
+) -> tuple[
+    torch.Tensor,
+    torch.Tensor | None,
+    torch.Tensor,
+    torch.Tensor | None,
+    torch.Tensor,
+    torch.Tensor,
+    bool,
+]:
+    """Unified zero-dt-collapsed derivatives and per-frame rest speeds.
+
+    Returns ``(vel_fd, vel_clean, acc_fd, acc_from_vel, jerk, speeds_per_orig_frame, zero_time_jump)``.
+    """
+    vel64 = reported_vel.to(torch.float64) if reported_vel is not None else None
+    q_clean, steps, vel_clean, orig_to_clean, zero_jump = _collapse_zero_dt_frames(
+        q_row, dt_row, vel64
+    )
+    dof = q_row.shape[1]
+    empty = q_row.new_empty((0, dof))
+
+    if zero_jump:
+        inf_speeds = torch.full(
+            (q_row.shape[0],), float("inf"), dtype=torch.float64, device=q_row.device
+        )
+        return empty, vel_clean, empty, None, empty, inf_speeds, True
+
+    if steps.numel() == 0:
+        if vel_clean is not None and vel_clean.numel() > 0:
+            clean_speeds = vel_clean.abs().amax(dim=-1)
+        else:
+            clean_speeds = q_row.new_zeros((q_clean.shape[0],))
+        return empty, vel_clean, empty, None, empty, clean_speeds[orig_to_clean], False
+
+    vel_fd = q_clean.diff(dim=0) / steps.unsqueeze(-1)
+    if vel_fd.shape[0] > 1:
+        mid_gaps = 0.5 * (steps[1:] + steps[:-1])
+        acc_fd = vel_fd.diff(dim=0) / mid_gaps.unsqueeze(-1)
+    else:
+        acc_fd = empty
+
+    acc_from_vel: torch.Tensor | None = None
+    if vel_clean is not None and vel_clean.shape[0] >= 2:
+        acc_from_vel = vel_clean.diff(dim=0) / steps.unsqueeze(-1)
+
+    if acc_fd.shape[0] > 1:
+        centre_gaps = (steps[:-2] + steps[1:-1] + steps[2:]) / 3.0
+        jerk = acc_fd.diff(dim=0) / centre_gaps.unsqueeze(-1)
+    elif acc_from_vel is not None and acc_from_vel.shape[0] > 1:
+        mid_gaps = 0.5 * (steps[1:] + steps[:-1])
+        jerk = acc_from_vel.diff(dim=0) / mid_gaps.unsqueeze(-1)
+    else:
+        jerk = empty
+
+    # Per-sample speed on collapsed timeline (prevents trailing dt=0 duplicate from faking speed=0)
+    l_clean = q_clean.shape[0]
+    seg_v = vel_fd.abs().amax(dim=-1)
+    fd_speeds = q_clean.new_zeros((l_clean,))
+    fd_speeds[0] = seg_v[0]
+    fd_speeds[-1] = seg_v[-1]
+    if l_clean > 2:
+        fd_speeds[1:-1] = torch.minimum(seg_v[:-1], seg_v[1:])
+
+    if vel_clean is not None:
+        clean_speeds = vel_clean.abs().amax(dim=-1)
+    else:
+        clean_speeds = fd_speeds
+
+    return (
+        vel_fd,
+        vel_clean,
+        acc_fd,
+        acc_from_vel,
+        jerk,
+        clean_speeds[orig_to_clean],
+        False,
+    )
+
+
+def _failed_outcome(
+    case: MotionCase,
+    *,
+    row: int,
+    mode: ExecutionMode,
+    method_id: str,
+    is_reachable: bool,
+    failure_reason: str,
+    rep_ok: bool,
+    rep_unreach: bool,
+    num_steps: int,
+    timing_is_solved: bool,
+    env_checked: bool,
+    plan_latency_ms: float | None,
+    step_p50: float | None,
+    step_p99: float | None,
+) -> CaseOutcome:
+    return CaseOutcome(
+        case_id=case.case_id,
+        row_index=row,
+        robot_id=case.robot_id,
+        track=case.track,
+        stratum=case.stratum,
+        mode=mode,
+        method_id=method_id,
+        num_goals=case.num_goals,
+        limit_scale=case.limits.scale_tag,
+        reachable_target=is_reachable,
+        success=False,
+        failure_reason=failure_reason,
+        reported_success=rep_ok,
+        goals_reached=False,
+        completed_goal_ratio=0.0,
+        terminal_held=False,
+        final_pos_err_mm=None,
+        final_rot_err_deg=None,
+        final_joint_err_rad=None,
+        max_waypoint_pos_err_mm=None,
+        max_waypoint_rot_err_deg=None,
+        final_speed_rad_s=0.0,
+        hold_checked=(mode == "online")
+        and (case.hold_duration_s > 0.0)
+        and is_reachable,
+        hold_stable=(
+            False
+            if ((mode == "online") and (case.hold_duration_s > 0.0) and is_reachable)
+            else None
+        ),
+        hold_max_speed_rad_s=None,
+        hold_max_pos_drift_mm=None,
+        tcp_excursion_mm=0.0,
+        joint_bounds_satisfied=False,
+        velocity_satisfied=False if timing_is_solved else None,
+        acceleration_satisfied=False if timing_is_solved else None,
+        limits_satisfied=False,
+        max_vel_ratio=float("inf") if timing_is_solved else None,
+        max_acc_ratio=float("inf") if timing_is_solved else None,
+        jerk_rms_rad_s3=None,
+        self_collision_free=False,
+        min_self_clearance_mm=float("-inf"),
+        env_collision_free=not env_checked,
+        min_env_clearance_mm=float("-inf") if env_checked else None,
+        trajectory_duration_s=None,
+        path_length_rad=0.0,
+        num_steps=num_steps,
+        plan_latency_ms=plan_latency_ms,
+        step_p50_ms=step_p50,
+        step_p99_ms=step_p99,
+        timing_is_solved=timing_is_solved,
+        reported_unreachable=rep_unreach,
+        env_collision_checked=env_checked,
+    )
 
 
 def _evaluate_common(
@@ -140,6 +282,48 @@ def _evaluate_common(
     kin = robot.kinematics(device=dev, dtype=torch.float32)
     tol = case.tolerances
     b, max_t, _ = positions.shape
+    env_checked = case.scene is not None and bool(
+        case.scene.primitives or case.scene.meshes
+    )
+
+    step_p50 = (
+        float(np.percentile(np.asarray(step_latencies_ms, dtype=np.float64), 50))
+        if step_latencies_ms
+        else None
+    )
+    step_p99 = (
+        float(np.percentile(np.asarray(step_latencies_ms, dtype=np.float64), 99))
+        if step_latencies_ms
+        else None
+    )
+
+    if max_t == 0:
+        reach_empty = [bool(v) for v in case.reachable.detach().cpu().tolist()]
+        rep_ok_empty = [bool(v) for v in reported_success.detach().cpu().tolist()]
+        rep_un_empty = (
+            [bool(v) for v in reported_unreachable.detach().cpu().tolist()]
+            if reported_unreachable is not None
+            else [False] * b
+        )
+        return [
+            _failed_outcome(
+                case,
+                row=r,
+                mode=mode,
+                method_id=method_id,
+                is_reachable=reach_empty[r],
+                failure_reason="invalid_trajectory_length",
+                rep_ok=rep_ok_empty[r],
+                rep_unreach=rep_un_empty[r],
+                num_steps=0,
+                timing_is_solved=timing_is_solved,
+                env_checked=env_checked,
+                plan_latency_ms=plan_latency_ms,
+                step_p50=step_p50,
+                step_p99=step_p99,
+            )
+            for r in range(b)
+        ]
 
     # 1. Batched device-side swept collision audit & single batched (B, T, D) FK pass
     collisions = evaluate_trajectory_collisions(
@@ -156,7 +340,7 @@ def _evaluate_common(
     dt_cpu = time_deltas.detach().cpu()
     tcp_pos_cpu = fk_all.tcp_position.detach().cpu()
     tcp_quat_cpu = fk_all.tcp_quaternion.detach().cpu()
-    valid_steps_list = [int(v) for v in valid_steps.detach().cpu().tolist()]
+    raw_valid_steps_list = [int(v) for v in valid_steps.detach().cpu().tolist()]
     rep_ok_list = [bool(v) for v in reported_success.detach().cpu().tolist()]
     rep_unreach_list = (
         [bool(v) for v in reported_unreachable.detach().cpu().tolist()]
@@ -178,6 +362,8 @@ def _evaluate_common(
         else None
     )
 
+    start_q_cpu64 = case.start_qpos.detach().to(device="cpu", dtype=torch.float64)
+    start_v_cpu64 = case.start_qvel.detach().to(device="cpu", dtype=torch.float64)
     goal_q_cpu = case.goal_qpos.detach().to(device="cpu", dtype=torch.float32)
     goal_p_cpu = case.goal_position.detach().to(device="cpu", dtype=torch.float32)
     goal_quat_cpu = case.goal_quaternion.detach().to(device="cpu", dtype=torch.float32)
@@ -187,16 +373,35 @@ def _evaluate_common(
     lower = torch.tensor(robot.lower, dtype=torch.float64)
     upper = torch.tensor(robot.upper, dtype=torch.float64)
 
-    step_p50: float | None = None
-    step_p99: float | None = None
-    if step_latencies_ms:
-        arr = np.asarray(step_latencies_ms, dtype=np.float64)
-        step_p50 = float(np.percentile(arr, 50))
-        step_p99 = float(np.percentile(arr, 99))
-
     outcomes: list[CaseOutcome] = []
     for row in range(b):
-        l_cnt = max(1, min(valid_steps_list[row], max_t))
+        raw_len = raw_valid_steps_list[row]
+        rep_ok = rep_ok_list[row]
+        rep_unreach = rep_unreach_list[row]
+        is_reachable = reachable_list[row]
+
+        if raw_len < 1 or raw_len > max_t:
+            outcomes.append(
+                _failed_outcome(
+                    case,
+                    row=row,
+                    mode=mode,
+                    method_id=method_id,
+                    is_reachable=is_reachable,
+                    failure_reason="invalid_trajectory_length",
+                    rep_ok=rep_ok,
+                    rep_unreach=rep_unreach,
+                    num_steps=max(0, raw_len),
+                    timing_is_solved=timing_is_solved,
+                    env_checked=env_checked,
+                    plan_latency_ms=plan_latency_ms,
+                    step_p50=step_p50,
+                    step_p99=step_p99,
+                )
+            )
+            continue
+
+        l_cnt = raw_len
         q_row32 = pos_cpu[row, :l_cnt].to(torch.float32)
         q_row64 = pos_cpu[row, :l_cnt].to(torch.float64)
         dt_row64 = dt_cpu[row, :l_cnt].to(torch.float64)
@@ -204,9 +409,6 @@ def _evaluate_common(
             dt_row64 = dt_row64.clone()
             dt_row64[0] = 0.0
         vel_row = vel_cpu[row, :l_cnt] if vel_cpu is not None else None
-        rep_ok = rep_ok_list[row]
-        rep_unreach = rep_unreach_list[row]
-        is_reachable = reachable_list[row]
 
         finite = bool(
             torch.isfinite(q_row64).all()
@@ -216,53 +418,52 @@ def _evaluate_common(
         )
         if not finite:
             outcomes.append(
-                CaseOutcome(
-                    case_id=case.case_id,
-                    row_index=row,
-                    robot_id=case.robot_id,
-                    track=case.track,
-                    stratum=case.stratum,
+                _failed_outcome(
+                    case,
+                    row=row,
                     mode=mode,
                     method_id=method_id,
-                    num_goals=case.num_goals,
-                    limit_scale=case.limits.scale_tag,
-                    reachable_target=is_reachable,
-                    success=False,
+                    is_reachable=is_reachable,
                     failure_reason="nonfinite",
-                    reported_success=rep_ok,
-                    goals_reached=False,
-                    completed_goal_ratio=0.0,
-                    terminal_held=False,
-                    final_pos_err_mm=None,
-                    final_rot_err_deg=None,
-                    final_joint_err_rad=None,
-                    max_waypoint_pos_err_mm=None,
-                    max_waypoint_rot_err_deg=None,
-                    final_speed_rad_s=0.0,
-                    hold_checked=case.hold_duration_s > 0.0,
-                    hold_stable=False if case.hold_duration_s > 0.0 else None,
-                    hold_max_speed_rad_s=None,
-                    hold_max_pos_drift_mm=None,
-                    tcp_excursion_mm=0.0,
-                    joint_bounds_satisfied=False,
-                    velocity_satisfied=False if timing_is_solved else None,
-                    acceleration_satisfied=False if timing_is_solved else None,
-                    limits_satisfied=False,
-                    max_vel_ratio=float("inf") if timing_is_solved else None,
-                    max_acc_ratio=float("inf") if timing_is_solved else None,
-                    jerk_rms_rad_s3=None,
-                    self_collision_free=False,
-                    min_self_clearance_mm=float("-inf"),
-                    env_collision_free=False,
-                    min_env_clearance_mm=None,
-                    trajectory_duration_s=None,
-                    path_length_rad=0.0,
+                    rep_ok=rep_ok,
+                    rep_unreach=rep_unreach,
                     num_steps=l_cnt,
-                    plan_latency_ms=plan_latency_ms,
-                    step_p50_ms=step_p50,
-                    step_p99_ms=step_p99,
                     timing_is_solved=timing_is_solved,
-                    reported_unreachable=rep_unreach,
+                    env_checked=env_checked,
+                    plan_latency_ms=plan_latency_ms,
+                    step_p50=step_p50,
+                    step_p99=step_p99,
+                )
+            )
+            continue
+
+        # Initial boundary condition check: trajectories must start at case.start_qpos (and start_qvel online)
+        start_q_err = float((q_row64[0] - start_q_cpu64[row]).abs().amax().item())
+        start_v_mismatch = (
+            mode == "online"
+            and vel_row is not None
+            and float(
+                (vel_row[0].to(torch.float64) - start_v_cpu64[row]).abs().amax().item()
+            )
+            > _START_QVEL_TOL_RAD_S
+        )
+        if start_q_err > _START_QPOS_TOL_RAD or start_v_mismatch:
+            outcomes.append(
+                _failed_outcome(
+                    case,
+                    row=row,
+                    mode=mode,
+                    method_id=method_id,
+                    is_reachable=is_reachable,
+                    failure_reason="start_state_mismatch",
+                    rep_ok=rep_ok,
+                    rep_unreach=rep_unreach,
+                    num_steps=l_cnt,
+                    timing_is_solved=timing_is_solved,
+                    env_checked=env_checked,
+                    plan_latency_ms=plan_latency_ms,
+                    step_p50=step_p50,
+                    step_p99=step_p99,
                 )
             )
             continue
@@ -277,7 +478,17 @@ def _evaluate_common(
             torch.linalg.vector_norm(tcp_max - tcp_min).item() * 1e3
         )
 
-        # Kinodynamic bounds & derivatives
+        # Unified zero-dt-collapsed kinodynamic derivatives & rest speeds
+        (
+            vel_fd,
+            vel_clean,
+            acc_fd,
+            acc_from_vel,
+            jerk_fd,
+            speeds,
+            zero_jump,
+        ) = _kinodynamic_derivatives_and_speeds(q_row64, dt_row64, vel_row)
+
         joint_bounds_ok = bool(
             ((q_row64 >= lower - 1e-4) & (q_row64 <= upper + 1e-4)).all().item()
         )
@@ -289,9 +500,6 @@ def _evaluate_common(
             jerk_rms: float | None = None
             limits_ok: bool | None = None if joint_bounds_ok else False
         else:
-            vel_fd, acc_fd, jerk_fd, zero_jump = _compact_divided_differences(
-                q_row64, dt_row64
-            )
             if zero_jump:
                 max_vel_ratio = float("inf")
                 max_acc_ratio = float("inf")
@@ -304,18 +512,23 @@ def _evaluate_common(
                     if vel_fd.numel() > 0
                     else 0.0
                 )
-                if vel_row is not None and vel_row.numel() > 0:
+                if vel_clean is not None and vel_clean.numel() > 0:
                     rep_v_ratio = float(
-                        (vel_row.to(torch.float64).abs() / v_lim.unsqueeze(0))
-                        .amax()
-                        .item()
+                        (vel_clean.abs() / v_lim.unsqueeze(0)).amax().item()
                     )
                     max_vel_ratio = max(max_vel_ratio, rep_v_ratio)
+
                 max_acc_ratio = (
                     float((acc_fd.abs() / a_lim.unsqueeze(0)).amax().item())
                     if acc_fd.numel() > 0
                     else 0.0
                 )
+                if acc_from_vel is not None and acc_from_vel.numel() > 0:
+                    rep_a_ratio = float(
+                        (acc_from_vel.abs() / a_lim.unsqueeze(0)).amax().item()
+                    )
+                    max_acc_ratio = max(max_acc_ratio, rep_a_ratio)
+
                 vel_ok = max_vel_ratio <= 1.0 + tol.limit_rel_tol
                 acc_ok = max_acc_ratio <= 1.0 + tol.limit_rel_tol
                 jerk_rms = (
@@ -337,11 +550,8 @@ def _evaluate_common(
             min_env_mm = None
 
         # Ordered multi-waypoint / dynamic-switch goal evaluation
-        speeds = _sample_speeds(q_row64, dt_row64, vel_row)
         final_speed = float(speeds[-1].item())
 
-        # On dynamic_switch track, goal 0 is preempted mid-flight at switch_step;
-        # only goals from the post-switch active target onward must be reached!
         start_goal_k = (
             1 if (case.switch_step is not None and case.num_goals >= 2) else 0
         )
@@ -553,7 +763,6 @@ def _evaluate_common(
             if l_cnt > 1
             else 0.0
         )
-
         outcomes.append(
             CaseOutcome(
                 case_id=case.case_id,
@@ -606,6 +815,7 @@ def _evaluate_common(
                 step_p99_ms=step_p99,
                 timing_is_solved=timing_is_solved,
                 reported_unreachable=rep_unreach,
+                env_collision_checked=env_checked,
             )
         )
     return outcomes

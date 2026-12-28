@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import lru_cache
-import math
 from typing import Any
 
 import torch
@@ -20,9 +19,12 @@ __all__ = [
     "evaluate_config_clearances",
     "evaluate_trajectory_collisions",
     "primitive_signed_distance",
+    "sweep_segments_collision_free",
 ]
 
 _LARGE_CLEARANCE_M = 10.0
+_CLEARANCE_CHUNK_SIZE = 4096
+_DEFAULT_SWEEP_MAX_STEP_RAD = 0.025
 
 
 @dataclass(frozen=True)
@@ -46,27 +48,26 @@ def primitive_signed_distance(
     local = torch.matmul(points_m - obs_pos, obs_rot)
 
     if obstacle.kind == "sphere":
-        radius = float(obstacle.dimensions_m[0])
-        return torch.linalg.vector_norm(local, dim=-1) - radius
+        return torch.linalg.vector_norm(local, dim=-1) - float(obstacle.dimensions_m[0])
 
     if obstacle.kind == "box":
         half = torch.tensor(
             [0.5 * d for d in obstacle.dimensions_m], dtype=dt, device=dev
         )
         q = local.abs() - half
-        outside = torch.linalg.vector_norm(q.clamp_min(0.0), dim=-1)
-        inside = q.amax(dim=-1).clamp_max(0.0)
-        return outside + inside
+        return torch.linalg.vector_norm(q.clamp_min(0.0), dim=-1) + q.amax(
+            dim=-1
+        ).clamp_max(0.0)
 
     if obstacle.kind == "cylinder":
-        radius = float(obstacle.dimensions_m[0])
-        half_h = 0.5 * float(obstacle.dimensions_m[1])
-        radial = torch.hypot(local[..., 0], local[..., 1]) - radius
-        axial = local[..., 2].abs() - half_h
+        radial = torch.hypot(local[..., 0], local[..., 1]) - float(
+            obstacle.dimensions_m[0]
+        )
+        axial = local[..., 2].abs() - 0.5 * float(obstacle.dimensions_m[1])
         d = torch.stack((radial, axial), dim=-1)
-        outside = torch.linalg.vector_norm(d.clamp_min(0.0), dim=-1)
-        inside = d.amax(dim=-1).clamp_max(0.0)
-        return outside + inside
+        return torch.linalg.vector_norm(d.clamp_min(0.0), dim=-1) + d.amax(
+            dim=-1
+        ).clamp_max(0.0)
 
     raise ValueError(f"Unsupported primitive kind: {obstacle.kind!r}")
 
@@ -135,7 +136,6 @@ def evaluate_config_clearances(
     n = joint_positions.shape[0]
     fk = kin.forward(joint_positions)
 
-    # World coordinates of calibrated MorphIt link spheres: (N, M, 3)
     num_spheres = kin.sphere_radius.numel()
     if num_spheres > 0:
         f_pos = fk.frame_positions.index_select(1, kin.sphere_frame)
@@ -146,19 +146,18 @@ def evaluate_config_clearances(
         world_centers = joint_positions.new_empty((n, 0, 3))
         radii = joint_positions.new_empty((0,))
 
-    # 1. Intrinsic self-collision clearance across calibrated non-adjacent pairs
     if kin.pair_idx_a.numel() > 0:
         ca = world_centers.index_select(1, kin.pair_idx_a)
         cb = world_centers.index_select(1, kin.pair_idx_b)
-        dist = torch.linalg.vector_norm(ca - cb, dim=-1)
-        pair_clear = dist - kin.pair_radii_sum.unsqueeze(0)
+        pair_clear = torch.linalg.vector_norm(
+            ca - cb, dim=-1
+        ) - kin.pair_radii_sum.unsqueeze(0)
         min_self = pair_clear.amin(dim=-1)
     else:
         min_self = torch.full(
             (n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device
         )
 
-    # 2. Extrinsic unified SceneSpec clearance (MorphIt spheres + attached payload spheres)
     if scene is None or (not scene.primitives and not scene.meshes):
         return min_self, None
 
@@ -172,9 +171,9 @@ def evaluate_config_clearances(
             if att.frame_index == -1:
                 c_w = fk.tcp_position + torch.matmul(fk.tcp_matrix[:, :3, :3], loc)
             else:
-                fp = fk.frame_positions[:, att.frame_index]
-                fr = fk.frame_rotations[:, att.frame_index]
-                c_w = fp + torch.matmul(fr, loc)
+                c_w = fk.frame_positions[:, att.frame_index] + torch.matmul(
+                    fk.frame_rotations[:, att.frame_index], loc
+                )
             att_c_list.append(c_w.unsqueeze(1))
             att_r_list.append(att.radius_m)
         all_centers.append(torch.cat(att_c_list, dim=1))
@@ -185,8 +184,8 @@ def evaluate_config_clearances(
             (n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device
         )
 
-    env_centers = torch.cat(all_centers, dim=1)  # (N, M_tot, 3)
-    env_radii = torch.cat(all_radii, dim=0).unsqueeze(0)  # (1, M_tot)
+    env_centers = torch.cat(all_centers, dim=1)
+    env_radii = torch.cat(all_radii, dim=0).unsqueeze(0)
     min_env = torch.full((n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device)
     for prim in scene.primitives:
         sdf = primitive_signed_distance(env_centers, prim) - env_radii
@@ -198,17 +197,72 @@ def evaluate_config_clearances(
     return min_self, min_env
 
 
+def _chunked_clearances(
+    kin: BenchmarkRobotKinematics,
+    flat_q: torch.Tensor,
+    *,
+    scene: SceneSpec | None,
+) -> tuple[torch.Tensor, torch.Tensor | None]:
+    self_chunks: list[torch.Tensor] = []
+    env_chunks: list[torch.Tensor] = []
+    for start in range(0, flat_q.shape[0], _CLEARANCE_CHUNK_SIZE):
+        sc, ec = evaluate_config_clearances(
+            kin, flat_q[start : start + _CLEARANCE_CHUNK_SIZE], scene=scene
+        )
+        self_chunks.append(sc)
+        if ec is not None:
+            env_chunks.append(ec)
+    return torch.cat(self_chunks, dim=0), (
+        torch.cat(env_chunks, dim=0) if env_chunks else None
+    )
+
+
+def _subdivide_segments(
+    q0: torch.Tensor,
+    q1: torch.Tensor,
+    max_step_rad: float,
+    *,
+    include_end: bool = False,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Vectorized adaptive subdivision for ``(M, D)`` segments ``q0 -> q1``.
+
+    Returns ``(flat_samples, seg_ids)`` with adjacent samples ``<= max_step_rad`` apart.
+    """
+    step = max_step_rad if max_step_rad > 0.0 else _DEFAULT_SWEEP_MAX_STEP_RAD
+    delta = q1 - q0
+    subs = torch.ceil(delta.abs().amax(dim=-1) / step).to(torch.int64).clamp(1, 8192)
+    counts = subs + 1 if include_end else subs
+    total = int(counts.sum().item())
+    seg_ids = torch.repeat_interleave(
+        torch.arange(q0.shape[0], device=q0.device, dtype=torch.int64), counts
+    )
+    starts = torch.cumsum(counts, dim=0) - counts
+    local_idx = torch.arange(
+        total, device=q0.device, dtype=torch.int64
+    ) - starts.index_select(0, seg_ids)
+    alphas = (
+        local_idx.to(q0.dtype) / subs.index_select(0, seg_ids).to(q0.dtype)
+    ).unsqueeze(-1)
+    samples = q0.index_select(0, seg_ids) + alphas * delta.index_select(0, seg_ids)
+    return samples, seg_ids
+
+
 def evaluate_trajectory_collisions(
     kin: BenchmarkRobotKinematics,
     positions: torch.Tensor,
     valid_steps: torch.Tensor,
     *,
     scene: SceneSpec | None = None,
-    subdivide_max_step_rad: float = 0.05,
+    subdivide_max_step_rad: float = _DEFAULT_SWEEP_MAX_STEP_RAD,
 ) -> TrajectoryCollisionResult:
     """Audit minimum self and scene clearances along each row's active swept path."""
     if positions.ndim != 3:
         raise ValueError("positions must have shape (B, T, D)")
+    if scene is not None and scene.esdf_path is not None:
+        raise ValueError(
+            f"SceneSpec {scene.scene_id!r} specifies external esdf_path={scene.esdf_path!r}, "
+            "which is not supported; provide primitive or mesh obstacles."
+        )
     b, max_t, dof = positions.shape
     pos = positions.to(device=kin.device, dtype=kin.dtype)
     min_self_rows = torch.full(
@@ -221,23 +275,14 @@ def evaluate_trajectory_collisions(
         else None
     )
 
-    # Batched active-range finiteness & max segment jump computation (1 bulk CPU sync)
     lengths_dev = valid_steps.to(device=kin.device, dtype=torch.int64).clamp(1, max_t)
     t_idx = torch.arange(max_t, dtype=torch.int64, device=kin.device).unsqueeze(0)
-    active_mask = t_idx < lengths_dev.unsqueeze(1)
-    row_finite_dev = (torch.isfinite(pos).all(dim=-1) | (~active_mask)).all(dim=-1)
-    if max_t > 1:
-        seg_mask = t_idx[:, 1:] < lengths_dev.unsqueeze(1)
-        safe_pos = torch.nan_to_num(pos, nan=0.0, posinf=0.0, neginf=0.0)
-        seg_dq = (safe_pos[:, 1:] - safe_pos[:, :-1]).abs().amax(dim=-1)
-        seg_dq = torch.where(seg_mask, seg_dq, torch.zeros_like(seg_dq))
-        max_jumps_dev = seg_dq.amax(dim=-1)
-    else:
-        max_jumps_dev = torch.zeros((b,), dtype=kin.dtype, device=kin.device)
+    row_finite_dev = (
+        torch.isfinite(pos).all(dim=-1) | (t_idx >= lengths_dev.unsqueeze(1))
+    ).all(dim=-1)
 
     lengths_list = [int(v) for v in lengths_dev.detach().cpu().tolist()]
     finite_list = [bool(v) for v in row_finite_dev.detach().cpu().tolist()]
-    max_jumps_list = [float(v) for v in max_jumps_dev.detach().cpu().tolist()]
 
     samples_per_row: list[torch.Tensor] = []
     counts: list[int] = []
@@ -250,41 +295,25 @@ def evaluate_trajectory_collisions(
                 min_env_rows[row] = float("nan")
             continue
 
-        length = lengths_list[row]
-        row_q = pos[row, :length]
-        if length <= 1 or subdivide_max_step_rad <= 0.0:
+        row_q = pos[row, : lengths_list[row]]
+        if row_q.shape[0] <= 1 or subdivide_max_step_rad <= 0.0:
+            dense = row_q
+        elif (
+            float((row_q[1:] - row_q[:-1]).abs().amax().item())
+            <= subdivide_max_step_rad
+        ):
             dense = row_q
         else:
-            max_jump = max_jumps_list[row]
-            sub = max(1, min(32, int(math.ceil(max_jump / subdivide_max_step_rad))))
-            if sub == 1:
-                dense = row_q
-            else:
-                alphas = torch.linspace(
-                    0.0, 1.0, sub + 1, dtype=kin.dtype, device=kin.device
-                )[:-1]
-                q0 = row_q[:-1].unsqueeze(1)
-                q1 = row_q[1:].unsqueeze(1)
-                interp = q0 + alphas.view(1, sub, 1) * (q1 - q0)
-                dense = torch.cat((interp.reshape(-1, dof), row_q[-1:]), dim=0)
+            interp, _ = _subdivide_segments(
+                row_q[:-1], row_q[1:], subdivide_max_step_rad, include_end=False
+            )
+            dense = torch.cat((interp, row_q[-1:]), dim=0)
         samples_per_row.append(dense)
         counts.append(dense.shape[0])
 
-    total = sum(counts)
-    if total > 0:
+    if sum(counts) > 0:
         flat_q = torch.cat([s for s in samples_per_row if s.numel() > 0], dim=0)
-        self_chunks: list[torch.Tensor] = []
-        env_chunks: list[torch.Tensor] = []
-        for start in range(0, total, 4096):
-            sc, ec = evaluate_config_clearances(
-                kin, flat_q[start : start + 4096], scene=scene
-            )
-            self_chunks.append(sc)
-            if ec is not None:
-                env_chunks.append(ec)
-        all_self = torch.cat(self_chunks, dim=0)
-        all_env = torch.cat(env_chunks, dim=0) if env_chunks else None
-
+        all_self, all_env = _chunked_clearances(kin, flat_q, scene=scene)
         offset = 0
         for row, cnt in enumerate(counts):
             if cnt == 0:
@@ -298,3 +327,39 @@ def evaluate_trajectory_collisions(
         min_self_clearance_m=min_self_rows,
         min_env_clearance_m=min_env_rows,
     )
+
+
+def sweep_segments_collision_free(
+    kin: BenchmarkRobotKinematics,
+    q_from: torch.Tensor,
+    q_to: torch.Tensor,
+    *,
+    scene: SceneSpec | None = None,
+    min_clearance_m: float = 0.005,
+    max_step_rad: float = _DEFAULT_SWEEP_MAX_STEP_RAD,
+) -> torch.Tensor:
+    """Batched segment clearance check without per-row Python subdivision loops."""
+    if q_from.ndim != 2 or q_to.shape != q_from.shape:
+        raise ValueError("q_from and q_to must have matching shape (N, D)")
+    if scene is not None and scene.esdf_path is not None:
+        raise ValueError(
+            f"SceneSpec {scene.scene_id!r} specifies external esdf_path={scene.esdf_path!r}, "
+            "which is not supported; provide primitive or mesh obstacles."
+        )
+    n = q_from.shape[0]
+    if n == 0:
+        return torch.ones((0,), dtype=torch.bool, device=kin.device)
+    a = q_from.to(device=kin.device, dtype=kin.dtype)
+    b = q_to.to(device=kin.device, dtype=kin.dtype)
+    flat_q, seg_ids = _subdivide_segments(a, b, max_step_rad, include_end=True)
+    all_self, all_env = _chunked_clearances(kin, flat_q, scene=scene)
+    min_self = torch.full((n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device)
+    min_self.scatter_reduce_(0, seg_ids, all_self, reduce="amin", include_self=True)
+    ok = min_self >= min_clearance_m
+    if all_env is not None:
+        min_env = torch.full(
+            (n,), _LARGE_CLEARANCE_M, dtype=kin.dtype, device=kin.device
+        )
+        min_env.scatter_reduce_(0, seg_ids, all_env, reduce="amin", include_self=True)
+        ok = ok & (min_env >= min_clearance_m)
+    return ok

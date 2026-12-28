@@ -736,9 +736,9 @@ def test_online_unreachable_requires_explicit_rejection_and_rest() -> None:
 
     # 2. Explicit rejection while still moving (not at rest) must fail
     moving_vel = torch.zeros((1, 2, robot.dof))
-    moving_vel[:, -1, 0] = 0.25
+    moving_vel[:, -1, 0] = 0.15
     unbraked_trace = OnlineRolloutTrace(
-        positions=torch.stack((q0, q0 + 0.0125), dim=1),
+        positions=torch.stack((q0, q0 + 0.00375), dim=1),
         velocities=moving_vel,
         time_deltas=torch.tensor([[0.0, 0.05]]),
         valid_steps=torch.tensor([2]),
@@ -1192,3 +1192,242 @@ def test_curobo_multi_env_pure_pose_goal_reaches_all_replicated_arenas() -> None
             f"rot_err={r.final_rot_err_deg} deg, reason={r.failure_reason}"
         )
         assert r.success, f"env {idx_r} failed verdict: {r.failure_reason}"
+
+
+def test_swept_collision_is_invariant_to_coarse_vs_dense_segment_sampling() -> None:
+    """Regression (#2): 1-segment vs 96-segment vs 250-segment sweeps over a 10 mm sphere agree."""
+    robot = resolve_benchmark_robot("franka")
+    kin = robot.kinematics()
+    q_start = kin.lower + 0.12 * (kin.upper - kin.lower)
+    q_end = kin.lower + 0.88 * (kin.upper - kin.lower)
+    q_mid = 0.5 * (q_start + q_end)
+    fk_mid = kin.forward(q_mid.unsqueeze(0))
+    # Place a 10 mm sphere directly on the midpoint TCP position
+    mid_tcp = fk_mid.tcp_position[0]
+    scene = SceneSpec(
+        scene_id="small_sphere_midpoint",
+        primitives=(
+            PrimitiveObstacle(
+                "tiny_ball",
+                "sphere",
+                (float(mid_tcp[0]), float(mid_tcp[1]), float(mid_tcp[2])),
+                (0.010,),
+            ),
+        ),
+        attached_spheres=(AttachedSphere(-1, (0.0, 0.0, 0.0), 0.025),),
+    )
+
+    clearances: list[float] = []
+    for num_segs in (1, 96, 250):
+        alphas = torch.linspace(0.0, 1.0, num_segs + 1).unsqueeze(-1)
+        path = (
+            q_start.unsqueeze(0) + alphas * (q_end - q_start).unsqueeze(0)
+        ).unsqueeze(0)
+        res = evaluate_trajectory_collisions(
+            kin, path, torch.tensor([num_segs + 1]), scene=scene
+        )
+        assert res.min_env_clearance_m is not None
+        c_mm = float(res.min_env_clearance_m[0].item() * 1e3)
+        clearances.append(c_mm)
+        assert c_mm <= -30.0, f"num_segs={num_segs} missed collision: {c_mm} mm"
+
+    assert abs(clearances[0] - clearances[2]) < 5.0
+
+
+def test_evaluator_catches_trapezoidal_velocity_oscillation_start_teleport_and_zero_dt_tail() -> (
+    None
+):
+    """Regressions (#3, #4, #9, #10): velocity-diff acceleration, start-state check, dt=0 hold collapse, and null env rate."""
+    from embodichain.extensions.benchmarks.motion_generation import (
+        MethodSpec,
+        OnlineRolloutTrace,
+        evaluate_online_trace,
+        summarize_method_outcomes,
+    )
+
+    robot = resolve_benchmark_robot("piper")
+    kin = robot.kinematics()
+    q0 = (0.5 * (kin.lower + kin.upper)).unsqueeze(0)
+    q_goal = (q0 + 0.15).clamp(kin.lower.unsqueeze(0), kin.upper.unsqueeze(0))
+    fk_goal = kin.forward(q_goal)
+    limits = MotionLimitSpec(
+        robot.velocity_limit_rad_s, robot.acceleration_limit_rad_s2
+    )
+
+    case = MotionCase(
+        case_id="auditor_hardening",
+        robot_id="piper",
+        track="reaching",
+        stratum="interior",
+        seed=99,
+        batch_size=1,
+        num_goals=1,
+        start_qpos=q0,
+        start_qvel=torch.zeros_like(q0),
+        goal_modalities=("joint",),
+        goal_qpos=q_goal.unsqueeze(1),
+        goal_position=fk_goal.tcp_position.unsqueeze(1),
+        goal_quaternion=fk_goal.tcp_quaternion.unsqueeze(1),
+        goal_stop_required=(True,),
+        reachable=torch.tensor([True]),
+        limits=limits,
+    )
+
+    # (#4) Teleporting 1-frame offline output straight to goal_q must fail with start_state_mismatch
+    teleport_out = OfflinePlanOutput(
+        positions=q_goal.unsqueeze(1),
+        time_deltas=torch.zeros((1, 1)),
+        valid_steps=torch.tensor([1]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_tp,) = evaluate_offline_output(case, teleport_out, robot, method_id="tp")
+    assert not res_tp.success
+    assert res_tp.failure_reason == "start_state_mismatch"
+
+    # (#3) Online trapezoidal oscillation v = [0, 1, 0, 1, 0, 1, 0] at dt=0.05 -> dv/dt = 20 rad/s^2 > 4 rad/s^2
+    vels = [0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]
+    qs = [q0[0]]
+    vs = [torch.zeros_like(q0[0])]
+    for i in range(1, len(vels)):
+        v_prev = vels[i - 1]
+        v_cur = vels[i]
+        dq_step = 0.5 * 0.05 * (v_prev + v_cur)
+        qs.append(qs[-1] + dq_step)
+        vs.append(torch.full_like(q0[0], v_cur))
+    osc_pos = torch.stack(qs, dim=0).unsqueeze(0)
+    osc_vel = torch.stack(vs, dim=0).unsqueeze(0)
+    osc_dt = torch.tensor([[0.0, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05]])
+    osc_trace = OnlineRolloutTrace(
+        positions=osc_pos,
+        velocities=osc_vel,
+        time_deltas=osc_dt,
+        valid_steps=torch.tensor([7]),
+        reported_success=torch.tensor([True]),
+        reported_unreachable=torch.tensor([False]),
+        first_completion_step=torch.tensor([6]),
+        step_latencies_ms=(1.0,) * 6,
+    )
+    (res_osc,) = evaluate_online_trace(case, osc_trace, robot, method_id="osc")
+    assert not res_osc.success
+    assert res_osc.failure_reason == "acceleration_limit"
+    assert res_osc.max_acc_ratio is not None and res_osc.max_acc_ratio >= 4.9
+
+    # (#9) Appending a trailing dt=0 duplicate frame without velocities must NOT fake final_speed=0
+    two_pt = torch.stack((q0[0], q_goal[0], q_goal[0]), dim=0).unsqueeze(0)
+    two_dt = torch.tensor(
+        [[0.0, 1.0, 0.0]]
+    )  # true terminal speed is 0.15 rad/s > 0.05 rad/s
+    dup_out = OfflinePlanOutput(
+        positions=two_pt,
+        velocities=None,
+        time_deltas=two_dt,
+        valid_steps=torch.tensor([3]),
+        reported_success=torch.tensor([True]),
+    )
+    (res_dup,) = evaluate_offline_output(case, dup_out, robot, method_id="dup")
+    assert not res_dup.success
+    assert res_dup.final_speed_rad_s >= 0.149
+
+    # (#10) Scene-free outcomes report env_collision_free_rate=None rather than 1.0
+    summary = summarize_method_outcomes(
+        "s",
+        "piper",
+        MethodSpec(id="dup", adapter="toppra", mode="offline"),
+        [res_dup],
+    )
+    assert summary.env_checked_rows == 0
+    assert summary.env_collision_free_rate is None
+
+
+def test_w1_time_feasibility_non_degenerate_ur5_corpus_tamper_and_protocol_diff(
+    tmp_path: Path,
+) -> None:
+    """Regressions (#5, #6, #7, #8, #13): W1 horizon feasibility, UR5 non-degeneracy, manifest tamper, protocol match, global latency P50."""
+    import json
+    from dataclasses import replace
+
+    from embodichain.extensions.benchmarks.motion_generation import (
+        MethodSpec,
+        compare_reports,
+        ensure_suite_corpus,
+        generate_suite_cases,
+        load_corpus,
+        load_suite,
+        run_benchmark,
+        summarize_method_outcomes,
+    )
+
+    # (#6) W1 smoke & standard joint tasks must all be kinodynamically achievable within online_max_steps_per_goal
+    w1 = resolve_benchmark_robot("w1")
+    v_w1 = torch.tensor(w1.velocity_limit_rad_s, dtype=torch.float32)
+    a_w1 = torch.tensor(w1.acceleration_limit_rad_s2, dtype=torch.float32)
+    for w1_suite_name in ("w1_smoke", "w1_standard"):
+        w1_suite = load_suite(w1_suite_name)[0]
+        budget_s = w1_suite.online_max_steps_per_goal * w1.control_dt_s
+        for case in generate_suite_cases(w1_suite):
+            if not bool(case.reachable.all().item()):
+                continue
+            prev = case.start_qpos
+            total_min_s = torch.zeros((case.batch_size,), dtype=torch.float32)
+            for k_i in range(case.num_goals):
+                dq = (case.goal_qpos[:, k_i] - prev).abs()
+                t_seg = ((dq / v_w1) + (v_w1 / a_w1)).amax(dim=-1)
+                total_min_s = total_min_s + t_seg
+                prev = case.goal_qpos[:, k_i]
+            assert bool(
+                (total_min_s <= (budget_s * case.num_goals) * 0.90).all().item()
+            ), f"{w1_suite_name} {case.case_id} exceeds budget {budget_s}s: {total_min_s.max().item()}s"
+
+    # (#7) UR5 standard near_limit and all non-hold tracks never produce degenerate goal == start rows
+    ur5_std = load_suite("ur5_standard")[0]
+    for case in generate_suite_cases(ur5_std):
+        if not bool(case.reachable.all().item()) or case.stratum == "start_at_goal":
+            continue
+        disp = (case.goal_qpos[:, 0] - case.start_qpos).abs().amax(dim=-1)
+        assert bool(
+            (disp >= 0.049).all().item()
+        ), f"Degenerate row in {case.case_id}: min disp={disp.min().item()}"
+
+    # (#8) Tampering with manifest.json tolerance metadata must fail load_corpus SHA-256 verification
+    p_suite = load_suite("piper_smoke")[0]
+    _, _, cdir = ensure_suite_corpus(p_suite, tmp_path / "corpora")
+    m_path = cdir / "manifest.json"
+    m_data = json.loads(m_path.read_text(encoding="utf-8"))
+    m_data["cases"][0]["tolerances"]["joint_rad"] = 0.5
+    m_path.write_text(json.dumps(m_data, indent=2), encoding="utf-8")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        load_corpus(cdir)
+
+    # (#5) Different online_max_steps_per_goal on identical corpus flags protocol_match=False, comparable=False
+    s_base = replace(load_suite("franka_smoke")[0], warmup_cases=0)
+    s_short = replace(s_base, online_max_steps_per_goal=1)
+    rep_a = run_benchmark(
+        [s_base],
+        corpus_root=tmp_path / "proto_c",
+        modes=("online",),
+        methods=("dls_servo",),
+        tracks=("reaching",),
+    )
+    rep_b = run_benchmark(
+        [s_short],
+        corpus_root=tmp_path / "proto_c",
+        modes=("online",),
+        methods=("dls_servo",),
+        tracks=("reaching",),
+    )
+    cmp_res = compare_reports(rep_b.to_summary_dict(), rep_a.to_summary_dict())
+    assert cmp_res["deltas"][0]["corpus_match"] is True
+    assert cmp_res["deltas"][0]["protocol_match"] is False
+    assert cmp_res["deltas"][0]["comparable"] is False
+    assert cmp_res["all_comparable"] is False
+
+    # (#13) Global step quantile uses all control steps rather than unweighted mean of per-batch medians
+    dummy_out = rep_a.outcomes[0]
+    sum_lat = summarize_method_outcomes(
+        "franka_smoke",
+        "franka",
+        MethodSpec(id="dls_servo", adapter="dls_servo", mode="online"),
+        [dummy_out],
+        all_step_latencies_ms=[1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 9.0],
+    )
+    assert sum_lat.mean_step_p50_ms == pytest.approx(1.0)

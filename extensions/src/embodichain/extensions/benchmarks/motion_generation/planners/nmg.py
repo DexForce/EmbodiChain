@@ -26,6 +26,7 @@ from embodichain.extensions.models.policy.nmg.pretrained import (
     get_cached_bundle_path,
 )
 
+from ..config import default_steps_per_goal_for_robot
 from ..contracts import (
     MotionCase,
     MotionLimitSpec,
@@ -194,7 +195,7 @@ def _load_nmg_runtime(
     use_compile: bool = False,
     sample_dt: float | None = None,
     steps_per_goal: int = 75,
-    goal_capacity: int = 12,
+    goal_capacity: int = 16,
 ) -> tuple[Any, bool]:
     """Instantiate ``(NeuralMotionGenerator, is_research_runtime)`` cleanly in-process."""
     bundle_path = params.get("bundle_path")
@@ -288,7 +289,12 @@ class NmgOfflinePlanner(OfflinePlanner):
         return _check_nmg_availability(self.spec.params)
 
     def build(self) -> None:
-        steps_per_goal = int(self.spec.params.get("steps_per_goal", 75))
+        steps_per_goal = int(
+            self.spec.params.get(
+                "steps_per_goal",
+                default_steps_per_goal_for_robot(self.context.robot.robot_id),
+            )
+        )
         use_compile = bool(
             self.spec.params.get("compile", False) or self.context.compile
         )
@@ -495,7 +501,12 @@ class NmgOnlineController(OnlineController):
         return _check_nmg_availability(self.spec.params)
 
     def build(self) -> None:
-        steps_per_goal = int(self.spec.params.get("steps_per_goal", 75))
+        steps_per_goal = int(
+            self.spec.params.get(
+                "steps_per_goal",
+                default_steps_per_goal_for_robot(self.context.robot.robot_id),
+            )
+        )
         use_compile = bool(
             self.spec.params.get("compile", False) or self.context.compile
         )

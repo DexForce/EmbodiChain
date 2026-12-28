@@ -6,7 +6,7 @@ robot_id: w1
 seed: 2426
 description: 'Fast CI/regression smoke suite for w1 (uniform B=4: 48 offline / 60
   online rows).'
-online_max_steps_per_goal: 75
+online_max_steps_per_goal: 180
 warmup_cases: 1
 tracks:
 - id: reaching

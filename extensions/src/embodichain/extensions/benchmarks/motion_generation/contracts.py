@@ -454,6 +454,7 @@ class CaseOutcome:
     step_p99_ms: float | None = None
     timing_is_solved: bool = True
     reported_unreachable: bool = False
+    env_collision_checked: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         raw = asdict(self)
@@ -479,7 +480,7 @@ class MethodSummary:
     reachable_goal_rate: float
     limits_satisfied_rate: float | None
     self_collision_free_rate: float
-    env_collision_free_rate: float
+    env_collision_free_rate: float | None
     hold_stable_rate: float | None
     unreachable_rejection_rate: float | None
     mean_final_pos_err_mm: float | None
@@ -494,6 +495,9 @@ class MethodSummary:
     by_track: dict[str, dict[str, Any]] = field(default_factory=dict)
     by_limit_scale: dict[str, dict[str, Any]] = field(default_factory=dict)
     evaluated_cases_sha256: str | None = None
+    corpus_sha256: str | None = None
+    execution_protocol_sha256: str | None = None
+    env_checked_rows: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

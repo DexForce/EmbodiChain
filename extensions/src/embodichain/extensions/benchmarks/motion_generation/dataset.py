@@ -1,7 +1,7 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 
-"""Deterministic Tier-1 static dataset generator and .safetensors corpus I/O."""
+"""Deterministic static dataset generator and SHA-verified .safetensors corpus I/O."""
 
 from __future__ import annotations
 
@@ -15,8 +15,17 @@ from typing import Any
 from safetensors.torch import load_file, save_file
 import torch
 
-from .collision import evaluate_config_clearances
-from .config import SuiteSpec, TrackSpec, parse_scene_spec, stable_config_sha256
+from .collision import (
+    evaluate_config_clearances,
+    sweep_segments_collision_free,
+)
+from .config import (
+    SuiteSpec,
+    TrackSpec,
+    default_steps_per_goal_for_robot,
+    parse_scene_spec,
+    stable_config_sha256,
+)
 from .contracts import (
     GoalModality,
     MotionCase,
@@ -33,13 +42,62 @@ __all__ = [
     "save_corpus",
 ]
 
+_CORPUS_SCHEMA_VERSION = 2
 _CLEARANCE_MARGIN_M = 0.01  # 10 mm clearance margin for sampled starts and witnesses
+_MIN_PATH_CLEARANCE_M = 0.005  # 5 mm swept segment clearance margin
+_MIN_GOAL_DISPLACEMENT_RAD = (
+    0.05  # minimum non-trivial joint displacement (> 5x joint_rad)
+)
+_MIXED_MODALITY_CYCLE: tuple[GoalModality, ...] = (
+    "position",
+    "pose",
+    "joint",
+    "orientation",
+)
 
 
 def _derived_seed(base_seed: int, *parts: object) -> int:
     tag = ":".join([str(base_seed), *(str(p) for p in parts)]).encode("utf-8")
     digest = hashlib.sha256(tag).digest()
     return int.from_bytes(digest[:8], "little") & 0x7FFF_FFFF_FFFF_FFFF
+
+
+def _resolve_goal_modalities(
+    modality: str,
+    num_goals: int,
+    *,
+    batch_index: int = 0,
+) -> tuple[GoalModality, ...]:
+    """Expand a single modality or ``'mixed'`` token into a length-``K`` modality tuple."""
+    if modality == "mixed":
+        return tuple(
+            _MIXED_MODALITY_CYCLE[(batch_index + idx) % len(_MIXED_MODALITY_CYCLE)]
+            for idx in range(num_goals)
+        )
+    return (modality,) * num_goals  # type: ignore[return-value]
+
+
+def _trapezoidal_min_time_s(
+    q_from: torch.Tensor,  # (N, D)
+    q_to: torch.Tensor,  # (N, D)
+    v_max: torch.Tensor,  # (D,)
+    a_max: torch.Tensor,  # (D,)
+) -> torch.Tensor:
+    """Exact per-row 1D rest-to-rest trapezoidal minimum duration [s] across all joints."""
+    dq = (q_to - q_from).abs()
+    v = v_max.unsqueeze(0)
+    a = a_max.unsqueeze(0)
+    d_switch = (v * v) / a
+    tri_t = 2.0 * torch.sqrt((dq / a).clamp_min(0.0))
+    trap_t = (dq / v) + (v / a)
+    t_joint = torch.where(dq <= d_switch, tri_t, trap_t)
+    return t_joint.amax(dim=-1)
+
+
+def _nominal_segment_time_budget_s(robot: BenchmarkRobot) -> float:
+    """Robot-intrinsic feasible segment time cap (<= 75% of nominal per-goal step horizon)."""
+    nom_steps = default_steps_per_goal_for_robot(robot.robot_id)
+    return 0.75 * float(nom_steps) * float(robot.control_dt_s)
 
 
 def _sample_collision_free_qpos(
@@ -59,9 +117,9 @@ def _sample_collision_free_qpos(
 
     accepted: list[torch.Tensor] = []
     collected = 0
-    chunk = max(64, count * 8)
+    chunk = max(16, count * 4)
 
-    for attempt in range(64):
+    for _ in range(64):
         u = torch.rand((chunk, dof), generator=gen, dtype=torch.float32)
         if stratum == "near_limit":
             # middle 80% on peer joints, 1%..4% from either limit on one chosen joint
@@ -69,13 +127,15 @@ def _sample_collision_free_qpos(
             j_choice = torch.randint(0, dof, (chunk,), generator=gen)
             side = torch.randint(0, 2, (chunk,), generator=gen)
             margin_frac = 0.01 + 0.03 * torch.rand((chunk,), generator=gen)
-            for idx in range(chunk):
-                j = int(j_choice[idx].item())
-                frac = float(margin_frac[idx].item())
-                if int(side[idx].item()) == 0:
-                    q[idx, j] = low[j] + frac * span[j]
-                else:
-                    q[idx, j] = high[j] - frac * span[j]
+            low_sel = low.index_select(0, j_choice)
+            high_sel = high.index_select(0, j_choice)
+            span_sel = span.index_select(0, j_choice)
+            edge_val = torch.where(
+                side == 0,
+                low_sel + margin_frac * span_sel,
+                high_sel - margin_frac * span_sel,
+            )
+            q.scatter_(1, j_choice.unsqueeze(1), edge_val.unsqueeze(1))
         else:
             # interior middle 84% (8% margin on each side)
             q = low + (0.08 + 0.84 * u) * span
@@ -97,94 +157,72 @@ def _sample_collision_free_qpos(
     )
 
 
-def _sample_short_approach_waypoints(
+def _segment_valid(
     kin: BenchmarkRobotKinematics,
-    batch_size: int,
-    num_goals: int,
-    gen: torch.Generator,
+    q_from: torch.Tensor,
+    q_to: torch.Tensor,
     *,
-    scene: SceneSpec | None = None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Sample collision-free short fine-motion sequences (absorbs pick/place approach geometry)."""
-    dof = kin.robot.dof
-    low = kin.lower.cpu()
-    high = kin.upper.cpu()
-    anchor = _sample_collision_free_qpos(
-        kin, batch_size, gen, stratum="interior", scene=scene
-    )
-    waypoints_q = [anchor]
-    cur = anchor
-    for _ in range(num_goals - 1):
-        # Small bounded joint perturbation (~0.10..0.25 rad) checked for clearance
-        best_next = cur.clone()
-        found = torch.zeros((batch_size,), dtype=torch.bool)
-        for _ in range(32):
-            delta = (torch.rand((batch_size, dof), generator=gen) - 0.5) * 0.36
-            cand = (cur + delta).clamp(
-                low + 0.03 * (high - low), high - 0.03 * (high - low)
-            )
-            sc, ec = evaluate_config_clearances(kin, cand, scene=scene)
-            ok = sc >= _CLEARANCE_MARGIN_M
-            if ec is not None:
-                ok &= ec >= _CLEARANCE_MARGIN_M
-            take = (~found) & ok
-            if bool(take.any().item()):
-                best_next = torch.where(take.unsqueeze(-1), cand, best_next)
-                found |= take
-            if bool(found.all().item()):
-                break
-        waypoints_q.append(best_next)
-        cur = best_next
-
-    goal_q = torch.stack(waypoints_q, dim=1)  # (B, K, D)
-    fk = kin.forward(goal_q)
-    return goal_q, fk.tcp_position.contiguous(), fk.tcp_quaternion.contiguous()
-
-
-def _segment_sweep_clear(
-    kin: BenchmarkRobotKinematics,
-    q_from: torch.Tensor,  # (N, D)
-    q_to: torch.Tensor,  # (N, D)
-    *,
+    v_nom: torch.Tensor,
+    a_nom: torch.Tensor,
+    max_segment_time_s: float,
+    min_displacement_rad: float,
     scene: SceneSpec | None,
-    num_probes: int = 12,
-    min_path_clearance_m: float = 0.005,
+    check_endpoint: bool = True,
 ) -> torch.Tensor:
-    """Verify connected C-space witness segment ``q_from -> q_to`` is collision-free."""
-    n, dof = q_from.shape
-    alphas = torch.linspace(
-        0.0, 1.0, num_probes, dtype=torch.float32, device=q_from.device
-    ).view(1, num_probes, 1)
-    sweep = (q_from.unsqueeze(1) + alphas * (q_to - q_from).unsqueeze(1)).reshape(
-        -1, dof
+    """Verify non-degeneracy, kinodynamic time budget, endpoint margin, and adaptive swept clearance."""
+    disp_ok = (q_to - q_from).abs().amax(dim=-1) >= min_displacement_rad
+    time_ok = _trapezoidal_min_time_s(q_from, q_to, v_nom, a_nom) <= max_segment_time_s
+    pre_ok = disp_ok & time_ok
+    if not bool(pre_ok.any().item()):
+        return pre_ok
+
+    sub_idx = pre_ok.nonzero(as_tuple=False).squeeze(-1)
+    a_sub = q_from.index_select(0, sub_idx)
+    b_sub = q_to.index_select(0, sub_idx)
+    if check_endpoint:
+        sc_end, ec_end = evaluate_config_clearances(kin, b_sub, scene=scene)
+        end_ok = sc_end >= _CLEARANCE_MARGIN_M
+        if ec_end is not None:
+            end_ok &= ec_end >= _CLEARANCE_MARGIN_M
+    else:
+        end_ok = torch.ones((sub_idx.numel(),), dtype=torch.bool, device=kin.device)
+    sweep_ok = sweep_segments_collision_free(
+        kin,
+        a_sub,
+        b_sub,
+        scene=scene,
+        min_clearance_m=_MIN_PATH_CLEARANCE_M,
     )
-    sc, ec = evaluate_config_clearances(kin, sweep, scene=scene)
-    ok = sc.reshape(n, num_probes).amin(dim=-1) >= min_path_clearance_m
-    if ec is not None:
-        ok &= ec.reshape(n, num_probes).amin(dim=-1) >= min_path_clearance_m
-    return ok
+    out = torch.zeros_like(pre_ok)
+    out.index_copy_(0, sub_idx, end_ok & sweep_ok)
+    return out
 
 
-def _sample_connected_next_qpos(
+def _try_sample_connected_next_qpos(
     kin: BenchmarkRobotKinematics,
-    prev_q: torch.Tensor,  # (B, D)
+    prev_q: torch.Tensor,  # (N, D)
     gen: torch.Generator,
     *,
+    v_nom: torch.Tensor,
+    a_nom: torch.Tensor,
+    max_segment_time_s: float,
+    min_displacement_rad: float,
     max_step_rad: float | None = None,
     scene: SceneSpec | None = None,
-) -> torch.Tensor:
-    """Sample collision-free target configurations connected to ``prev_q`` in C-space."""
-    b, dof = prev_q.shape
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Attempt to sample non-degenerate, time-feasible, swept-collision-free targets from ``prev_q``."""
+    n, dof = prev_q.shape
     low = kin.lower.cpu()
     high = kin.upper.cpu()
     span = high - low
     chosen = prev_q.clone()
-    found = torch.zeros((b,), dtype=torch.bool)
+    found = torch.zeros((n,), dtype=torch.bool)
+    wide = span > (2.0 * 3.14159265 + 0.1)
 
-    for _ in range(64):
+    for _ in range(24):
         need_idx = (~found).nonzero(as_tuple=False).squeeze(-1)
         if need_idx.numel() == 0:
-            break
+            return chosen, found
         m = int(need_idx.numel())
         anchor = prev_q.index_select(0, need_idx)
         if max_step_rad is not None:
@@ -194,10 +232,6 @@ def _sample_connected_next_qpos(
             cand = _sample_collision_free_qpos(
                 kin, m, gen, stratum="interior", scene=scene
             )
-            # For multi-revolution joints (span > 2*pi, e.g. UR5 [-2pi, 2pi]), keep
-            # witness displacement within pi rad of anchor so witness stays in the
-            # same topological C-space component!
-            wide = span > (2.0 * 3.14159265 + 0.1)
             if bool(wide.any().item()):
                 diff = (cand - anchor).clamp(-2.6, 2.6)
                 cand_bounded = (anchor + diff).clamp(
@@ -205,52 +239,141 @@ def _sample_connected_next_qpos(
                 )
                 cand = torch.where(wide.unsqueeze(0), cand_bounded, cand)
 
-        ok = _segment_sweep_clear(kin, anchor, cand, scene=scene)
+        ok = _segment_valid(
+            kin,
+            anchor,
+            cand,
+            v_nom=v_nom,
+            a_nom=a_nom,
+            max_segment_time_s=max_segment_time_s,
+            min_displacement_rad=min_displacement_rad,
+            scene=scene,
+            check_endpoint=(max_step_rad is not None or bool(wide.any().item())),
+        )
         if bool(ok.any().item()):
             good_rows = need_idx[ok]
             chosen.index_copy_(0, good_rows, cand[ok])
             found.index_fill_(0, good_rows, True)
 
-    if not bool(found.all().item()):
-        # Fallback: short local collision-free perturbation from prev_q
+    # Local fallback with moderate displacement (>= min_displacement_rad)
+    for radius in (1.0, 0.45):
         need_idx = (~found).nonzero(as_tuple=False).squeeze(-1)
-        for _ in range(32):
+        if need_idx.numel() == 0:
+            return chosen, found
+        for _ in range(10):
+            need_idx = (~found).nonzero(as_tuple=False).squeeze(-1)
             if need_idx.numel() == 0:
                 break
             m = int(need_idx.numel())
             anchor = prev_q.index_select(0, need_idx)
-            delta = (torch.rand((m, dof), generator=gen) - 0.5) * 0.5
-            cand = (anchor + delta).clamp(low + 0.04 * span, high - 0.04 * span)
-            ok = _segment_sweep_clear(kin, anchor, cand, scene=scene)
+            delta = (torch.rand((m, dof), generator=gen) - 0.5) * (2.0 * radius)
+            cand = (anchor + delta).clamp(low + 0.03 * span, high - 0.03 * span)
+            ok = _segment_valid(
+                kin,
+                anchor,
+                cand,
+                v_nom=v_nom,
+                a_nom=a_nom,
+                max_segment_time_s=max_segment_time_s,
+                min_displacement_rad=min_displacement_rad,
+                scene=scene,
+            )
             if bool(ok.any().item()):
-                chosen.index_copy_(0, need_idx[ok], cand[ok])
-                found.index_fill_(0, need_idx[ok], True)
-                need_idx = (~found).nonzero(as_tuple=False).squeeze(-1)
+                good_rows = need_idx[ok]
+                chosen.index_copy_(0, good_rows, cand[ok])
+                found.index_fill_(0, good_rows, True)
 
-    return chosen
+    return chosen, found
 
 
-def _sample_goal_bundle(
+def _sample_verified_start_and_goals(
     kin: BenchmarkRobotKinematics,
-    start_q: torch.Tensor,
+    batch_size: int,
     num_goals: int,
     gen: torch.Generator,
     *,
-    stratum: str,
+    start_stratum: str,
+    goal_stratum: str,
+    tolerances: ToleranceSpec,
     scene: SceneSpec | None,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    step_cap = 0.22 if (stratum == "short_approach" and num_goals >= 2) else None
-    waypoints: list[torch.Tensor] = []
-    cur = start_q
-    for _ in range(num_goals):
-        nxt = _sample_connected_next_qpos(
-            kin, cur, gen, max_step_rad=step_cap, scene=scene
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Sample ``(start_q, goal_q, goal_p, goal_quat)`` with 100% verified witness chains (no silent fallback)."""
+    robot = kin.robot
+    dof = robot.dof
+    v_nom = torch.tensor(robot.velocity_limit_rad_s, dtype=torch.float32)
+    a_nom = torch.tensor(robot.acceleration_limit_rad_s2, dtype=torch.float32)
+    max_seg_s = _nominal_segment_time_budget_s(robot)
+    min_disp = max(_MIN_GOAL_DISPLACEMENT_RAD, 5.0 * float(tolerances.joint_rad))
+    step_cap = 0.22 if (goal_stratum == "short_approach" and num_goals >= 2) else None
+    if step_cap is not None:
+        min_disp = min(min_disp, 0.5 * step_cap)
+
+    final_start = torch.empty((batch_size, dof), dtype=torch.float32)
+    final_goals = torch.empty((batch_size, num_goals, dof), dtype=torch.float32)
+    solved = torch.zeros((batch_size,), dtype=torch.bool)
+
+    for _ in range(16):
+        need_rows = (~solved).nonzero(as_tuple=False).squeeze(-1)
+        if need_rows.numel() == 0:
+            break
+        m = int(need_rows.numel())
+        cand_start = _sample_collision_free_qpos(
+            kin, m, gen, stratum=start_stratum, scene=scene
         )
-        waypoints.append(nxt)
-        cur = nxt
-    goal_q = torch.stack(waypoints, dim=1)  # (B, K, D)
-    fk = kin.forward(goal_q)
-    return goal_q, fk.tcp_position.contiguous(), fk.tcp_quaternion.contiguous()
+        cur = cand_start
+        chain_waypoints: list[torch.Tensor] = []
+        chain_ok = torch.ones((m,), dtype=torch.bool)
+        for _ in range(num_goals):
+            nxt, step_ok = _try_sample_connected_next_qpos(
+                kin,
+                cur,
+                gen,
+                v_nom=v_nom,
+                a_nom=a_nom,
+                max_segment_time_s=max_seg_s,
+                min_displacement_rad=min_disp,
+                max_step_rad=step_cap,
+                scene=scene,
+            )
+            chain_waypoints.append(nxt)
+            chain_ok &= step_ok
+            cur = nxt
+
+        if bool(chain_ok.any().item()):
+            good_local = chain_ok.nonzero(as_tuple=False).squeeze(-1)
+            good_dest = need_rows.index_select(0, good_local)
+            stacked = torch.stack(chain_waypoints, dim=1).index_select(0, good_local)
+            final_start.index_copy_(
+                0, good_dest, cand_start.index_select(0, good_local)
+            )
+            final_goals.index_copy_(0, good_dest, stacked)
+            solved.index_fill_(0, good_dest, True)
+
+    if not bool(solved.all().item()):
+        failed = int((~solved).sum().item())
+        raise RuntimeError(
+            f"Failed to synthesize non-degenerate collision-free goal chain for {robot.robot_id} "
+            f"(start_stratum={start_stratum!r}, goal_stratum={goal_stratum!r}, "
+            f"num_goals={num_goals}, unsolved_rows={failed}/{batch_size})"
+        )
+
+    # Post-condition invariant: no stage may collapse onto its predecessor
+    prev_ref = final_start
+    for k_i in range(num_goals):
+        seg_disp = (final_goals[:, k_i] - prev_ref).abs().amax(dim=-1)
+        if bool((seg_disp < min_disp - 1e-6).any().item()):
+            raise RuntimeError(
+                "Degenerate zero-displacement goal detected after synthesis"
+            )
+        prev_ref = final_goals[:, k_i]
+
+    fk = kin.forward(final_goals)
+    return (
+        final_start.contiguous(),
+        final_goals.contiguous(),
+        fk.tcp_position.contiguous(),
+        fk.tcp_quaternion.contiguous(),
+    )
 
 
 def _generate_track_cases(
@@ -276,16 +399,30 @@ def _generate_track_cases(
                         start_stratum = (
                             "near_limit" if stratum == "near_limit" else "interior"
                         )
-                        start_q = _sample_collision_free_qpos(
-                            kin, b, gen, stratum=start_stratum, scene=track.scene
+                        start_q, goal_q, goal_p, goal_quat = (
+                            _sample_verified_start_and_goals(
+                                kin,
+                                b,
+                                k,
+                                gen,
+                                start_stratum=start_stratum,
+                                goal_stratum=stratum,
+                                tolerances=suite.tolerances,
+                                scene=track.scene,
+                            )
                         )
-                        goal_q, goal_p, goal_quat = _sample_goal_bundle(
-                            kin, start_q, k, gen, stratum=stratum, scene=track.scene
+                        # Fine short_approach sequences test intermediate keyframe stops alongside
+                        # interior continuous fly-by sequences.
+                        stop_all = (
+                            track.stop_at_waypoints
+                            or k == 1
+                            or stratum == "short_approach"
                         )
                         stop_flags = (
-                            (True,) * k
-                            if (track.stop_at_waypoints or k == 1)
-                            else (*((False,) * (k - 1)), True)
+                            (True,) * k if stop_all else (*((False,) * (k - 1)), True)
+                        )
+                        goal_mods = _resolve_goal_modalities(
+                            modality, k, batch_index=b_idx
                         )
                         cid = f"{track.id}:{modality}:k{k}:{stratum}:b{b_idx}"
                         cases.append(
@@ -299,7 +436,7 @@ def _generate_track_cases(
                                 num_goals=k,
                                 start_qpos=start_q,
                                 start_qvel=torch.zeros_like(start_q),
-                                goal_modalities=(modality,) * k,
+                                goal_modalities=goal_mods,
                                 goal_qpos=goal_q,
                                 goal_position=goal_p,
                                 goal_quaternion=goal_quat,
@@ -319,13 +456,20 @@ def _generate_track_cases(
                 for b_idx in range(track.batches_per_stratum):
                     seed = _derived_seed(suite.seed, track.id, k, modality, b_idx)
                     gen = torch.Generator(device="cpu").manual_seed(seed)
-                    start_q = _sample_collision_free_qpos(
-                        kin, b, gen, stratum="interior", scene=track.scene
-                    )
-                    goal_q, goal_p, goal_quat = _sample_goal_bundle(
-                        kin, start_q, k, gen, stratum="interior", scene=track.scene
+                    start_q, goal_q, goal_p, goal_quat = (
+                        _sample_verified_start_and_goals(
+                            kin,
+                            b,
+                            k,
+                            gen,
+                            start_stratum="interior",
+                            goal_stratum="interior",
+                            tolerances=suite.tolerances,
+                            scene=track.scene,
+                        )
                     )
                     stop_flags = (*((False,) * (k - 1)), True)
+                    goal_mods = _resolve_goal_modalities(modality, k, batch_index=b_idx)
                     limit_variants: list[MotionLimitSpec] = [
                         nominal_limits.scaled(
                             scale,
@@ -359,7 +503,7 @@ def _generate_track_cases(
                                 num_goals=k,
                                 start_qpos=start_q.clone(),
                                 start_qvel=torch.zeros_like(start_q),
-                                goal_modalities=(modality,) * k,
+                                goal_modalities=goal_mods,
                                 goal_qpos=goal_q.clone(),
                                 goal_position=goal_p.clone(),
                                 goal_quaternion=goal_quat.clone(),
@@ -375,21 +519,31 @@ def _generate_track_cases(
     if track.kind == "hold_stability":
         hold_s = track.hold_duration_s if track.hold_duration_s > 0.0 else 2.0
         for modality in track.modalities:
+            goal_mods = _resolve_goal_modalities(modality, 1)
             for stratum in track.strata:
                 for b_idx in range(track.batches_per_stratum):
                     seed = _derived_seed(suite.seed, track.id, modality, stratum, b_idx)
                     gen = torch.Generator(device="cpu").manual_seed(seed)
-                    start_q = _sample_collision_free_qpos(
-                        kin, b, gen, stratum="interior", scene=track.scene
-                    )
                     if stratum == "start_at_goal":
+                        start_q = _sample_collision_free_qpos(
+                            kin, b, gen, stratum="interior", scene=track.scene
+                        )
                         goal_q = start_q.unsqueeze(1).clone()
                         fk = kin.forward(goal_q)
                         goal_p = fk.tcp_position.contiguous()
                         goal_quat = fk.tcp_quaternion.contiguous()
                     else:
-                        goal_q, goal_p, goal_quat = _sample_goal_bundle(
-                            kin, start_q, 1, gen, stratum="interior", scene=track.scene
+                        start_q, goal_q, goal_p, goal_quat = (
+                            _sample_verified_start_and_goals(
+                                kin,
+                                b,
+                                1,
+                                gen,
+                                start_stratum="interior",
+                                goal_stratum="interior",
+                                tolerances=suite.tolerances,
+                                scene=track.scene,
+                            )
                         )
                     cid = f"{track.id}:{modality}:{stratum}:b{b_idx}"
                     cases.append(
@@ -403,7 +557,7 @@ def _generate_track_cases(
                             num_goals=1,
                             start_qpos=start_q,
                             start_qvel=torch.zeros_like(start_q),
-                            goal_modalities=(modality,),
+                            goal_modalities=goal_mods,
                             goal_qpos=goal_q,
                             goal_position=goal_p,
                             goal_quaternion=goal_quat,
@@ -423,12 +577,17 @@ def _generate_track_cases(
             for b_idx in range(track.batches_per_stratum):
                 seed = _derived_seed(suite.seed, track.id, modality, b_idx)
                 gen = torch.Generator(device="cpu").manual_seed(seed)
-                start_q = _sample_collision_free_qpos(
-                    kin, b, gen, stratum="interior", scene=track.scene
+                start_q, goal_q, goal_p, goal_quat = _sample_verified_start_and_goals(
+                    kin,
+                    b,
+                    2,
+                    gen,
+                    start_stratum="interior",
+                    goal_stratum="interior",
+                    tolerances=suite.tolerances,
+                    scene=track.scene,
                 )
-                goal_q, goal_p, goal_quat = _sample_goal_bundle(
-                    kin, start_q, 2, gen, stratum="interior", scene=track.scene
-                )
+                goal_mods = _resolve_goal_modalities(modality, 2, batch_index=b_idx)
                 cid = f"{track.id}:{modality}:sw{sw_step}:b{b_idx}"
                 cases.append(
                     MotionCase(
@@ -441,7 +600,7 @@ def _generate_track_cases(
                         num_goals=2,
                         start_qpos=start_q,
                         start_qvel=torch.zeros_like(start_q),
-                        goal_modalities=(modality, modality),
+                        goal_modalities=goal_mods,
                         goal_qpos=goal_q,
                         goal_position=goal_p,
                         goal_quaternion=goal_quat,
@@ -467,16 +626,15 @@ def _generate_track_cases(
                     kin, b, gen, stratum="interior", scene=track.scene
                 )
                 fk_start = kin.forward(start_q)
-                # Random unit 3D directions scaled strictly beyond triangle-inequality reach bound
                 dirs = torch.randn((b, 3), generator=gen, dtype=torch.float32)
-                dirs[:, 2] = dirs[:, 2].abs() + 0.25  # keep above base horizon
+                dirs[:, 2] = dirs[:, 2].abs() + 0.25
                 dirs = dirs / dirs.norm(dim=-1, keepdim=True).clamp_min(1e-6)
                 out_radius = robot.reach_radius_bound_m + 0.30
                 goal_p = (dirs * out_radius).unsqueeze(1)
                 goal_quat = fk_start.tcp_quaternion.unsqueeze(1).clone()
                 goal_q = torch.full((b, 1, dof), float("nan"), dtype=torch.float32)
                 use_mod: GoalModality = (
-                    "pose" if modality == "orientation" else modality
+                    "pose" if modality in ("orientation", "mixed") else modality  # type: ignore[assignment]
                 )
                 cid = f"{track.id}:{use_mod}:out_of_reach:b{b_idx}"
                 cases.append(
@@ -526,24 +684,41 @@ def generate_suite_cases(suite: SuiteSpec) -> list[MotionCase]:
 def _sha256_bytes(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
     return h.hexdigest()
+
+
+def _compute_corpus_sha256(
+    *,
+    schema_version: int,
+    suite_corpus_sha256: str,
+    safetensors_sha256: str,
+    records: Sequence[Any],
+) -> str:
+    return stable_config_sha256(
+        {
+            "schema_version": schema_version,
+            "suite_corpus_sha256": suite_corpus_sha256,
+            "safetensors_sha256": safetensors_sha256,
+            "records": list(records),
+        }
+    )
 
 
 def save_corpus(
     cases: Sequence[MotionCase],
     directory: Path,
     *,
-    suite: SuiteSpec,
+    suite: SuiteSpec | None = None,
 ) -> dict[str, Any]:
-    """Persist ``cases`` as an immutable ``cases.safetensors`` + ``manifest.json`` pair."""
+    """Persist ``cases`` as ``cases.safetensors`` + ``manifest.json``."""
     directory.mkdir(parents=True, exist_ok=True)
     tensors: dict[str, torch.Tensor] = {}
     records: list[dict[str, Any]] = []
 
     for idx, case in enumerate(cases):
-        prefix = f"c{idx:05d}"
+        prefix = f"c{idx:04d}"
         tensors[f"{prefix}.start_qpos"] = case.start_qpos.detach().cpu().contiguous()
         tensors[f"{prefix}.start_qvel"] = case.start_qvel.detach().cpu().contiguous()
         tensors[f"{prefix}.goal_qpos"] = case.goal_qpos.detach().cpu().contiguous()
@@ -577,23 +752,27 @@ def save_corpus(
     tensor_path = directory / "cases.safetensors"
     save_file(tensors, str(tensor_path))
     safetensors_sha = _sha256_bytes(tensor_path)
+    suite_sha = suite.corpus_sha256 if suite is not None else ""
 
-    manifest = {
-        "schema_version": 1,
-        "suite_name": suite.name,
-        "robot_id": suite.robot_id,
-        "suite_corpus_sha256": suite.corpus_sha256,
+    manifest: dict[str, Any] = {
+        "schema_version": _CORPUS_SCHEMA_VERSION,
+        "suite_name": suite.name if suite is not None else "custom",
+        "robot_id": (
+            suite.robot_id
+            if suite is not None
+            else (cases[0].robot_id if cases else "unknown")
+        ),
+        "suite_corpus_sha256": suite_sha,
         "safetensors_sha256": safetensors_sha,
         "num_cases": len(cases),
         "total_rows": sum(c.batch_size for c in cases),
         "cases": records,
     }
-    manifest["corpus_sha256"] = stable_config_sha256(
-        {
-            "suite_corpus_sha256": suite.corpus_sha256,
-            "safetensors_sha256": safetensors_sha,
-            "records": records,
-        }
+    manifest["corpus_sha256"] = _compute_corpus_sha256(
+        schema_version=_CORPUS_SCHEMA_VERSION,
+        suite_corpus_sha256=suite_sha,
+        safetensors_sha256=safetensors_sha,
+        records=records,
     )
     (directory / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n",
@@ -611,17 +790,30 @@ def load_corpus(directory: Path) -> tuple[list[MotionCase], dict[str, Any]]:
             f"Corpus missing manifest.json or cases.safetensors in {directory}"
         )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("schema_version") != 1:
+    schema_ver = manifest.get("schema_version")
+    if schema_ver != _CORPUS_SCHEMA_VERSION:
         raise ValueError(
-            f"Unsupported corpus schema_version: {manifest.get('schema_version')!r}"
+            f"Unsupported corpus schema_version: {schema_ver!r} (expected {_CORPUS_SCHEMA_VERSION})"
         )
     actual_sha = _sha256_bytes(tensor_path)
     if actual_sha != manifest.get("safetensors_sha256"):
         raise ValueError(f"Corpus cases.safetensors SHA-256 mismatch in {directory}")
 
+    records = manifest.get("cases")
+    if not isinstance(records, list):
+        raise ValueError(f"Corpus manifest in {directory} has invalid 'cases' list")
+    expected_corpus_sha = _compute_corpus_sha256(
+        schema_version=schema_ver,
+        suite_corpus_sha256=str(manifest.get("suite_corpus_sha256", "")),
+        safetensors_sha256=actual_sha,
+        records=records,
+    )
+    if expected_corpus_sha != manifest.get("corpus_sha256"):
+        raise ValueError(f"Corpus manifest metadata SHA-256 mismatch in {directory}")
+
     tensors = load_file(str(tensor_path), device="cpu")
     cases: list[MotionCase] = []
-    for rec in manifest["cases"]:
+    for rec in records:
         p = rec["prefix"]
         cases.append(
             MotionCase(
@@ -656,6 +848,10 @@ def load_corpus(directory: Path) -> tuple[list[MotionCase], dict[str, Any]]:
                 scene=parse_scene_spec(rec.get("scene")),
             )
         )
+    if manifest.get("num_cases") != len(cases) or manifest.get("total_rows") != sum(
+        c.batch_size for c in cases
+    ):
+        raise ValueError(f"Corpus manifest row count mismatch in {directory}")
     return cases, manifest
 
 
@@ -664,13 +860,20 @@ def ensure_suite_corpus(
     corpus_root: Path,
 ) -> tuple[list[MotionCase], dict[str, Any], Path]:
     """Load cached static corpus if valid, otherwise generate and freeze once."""
-    suite_dir = corpus_root / suite.name / suite.corpus_sha256[:16]
+    suite_dir = (
+        corpus_root
+        / suite.name
+        / f"v{_CORPUS_SCHEMA_VERSION}_{suite.corpus_sha256[:16]}"
+    )
     if (suite_dir / "manifest.json").is_file() and (
         suite_dir / "cases.safetensors"
     ).is_file():
         cases, manifest = load_corpus(suite_dir)
-        if manifest.get("suite_corpus_sha256") == suite.corpus_sha256:
-            return cases, manifest, suite_dir
+        if manifest.get("suite_corpus_sha256") != suite.corpus_sha256:
+            raise ValueError(
+                f"Cached corpus suite_corpus_sha256 mismatch in {suite_dir}"
+            )
+        return cases, manifest, suite_dir
     cases = generate_suite_cases(suite)
     manifest = save_corpus(cases, suite_dir, suite=suite)
     return cases, manifest, suite_dir

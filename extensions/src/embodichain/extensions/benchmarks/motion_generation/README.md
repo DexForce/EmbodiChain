@@ -6,9 +6,9 @@ Pure motion-generation evaluation across **Offline Planning** (`plan(case) -> Ti
 
 Each of the 5 builtin robots (`franka`, `piper`, `ur5`, `tianji_left`, `w1`) provides three deterministic, paired `.safetensors` suite tiers:
 
-- `<robot>_smoke` (**56 rows**: 40 offline / 56 online) — fast CI and regression smoke gate (`< 5-10 s`).
-- `<robot>_standard` (**512 rows**: 432 offline / 512 online) — daily development & PR comparison sweet spot (`~±2%` CI, paired across Offline/Online and across `1.0x / 0.5x / 0.25x / single-joint` motion limits).
-- `<robot>_full` (**2,048 rows**: 1,728 offline / 2,048 online) — release & paper evaluation tier (`< ±1%` CI).
+- `<robot>_smoke` (**60 paired rows**: 48 offline / 60 online, uniform `B=4`) — fast CI and regression smoke gate (`< 5-10 s`).
+- `<robot>_standard` (**576 paired rows**: 480 offline / 576 online, uniform `B=16`) — daily development & PR comparison sweet spot (`~±2%` CI, paired across Offline/Online and across `1.0x / 0.5x / 0.25x / single-joint` motion limits).
+- `<robot>_full` (**2,304 paired rows**: 1,920 offline / 2,304 online, uniform `B=16`) — release & paper evaluation tier (`< ±1%` CI).
 
 ## Tracks
 

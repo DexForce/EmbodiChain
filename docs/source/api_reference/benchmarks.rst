@@ -42,7 +42,6 @@ API reference
 -------------
 
 .. currentmodule:: embodichain.extensions.benchmarks.motion_generation
----------------------------------------------------
 
 .. automodule:: embodichain.extensions.benchmarks.motion_generation
    :members:

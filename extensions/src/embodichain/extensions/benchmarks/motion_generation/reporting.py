@@ -25,7 +25,9 @@ import math
 from pathlib import Path
 from typing import Any
 
-from .config import MethodSpec
+import numpy as np
+
+from .config import MethodSpec, stable_config_sha256
 from .contracts import BenchmarkReport, CaseOutcome, MethodSummary
 
 __all__ = [
@@ -46,9 +48,27 @@ def _min_val(values: Sequence[float | None]) -> float | None:
     return min(clean) if clean else None
 
 
+def _percentile(values: Sequence[float | None], q: float) -> float | None:
+    clean = [float(v) for v in values if v is not None and math.isfinite(v)]
+    return (
+        float(np.percentile(np.asarray(clean, dtype=np.float64), q)) if clean else None
+    )
+
+
 def _timed_limits_rate(rows: Sequence[CaseOutcome]) -> float | None:
     timed = [r for r in rows if r.timing_is_solved and r.limits_satisfied is not None]
     return sum(1 for r in timed if r.limits_satisfied) / len(timed) if timed else None
+
+
+def _env_checked_rows(rows: Sequence[CaseOutcome]) -> list[CaseOutcome]:
+    return [
+        r
+        for r in rows
+        if bool(
+            getattr(r, "env_collision_checked", False)
+            or r.min_env_clearance_mm is not None
+        )
+    ]
 
 
 def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
@@ -58,6 +78,7 @@ def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
     reach_rows = [r for r in rows if r.reachable_target]
     unreach_rows = [r for r in rows if not r.reachable_target]
     hold_rows = [r for r in rows if r.hold_checked and r.hold_stable is not None]
+    env_rows = _env_checked_rows(rows)
     return {
         "num_rows": n,
         "success_rate": sum(1 for r in rows if r.success) / n,
@@ -68,6 +89,12 @@ def _slice_stats(rows: Sequence[CaseOutcome]) -> dict[str, Any]:
         ),
         "limits_satisfied_rate": _timed_limits_rate(rows),
         "self_collision_free_rate": sum(1 for r in rows if r.self_collision_free) / n,
+        "env_checked_rows": len(env_rows),
+        "env_collision_free_rate": (
+            sum(1 for r in env_rows if r.env_collision_free) / len(env_rows)
+            if env_rows
+            else None
+        ),
         "hold_stable_rate": (
             sum(1 for r in hold_rows if r.hold_stable) / len(hold_rows)
             if hold_rows
@@ -94,6 +121,9 @@ def summarize_method_outcomes(
     *,
     available: bool = True,
     unavailable_reason: str | None = None,
+    corpus_sha256: str | None = None,
+    execution_protocol_sha256: str | None = None,
+    all_step_latencies_ms: Sequence[float] | None = None,
 ) -> MethodSummary:
     """Aggregate flat ``CaseOutcome`` records into a ``MethodSummary``."""
     if not available or not outcomes:
@@ -110,7 +140,7 @@ def summarize_method_outcomes(
             reachable_goal_rate=0.0,
             limits_satisfied_rate=None,
             self_collision_free_rate=0.0,
-            env_collision_free_rate=0.0,
+            env_collision_free_rate=None,
             hold_stable_rate=None,
             unreachable_rejection_rate=None,
             mean_final_pos_err_mm=None,
@@ -122,6 +152,9 @@ def summarize_method_outcomes(
             mean_plan_latency_ms=None,
             mean_step_p50_ms=None,
             mean_step_p99_ms=None,
+            corpus_sha256=corpus_sha256,
+            execution_protocol_sha256=execution_protocol_sha256,
+            env_checked_rows=0,
         )
 
     n = len(outcomes)
@@ -129,6 +162,7 @@ def summarize_method_outcomes(
     succ_reach = [r for r in reach_rows if r.goals_reached]
     unreach_rows = [r for r in outcomes if not r.reachable_target]
     hold_rows = [r for r in outcomes if r.hold_checked and r.hold_stable is not None]
+    env_rows = _env_checked_rows(outcomes)
 
     by_track_groups: dict[str, list[CaseOutcome]] = defaultdict(list)
     by_scale_groups: dict[str, list[CaseOutcome]] = defaultdict(list)
@@ -136,6 +170,17 @@ def summarize_method_outcomes(
         by_track_groups[r.track].append(r)
         if r.track == "tight_limits":
             by_scale_groups[r.limit_scale].append(r)
+
+    eval_slice_sha = stable_config_sha256(
+        sorted((r.case_id, r.row_index) for r in outcomes)
+    )
+
+    if all_step_latencies_ms is not None and len(all_step_latencies_ms) > 0:
+        step_p50 = _percentile(all_step_latencies_ms, 50)
+        step_p99 = _percentile(all_step_latencies_ms, 99)
+    else:
+        step_p50 = _mean([r.step_p50_ms for r in outcomes])
+        step_p99 = _mean([r.step_p99_ms for r in outcomes])
 
     return MethodSummary(
         suite_name=suite_name,
@@ -155,7 +200,11 @@ def summarize_method_outcomes(
         ),
         limits_satisfied_rate=_timed_limits_rate(outcomes),
         self_collision_free_rate=sum(1 for r in outcomes if r.self_collision_free) / n,
-        env_collision_free_rate=sum(1 for r in outcomes if r.env_collision_free) / n,
+        env_collision_free_rate=(
+            sum(1 for r in env_rows if r.env_collision_free) / len(env_rows)
+            if env_rows
+            else None
+        ),
         hold_stable_rate=(
             sum(1 for r in hold_rows if r.hold_stable) / len(hold_rows)
             if hold_rows
@@ -171,12 +220,18 @@ def summarize_method_outcomes(
         mean_duration_s=_mean([r.trajectory_duration_s for r in succ_reach]),
         mean_path_length_rad=_mean([r.path_length_rad for r in succ_reach]),
         min_self_clearance_mm=_min_val([r.min_self_clearance_mm for r in outcomes]),
-        min_env_clearance_mm=_min_val([r.min_env_clearance_mm for r in outcomes]),
+        min_env_clearance_mm=(
+            _min_val([r.min_env_clearance_mm for r in env_rows]) if env_rows else None
+        ),
         mean_plan_latency_ms=_mean([r.plan_latency_ms for r in outcomes]),
-        mean_step_p50_ms=_mean([r.step_p50_ms for r in outcomes]),
-        mean_step_p99_ms=_mean([r.step_p99_ms for r in outcomes]),
+        mean_step_p50_ms=step_p50,
+        mean_step_p99_ms=step_p99,
         by_track={k: _slice_stats(v) for k, v in sorted(by_track_groups.items())},
         by_limit_scale={k: _slice_stats(v) for k, v in sorted(by_scale_groups.items())},
+        evaluated_cases_sha256=eval_slice_sha,
+        corpus_sha256=corpus_sha256,
+        execution_protocol_sha256=execution_protocol_sha256,
+        env_checked_rows=len(env_rows),
     )
 
 
@@ -199,17 +254,17 @@ def format_markdown_report(report: BenchmarkReport) -> str:
         "",
         "## Overall Method Comparison",
         "",
-        "| Suite | Robot | Method | Mode | Rows | Success | Goal+Hold | Limits OK | Self-Free | Hold (#72) | Unreach (#72) | Duration (s) | Min Clear (mm) | Latency (ms) |",
-        "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Suite | Robot | Method | Mode | Rows | Success | Goal+Hold | Limits OK | Self-Free | Env-Free | Hold (#72) | Unreach (#72) | Duration (s) | Min Clear (mm) | Latency (ms) |",
+        "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for s in report.summaries:
         if not s.available:
             lines.append(
-                f"| `{s.suite_name}` | `{s.robot_id}` | `{s.method_id}` | `{s.mode}` | 0 | SKIPPED | - | - | - | - | - | - | - | {s.unavailable_reason or 'unavailable'} |"
+                f"| `{s.suite_name}` | `{s.robot_id}` | `{s.method_id}` | `{s.mode}` | 0 | SKIPPED | - | - | - | - | - | - | - | - | {s.unavailable_reason or 'unavailable'} |"
             )
             continue
         lat = (
-            f"{s.mean_plan_latency_ms:.1f} (plan)"
+            f"{s.mean_plan_latency_ms:.1f} (plan/batch)"
             if s.mode == "offline" and s.mean_plan_latency_ms is not None
             else (
                 f"{s.mean_step_p50_ms:.2f} (p50/step)"
@@ -217,15 +272,19 @@ def format_markdown_report(report: BenchmarkReport) -> str:
                 else "N/A"
             )
         )
+        env_cell = (
+            f"{_fmt_pct(s.env_collision_free_rate)} ({s.env_checked_rows})"
+            if s.env_collision_free_rate is not None
+            else "N/A"
+        )
         lines.append(
             f"| `{s.suite_name}` | `{s.robot_id}` | `{s.method_id}` | `{s.mode}` | {s.num_rows} "
             f"| {_fmt_pct(s.success_rate)} | {_fmt_pct(s.reachable_goal_rate)} "
-            f"| {_fmt_pct(s.limits_satisfied_rate)} | {_fmt_pct(s.self_collision_free_rate)} "
+            f"| {_fmt_pct(s.limits_satisfied_rate)} | {_fmt_pct(s.self_collision_free_rate)} | {env_cell} "
             f"| {_fmt_pct(s.hold_stable_rate)} | {_fmt_pct(s.unreachable_rejection_rate)} "
             f"| {_fmt_num(s.mean_duration_s, 3)} | {_fmt_num(s.min_self_clearance_mm, 1)} | {lat} |"
         )
 
-    # Stratified Track & Tight-Limit Breakdowns
     active = [s for s in report.summaries if s.available and s.num_rows > 0]
     if active:
         lines.extend(["", "## Track Breakdown (`Success Rate`)", ""])
@@ -275,83 +334,83 @@ def format_markdown_report(report: BenchmarkReport) -> str:
                 + " | ".join(cells)
                 + " |"
             )
-
     lines.append("")
     return "\n".join(lines)
 
 
-def write_benchmark_artifacts(
-    report: BenchmarkReport, output_dir: Path
-) -> dict[str, Path]:
-    """Write ``summary.json``, ``outcomes.jsonl``, and ``report.md`` into ``output_dir``."""
+def write_benchmark_artifacts(report: BenchmarkReport, output_dir: Path) -> None:
+    """Write ``summary.json``, ``outcomes.jsonl``, and ``report.md`` to ``output_dir``."""
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary_path = output_dir / "summary.json"
-    outcomes_path = output_dir / "outcomes.jsonl"
-    markdown_path = output_dir / "report.md"
-
-    summary_path.write_text(
+    (output_dir / "summary.json").write_text(
         json.dumps(report.to_summary_dict(), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    with outcomes_path.open("w", encoding="utf-8") as fh:
-        for item in report.outcomes:
-            fh.write(json.dumps(item.to_dict(), sort_keys=True) + "\n")
-    markdown_path.write_text(format_markdown_report(report), encoding="utf-8")
-    return {
-        "summary": summary_path,
-        "outcomes": outcomes_path,
-        "report": markdown_path,
-    }
+    with (output_dir / "outcomes.jsonl").open("w", encoding="utf-8") as fh:
+        for row in report.outcomes:
+            fh.write(json.dumps(row.to_dict(), sort_keys=True) + "\n")
+    (output_dir / "report.md").write_text(
+        format_markdown_report(report), encoding="utf-8"
+    )
 
 
 def compare_reports(
     candidate_summary: dict[str, Any],
     reference_summary: dict[str, Any],
 ) -> dict[str, Any]:
-    """Compute paired summary deltas between a candidate run and a reference ``summary.json``."""
-    ref_index = {
+    """Compute paired metric deltas across matching ``(suite_name, method_id, mode)`` entries."""
+    cand_digests = candidate_summary.get("corpus_digests", {})
+    ref_digests = reference_summary.get("corpus_digests", {})
+    ref_map = {
         (s["suite_name"], s["method_id"], s["mode"]): s
         for s in reference_summary.get("summaries", ())
         if s.get("available")
     }
+
     deltas: list[dict[str, Any]] = []
     for cand in candidate_summary.get("summaries", ()):
         if not cand.get("available"):
             continue
         key = (cand["suite_name"], cand["method_id"], cand["mode"])
-        ref = ref_index.get(key)
+        ref = ref_map.get(key)
         if ref is None:
             continue
+        suite_name = cand["suite_name"]
+        suite_digest_ok = (
+            cand.get("corpus_sha256") == ref.get("corpus_sha256")
+            if (
+                cand.get("corpus_sha256") is not None
+                and ref.get("corpus_sha256") is not None
+            )
+            else (cand_digests.get(suite_name) == ref_digests.get(suite_name))
+        )
+        slice_ok = (cand.get("num_rows") == ref.get("num_rows")) and (
+            (cand.get("evaluated_cases_sha256") == ref.get("evaluated_cases_sha256"))
+            if (
+                cand.get("evaluated_cases_sha256") is not None
+                and ref.get("evaluated_cases_sha256") is not None
+            )
+            else (
+                sorted(cand.get("by_track", {}).keys())
+                == sorted(ref.get("by_track", {}).keys())
+            )
+        )
+        corpus_match = bool(suite_digest_ok and slice_ok)
+        cand_proto = cand.get("execution_protocol_sha256")
+        ref_proto = ref.get("execution_protocol_sha256")
+        protocol_match = (
+            (cand_proto == ref_proto)
+            if (cand_proto is not None and ref_proto is not None)
+            else True
+        )
+        comparable = bool(corpus_match and protocol_match)
         deltas.append(
             {
-                "suite_name": cand["suite_name"],
+                "suite_name": suite_name,
                 "method_id": cand["method_id"],
                 "mode": cand["mode"],
-                "corpus_match": bool(
-                    (
-                        candidate_summary.get("corpus_digests", {}).get(
-                            cand["suite_name"]
-                        )
-                        == reference_summary.get("corpus_digests", {}).get(
-                            cand["suite_name"]
-                        )
-                    )
-                    and (cand.get("num_rows") == ref.get("num_rows"))
-                    and (
-                        (
-                            cand.get("evaluated_cases_sha256")
-                            == ref.get("evaluated_cases_sha256")
-                        )
-                        if (
-                            cand.get("evaluated_cases_sha256") is not None
-                            and ref.get("evaluated_cases_sha256") is not None
-                        )
-                        else (
-                            sorted(cand.get("by_track", {}).keys())
-                            == sorted(ref.get("by_track", {}).keys())
-                        )
-                    )
-                ),
+                "corpus_match": corpus_match,
+                "protocol_match": protocol_match,
+                "comparable": comparable,
                 "success_rate_delta": cand["success_rate"] - ref["success_rate"],
                 "reachable_goal_rate_delta": cand["reachable_goal_rate"]
                 - ref["reachable_goal_rate"],
@@ -371,4 +430,8 @@ def compare_reports(
                 ),
             }
         )
-    return {"matched_methods": len(deltas), "deltas": deltas}
+    return {
+        "matched_methods": len(deltas),
+        "all_comparable": all(d["comparable"] for d in deltas) if deltas else False,
+        "deltas": deltas,
+    }

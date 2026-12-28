@@ -26,7 +26,7 @@ import time
 
 import torch
 
-from .config import MethodSpec, SuiteSpec
+from .config import MethodSpec, SuiteSpec, stable_config_sha256
 from .contracts import (
     BenchmarkReport,
     CaseOutcome,
@@ -351,10 +351,31 @@ def run_online_case(
     )
 
 
+def _method_execution_protocol_sha256(suite: SuiteSpec, spec: MethodSpec) -> str:
+    default_retime = "none" if spec.adapter == "nmg_nominal" else "diff_toppra"
+    return stable_config_sha256(
+        {
+            "suite_execution": suite.execution_signature,
+            "mode": spec.mode,
+            "retime": (
+                str(spec.params.get("retime", default_retime))
+                if spec.adapter in ("nmg_offline", "nmg_nominal")
+                else None
+            ),
+            "sample_dt": (
+                float(spec.params.get("sample_dt", 0.01))
+                if spec.mode == "offline"
+                else suite.online_sample_dt_s
+            ),
+        }
+    )
+
+
 def _apply_nmg_overrides(
     spec: MethodSpec,
     *,
     nmg_bundle_path: str | Path | None,
+    nmg_pretrained: str | None = None,
     nmg_format: str | None,
     compile: bool = False,
 ) -> MethodSpec:
@@ -364,6 +385,9 @@ def _apply_nmg_overrides(
     if nmg_bundle_path is not None:
         params.pop("pretrained", None)
         params["bundle_path"] = str(Path(nmg_bundle_path).resolve(strict=True))
+    elif nmg_pretrained is not None:
+        params.pop("bundle_path", None)
+        params["pretrained"] = str(nmg_pretrained)
     if nmg_format is not None:
         params["format"] = nmg_format
     if compile:
@@ -381,6 +405,7 @@ def run_benchmark(
     modes: Sequence[ExecutionMode] | None = None,
     tracks: Sequence[str] | None = None,
     nmg_bundle_path: str | Path | None = None,
+    nmg_pretrained: str | None = None,
     nmg_format: str | None = None,
     compile: bool = False,
     prepare_only: bool = False,
@@ -436,6 +461,7 @@ def run_benchmark(
             spec = _apply_nmg_overrides(
                 raw_spec,
                 nmg_bundle_path=nmg_bundle_path,
+                nmg_pretrained=nmg_pretrained,
                 nmg_format=nmg_format,
                 compile=compile,
             )
@@ -446,6 +472,10 @@ def run_benchmark(
             ]
             if not mode_cases:
                 continue
+
+            suite_c_sha = corpus_digests[suite.name]
+            exec_p_sha = _method_execution_protocol_sha256(suite, spec)
+            collected_step_lats: list[float] | None = None
 
             if spec.mode == "offline":
                 planner: OfflinePlanner = create_offline_planner(spec, context)
@@ -459,6 +489,8 @@ def run_benchmark(
                             (),
                             available=False,
                             unavailable_reason=reason,
+                            corpus_sha256=suite_c_sha,
+                            execution_protocol_sha256=exec_p_sha,
                         )
                     )
                     continue
@@ -488,6 +520,8 @@ def run_benchmark(
                             (),
                             available=False,
                             unavailable_reason=reason,
+                            corpus_sha256=suite_c_sha,
+                            execution_protocol_sha256=exec_p_sha,
                         )
                     )
                     continue
@@ -501,6 +535,7 @@ def run_benchmark(
                             max_steps_per_goal=min(10, suite.online_max_steps_per_goal),
                         )
                     method_outcomes = []
+                    collected_step_lats = []
                     for case in mode_cases:
                         trace = run_online_case(
                             controller,
@@ -508,6 +543,7 @@ def run_benchmark(
                             context,
                             max_steps_per_goal=suite.online_max_steps_per_goal,
                         )
+                        collected_step_lats.extend(trace.step_latencies_ms)
                         method_outcomes.extend(
                             evaluate_online_trace(case, trace, robot, method_id=spec.id)
                         )
@@ -516,7 +552,13 @@ def run_benchmark(
 
             summaries.append(
                 summarize_method_outcomes(
-                    suite.name, robot.robot_id, spec, method_outcomes
+                    suite.name,
+                    robot.robot_id,
+                    spec,
+                    method_outcomes,
+                    corpus_sha256=suite_c_sha,
+                    execution_protocol_sha256=exec_p_sha,
+                    all_step_latencies_ms=collected_step_lats,
                 )
             )
             all_outcomes.extend(method_outcomes)

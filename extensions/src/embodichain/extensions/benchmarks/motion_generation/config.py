@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, asdict, field
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -36,14 +37,13 @@ from .contracts import (
     AlgorithmRole,
     AttachedSphere,
     ExecutionMode,
-    GoalModality,
     MeshObstacle,
     PrimitiveObstacle,
     SceneSpec,
     ToleranceSpec,
     VALID_MODALITIES,
 )
-from .robots import canonical_robot_id
+from .robots import canonical_robot_id, resolve_benchmark_robot
 
 __all__ = [
     "MethodSpec",
@@ -51,10 +51,14 @@ __all__ = [
     "TrackSpec",
     "available_builtin_suites",
     "default_methods_for_robot",
+    "default_steps_per_goal_for_robot",
     "load_suite",
     "parse_scene_spec",
     "stable_config_sha256",
 ]
+
+_CORPUS_SIGNATURE_VERSION = 2
+_VALID_TRACK_MODALITIES: tuple[str, ...] = (*VALID_MODALITIES, "mixed")
 
 _SUITES_DIR = Path(__file__).parent / "suites"
 _VALID_TRACK_KINDS = frozenset(
@@ -73,6 +77,15 @@ def stable_config_sha256(payload: Any) -> str:
     """Return a deterministic SHA-256 hex digest of a JSON-convertible object."""
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()
+
+
+def default_steps_per_goal_for_robot(robot_id: str) -> int:
+    """Nominal per-goal control-step horizon scaled to the robot's nominal joint speed."""
+    robot = resolve_benchmark_robot(robot_id)
+    min_vel = min(robot.velocity_limit_rad_s)
+    # Reference 2.0 rad/s arms use 75 steps (3.75 s at 20 Hz); scale proportionally for slower arms (e.g. W1).
+    scale = max(1.0, 2.0 / max(min_vel, 0.1))
+    return int(math.ceil(75.0 * scale))
 
 
 def parse_scene_spec(data: Mapping[str, Any] | None) -> SceneSpec | None:
@@ -159,7 +172,7 @@ class TrackSpec:
     kind: str = MISSING  # type: ignore[assignment]
     batch_size: int = 8
     batches_per_stratum: int = 1
-    modalities: tuple[GoalModality, ...] = VALID_MODALITIES
+    modalities: tuple[str, ...] = VALID_MODALITIES
     goal_counts: tuple[int, ...] = (1,)
     strata: tuple[str, ...] = ("interior",)
     limit_scales: tuple[float, ...] = (1.0,)
@@ -178,7 +191,7 @@ class TrackSpec:
         if self.batch_size < 1 or self.batches_per_stratum < 1:
             raise ValueError("batch_size and batches_per_stratum must be >= 1")
         if not self.modalities or any(
-            m not in VALID_MODALITIES for m in self.modalities
+            m not in _VALID_TRACK_MODALITIES for m in self.modalities
         ):
             raise ValueError(f"Invalid track modalities: {self.modalities}")
         if not self.goal_counts or any(k < 1 for k in self.goal_counts):
@@ -215,6 +228,12 @@ class SuiteSpec:
         if not self.name:
             raise ValueError("SuiteSpec requires a non-empty name")
         self.robot_id = canonical_robot_id(self.robot_id)
+        if self.online_max_steps_per_goal < 1:
+            raise ValueError("online_max_steps_per_goal must be >= 1")
+        if self.online_sample_dt_s is not None and (
+            not math.isfinite(self.online_sample_dt_s) or self.online_sample_dt_s <= 0.0
+        ):
+            raise ValueError("online_sample_dt_s must be positive and finite")
         if not self.tracks:
             raise ValueError(f"Suite {self.name!r} defines no tracks")
         for t in self.tracks:
@@ -239,9 +258,9 @@ class SuiteSpec:
 
     @property
     def corpus_signature(self) -> dict[str, Any]:
-        """Planner-independent input signature governing generated cases."""
+        """Planner- and execution-budget-independent input signature governing generated cases."""
         return {
-            "schema_version": 1,
+            "schema_version": _CORPUS_SIGNATURE_VERSION,
             "name": self.name,
             "robot_id": self.robot_id,
             "seed": self.seed,
@@ -252,6 +271,21 @@ class SuiteSpec:
     @property
     def corpus_sha256(self) -> str:
         return stable_config_sha256(self.corpus_signature)
+
+    @property
+    def execution_signature(self) -> dict[str, Any]:
+        """Suite-level execution & scoring protocol signature (independent of method weights)."""
+        return {
+            "schema_version": 1,
+            "robot_id": self.robot_id,
+            "tolerances": asdict(self.tolerances),
+            "online_max_steps_per_goal": self.online_max_steps_per_goal,
+            "online_sample_dt_s": self.online_sample_dt_s,
+        }
+
+    @property
+    def execution_protocol_sha256(self) -> str:
+        return stable_config_sha256(self.execution_signature)
 
     @classmethod
     def from_dict(cls, raw: Mapping[str, Any]) -> SuiteSpec:
@@ -319,7 +353,12 @@ def default_methods_for_robot(robot_id: str) -> tuple[MethodSpec, ...]:
     """Standard dual-mode comparison roster (Offline Planners + Online Controllers)."""
     cid = canonical_robot_id(robot_id)
     pretrained_robots = {"franka", "piper", "ur5", "tianji_left"}
-    nmg_params: dict[str, Any] = {"pretrained": cid} if cid in pretrained_robots else {}
+    steps_per_goal = default_steps_per_goal_for_robot(cid)
+    nmg_params: dict[str, Any] = (
+        {"pretrained": cid, "steps_per_goal": steps_per_goal}
+        if cid in pretrained_robots
+        else {"steps_per_goal": steps_per_goal}
+    )
     return (
         MethodSpec(
             id="toppra",
