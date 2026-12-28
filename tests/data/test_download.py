@@ -339,13 +339,16 @@ def test_standard_w1_v030_asset_is_discoverable_without_downloading(
 # identities; new bundles explicitly select their versioned cache prefixes.
 EEF_ARCHIVES = {
     "DH_PGC_140_50": ("DH_PGC_140_50.zip", "c2a642308a76e99b1b8b7cb3a11c5df3"),
-    "DH_PGI_140_80": ("DH_PGI_140_80.zip", "05a1a08b13c6250cc12affeeda3a08ba"),
+    "DH_PGI_140_80": ("DH_PGI_140_80_v2.zip", "9a30c35ff580db39942a81c4e4a1c61b"),
     "DH_PGC_140_50_M": ("DH_PGC_140_50_M.zip", "3a9ab5f32639e03afb38dc033b44bb62"),
     "DH_AG95": ("DH_AG95.zip", "34b6f3c2f649697ea7f12814b6a50529"),
-    "ZH_CTM2F110": ("ZH_CTM2F110.zip", "0e7c3310425609797fe010b2a76fe465"),
-    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "ff9ac77e7e1493fd32d40c87fecbee6c"),
+    "ZH_CTM2F110": ("ZH_CTM2F110_inertia_v1.zip", "0593d6ec2d9f46bbb0795f8f8448a797"),
+    "BrainCoHandRevo1": (
+        "BrainCoHandRevo01_visacd_v1.zip",
+        "328599fdc52841ee0591db6247d92b95",
+    ),
     "InspireHand": ("InspireHand.zip", "c60132a6f03866fb021cca5b6d72845e"),
-    "Robotiq": ("Robotiq_V2.zip", "9bcbf92946b200c903938d59323e7b2c"),
+    "Robotiq": ("Robotiq_V3.zip", "d1255635da8021c16bd66c7d4c22d380"),
     "Robotiq2F85": ("Robotiq2F85.zip", "53ecbf2c953f43f1134aa7223e592292"),
     "WheelTecFA2F": ("WheelTecFA2F.zip", "feaf13f25b1c6ce58d011b1f2fa72f58"),
     "PikaGripper": ("PikaGripper.zip", "8a9d0779e7dbfa7bf5d4713175df014e"),
@@ -413,10 +416,6 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
     filename, md5 = EEF_ARCHIVES[name]
     hub = "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
     source = EMBODICHAIN_DOWNLOAD_PREFIX
-    if name == "BrainCoHandRevo1" and source.endswith("/resolve/main/"):
-        source = (
-            source.removesuffix("main/") + "c7e300a4ae81feeb4fd789b51db0a07893fe831b/"
-        )
     expected_urls = [f"{source}eef_assets/{filename}"]
     if (
         name in {"PikaGripper", "SharpaWave", "WujiHand"}
@@ -426,9 +425,14 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
     for (prefix, descriptor, root), expected_root in zip(
         captured, (EMBODICHAIN_DEFAULT_DATA_ROOT, str(tmp_path))
     ):
-        expected_prefix = {"SharpaWave": "SharpaWaveV1", "WujiHand": "WujiHandV2"}.get(
-            name, name
-        )
+        expected_prefix = {
+            "SharpaWave": "SharpaWaveV1",
+            "WujiHand": "WujiHandV2",
+            "BrainCoHandRevo1": "BrainCoHandRevo1_visacd_v1",
+            "DH_PGI_140_80": "DH_PGI_140_80_v2",
+            "Robotiq": "Robotiq_V3",
+            "ZH_CTM2F110": "ZH_CTM2F110_inertia_v1",
+        }.get(name, name)
         assert prefix == expected_prefix
         assert list(descriptor.urls) == expected_urls
         assert descriptor.md5 == md5

@@ -40,9 +40,13 @@ _DEFAULTS = {
         "init_qpos": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
         "joint_drive_props": {
             "drive_type": "force",
-            "stiffness": 1000.0,
-            "damping": 100.0,
-            "max_effort": 40.0,
+            # Full closure against a load needs a torque limit. Reflected
+            # inertia stabilizes the light V3 links and their mimic constraints.
+            "stiffness": 10.0,
+            "damping": 0.2,
+            "max_effort": 0.25,
+            "max_velocity": 2.0,
+            "armature": 0.001,
         },
         "joint_commands": {
             "open": {
@@ -81,7 +85,7 @@ _DEFAULTS = {
             "right_inner_finger_joint": [-0.8, 0.0],
         },
         "mesh_paths": {},
-        "source_sha256": "968003796fa35d9e90607677893eea0cdbda5ac989fdda80d7de551ce0fbe459",
+        "source_sha256": "ca96bb8660d42c3980ca1ca32fab9004a1bd59a8cd1325fad66172f70cc4b3e6",
         "catalog_id": "RobotiqArg2F85",
         "model_id": "robotiq_2f85",
         "min_opening_width": 0.001,

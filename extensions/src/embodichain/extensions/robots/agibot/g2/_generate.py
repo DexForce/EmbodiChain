@@ -29,6 +29,25 @@ from zipfile import ZipFile
 __all__ = []
 
 
+def _apply_omnipicker_repairs(robot: ET.Element, lock: dict) -> None:
+    """Keep the visual link frames and install the locked open-web proxies."""
+    for kind, spec in lock["omnipicker_link2"].items():
+        for side in ("l", "r"):
+            name = f"gripper_{side}_{kind}_link2"
+            link = robot.find(f"link[@name='{name}']")
+            body = link.find("inertial")
+            if float(body.find("mass").get("value")) != spec["mass_kg"]:
+                raise ValueError(f"Unexpected source mass for {name}")
+            body.find("origin").attrib.update(rpy="0 0 0", xyz=spec["com"])
+            body.find("inertia").attrib.update(spec["inertia"])
+            for old in link.findall("collision"):
+                link.remove(old)
+            collision = ET.SubElement(link, "collision", name=f"{name}_visacd")
+            ET.SubElement(collision, "origin", rpy="0 0 0", xyz="0 0 0")
+            geometry = ET.SubElement(collision, "geometry")
+            ET.SubElement(geometry, "mesh", filename=spec["mesh"])
+
+
 def _main() -> None:
     import xacro  # Install xacro==2.1.1 only when regenerating the resource.
 
@@ -70,10 +89,12 @@ def _main() -> None:
                 raise ValueError(f"Source inertia for {name} differs from the lock")
             for axis, value in zip(axes, repair["diagonal"]):
                 inertia.set(axis, str(value))
+        _apply_omnipicker_repairs(robot, lock)
         ET.indent(robot, space="  ")
         content = (
             '<?xml version="1.0"?>\n'
             "<!-- Derived from AgiBot Genie G2, Apache-2.0. See LICENSE and source.lock.json. -->\n"
+            "<!-- OmniPicker link2 collision and inertial proxies derived by EmbodiChain. -->\n"
             + ET.tostring(robot, encoding="unicode")
             + "\n"
         ).encode()

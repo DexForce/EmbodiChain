@@ -52,9 +52,19 @@ calibration guarantees.
 `g2.urdf` is expanded from `g2_crs_omnipicker.urdf.xacro` using Xacro 2.1.1,
 with `collision_type="fine"`. It retains the official DAE visual meshes,
 convex STL collisions, wheel cylinder collisions, joint/link names, origins,
-limits, mass/COM frames, materials and mimic multipliers. No meshes are rescaled or
+limits, masses, materials and mimic multipliers, except for the collision and
+inertial changes below. No meshes are rescaled or
 recomputed. Asset installation changes only the relative mesh paths to point
 inside the downloaded source tree.
+
+The v2 derivative replaces each OmniPicker inner/outer link2 convex hull with
+five closed DexSim VisACD parts that separate the two pins, central roller
+and two side flanges. Each finger uses eight hulls across links 1–4.
+Each link2 keeps the source mass and estimates COM and centroidal inertia
+from the union of the five hulls at uniform density. The two derived OBJ
+files ship with this package. The lock lists the derived meshes under
+`omnipicker_link2` and their hashes under `files`. The upstream archive
+remains unchanged.
 
 The source principal inertias on `body_link4` and `head_link1` violate the
 triangle inequality. Native loading otherwise replaces each with `1e-6` on
@@ -68,10 +78,20 @@ hardware inertias.
 GenieSim extensions `loop_joint`, `drive` and `collision_checking` are omitted
 from the portable URDF. Four additional gripper loop constraints are replaced
 by the upstream tree's existing 14 mimic relations; this is the upstream mimic
-approximation, not a closed-chain linkage simulation. Source drive gains are
-declared explicitly in `cfg.py`; mimic followers have no competing PD drives.
+approximation, not a closed-chain linkage simulation. Source torso, head and arm gains are declared explicitly in `cfg.py`.
 Chassis steering/wheel gains are EmbodiChain simulation defaults. Source effort
 and velocity limits remain authoritative. Self-collision is disabled by default.
+
+The OmniPicker hands use passive mimic followers and position-controlled
+leaders. The portable simulation preset uses leader stiffness 6 N·m/rad,
+damping 0.32 N·m·s/rad and 0.002 kg·m² armature on each hand joint.
+The link4 pads use static and dynamic friction 1.2. Newton uses contact
+dimension 6, contact stiffness 40000.0, contact damping 400.0, torsional
+friction 0.1 and rolling friction 0.01. Contact priority 1 lets the pad
+set the response against ordinary priority-0 objects. The impedance range
+is 0.995 to 0.9999. The Newton mimic equalities
+use a 5 ms time constant and unit damping ratio. These are simulation
+parameters. URDF joint ratios and limits are unchanged.
 
 Reproduce the packaged URDF without ROS (Xacro is a development dependency):
 

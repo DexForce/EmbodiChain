@@ -50,7 +50,7 @@ _DEFAULTS = {
             "fr3_finger_joint2": [0.0, 0.04],
         },
         "mesh_paths": {},
-        "source_sha256": "0a227ab180b032e8e268ad618f2e564f7d6c0cb44c13011797dca4ffa1a0e79a",
+        "source_sha256": "d74d42e4f64099da367eb07f6b3ab0b1d312698b9e34afc5f0b33091676f4e7e",
         "catalog_id": "FrankaPandaHand",
         "model_id": "franka_panda_hand",
         "min_opening_width": 0.001,

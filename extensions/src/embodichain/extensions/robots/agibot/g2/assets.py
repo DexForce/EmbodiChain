@@ -73,7 +73,7 @@ class AgibotG2(EmbodiChainDataset):
             ``EMBODICHAIN_DATA_ROOT``.
     """
 
-    cache_prefix = f"AgibotG2_{_LOCK['revision'][:12]}_v1"
+    cache_prefix = f"AgibotG2_{_LOCK['revision'][:12]}_v2"
 
     def __init__(self, data_root: str | None = None) -> None:
         root = str(
@@ -91,10 +91,21 @@ class AgibotG2(EmbodiChainDataset):
             if _sha256(archive_path) != _LOCK["archive_sha256"]:
                 raise ValueError("G2 source archive SHA256 mismatch")
             with ZipFile(archive_path) as archive:
+                # The file manifest also covers the two derived, packaged VisACD meshes.
+                generated = {
+                    f"{_LOCK['source_directory']}/robots/genie/g2/{spec['mesh']}": _RESOURCES
+                    / Path(spec["mesh"]).name
+                    for spec in _LOCK.get("omnipicker_link2", {}).values()
+                }
                 for relative, digest in _LOCK["files"].items():
                     destination = extracted / relative
                     if not destination.is_file() or _sha256(destination) != digest:
-                        _write_verified(destination, archive.read(relative), digest)
+                        content = (
+                            generated[relative].read_bytes()
+                            if relative in generated
+                            else archive.read(relative)
+                        )
+                        _write_verified(destination, content, digest)
 
             template = (_RESOURCES / "g2.urdf").read_bytes()
             if hashlib.sha256(template).hexdigest() != _LOCK["urdf_sha256"]:

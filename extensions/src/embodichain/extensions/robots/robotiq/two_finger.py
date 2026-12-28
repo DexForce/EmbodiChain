@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Robotiq_V2 2F-85 linkage coordinates and measured-aperture conversion."""
+"""Robotiq_V3 2F-85 linkage coordinates and measured-aperture conversion."""
 
 from __future__ import annotations
 

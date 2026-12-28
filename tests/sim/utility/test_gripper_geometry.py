@@ -371,7 +371,7 @@ def test_robotiq_closing_arc_rejects_floor_interference_missed_by_open_hand():
 @pytest.mark.parametrize(
     "model,side,root,opened,parts",
     [
-        ("franka_panda_hand", None, "fr3_hand", 0.04, 3),
+        ("franka_panda_hand", None, "fr3_hand", 0.04, 15),
         ("dh_pgi_140_80", None, "gripper_base_link_1", 0.0, 3),
         ("cobotmagic_v100_gripper", None, "gripper_base", 0.05, 3),
         ("pika_gripper", None, "GRIPPER_ROOT_LINK", 0.05, 3),

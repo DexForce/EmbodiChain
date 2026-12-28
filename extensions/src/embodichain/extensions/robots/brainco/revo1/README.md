@@ -8,12 +8,12 @@ Manufacturer references establish product affiliation separately from asset prov
 - **Asset-declared model:** Revo 1, left and right hand.
 - **Model matching:** The official documentation confirms the Revo 1 family and six active joints. The packaged hand revision/SKU and original CAD/URDF release are unverified.
 - **Original asset production / publication:** Unverified. The URDF includes the generic SolidWorks-to-URDF exporter credit and build information. This credits the exporter tooling, not the robot model author or publisher.
-- **Current distribution:** EmbodiChain's [`eef_assets/BrainCoHandRevo01.zip`](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/eef_assets/BrainCoHandRevo01.zip); MD5 `ff9ac77e7e1493fd32d40c87fecbee6c`. The configured `EMBODICHAIN_DOWNLOAD_PREFIX` selects the mirror; the asset ID and cache prefix remain `BrainCoHandRevo1`.
-- **Known modifications:** No original asset modification record has been located. W1-specific mounting transforms belong to the W1 adapter; independent-hand drive values belong to its simulation preset.
+- **Current distribution** — [`eef_assets/BrainCoHandRevo01_visacd_v1.zip`](https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/eef_assets/BrainCoHandRevo01_visacd_v1.zip) with MD5 `328599fdc52841ee0591db6247d92b95`. The asset ID remains `BrainCoHandRevo1`. Its cache prefix is `BrainCoHandRevo1_visacd_v1`.
+- **Known modifications** — Left-hand inertials are mirrored estimates from the matching right-hand links. Palm and four fingers reflect X, while both thumb links exchange X and Z. DexSim VisACD supplies up to four convex parts per phalanx, mirrored onto the left hand. Visual and palm geometry comes from the previous multi-hull archive at revision `c7e300a4ae81feeb4fd789b51db0a07893fe831b`.
 - **Asset license:** Unverified. No asset-specific license was found in this archive. The Apache 2.0 header in `assets.py` covers the Python download implementation and is not evidence of a URDF or mesh license.
-- **Inspection evidence:** The current archive member list and extracted URDF comments were inspected. No README, LICENSE, COPYING or NOTICE file was found. The [historical registry](https://github.com/DexForce/EmbodiChain/blob/a714a0c3aefd648aeb79217fe0987e18622a189d/embodichain/data/assets/eef_assets.py) records the unchanged download identity.
+- **Inspection evidence** — The source archive and the modified URDF were compared. The original SHA-256 is `df1f96d56063cbe74e5ffe8b37fc07a351a99afcf35dd803c906093bea5bba83`.
 - **Pending verification:** Original CAD/URDF author and upstream revision, complete modification history, asset license, and exact product/CAD release match.
-- **Reviewed:** 2026-11-01.
+- **Reviewed** — 2026-12-28.
 
 Resolve the model through the stable asset reference:
 

@@ -180,7 +180,11 @@ resolve the existing `Panda/Panda.urdf`; embodiments mount the derived hand
 explicitly. Source and derived digests are recorded together.
 
 `FrankaPandaArm` is a separate pinned original-Panda asset in
-`embodichain.extensions.robots.franka.assets`; `FrankaV4` remains the historical FR3 asset.
+`embodichain.extensions.robots.franka.assets`; FR3 uses `FrankaV5.zip`.
+`Franka`, `FrankaRopePads` and `FrankaRj45` share the `FrankaV5` cache.
+The native hand uses seven convex parts per finger. Keep the benchmark copy
+in sync when revising the source. The Robotiq 85 mm linkage parameters now
+come from `Robotiq_V3`. Preserve the Panda arm-base overlay when mounting it.
 The original-Panda derivative normalizes only authored rounded right angles,
 checks the upstream URDF digest and writes derivation evidence under the shared
 dataset lock. Its identity must stay distinct from the FR3 archive; see the

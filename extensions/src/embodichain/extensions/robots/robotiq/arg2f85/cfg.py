@@ -28,8 +28,6 @@ if TYPE_CHECKING:
     from typing import Dict, List, Sequence
     from embodichain.lab.sim.cfg import (
         AssetPhysicsMode,
-        RigidBodyPhysicsCfg,
-        LinkPhysicsOverrideCfg,
         ArticulationRootPropertiesCfg,
         JointDrivePropertiesCfg,
         URDFCfg,
@@ -40,6 +38,12 @@ if TYPE_CHECKING:
     from embodichain.lab.sim.sensors import SensorCfg
 
 
+from embodichain.lab.sim.cfg import (
+    LinkPhysicsOverrideCfg,
+    NewtonCollisionPropertiesCfg,
+    NewtonRigidBodyMaterialCfg,
+    RigidBodyPhysicsCfg,
+)
 from embodichain.lab.sim.cfg.gripper import ParallelJawGripperCfg
 from embodichain.utils import configclass
 from ._gripper_defaults import get_gripper_defaults
@@ -55,3 +59,25 @@ class RobotiqArg2F85Cfg(ParallelJawGripperCfg):
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return model-owned data without resolving the source asset."""
         return get_gripper_defaults(variant)
+
+    def _build_defaults(self, init_dict: dict | None = None) -> None:
+        super()._build_defaults(init_dict)
+        # Keep the parallelogram aligned under load and limit pad compression.
+        self.root_props.newton_mimic_solref = (0.005, 1.0)
+        self.root_props.newton_mimic_solimp = (0.999, 0.9999, 0.001, 0.5, 2.0)
+        self.link_attrs = {
+            "newton_gripper_contacts": LinkPhysicsOverrideCfg(
+                link_names_expr=list(self.pad_links),
+                attrs=RigidBodyPhysicsCfg(
+                    collision_props=NewtonCollisionPropertiesCfg(condim=4),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        static_friction=1.0,
+                        dynamic_friction=1.0,
+                        torsional_friction=0.01,
+                        solref=(0.005, 1.0),
+                        solimp=(0.98, 0.99, 0.001, 0.5, 2.0),
+                        solmix=10.0,
+                    ),
+                ),
+            )
+        }

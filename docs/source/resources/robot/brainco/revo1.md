@@ -102,6 +102,12 @@ existing calibration. See {ref}`W1 <robot-dexforce-w1>` for its assembly interfa
 A hand can be an independent `Robot` or a mounted EEF without duplicating its
 model definition.
 
+The `BrainCoHandRevo01_visacd_v1` archive mirrors right-hand centers of
+mass and inertia tensors into the corresponding left-hand link frames.
+Each finger has four DexSim VisACD hulls per phalanx and eight in total.
+Palm collisions and all masses are unchanged. The inferred inertials
+still need hardware validation.
+
 **Provenance**
 
 The [BrainCo product documentation](https://www.brainco-hz.com/docs/revolimb-hand/revo1/parameters.html)

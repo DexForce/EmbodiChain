@@ -28,9 +28,7 @@ from embodichain.data.constants import (
 
 __all__ = ["BrainCoHandRevo1"]
 
-# The archive on main was replaced with different collision meshes and inertias.
-_REVISION = "c7e300a4ae81feeb4fd789b51db0a07893fe831b"
-_ARCHIVE_MD5 = "ff9ac77e7e1493fd32d40c87fecbee6c"
+_ARCHIVE_MD5 = "328599fdc52841ee0591db6247d92b95"
 
 
 class BrainCoHandRevo1(EmbodiChainDataset):
@@ -56,14 +54,13 @@ class BrainCoHandRevo1(EmbodiChainDataset):
         data_root: Optional cache root; defaults to ``EMBODICHAIN_DATA_ROOT``.
     """
 
+    cache_prefix = "BrainCoHandRevo1_visacd_v1"
+
     def __init__(self, data_root: str | None = None) -> None:
-        source = EMBODICHAIN_DOWNLOAD_PREFIX.replace(
-            "/resolve/main/", f"/resolve/{_REVISION}/", 1
-        )
         data_descriptor = o3d.data.DataDescriptor(
-            f"{source}eef_assets/BrainCoHandRevo01.zip", _ARCHIVE_MD5
+            f"{EMBODICHAIN_DOWNLOAD_PREFIX}eef_assets/BrainCoHandRevo01_visacd_v1.zip",
+            _ARCHIVE_MD5,
         )
-        prefix = type(self).__name__
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)

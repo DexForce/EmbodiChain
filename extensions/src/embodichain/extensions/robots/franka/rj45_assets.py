@@ -25,7 +25,7 @@ from embodichain.data import EmbodiChainDataset, get_data_path
 from embodichain.data.assets.task_assets import Rj45Fixture
 from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 
-from .assets import _FR3_WITH_HAND_SHA256, _franka_v4_archive, _write_derivatives
+from .assets import _FR3_WITH_HAND_SHA256, _franka_v5_archive, _write_derivatives
 from .rope_pads import apply_rope_pads
 
 __all__ = ["FrankaRj45", "Rj45Fixture", "get_rj45_models"]
@@ -41,9 +41,11 @@ class FrankaRj45(EmbodiChainDataset):
         data_root: Optional root of the shared EmbodiChain asset cache.
     """
 
+    cache_prefix = "FrankaV5"
+
     def __init__(self, data_root: str | None = None) -> None:
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
-        super().__init__("Franka", _franka_v4_archive(), root)
+        super().__init__(self.cache_prefix, _franka_v5_archive(), root)
         source = Path(self.extract_dir) / "Panda/PandaWithHand.urdf"
         if _sha256(source) != _FR3_WITH_HAND_SHA256:
             raise ValueError("Pinned FR3 with hand differs from the RJ45 scene source.")

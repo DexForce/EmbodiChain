@@ -66,10 +66,27 @@ def test_native_open_hand_mesh_rejects_real_collision_without_false_palm_collisi
         "fr3_finger_joint2": 0.04,
     }
     assert geometry.provenance["point_spacing_m"] == 0.012
-    bounds = {
-        part["link"]: np.array(part["bounds_m"])
-        for part in geometry.provenance["parts"]
-    }
+    bounds = {}
+    for part in geometry.provenance["parts"]:
+        key = part["link"]
+        low, high = np.array(part["bounds_m"])
+        if key in bounds:
+            low = np.minimum(low, bounds[key][0])
+            high = np.maximum(high, bounds[key][1])
+        bounds[key] = np.array([low, high])
+        if key in {"fr3_leftfinger", "fr3_rightfinger"}:
+            # In the open hand, a shoulder 5 mm behind the nominal pad plane
+            # must clear both fingers at hand Z=80 mm. A full hull blocks it.
+            vertices = trimesh.load_mesh(part["mesh_path"]).vertices
+            pose = np.array(part["grasp_from_mesh"])
+            planes = ConvexHull(vertices @ pose[:3, :3].T + pose[:3, 3]).equations
+            side = 1 if key == "fr3_leftfinger" else -1
+            shoulder = np.array([side * 0.045, 0.0, 0.080 - 0.1034])
+            assert (planes[:, :3] @ shoulder + planes[:, 3]).max() > 0.001
+            # Probe both grooves away from their intersection, 0.7 mm
+            # inside the nominal pad. Each point must clear every part.
+            for probe in ([side * 0.0407, 0.004, 0.0], [side * 0.0407, 0.0, 0.004]):
+                assert (planes[:, :3] @ probe + planes[:, 3]).max() > 0.0001
     # Independently read native asset bounds and URDF offsets: TCP z=.1034,
     # finger origins z=.0584, opening +/- .04, and native +Y -> canonical +X.
     np.testing.assert_allclose(

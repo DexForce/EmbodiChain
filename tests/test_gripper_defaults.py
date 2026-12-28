@@ -98,6 +98,26 @@ def test_native_joint_space_grippers_do_not_declare_grasp_geometry(
             assert lo <= position <= hi
 
 
+def test_zh_full_close_drive_and_pad_overrides_are_model_local(tmp_path: Path) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    # Supplying a source lets this test exercise resolution without downloading.
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    source = {"fpath": str(path)}
+    hand = resolve_robot_cfg("ZH_CTM2F110", source)
+    assert hand.joint_drive_props.armature == 0.001
+    assert hand.joint_drive_props.max_effort == 1.0
+    assert hand.link_attrs["zh_pads"].attrs.collision_props.priority == 1
+    custom = resolve_robot_cfg(
+        "ZH_CTM2F110",
+        {**source, "joint_drive_props": {"armature": 0.002}, "link_attrs": None},
+    )
+    assert custom.joint_drive_props.armature == 0.002
+    assert custom.link_attrs is None
+    assert "armature" not in resolve_gripper_defaults("DH_AG95")["joint_drive_props"]
+
+
 def test_gripper_generator_requires_complete_contact_geometry() -> None:
     defaults = resolve_gripper_defaults("AgxGripper")
     with pytest.raises(ValueError, match="max_opening_width"):

@@ -34,3 +34,29 @@ class ChangingTekCTM2F110Cfg(_NativeJointSpaceGripperCfg):
     def get_gripper_defaults(cls, variant: str | None = None) -> dict[str, object]:
         """Return the authored joint-space defaults without asset access."""
         return get_gripper_defaults(variant)
+
+    def _build_defaults(self, init_dict: dict[str, object] | None = None) -> None:
+        """Keep the pad contact response local to this hand and overridable."""
+        from embodichain.lab.sim.cfg import link_attrs_from_dict
+
+        super()._build_defaults(init_dict)
+        self.link_attrs = link_attrs_from_dict(
+            {
+                "zh_pads": {
+                    "link_names_expr": ["left_pad", "right_pad"],
+                    "attrs": {
+                        "collision_props": {
+                            "backend": "newton",
+                            "priority": 1,
+                            "condim": 4,
+                        },
+                        "material_props": {
+                            "backend": "newton",
+                            "torsional_friction": 0.01,
+                            "solref": (0.005, 1.0),
+                            "solimp": (0.99, 0.999, 0.001, 0.5, 2.0),
+                        },
+                    },
+                }
+            }
+        )

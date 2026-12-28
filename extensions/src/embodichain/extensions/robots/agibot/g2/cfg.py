@@ -27,6 +27,9 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     JointDrivePropertiesCfg,
+    LinkPhysicsOverrideCfg,
+    NewtonCollisionPropertiesCfg,
+    NewtonRigidBodyMaterialCfg,
     RigidBodyPhysicsCfg,
     RobotCfg,
 )
@@ -44,11 +47,13 @@ __all__ = ["AgibotG2Cfg"]
 class AgibotG2Cfg(RobotCfg):
     """Configure the full wheeled G2 with two seven-axis CRS arms.
 
-    Native joint names, limits, mass and COM come from the pinned official
-    model. Two nonphysical source inertia tensors have documented minimal
+    Native joint names, limits and mass come from the pinned official
+    model. OmniPicker link2 uses VisACD hulls and estimated inertia.
+    Two nonphysical source inertia tensors have documented minimal
     repairs in the asset lock. Each OmniPicker exposes eight joints, including
     seven mimic followers, and one independent command in [-pi/4, 0]
-    (open to closed).
+    (open to closed). The grippers use simulation-tuned leader gains,
+    joint armature, and pad contacts. All followers remain passive.
     The tree uses upstream mimic approximations instead of GenieSim-specific
     closed-loop constraints. The root is fixed by default for manipulation;
     set ``root_props.fixed_base=False`` for a free mobile base. Steering uses
@@ -177,8 +182,9 @@ class AgibotG2Cfg(RobotCfg):
             )
             for side, label in (("left", "l"), ("right", "r"))
         }
-        # Source-authored torso/head/arm/leader gains. Followers are constrained
-        # by mimic lowering and must not receive competing position drives.
+        # Keep the source arm, torso and head gains. The full-close hand
+        # command needs a compliant leader so contact can stop the fingers.
+        # Mimic constraints carry the load without competing follower drives.
         stiffness = {
             "torso": 1e5,
             "head": 1e3,
@@ -218,21 +224,42 @@ class AgibotG2Cfg(RobotCfg):
                 stiffness[joint], damping[joint] = kp, kd
                 max_effort[joint] = effort
             leader = self.control_parts[f"{side}_eef"][0]
-            stiffness[leader], damping[leader], modes[leader] = 1000.0, 10.0, "position"
+            stiffness[leader], damping[leader], modes[leader] = 6.0, 0.32, "position"
         self.joint_drive_props = JointDrivePropertiesCfg(
             drive_type="force",
             target_mode=modes,
             stiffness=stiffness,
             damping=damping,
             max_effort=max_effort,
+            # Effective inertia conditions the lightweight follower joints.
+            armature={"left_eef": 0.002, "right_eef": 0.002},
         )
         self.root_props = ArticulationRootPropertiesCfg(
             fixed_base=True,
             self_collision_enabled=False,
             min_position_iters=16,
             min_velocity_iters=4,
+            newton_mimic_solref=(0.005, 1.0),
+            newton_mimic_solimp=(0.999, 0.9999, 0.001, 0.5, 2.0),
         )
         self.attrs = RigidBodyPhysicsCfg()
+        self.link_attrs = {
+            "omnipicker_pads": LinkPhysicsOverrideCfg(
+                link_names_expr=["gripper_[lr]_(inner|outer)_link4"],
+                attrs=RigidBodyPhysicsCfg(
+                    collision_props=NewtonCollisionPropertiesCfg(condim=6, priority=1),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        static_friction=1.2,
+                        dynamic_friction=1.2,
+                        solimp=(0.995, 0.9999, 0.001, 0.5, 2.0),
+                        ke=40000.0,
+                        kd=400.0,
+                        torsional_friction=0.1,
+                        rolling_friction=0.01,
+                    ),
+                ),
+            )
+        }
         # Source wheel centers are at Z=0.03 m with 0.07 m collision radii.
         # Raise the fixed root 4 cm plus 1 mm clearance above the default ground.
         self.init_pos = [0.0, 0.0, 0.041]

@@ -58,20 +58,25 @@ The reusable embodiment components provide concrete qualified assemblies:
 
 - `franka_panda.yaml` and `franka_panda_rgb_224.yaml` mount the authored FR3
   hand as a separate component, preserving its finger joints and contact TCP.
-- `franka_panda_robotiq85.yaml` mounts the shared `Robotiq_V2` 2F-85 at the
+- `franka_panda_robotiq85.yaml` mounts the shared `Robotiq_V3` 2F-85 at the
   explicitly declared 18 mm adapter, with a 150 mm tool-local offset. It owns
-  the six linkage joint declarations, signed limits, tool drives, nominal
-  inertial overlays and solver iteration calibration.
+  the signed limits and solver iteration settings. The tool URDF supplies
+  all linkage inertials. This component and its RGB-D variant inherit
+  {ref}`the six 2F-85 drives <robotiq-shared>` and specify the matching
+  Newton mimic and pad parameters. Both assemblies set arm damping to
+  1000 N·m·s/rad to suppress wrist oscillation with the tool mounted.
+  Other Panda and FR3 configurations retain their own settings.
 
 The FR3 hand component `Franka/Panda/Fr3HandV1.urdf` is derived from the pinned
-`PandaWithHand.urdf` hand subtree. The original file is retained. Link and joint
-names, collision geometry and authored inertials are preserved; a sidecar
-records the source and derived hashes. The arm and hand URDFs share their
-original asset directory so relative mesh paths remain valid.
+`PandaWithHand.urdf` in `FrankaV5.zip`. Each finger uses three VisACD carrier
+parts and four convex pad parts so both grooves remain open. Names, joint
+origins, TCP and inertials are unchanged. The derivation sidecar records both
+hashes. All three Franka variants share the `FrankaV5` cache.
 
-The Robotiq assembly retains its qualified asset, component order and assembly
-name. The separate `Robotiq2F85` archive is a different model identity and is
-not substituted. Opening conversion remains available from
+Both Robotiq assembly variants use `panda_robotiq85_ca96bb8660d4`. Remove old
+tool-specific inertial overlays from equivalent custom assemblies to use the
+new 85 mm parameters. The separate `Robotiq2F85` archive has its own model
+identity. Opening conversion remains available from
 `embodichain.extensions.robots.robotiq.two_finger.robotiq85_joint_positions`.
 
 **Migration**
@@ -88,7 +93,7 @@ Bare dual-arm composition contains fourteen arm joints; finger groups are
 added only by a tool-equipped deployment. Official native-hand and PGI
 consumers assemble their tools explicitly.
 
-Model-specific Panda inertial overlays remain arm-owned. Tool and contact
-calibrations are embodiment-owned. Identified inertials, nominal tool values
+Model-specific Panda inertial overlays remain arm-owned. The embodiment owns drive
+and contact settings. Identified inertials, nominal tool values
 and the explicit 5 g pad assumption establish simulation settings, not hardware
 dynamics qualification. See the model README and asset provenance for sources.
