@@ -87,7 +87,13 @@ def _arguments() -> argparse.Namespace:
         action="store_true",
         help="Also test fixed closure and zero preload",
     )
-    parser.add_argument("--viser", action="store_true")
+    viewer = parser.add_mutually_exclusive_group()
+    viewer.add_argument("--viser", action="store_true")
+    viewer.add_argument(
+        "--window",
+        action="store_true",
+        help="Repeat the grasp in the native DexSim window until it is closed",
+    )
     parser.add_argument("--viser-port", type=int, default=8080)
     parser.add_argument(
         "--json", type=Path, help="Write machine-readable measurements here"
@@ -109,6 +115,8 @@ def _arguments() -> argparse.Namespace:
         )
     if args.compare and not (args.test_block or args.label_id is not None):
         parser.error("--compare needs --test-block or --label-id.")
+    if args.window and not (args.test_block or args.label_id is not None):
+        parser.error("--window needs --test-block or --label-id.")
     return args
 
 
@@ -217,8 +225,16 @@ def _scene(args):
         options["settle_on_init"] = "object_pose" not in labels
         if ratio is None:
             ratio = labels["preload_ratio"]
+    window = getattr(args, "window", False)
+    if window:
+        options["headless"] = False
     with closing(GraspValidator(obj, hand, **options)) as validator:
-        yield validator, labels, w, ratio, options["physics"]
+        try:
+            yield validator, labels, w, ratio, options["physics"]
+        except KeyboardInterrupt:
+            # GraspValidator interrupts an active trial when the window closes.
+            if not window or validator.sim.is_viewer_open:
+                raise
 
 
 def _target(v, width, ratio):
@@ -454,6 +470,10 @@ def _main():
             args.json.write_text(output + "\n")
         if args.viser:
             _view(v, report, frames, links, pose, args.viser_port)
+        if args.window:
+            # Keep the first trial's report and camera while repeating live physics.
+            while v.sim.is_viewer_open:
+                _trial(v, pose, width, ratio)
 
 
 def _set_pose(node, mat):

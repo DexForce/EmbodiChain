@@ -136,6 +136,11 @@ properties. The Newton block report includes the prepared `mass_properties`
 of the cube and each collision link. Read `com_local_m` in that body's local
 frame and `principal_inertia_kg_m2` about its center of mass.
 
+To watch the grasp in a native DexSim window, replace `--measure` with
+`--test-block --window`. The tool reports the first trial and repeats the
+grasp until you close the window. You can also use `--window` with
+`--label-id` to replay a saved grasp. Choose either `--window` or `--viser`.
+
 Calibration looks for a flat area shared by both inner faces near the nominal
 contact origin at the sampled angle closest to zero. It stores the center hit
 on each finger in that link's local coordinates. You can use the existing
