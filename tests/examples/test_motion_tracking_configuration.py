@@ -242,10 +242,19 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
         urdf="<robot/>",
     )
     saved = {"identity": identity(env)}
-    for key in ("velocity_feedforward", "setpoint_history", "critic_root_error"):
+    for key in (
+        "velocity_feedforward",
+        "setpoint_history",
+        "critic_root_error",
+        "reference_heading_preview",
+    ):
         del saved["identity"]["observation"][key]
     env.motion.content_digest = "walk"
     verify_deployment(saved, identity(env))
+    task.cfg.reference_heading_preview = True
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(saved, identity(env))
+    task.cfg.reference_heading_preview = False
     task.cfg.velocity_feedforward = 0.25
     with pytest.raises(ValueError, match="controls differ"):
         verify_deployment(saved, identity(env))
@@ -489,9 +498,12 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
     saved = deepcopy(current)
     saved["task"]["task"].clear()
     cfg = saved["training"]["algorithm"]["cfg"]
-    del cfg["actor_spike_scale"], cfg["actor_spike_window"]
+    del cfg["actor_spike_scale"], cfg["actor_spike_window"], cfg["critic_target_tau"]
     method = saved["training"]["workflow"]["method"]
     del (
+        method["actor_cost"]["progress_weight"],
+        method["actor_cost"]["progress_steps"],
+        method["actor_cost"]["progress_speed_scale"],
         method["adjoint_clip"],
         method["ema"]["start_seconds"],
         method["ema"]["half_life_seconds"],
@@ -502,6 +514,8 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
         (controls, "critic_root_error"),
         (current["training"]["workflow"], "wm_staged_batches"),
         (current["training"]["workflow"]["method"]["ema"], "start_seconds"),
+        (current["training"]["workflow"]["method"]["actor_cost"], "progress_weight"),
+        (current["training"]["algorithm"]["cfg"], "critic_target_tau"),
         (current["training"]["algorithm"]["cfg"], "actor_spike_scale"),
     ):
         with monkeypatch.context() as patch:

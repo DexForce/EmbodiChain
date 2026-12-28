@@ -70,22 +70,24 @@ def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
 
 
 class _GraphWorldLearner(SupervisedLearner):
-    """Replay only complete RWM windows. Adam and all update checks stay eager."""
+    """Replay complete RWM windows with optional device-gated fused Adam."""
 
     _graph: CUDAGraphCallable | None = None
     compile_fit: bool = False
 
     graph_status: str = "not_run"
+    _pending: list[torch.Tensor] | None = None
 
     def __getstate__(self) -> dict[str, Any]:
         # Managed scenes validate checkpoints on a deep copy. Streams and graphs belong
         # to the live model and must never follow a copy or a checkpoint.
-        return {**vars(self), "_graph": None}
+        return {**vars(self), "_graph": None, "_pending": None}
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         """Rebuild static buffers lazily after restoring the model and optimizer."""
         super().load_state_dict(state)
         self._graph = None
+        self._pending = None
         self.graph_status = "not_run"
 
     def _make_graph(self, device: torch.device) -> CUDAGraphCallable:
@@ -146,10 +148,13 @@ class _GraphWorldLearner(SupervisedLearner):
         )
 
     def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
-        state = batch.inputs["initial_state"]
         if not bool(batch.masks["valid"].all()):
             self.graph_status = "eager (incomplete window)"
             return super()._loss_and_backward(batch)
+        return self._fit_complete(batch)
+
+    def _fit_complete(self, batch: SupervisedBatch) -> LossResult:
+        state = batch.inputs["initial_state"]
         if self._graph is None:
             self._graph = self._make_graph(state.device)
         loss, first, last, position, grads = self._graph(
@@ -171,6 +176,71 @@ class _GraphWorldLearner(SupervisedLearner):
                 first_step_mse=first, last_step_mse=last, position_error_m=position
             ),
             weight=float(state.shape[0]),
+        )
+
+    def fit_window(self, batch: SupervisedBatch, *, flush: bool) -> dict[str, float]:
+        """Commit finite Adam steps in order, reading diagnostics once per cycle.
+
+        Only used after the first synchronous cycle initializes Adam. The
+        complete-window sampler guarantees a dense batch. Treat a broken
+        mask as an error and block this and every subsequent step in the
+        cycle, including Adam moments and per-parameter step counters.
+        """
+        optimizer = self.optimizer
+        if self._pending is None:
+            # Loading an optimizer checkpoint may replace group options.
+            if not isinstance(optimizer, torch.optim.Adam) or not all(
+                group.get("fused") for group in optimizer.param_groups
+            ):
+                raise ValueError("Device-gated model fitting requires fused Adam")
+            self._pending = []
+        self.model.train()
+        optimizer.zero_grad(set_to_none=True)
+        result = self._fit_complete(batch)
+        self.graph_status += " + device Adam gate"
+        norm = torch.nn.utils.clip_grad_norm_(
+            self.model.parameters(), self.max_grad_norm or float("inf")
+        )
+        valid = batch.masks["valid"].all()
+        failed = ~(torch.isfinite(result.loss) & torch.isfinite(norm) & valid)
+        flag = failed.float()
+        if self._pending:
+            flag = torch.maximum(flag, self._pending[-1][0])
+        # Adam consumes the same scalar device flag as GradScaler. Use an
+        # owned copy for each row because graph replay overwrites outputs.
+        row = torch.stack(
+            (flag, valid, result.loss, norm, *result.metrics.values())
+        ).detach()
+        self._pending.append(row)
+        optimizer.found_inf = flag
+        try:
+            optimizer.step()
+        finally:
+            del optimizer.found_inf
+        if not flush:
+            return {}
+        rows = torch.stack(self._pending).cpu().tolist()
+        self._pending = None
+        start = self.num_updates
+        for failure, complete, *_ in rows:
+            if not complete:
+                raise RuntimeError(
+                    "Incomplete window during device-gated model fitting"
+                )
+            if failure:
+                raise FloatingPointError("Non-finite supervised loss or gradient norm")
+            self.num_updates += 1
+        # The schedule averages diagnostics over the cycle. Returning one
+        # mean preserves its public metric names, including average step ID.
+        names = ("loss", "grad_norm", *result.metrics)
+        values = list(zip(*rows, strict=True))[2:]
+        means = {
+            key: sum(col) / len(rows) for key, col in zip(names, values, strict=True)
+        }
+        return dict(
+            **means,
+            weight=float(result.weight),
+            num_updates=start + (len(rows) + 1) / 2,
         )
 
 
@@ -222,9 +292,14 @@ class OnlineWorld(ABC):
             self.wall_clock = _TrainingClock(self.invocation_started)
         device = self.env.device
         execution = flow["execution"]
-        if execution["overlap_collection"] and device.type == "cuda":
+        if (
+            execution["overlap_collection"]
+            and not flow.get("lagged_actor")
+            and device.type == "cuda"
+        ):
             self._pipeline = FitPipeline(device)
         use_graph = execution["fit_cuda_graph"] and device.type == "cuda"
+        self.device_fit_gate = use_graph and execution["device_fit_gate"]
         self.compile_mode = execution["compile_mode"]
         wm = flow["method"]["world_model"]
         self.norm_update_every = wm["norm_update_every"]
@@ -298,7 +373,14 @@ class OnlineWorld(ABC):
 
         return dict(
             compile_mode=self.compile_mode,
-            overlapped_collections=self._pipeline.steps if self._pipeline else 0,
+            overlapped_collections=(
+                self._pipeline.steps
+                if self._pipeline
+                else getattr(getattr(self, "_cycles", None), "overlapped", 0)
+            ),
+            actor_step=getattr(
+                getattr(self, "imagined", None), "actor_step_status", "not_run"
+            ),
             actor_geometry=execution["actor_geometry"],
             collection_compile_mode=self.env.motion_cfg.compile_mode,
             fit=(
@@ -366,7 +448,6 @@ class OnlineWorld(ABC):
     def update_model(self, *, batch_index: int | None = None) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
         start = time.perf_counter()
-        cfg = self.workflow
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         windows = self.learning.windows()
@@ -384,7 +465,23 @@ class OnlineWorld(ABC):
             if self.model.cfg.context_dim:
                 fields.append("context")
             self.model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
-        metrics = self.learner.update(replay_supervised_batch(windows))
+        batch = replay_supervised_batch(windows)
+        if self.device_fit_gate and self.schedule.cycles and self.schedule.batch_count:
+            # A multi-cycle collection can cross a schedule switch. Flush
+            # every row there so the schedule retains per-batch weighting.
+            flush = (
+                self.schedule.batch_index + 1 == self.schedule.batch_count
+                or self.schedule.cfg.updates_per_collect > 1
+            )
+            try:
+                metrics = self.learner.fit_window(batch, flush=flush)
+            except (FloatingPointError, RuntimeError):
+                # The deferred check may reject an earlier step already
+                # counted by the schedule. Count only the committed prefix.
+                self.schedule.model_updates = self.learner.num_updates
+                raise
+        else:
+            metrics = self.learner.update(batch)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("wm", elapsed)
         self.phase_times["wm"] += elapsed
@@ -418,7 +515,7 @@ class OnlineWorld(ABC):
         self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
         return metrics
 
-    def advance(self) -> dict:
+    def advance(self, *, collected_count: int | None = None) -> dict:
         """Perform one physical collection and the scheduled learning updates."""
         self.learning.update_rates(self.schedule, self._rates, self.algorithm.optimizer)
         elapsed = (
@@ -427,6 +524,11 @@ class OnlineWorld(ABC):
         staged = self.workflow.get("wm_staged_batches", 0)
         schedule = self.schedule
         collect, update = self.collect, self.update_model
+        if collected_count is not None:
+
+            def collect() -> int:
+                return collected_count
+
         if staged and schedule.credit + schedule.cfg.updates_per_collect >= 1.0 - 1e-12:
             # The staged batches always sample the last committed ring, even
             # during warmup or on CPU. Concurrency does not change the draw order.

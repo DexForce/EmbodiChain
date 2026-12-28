@@ -58,6 +58,7 @@ _OPTIONAL = {
     "wm_switch_cycle": 0,
     "wm_switch_seconds": 0.0,
     "wm_staged_batches": 0,
+    "lagged_actor": False,
     "wm_batches_after_switch": 0,
     "eval_cap": 0,
 }
@@ -280,6 +281,15 @@ def _validate_components(config: dict, opts: dict) -> None:
     flow = config["workflow"]
     method = flow["method"]
     wm = method["world_model"]
+    if opts.get("task", {}).get("reference_heading_preview") and not opts.get(
+        "reference_displacement", True
+    ):
+        raise ValueError("reference_heading_preview requires reference_displacement")
+    cost = method["actor_cost"]
+    if cost["progress_weight"] and cost["progress_steps"] > flow["horizon"]:
+        raise ValueError("progress_steps exceeds the imagination horizon")
+    if not 0 <= config["algorithm"]["cfg"].get("critic_target_tau", 0) <= 1:
+        raise ValueError("critic_target_tau must lie in [0, 1]")
     if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":
         raise ValueError("Batched actor_geometry requires a structured world model")
     if not 0 <= method["adjoint_clip"] < math.inf:
@@ -318,6 +328,16 @@ def _validate_components(config: dict, opts: dict) -> None:
     policy = config["policy"]["cfg"]
     algorithm = config["algorithm"]["cfg"]
     muon = method["muon"]
+    if flow["execution"]["device_fit_gate"] and (
+        wm["kind"] != "structured"
+        or muon["world_model"]
+        or wm["optimizer"]["name"].lower() != "adam"
+        or not wm["optimizer"]["kwargs"]["fused"]
+        or flow.get("wm_staged_batches")
+    ):
+        raise ValueError(
+            "device_fit_gate needs structured, fused Adam and unstaged fitting"
+        )
     if method["soap"]["enabled"] and (
         muon["actor_encoder"]
         or muon["actor_decoder"]
@@ -402,11 +422,23 @@ def validate_recipe(config: dict, gym: dict) -> None:
     staged = w.get("wm_staged_batches", 0)
     if not 0 <= staged <= min(w["wm_batches"], later or w["wm_batches"]):
         raise ValueError("wm_staged_batches exceeds the smallest online fit budget")
-    if w["execution"]["overlap_collection"] and (
-        not staged or w["execution"]["compile_mode"] is not None
+    lagged = w.get("lagged_actor", False)
+    if lagged and (
+        fixed
+        or staged
+        or not 0.125 <= w["updates_per_collect"] <= 1
+        or w["execution"]["compile_mode"] is not None
+        or deployment_options(gym).get("curriculum", {}).get("kind") == "exam"
     ):
         raise ValueError(
-            "overlap_collection needs staged batches and compile_mode: null"
+            "lagged_actor requires online collection, 1–8 steps per cycle, "
+            "no exams, no staged fits and compile_mode: null"
+        )
+    if w["execution"]["overlap_collection"] and (
+        not (staged or lagged) or w["execution"]["compile_mode"] is not None
+    ):
+        raise ValueError(
+            "overlap_collection needs staged batches or lagged_actor and compile_mode: null"
         )
     initial = w.get("wm_only_cycles", 0)
     if (

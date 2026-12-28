@@ -238,8 +238,18 @@ leaves all three off. By default the graph records eager tensor operations.
 With `compile_fit: true`, PyTorch compiles the prediction and loss separately
 before the outer graph captures their backward passes.
 For a structured model, `actor_geometry: batched` scores the predicted
-trajectory together and `compiled` fuses that region. Both require
-`compile_mode: null`. `step` retains per-step scoring. Use
+trajectory together and `compiled` fuses that region. The `fused` option also
+compiles the recurrent interior steps. All three require `compile_mode: null`.
+`step` retains per-step scoring. The optional `device_fit_gate` protects
+fused Adam updates in the fitting graph and reports failures before
+policy learning. A positive `algorithm.cfg.critic_target_tau` supplies a
+slow critic for detached lambda targets, keeping the online critic for
+actor gradients.
+
+With `workflow.lagged_actor`, the collector reads a frozen FP32 policy and
+its normalization statistics. Toggle `overlap_collection` to overlap a
+whole group of physical steps with learning or run that group serially.
+Only committed transitions enter the learner. Live policies instead support
 `overlap_collection` with positive `workflow.wm_staged_batches`. Those
 batches read the committed ring before insertion in both serial
 and concurrent runs. The simulator publishes the transition after the

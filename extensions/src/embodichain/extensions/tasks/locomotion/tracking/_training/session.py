@@ -22,6 +22,7 @@ from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
+import math
 import resource
 import time
 from typing import Any
@@ -37,6 +38,7 @@ from embodichain.learning.rl.policies import build_policy
 from embodichain.learning.rl.env import build_learning_env
 from ..motion_model import MotionModelStart, model_error_weights, replay_motion_starts
 from .learning.symmetry import actor_reflection
+from .learning.execution import CyclePipeline
 from .practice import Practice, mirror_pairs
 from .._config import Deployment
 from .._storage.identity import training_identity
@@ -47,6 +49,8 @@ from .._world import (
     build_replay,
     build_measured_env,
     measure,
+    publish,
+    sample_transition,
     exploration_generator,
 )
 from .loop import run_loop, save_json
@@ -114,6 +118,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         flow = self.workflow
         self.env = build_measured_env(gym, flow)
         self.imagined = None
+        self._cycles: CyclePipeline | None = None
+        self._target = flow["collections"]
         try:
             if corpus is not None:
                 corpus.train.verify(
@@ -205,6 +211,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.bind_imagination(trainer_config(flow), self.imagined)
         self.policy.train()
+        if flow.get("lagged_actor"):
+            self.paired_generators["exploration"] = exploration_generator(
+                e.device, flow["seed"]
+            )
+            self._cycles = CyclePipeline(
+                self.policy.actor, e.device, flow["execution"]["overlap_collection"]
+            )
 
     def _sample_starts(self) -> MotionModelStart:
         start = replay_motion_starts(
@@ -246,27 +259,34 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
 
     @torch.no_grad()
     def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
-        """Collect with the live actor and update measured observation statistics."""
+        """Publish one queued or freshly collected row and update normalization."""
         start = time.perf_counter()
-        # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
-        before = self.env.capture_transition_start()
-        obs = self.env.policy_observation()
+        queue = self._cycles.pending if self._cycles else None
+        if queue:
+            obs, before, step = queue.popleft()
+        else:
+            before = self.env.capture_transition_start()
+            obs = self.env.policy_observation()
+            step = None
         self.policy.update_actor_normalization(obs)
         if self.learning.tied is not None:
             self.learning.tied.normalize(self.policy.actor)
         collection = self.practice.collection
-        action = collection.actions(self, obs, self.policy.actor(obs))
-        step = measure(
-            self.env,
-            self.replay,
-            before,
-            action,
-            self.workflow,
-            self.paired_generators.get("exploration"),
-            before_publish=before_publish,
-        )
+        if step is None:
+            action = collection.actions(self, obs, self.policy.actor(obs))
+            step = measure(
+                self.env,
+                self.replay,
+                before,
+                action,
+                self.workflow,
+                self.paired_generators.get("exploration"),
+                before_publish=before_publish,
+            )
+        else:
+            publish(self.env, self.replay, before, step)
         collection.record(before, step, self.schedule.policy_updates)
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {
@@ -278,6 +298,73 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.first_call_seconds.setdefault("collect", elapsed)
         self.phase_times["collect"] += elapsed
         return self.env.num_envs
+
+    @property
+    def pending_collections(self) -> int:
+        """Rows whose simulator state must not be saved before publication."""
+        return len(self._cycles.pending) if self._cycles else 0
+
+    def _lookahead(self) -> int:
+        """Bound speculation by the next update and all durable boundaries."""
+        cfg = self.workflow
+        schedule = self.schedule
+        rate = schedule.cfg.updates_per_collect
+        credit = schedule.credit + rate - 1
+        if credit < -1e-12 or schedule.policy_updates < 16:
+            return 0
+        # Start after graph capture. Near the deadline finish queued rows
+        # without running the environment beyond the hand-in.
+        if time.perf_counter() + 15 >= self.practice.deadline:
+            return 0
+        index = self.index + 1
+        count = min(
+            self._target - index, math.ceil((1 - max(credit, 0) - 1e-12) / rate)
+        )
+        for key in ("checkpoint_every", "snapshot_every", "eval_every"):
+            period = cfg[key]
+            if period:
+                count = min(count, (-index) % period)
+        first = cfg.get("first_eval")
+        if first and first >= index:
+            count = min(count, first - index)
+        return count
+
+    @torch.no_grad()
+    def _prefetch(self, cycles: CyclePipeline, count: int) -> None:
+        """Advance only the physical environment. No replay or learner writes."""
+        start = time.perf_counter()
+        for _ in range(count):
+            before = self.env.capture_transition_start()
+            obs = self.env.policy_observation()
+            step = sample_transition(
+                self.env,
+                before,
+                cycles.actor(obs),
+                self.workflow,
+                self.paired_generators["exploration"],
+            )
+            # Gym and action managers can reuse buffers on the next step.
+            # Keep the packed states and copy all borrowed output vectors.
+            step = step._replace(
+                control=step.control.clone(),
+                policy_action=step.policy_action.clone(),
+                reward=step.reward.clone(),
+                terminated=step.terminated.clone(),
+                truncated=step.truncated.clone(),
+            )
+            cycles.pending.append((obs, before, step))
+        self.phase_times["collect"] += time.perf_counter() - start
+
+    def _cycle(self, cycles: CyclePipeline, count: int) -> dict:
+        # Consume the current row before the worker starts reading the ring.
+        committed = self.collect()
+        cycles.snapshot(self.policy.actor)
+        if self.env.curriculum is not None:
+            self.env.curriculum.set_progress(self.schedule.policy_updates + 1)
+        return cycles.run(
+            lambda: self.advance(collected_count=committed),
+            lambda: self._prefetch(cycles, count),
+        )
 
     @property
     def index(self) -> int:
@@ -308,7 +395,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     def update(self) -> dict:
         previous = self.schedule.policy_updates
         self.practice.before(self)
-        stats = self.advance()
+        cycles = self._cycles
+        count = self._lookahead() if cycles else 0
+        stats = self._cycle(cycles, count) if cycles and count else self.advance()
         if previous != self.schedule.policy_updates:
             self.practice.after(self, stats)
         if (
@@ -392,6 +481,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         max_wall_seconds: float | None = None,
     ) -> dict:
         config = self.workflow
+        self._target = target
         start = self.invocation_started if started_at is None else started_at
         if self.wall_clock is not None:
             self.wall_clock.started = start
@@ -458,6 +548,8 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return result
 
     def close(self) -> None:
+        if self._cycles is not None:
+            self._cycles.close()
         if self._pipeline is not None:
             self._pipeline.close()
         if self.imagined is not None:

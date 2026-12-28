@@ -144,6 +144,8 @@ class ActorStarts:
         source_ids: torch.Tensor | None = None,
     ) -> None:
         self.cfg = cfg
+        self.motion = env.motion
+        self.horizon = horizon
         self.rng = torch.Generator(device=env.device).manual_seed(seed + 41)
         self.rounding = random.Random(seed + 42)
         self.risk = torch.zeros_like(env.motion.starts, dtype=torch.float32)
@@ -196,6 +198,57 @@ class ActorStarts:
             offset -= count
         return counts
 
+    def _directions(
+        self, start: MotionModelStart, offset: int, backward: int, lateral: int
+    ) -> None:
+        """Draw whole measured rows by reference travel in the initial heading.
+
+        Select both sets before replacing any rows. A short tail, an almost
+        vertical heading or an absent direction never fabricates a start.
+        """
+        motion = self.motion
+        frame = start.frame.clamp(0, motion.num_frames - 1)
+        remaining = motion.remaining(frame)
+        ref = motion.frame(frame)
+        delta = (
+            motion.frame(frame + remaining.clamp_max(self.horizon))["pos"][:, :2]
+            - ref["pos"][:, :2]
+        )
+        forward = ref["rot"][:, :2, 0]
+        norm = forward.norm(dim=-1)
+        length = delta.norm(dim=-1)
+        projection = (delta * forward).sum(-1)
+        threshold = 0.5**0.5 * length * norm
+        valid = (
+            start.valid
+            & (frame == start.frame)
+            & (remaining >= self.horizon)
+            & (norm > 1e-4)
+            & (length >= self.cfg["direction_min_speed"] * self.horizon * motion.dt)
+        )
+        draws = []
+        for count, mask in (
+            (backward, projection < -threshold),
+            (lateral, projection.abs() <= threshold),
+        ):
+            if count:
+                cdf = (valid & mask).float().cumsum(0)
+                u = torch.rand(count, device=frame.device, generator=self.rng)
+                ids = torch.searchsorted(cdf, u * cdf[-1], right=True)
+                original = torch.arange(offset, offset + count, device=frame.device)
+                draws.append(torch.where(ids < len(frame), ids, original))
+                offset += count
+        rows = torch.cat(draws)
+        for value in (
+            start.frame,
+            start.history,
+            start.context,
+            start.state,
+            start.previous_action,
+            start.valid,
+        ):
+            value[offset - len(rows) : offset] = value[rows]
+
     @torch.no_grad()
     def mix(self, start: MotionModelStart, updates: int) -> MotionModelStart:
         cfg, banks = self.cfg, self.banks
@@ -208,15 +261,19 @@ class ActorStarts:
             else 0
         )
         real = n - deployment
-        if deployment:
-            banks["deployment"].replace(start, real, deployment)
         use_exam = cfg["exam_share"] and updates >= cfg["exam_start"]
-        memory, priority, exam = self._counts(
+        memory, priority, exam, backward, lateral = self._counts(
             real,
             cfg["memory_share"],
             cfg["priority_share"],
             cfg["exam_share"] if use_exam else 0,
+            cfg["backward_share"],
+            cfg["lateral_share"],
         )
+        if backward + lateral:
+            self._directions(start, real - backward - lateral, backward, lateral)
+        if deployment:
+            banks["deployment"].replace(start, real, deployment)
         if memory + priority:
             banks["memory"].replace(start, 0, memory, source_ids=self.source_ids)
             if priority:
@@ -226,7 +283,9 @@ class ActorStarts:
         offset = memory + priority
         if use_exam:
             banks["exam"].replace(start, offset, exam)
-            banks["practice"].replace(start, offset + exam, real - offset - exam)
+            banks["practice"].replace(
+                start, offset + exam, real - offset - exam - backward - lateral
+            )
         return start
 
     def state_dict(self) -> dict:

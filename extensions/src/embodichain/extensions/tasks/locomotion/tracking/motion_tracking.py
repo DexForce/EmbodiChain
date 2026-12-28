@@ -32,6 +32,7 @@ from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionStart
 from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
+from embodichain.utils.cuda_graph import CUDAGraphCallable
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
 from ._curriculum import MotionCurriculum
 from ._deployment import resolve_options
@@ -65,6 +66,7 @@ class MeasuredStep(NamedTuple):
 class MotionTrackingEnv(EmbodiedEnv):
     """Track reference motion using a robot profile and a Newton solver."""
 
+    _reset_graph: CUDAGraphCallable | None = None
     curriculum: MotionCurriculum | None = None
     clean_history: torch.Tensor | None = None
 
@@ -230,13 +232,13 @@ class MotionTrackingEnv(EmbodiedEnv):
                 "Fixed clip assignment requires one environment per clip and "
                 "disables random starts and adaptive sampling."
             )
-        self._task_features = self.task.features
+        self._task_features = self.task.critic_features
         self._task_analytics = self._compute_transition
         if c.compile_mode is not None:
             # Partial resets have variable row counts. Fuse their features without
             # capturing a separate CUDA graph for every reset size.
             self._task_features = torch.compile(
-                self.task.features,
+                self.task.critic_features,
                 fullgraph=True,
                 dynamic=True,
                 options={"triton.cudagraphs": False},
@@ -265,7 +267,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             self.num_envs, self.task.critic_goal_dim, device=self.device
         )
         self._features = torch.zeros(
-            self.num_envs, self.task.feature_dim, device=self.device
+            self.num_envs, self.task.critic_feature_dim, device=self.device
         )
         self._reward = torch.zeros(self.num_envs, device=self.device)
         self._failed = torch.zeros(self.num_envs, device=self.device, dtype=torch.bool)
@@ -292,9 +294,22 @@ class MotionTrackingEnv(EmbodiedEnv):
         floor = self.sim.get_rigid_object("floor")
         self._friction = floor.get_friction().reshape(self.num_envs, 1).clone()
         self.nominal_friction = self._friction[0, 0].clone()
-        self._refresh(
-            torch.arange(self.num_envs, device=self.device), reset_history=True
-        )
+        rows = torch.arange(self.num_envs, device=self.device)
+        if c.masked_reset and self.device.type == "cuda":
+            # Record before any learning streams are live. This graph only
+            # computes deterministic observations, never Gym or RNG writes.
+            self._reset_slots = rows[:256]
+            self._reset_graph = CUDAGraphCallable(
+                self._reset_views,
+                device=self.device,
+                warmup_steps=1,
+                use_capture_guards=False,
+                isolated_workspace=True,
+            )
+            sample = self.read_state()
+            for _ in range(self._reset_graph.warmup_steps + 1):
+                self._reset_rows(self._reset_slots, sample)
+        self._refresh(rows, reset_history=True)
 
     def read_state(self) -> dict[str, torch.Tensor]:
         """Return owned root-origin world state in the motion joint order."""
@@ -495,6 +510,38 @@ class MotionTrackingEnv(EmbodiedEnv):
                 self._root_com[ids] = com[:, 0, :3]
         self.sim.prepare()
 
+    def _reset_views(
+        self,
+        state: dict[str, torch.Tensor],
+        frame: torch.Tensor,
+        action: torch.Tensor,
+        bias: torch.Tensor,
+    ) -> tuple[torch.Tensor, ...]:
+        reference = self.motion.frame(frame)
+        obs = self.task.observation(state, action, bias, reference)
+        goal, critic = self.task.goals(
+            state, reference, self.motion.future(frame, self.task.future_offsets)
+        )
+        return obs, goal, critic, self._task_features(state, reference)
+
+    def _reset_rows(
+        self, ids: torch.Tensor, state: dict[str, torch.Tensor]
+    ) -> tuple[torch.Tensor, ...]:
+        # Pad reads with a valid row. Trim before noise, curriculum or history
+        # writes so padding cannot change random streams or touch other worlds.
+        compute = self._reset_views
+        rows = ids
+        if self._reset_graph is not None and 0 < len(ids) <= len(self._reset_slots):
+            compute = self._reset_graph
+            rows = ids[self._reset_slots.clamp_max(len(ids) - 1)]
+        views = compute(
+            {key: value[rows] for key, value in state.items()},
+            self.motion_frame[rows],
+            self.position_action.history_actions[rows],
+            self.position_action.position_bias[rows],
+        )
+        return tuple(value[: len(ids)] for value in views)
+
     def _refresh(
         self,
         ids: torch.Tensor | None,
@@ -505,21 +552,15 @@ class MotionTrackingEnv(EmbodiedEnv):
     ) -> None:
         rows = slice(None) if ids is None else ids
         if analytics is None:
-            state = {
-                k: v[rows]
-                for k, v in (self.read_state() if state is None else state).items()
-            }
-            reference = self.motion.frame(self.motion_frame[rows])
-        obs = (
-            self.task.observation(
-                state,
-                self.position_action.history_actions[rows],
-                self.position_action.position_bias[rows],
-                reference,
+            assert ids is not None
+            obs, goal, critic, features = self._reset_rows(
+                ids, self.read_state() if state is None else state
             )
-            if analytics is None
-            else analytics["observation"][rows]
-        )
+        else:
+            obs = analytics["observation"][rows]
+            goal = analytics["goal"][rows]
+            critic = analytics["critic_goal"][rows]
+            features = analytics["features"][rows]
         if self.clean_history is not None:
             # The practice-start bank applies its own noise. Keep that input
             # independent of exploratory noise used for physical collection.
@@ -552,21 +593,9 @@ class MotionTrackingEnv(EmbodiedEnv):
             self._history[rows] = torch.cat(
                 (self._history[rows, 1:], obs.unsqueeze(1)), 1
             )
-        if analytics is None:
-            frame = self.motion_frame[rows]
-            self._goal[rows], self._critic_goal[rows] = self.task.goals(
-                state,
-                reference,
-                self.motion.future(frame, self.task.future_offsets),
-            )
-        else:
-            self._goal[rows] = analytics["goal"][rows]
-            self._critic_goal[rows] = analytics["critic_goal"][rows]
-        self._features[rows] = (
-            self._task_features(state)
-            if analytics is None
-            else analytics["features"][rows]
-        )
+        self._goal[rows] = goal
+        self._critic_goal[rows] = critic
+        self._features[rows] = features
 
     def _compute_transition(
         self,

@@ -110,6 +110,21 @@ def measure(
     before_publish: Callable[[], None] | None = None,
 ) -> MeasuredStep:
     """Apply the same exploration and record pre-reset successors in both paths."""
+    step = sample_transition(env, before, action, flow, generator)
+    if before_publish is not None:
+        before_publish()
+    publish(env, replay, before, step)
+    return step
+
+
+def sample_transition(
+    env: MotionTrackingEnv,
+    before: dict,
+    action: torch.Tensor,
+    flow: dict,
+    generator: torch.Generator | None,
+) -> MeasuredStep:
+    """Own the pre-reset transition independently of subsequent environment steps."""
     noise = (
         torch.randn(
             action.shape, device=action.device, dtype=action.dtype, generator=generator
@@ -119,13 +134,17 @@ def measure(
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
     if getattr(env, "curriculum", None) is not None:
         noise.masked_fill_(env.curriculum.exam_mask[:, None], 0)
-    step = env.measured_step(before, action + noise)
+    return env.measured_step(before, action + noise)
+
+
+def publish(
+    env: MotionTrackingEnv, replay: TransitionReplay, before: dict, step: MeasuredStep
+) -> None:
+    """Append exactly one physical row after all readers of the old ring finish."""
     if "policy_action" in replay.extra_fields:
         step.extras["policy_action"] = (
             step.control if env.task.cfg.setpoint_history else step.policy_action
         )
-    if before_publish is not None:
-        before_publish()
     replay.append(
         step.state,
         step.control,
@@ -135,4 +154,3 @@ def measure(
         truncated=step.truncated,
         extras=step.extras,
     )
-    return step

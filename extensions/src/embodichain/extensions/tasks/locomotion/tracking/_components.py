@@ -232,6 +232,9 @@ class StartCfg:
     balance_sources: bool = False
     memory_share: float = 0.0
     priority_share: float = 0.0
+    backward_share: float = 0.0
+    lateral_share: float = 0.0
+    direction_min_speed: float = 0.4
     exam_share: float = 0.0
     exam_start: int = 2000
     deployment_share: float = 0.0
@@ -243,12 +246,14 @@ class StartCfg:
             self.memory_share,
             self.priority_share,
             self.exam_share,
+            self.backward_share,
+            self.lateral_share,
             self.deployment_share,
         )
         if (
-            min(shares) < 0
-            or max(shares) > 1
-            or self.memory_share + self.priority_share + self.exam_share > 1
+            not all(0 <= value <= 1 for value in shares)
+            or sum(shares[:-1]) > 1
+            or not 0 < self.direction_min_speed < float("inf")
             or min(self.exam_start, self.deployment_start) < 0
             or self.capacity < 1
         ):
@@ -342,6 +347,7 @@ class ExecutionCfg:
     compile_mode: str | None = "reduce-overhead"
     fit_cuda_graph: bool = False
     compile_fit: bool = False
+    device_fit_gate: bool = False
     overlap_collection: bool = False
     actor_geometry: str = "step"
     replay_cuda_graph: bool = False
@@ -349,10 +355,12 @@ class ExecutionCfg:
     policy_cuda_graph: bool = False
 
     def __post_init__(self) -> None:
+        if self.device_fit_gate and not self.fit_cuda_graph:
+            raise ValueError("device_fit_gate requires fit_cuda_graph")
         if self.compile_fit and not self.fit_cuda_graph:
             raise ValueError("compile_fit requires fit_cuda_graph")
-        if self.actor_geometry not in ("step", "batched", "compiled"):
-            raise ValueError("Expected step, batched or compiled actor_geometry")
+        if self.actor_geometry not in ("step", "batched", "compiled", "fused"):
+            raise ValueError("Expected step, batched, compiled or fused actor_geometry")
         if self.actor_geometry != "step" and self.compile_mode is not None:
             raise ValueError("Batched actor_geometry requires compile_mode: null")
         if self.policy_cuda_graph and self.compile_mode is not None:

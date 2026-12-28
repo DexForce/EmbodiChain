@@ -111,13 +111,14 @@ def policy(grouped=False):
     ).double()
 
 
-def algorithm(p, *, value_upper_bound=None):
+def algorithm(p, *, value_upper_bound=None, critic_target_tau=0.0):
     return APGActorCritic(
         APGActorCriticCfg(
             gamma=0.9,
             gae_lambda=0.7,
             normalize_return=False,
             value_upper_bound=value_upper_bound,
+            critic_target_tau=critic_target_tau,
             optimizer=OptimizerCfg(name="sgd", learning_rate=0.001),
             critic_optimizer=OptimizerCfg(name="adam", learning_rate=0.001),
             critic_epochs=1,
@@ -275,6 +276,42 @@ def test_value_bound_caps_bootstraps_and_targets_but_keeps_critic_gradient(
 def test_value_bound_must_be_finite(bound):
     with pytest.raises(ValueError, match="value_upper_bound"):
         algorithm(policy(), value_upper_bound=bound)
+
+
+def test_polyak_targets_keep_live_actor_gradients_and_resume():
+    def update(p, algo):
+        rollout = DifferentiableCollector(LinearEnv(soft=False), p, p.device).collect(
+            1, deterministic=True
+        )
+        algo.begin_update()
+        algo.accumulate_complete_rollout(rollout)
+        return algo.finish_update()
+
+    p = policy()
+    algo = algorithm(p, critic_target_tau=0.25)
+    with torch.no_grad():
+        p.critic.weight.fill_(4.0)
+    metrics = update(p, algo)
+    # The actor sees the current value and derivative. The detached lambda
+    # target uses the initial critic until the first optimizer step commits.
+    assert metrics["objective"] == pytest.approx(-(1.2**2) + 0.9 * 4.0 * 1.2)
+    assert p.actor.weight.item() == pytest.approx(0.2 + 0.001 * (-2.4 + 0.9 * 4.0))
+    target = -(1.2**2) + 0.9 * 2.0 * 1.2
+    assert metrics["critic_target_mean"] == pytest.approx(target)
+    assert metrics["critic_loss"] == pytest.approx((4.0 - target) ** 2)
+
+    saved = algo.state_dict()
+    restored = policy()
+    restored.load_state_dict(p.state_dict())
+    with pytest.raises(ValueError, match="critic target"):
+        algorithm(restored).validate_state_dict(saved)
+    resumed = algorithm(restored, critic_target_tau=0.25)
+    resumed.load_state_dict(saved)
+    slow = 2.0 + 0.25 * (p.critic.weight.item() - 2.0)
+    s = 1.0 + p.actor.weight.item()
+    assert update(restored, resumed)["critic_target_mean"] == pytest.approx(
+        -(s**2) + 0.9 * slow * s
+    )
 
 
 def test_validity_masks_stop_reward_bootstrap_and_critic_weights():
@@ -587,7 +624,7 @@ def test_all_zero_critic_weights_preserve_existing_adam_momentum():
     from copy import deepcopy
 
     p = policy()
-    algo = algorithm(p)
+    algo = algorithm(p, critic_target_tau=0.25)
     algo.cfg.critic_minibatches = 3
     for invalid in (False, True):
         rollout = DifferentiableCollector(LinearEnv(), p, p.device).collect(
@@ -608,7 +645,11 @@ def test_all_zero_critic_weights_preserve_existing_adam_momentum():
         algo.begin_update()
         algo.accumulate_complete_rollout(rollout)
         metrics = algo.finish_update()
-        current = (p.critic.state_dict(), algo.critic_optimizer.state_dict())
+        current = (
+            p.critic.state_dict(),
+            algo.critic_optimizer.state_dict(),
+            algo.state_dict()["critic_target"],
+        )
         if invalid:
             assert metrics["critic_updates"] == 0
             torch.testing.assert_close(current, previous, rtol=0, atol=0)

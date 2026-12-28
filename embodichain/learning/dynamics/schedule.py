@@ -87,7 +87,9 @@ class OnlineModelBasedSchedule:
         self.credit = 0.0
         self.cycles = 0
         self.late_cycles = 0
-        self.batch_index = 0
+        # Transient batch coordinates let a learner flush device diagnostics
+        # before the policy sees the final model, including timed switches.
+        self.batch_index = self.batch_count = 0
 
     def collect(self, callback: Callable[[], int], *, prefill: bool = False) -> None:
         """Commit one vector collection and record its physical transition count."""
@@ -143,10 +145,11 @@ class OnlineModelBasedSchedule:
                 or timed_due
             )
             batches = cfg.later_model_updates if late else cfg.model_updates_per_cycle
+            self.batch_count = batches
             for self.batch_index in range(batches):
                 merge("wm/", update_model())
                 self.model_updates += 1
-            self.batch_index = 0
+            self.batch_index = self.batch_count = 0
             if self.cycles >= cfg.model_only_cycles:
                 merge("apg/", update_policy())
                 self.policy_updates += 1

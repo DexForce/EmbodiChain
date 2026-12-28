@@ -32,6 +32,7 @@ class TrackingOptions:
     """Motion source, controls and reset settings for the physical environment."""
 
     compact_motion: bool = False
+    masked_reset: bool = False
     start_gap: float = 0.0
     enable_self_collision: bool = False
     curriculum: CurriculumCfg = CurriculumCfg()
@@ -55,6 +56,8 @@ class TrackingOptions:
     task: MotionTrackingCfg = MotionTrackingCfg()
 
     def __post_init__(self) -> None:
+        if self.masked_reset and self.compile_mode is not None:
+            raise ValueError("masked_reset requires compile_mode: null")
         if isinstance(self.curriculum, dict):
             self.curriculum = CurriculumCfg(**self.curriculum)
         if not 0 <= self.start_gap < float("inf"):

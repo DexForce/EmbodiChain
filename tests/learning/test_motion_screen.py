@@ -240,6 +240,32 @@ def _starts(env, frames):
     )
 
 
+def test_directional_starts_keep_measured_rows_and_respect_clip_ends(env):
+    # One backward window and one sideways one. Row 6 must never look
+    # into the following clip, even if that would create an ideal window.
+    pos = np.zeros((14, 8), np.float32)
+    pos[:, 6] = 1
+    pos[2, 0] = -1
+    pos[9, 1] = 1
+    pos[6, 0] = 2
+    env.motion = MotionLibrary(
+        pos, np.zeros((14, 7), np.float32), [7, 5, 2], ["a", "b", "c"], ["j"], 50
+    )
+    cfg = StartCfg(backward_share=0.25, lateral_share=0.25).to_dict()
+    starts = ActorStarts(env, cfg, seed=12, horizon=2)
+    original = [0, 7, 6, 6, 6, 6, 6, 6]
+    draw = starts.mix(_starts(env, original), 0)
+    assert draw.frame.tolist() == [0, 7, 6, 6, 0, 0, 7, 7]
+    for field in ("history", "previous_action", "state", "context"):
+        value = getattr(draw, field).flatten(1)
+        torch.testing.assert_close(value, draw.frame[:, None].float().expand_as(value))
+    sample = _starts(env, original)
+    sample.valid[0] = False
+    assert starts.mix(sample, 0).frame.tolist() == [0, 7, 6, 6, 6, 6, 7, 7]
+    with pytest.raises(ValueError, match="start shares"):
+        StartCfg(memory_share=0.8, backward_share=0.15, lateral_share=0.1)
+
+
 def test_start_sources_are_disjoint_and_never_reinsert_imagined_rows(env):
     cfg = StartCfg(
         memory_share=0.25,

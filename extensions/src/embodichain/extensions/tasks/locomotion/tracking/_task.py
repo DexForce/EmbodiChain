@@ -88,6 +88,8 @@ class MotionTrackingCfg:
     velocity_feedforward: float = 0.0
     setpoint_history: bool = False
     critic_root_error: bool = False
+    critic_tracking_errors: bool = False
+    reference_heading_preview: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -109,6 +111,10 @@ class MotionTrackingCfg:
             raise ValueError("velocity_feedforward must be in [0, 1]")
         if not isinstance(self.align_body_velocity_heading, bool):
             raise ValueError("align_body_velocity_heading must be a boolean")
+        if not isinstance(self.critic_tracking_errors, bool):
+            raise ValueError("critic_tracking_errors must be a boolean")
+        if not isinstance(self.reference_heading_preview, bool):
+            raise ValueError("reference_heading_preview must be a boolean")
         if (
             len(self.reward_weights) != 8
             or len(self.reward_scales) != 6
@@ -171,6 +177,10 @@ class MotionTrackingTask:
         self.reference_orientation_history = reference_orientation_history
         self.xy_feedback = xy_feedback
         self.cfg = cfg or MotionTrackingCfg()
+        if self.cfg.reference_heading_preview and not reference_displacement:
+            raise ValueError(
+                "reference_heading_preview requires reference_displacement"
+            )
         self.kinematics = kinematics
         self.resting_position = resting_position
         self.action_scale = action_scale
@@ -378,8 +388,17 @@ class MotionTrackingTask:
         """Encode a preview relative to the robot or a supplied position frame.
 
         With a position frame, only orientation is required from the robot.
+        A heading-only preview uses the reference for both terms, so no
+        measured root transform enters the goal or its pathwise gradient.
         """
         origin = state if position_frame is None else position_frame
+        if self.cfg.reference_heading_preview:
+            if position_frame is None:
+                raise ValueError("A heading preview requires the current reference")
+            state = origin = {
+                "pos": position_frame["pos"],
+                "rot": heading_rotation(position_frame["rot"]),
+            }
         return torch.cat(
             preview_fields(
                 self._displacement(origin, future), **self._goal_terms(state, future)
@@ -391,17 +410,25 @@ class MotionTrackingTask:
         self, state: State, reference: State, future: State
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """Share orientation, joint and velocity targets across actor and critic."""
-        terms = self._goal_terms(state, future)
-        critic = torch.cat(
-            preview_fields(self._displacement(state, future), **terms), -1
-        ).flatten(-2)
-        actor = critic
-        if self.reference_displacement:
-            actor = torch.cat(
-                preview_fields(self._displacement(reference, future), **terms), -1
+        if self.cfg.reference_heading_preview:
+            actor = critic = self.goal(state, future, position_frame=reference)
+        else:
+            terms = self._goal_terms(state, future)
+            critic = torch.cat(
+                preview_fields(self._displacement(state, future), **terms), -1
             ).flatten(-2)
+            actor = critic
+            if self.reference_displacement:
+                actor = torch.cat(
+                    preview_fields(self._displacement(reference, future), **terms), -1
+                ).flatten(-2)
         if self.cfg.critic_root_error:
-            error = self._local(state["rot"], reference["pos"] - state["pos"])
+            basis = (
+                self._heading(state["rot"])
+                if self.cfg.critic_tracking_errors
+                else state["rot"]
+            )
+            error = self._local(basis, reference["pos"] - state["pos"])
             critic = torch.cat((critic, error), -1)
         return actor, critic
 
@@ -420,6 +447,57 @@ class MotionTrackingTask:
             self.resting_position,
             links.position.index_select(-2, self.moving),
             links.linear_velocity.index_select(-2, self.moving),
+        )
+
+    def _aligned_positions(
+        self, state: State, reference: State, rp: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        alignment = matrix_product(
+            self._heading(state["rot"]),
+            self._heading(reference["rot"]).transpose(-1, -2),
+        ).unsqueeze(-3)
+        anchor = torch.cat(
+            (state["pos"][..., :2], reference["pos"][..., 2:3]), -1
+        ).unsqueeze(-2)
+        aligned = anchor + matrix_vector_product(
+            alignment, rp - reference["pos"].unsqueeze(-2)
+        )
+        return alignment, aligned
+
+    @property
+    def critic_feature_dim(self) -> int:
+        """World features plus optional joint, orientation and tracked-link errors."""
+        if self.cfg.critic_tracking_errors:
+            return self.feature_dim + self.dof + 6 + 3 * self.tracked.numel()
+        return self.feature_dim
+
+    def critic_features(
+        self,
+        state: State,
+        reference: State,
+        links: LinkKinematics | None = None,
+        reference_links: LinkKinematics | None = None,
+    ) -> torch.Tensor:
+        """Keep the model prefix intact. Only the critic receives tracking errors."""
+        links = links or self.links(state)
+        features = self.features(state, links)
+        if not self.cfg.critic_tracking_errors:
+            return features
+        ref = reference_links or self.links(reference)
+        _, aligned = self._aligned_positions(
+            state, reference, ref.position.index_select(-2, self.tracked)
+        )
+        delta = aligned - links.position.index_select(-2, self.tracked)
+        body = self._local(self._heading(state["rot"]).unsqueeze(-3), delta)
+        relative = matrix_product(state["rot"].transpose(-1, -2), reference["rot"])
+        return torch.cat(
+            (
+                features,
+                reference["q"] - state["q"],
+                body.flatten(-2),
+                self._orientation(relative),
+            ),
+            -1,
         )
 
     def tracking_errors(
@@ -443,16 +521,7 @@ class MotionTrackingTask:
         r = links.rotation.index_select(-3, self.tracked)
         rp = reference_links.position.index_select(-2, self.tracked)
         rr = reference_links.rotation.index_select(-3, self.tracked)
-        alignment = matrix_product(
-            self._heading(state["rot"]),
-            self._heading(reference["rot"]).transpose(-1, -2),
-        ).unsqueeze(-3)
-        anchor = torch.cat(
-            (state["pos"][..., :2], reference["pos"][..., 2:3]), -1
-        ).unsqueeze(-2)
-        aligned = anchor + matrix_vector_product(
-            alignment, rp - reference["pos"].unsqueeze(-2)
-        )
+        alignment, aligned = self._aligned_positions(state, reference, rp)
         linear = reference_links.linear_velocity
         angular = reference_links.angular_velocity
         if self.cfg.align_body_velocity_heading:
@@ -532,7 +601,8 @@ class MotionTrackingTask:
         links = self.links(state)
         if self.observe_links is not None:
             self.observe_links(links)
-        errors = self.tracking_errors(state, reference, links, self.links(reference))
+        reference_links = self.links(reference)
+        errors = self.tracking_errors(state, reference, links, reference_links)
         reward, terms = self._reward_from_errors(state, action, previous_action, errors)
         failed, continuation = self.termination(state, reference)
         goal, critic_goal = self.goals(state, reference, future)
@@ -545,7 +615,7 @@ class MotionTrackingTask:
             "observation": self.observation(state, action, encoder_bias, reference),
             "goal": goal,
             "critic_goal": critic_goal,
-            "features": self.features(state, links),
+            "features": self.critic_features(state, reference, links, reference_links),
         }
 
     @staticmethod

@@ -59,7 +59,7 @@ class _Window:
         call = getattr(owner, name)
 
         def timed(instance: Any, *args: Any, **kwargs: Any) -> Any:
-            if self.start is None:
+            if self.start is None or self.wall is not None:
                 return call(instance, *args, **kwargs)
             begin = torch.cuda.Event(enable_timing=True)
             end = torch.cuda.Event(enable_timing=True)
@@ -75,6 +75,8 @@ class _Window:
         step = MotionTraining.update
 
         def iteration(session: MotionTraining) -> dict:
+            if self.wall is not None:
+                return step(session)
             if self.start is None and session.schedule.policy_updates == self.first:
                 torch.cuda.synchronize()
                 self.origin.record()
@@ -87,6 +89,7 @@ class _Window:
 
         stack.enter_context(patch.object(MotionTraining, "update", iteration))
         self.watch(stack, MotionTraining, "collect", "collection")
+        self.watch(stack, MotionTraining, "_prefetch", "prefetch")
         self.watch(stack, MotionTraining, "update_model", "fit")
         self.watch(stack, MotionTraining, "update_policy", "policy")
         self.watch(stack, APGActorCritic, "finish_update", "finish")
@@ -119,17 +122,22 @@ class _Window:
                 for a, b in self.events[key]
             ]
 
-        fits = intervals("fit")
-        overlap = 0.0
-        i = 0
-        for begin, end in intervals("collection"):
-            while i < len(fits) and fits[i][1] <= begin:
-                i += 1
-            j = i
-            while j < len(fits) and fits[j][0] < end:
-                a, b = fits[j]
-                overlap += max(0.0, min(end, b) - max(begin, a))
-                j += 1
+        collection = sorted(intervals("collection") + intervals("prefetch"))
+
+        def intersection(key: str) -> float:
+            events = intervals(key)
+            overlap = 0.0
+            i = 0
+            for begin, end in collection:
+                while i < len(events) and events[i][1] <= begin:
+                    i += 1
+                j = i
+                while j < len(events) and events[j][0] < end:
+                    a, b = events[j]
+                    overlap += max(0.0, min(end, b) - max(begin, a))
+                    j += 1
+            return overlap
+
         return dict(
             gpu=torch.cuda.get_device_name(),
             torch=str(torch.__version__),
@@ -138,7 +146,8 @@ class _Window:
             warmup_updates=self.first,
             policy_updates=self.last - self.first,
             wall_s=self.wall,
-            collection_fit_overlap_ms=overlap,
+            collection_fit_overlap_ms=intersection("fit"),
+            collection_policy_overlap_ms=intersection("policy"),
             stage_ms={
                 key: dict(
                     mean=statistics.fmean(v), median=statistics.median(v), samples=v
@@ -178,7 +187,9 @@ def main() -> None:
             config_path=args.config,
             output=args.output,
             corpus=args.corpus,
-            updates=window.last,
+            # Keep the final measured cycle in steady state. The drain
+            # cycle is outside both the wall timer and the CUDA events.
+            updates=window.last + int(recipe["workflow"].get("lagged_actor", False)),
             evaluate_final=False,
         )
     report = window.report()

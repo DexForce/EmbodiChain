@@ -6,8 +6,11 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from typing import Any
 
 import torch
 
@@ -76,3 +79,69 @@ class FitPipeline:
 
     def close(self) -> None:
         self.worker.shutdown()
+
+
+class CyclePipeline:
+    """Read one immutable policy while the learner owns the live policy and ring.
+
+    The simulation thread owns the pending rows and publishes them in order
+    *after* learning. A serial run uses the very same snapshot and publication
+    points, allowing an isolated timing and random-stream comparison.
+    """
+
+    def __init__(
+        self, actor: torch.nn.Module, device: torch.device, overlap: bool
+    ) -> None:
+        self.actor = deepcopy(actor).eval().requires_grad_(False)
+        self.actor.cfg.amp_bfloat16 = False
+        self.pending: deque[tuple[torch.Tensor, dict, Any]] = deque()
+        self.overlapped = 0
+        self.stream = (
+            torch.cuda.Stream(device=device)
+            if overlap and device.type == "cuda"
+            else None
+        )
+        self.worker = (
+            ThreadPoolExecutor(max_workers=1, thread_name_prefix="motion-cycle")
+            if self.stream
+            else None
+        )
+
+    @torch.no_grad()
+    def snapshot(self, actor: torch.nn.Module) -> None:
+        """Include the exact normalization statistics with each parameter snapshot."""
+        if self.pending:
+            raise RuntimeError("Unpublished transitions before the next snapshot")
+        torch._foreach_copy_(list(self.actor.parameters()), list(actor.parameters()))
+        for dst, src in zip(self.actor.buffers(), actor.buffers(), strict=True):
+            dst.copy_(src)
+
+    def run(self, learn: Callable[[], dict], collect: Callable[[], None]) -> dict:
+        """Join even on a failed launch. Never publish a partially written cycle."""
+        stream = self.stream
+        if stream is None or self.worker is None:
+            stats = learn()
+            collect()
+            return stats
+
+        owner = torch.cuda.current_stream(stream.device)
+        stream.wait_stream(owner)
+
+        def train() -> dict:
+            with torch.cuda.device(stream.device), torch.cuda.stream(stream):
+                return learn()
+
+        future = self.worker.submit(train)
+        try:
+            try:
+                collect()
+            finally:
+                stats = future.result()
+        finally:
+            owner.wait_stream(stream)
+        self.overlapped += len(self.pending)
+        return stats
+
+    def close(self) -> None:
+        if self.worker is not None:
+            self.worker.shutdown()

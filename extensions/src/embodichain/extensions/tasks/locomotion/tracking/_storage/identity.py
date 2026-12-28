@@ -53,6 +53,8 @@ def identity(env: MotionTrackingEnv) -> dict:
             velocity_feedforward=task.cfg.velocity_feedforward,
             setpoint_history=task.cfg.setpoint_history,
             critic_root_error=task.cfg.critic_root_error,
+            critic_tracking_errors=task.cfg.critic_tracking_errors,
+            reference_heading_preview=task.cfg.reference_heading_preview,
             future_offsets=task.cfg.future_offsets,
             align_body_velocity_heading=task.cfg.align_body_velocity_heading,
         ),
@@ -62,7 +64,13 @@ def identity(env: MotionTrackingEnv) -> dict:
 def _controls(values: dict) -> dict:
     """An absent opt-in control and an explicitly disabled one are equivalent."""
     result = values.copy()
-    for key in ("velocity_feedforward", "setpoint_history", "critic_root_error"):
+    for key in (
+        "velocity_feedforward",
+        "setpoint_history",
+        "critic_root_error",
+        "critic_tracking_errors",
+        "reference_heading_preview",
+    ):
         if result.get(key) == 0:
             del result[key]
     return result
@@ -79,14 +87,25 @@ def resume_identity(saved: dict) -> dict:
     if "training" in saved:
         recipe = result["training"] = deepcopy(saved["training"])
         cfg = recipe["algorithm"]["cfg"]
+        if cfg.get("critic_target_tau") == 0:
+            del cfg["critic_target_tau"]
         if cfg.get("actor_spike_scale", 0) == 0:
             cfg.pop("actor_spike_scale", None)
             cfg.pop("actor_spike_window", None)
         flow = recipe["workflow"]
         method = flow["method"]
+        starts = method.get("starts", {})
+        if not starts.get("backward_share") and not starts.get("lateral_share"):
+            for key in ("backward_share", "lateral_share", "direction_min_speed"):
+                starts.pop(key, None)
+        cost = method.get("actor_cost", {})
+        if cost.get("progress_weight", 0) == 0:
+            for key in ("progress_weight", "progress_steps", "progress_speed_scale"):
+                cost.pop(key, None)
         for block, key in (
             (flow, "wm_switch_seconds"),
             (flow, "wm_staged_batches"),
+            (flow, "lagged_actor"),
             (method, "adjoint_clip"),
             (method["ema"], "start_seconds"),
             (method["ema"], "half_life_seconds"),
@@ -165,9 +184,10 @@ def training_identity(
 ) -> dict:
     """Bind learning settings to the effective deployment and learned networks."""
     gym = deepcopy(gym_config)
-    gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
     task = env.motion_cfg.to_dict()
-    task.pop("compile_mode", None)
+    for switch in ("compile_mode", "masked_reset"):
+        gym["env"]["extensions"]["motion_tracking"].pop(switch, None)
+        task.pop(switch, None)
     return {
         **identity(env),
         "task": task,

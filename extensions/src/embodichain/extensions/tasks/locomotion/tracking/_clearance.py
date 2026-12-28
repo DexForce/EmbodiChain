@@ -21,7 +21,11 @@ __all__: list[str] = []
 
 @configclass
 class ActorCostCfg:
-    """Clearance weights scale the best step reward. Failure cost uses raw reward units."""
+    """Clearance and progress scale the best step reward, failure uses raw units.
+
+    Progress penalizes along-track speed error over overlapping full windows
+    of ``progress_steps`` controls. ``progress_speed_scale`` is in m/s.
+    """
 
     failure_weight: float = 0.0
     failure_start: int = 0
@@ -30,11 +34,27 @@ class ActorCostCfg:
     body_weight: float = 0.0
     body_margin: float = 0.01
     body_floor: float = 0.0
+    progress_weight: float = 0.0
+    progress_steps: int = 16
+    progress_speed_scale: float = 0.25
 
     def __post_init__(self) -> None:
         if self.failure_start < 0:
             raise ValueError("Failure penalty start must be nonnegative")
-        weights = (self.failure_weight, self.leg_weight, self.body_weight)
+        if (
+            type(self.progress_steps) is not int
+            or self.progress_steps < 1
+            or not 0 < self.progress_speed_scale < math.inf
+        ):
+            raise ValueError(
+                "Progress requires positive steps and finite positive speed scale"
+            )
+        weights = (
+            self.failure_weight,
+            self.leg_weight,
+            self.body_weight,
+            self.progress_weight,
+        )
         if not all(math.isfinite(x) and x >= 0 for x in weights):
             raise ValueError("Actor cost weights must be finite and nonnegative")
         if (

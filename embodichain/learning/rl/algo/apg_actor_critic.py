@@ -100,12 +100,16 @@ class APGActorCriticCfg(APGCfg):
     A positive ``actor_spike_scale`` attenuates already clipped actor gradients
     when their original norm exceeds that multiple of the lower median of the
     previous ``actor_spike_window`` norms. Zero disables this transform.
+    A positive ``critic_target_tau`` uses Polyak-averaged parameters for the
+    critic's detached lambda targets. Zero uses the live network. Both paths
+    use current observation statistics and the live critic for actor gradients.
     """
 
     critic_optimizer: OptimizerCfg = OptimizerCfg(learning_rate=2e-4)
     critic_epochs: int = 5
     critic_minibatches: int = 4
     critic_max_grad_norm: float = 1.0
+    critic_target_tau: float = 0.0
     actor_grad_value_clip: float = 0.0
     actor_spike_scale: float = 0.0
     actor_spike_window: int = 200
@@ -132,6 +136,21 @@ class _ActorBackward:
     gradients: tuple[torch.Tensor | None, ...]
     batch: _CriticBatch
     stats: BatchedGradientNormStats | None
+
+
+class _CriticTarget(torch.nn.Module):
+    """Substitute just the critic parameters while sharing live normalization."""
+
+    def __init__(
+        self, policy: torch.nn.Module, parameters: tuple[torch.nn.Parameter, ...]
+    ) -> None:
+        super().__init__()
+        self.policy = policy
+        names = {id(p): name for name, p in self.named_parameters()}
+        self.weights = {names[id(p)]: p.detach().clone() for p in parameters}
+
+    def forward(self, fields: TensorDict) -> TensorDict:
+        return self.policy.get_value(fields)
 
 
 class APGActorCritic(APG):
@@ -167,6 +186,11 @@ class APGActorCritic(APG):
         if cfg.critic_max_grad_norm <= 0 or cfg.actor_grad_value_clip < 0:
             raise ValueError("Invalid actor or critic gradient clipping limit.")
         if (
+            type(cfg.critic_target_tau) not in (float, int)
+            or not 0 <= cfg.critic_target_tau <= 1
+        ):
+            raise ValueError("critic_target_tau must lie in [0, 1].")
+        if (
             type(cfg.actor_spike_scale) not in (int, float)
             or not 0 <= cfg.actor_spike_scale < math.inf
             or type(cfg.actor_spike_window) is not int
@@ -191,6 +215,11 @@ class APGActorCritic(APG):
         cfg.critic_optimizer = coerce_optimizer_cfg(cfg.critic_optimizer)
         self.critic_optimizer = build_optimizer(
             self._critic_parameters, cfg.critic_optimizer
+        )
+        self._target = (
+            _CriticTarget(policy, self._critic_parameters)
+            if cfg.critic_target_tau
+            else None
         )
         self._critic_batches: list[_CriticBatch] = []
         self._target_graph: CUDAGraphCallable | None = None
@@ -234,7 +263,12 @@ class APGActorCritic(APG):
             {"obs": observation, "critic_obs": observation},
             batch_size=observation.shape[:-1],
         )
-        result = self.policy.get_value(fields)
+        if field == "value" and self._target is not None:
+            result = torch.func.functional_call(
+                self._target, self._target.weights, (fields,)
+            )
+        else:
+            result = self.policy.get_value(fields)
         value = result.get(field, result["value"])
         # Raw regression predictions must retain a gradient above the bound.
         if field != "value_heads" and self.cfg.value_upper_bound is not None:
@@ -726,6 +760,14 @@ class APGActorCritic(APG):
                         p.grad = grad
                 if bool(finite):
                     self.critic_optimizer.step()
+                    if self._target is not None:
+                        # The captured target graph retains these exact buffers.
+                        with torch.no_grad():
+                            torch._foreach_lerp_(
+                                list(self._target.weights.values()),
+                                self._critic_parameters,
+                                self.cfg.critic_target_tau,
+                            )
                     totals[0] += loss.detach()
                     totals[1] += norm.detach()
                     updates += 1
@@ -850,9 +892,13 @@ class APGActorCritic(APG):
         self._critic_batches = []
 
     def state_dict(self) -> dict[str, Any]:
-        """Include both optimizers and any enabled gradient history."""
+        """Include both optimizers, target critic and enabled gradient history."""
         state = super().state_dict()
         state["critic_optimizer"] = self.critic_optimizer.state_dict()
+        if self._target is not None:
+            state["critic_target"] = dict(
+                tau=self.cfg.critic_target_tau, weights=self._target.weights.copy()
+            )
         if self._actor_norms is not None:
             state["actor_spikes"] = {
                 "scale": self.cfg.actor_spike_scale,
@@ -866,6 +912,24 @@ class APGActorCritic(APG):
     ) -> None:
         """Validate both optimizer layouts before restoring live state."""
         super().validate_state_dict(state, resume_scheduler=resume_scheduler)
+        if ("critic_target" in state) != (self._target is not None):
+            raise ValueError("Incompatible critic target configuration.")
+        if self._target is not None:
+            target = state["critic_target"]
+            if (
+                not isinstance(target, dict)
+                or target.get("tau") != self.cfg.critic_target_tau
+                or not isinstance(target.get("weights"), dict)
+                or target["weights"].keys() != self._target.weights.keys()
+                or any(
+                    not isinstance(v, torch.Tensor)
+                    or v.shape != self._target.weights[name].shape
+                    or v.dtype != self._target.weights[name].dtype
+                    or not torch.isfinite(v).all()
+                    for name, v in target["weights"].items()
+                )
+            ):
+                raise ValueError("Incompatible critic target state.")
         if ("actor_spikes" in state) != (self._actor_norms is not None):
             raise ValueError("Incompatible actor spike configuration.")
         if self._actor_norms is not None:
@@ -901,6 +965,9 @@ class APGActorCritic(APG):
     def _load_state_dict(self, state: dict[str, Any], *, resume_scheduler: str) -> None:
         super()._load_state_dict(state, resume_scheduler=resume_scheduler)
         self.critic_optimizer.load_state_dict(state["critic_optimizer"])
+        if self._target is not None:
+            for name, weight in self._target.weights.items():
+                weight.copy_(state["critic_target"]["weights"][name])
         if self._actor_norms is not None:
             self._actor_norms.clear()
             self._actor_norms.extend(state["actor_spikes"]["norms"])

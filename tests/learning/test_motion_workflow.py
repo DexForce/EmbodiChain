@@ -497,6 +497,8 @@ def test_model_only_cycles_shift_update_targets_and_require_a_complete_phase(tmp
     [
         (dict(execution=dict(compile_fit=True, fit_cuda_graph=False)), "compile_fit"),
         (dict(execution=dict(overlap_collection=True)), "staged batches"),
+        (dict(lagged_actor=True, wm_staged_batches=1), "lagged_actor"),
+        (dict(lagged_actor=True, updates_per_collect=0.1), "lagged_actor"),
         (
             dict(wm_staged_batches=5, wm_switch_seconds=300, wm_batches_after_switch=4),
             "staged_batches",
@@ -613,6 +615,79 @@ def test_fit_pipeline_orders_async_reads_before_replay_overwrite() -> None:
                 collect, lambda: (_ for _ in ()).throw(RuntimeError("fit failure"))
             )
         assert ring[0].item() == 17
+    finally:
+        pipeline.close()
+
+
+def test_lookahead_stops_at_publication_and_checkpoint_boundaries() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        MotionTraining,
+    )
+
+    session = SimpleNamespace(
+        workflow=dict(checkpoint_every=0, snapshot_every=0, eval_every=0),
+        schedule=SimpleNamespace(
+            cfg=SimpleNamespace(updates_per_collect=0.4), credit=0.8, policy_updates=16
+        ),
+        practice=SimpleNamespace(deadline=float("inf")),
+        index=42,
+        _target=100,
+    )
+    lookahead = MotionTraining._lookahead
+    assert lookahead(session) == 2
+    session.schedule.credit = 0.6
+    assert lookahead(session) == 3
+    session._target = 44
+    assert lookahead(session) == 1
+    session._target = 100
+    for key in ("checkpoint_every", "snapshot_every", "eval_every", "first_eval"):
+        session.workflow[key] = 44
+        assert lookahead(session) == 1
+        session.workflow[key] = 43
+        assert lookahead(session) == 0
+        session.workflow[key] = 0
+    session.schedule.credit = 0.4
+    assert lookahead(session) == 0
+    session.schedule.credit = 0.8
+    session.practice.deadline = 0
+    assert lookahead(session) == 0
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_cycle_isolates_parameters_normalization_and_rows(device: str) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
+        CyclePipeline,
+    )
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    live = torch.nn.Linear(1, 1, bias=False, device=device)
+    live.cfg = SimpleNamespace(amp_bfloat16=True)
+    live.register_buffer("mean", torch.zeros((), device=device))
+    pipeline = CyclePipeline(live, torch.device(device), overlap=True)
+    assert live.cfg.amp_bfloat16 and not pipeline.actor.cfg.amp_bfloat16
+
+    @torch.no_grad()
+    def learn():
+        live.weight.add_(2)
+        live.mean.add_(1)
+        return {"updated": True}
+
+    def collect():
+        frozen = pipeline.actor
+        row = frozen(torch.ones((1, 1), device=device)) + frozen.mean
+        pipeline.pending.append((row, {}, None))
+
+    try:
+        with torch.no_grad():
+            live.weight.fill_(1)
+        for i in range(3):
+            pipeline.snapshot(live)
+            assert pipeline.run(learn, collect)["updated"]
+            with pytest.raises(RuntimeError, match="Unpublished"):
+                pipeline.snapshot(live)
+            assert pipeline.pending.popleft()[0].item() == 1 + 3 * i
+        assert pipeline.overlapped == (3 if device == "cuda" else 0)
     finally:
         pipeline.close()
 

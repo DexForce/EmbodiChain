@@ -196,7 +196,9 @@ def run_loop(
             )
             if max_wall_seconds is not None:
                 step_reserve = max(step_reserve * 0.99, min(elapsed, 5.0))
-            final = i == target or budget_spent()
+            final = i == target or (
+                not getattr(session, "pending_collections", 0) and budget_spent()
+            )
             session.record_step(record, stream, final=final)
             due = (
                 i == first_eval

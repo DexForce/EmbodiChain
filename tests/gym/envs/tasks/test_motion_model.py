@@ -58,11 +58,14 @@ def make_env(
     *,
     structured=False,
     actor_geometry="step",
+    horizon=3,
     profile=None,
     adjoint_clip=0.0,
     task_options=None,
+    reference_delta=(0.0, 0.0),
 ):
     qpos = np.zeros((8, 8), dtype=np.float32)
+    qpos[:, :2] = np.arange(8)[:, None] * reference_delta
     qpos[:, 2] = 1
     qpos[:, 6] = 1
     qvel = np.zeros((8, 7), dtype=np.float32)
@@ -116,7 +119,7 @@ def make_env(
         cfg=MotionModelCfg(
             actor_geometry=actor_geometry,
             adjoint_clip=adjoint_clip,
-            horizon=3,
+            horizon=horizon,
             observation_noise=noise,
             goal_position_noise=0.05 if noise else 0.0,
             action_noise=0.0,
@@ -336,6 +339,102 @@ def test_actor_tracks_reference_displacement_without_robot_position() -> None:
     torch.testing.assert_close(legacy["critic"], moved["critic"])
 
 
+def test_heading_preview_uses_only_reference_yaw_and_position() -> None:
+    env, _ = make_env(
+        task_options=dict(reference_heading_preview=True, critic_root_error=True)
+    )
+    task = env.task
+    reference = env.motion.frame(env._start.frame)
+    future = env.motion.future(env._start.frame, task.future_offsets)
+    state = {k: v.clone() for k, v in reference.items()}
+    # The reference is tilted with heading +Y. Future poses face +X.
+    reference["rot"][:] = torch.tensor(
+        [[0.0, -1.0, 0.0], [0.8, 0.0, 0.6], [-0.6, 0.0, 0.8]]
+    )
+    future["pos"][:, :, 1] += 0.5
+    actor, critic = task.goals(state, reference, future)
+    torch.testing.assert_close(
+        actor[:, :9],
+        torch.tensor([[0.5, 0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0]]).expand(2, -1),
+    )
+    state["pos"][:, 0] += 1
+    state["rot"] = reference["rot"]
+    moved, privileged = task.goals(state, reference, future)
+    torch.testing.assert_close(moved, actor)
+    torch.testing.assert_close(privileged[:, :-3], actor)
+    assert not torch.equal(privileged[:, -3:], critic[:, -3:])
+
+
+def test_critic_tracking_errors_use_aligned_bodies_without_changing_model_inputs():
+    env, _ = make_env(
+        task_options=dict(critic_tracking_errors=True, critic_root_error=True)
+    )
+    task = env.task
+    ref = env.motion.frame(env._start.frame)
+    moved = {k: v.clone() for k, v in ref.items()}
+    moved["pos"][:, :2] += 1
+    x = task.critic_features(moved, ref)
+    assert x.shape[-1] == task.critic_feature_dim
+    torch.testing.assert_close(x[:, : task.feature_dim], task.features(moved))
+    torch.testing.assert_close(
+        x[:, task.feature_dim : -6], torch.zeros_like(x[:, task.feature_dim : -6])
+    )
+    moved["q"] += 0.5
+    v = task.critic_features(moved, ref)
+    torch.testing.assert_close(
+        v[:, task.feature_dim : task.feature_dim + task.dof], ref["q"] - moved["q"]
+    )
+    obs = env.reset()[0]
+    assert obs["critic"].shape[-1] == env.single_observation_space["critic"].shape[0]
+    assert env._features.shape[-1] == task.feature_dim
+
+
+def test_progress_cost_matches_overlapping_reference_displacements() -> None:
+    torch.manual_seed(47)
+    env, wm = make_env(
+        structured=True,
+        actor_geometry="batched",
+        reference_delta=(0.0, -0.01),
+        actor_cost=dict(
+            progress_weight=0.1, progress_steps=2, progress_speed_scale=0.5
+        ),
+    )
+    env._start.state[:, :2] += torch.tensor([1.0, -0.25])
+    actions = torch.full((3, 2, 1), 0.02, requires_grad=True)
+    with frozen_world_model(wm):
+        env.reset()
+        positions, costs = [env.state[0, 1]], []
+        for action in actions:
+            costs.append(env.step(action)[-1]["actor_cost"])
+            positions.append(env.state[0, 1])
+        costs = torch.stack(costs)
+        # One incomplete window at t=1, then two overlapping full windows.
+        # The second clip ends before its first full window.
+        y = torch.stack(positions)
+        error = (y[2:] - y[:-2] + 0.02) / 0.02
+        expected = 0.1 * env.task.max_step_reward * (1 - torch.exp(-error.square()))
+        torch.testing.assert_close(costs[1:, 0], expected)
+        assert not costs[0].any() and not costs[:, 1].any()
+        assert costs[:, 0].sum() > 0
+        grad = torch.autograd.grad(costs.sum(), actions)[0]
+
+        env.reset()
+        remaining = iter(actions)
+
+        def act(_):
+            return TensorDict({"action": next(remaining)}, [2])
+
+        batched = torch.stack(
+            [
+                step[-1]["actor_cost"]
+                for count in (1, 2)
+                for _, step in env._batched_steps(count, act)
+            ]
+        )
+        torch.testing.assert_close(batched, costs)
+        torch.testing.assert_close(torch.autograd.grad(batched.sum(), actions)[0], grad)
+
+
 def test_model_rollout_preserves_early_action_gradient_and_clip_end_validity():
     torch.manual_seed(14)
     env, wm = make_env()
@@ -375,19 +474,23 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
 
     compile_fn = torch.compile
     compiled_batches = []
+    compiled_steps = []
 
-    def compile_score(fn, **kwargs):
+    def compile_region(fn, **kwargs):
         # Trace an actual full AOTAutograd region on CPU and verify that the
         # collector sent a time-major batch through the optimized path.
         compiled = compile_fn(fn, backend="aot_eager", fullgraph=True)
 
         def run(predicted, *args):
-            compiled_batches.append(predicted.shape[0])
+            if torch.is_tensor(predicted):
+                compiled_batches.append(predicted.shape[0])
+            else:
+                compiled_steps.append(args[0].shape[0])
             return compiled(predicted, *args)
 
         return run
 
-    monkeypatch.setattr(torch, "compile", compile_score)
+    monkeypatch.setattr(torch, "compile", compile_region)
     profile = SimpleNamespace(
         tracked_links=("base", "tip"),
         clearance=dict(
@@ -396,16 +499,19 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         ),
     )
 
-    def run(mode, clip=0.0):
+    def run(mode, clip=0.0, *, hooks=True):
         torch.manual_seed(13)
         env, wm = make_env(
             noise=True,
             structured=True,
             actor_geometry=mode,
+            horizon=3 if hooks else 5,
             adjoint_clip=clip,
             task_options=(
                 dict(
                     critic_root_error=True,
+                    reference_heading_preview=not hooks,
+                    critic_tracking_errors=not hooks,
                     setpoint_history=True,
                     velocity_feedforward=0.25,
                 )
@@ -418,12 +524,18 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         env._start.state[:, 2] += 0.23
         env.cfg.action_noise = 0.03
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
+        size = env.single_observation_space["policy"].shape[0]
         policy = MotionTrackingPolicy(
             MotionTrackingPolicyCfg(
                 history_dim=env.task.observation_dim * env.task.cfg.history_steps,
                 goal_dim=env.task.goal_dim,
                 critic_dim=env.single_observation_space["critic"].shape[0],
                 action_dim=1,
+                reflection=(
+                    dict(observation=list(range(-size, 0)), action=[-1])
+                    if not hooks
+                    else None
+                ),
                 latent_dim=4,
                 encoder_hidden=(8,),
                 decoder_hidden=(8,),
@@ -432,7 +544,10 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         )
         algo = APGActorCritic(APGActorCriticCfg(device="cpu"), policy)
         collector = DifferentiableCollector(
-            env, policy, torch.device("cpu"), action_adjoint_max_norm=0.01
+            env,
+            policy,
+            torch.device("cpu"),
+            action_adjoint_max_norm=0.01 if hooks else 0.0,
         )
         collector.reset(seed=42)
         with frozen_world_model(wm):
@@ -465,6 +580,19 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
     torch.testing.assert_close(
         run("batched", 0.5), run("step", 0.5), rtol=1e-4, atol=1e-6
     )
+    torch.testing.assert_close(
+        run("fused", 0.5), run("step", 0.5), rtol=1e-4, atol=1e-6
+    )
+    # Per-action backward hooks opt out of fusion, while recurrent adjoint
+    # clipping must remain active inside fullgraph regions without those hooks.
+    assert not compiled_steps
+    torch.testing.assert_close(
+        run("fused", 0.5, hooks=False),
+        run("step", 0.5, hooks=False),
+        rtol=1e-4,
+        atol=1e-6,
+    )
+    assert compiled_steps == [2] * 3
 
 
 @pytest.mark.parametrize("clean", [False, True])
@@ -1135,7 +1263,11 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
 
     def update(mode):
         torch.manual_seed(17)
-        env, wm = make_env(noise=True)
+        env, wm = make_env(
+            noise=True,
+            reference_delta=(-0.005, 0.0),
+            actor_cost=dict(progress_weight=0.1, progress_steps=2),
+        )
         cfg = MotionTrackingPolicyCfg(
             history_dim=env.task.observation_dim * env.task.cfg.history_steps,
             goal_dim=env.task.goal_dim,
@@ -1153,6 +1285,7 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
                 critic_epochs=1,
                 critic_minibatches=1,
                 update_critic_normalization=True,
+                critic_target_tau=0.05,
             ),
             policy,
         )

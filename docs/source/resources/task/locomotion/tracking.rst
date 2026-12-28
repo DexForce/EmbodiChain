@@ -216,7 +216,7 @@ the committed policy in ``last.pt``. Full resume state and final evaluation
 can finish later. Periodic evaluation filenames count physical collections.
 
 The optional G1 BONES-SEED recipe selects structured dynamics and fits ten
-model batches per cycle until cycle 1,500 or 540 seconds, then four.
+model batches per cycle through cycle 1,500, then four.
 The first 250 cycles collect and fit without actor updates. Averaging starts
 after 300 seconds and uses an update-based half-life. The elapsed-time
 triggers include startup and exclude downtime on resume. The regular MimicNow preset retains
@@ -239,9 +239,19 @@ Use the full training checkpoint ``latest.pt`` with ``--actor live`` or
 
 The profile records CUDA events over 100 actor updates after warmup.
 ``--fixed-fit-schedule`` retains the cycle threshold and disables the timed
-fit switch for that measurement. The first three model batches read the
-previous replay snapshot while a new transition is collected. Stage intervals
-can overlap. Use the synchronized wall time for throughput.
+fit switch for that measurement. The timed example freezes an FP32 collector
+snapshot before learning, keeps pending rows outside the replay ring and
+publishes them after the learner finishes. Disable
+``workflow.execution.overlap_collection`` while keeping ``workflow.lagged_actor``
+to compare the same lag in serial. Stage intervals can overlap. Use the
+synchronized wall time for throughput.
+
+The optional reference heading preview uses only reference poses.
+Joint, aligned link and root errors are privileged critic inputs. Directional
+actor starts and the short-window progress penalty do not add measured XY
+to the deployed policy. For a comparison at 2,283 policy updates, use a
+fresh directory, ``--iterations 6333`` and an adequate wall budget. Check
+19,132 model steps and 18,264 critic steps in ``result.json`` before comparing.
 Use ``profile.json`` to check measured execution paths and elapsed wall time.
 The policy total includes its optimizer and critic stages. Keep profiling
 separate from timed training. To measure graph replay alone, keep the model
