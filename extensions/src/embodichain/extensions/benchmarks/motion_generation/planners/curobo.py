@@ -320,13 +320,19 @@ class CuroboOfflinePlanner(OfflinePlanner):
             dynamic_obstacle_names=[],
             multi_env=False,
         )
+        effective_cache_dir, matched_spheres, sphere_source = (
+            _resolve_curobo_cache_and_spheres(
+                self.context.robot.robot_id, robot, params
+            )
+        )
+        self._resolved_runtime_info = {"curobo_sphere_source": sphere_source}
         planner_cfg = CuroboPlannerCfg(
             robot_uid=robot.uid,
             max_velocity=max_v,
             max_acceleration=max_a,
             world=world,
             auto_gen=CuroboAutoGenCfg(
-                cache_dir=params.get("cache_dir"),
+                cache_dir=effective_cache_dir,
                 num_spheres=(
                     int(params["num_spheres"])
                     if params.get("num_spheres") is not None
@@ -355,11 +361,16 @@ class CuroboOfflinePlanner(OfflinePlanner):
             warmup_iterations=int(params.get("warmup_iterations", 1)),
         )
         gen = MotionGenerator(MotionGenCfg(planner_cfg=planner_cfg))
-        _maybe_seed_precalibrated_curobo_yaml(
-            self.context.robot.robot_id, gen.planner, control_part="arm"
-        )
+        if matched_spheres is not None:
+            _seed_precalibrated_curobo_yaml(
+                gen.planner, matched_spheres, control_part="arm"
+            )
         self._generators[key] = gen
         return gen
+
+    @property
+    def runtime_info(self) -> dict[str, Any]:
+        return dict(getattr(self, "_resolved_runtime_info", None) or {})
 
     def plan(self, case: MotionCase) -> OfflinePlanOutput:
         from embodichain.lab.sim.motion.motion_generator import MotionGenOptions
@@ -565,9 +576,59 @@ def _get_curobo_sphere_catalog() -> dict[str, Any]:
     return _CUROBO_SPHERE_CATALOG_CACHE
 
 
+def curobo_catalog_entry_tag(
+    fit_params: dict[str, Any], collision_spheres: dict[str, Any]
+) -> str:
+    """Return a deterministic 16-hex digest for one pre-calibrated cuRobo sphere model."""
+    payload = json.dumps(
+        {"fit_params": fit_params, "collision_spheres": collision_spheres},
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()[:16]
+
+
+def static_curobo_sphere_source(
+    robot_id: str,
+    *,
+    use_precalibrated_spheres: bool = True,
+    auto_gen_force: bool = False,
+    num_spheres: int | None = None,
+    sphere_density: float = 0.1,
+    surface_radius: float = 0.005,
+    auto_gen_iterations: int = 100,
+) -> str:
+    """Predict the effective cuRobo sphere source without starting a simulator."""
+    if not use_precalibrated_spheres or auto_gen_force:
+        return "auto_fit"
+    catalog = _get_curobo_sphere_catalog()
+    entries = catalog.get("entries")
+    if not isinstance(entries, dict):
+        return "auto_fit"
+    fit = catalog.get("fit_params", {})
+    if (
+        num_spheres != fit.get("num_spheres")
+        or abs(float(sphere_density) - float(fit.get("sphere_density", 0.1))) > 1e-9
+        or abs(float(surface_radius) - float(fit.get("surface_radius", 0.005))) > 1e-9
+        or int(auto_gen_iterations) != int(fit.get("iterations", 100))
+    ):
+        return "auto_fit"
+    entry = entries.get(robot_id)
+    if not isinstance(entry, dict) or "collision_spheres" not in entry:
+        return "auto_fit"
+    tag = curobo_catalog_entry_tag(fit, entry["collision_spheres"])
+    return f"precalibrated:{tag}"
+
+
 def _match_precalibrated_spheres(
-    robot_id: str, sim_robot: Any, auto: Any
-) -> dict[str, list[dict[str, Any]]] | None:
+    robot_id: str,
+    sim_robot: Any,
+    *,
+    num_spheres: int | None,
+    sphere_density: float,
+    surface_radius: float,
+    iterations: int,
+) -> tuple[dict[str, list[dict[str, Any]]], str] | None:
     import copy
 
     catalog = _get_curobo_sphere_catalog()
@@ -576,12 +637,10 @@ def _match_precalibrated_spheres(
         return None
     fit = catalog.get("fit_params", {})
     if (
-        auto.num_spheres != fit.get("num_spheres")
-        or abs(float(auto.sphere_density) - float(fit.get("sphere_density", 0.1)))
-        > 1e-9
-        or abs(float(auto.surface_radius) - float(fit.get("surface_radius", 0.005)))
-        > 1e-9
-        or int(auto.iterations) != int(fit.get("iterations", 100))
+        num_spheres != fit.get("num_spheres")
+        or abs(float(sphere_density) - float(fit.get("sphere_density", 0.1))) > 1e-9
+        or abs(float(surface_radius) - float(fit.get("surface_radius", 0.005))) > 1e-9
+        or int(iterations) != int(fit.get("iterations", 100))
     ):
         return None
 
@@ -621,14 +680,64 @@ def _match_precalibrated_spheres(
                 matched = False
                 break
         if matched:
-            return copy.deepcopy(entry["collision_spheres"])
+            spheres = copy.deepcopy(entry["collision_spheres"])
+            return spheres, curobo_catalog_entry_tag(fit, spheres)
     return None
 
 
-def _maybe_seed_precalibrated_curobo_yaml(
-    robot_id: str, curobo_planner: Any, *, control_part: str = "arm"
+def _resolve_curobo_cache_and_spheres(
+    robot_id: str,
+    sim_robot: Any,
+    params: Any,
+) -> tuple[str, dict[str, list[dict[str, Any]]] | None, str]:
+    """Choose an isolated cache namespace so warm auto-fit caches never override bundled spheres."""
+    import os
+
+    raw_cache = params.get("cache_dir")
+    base_cache_dir = (
+        str(raw_cache)
+        if raw_cache is not None
+        else os.path.join(
+            os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+            "embodichain_curobo",
+        )
+    )
+    use_precalibrated = bool(params.get("use_precalibrated_spheres", True))
+    force_autogen = bool(params.get("auto_gen_force", False))
+    num_spheres = (
+        int(params["num_spheres"]) if params.get("num_spheres") is not None else None
+    )
+    sphere_density = float(params.get("sphere_density", 0.1))
+    surface_radius = float(params.get("surface_radius", 0.005))
+    iterations = int(params.get("auto_gen_iterations", 100))
+
+    if use_precalibrated and not force_autogen:
+        match = _match_precalibrated_spheres(
+            robot_id,
+            sim_robot,
+            num_spheres=num_spheres,
+            sphere_density=sphere_density,
+            surface_radius=surface_radius,
+            iterations=iterations,
+        )
+        if match is not None:
+            spheres, tag = match
+            return (
+                os.path.join(base_cache_dir, f"precalibrated_{tag}"),
+                spheres,
+                f"precalibrated:{tag}",
+            )
+
+    return os.path.join(base_cache_dir, "auto_fit"), None, "auto_fit"
+
+
+def _seed_precalibrated_curobo_yaml(
+    curobo_planner: Any,
+    collision_spheres: dict[str, list[dict[str, Any]]],
+    *,
+    control_part: str = "arm",
 ) -> bool:
-    """Materialize cached cuRobo robot YAML from pre-calibrated MorphIt spheres when meshes match."""
+    """Materialize and verify cached cuRobo robot YAML from pre-calibrated MorphIt spheres."""
     import os
     import tempfile
 
@@ -644,7 +753,7 @@ def _maybe_seed_precalibrated_curobo_yaml(
 
     robot = getattr(curobo_planner, "robot", None)
     cfg = getattr(curobo_planner, "cfg", None)
-    if robot is None or cfg is None or cfg.auto_gen.force:
+    if robot is None or cfg is None or cfg.auto_gen.force or not collision_spheres:
         return False
 
     auto = cfg.auto_gen
@@ -674,11 +783,18 @@ def _maybe_seed_precalibrated_curobo_yaml(
     cache_path = os.path.join(cache_dir, f"{cache_key}.yml")
     motion_urdf_path = os.path.splitext(cache_path)[0] + ".motion.urdf"
     if os.path.exists(cache_path) and os.path.exists(motion_urdf_path):
-        return True
-
-    collision_spheres = _match_precalibrated_spheres(robot_id, robot, auto)
-    if not collision_spheres:
-        return False
+        try:
+            with open(cache_path, encoding="utf-8") as fh:
+                existing = yaml.safe_load(fh) or {}
+            existing_spheres = (
+                existing.get("robot_cfg", {})
+                .get("kinematics", {})
+                .get("collision_spheres")
+            )
+            if existing_spheres == collision_spheres:
+                return True
+        except Exception:  # noqa: BLE001
+            pass
 
     limits = _curobo_joint_limits(
         robot, max_velocity=cfg.max_velocity, max_acceleration=cfg.max_acceleration

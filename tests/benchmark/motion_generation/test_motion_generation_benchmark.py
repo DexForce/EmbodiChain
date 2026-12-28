@@ -631,8 +631,11 @@ def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu(
         curobo.close()
 
     assert list(
-        cold_cache_dir.glob("*.yml")
-    ), "expected pre-calibrated cuRobo YAML in cold cache_dir"
+        cold_cache_dir.glob("precalibrated_*/*.yml")
+    ), "expected pre-calibrated cuRobo YAML in isolated precalibrated cache_dir"
+    assert curobo.runtime_info.get("curobo_sphere_source", "").startswith(
+        "precalibrated:"
+    )
     assert (
         c_res.env_collision_free
     ), f"cuRobo collided: min_env={c_res.min_env_clearance_mm} mm"
@@ -1842,3 +1845,199 @@ def test_path_params_export_and_nested_tolerance_scene_configclass_methods(
     assert exported_json["summaries"][0]["params"]["custom_log_path"] == str(
         tmp_path / "toppra_trace"
     )
+
+
+def test_curobo_sphere_cache_isolation_and_protocol_comparability(
+    tmp_path: Path,
+) -> None:
+    """Warm legacy/auto-fit caches must never override bundled spheres, and protocol digests must distinguish sphere sources."""
+    import importlib.util
+    from types import SimpleNamespace
+    import yaml
+
+    from embodichain.extensions.benchmarks.motion_generation import (
+        BenchmarkReport,
+        compare_reports,
+        load_suite,
+        method_execution_protocol_sha256,
+        summarize_method_outcomes,
+    )
+    from embodichain.extensions.benchmarks.motion_generation.planners.curobo import (
+        _get_curobo_sphere_catalog,
+        _resolve_curobo_cache_and_spheres,
+        _seed_precalibrated_curobo_yaml,
+    )
+
+    # 1. Execution protocol digest is invariant to cache_dir, but changes whenever sphere geometry source changes.
+    (suite,) = load_suite("franka_smoke")
+    spec_default = MethodSpec(id="curobo", adapter="curobo", mode="offline")
+    spec_alt_cache = MethodSpec(
+        id="curobo",
+        adapter="curobo",
+        mode="offline",
+        params={"cache_dir": str(tmp_path / "alt_cache")},
+    )
+    spec_autofit = MethodSpec(
+        id="curobo",
+        adapter="curobo",
+        mode="offline",
+        params={"use_precalibrated_spheres": False},
+    )
+    spec_forced = MethodSpec(
+        id="curobo",
+        adapter="curobo",
+        mode="offline",
+        params={"auto_gen_force": True},
+    )
+
+    sha_default = method_execution_protocol_sha256(suite, spec_default)
+    sha_alt_cache = method_execution_protocol_sha256(suite, spec_alt_cache)
+    sha_autofit = method_execution_protocol_sha256(suite, spec_autofit)
+    sha_forced = method_execution_protocol_sha256(suite, spec_forced)
+
+    assert sha_default == sha_alt_cache
+    assert sha_default != sha_autofit
+    assert sha_default != sha_forced
+
+    rep_bundled = BenchmarkReport(
+        schema_version=1,
+        suite_names=(suite.name,),
+        device="cpu",
+        corpus_digests={suite.name: "c1"},
+        summaries=(
+            summarize_method_outcomes(
+                suite.name,
+                suite.robot_id,
+                spec_default,
+                (),
+                corpus_sha256="c1",
+                execution_protocol_sha256=sha_default,
+            ),
+        ),
+        outcomes=(),
+    )
+    rep_autofit = BenchmarkReport(
+        schema_version=1,
+        suite_names=(suite.name,),
+        device="cpu",
+        corpus_digests={suite.name: "c1"},
+        summaries=(
+            summarize_method_outcomes(
+                suite.name,
+                suite.robot_id,
+                spec_autofit,
+                (),
+                corpus_sha256="c1",
+                execution_protocol_sha256=sha_autofit,
+            ),
+        ),
+        outcomes=(),
+    )
+    cmp_res = compare_reports(
+        rep_bundled.to_summary_dict(), rep_autofit.to_summary_dict()
+    )
+    assert cmp_res["all_comparable"] is False
+    assert cmp_res["deltas"][0]["protocol_match"] is False
+
+    # 2. Cache directory routing isolates precalibrated_<tag> from root and auto_fit caches,
+    #    and tampered spheres inside precalibrated_<tag> are overwritten rather than accepted.
+    catalog = _get_curobo_sphere_catalog()
+    ur5_entry = catalog["entries"]["ur5"]
+    urdf_file = tmp_path / "dummy_ur5.urdf"
+    urdf_file.write_text(
+        '<robot name="ur5"><link name="base_link"/><link name="wrist_3_link"/>'
+        '<joint name="j1" type="revolute"><parent link="base_link"/><child link="wrist_3_link"/>'
+        '<limit lower="-1" upper="1" effort="10" velocity="1.0"/></joint></robot>',
+        encoding="utf-8",
+    )
+
+    class _FakeSimRobot:
+        joint_names = ["j1"]
+        active_joint_ids = [0]
+        control_parts = {"arm": ["j1"]}
+        _solvers = {}
+        cfg = SimpleNamespace(
+            fpath=str(urdf_file), init_qpos=[0.0], base_link_name="base_link"
+        )
+
+        def get_link_names(self):
+            return list(ur5_entry["link_mesh_signatures"].keys())
+
+        def get_link_vert_face(self, link_name: str):
+            nv, nf, *bounds = ur5_entry["link_mesh_signatures"][link_name]
+            bmin = torch.tensor(bounds[:3], dtype=torch.float32) * 1e-6
+            bmax = torch.tensor(bounds[3:], dtype=torch.float32) * 1e-6
+            verts = bmin.unsqueeze(0).repeat(nv, 1)
+            verts[-1] = bmax
+            faces = torch.zeros((nf, 3), dtype=torch.int32)
+            return verts, faces
+
+        def get_control_part_link_names(self, part: str):
+            return ["wrist_3_link"]
+
+        def get_qvel_limits(self, joint_ids=None):
+            return torch.tensor([[1.0]], dtype=torch.float32)
+
+    fake_robot = _FakeSimRobot()
+    cache_root = tmp_path / "shared_cache"
+    precal_dir, spheres, source = _resolve_curobo_cache_and_spheres(
+        "ur5", fake_robot, {"cache_dir": str(cache_root)}
+    )
+    autofit_dir, spheres_af, source_af = _resolve_curobo_cache_and_spheres(
+        "ur5",
+        fake_robot,
+        {"cache_dir": str(cache_root), "auto_gen_force": True},
+    )
+    assert spheres is not None
+    assert source.startswith("precalibrated:")
+    assert spheres_af is None and source_af == "auto_fit"
+    assert precal_dir != str(cache_root)
+    assert precal_dir != autofit_dir
+
+    # Pre-populate both legacy root cache and precal_dir with stale spheres; verify _seed_precalibrated_curobo_yaml overwrites tampered YAML.
+    if importlib.util.find_spec("curobo") is not None:
+        fake_auto = SimpleNamespace(
+            cache_dir=precal_dir,
+            force=False,
+            collision_sphere_buffer=0.0,
+        )
+        fake_planner = SimpleNamespace(
+            robot=fake_robot,
+            cfg=SimpleNamespace(
+                auto_gen=fake_auto,
+                max_velocity=[1.0],
+                max_acceleration=[2.0],
+            ),
+            _robot_yaml_cache_key=lambda *args: "fixed_key",
+        )
+        for d in (cache_root, Path(autofit_dir), Path(precal_dir)):
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "fixed_key.motion.urdf").write_text(
+                "<robot name='stale'/>", encoding="utf-8"
+            )
+            (d / "fixed_key.yml").write_text(
+                yaml.dump(
+                    {
+                        "robot_cfg": {
+                            "kinematics": {
+                                "collision_spheres": {
+                                    "base_link": [
+                                        {"center": [9.0, 9.0, 9.0], "radius": 9.0}
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+        assert _seed_precalibrated_curobo_yaml(fake_planner, spheres) is True
+        loaded = yaml.safe_load(
+            (Path(precal_dir) / "fixed_key.yml").read_text(encoding="utf-8")
+        )
+        assert loaded["robot_cfg"]["kinematics"]["collision_spheres"] == spheres
+        # Legacy root and auto_fit caches remain untouched and isolated
+        autofit_loaded = yaml.safe_load(
+            (Path(autofit_dir) / "fixed_key.yml").read_text(encoding="utf-8")
+        )
+        assert autofit_loaded["robot_cfg"]["kinematics"]["collision_spheres"] != spheres

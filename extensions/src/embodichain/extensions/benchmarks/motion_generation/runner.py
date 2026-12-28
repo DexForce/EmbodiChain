@@ -497,6 +497,15 @@ def run_benchmark(
                                 case, plan_out, robot, method_id=spec.id
                             )
                         )
+                    rt_info = getattr(planner, "runtime_info", None)
+                    if rt_info:
+                        summary_spec = spec.replace(params={**spec.params, **rt_info})
+                        exec_proto = method_execution_protocol_signature(
+                            suite, summary_spec
+                        )
+                        exec_p_sha = method_execution_protocol_sha256(
+                            suite, summary_spec
+                        )
                 finally:
                     planner.close()
             else:

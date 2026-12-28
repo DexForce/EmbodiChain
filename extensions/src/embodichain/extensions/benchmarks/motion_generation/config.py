@@ -389,6 +389,7 @@ class SuiteSpec:
 _ARTIFACT_ONLY_PARAM_KEYS: frozenset[str] = frozenset(
     {
         "bundle_path",
+        "cache_dir",
         "pretrained",
         "format",
         "resolved_format",
@@ -424,6 +425,42 @@ def method_execution_protocol_signature(
             )
             exec_params["condition_rollout_on_limits"] = bool(
                 spec.params.get("condition_rollout_on_limits", False)
+            )
+        elif spec.adapter == "curobo":
+            from .planners.curobo import static_curobo_sphere_source
+
+            exec_params.pop("steps_per_goal", None)
+            use_precal = bool(spec.params.get("use_precalibrated_spheres", True))
+            force_autogen = bool(spec.params.get("auto_gen_force", False))
+            num_spheres = (
+                int(spec.params["num_spheres"])
+                if spec.params.get("num_spheres") is not None
+                else None
+            )
+            sphere_density = float(spec.params.get("sphere_density", 0.1))
+            surface_radius = float(spec.params.get("surface_radius", 0.005))
+            auto_gen_iterations = int(spec.params.get("auto_gen_iterations", 100))
+            collision_sphere_buffer = float(
+                spec.params.get("collision_sphere_buffer", 0.0)
+            )
+            exec_params["use_precalibrated_spheres"] = use_precal
+            exec_params["auto_gen_force"] = force_autogen
+            exec_params["num_spheres"] = num_spheres
+            exec_params["sphere_density"] = sphere_density
+            exec_params["surface_radius"] = surface_radius
+            exec_params["auto_gen_iterations"] = auto_gen_iterations
+            exec_params["collision_sphere_buffer"] = collision_sphere_buffer
+            exec_params["curobo_sphere_source"] = str(
+                spec.params.get("curobo_sphere_source")
+                or static_curobo_sphere_source(
+                    canonical_robot_id(suite.robot_id),
+                    use_precalibrated_spheres=use_precal,
+                    auto_gen_force=force_autogen,
+                    num_spheres=num_spheres,
+                    sphere_density=sphere_density,
+                    surface_radius=surface_radius,
+                    auto_gen_iterations=auto_gen_iterations,
+                )
             )
         else:
             exec_params.pop("steps_per_goal", None)
