@@ -24,7 +24,7 @@ Run the experiment
 
 **Without a GPU**, use the recordings and measured values on this page.
 **With a CUDA GPU**, use the :doc:`core SDK </quick_start/install>` with
-the DexSim 0.7.1 plasticity and object reset APIs. Run from the checkout
+the DexSim 0.7.1rc1 plasticity and object reset APIs. Run from the checkout
 root. The lesson uses Newton's composed DexUni kernel and needs no renderer.
 
 .. code-block:: bash
