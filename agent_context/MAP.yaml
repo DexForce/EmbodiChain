@@ -110,6 +110,8 @@ topics:
   - embodichain/lab/gym/envs/embodied_env.py
   - embodichain/lab/gym/envs/episode_context.py
   - embodichain/lab/gym/envs/expert_trajectory.py
+  - embodichain/lab/gym/envs/types.py
+  - embodichain/lab/gym/envs/wrapper/replay.py
   - embodichain/lab/gym/utils/trajectory_state.py
   - embodichain/lab/gym/envs/managers/observation_types.py
   - embodichain/lab/gym/envs/demo.py
@@ -465,26 +467,30 @@ topics:
   status: active
 - id: neural-dynamics
   title: Neural Dynamics Models and Training
-  aliases: [neural dynamics, neural robot dynamics, NeRD, RigidFormer, WorldParticle, 神经动力学, 动力学模型训练, NeRD 示例, RigidFormer 示例]
+  aliases: [neural dynamics, neural robot dynamics, NeRD, Newton Neural, RigidFormer, WorldParticle, 神经动力学, 动力学模型训练, NeRD 示例, RigidFormer 示例]
   keywords: [NeRDStateCodec, NeRDModel, NeRDGeometry, NeRDState, NeRDTransition, NeRDModelEnv, DynamicsGenerationCfg,
     DynamicsShardWriter, DynamicsWindowDataset, DynamicsTrainer, embodichain.extensions.models,
-    learning/nerd, nerd reference assets, RigidFormerModel, MOViSequenceSource, build_rigidformer_trainer,
+    learning/nerd, nerd reference assets, NewtonNeuralProvider, newton_neural, learning/newton_neural, ContactInputProbes, ContactInputSet,
+    RigidFormerModel, MOViSequenceSource, build_rigidformer_trainer,
     WorldParticleModel, WorldParticleProvider, learning/worldparticle, 官方训练精度对比]
   paths: [topics/neural-dynamics/neural-dynamics.md]
   source_of_truth:
   - extensions/src/embodichain/extensions/models/dynamics/nerd/
   - extensions/src/embodichain/extensions/solvers/physics/nerd/
+  - extensions/src/embodichain/extensions/solvers/physics/newton_neural/
   - examples/learning/nerd/__main__.py
   - examples/learning/nerd/_resources.py
   - examples/learning/nerd/_support/
   - examples/learning/nerd/configs/
+  - examples/learning/newton_neural/
   - extensions/src/embodichain/extensions/models/dynamics/rigidformer/
   - examples/learning/rigidformer/
   - extensions/src/embodichain/extensions/models/dynamics/worldparticle/
   - extensions/src/embodichain/extensions/solvers/physics/worldparticle/
   - examples/learning/worldparticle/
-  watch_paths: [extensions/src/embodichain/extensions/models/, examples/learning/nerd/, docs/source/api_reference/model_catalogs.rst,
-    docs/source/api_reference/model_rigidformer.rst]
+  watch_paths: [extensions/src/embodichain/extensions/models/, examples/learning/nerd/, examples/learning/newton_neural/,
+    tests/sim/test_newton_neural.py, scripts/benchmark/rl/locomotion_ppo.py,
+    docs/source/api_reference/model_catalogs.rst, docs/source/api_reference/model_rigidformer.rst]
   user_docs:
   - docs/source/resources/models/neural_dynamics/
   - docs/source/guides/neural_dynamics.md
@@ -611,16 +617,20 @@ topics:
 - id: randomization
   title: Domain Randomization
   aliases: [domain randomization, randomization, 域随机化, 随机化, 随机种子]
-  keywords: [ExpandSceneLayout, seed_revision, EventCfg, randomize_rigid_object_pose, randomize_visual_material, randomize_robot_qpos, set_seed,
+  keywords: [CalibrationProfile, CalibrationSession, ApplyCalibratedRandomization, RoboRAS, fit_calibration, verify_calibration, Godambe, SAEP, 多臂标定, 手眼标定,
+    ExpandSceneLayout, seed_revision, EventCfg, randomize_rigid_object_pose, randomize_visual_material, randomize_robot_qpos, set_seed,
     _scoped_random_seed, _derive_functor_seed, interval_step]
   paths: [topics/randomization/randomization.md]
   source_of_truth:
+  - embodichain/cli/calibration.py
+  - embodichain/compute/calibration/
+  - embodichain/lab/calibration/
   - embodichain/lab/gym/envs/managers/randomization/
   - embodichain/lab/gym/envs/managers/event_manager.py
   - embodichain/lab/gym/envs/managers/cfg.py
   - embodichain/lab/gym/envs/base_env.py
   - embodichain/lab/gym/envs/embodied_env.py
-  watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py]
+  watch_paths: [tests/gym/envs/managers/, tests/gym/envs/test_env_seed.py, tests/gym/envs/test_calibrated_arms.py, tests/lab/calibration/]
   user_docs:
   - docs/source/overview/gym/event_functors.md
   related_topics: [manager-functor, env-framework, robot-workspace]

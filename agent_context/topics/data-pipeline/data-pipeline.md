@@ -153,6 +153,12 @@ LeRobot feature width and ordered names follow that layout, while episode and
 trajectory metadata publish its version, joint names, slices, mode, and
 environment `step_dt`.
 
+For [calibrated scenes](../randomization/randomization.md#calibrated-joint-sampling)
+the per-episode JSONL sidecar includes the complete calibration snapshot and
+the actions use encoder coordinates. Synchronous and asynchronous exports
+capture it before row reuse. In LeRobot 0.7.1 the recorder normalizes
+single-frame integer extrema to the multi-frame Parquet statistics type.
+
 LeRobot recording preserves that existing expert schema when `action_contract`
 is omitted. Expert contracts select `joint_position` or
 `joint_position_velocity` and continue to derive width, names, and slices from

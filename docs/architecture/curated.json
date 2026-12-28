@@ -4071,9 +4071,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 775,
-          "end_line": 775,
-          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
+          "start_line": 831,
+          "end_line": 835,
+          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
         }
       ]
     },
@@ -4333,9 +4333,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 775,
-          "end_line": 775,
-          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
+          "start_line": 831,
+          "end_line": 835,
+          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
         }
       ]
     },

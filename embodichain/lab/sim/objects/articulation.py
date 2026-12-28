@@ -3131,6 +3131,22 @@ class Articulation(BatchEntity):
     def _pose_vector(pose: torch.Tensor) -> torch.Tensor:
         return torch.cat((pose[:, :3, 3], quat_from_matrix(pose[:, :3, :3])), dim=-1)
 
+    def _initial_joint_positions(self) -> torch.Tensor:
+        """Return initial positions in state order without resetting any properties."""
+        source = torch.as_tensor(
+            self.cfg.init_qpos, dtype=torch.float32, device=self.device
+        )
+        return self._project_reset_positions(self._source_qpos_to_state_order(source))
+
+    def _project_reset_positions(self, qpos: torch.Tensor) -> torch.Tensor:
+        """Keep rigid Newton followers on their constraint after any parent offset."""
+        if (
+            self.body_data.is_newton_backend
+            and not self._newton_mimic_compliance_configured
+        ):
+            return self._project_mimic_qpos(qpos)
+        return qpos
+
     def _reset_values(
         self, local_env_ids: Sequence[int] | torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -3176,18 +3192,7 @@ class Articulation(BatchEntity):
             pose[:, :3, 3] = pos
             pose[:, :3, :3] = matrix_from_euler(rot, "XYZ")
 
-        qpos = torch.as_tensor(
-            self.cfg.init_qpos, dtype=torch.float32, device=self.device
-        )
-        qpos = qpos.unsqueeze(0).repeat(num_instances, 1)
-        qpos = self._source_qpos_to_state_order(qpos)
-        if (
-            self.body_data.is_newton_backend
-            and not self._newton_mimic_compliance_configured
-        ):
-            # Native Newton mimic constraints can generate a large corrective
-            # impulse when initialized away from their equality manifold.
-            qpos = self._project_mimic_qpos(qpos)
+        qpos = self._initial_joint_positions().unsqueeze(0).repeat(num_instances, 1)
         return pose, qpos
 
         if not default_clear:

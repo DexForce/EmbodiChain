@@ -696,6 +696,36 @@ class TestInitRolloutBufferFromConfig:
         else:
             assert "sensor" not in buffer["obs"]
 
+    def test_multi_robot_rollout_includes_all_mounted_cameras(self) -> None:
+        robots = [
+            {
+                "uid": uid,
+                "sensors": [
+                    {
+                        "sensor_type": "Camera",
+                        "uid": uid + "_wrist",
+                        "width": width,
+                        "height": 6,
+                        "extrinsics": {"parent": "tool"},
+                    }
+                ],
+            }
+            for uid, width in (("east", 16), ("west", 12))
+        ]
+        config = {"env": {}, "robot": {"robots": robots}}
+        buffer = init_rollout_buffer_from_config(config, 2, 1, 7)
+        for uid, width in (("east", 16), ("west", 12)):
+            assert buffer["obs", "sensor", uid + "_wrist", "color"].shape == (
+                1,
+                2,
+                6,
+                width,
+                4,
+            )
+        robots[1]["sensors"][0]["uid"] = "east_wrist"
+        with pytest.raises(ValueError, match="Duplicate sensor"):
+            init_rollout_buffer_from_config(config, 2, 1, 7)
+
     def test_robot_default_sensors_are_included_in_component_buffer(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
