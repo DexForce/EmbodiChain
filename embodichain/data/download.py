@@ -40,7 +40,6 @@ import argparse
 import os
 import shutil
 import sys
-from pathlib import Path
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -51,6 +50,7 @@ if TYPE_CHECKING:
 
 from embodichain.data._asset_registry import (
     _COMPAT_CATEGORY_MODULES,
+    _asset_directory,
     _asset_ready,
     _categories,
     _get_registry,
@@ -148,8 +148,7 @@ def cmd_list(args: argparse.Namespace) -> None:
 
         print(f"\n[{category}] ({len(assets)} assets)")
         for cls_name, cls in assets:
-            prefix = getattr(cls, "cache_prefix", cls_name)
-            directory = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "extract" / prefix
+            directory = _asset_directory(cls, cls_name, EMBODICHAIN_DEFAULT_DATA_ROOT)
             status = "✓" if _asset_ready(cls, directory) else " "
             print(f"  [{status}] {cls_name}")
 

@@ -56,10 +56,18 @@ class _RoboPartySourceAsset(EmbodiChainDataset):
                 portable = source.replace(b'filename="../meshes/', b'filename="meshes/')
                 _publish_urdf(directory / name, portable)
 
+    @classmethod
+    def _extract_root(cls, directory: Path) -> Path:
+        return directory / f"{cls.repository}-{cls.revision}"
+
+    @classmethod
+    def _is_complete(cls, directory: Path) -> bool:
+        return all((directory / name).is_file() for name in cls.urdf_names)
+
     @property
     def extract_dir(self) -> str:
         """Return the extracted model root containing the URDFs and meshes."""
-        return str(Path(super().extract_dir) / f"{self.repository}-{self.revision}")
+        return str(self._extract_root(Path(super().extract_dir)))
 
 
 def _publish_urdf(path: Path, content: bytes) -> None:

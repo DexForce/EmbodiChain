@@ -62,6 +62,10 @@ class UniversalRobots(EmbodiChainDataset):
         >>> print(get_data_path("UniversalRobots/UR10e/UR10e.urdf"))
     """
 
+    # Assembly signatures include URDF paths, not referenced mesh contents.
+    # A versioned source directory also invalidates old assembled materials.
+    cache_prefix = "UniversalRobotsV4"
+
     def __init__(self, data_root: str = None):
         filename = f"{robot_assets}/UniversalRobots_v4.zip"
         hub_prefix = (
@@ -73,9 +77,6 @@ class UniversalRobots(EmbodiChainDataset):
         data_descriptor = o3d.data.DataDescriptor(
             urls, "a92eda28a1d2f9034252cdb2936ceffc"
         )
-        # Assembly signatures include URDF paths, not referenced mesh contents.
-        # A versioned source directory also invalidates old assembled materials.
-        prefix = f"{type(self).__name__}V4"
         path = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
 
-        super().__init__(prefix, data_descriptor, path)
+        super().__init__(self.cache_prefix, data_descriptor, path)
