@@ -36,6 +36,7 @@ from .provider import (
 __all__ = [
     "GenSimSceneProvider",
     "UsdSceneProvider",
+    "default_scene_lights",
     "load_gensim_scene_spec",
 ]
 
@@ -90,24 +91,25 @@ def _resolve_subpath(subpath: str, *, data_root: Path, prepare: bool) -> Path:
     return resolved.resolve()
 
 
-def _default_lights() -> tuple[Any, ...]:
+def default_scene_lights() -> tuple[Any, ...]:
+    """Return balanced studio key + fill lights shared by core and extension scenes."""
     from embodichain.lab.sim.cfg import LightCfg
 
     return (
         LightCfg(
             uid="scene_key_light",
             light_type="sun",
-            color=(0.95, 0.95, 0.95),
-            intensity=2.0,
+            color=(0.98, 0.96, 0.92),
+            intensity=2.1,
             direction=(-0.35, 0.45, -1.0),
         ),
         LightCfg(
             uid="scene_fill_light",
             light_type="point",
-            color=(0.88, 0.92, 1.0),
-            intensity=6.0,
-            radius=12.0,
-            init_pos=(1.6, -1.8, 2.2),
+            color=(0.86, 0.91, 1.0),
+            intensity=6.5,
+            radius=14.0,
+            init_pos=(1.8, -1.8, 2.4),
         ),
     )
 
@@ -207,7 +209,7 @@ class UsdSceneProvider:
                 name=spec.scene_id.replace("-", "_"),
                 source=UsdSourceCfg(file_path=str(usd_path)),
             ),
-            lights=_default_lights(),
+            lights=default_scene_lights(),
             camera_eye_target=_camera_pair(spec),
             regions=spec.region_map(),
             fingerprint=spec.fingerprint(physics_backend=backend),
@@ -734,7 +736,7 @@ class GenSimSceneProvider:
         return SceneBuildResult(
             fragment=fragment,
             recipe=recipe,
-            lights=_default_lights(),
+            lights=default_scene_lights(),
             camera_eye_target=_camera_pair(spec),
             regions=spec.region_map(),
             fingerprint=spec.fingerprint(
