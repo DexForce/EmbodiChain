@@ -94,6 +94,9 @@ Each ``--workers`` process uses the same GPU. Inspect ``quality.json`` and
 ``corrections.npz`` in each split for contact checks and per-frame changes.
 For paired comparisons run
 ``python -m scripts.benchmark.robotics.motion_retargeting --help``.
+The scorer processes whole clips in batches and uses ``TMPDIR`` for unpacked
+archives and frame errors to compute global percentiles. Chest angles use
+each robot's zero pose as the reference.
 
 .. code-block:: bash
 
@@ -164,7 +167,10 @@ Omit ``heldout`` for a training-only library. In that case, omit
 ``--generalization`` to score the training clips. Evaluation batches
 the full set with up to 512 parallel environments by default.
 
-Keep the held-out split out of checkpoint selection. ``--generalization``
+Keep the held-out split out of checkpoint selection. The default physical
+evaluator verifies the loaded state digest and clip order against the
+training checkpoint before scoring. An explicit motion path or clip
+selection permits a separate diagnostic. ``--generalization``
 checks candidate pools, split identities, source labels and recording groups
 against the checkpoint. Before starting the simulator, it reads both
 ``train/motion.npz`` and ``heldout/motion.npz`` and verifies their 50 Hz layout,

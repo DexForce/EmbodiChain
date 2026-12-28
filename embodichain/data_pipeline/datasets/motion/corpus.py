@@ -393,6 +393,8 @@ def _build_split(
             rows.append(candidates[i])
         del pos, vel
     if plan is not None:
+        # Discarded reference candidates also influenced the reused selection.
+        candidates_hash.update(plan.candidate_digest.encode())
         for row, name, group, length in zip(
             rows, plan.names, plan.groups, plan.frames, strict=True
         ):

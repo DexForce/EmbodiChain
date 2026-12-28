@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -20,7 +21,19 @@ def benchmark_clips(
     root: Path, joints: tuple[str, ...]
 ) -> Iterator[tuple[Path, np.ndarray, float]]:
     """Read any4hdmi references in the benchmark's published order."""
-    info = json.loads((root / "manifest.json").read_text())
+    checksums = root / "checksums.json"
+    require_checksums = checksums.exists()
+    expected = json.loads(checksums.read_text()) if require_checksums else {}
+    if not isinstance(expected, dict):
+        raise ValueError("Invalid benchmark checksum map")
+
+    def read(name: str) -> bytes:
+        payload = (root / name).read_bytes()
+        if name in expected and hashlib.sha256(payload).hexdigest() != expected[name]:
+            raise ValueError(f"Benchmark checksum mismatch: {name}")
+        return payload
+
+    info = json.loads(read("manifest.json"))
     root_fields = [
         "root_tx",
         "root_ty",
@@ -32,17 +45,16 @@ def benchmark_clips(
     ]
     if info["qpos_names"] != root_fields + list(joints):
         raise ValueError("Benchmark root or joint order differs from the profile")
-    names = (root / "motion-list.txt").read_text().splitlines()
+    names = read("motion-list.txt").decode().splitlines()
     if len(names) != info["num_motions"] or info["timestep"] <= 0:
         raise ValueError("Invalid benchmark motion count or timestep")
-    checksums = root / "checksums.json"
-    if checksums.exists():
-        expected = json.loads(checksums.read_text())
-        if not set(names) <= expected.keys():
+    if require_checksums:
+        motions = set(names)
+        if not motions <= expected.keys():
             raise ValueError("Missing benchmark motion checksum")
-        for name, digest in expected.items():
-            if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
-                raise ValueError(f"Benchmark checksum mismatch: {name}")
+        # Preserve checks on auxiliary files such as licenses and selection lists.
+        for name in expected.keys() - motions - {"manifest.json", "motion-list.txt"}:
+            read(name)
     for name in names:
-        with np.load(root / name, allow_pickle=False) as raw:
+        with np.load(io.BytesIO(read(name)), allow_pickle=False) as raw:
             yield root / name, raw["qpos"], 1.0 / info["timestep"]

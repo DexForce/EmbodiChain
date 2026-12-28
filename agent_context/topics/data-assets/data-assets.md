@@ -47,6 +47,11 @@ Lookup does not verify the final nested file. Check the shared index and install
 entry points for missing IDs. Explicit loaded modules remain available through
 `extra_modules` after registered IDs; package re-exports do not register assets.
 
+Playground offline asset resolution reads prepared files directly and skips
+download-capable dataset constructors. The data listing and offline path
+share the asset readiness check. For `UnitreeG1Motion` it covers the license,
+URDF and all meshes in `motion_sources.json`.
+
 Prepared robot snapshots copy an existing URDF parent tree into a caller-owned
 standalone directory, retaining relative OBJ/MTL/texture references. An explicit
 provenance root contributes its manifest and model license/notice files without

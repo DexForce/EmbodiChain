@@ -104,7 +104,8 @@ single archive or BVH clips. `retargeting/_jobs.py` schedules whole clips
 on spawned workers and separates source geometry checks from target results.
 Keep assembly in source order. `compute/motion.py` defines rig and clip records.
 The solver must not import dataset or conversion modules. BVH decoding uses a fixed mapping and clip-relative ground.
-Cache hits need no solver. `extensions/src/embodichain/extensions/robots/motion.py`
+Cache keys and lazy solver construction use the same staged rig configuration,
+URDF and collision meshes. Cache hits need no solver. `extensions/src/embodichain/extensions/robots/motion.py`
 combines `motion.yaml` with `retargeting.yaml` offline. Use `tracking.yaml` only for task controls and scoring.
 Resolve URDFs through registered robot assets or explicit overrides. Motion directories never select geometry.
 `lab/sim/motion/solvers/retargeting/` owns `RetargetSolver`, including FK,

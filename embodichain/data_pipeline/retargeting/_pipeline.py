@@ -45,16 +45,26 @@ from embodichain.compute.motion import RetargetRig
 __all__ = ["retarget"]
 
 
-def _fingerprint(profile: RetargetRig | bytes) -> str:
-    if isinstance(profile, bytes):
-        return hashlib.sha256(profile).hexdigest()
-    data = asdict(profile)
+def _snapshot(rig: RetargetRig, folder: Path) -> tuple[RetargetRig, str]:
+    """Bind lazy solvers and spawned workers to the exact bytes used for caching."""
+    data = asdict(rig)
     path = data.pop("asset")
+    xml = path.read_bytes()
+    doc = ET.fromstring(xml)
+    meshes = doc.findall("link/collision/geometry/mesh")
+    folder.mkdir()
     h = hashlib.sha256(json.dumps(data, sort_keys=True).encode())
-    h.update(path.read_bytes())
-    for mesh in ET.parse(path).iterfind("link/collision/geometry/mesh"):
-        h.update((path.parent / mesh.attrib["filename"]).read_bytes())
-    return h.hexdigest()
+    h.update(hashlib.sha256(xml).digest())
+    for i, mesh in enumerate(meshes):
+        original = path.parent / mesh.attrib["filename"]
+        payload = original.read_bytes()
+        h.update(hashlib.sha256(payload).digest())
+        local = folder / f"{i}{original.suffix}"
+        local.write_bytes(payload)
+        mesh.set("filename", local.name)
+    asset = folder / "robot.urdf"
+    asset.write_bytes(ET.tostring(doc, encoding="utf-8") if meshes else xml)
+    return RetargetRig(asset=asset, **data), h.hexdigest()
 
 
 def _clips(
@@ -242,28 +252,29 @@ def retarget(
     )
     if workers < 1 or batch_frames < 1:
         raise ValueError("Expected positive workers and batch_frames")
-    profile = (
-        source_profile.read_bytes()
-        if isinstance(source_profile, Path)
-        else source_profile
-    )
-    args = (profile, target_profile, device, batch_frames)
-
-    @lru_cache(maxsize=1)
-    def converter() -> RetargetSolver:
-        return create_solver(*args)
-
-    meta = dict(
-        version=12,
-        source=_fingerprint(profile),
-        target=_fingerprint(target_profile),
-        device=str(torch.device(device)),
-        batch_frames=batch_frames,
-    )
-    if cache:
-        (cache / "source").mkdir(parents=True, exist_ok=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as scratch, ExitStack() as stack:
+        if isinstance(source_profile, Path):
+            profile = source_profile.read_bytes()
+            source_key = hashlib.sha256(profile).hexdigest()
+        else:
+            profile, source_key = _snapshot(source_profile, Path(scratch) / "source")
+        target_profile, target_key = _snapshot(target_profile, Path(scratch) / "target")
+        args = (profile, target_profile, device, batch_frames)
+
+        @lru_cache(maxsize=1)
+        def converter() -> RetargetSolver:
+            return create_solver(*args)
+
+        meta = dict(
+            version=13,
+            source=source_key,
+            target=target_key,
+            device=str(torch.device(device)),
+            batch_frames=batch_frames,
+        )
+        if cache:
+            (cache / "source").mkdir(parents=True, exist_ok=True)
         pool = None
         if workers > 1:
             pool = stack.enter_context(

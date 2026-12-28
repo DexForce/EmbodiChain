@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import torch
@@ -27,6 +28,8 @@ def pack_clips(
     recording: Callable[[str], str] | None = None,
 ) -> None:
     """Convert owned WXYZ poses at their individual sample rates to a 50 Hz library."""
+    if output.exists():
+        raise FileExistsError(output)
     names, positions, velocities = [], [], []
     for path, pose, fps in clips:
         if pose.ndim != 2 or pose.shape[1] != 7 + len(joints):
@@ -49,9 +52,13 @@ def pack_clips(
         50,
     )
     groups = {name: recording(name) for name in names} if recording else {}
-    output.mkdir(parents=True, exist_ok=False)
-    library.save_npz(output / "motion.npz")
-    if groups:
-        (output / "groups.json").write_text(
-            json.dumps(groups, ensure_ascii=False), encoding="utf-8"
-        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as directory:
+        stage = Path(directory) / "source"
+        stage.mkdir()
+        library.save_npz(stage / "motion.npz")
+        if groups:
+            (stage / "groups.json").write_text(
+                json.dumps(groups, ensure_ascii=False), encoding="utf-8"
+            )
+        stage.rename(output)

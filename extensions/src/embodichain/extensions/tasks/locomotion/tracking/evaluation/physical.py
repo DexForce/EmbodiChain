@@ -37,7 +37,7 @@ from embodichain.extensions.models.dynamics.rwm.robot_state import (
 from embodichain.lab.gym.utils.registration import build_env
 from .._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
-from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionSplit
+from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from .metrics import clip_metrics
 from .._storage.identity import identity, motion_identity, verify_deployment
 from .protocol import (
@@ -94,7 +94,7 @@ def evaluate(
     output: Path,
     *,
     state: dict,
-    expected_split: MotionSplit | None = None,
+    expected_motion: tuple[str, tuple[str, ...]] | None = None,
     num_envs: int | None = None,
     trajectories: Path | None = None,
     quaternion_order: str | None = None,
@@ -138,8 +138,13 @@ def evaluate(
     try:
         current = identity(env)
         verify_deployment(state, current)
-        if expected_split is not None:
-            expected_split.verify(env.motion.content_digest, env.motion.names)
+        if expected_motion is not None and expected_motion != (
+            env.motion.content_digest,
+            env.motion.names,
+        ):
+            raise ValueError(
+                "Motion corpus split differs from the expected states or clip order"
+            )
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),

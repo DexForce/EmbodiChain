@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+from pathlib import Path
 import tarfile
 
 import numpy as np
@@ -61,6 +62,34 @@ def test_party_import_keeps_clip_order_and_world_velocities(tmp_path):
     torch.testing.assert_close(mid["quat"], torch.tensor([0.0, 0.0, 0.0, 1.0]))
     torch.testing.assert_close(mid["v"], torch.tensor([25.0, 0.0, 0.0]))
     torch.testing.assert_close(mid["q"], torch.tensor([0.25]))
+
+
+def test_pack_clips_publishes_groups_with_archive(tmp_path, monkeypatch):
+    output = tmp_path / "source"
+
+    def pack():
+        pose = np.zeros((3, 8), dtype=np.float32)
+        pose[:, 3] = 1
+        pack_clips(
+            [(Path("jump_M"), pose, 50)],
+            ("joint",),
+            output,
+            recording=party_recording(),
+        )
+
+    def fail_write(path, *args, **kwargs):
+        assert path.name == "groups.json"
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "write_text", fail_write)
+        with pytest.raises(OSError, match="disk full"):
+            pack()
+    assert not output.exists()
+    pack()
+    assert json.loads((output / "groups.json").read_text()) == {"jump_M": "jump"}
+    with pytest.raises(FileExistsError):
+        pack()
 
 
 def test_selection_covers_rare_cluster_and_reuses_clip_plan(tmp_path):
@@ -243,10 +272,12 @@ def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
     name = "kf_jump_flip_10_p1"
     path = tmp_path / f"{name}.npz"
     np.savez(path, qpos=np.tile([0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0], (13, 1)))
-    (tmp_path / "motion-list.txt").write_text(path.name + "\n")
+    second = tmp_path / "kf_jump_flip_10_p2.npz"
+    second.write_bytes(path.read_bytes())
+    (tmp_path / "motion-list.txt").write_text(f"{path.name}\n{second.name}\n")
     info = dict(
         timestep=1 / 120,
-        num_motions=1,
+        num_motions=2,
         qpos_names=[
             "root_tx",
             "root_ty",
@@ -260,7 +291,9 @@ def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
     )
     (tmp_path / "manifest.json").write_text(json.dumps(info))
     (tmp_path / "checksums.json").write_text(
-        json.dumps({path.name: hashlib.sha256(path.read_bytes()).hexdigest()})
+        json.dumps(
+            {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (path, second)}
+        )
     )
     qa = tmp_path / "qa.json"
     qa.write_text(json.dumps([{"id": "10", "video": "original"}]))
@@ -272,16 +305,21 @@ def test_qpos_benchmark_uses_timestep_and_recording_ids(tmp_path):
         recording=party_recording(qa),
     )
     with np.load(output / "motion.npz") as raw:
-        assert raw["lengths"].tolist() == [6]
+        assert raw["lengths"].tolist() == [6, 6]
         np.testing.assert_array_equal(raw["qpos"][:, 6], 1)
-    assert json.loads((output / "groups.json").read_text()) == {name: "original"}
+    assert json.loads((output / "groups.json").read_text()) == {
+        name: "original",
+        second.stem: "original",
+    }
     with pytest.raises(ValueError, match="joint order"):
         pack_clips(
             benchmark_clips(tmp_path, ("different",)), ("different",), tmp_path / "bad"
         )
-    path.write_bytes(b"changed")
+    clips = benchmark_clips(tmp_path, ("joint",))
+    assert next(clips)[0] == path
+    np.savez(second, qpos=np.zeros((13, 8)))
     with pytest.raises(ValueError, match="checksum"):
-        pack_clips(benchmark_clips(tmp_path, ("joint",)), ("joint",), tmp_path / "bad")
+        next(clips)
 
 
 def test_bones_indices_pin_catalog_and_convert_named_columns(tmp_path):
@@ -333,8 +371,8 @@ def test_corpus_binds_candidate_pool_and_paired_holdout(tmp_path):
     for names, heights in [("ab", [1, 2]), ("a", [1]), ("b", [2]), ("c", [3])]:
         _archive(tmp_path / f"{names}.npz", list(names), heights)
 
-    def build(pool, held):
-        path = tmp_path / (pool + held)
+    def build(pool, held, selection=None):
+        path = tmp_path / (pool + held + (selection or ""))
         build_corpus(
             dict(
                 train={"input": dict(path=pool + ".npz", limit=1, clusters=1)},
@@ -343,6 +381,7 @@ def test_corpus_binds_candidate_pool_and_paired_holdout(tmp_path):
             tmp_path,
             path,
             ("joint",),
+            selection=tmp_path / selection if selection else None,
         )
         return MotionCorpus(path)
 
@@ -354,3 +393,11 @@ def test_corpus_binds_candidate_pool_and_paired_holdout(tmp_path):
         other.train.verify(source.train.content_digest, source.train.names)
         with pytest.raises(ValueError, match="paired training corpus"):
             other.verify_pair(source.digest)
+
+    # Both source plans choose a. Only one considered the discarded b.
+    # Reusing them on identical target data must retain that distinction.
+    from_pool = build("a", "c", selection="abc")
+    from_single = build("a", "c", selection="ac")
+    from_pool.train.verify(from_single.train.content_digest, from_single.train.names)
+    with pytest.raises(ValueError, match="paired training corpus"):
+        from_pool.verify_pair(from_single.digest)

@@ -131,6 +131,7 @@ for sources, notices and offline preparation.
 
 ```bash
 embodichain run-example data_pipeline/motion/prepare_lafan1.py
+embodichain data download --name UnitreeG1Motion
 embodichain playground prepare g1-supermimic
 
 # Check the first five seconds of each clip.
@@ -139,6 +140,10 @@ embodichain playground run g1-supermimic --headless --offline --control-steps 25
 # Evaluate the full library from the first frame of each reference.
 embodichain playground run g1-supermimic --headless --offline --output outputs/g1-supermimic --json
 ```
+
+The geometry download includes the URDF, meshes and upstream license.
+An offline run checks the extracted files against their pinned hashes. If a
+file is missing or corrupt, rerun the geometry download while online.
 
 Playground verifies the [published inference weights](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc38ab46030238eeb8762d38b3f3aac618ae18/neural_dynamics/motion_tracking/g1/v1)
 and notices in the policy cache. The registered deployment selects the
