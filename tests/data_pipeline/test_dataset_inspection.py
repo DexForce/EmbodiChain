@@ -519,20 +519,82 @@ def test_split_preserves_transitive_lineage_and_is_deterministic(
     assert all(path.read_bytes() == content for path, content in before.items())
 
 
-def test_multi_source_augmented_episode_groups_both_sources_transitively(
+def test_split_ignores_excluded_derivative_when_ordering_groups(
     tmp_path: Path,
 ) -> None:
+    root, _, rows = _dataset(tmp_path / "dataset", count=7)
+    rows[6]["success"] = False
+
+    def assignments() -> dict[str, str]:
+        _write_sidecars(root, rows)
+        manifest = create_split_manifest(
+            root,
+            tmp_path / "split.json",
+            fractions=(0.5, 0.25, 0.25),
+            seed=17,
+            success_only=True,
+        )
+        return {
+            rows[index]["episode_uuid"]: split
+            for split, indices in manifest["splits"].items()
+            for index in indices
+        }
+
+    # In #1310, linking the excluded episode moved episode 1 from test to train.
+    original = assignments()
+    assert set(original) == {row["episode_uuid"] for row in rows[:6]}
+    rows[6]["source_episode_uuid"] = rows[0]["episode_uuid"]
+    assert assignments() == original
+
+    rows.reverse()
+    for index, row in enumerate(rows):
+        row["lerobot_episode_index"] = index
+    assert assignments() == original
+
+
+def test_split_cli_reproduces_legacy_group_assignment(tmp_path: Path) -> None:
+    root, _, rows = _dataset(tmp_path / "dataset", count=7)
+    rows[6].update(success=False, source_episode_uuid=rows[0]["episode_uuid"])
+    _write_sidecars(root, rows)
+    output = tmp_path / "split.json"
+    args = [
+        "split",
+        str(root),
+        str(output),
+        "--success-only",
+        "--assignment-key",
+        "group_id",
+    ]
+    assert main(args) == 0
+    manifest = json.loads(output.read_text())
+    assert manifest["assignment_key"] == "group_id"
+    # Captured on 3fbf75ed6 with the default seed and fractions.
+    assert manifest["splits"] == {
+        "train": [0, 1, 3, 4, 5],
+        "validation": [2],
+        "test": [],
+    }
+
+
+@pytest.mark.parametrize("success_only", [False, True])
+def test_multi_source_augmented_episode_groups_both_sources_transitively(
+    tmp_path: Path,
+    success_only: bool,
+) -> None:
     root, _, sidecars = _dataset(tmp_path / "dataset", count=6)
+    sidecars[2]["success"] = False
     sidecars[2]["provenance"] = {"source_episode_uuids": ["episode-0", "episode-1"]}
     sidecars[3]["lineage"] = {"source_episode_uuids": ["episode-2", "episode-4"]}
     _write_sidecars(root, sidecars)
     manifest = create_split_manifest(
-        root, tmp_path / "split.json", fractions=(0.5, 0.25, 0.25)
+        root,
+        tmp_path / "split.json",
+        fractions=(0.5, 0.25, 0.25),
+        success_only=success_only,
     )
-    assert len({_split_for(manifest, index) for index in range(5)}) == 1
-    assert any(
-        group["episode_indices"] == list(range(5)) for group in manifest["groups"]
-    )
+    related = [0, 1, 3, 4] if success_only else [0, 1, 2, 3, 4]
+    assert len({_split_for(manifest, index) for index in related}) == 1
+    assert any(group["episode_indices"] == related for group in manifest["groups"])
 
 
 def test_expansion_reference_groups_template_variants_and_separates_sources(
