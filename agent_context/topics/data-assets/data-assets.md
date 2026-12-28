@@ -190,10 +190,11 @@ checks the upstream URDF digest and writes derivation evidence under the shared
 dataset lock. Its identity must stay distinct from the FR3 archive; see the
 [vendor provenance](../../../extensions/src/embodichain/extensions/robots/franka/README.md).
 
-`UniversalRobots` selects the V4 archive with corrected UR3/UR3e material
-colors. Its versioned `UniversalRobotsV4` cache directory changes source paths
-so URDF assembly also refreshes previously copied mesh materials; public
-`UniversalRobots/...` asset references remain unchanged.
+`UniversalRobots` selects `robot_assets/UniversalRobots_v5.zip`. V5 corrects
+the six moving UR5 links' mass properties in their existing link frames and
+retains the V4 UR3/UR3e materials. The `UniversalRobotsV5` cache path refreshes
+assembled URDFs, including mounted grippers. Public `UniversalRobots/...` asset
+references remain unchanged. UR5e has a separate physical model.
 
 Demo classes live in `assets/demo_assets.py` and are exported through the existing
 asset registry. `TabletopFourBases/scene_export` resolves the four-support rigid

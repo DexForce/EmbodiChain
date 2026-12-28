@@ -16,9 +16,29 @@ UR5 pair, and the long-reach UR10 pair, using their versioned asset materials.
 <a href="../../_static/robots/ur/ur10e.png">Reference render · UR10e</a>
 
 Images use `RenderCfg(renderer="rt")` (OfflineRT), default lighting and a common
-display pose. The V4 asset bundle corrects the UR3/UR3e material colors while
-preserving geometry and kinematics. Camera and rendering settings are recorded
+display pose. Camera and rendering settings are recorded
 in the [render manifest](../../_static/robots/ur/render_manifest.json).
+
+**UR5 mass properties**
+
+The V5 bundle updates the six moving links of `ur5`. The forearm mass changes
+from 2.275 kg to 2.33 kg. Masses and centers of mass follow the
+[UR5 dynamics table](https://www.universal-robots.com/articles/ur/application-installation/dh-parameters-for-calculations-of-kinematics-and-dynamics/).
+The central inertia tensors use the cylinder approximations in the
+[UR ROS 2 model](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description/blob/d2d53bb3dd80ff343852c01464474fd2aee18453/config/ur5/physical_parameters.yaml).
+Centers and tensors are expressed in the existing URDF link frames.
+Geometry, joint frames and the other five variants, including `ur5e`, are unchanged.
+
+Keep using `UniversalRobots/UR5/UR5.urdf`. The first load downloads
+`robot_assets/UniversalRobots_v5.zip` into a separate `UniversalRobotsV5`
+cache so mounted tools are reassembled with the updated arm.
+
+The single-arm `ur5_dh_pgi_140_80` and `ur5_dh_pgi_140_80_rgbd` embodiments
+add 0.03 kg·m² of simulated armature to `joint4` for the mounted gripper.
+Their Newton finger pads use explicit MuJoCo contact parameters to reduce
+slip during a sustained grasp. These settings are local to the two
+embodiments. The bare arm and the dual-arm configuration retain their drive
+and contact settings.
 
 **Key Features**
 

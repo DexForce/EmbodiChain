@@ -135,9 +135,9 @@ def test_assets_download_from_the_configured_prefix(prefix: str) -> None:
         f"{HF_PREFIX}robot_assets/UnitreeGo2Locomotion.zip",
     ]
     # The corrected UR3 palette is versioned independently of older downloads.
-    assert urls["UniversalRobotsV4"] == [
-        f"{MIRROR}robot_assets/UniversalRobots_v4.zip",
-        f"{HF_PREFIX}robot_assets/UniversalRobots_v4.zip",
+    assert urls["UniversalRobotsV5"] == [
+        f"{MIRROR}robot_assets/UniversalRobots_v5.zip",
+        f"{HF_PREFIX}robot_assets/UniversalRobots_v5.zip",
     ]
     assert urls["FlexivRizon4S_v1"] == [
         f"{MIRROR}robot_assets/FlexivRizon4S_v1.zip",
@@ -161,8 +161,8 @@ def test_assets_do_not_repeat_the_hub_url() -> None:
     ]
     for name in ("PourCupAssets", "PourCupDemoData"):
         assert urls[name] == [f"{HF_PREFIX}task_assets/{name}.zip"]
-    assert urls["UniversalRobotsV4"] == [
-        f"{HF_PREFIX}robot_assets/UniversalRobots_v4.zip"
+    assert urls["UniversalRobotsV5"] == [
+        f"{HF_PREFIX}robot_assets/UniversalRobots_v5.zip"
     ]
     assert urls["FlexivRizon4S_v1"] == [f"{HF_PREFIX}robot_assets/FlexivRizon4S_v1.zip"]
     assert urls["PikaGripper"] == [f"{HF_PREFIX}eef_assets/PikaGripper.zip"]

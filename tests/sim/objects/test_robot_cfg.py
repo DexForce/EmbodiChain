@@ -1738,6 +1738,55 @@ def test_ur_robot_from_dict(robot_type):
     assert isinstance(restored.solver_cfg["arm"], URSolverCfg)
 
 
+def test_ur5_assembled_arm_mass_properties() -> None:
+    """Check UR's nominal masses and local centers after URDF assembly."""
+    cfg = URRobotCfg.from_dict({"robot_type": "ur5"})
+    arm = ET.parse(cfg.urdf_cfg.assemble_urdf())
+    # UR5 DH centers expressed in the asset's link frames, in meters.
+    expected = {
+        "shoulder_link": (3.7, [0, 0.00193, -0.02561]),
+        "upper_arm_link": (8.393, [0, -0.02249, 0.2125]),
+        "forearm_link": (2.33, [0, 0.01035, 0.24225]),
+        "wrist_1_link": (1.219, [0, 0.0912, 0.01634]),
+        "wrist_2_link": (1.219, [0, 0.01634, 0.09285]),
+        "wrist_3_link": (0.1879, [0, 0.081141, 0]),
+    }
+    for name, (mass, center) in expected.items():
+        inertial = arm.find(f"link[@name='{name}']/inertial")
+        assert float(inertial.find("mass").get("value")) == pytest.approx(mass)
+        xyz = np.fromstring(inertial.find("origin").get("xyz"), sep=" ")
+        np.testing.assert_allclose(xyz, center, atol=1e-7, err_msg=name)
+        if name.startswith("wrist_"):
+            # Each wrist fits within 85 mm of its center of mass. V4's
+            # largest radii of gyration were over 400 mm.
+            inertia = inertial.find("inertia")
+            diagonal = [float(inertia.get(key)) for key in ("ixx", "iyy", "izz")]
+            assert 0 < min(diagonal) <= max(diagonal) < mass * 0.085**2, name
+
+
+@pytest.mark.parametrize("variant", ["ur5_dh_pgi_140_80", "ur5_dh_pgi_140_80_rgbd"])
+def test_ur5_pgi_wrist_and_pad_settings_survive_composition(variant: str) -> None:
+    from embodichain.extensions.tasks.configs import get_config_path
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+    from embodichain.lab.gym.utils.gym_utils import _robot_cfg_from_dict
+    from embodichain.lab.sim.utility.gripper_binding import prepare_robot_grippers
+
+    path = Path(get_config_path(f"components/embodiments/{variant}.yaml"))
+    assembly = resolve_gym_components(
+        {"embodiment": {"component": str(path)}}, base_dir=path.parent
+    )
+    cfg = _robot_cfg_from_dict(assembly.config["robot"])
+    prepare_robot_grippers(cfg)
+    assert cfg.joint_drive_props.armature["joint4"] == pytest.approx(0.03)
+    pads = cfg.link_attrs["newton_gripper_contacts"].attrs.material_props
+    assert isinstance(pads, NewtonRigidBodyMaterialCfg)
+    assert pads.solref == pytest.approx([0.005, 2.0])
+    assert pads.solimp == pytest.approx([0.99, 0.995, 0.001, 0.5, 2.0])
+    assert pads.solmix == pytest.approx(20.0)
+    bare = URRobotCfg.from_dict({"robot_type": "ur5"})
+    assert not bare.joint_drive_props.armature
+
+
 def test_ur_robot_default_type_is_ur10():
     cfg = URRobotCfg.from_dict({})
     assert cfg.robot_type == "ur10"

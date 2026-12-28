@@ -6,15 +6,15 @@ simulation:
   uid: UR5
   urdf_cfg: {}
   joint_drive_props:
+    # Reflected inertia at the first wrist joint for the mounted PGI.
+    armature:
+      joint4: 0.03
     stiffness:
       gripper_finger1_joint_1: 1000.0
     damping:
       gripper_finger1_joint_1: 100.0
     max_effort:
       gripper_finger1_joint_1: 10000.0
-  # Newton's native MuJoCo-Warp path needs torsional friction to keep the
-  # parallel-jaw grasp closed during the lift. The backend-specific overlay
-  # is ignored by Default, so the portable task behavior remains unchanged.
   link_attrs:
     newton_gripper_contacts:
       link_names_expr: ["gripper_finger[12]_link_1"]
@@ -24,8 +24,10 @@ simulation:
           condim: 4
         material_props:
           backend: newton
-          ke: 40000.0
-          kd: 400.0
+          # Limit pad slip during long holds with four MuJoCo substeps.
+          solref: [0.005, 2.0]
+          solimp: [0.99, 0.995, 0.001, 0.5, 2.0]
+          solmix: 20.0
           torsional_friction: 0.1
           rolling_friction: 0.01
 sensor:
