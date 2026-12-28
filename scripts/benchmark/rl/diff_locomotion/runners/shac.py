@@ -126,6 +126,8 @@ class _SHACGraph(_LocomotionGraph):
         self._zero_grad_stats_inplace()
         assert self._g_action_grad_buf is not None
         self._g_action_grad_buf.zero_()
+        if self.trace is not None:
+            self.trace.raw_adjoint.zero_()
         self._entropy_coef = float(trainer.algorithm.cfg.ent_coef)
         self._max_norm = float(trainer.cfg.action_adjoint_max_norm)
         divisor = horizon if trainer.algorithm.cfg.normalize_return else 1
@@ -140,6 +142,8 @@ class _SHACGraph(_LocomotionGraph):
             self._raw[t].copy_(raw.detach())
 
         def record(gradient: Tensor) -> Tensor:
+            if self.trace is not None:
+                self.trace.raw_adjoint[t].copy_(gradient.detach())
             if self.options.step_median:
                 gradient = (
                     clip_batched_gradient_norm_median_graphsafe(

@@ -15,6 +15,7 @@ from ..evaluation.scoring import confirmed_index, normalized_auc
 from .plan import comparison, study_parser, study_settings
 from .records import load_run
 from .sensitivity import paired_sensitivity
+from .window_stats import read_windows, window_summary
 
 __all__ = ["curve_metrics", "summarize", "paired_difference", "main"]
 
@@ -230,17 +231,27 @@ def main() -> None:
         action="store_true",
         help="Include per-task and per-seed observations.",
     )
+    parser.add_argument(
+        "--windows",
+        action="store_true",
+        help="Audit recorded SHAC and aligned actor-fit windows by arm.",
+    )
     args = parser.parse_args()
     cells = comparison(args.study, task=args.task, seed=args.seed, arms=args.arms)
     groups: dict[str, Group] = {}
     settings = study_settings(args.study)
     details = []
+    windows = {}
     for (task, seed, label), trial in cells.items():
         curve, fit = load_run(trial, args.root)
         if label in settings.get("reuse_full", ()):
             curve = [p for p in curve if p["update"] <= settings["max_updates"]]
             if curve[-1]["update"] != settings["max_updates"]:
                 raise ValueError("No matching evaluation at the end of the prefix.")
+        if args.windows and curve[-1].get("variant") and not fit:
+            windows.setdefault(label, []).append(
+                read_windows(trial, args.root, curve[-1]["update"])
+            )
         scores = curve_metrics(curve, args.seconds)
         scores.update(fit)
         groups.setdefault(label, {})[task, seed] = scores
@@ -266,6 +277,15 @@ def main() -> None:
             a: paired_difference(g, groups[ref]) for a, g in groups.items() if a != ref
         },
     )
+    if args.windows:
+        if not windows:
+            parser.error(
+                "No per-window diagnostics. Use a study such as cap, stock or startup."
+            )
+        output["windows"] = {
+            label: window_summary(batches, shrink_only=label == "cap")
+            for label, batches in windows.items()
+        }
     if args.resamples:
         if len(groups) < 2:
             parser.error("Resampling requires a reference and at least one other arm.")

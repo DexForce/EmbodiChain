@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,11 +21,23 @@ from embodichain.learning.rl.algo.apg_actor_critic import differentiable_lambda_
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 
+    from ..algorithms.targets import ActionTargets
+
 __all__ = ["WindowTrace"]
 
 
 def _rms(x: Tensor) -> Tensor:
     return x.square().mean().sqrt()
+
+
+def _top_share(g: Tensor) -> Tensor:
+    # Accumulate squared lengths in float64. A large finite action derivative
+    # can overflow when squared in the actor's native precision.
+    safe = torch.where(torch.isfinite(g).all(dim=1, keepdim=True), g, 0.0)
+    mass = safe.double().square().sum(1)
+    return mass.topk(math.ceil(len(g) / 100)).values.sum() / mass.sum().clamp_min(
+        1.0e-30
+    )
 
 
 def _second_window(
@@ -80,6 +93,9 @@ class WindowTrace:
         self.draws = torch.empty(*shape, 8, device=env.device)
         self.noise = torch.empty(*shape, 6, device=env.device)
         self.active = torch.empty(shape, dtype=torch.bool, device=env.device)
+        self.age = torch.empty(shape, dtype=torch.int32, device=env.device)
+        self.raw_adjoint = torch.zeros_like(self.raw)
+        self._fit: tuple[ActionTargets, Tensor, Tensor | None] | None = None
         self.previous: tuple[Tensor, ...] | None = None
 
     def observe(self, t: int, raw: Tensor, env: Any) -> None:
@@ -93,6 +109,7 @@ class WindowTrace:
         self.raw[t].copy_(raw.detach())
         self.noise[t].copy_(env._last_obs_noise[:, :6].detach())
         self.active[t].copy_(env._step_count > 0)
+        self.age[t].copy_(env._step_count)
 
     def candidates(self, t: int, info: dict[str, Any]) -> None:
         """Copy existing random candidates even when a reset is not selected.
@@ -104,6 +121,58 @@ class WindowTrace:
         self.draws[t, :, :6].copy_(info["reset_velocity_candidate"])
         self.draws[t, :, 6].copy_(info["command_heading_candidate"])
         self.draws[t, :, 7].copy_(info["reset_heading_candidate"])
+
+    def observe_fit(
+        self, batch: ActionTargets, clipped: Tensor, predict: Callable[[], Tensor]
+    ) -> Callable[[int, int, Tensor | None], None]:
+        """Record the first fit on the fixed rollout for the aligned controls.
+
+        Args:
+            batch: Targets and weights held fixed for all fits.
+            clipped: Action derivatives used to form the targets.
+            predict: Evaluate current means on the original normalized inputs.
+
+        Returns:
+            Observation callback for the regression loop.
+        """
+        self._fit = (batch, clipped, None)
+
+        @torch.no_grad()
+        def capture(attempt: int, phase: int, indices: Tensor | None) -> None:
+            # Boundary 5 follows the optimizer attempt (including a skipped step).
+            if attempt == 0 and phase == 5:
+                self._fit = (batch, clipped, predict().detach())
+
+        return capture
+
+    def _fit_measures(self, means: Tensor) -> dict[str, Tensor]:
+        assert self._fit is not None
+        batch, clipped, first = self._fit
+        self._fit = None
+        weights = batch.weights[:, None]
+
+        def error(y: Tensor) -> Tensor:
+            return (
+                ((y - batch.actions).square() * weights).sum()
+                / (weights.sum() * y.shape[1]).clamp_min(1.0)
+            ).sqrt()
+
+        result = {
+            "top_percent_mass": _top_share(clipped),
+            "target_error_initial": error(batch.base),
+            "target_error_final": error(means),
+            "target_weight_fraction": batch.weights.mean(),
+        }
+        if first is not None:
+            move = first - batch.base
+            target = batch.actions - batch.base
+            result.update(
+                target_error_first=error(first),
+                first_fit_rms=_rms(move),
+                first_fit_cos=(target * move).mean()
+                / (_rms(target) * _rms(move)).clamp_min(1.0e-20),
+            )
+        return result
 
     def _repeat_counts(self, eps: Tensor, update: int) -> dict[str, Tensor]:
         result = {}
@@ -151,7 +220,7 @@ class WindowTrace:
         after = policy.actor(new)
         applied = self.raw.clamp(min=graph._g_action_low, max=graph._g_action_high)
         g = graph._g_action_grad_buf.flatten(0, 1)
-        mass = torch.where(torch.isfinite(g), g, 0.0).double().square().sum(1)
+        raw_adjoint = g if self._fit is not None else self.raw_adjoint.flatten(0, 1)
         measurements = {
             "max_obs_std": norm.var.sqrt().max(),
             "max_obs_column": norm.var.argmax(),
@@ -168,9 +237,13 @@ class WindowTrace:
             .float()
             .mean(),
             "normalizer_value_rms": _rms(policy.critic(new) - policy.critic(old)),
-            "top_percent_mass": mass.topk(math.ceil(len(g) / 100)).values.sum()
-            / mass.sum().clamp_min(1e-30),
+            "raw_top_percent_mass": _top_share(raw_adjoint),
+            "age_500_fraction": (self.age >= 500).float().mean(),
         }
+        if self._fit is not None:
+            measurements.update(self._fit_measures(before))
+        else:
+            measurements["top_percent_mass"] = _top_share(g)
         eps = (self.raw.flatten(0, 1)[:, :3] - prior[:, :3]) / self.std.reshape(-1)[:3]
         measurements.update(self._repeat_counts(eps, update))
         if update == 1:
@@ -191,7 +264,8 @@ class WindowTrace:
         values.update(
             update=update,
             rows=len(raw),
-            critic_lr=trainer.algorithm.critic_optimizer.param_groups[0]["lr"],
+            actor_lr=float(trainer.algorithm.optimizer.param_groups[0]["lr"]),
+            critic_lr=float(trainer.algorithm.critic_optimizer.param_groups[0]["lr"]),
         )
         clean = {key: v if math.isfinite(v) else None for key, v in values.items()}
         with self.path.open("a", encoding="utf-8") as handle:

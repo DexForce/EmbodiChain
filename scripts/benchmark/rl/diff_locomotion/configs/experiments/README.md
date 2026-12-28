@@ -125,3 +125,45 @@ and assign zero before the first evaluation. Both clocks use `--seconds`.
 `all_step` is the RMS movement as a percentage of the distance to the target.
 `all_projection` measures how far that movement proceeds along the target
 direction, relative to the target distance.
+
+## Window diagnostics
+
+Add `--windows` to [compare](../../experiments/compare.py) for a study that
+records `windows.jsonl`. The examples below assume completed jobs under the
+default root. Use the same filters and root as the corresponding plan.
+
+```bash
+pkg=scripts.benchmark.rl.diff_locomotion
+python -m "$pkg.experiments.compare" startup --task h1_rough --seed 37 --windows
+python -m "$pkg.experiments.compare" cap --reference std --windows
+python -m "$pkg.experiments.compare" controls --reference n6 --windows
+```
+
+[Window statistics](../../experiments/window_stats.py) pool updates by arm.
+Each training run contributes many related windows. Use the paired scores
+across seeds for learning outcomes. Exclude skipped updates from the movement
+and fitting comparisons.
+
+- **Startup.** Evaluate the same second-window value targets with the first
+  critic, once with the new observation statistics and once with identity
+  scaling. Keep rewards and terminal masks fixed. From update three, compare
+  reset velocity candidates and recovered exploration draws with the previous
+  window at matching row positions. Candidates include rows without a reset.
+- **SHAC.** Measure the actual RMS change $a$ in the policy mean on the old
+  normalized inputs. Count separately how often recomputing the normalization
+  moves the same raw observations beyond the bound $b$. Compare
+  $(a/b)\cos(\Delta\mu,g)$ with $\max(0,\cos(\Delta\mu_{\rm Adam},g))$.
+  The latter gives Adam the entire budget along its proposed action direction.
+  Here $g$ is the action derivative after per-step clipping and the action
+  clamp. The filtered comparison also applies batch-relative clipping.
+  Projection measures local alignment. It cannot predict the training return.
+- **Repeated fitting.** For `n1`, `n6` and `n6raw`, measure the RMS target
+  error before any fit, after the first fit and after the last. Restrict the
+  geometric comparison to fully active, completed fits with a nonzero target
+  displacement. For first-step cosine $c$, the smallest squared error along
+  that direction, relative to the initial error, is $1-\max(0,c)^2$.
+  `beats_first_direction` counts final errors below that minimum by more than
+  $10^{-6}$ in relative squared error.
+
+The `minibatch` controls use separate timing probes. Their evaluation does
+not include these window diagnostics.

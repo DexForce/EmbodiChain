@@ -36,8 +36,12 @@ python -m "$pkg.evaluation.preflight" --check-only
 python -m "$pkg.evaluation.preflight"
 python -m "$pkg.experiments.plan" main --task h1_rough --seed 11 --root "$root" --execute
 python -m "$pkg.experiments.compare" main --task h1_rough --seed 11 --root "$root" \
-    --reference cg_shac --seconds 120 --runs
+    --reference cg_shac --seconds 120 --runs --windows
 ```
+
+[`--windows`](configs/experiments/README.md#window-diagnostics) also checks
+the modified SHAC updates on fixed inputs. The three baseline methods in
+`main` skip these probes. Omit the option for scores alone.
 
 `--check-only` checks the solver and asset files. The full preflight exercises the
 GPU. The four training jobs run serially. Remove the task and seed filters on both

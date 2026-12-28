@@ -236,6 +236,13 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
                         step_rms=cur_step_rms,
                         bound=self.target_action_bound,
                     )
+                observe = probe.measure if probe is not None and probe.inspect else None
+                if self.trace is not None:
+                    observe = self.trace.observe_fit(
+                        batch,
+                        clipped_grads,
+                        lambda: self._actor_mean_from_norm_obs(policy, flat_obs),
+                    )
                 loss_val = float(self._g_loss.item())
                 obj_val = float(self._g_obj.item())
                 ent_val = float(self._g_ent.item())
@@ -254,11 +261,7 @@ class _NablaPOCUDAGraphRunner(_LocomotionGraph):
                         max_grad_norm=algo.cfg.max_grad_norm,
                         after_clip=algo._after_gradient_clip,
                         generator=self._generator,
-                        observe=(
-                            probe.measure
-                            if probe is not None and probe.inspect
-                            else None
-                        ),
+                        observe=observe,
                     )
                 steps_done = result.completed if result is not None else 0
                 if steps_done:

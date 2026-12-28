@@ -19,8 +19,12 @@ from torch import nn
 
 from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
 from embodichain.learning.rl.algo.apg_actor_critic import differentiable_lambda_returns
+from embodichain.learning.rl.algo.common import compute_gae
+from embodichain.learning.rl.algo.ppo import clipped_policy_loss
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
 from embodichain.learning.rl.utils import OptimizerCfg
+from scripts.benchmark.rl.diff_locomotion.algorithms.fitting import fit_actions
+from scripts.benchmark.rl.diff_locomotion.algorithms.targets import make_targets
 from scripts.benchmark.rl.diff_locomotion.config import load_variant
 from scripts.benchmark.rl.diff_locomotion.envs.runtime import build_adjoint
 from scripts.benchmark.rl.diff_locomotion.evaluation import eval_policy, transfer
@@ -99,7 +103,7 @@ class _RolloutEnv:
 
 
 def _rollout(
-    arm: str | None, tmp_path: Path, trace: bool = False
+    arm: str | None, tmp_path: Path, trace: bool = False, horizon: int = 5
 ) -> tuple[SimpleNamespace, Any]:
     env = _RolloutEnv()
     policy = build_loco_actor_critic(
@@ -141,10 +145,10 @@ def _rollout(
     graph = graph_strategy(args, load_variant(arm), 630, tmp_path)._cuda_graph_runner
     trainer.bptt_strategy = SimpleNamespace(_cuda_graph_runner=graph)
     if trace:
-        graph.trace = WindowTrace(trainer, 5, tmp_path / "windows.jsonl")
-    graph._allocate_static_buffers(trainer, 5)
+        graph.trace = WindowTrace(trainer, horizon, tmp_path / "windows.jsonl")
+    graph._allocate_static_buffers(trainer, horizon)
     with algo.rollout_context():
-        graph._rollout_and_backward(trainer, 5, zero_grads_inplace=False)
+        graph._rollout_and_backward(trainer, horizon, zero_grads_inplace=False)
     return trainer, graph
 
 
@@ -385,3 +389,116 @@ def test_adjoint_checks_effective_backend_options(
     install(lambda: None)
     with pytest.raises(RuntimeError, match="for_rl"):
         build_adjoint()
+
+
+@pytest.mark.parametrize("terminal_at", [0, 8])
+def test_alive_bonus_with_fixed_boundaries(
+    terminal_at: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Separate the direct pathwise gradient from the effect on unnormalized GAE."""
+
+    def step(env: _RolloutEnv, a: torch.Tensor) -> tuple:
+        env.index += 1
+        x = 0.90 * env.obs + 0.05 * a
+        done = torch.full((env.num_envs,), env.index == terminal_at)
+        env.obs = torch.where(done[:, None], torch.zeros_like(x), x)
+        return (
+            env.obs,
+            x.mean(1) + bonus,
+            done,
+            torch.zeros_like(done),
+            {"terminal_observation": x},
+        )
+
+    monkeypatch.setattr(_RolloutEnv, "step", step)
+    duration = terminal_at or 16
+    with torch.random.fork_rng(devices=[]):
+        for arm in ("direct", "n6"):
+            bonus = 0.0
+            torch.manual_seed(37)
+            _, base = _rollout(arm, tmp_path, horizon=16)
+            bonus = 0.02 * 2.5
+            torch.manual_seed(37)
+            _, shifted = _rollout(arm, tmp_path, horizon=16)
+            assert float(base._g_action_grad_buf.norm()) > 0
+            torch.testing.assert_close(
+                shifted._g_action_grad_buf, base._g_action_grad_buf, rtol=0, atol=0
+            )
+            change = bonus * sum(0.99 ** (t % duration) for t in range(16)) / 16
+            assert float(shifted._g_obj - base._g_obj) == pytest.approx(
+                change, abs=2.0e-7
+            )
+
+    values = torch.zeros(1, 25)
+    done = values.bool()
+    if terminal_at:
+        done[:, terminal_at - 1] = True
+    adv, _ = compute_gae(
+        dict(
+            reward=values + bonus,
+            value=values,
+            done=done,
+            terminated=done,
+            truncated=values.bool(),
+        ),
+        0.99,
+        0.95,
+    )
+    logratio = torch.zeros_like(adv, requires_grad=True)
+    (g,) = torch.autograd.grad(clipped_policy_loss(logratio, adv, 0.2), logratio)
+    expected = bonus * sum((0.99 * 0.95) ** t for t in range(terminal_at or 24))
+    assert float(-24 * g[0, 0]) == pytest.approx(expected)
+
+
+def test_aligned_fit_probe_matches_separate_updates(tmp_path: Path) -> None:
+    """Measure first and last errors without changing either fit or random stream."""
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(23)
+        trainer, graph = _rollout("n6", tmp_path, trace=True)
+        actor = trainer.policy.actor
+        reference = copy.deepcopy(actor)
+        x = graph._g_actor_obs_buf.flatten(0, 1).detach()
+        slopes = graph._g_action_grad_buf.flatten(0, 1).detach()
+        batch = make_targets(
+            actor(x), slopes, torch.ones(len(x)), step_rms=0.08, bound=6.0
+        )
+
+        def fit(
+            model: nn.Module, steps: int, opt: torch.optim.Optimizer, observe=None
+        ) -> None:
+            fit_actions(
+                model,
+                model.parameters(),
+                opt,
+                x,
+                batch,
+                steps=steps,
+                batch_size=0,
+                max_grad_norm=1.0,
+                observe=observe,
+            )
+
+        def error() -> float:
+            live = batch.weights.bool()
+            return float(
+                (reference(x).detach()[live] - batch.actions[live])
+                .square()
+                .mean()
+                .sqrt()
+            )
+
+        opt = torch.optim.Adam(reference.parameters(), lr=0.002)
+        fit(reference, 1, opt)
+        first = error()
+        fit(reference, 5, opt)
+        rng = torch.random.get_rng_state()
+        watch = graph.trace.observe_fit(batch, slopes, lambda: actor(x))
+        fit(actor, 6, torch.optim.Adam(actor.parameters(), lr=0.002), watch)
+        graph.trace.record(trainer, 1, {})
+        assert torch.equal(torch.random.get_rng_state(), rng)
+        for a, b in zip(actor.parameters(), reference.parameters(), strict=True):
+            torch.testing.assert_close(a, b, rtol=0, atol=0)
+    sample = json.loads((tmp_path / "windows.jsonl").read_text())
+    assert sample["target_error_initial"] == pytest.approx(0.08)
+    assert sample["target_error_first"] == pytest.approx(first)
+    assert sample["target_error_final"] == pytest.approx(error())

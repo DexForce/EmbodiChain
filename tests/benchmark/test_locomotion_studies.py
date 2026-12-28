@@ -34,6 +34,10 @@ from scripts.benchmark.rl.diff_locomotion.experiments.records import load_run
 from scripts.benchmark.rl.diff_locomotion.experiments.sensitivity import (
     paired_sensitivity,
 )
+from scripts.benchmark.rl.diff_locomotion.experiments.window_stats import (
+    read_windows,
+    window_summary,
+)
 from scripts.benchmark.rl.diff_locomotion.runners import isaac_ppo
 from scripts.benchmark.rl.diff_locomotion.runners.options import parse_args
 
@@ -499,3 +503,122 @@ def test_budget_auc_only_uses_available_checkpoints() -> None:
     values = curve_metrics(rows, seconds=10)
     assert values["train_at_budget"] == 100 and values["wall_at_budget"] == 50
     assert values["train_budget_auc"] == 25 and values["wall_budget_auc"] == 20
+
+
+def test_projection_and_normalizer_change_use_different_inputs(tmp_path: Path) -> None:
+    """The bound applies to the fixed inputs even when new statistics move the policy."""
+    trial = plan.Trial("spec_v1_1", "h1_flat", 11, "cap", 2)
+    folder = trial.folder(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "effective.json").write_text(
+        json.dumps({"args": {"horizon": 2, "num_envs": 4}})
+    )
+    first = dict(
+        update=1,
+        rows=8,
+        skipped_update=0,
+        shac_limit=0.02,
+        shac_actual_rms=0.015,
+        shac_scaled=1.0,
+        shac_step_norm=0.7,
+        shac_approx_rms=0.014,
+        joint_rms=0.035,
+        shac_raw_cos=0.8,
+        shac_adam_cos=0.4,
+        shac_filtered_cos=0.5,
+        shac_adam_filtered_cos=-0.9,
+    )
+    second = dict(
+        first,
+        update=2,
+        skipped_update=1,
+        target_identity=-1.0,
+        target_normalized=18.0,
+        target_gap_rms=20.0,
+    )
+    path = folder / "windows.jsonl"
+    path.write_text(json.dumps(first) + "\n" + json.dumps(second) + "\n")
+    stats = window_summary([read_windows(trial, tmp_path, 2)], shrink_only=True)
+    assert (
+        stats["bounded_updates"]
+        == stats["over_bound_with_new_normalizer"]
+        == stats["shrink_only_binding"]
+        == 1
+    )
+    assert stats["skipped"] == 1 and stats["filtered_adam_best_median"] == 0
+    assert stats["raw_projection_median"] == pytest.approx(0.6)
+    assert stats["raw_beats_adam"] == 1
+    # A reused prefix still requires the underlying complete run.
+    assert len(list(read_windows(trial, tmp_path, 1))) == 1
+    path.write_text(json.dumps(first) + "\n")
+    with pytest.raises(ValueError, match="missing update 2"):
+        list(read_windows(trial, tmp_path, 1))
+
+
+def test_first_fit_recovery_uses_only_live_targets() -> None:
+    """A smaller final error need not beat the optimum along the first direction."""
+    initial = dict(
+        update=1,
+        skipped_update=0,
+        target_error_initial=1.0,
+        target_error_first=1.1,
+        target_error_final=0.7,
+        first_fit_cos=0.9,
+        target_live_fraction=1.0,
+    )
+    rows = [
+        [initial],
+        [dict(initial, first_fit_cos=-0.1)],
+        [dict(initial, target_live_fraction=0.8)],
+    ]
+    stats = window_summary(rows)
+    assert stats["recovered_after_first"] == stats["fit_windows"] == 2
+    assert (
+        stats["beats_first_direction"]
+        == stats["first_opposed"]
+        == stats["first_overshot"]
+        == 1
+    )
+    assert stats["excluded_fit_windows"] == 1
+
+
+def test_partial_fit_does_not_count_as_six_attempts(tmp_path: Path) -> None:
+    """A partially applied update is not evidence about six successful fits."""
+    trial = plan.Trial("spec_v1_1", "h1_rough", 11, "n6", 1)
+    folder = trial.folder(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "effective.json").write_text(
+        json.dumps({"args": {"horizon": 2, "num_envs": 4, "nabla_steps": 6}})
+    )
+    row = dict(
+        update=1,
+        rows=8,
+        skipped_update=0,
+        target_live_fraction=1.0,
+        actual_fit_steps=5,
+        target_error_initial=1.0,
+        target_error_first=1.2,
+        target_error_final=0.3,
+        first_fit_cos=0.1,
+    )
+    path = folder / "windows.jsonl"
+    path.write_text(json.dumps(row) + "\n")
+    stats = window_summary([read_windows(trial, tmp_path, 1)])
+    assert stats["excluded_fit_windows"] == 1 and "fit_windows" not in stats
+    for invalid in (0, 2.5, 7):
+        path.write_text(json.dumps(dict(row, actual_fit_steps=invalid)) + "\n")
+        with pytest.raises(ValueError, match="invalid fit count"):
+            list(read_windows(trial, tmp_path, 1))
+
+
+def test_replay_counts_cannot_exceed_the_number_of_draws() -> None:
+    """A malformed trace must not inflate the frequency of repeated resets."""
+    row = dict(
+        update=3,
+        rows=8,
+        reset_velocity_matches=9,
+        exploration_close=0,
+        skipped_update=0,
+    )
+    with pytest.raises(ValueError, match="Invalid replay counts"):
+        window_summary([[row]])
