@@ -567,6 +567,10 @@ def run_stage1_showcase(args: argparse.Namespace) -> dict[str, Any]:
 def run_interactive(args: argparse.Namespace) -> None:
     """Launch an interactive native window or Viser browser preview loop."""
     vis_cfg = visualization_cfg_from_args(args)
+    if bool(args.viewer) and vis_cfg.backend != "none":
+        raise ValueError(
+            "--viewer cannot be combined with browser visualization (--viser)."
+        )
     use_window = bool(args.viewer) or vis_cfg.backend == "none"
     scene_cfg = DiffShotSceneCfg(
         num_envs=max(1, int(args.num_envs)),
@@ -577,13 +581,15 @@ def run_interactive(args: argparse.Namespace) -> None:
         enable_onboard_camera=False,
     )
     with DiffShotBasketballEnv(scene_cfg, visualization=vis_cfg) as env:
+        window_opened = False
         if use_window:
-            env.sim.open_window()
-            env.sim.viewer.set_look_at(
-                eye=np.array([-5.2, -5.6, 3.0]),
-                look_at=np.array([-1.5, 0.0, 1.75]),
-                up=np.array([0.0, 0.0, 1.0]),
-            )
+            window_opened = bool(env.sim.open_window())
+            if window_opened and env.sim.viewer is not None:
+                env.sim.viewer.set_look_at(
+                    eye=np.array([-5.2, -5.6, 3.0]),
+                    look_at=np.array([-1.5, 0.0, 1.75]),
+                    up=np.array([0.0, 0.0, 1.0]),
+                )
         cycle = 0
         try:
             while True:
@@ -600,7 +606,7 @@ def run_interactive(args: argparse.Namespace) -> None:
                 for _ in range(steps):
                     t0 = time.monotonic()
                     env.step(render_final_step=True)
-                    if use_window and not env.sim.is_viewer_open:
+                    if window_opened and not env.sim.is_viewer_open:
                         return
                     time.sleep(max(0.0, scene_cfg.physics_dt - (time.monotonic() - t0)))
                 cycle += 1
@@ -610,7 +616,10 @@ def run_interactive(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     """Entry point for ``python -m examples.sim.diffshot``."""
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.mode == "interactive" and args.viewer and getattr(args, "viser", False):
+        parser.error("--viewer cannot be combined with --viser.")
     if args.mode == "interactive":
         run_interactive(args)
     else:

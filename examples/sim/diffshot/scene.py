@@ -916,213 +916,218 @@ def build_diffshot_scene(
         visualization=visualization or VisualizationCfg(),
     )
     sim = SimulationManager(sim_cfg)
-
-    if sim.has_native_renderer:
-        sim.add_light(
-            LightCfg(
-                uid="court_key_light",
-                light_type="direction",
-                direction=(-0.35, -0.45, -1.0),
-                color=(1.0, 0.98, 0.94),
-                intensity=3.2,
-                enable_shadow=True,
+    try:
+        if sim.has_native_renderer:
+            sim.add_light(
+                LightCfg(
+                    uid="court_key_light",
+                    light_type="direction",
+                    direction=(-0.35, -0.45, -1.0),
+                    color=(1.0, 0.98, 0.94),
+                    intensity=3.2,
+                    enable_shadow=True,
+                )
             )
-        )
-        sim.add_light(
-            LightCfg(
-                uid="court_fill_light",
-                light_type="direction",
-                direction=(0.55, 0.40, -0.65),
-                color=(0.86, 0.92, 1.0),
-                intensity=1.4,
-                enable_shadow=False,
+            sim.add_light(
+                LightCfg(
+                    uid="court_fill_light",
+                    light_type="direction",
+                    direction=(0.55, 0.40, -0.65),
+                    color=(0.86, 0.92, 1.0),
+                    intensity=1.4,
+                    enable_shadow=False,
+                )
             )
-        )
 
-    # Static court collision plane (critically damped for stable humanoid stance).
-    floor = sim.add_rigid_object(
-        RigidObjectCfg(
-            uid="court_floor",
-            body_type="static",
-            init_pos=(0.0, 0.0, 0.0),
-            shape=PlaneCfg(
-                size=[24.0, 24.0],
-                visual_material=VisualMaterialCfg(
-                    uid="court_surround",
-                    base_color=[0.18, 0.21, 0.26, 1.0],
-                    metallic=0.0,
-                    roughness=0.80,
+        # Static court collision plane (critically damped for stable humanoid stance).
+        floor = sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="court_floor",
+                body_type="static",
+                init_pos=(0.0, 0.0, 0.0),
+                shape=PlaneCfg(
+                    size=[24.0, 24.0],
+                    visual_material=VisualMaterialCfg(
+                        uid="court_surround",
+                        base_color=[0.18, 0.21, 0.26, 1.0],
+                        metallic=0.0,
+                        roughness=0.80,
+                    ),
                 ),
-            ),
-            attrs=RigidBodyPhysicsCfg(
-                collision_props=NewtonCollisionPropertiesCfg(condim=4, priority=0),
-                material_props=NewtonRigidBodyMaterialCfg(
-                    dynamic_friction=cfg.floor_friction,
-                    solref=cfg.floor_solref,
-                    solimp=cfg.contact_solimp,
-                    solmix=0.0,
+                attrs=RigidBodyPhysicsCfg(
+                    collision_props=NewtonCollisionPropertiesCfg(condim=4, priority=0),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        dynamic_friction=cfg.floor_friction,
+                        solref=cfg.floor_solref,
+                        solimp=cfg.contact_solimp,
+                        solmix=0.0,
+                    ),
                 ),
-            ),
+            )
         )
-    )
 
-    rim = sim.add_rigid_object(build_hoop_rim_cfg(cfg))
-    backboard = sim.add_rigid_object(build_backboard_cfg(cfg))
-    basketball = sim.add_rigid_object(build_basketball_cfg(cfg, init_pos=ball_init_pos))
-    visuals = _add_court_and_hoop_visuals(sim, cfg.hoop)
+        rim = sim.add_rigid_object(build_hoop_rim_cfg(cfg))
+        backboard = sim.add_rigid_object(build_backboard_cfg(cfg))
+        basketball = sim.add_rigid_object(
+            build_basketball_cfg(cfg, init_pos=ball_init_pos)
+        )
+        visuals = _add_court_and_hoop_visuals(sim, cfg.hoop)
 
-    robot: Robot | None = None
-    joint_names: tuple[str, ...] = ()
-    default_qpos_list: list[float] = []
-    if cfg.include_robot:
-        robot_cfg, joint_names, default_qpos_list = build_unitree_g1_cfg(
-            cfg, init_pos=robot_init_pos, posture=posture
-        )
-        robot = sim.add_robot(robot_cfg)
+        robot: Robot | None = None
+        joint_names: tuple[str, ...] = ()
+        default_qpos_list: list[float] = []
+        if cfg.include_robot:
+            robot_cfg, joint_names, default_qpos_list = build_unitree_g1_cfg(
+                cfg, init_pos=robot_init_pos, posture=posture
+            )
+            robot = sim.add_robot(robot_cfg)
 
-    contact_sensors: dict[str, ContactSensor] = {}
-    contact_sensors["ball_rim"] = sim.add_sensor(
-        ContactSensorCfg(
-            uid="ball_rim_contact",
-            rigid_uid_list=["basketball", "hoop_rim"],
-            filter_need_both_actor=True,
-            max_contacts_per_env=32,
-        )
-    )
-    contact_sensors["ball_backboard"] = sim.add_sensor(
-        ContactSensorCfg(
-            uid="ball_backboard_contact",
-            rigid_uid_list=["basketball", "backboard"],
-            filter_need_both_actor=True,
-            max_contacts_per_env=32,
-        )
-    )
-    if robot is not None:
-        contact_sensors["hand_ball"] = sim.add_sensor(
+        contact_sensors: dict[str, ContactSensor] = {}
+        contact_sensors["ball_rim"] = sim.add_sensor(
             ContactSensorCfg(
-                uid="hand_ball_contact",
-                rigid_uid_list=["basketball"],
-                articulation_cfg_list=[
-                    ArticulationContactFilterCfg(
-                        articulation_uid="robot",
-                        link_name_list=list(G1_HAND_LINK_NAMES),
-                    )
-                ],
+                uid="ball_rim_contact",
+                rigid_uid_list=["basketball", "hoop_rim"],
                 filter_need_both_actor=True,
-                max_contacts_per_env=64,
+                max_contacts_per_env=32,
             )
         )
-        contact_sensors["foot_ground"] = sim.add_sensor(
+        contact_sensors["ball_backboard"] = sim.add_sensor(
             ContactSensorCfg(
-                uid="foot_ground_contact",
-                rigid_uid_list=["court_floor"],
-                articulation_cfg_list=[
-                    ArticulationContactFilterCfg(
-                        articulation_uid="robot",
-                        link_name_list=list(G1_FOOT_LINK_NAMES),
-                    )
-                ],
+                uid="ball_backboard_contact",
+                rigid_uid_list=["basketball", "backboard"],
                 filter_need_both_actor=True,
-                max_contacts_per_env=64,
+                max_contacts_per_env=32,
             )
         )
-
-    cameras: dict[str, Camera] = {}
-    if sim.has_native_renderer:
-        if cfg.enable_broadcast_camera:
-            fx = cfg.camera_width * 0.68
-            cameras["broadcast"] = sim.add_sensor(
-                CameraCfg(
-                    uid="broadcast",
-                    width=cfg.camera_width,
-                    height=cfg.camera_height,
-                    near=0.05,
-                    far=40.0,
-                    intrinsics=(
-                        fx,
-                        fx,
-                        cfg.camera_width * 0.5,
-                        cfg.camera_height * 0.5,
-                    ),
-                    enable_color=True,
-                    enable_depth=False,
-                    extrinsics=CameraCfg.ExtrinsicsCfg(
-                        eye=(-5.2, -5.6, 3.0),
-                        target=(-1.5, 0.0, 1.75),
-                        up=(0.0, 0.0, 1.0),
-                    ),
+        if robot is not None:
+            contact_sensors["hand_ball"] = sim.add_sensor(
+                ContactSensorCfg(
+                    uid="hand_ball_contact",
+                    rigid_uid_list=["basketball"],
+                    articulation_cfg_list=[
+                        ArticulationContactFilterCfg(
+                            articulation_uid="robot",
+                            link_name_list=list(G1_HAND_LINK_NAMES),
+                        )
+                    ],
+                    filter_need_both_actor=True,
+                    max_contacts_per_env=64,
                 )
             )
-        if cfg.enable_closeup_camera:
-            fx = cfg.camera_width * 0.85
-            cameras["rim_cam"] = sim.add_sensor(
-                CameraCfg(
-                    uid="rim_cam",
-                    width=cfg.camera_width,
-                    height=cfg.camera_height,
-                    near=0.05,
-                    far=30.0,
-                    intrinsics=(
-                        fx,
-                        fx,
-                        cfg.camera_width * 0.5,
-                        cfg.camera_height * 0.5,
-                    ),
-                    enable_color=True,
-                    enable_depth=False,
-                    extrinsics=CameraCfg.ExtrinsicsCfg(
-                        eye=(-2.2, -2.4, 3.45),
-                        target=(0.05, 0.0, 3.05),
-                        up=(0.0, 0.0, 1.0),
-                    ),
-                )
-            )
-        if cfg.enable_onboard_camera and robot is not None:
-            # Wide-angle (~88 deg HFOV) onboard RGB camera mounted on G1 head height,
-            # pitched upward so the full backboard and rim remain in view even at 2.2 m.
-            fx = cfg.onboard_camera_width * 0.52
-            cameras["onboard_rgb"] = sim.add_sensor(
-                CameraCfg(
-                    uid="onboard_rgb",
-                    width=cfg.onboard_camera_width,
-                    height=cfg.onboard_camera_height,
-                    near=0.05,
-                    far=30.0,
-                    intrinsics=(
-                        fx,
-                        fx,
-                        cfg.onboard_camera_width * 0.5,
-                        cfg.onboard_camera_height * 0.5,
-                    ),
-                    enable_color=True,
-                    enable_depth=False,
-                    extrinsics=CameraCfg.ExtrinsicsCfg(
-                        parent="robot/torso_link",
-                        eye=(0.09, 0.0, 0.44),
-                        target=(2.2, 0.0, 2.05),
-                        up=(0.0, 0.0, 1.0),
-                    ),
+            contact_sensors["foot_ground"] = sim.add_sensor(
+                ContactSensorCfg(
+                    uid="foot_ground_contact",
+                    rigid_uid_list=["court_floor"],
+                    articulation_cfg_list=[
+                        ArticulationContactFilterCfg(
+                            articulation_uid="robot",
+                            link_name_list=list(G1_FOOT_LINK_NAMES),
+                        )
+                    ],
+                    filter_need_both_actor=True,
+                    max_contacts_per_env=64,
                 )
             )
 
-    sim.prepare()
-    diagnostics = dict(sim.spawn_result.get_solver_diagnostics())
-    default_qpos = torch.tensor(
-        default_qpos_list, dtype=torch.float32, device=sim.device
-    )
+        cameras: dict[str, Camera] = {}
+        if sim.has_native_renderer:
+            if cfg.enable_broadcast_camera:
+                fx = cfg.camera_width * 0.68
+                cameras["broadcast"] = sim.add_sensor(
+                    CameraCfg(
+                        uid="broadcast",
+                        width=cfg.camera_width,
+                        height=cfg.camera_height,
+                        near=0.05,
+                        far=40.0,
+                        intrinsics=(
+                            fx,
+                            fx,
+                            cfg.camera_width * 0.5,
+                            cfg.camera_height * 0.5,
+                        ),
+                        enable_color=True,
+                        enable_depth=False,
+                        extrinsics=CameraCfg.ExtrinsicsCfg(
+                            eye=(-5.2, -5.6, 3.0),
+                            target=(-1.5, 0.0, 1.75),
+                            up=(0.0, 0.0, 1.0),
+                        ),
+                    )
+                )
+            if cfg.enable_closeup_camera:
+                fx = cfg.camera_width * 0.85
+                cameras["rim_cam"] = sim.add_sensor(
+                    CameraCfg(
+                        uid="rim_cam",
+                        width=cfg.camera_width,
+                        height=cfg.camera_height,
+                        near=0.05,
+                        far=30.0,
+                        intrinsics=(
+                            fx,
+                            fx,
+                            cfg.camera_width * 0.5,
+                            cfg.camera_height * 0.5,
+                        ),
+                        enable_color=True,
+                        enable_depth=False,
+                        extrinsics=CameraCfg.ExtrinsicsCfg(
+                            eye=(-2.2, -2.4, 3.45),
+                            target=(0.05, 0.0, 3.05),
+                            up=(0.0, 0.0, 1.0),
+                        ),
+                    )
+                )
+            if cfg.enable_onboard_camera and robot is not None:
+                # Wide-angle (~88 deg HFOV) onboard RGB camera mounted on G1 head height,
+                # pitched upward so the full backboard and rim remain in view even at 2.2 m.
+                fx = cfg.onboard_camera_width * 0.52
+                cameras["onboard_rgb"] = sim.add_sensor(
+                    CameraCfg(
+                        uid="onboard_rgb",
+                        width=cfg.onboard_camera_width,
+                        height=cfg.onboard_camera_height,
+                        near=0.05,
+                        far=30.0,
+                        intrinsics=(
+                            fx,
+                            fx,
+                            cfg.onboard_camera_width * 0.5,
+                            cfg.onboard_camera_height * 0.5,
+                        ),
+                        enable_color=True,
+                        enable_depth=False,
+                        extrinsics=CameraCfg.ExtrinsicsCfg(
+                            parent="robot/torso_link",
+                            eye=(0.09, 0.0, 0.44),
+                            target=(2.2, 0.0, 2.05),
+                            up=(0.0, 0.0, 1.0),
+                        ),
+                    )
+                )
 
-    return DiffShotSceneHandles(
-        cfg=cfg,
-        sim=sim,
-        floor=floor,
-        basketball=basketball,
-        rim=rim,
-        backboard=backboard,
-        robot=robot,
-        joint_names=joint_names,
-        default_qpos=default_qpos,
-        visuals=visuals,
-        cameras=cameras,
-        contact_sensors=contact_sensors,
-        solver_diagnostics=diagnostics,
-    )
+        sim.prepare()
+        diagnostics = dict(sim.spawn_result.get_solver_diagnostics())
+        default_qpos = torch.tensor(
+            default_qpos_list, dtype=torch.float32, device=sim.device
+        )
+
+        return DiffShotSceneHandles(
+            cfg=cfg,
+            sim=sim,
+            floor=floor,
+            basketball=basketball,
+            rim=rim,
+            backboard=backboard,
+            robot=robot,
+            joint_names=joint_names,
+            default_qpos=default_qpos,
+            visuals=visuals,
+            cameras=cameras,
+            contact_sensors=contact_sensors,
+            solver_diagnostics=diagnostics,
+        )
+    except Exception:
+        sim.close()
+        raise

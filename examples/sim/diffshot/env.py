@@ -78,31 +78,35 @@ class DiffShotBasketballEnv:
             self.cfg, visualization=visualization
         )
         self.sim = self.handles.sim
-        self.device = torch.device(self.sim.device)
-        self.num_envs = self.cfg.num_envs
-        self.hoop = self.cfg.hoop
-        self.score_tracker = ShotScoreTracker(
-            self.num_envs, self.hoop, device=self.device
-        )
-        self._rim_center = torch.tensor(
-            self.hoop.rim_center, dtype=torch.float32, device=self.device
-        )
-        self._hold_qpos: torch.Tensor | None = None
-        if self.handles.robot is not None:
-            self._hold_qpos = self.handles.default_qpos.unsqueeze(0).repeat(
-                self.num_envs, 1
+        try:
+            self.device = torch.device(self.sim.device)
+            self.num_envs = self.cfg.num_envs
+            self.hoop = self.cfg.hoop
+            self.score_tracker = ShotScoreTracker(
+                self.num_envs, self.hoop, device=self.device
             )
-            self._posture_cache: dict[str, torch.Tensor] = {
-                name: torch.tensor(
-                    make_g1_posture_qpos(self.handles.joint_names, name),  # type: ignore[arg-type]
-                    dtype=torch.float32,
-                    device=self.device,
+            self._rim_center = torch.tensor(
+                self.hoop.rim_center, dtype=torch.float32, device=self.device
+            )
+            self._hold_qpos: torch.Tensor | None = None
+            if self.handles.robot is not None:
+                self._hold_qpos = self.handles.default_qpos.unsqueeze(0).repeat(
+                    self.num_envs, 1
                 )
-                for name in ("standing", "ready_shoot", "catch")
-            }
-        else:
-            self._posture_cache = {}
-        self.step_count = 0
+                self._posture_cache: dict[str, torch.Tensor] = {
+                    name: torch.tensor(
+                        make_g1_posture_qpos(self.handles.joint_names, name),  # type: ignore[arg-type]
+                        dtype=torch.float32,
+                        device=self.device,
+                    )
+                    for name in ("standing", "ready_shoot", "catch")
+                }
+            else:
+                self._posture_cache = {}
+            self.step_count = 0
+        except Exception:
+            self.sim.close()
+            raise
 
     def close(self) -> None:
         """Close the underlying simulation manager and release native resources."""
@@ -332,6 +336,7 @@ class DiffShotBasketballEnv:
         joint_targets: torch.Tensor | None = None,
         *,
         render_final_step: bool = False,
+        clamp_target_qpos: bool = True,
     ) -> DiffShotStepTelemetry:
         """Advance one 50 Hz DexUni control step and return batched telemetry."""
         robot = self.handles.robot
@@ -339,7 +344,9 @@ class DiffShotBasketballEnv:
             targets = self._hold_qpos if joint_targets is None else joint_targets
             if targets is not None:
                 robot.set_qpos(
-                    targets.to(device=self.device, dtype=torch.float32), target=True
+                    targets.to(device=self.device, dtype=torch.float32),
+                    target=True,
+                    clamp_target_qpos=clamp_target_qpos,
                 )
 
         self.sim.update(step=1, render_final_step=render_final_step)

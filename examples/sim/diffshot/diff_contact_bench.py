@@ -433,30 +433,53 @@ def _run_independent_parity_and_rim_replay(
         traj_np = np.asarray(traj)
         vels_np = np.asarray(vels)
 
+    return {
+        "parity_all_passed": bool(parity.all_passed),
+        "parity_pos_err_m": float(parity.max_pos_err_m),
+        "parity_vel_err_m_s": float(parity.max_vel_err_m_s),
+        **_summarize_hollow_rim_replay(traj_np, vels_np, rep_vel, hoop),
+    }
+
+
+def _summarize_hollow_rim_replay(
+    traj_np: np.ndarray,
+    vels_np: np.ndarray,
+    rep_vel: np.ndarray,
+    hoop: HoopGeometryCfg,
+) -> dict[str, Any]:
+    """Summarize descending rim-plane crossing, clearance, and pure-swish status."""
     z = traj_np[:, 2]
-    hits = np.flatnonzero((z[:-1] >= RIM_Z) & (z[1:] < RIM_Z))
+    rim_x, rim_y, rim_z = (
+        float(hoop.rim_center[0]),
+        float(hoop.rim_center[1]),
+        float(hoop.rim_center[2]),
+    )
+    hits = np.flatnonzero((z[:-1] >= rim_z) & (z[1:] < rim_z))
     if len(hits) == 0:
         raise RuntimeError("Independent DexUni flight replay did not cross rim plane.")
     c_idx = int(hits[0])
-    alpha = (RIM_Z - z[c_idx]) / (z[c_idx + 1] - z[c_idx])
+    alpha = (rim_z - z[c_idx]) / (z[c_idx + 1] - z[c_idx])
     p_cross = (1.0 - alpha) * traj_np[c_idx] + alpha * traj_np[c_idx + 1]
     v_cross = (1.0 - alpha) * vels_np[c_idx] + alpha * vels_np[c_idx + 1]
-    dr_mm = float(math.hypot(p_cross[0] - RIM_X, p_cross[1]) * 1000.0)
+    dr_mm = float(math.hypot(p_cross[0] - rim_x, p_cross[1] - rim_y) * 1000.0)
     entry_deg = float(
         math.degrees(math.atan2(-v_cross[2], math.hypot(v_cross[0], v_cross[1])))
     )
     min_clear_mm = compute_min_rim_clearance_m(traj_np, hoop) * 1000.0
     dvx = float(abs(vels_np[min(c_idx + 15, len(vels_np) - 1), 0] - rep_vel[0]))
-
+    max_swish_dr_mm = max(0.0, (hoop.rim_inner_radius - hoop.ball_radius) * 1000.0)
+    downward_through_rim = bool(
+        dr_mm < max_swish_dr_mm and entry_deg > 0.0 and min_clear_mm > 0.0
+    )
     return {
-        "parity_all_passed": bool(parity.all_passed),
-        "parity_pos_err_m": float(parity.max_pos_err_m),
-        "parity_vel_err_m_s": float(parity.max_vel_err_m_s),
         "hollow_rim_crossing_radial_err_mm": round(dr_mm, 3),
         "hollow_rim_entry_angle_deg": round(entry_deg, 2),
         "hollow_rim_apex_z_m": round(float(z.max()), 3),
         "hollow_rim_min_clearance_mm": round(min_clear_mm, 2),
-        "hollow_rim_pure_swish_zero_rim_touch": bool(dvx < 1e-3 and min_clear_mm > 0.0),
+        "hollow_rim_downward_through_rim": downward_through_rim,
+        "hollow_rim_pure_swish_zero_rim_touch": bool(
+            downward_through_rim and dvx < 1e-3
+        ),
         "hollow_rim_dvx_after_crossing_m_s": round(dvx, 6),
     }
 

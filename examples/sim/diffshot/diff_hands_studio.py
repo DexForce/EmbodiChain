@@ -129,6 +129,7 @@ from .scene import (
 )
 from .scoring import (
     HoopGeometryCfg,
+    SHOT_TYPE_NONE,
     SHOT_TYPE_SWISH,
     ShotScoreTracker,
     compute_min_rim_clearance_m,
@@ -317,16 +318,14 @@ def _extract_trimesh_pbr(
     return rgba, m_out, r_out
 
 
-def _bake_frozen_urdf_hand_usd(
+def _compute_urdf_hand_cache_sig(
     urdf_path: Path,
-    out_usda: Path,
-    *,
     joint_positions: Mapping[str, float],
     contact_link_suffixes: frozenset[str],
-) -> Path:
-    """Bake a URDF hand into a wrist-child USD Xform with full visuals and core convex colliders."""
-    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
-
+    *,
+    robot_el: ET.Element | None = None,
+) -> str:
+    """Compute a content-addressed cache key covering URDF XML, pose, and all referenced meshes."""
     sig_hash = hashlib.sha256()
     sig_hash.update(_USD_BAKER_VERSION.encode("utf-8"))
     sig_hash.update(urdf_path.read_bytes())
@@ -341,14 +340,54 @@ def _bake_frozen_urdf_hand_usd(
             sort_keys=True,
         ).encode("utf-8")
     )
-    sig = sig_hash.hexdigest()[:16]
-    sig_path = out_usda.with_suffix(out_usda.suffix + ".sig")
-    if out_usda.exists() and sig_path.exists() and sig_path.read_text().strip() == sig:
-        return out_usda
+    if robot_el is None:
+        robot_el = ET.parse(urdf_path).getroot()
+    urdf_dir = urdf_path.parent
+    mesh_refs: dict[str, Path] = {}
+    for link_el in robot_el.findall("link"):
+        for tag in ("visual", "collision"):
+            for elem in link_el.findall(tag):
+                geom_el = elem.find("geometry")
+                mesh_el = geom_el.find("mesh") if geom_el is not None else None
+                if mesh_el is None or not mesh_el.get("filename"):
+                    continue
+                raw_fn = mesh_el.attrib["filename"]
+                mesh_refs[raw_fn] = (urdf_dir / raw_fn).resolve()
+    for raw_fn in sorted(mesh_refs):
+        m_path = mesh_refs[raw_fn]
+        sig_hash.update(raw_fn.encode("utf-8"))
+        sig_hash.update(b"\x00")
+        if m_path.is_file():
+            sig_hash.update(m_path.read_bytes())
+        else:
+            sig_hash.update(b"<missing>")
+        sig_hash.update(b"\x00")
+    return sig_hash.hexdigest()[:16]
+
+
+def _bake_frozen_urdf_hand_usd(
+    urdf_path: Path,
+    out_usda: Path,
+    *,
+    joint_positions: Mapping[str, float],
+    contact_link_suffixes: frozenset[str],
+) -> Path:
+    """Bake a URDF hand into a wrist-child USD Xform with full visuals and core convex colliders."""
+    from pxr import Gf, Sdf, Usd, UsdGeom, UsdPhysics, UsdShade
 
     tree = ET.parse(urdf_path)
     robot_el = tree.getroot()
     urdf_dir = urdf_path.parent
+
+    sig = _compute_urdf_hand_cache_sig(
+        urdf_path,
+        joint_positions,
+        contact_link_suffixes,
+        robot_el=robot_el,
+    )
+    sig_path = out_usda.with_suffix(out_usda.suffix + ".sig")
+    if out_usda.exists() and sig_path.exists() and sig_path.read_text().strip() == sig:
+        return out_usda
 
     links: dict[str, ET.Element] = {
         el.attrib["name"]: el for el in robot_el.findall("link")
@@ -890,6 +929,7 @@ def optimize_and_validate_hand_variant(
             BSplineTrajectorySpec(
                 num_steps=horizon_steps,
                 num_knots=NUM_KNOTS,
+                start_repeat=2,
                 end_repeat=2,
                 pin_start_indices=(0, 1, 2),
             ),
@@ -944,7 +984,7 @@ def optimize_and_validate_hand_variant(
             bv_prev2 = view.qvel(st_prev2)[:, dball : dball + 3]
             bv_prev = view.qvel(st_prev)[:, dball : dball + 3]
             bv_last = view.qvel(st_last)[:, dball : dball + 3]
-            bw_last = view.qvel(st_last)[:, dball + 3 : dball + 6]
+            _, bw_last = view.body_velocities(st_last, "basketball")
             lh_last, _ = view.body_poses(st_last, "left_wrist_yaw_link", origin=origins)
             rh_last, _ = view.body_poses(
                 st_last, "right_wrist_yaw_link", origin=origins
@@ -1020,8 +1060,25 @@ def optimize_and_validate_hand_variant(
         )
         elapsed_opt = time.perf_counter() - t0
         assert res.best_controls is not None and res.snapshot_controls is not None
+        valid_mask_np = res.valid_mask.detach().cpu().numpy().astype(bool)
         best_controls = res.best_controls.detach().cpu().numpy().astype(np.float32)
-        iter0_controls = np.asarray(res.snapshot_controls[0], dtype=np.float32)
+        iter0_controls = np.asarray(res.snapshot_controls[0], dtype=np.float32).copy()
+        iter0_finite = np.isfinite(iter0_controls).all(axis=(-2, -1))
+        best_finite = np.isfinite(best_controls).all(axis=(-2, -1))
+        valid_mask_np = valid_mask_np & best_finite
+        if (
+            (not bool(valid_mask_np.all()))
+            or (not bool(best_finite.all()))
+            or (not bool(iter0_finite.all()))
+        ):
+            with torch.no_grad():
+                warm_ctrl, _ = _decode(u_init)
+            warm_np = warm_ctrl.detach().cpu().numpy().astype(np.float32)
+            bad_best = ~valid_mask_np
+            if bool(bad_best.any()):
+                best_controls[bad_best] = warm_np[bad_best]
+            if not bool(iter0_finite.all()):
+                iter0_controls[~iter0_finite] = warm_np[~iter0_finite]
         best_opt_vel = (
             res.best_metrics["opt_vel"].detach().cpu().numpy().astype(np.float32)
         )
@@ -1206,20 +1263,40 @@ def optimize_and_validate_hand_variant(
                     if score_steps[idx_e] < 0:
                         score_steps[idx_e] = stp + 1
 
+            phase_valid = valid_mask_np if phase_name == "best" else iter0_finite
+            scored_arr = tracker.scored.detach().cpu().numpy() & phase_valid
+            shot_type_arr = np.where(
+                phase_valid,
+                tracker.shot_type.detach().cpu().numpy(),
+                SHOT_TYPE_NONE,
+            )
+            score_steps[~phase_valid] = -1
+            rad_arr = np.where(
+                phase_valid,
+                tracker.crossing_radial_error.detach().cpu().numpy(),
+                np.nan,
+            )
+            ang_arr = np.where(
+                phase_valid,
+                tracker.entry_angle_deg.detach().cpu().numpy(),
+                np.nan,
+            )
             replays[phase_name] = {
                 "qpos": rec_q,
                 "ball": rec_b,
                 "ball_vel": rec_bv,
-                "scored": tracker.scored.detach().cpu().numpy(),
-                "shot_type": tracker.shot_type.detach().cpu().numpy(),
+                "scored": scored_arr,
+                "shot_type": shot_type_arr,
                 "score_step": score_steps,
-                "radial_error_m": tracker.crossing_radial_error.detach().cpu().numpy(),
-                "entry_angle_deg": tracker.entry_angle_deg.detach().cpu().numpy(),
+                "radial_error_m": rad_arr,
+                "entry_angle_deg": ang_arr,
             }
 
     best_b = 0
     best_rank = (99, 999.0)
     for b in range(num_envs):
+        if not bool(valid_mask_np[b]):
+            continue
         is_swish = int(replays["best"]["shot_type"][b]) == SHOT_TYPE_SWISH
         scored = bool(replays["best"]["scored"][b])
         dr = float(replays["best"]["radial_error_m"][b])
@@ -1231,13 +1308,21 @@ def optimize_and_validate_hand_variant(
             best_rank = rank
             best_b = b
 
+    selected_valid = bool(valid_mask_np[best_b])
     rb_best = replays["best"]["ball"][:, best_b]
     rbv_best = replays["best"]["ball_vel"][:, best_b]
     min_clear_mm = float(compute_min_rim_clearance_m(rb_best[:, :3], hoop)) * 1000.0
-    exp_vel = rot_z @ best_opt_vel[best_b]
-    parity_v = float(np.linalg.norm(rbv_best[horizon_steps] - exp_vel))
-    exp_pos = np.array([rx, ry, PELVIS_HEIGHT_M]) + rot_z @ best_opt_pos[best_b]
-    parity_p = float(np.linalg.norm(rb_best[horizon_steps, :3] - exp_pos))
+    parity_v: float | None = None
+    parity_p: float | None = None
+    if (
+        selected_valid
+        and bool(np.isfinite(best_opt_vel[best_b]).all())
+        and bool(np.isfinite(best_opt_pos[best_b]).all())
+    ):
+        exp_vel = rot_z @ best_opt_vel[best_b]
+        parity_v = float(np.linalg.norm(rbv_best[horizon_steps] - exp_vel))
+        exp_pos = np.array([rx, ry, PELVIS_HEIGHT_M]) + rot_z @ best_opt_pos[best_b]
+        parity_p = float(np.linalg.norm(rb_best[horizon_steps, :3] - exp_pos))
 
     def _clean_metric(val: float, scale: float = 1.0) -> float | None:
         v = float(val) * scale
@@ -1255,7 +1340,10 @@ def optimize_and_validate_hand_variant(
         },
         "opt_time_s": round(elapsed_opt, 2),
         "opt_iters": num_iters,
+        "valid_mask": valid_mask_np.tolist(),
+        "valid_count": int(valid_mask_np.sum()),
         "selected_seed": best_b,
+        "selected_seed_valid": selected_valid,
         "iter0": {
             "scored": bool(replays["iter0"]["scored"][best_b]),
             "radial_error_cm": _clean_metric(
@@ -1263,6 +1351,7 @@ def optimize_and_validate_hand_variant(
             ),
         },
         "best": {
+            "opt_valid": selected_valid,
             "scored": bool(replays["best"]["scored"][best_b]),
             "swish": int(replays["best"]["shot_type"][best_b]) == SHOT_TYPE_SWISH,
             "score_step": int(replays["best"]["score_step"][best_b]),
@@ -2195,9 +2284,24 @@ def render_hand_studio_demo(
         if best_info["entry_angle_deg"] is not None
         else "N/A"
     )
+    is_swish_best = bool(best_info.get("swish"))
+    is_scored_best = bool(best_info.get("scored"))
+    contact_note = (
+        "zero rim/board touch"
+        if is_swish_best
+        else ("made shot" if is_scored_best else "no qualifying swish")
+    )
     swish_sub = (
         f"Radial error {rad_str} · entry {ang_str} · "
-        f"rim clearance {best_info['min_rim_clearance_mm']:.1f} mm · zero rim/board touch"
+        f"rim clearance {best_info['min_rim_clearance_mm']:.1f} mm · {contact_note}"
+    )
+    arc_badge = (
+        "PURE SWISH" if is_swish_best else ("MADE SHOT" if is_scored_best else "MISS")
+    )
+    arc_badge_color = (
+        (46, 232, 148)
+        if is_swish_best
+        else ((255, 205, 75) if is_scored_best else (245, 92, 86))
     )
 
     hoop = HoopGeometryCfg()
@@ -2205,7 +2309,8 @@ def render_hand_studio_demo(
     sign_cache = output_dir / "studio_textures"
 
     t0 = time.perf_counter()
-    sim_a = SimulationManager(
+    beats_frames: dict[str, list[np.ndarray]] = {"beat1": [], "beat2": [], "beat3": []}
+    with SimulationManager(
         SimulationManagerCfg(
             width=width,
             height=height,
@@ -2224,57 +2329,59 @@ def render_hand_studio_demo(
             ),
             render_cfg=build_max_quality_studio_rt_cfg(spp=spp, exposure=0.96),
         )
-    )
-    add_performance_studio_lighting(sim_a)
-    add_performance_studio_visuals(
-        sim_a, hoop, textures=textures, cache_dir=sign_cache, include_static_net=True
-    )
-    robot_a = sim_a.add_robot(
-        RobotCfg(
-            uid="unitree_g1",
-            fpath=g1_path,
-            build_pk_chain=False,
-            init_pos=robot_pos,
-            init_rot=(0.0, 0.0, robot_yaw_deg),
-            control_parts={"locomotion": list(joint_names)},
-            asset_physics_mode="overlay",
-            root_props=ArticulationRootPropertiesCfg(
-                fixed_base=True, self_collision_enabled=False
-            ),
+    ) as sim_a:
+        add_performance_studio_lighting(sim_a)
+        add_performance_studio_visuals(
+            sim_a,
+            hoop,
+            textures=textures,
+            cache_dir=sign_cache,
+            include_static_net=True,
         )
-    )
-    mat_ball = build_basketball_material(uid="hero_ball_mat_a", textures=textures)
-    ball_a = sim_a.add_visual_object(
-        VisualObjectCfg(
-            uid="basketball",
-            init_pos=tuple(float(v) for v in ball_best[0, :3]),
-            shape=SphereCfg(
-                radius=hoop.ball_radius, resolution=48, visual_material=mat_ball
-            ),
+        robot_a = sim_a.add_robot(
+            RobotCfg(
+                uid="unitree_g1",
+                fpath=g1_path,
+                build_pk_chain=False,
+                init_pos=robot_pos,
+                init_rot=(0.0, 0.0, robot_yaw_deg),
+                control_parts={"locomotion": list(joint_names)},
+                asset_physics_mode="overlay",
+                root_props=ArticulationRootPropertiesCfg(
+                    fixed_base=True, self_collision_enabled=False
+                ),
+            )
         )
-    )
-    fx = width * 0.72
-    cam_a = sim_a.add_sensor(
-        CameraCfg(
-            uid="cam_a",
-            width=width,
-            height=height,
-            near=0.05,
-            far=60.0,
-            intrinsics=(fx, fx, width * 0.5, height * 0.5),
-            enable_color=True,
-            enable_depth=False,
-            extrinsics=CameraCfg.ExtrinsicsCfg(
-                eye=(-3.15, -6.25, 1.92),
-                target=(-0.72, -0.15, 1.88),
-                up=(0.0, 0.0, 1.0),
-            ),
+        mat_ball = build_basketball_material(uid="hero_ball_mat_a", textures=textures)
+        ball_a = sim_a.add_visual_object(
+            VisualObjectCfg(
+                uid="basketball",
+                init_pos=tuple(float(v) for v in ball_best[0, :3]),
+                shape=SphereCfg(
+                    radius=hoop.ball_radius, resolution=48, visual_material=mat_ball
+                ),
+            )
         )
-    )
-    sim_a.prepare()
+        fx = width * 0.72
+        cam_a = sim_a.add_sensor(
+            CameraCfg(
+                uid="cam_a",
+                width=width,
+                height=height,
+                near=0.05,
+                far=60.0,
+                intrinsics=(fx, fx, width * 0.5, height * 0.5),
+                enable_color=True,
+                enable_depth=False,
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=(-3.15, -6.25, 1.92),
+                    target=(-0.72, -0.15, 1.88),
+                    up=(0.0, 0.0, 1.0),
+                ),
+            )
+        )
+        sim_a.prepare()
 
-    beats_frames: dict[str, list[np.ndarray]] = {"beat1": [], "beat2": [], "beat3": []}
-    with sim_a:
         dev = torch.device(sim_a.device)
         dcam = DirectorCamera(cam_a, width, height)
         zero_q = torch.zeros((1, robot_a.dof), dtype=torch.float32, device=dev)
@@ -2377,8 +2484,8 @@ def render_hand_studio_demo(
                     title=f"AFTER DEXUNI ADJOINT · FULL ARC ({info['spot']['label']})",
                     subtitle=swish_sub,
                     hand_badge=hand_badge,
-                    status_badge="PURE SWISH",
-                    status_color=(46, 232, 148),
+                    status_badge=arc_badge,
+                    status_color=arc_badge_color,
                     hand_accent=hand_accent,
                 )
             )
@@ -2391,7 +2498,8 @@ def render_hand_studio_demo(
         np.float32
     )
 
-    sim_b = SimulationManager(
+    beat4_frames: list[np.ndarray] = []
+    with SimulationManager(
         SimulationManagerCfg(
             width=width,
             height=height,
@@ -2419,51 +2527,57 @@ def render_hand_studio_demo(
             ),
             render_cfg=build_max_quality_studio_rt_cfg(spp=spp, exposure=0.96),
         )
-    )
-    add_performance_studio_lighting(sim_b)
-    add_performance_studio_visuals(
-        sim_b, hoop, textures=textures, cache_dir=sign_cache, include_static_net=False
-    )
-    phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
-    sim_b.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
-    mat_ball_b = build_basketball_material(uid="hero_ball_mat_b", textures=textures)
-    ball_b = sim_b.add_rigid_object(
-        RigidObjectCfg(
-            uid="hero_basketball",
-            body_type="dynamic",
-            init_pos=tuple(p0.tolist()),
-            shape=SphereCfg(
-                radius=hoop.ball_radius, resolution=48, visual_material=mat_ball_b
-            ),
-            attrs=RigidBodyPhysicsCfg(
-                mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
-                collision_props=NewtonCollisionPropertiesCfg(margin=0.001, gap=0.002),
-                material_props=NewtonRigidBodyMaterialCfg(
-                    dynamic_friction=0.45, ke=2.5e4, kd=200.0
+    ) as sim_b:
+        add_performance_studio_lighting(sim_b)
+        add_performance_studio_visuals(
+            sim_b,
+            hoop,
+            textures=textures,
+            cache_dir=sign_cache,
+            include_static_net=False,
+        )
+        phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
+        sim_b.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
+        mat_ball_b = build_basketball_material(uid="hero_ball_mat_b", textures=textures)
+        ball_b = sim_b.add_rigid_object(
+            RigidObjectCfg(
+                uid="hero_basketball",
+                body_type="dynamic",
+                init_pos=tuple(p0.tolist()),
+                shape=SphereCfg(
+                    radius=hoop.ball_radius, resolution=48, visual_material=mat_ball_b
                 ),
-            ),
+                attrs=RigidBodyPhysicsCfg(
+                    mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
+                    collision_props=NewtonCollisionPropertiesCfg(
+                        margin=0.001, gap=0.002
+                    ),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        dynamic_friction=0.45, ke=2.5e4, kd=200.0
+                    ),
+                ),
+            )
         )
-    )
-    add_deformable_cable_net(sim_b, hoop)
-    cam_b = sim_b.add_sensor(
-        CameraCfg(
-            uid="cam_b",
-            width=width,
-            height=height,
-            near=0.05,
-            far=60.0,
-            intrinsics=(fx, fx, width * 0.5, height * 0.5),
-            enable_color=True,
-            enable_depth=False,
-            extrinsics=CameraCfg.ExtrinsicsCfg(
-                eye=(-1.25, -1.25, 3.16), target=(0.04, 0.0, 2.88), up=(0.0, 0.0, 1.0)
-            ),
+        add_deformable_cable_net(sim_b, hoop)
+        cam_b = sim_b.add_sensor(
+            CameraCfg(
+                uid="cam_b",
+                width=width,
+                height=height,
+                near=0.05,
+                far=60.0,
+                intrinsics=(fx, fx, width * 0.5, height * 0.5),
+                enable_color=True,
+                enable_depth=False,
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=(-1.25, -1.25, 3.16),
+                    target=(0.04, 0.0, 2.88),
+                    up=(0.0, 0.0, 1.0),
+                ),
+            )
         )
-    )
-    sim_b.prepare()
+        sim_b.prepare()
 
-    beat4_frames: list[np.ndarray] = []
-    with sim_b:
         dev = torch.device(sim_b.device)
         dcam = DirectorCamera(cam_b, width, height)
         ball_b.set_local_pose(
@@ -2511,11 +2625,15 @@ def render_hand_studio_demo(
             beat4_frames.append(
                 _draw_broadcast_hud(
                     rgb,
-                    title="0.25× BULLET-TIME SWISH · LIVE 240 Hz DEFORMABLE CABLE NET",
+                    title=(
+                        "0.25× BULLET-TIME SWISH · LIVE 240 Hz DEFORMABLE CABLE NET"
+                        if is_swish_best
+                        else "0.25× BULLET-TIME REPLAY · LIVE 240 Hz DEFORMABLE CABLE NET"
+                    ),
                     subtitle=f"12× DexUni CableObject net · {swish_sub}",
                     hand_badge=hand_badge,
-                    status_badge="SWISH!",
-                    status_color=(46, 232, 148),
+                    status_badge="SWISH!" if is_swish_best else arc_badge,
+                    status_color=arc_badge_color,
                     hand_accent=hand_accent,
                 )
             )

@@ -548,6 +548,21 @@ def _compute_stable_overhead_loss(
     return total, metrics
 
 
+def _rank_repair_spot(
+    row: dict[str, Any], *, opt_valid: bool = True
+) -> tuple[int, float]:
+    """Rank a spot replay outcome for repair selection (lower is better)."""
+    if not opt_valid:
+        return (3, float("inf"))
+    dr = row.get("crossing_radial_error_m")
+    if row.get("shot_type") == "SWISH":
+        return (0, float(dr) if dr is not None else float("inf"))
+    if row.get("scored"):
+        return (1, float(dr) if dr is not None else float("inf"))
+    min_d = row.get("min_rim_dist_m")
+    return (2, float(min_d) if min_d is not None else float("inf"))
+
+
 def run_overhead_16spot_optimization(
     spots: tuple[DiffShotSpot, ...] = OVERHEAD_16_SPOTS,
     *,
@@ -561,6 +576,10 @@ def run_overhead_16spot_optimization(
     output_dir: Path,
 ) -> dict[str, Any]:
     """Optimize 16 diverse half-court overhead jump shots simultaneously via DexUni adjoint."""
+    if horizon_steps < 3:
+        raise ValueError(
+            f"horizon_steps must be >= 3 to evaluate tail_states=3, got {horizon_steps}."
+        )
     output_dir.mkdir(parents=True, exist_ok=True)
     hoop = HoopGeometryCfg()
     num_envs = len(spots)
@@ -715,6 +734,7 @@ def run_overhead_16spot_optimization(
             BSplineTrajectorySpec(
                 num_steps=horizon_steps,
                 num_knots=NUM_KNOTS,
+                start_repeat=2,
                 end_repeat=2,
                 pin_start_indices=(0, 1, 2),
             ),
@@ -758,7 +778,7 @@ def run_overhead_16spot_optimization(
             bv_prev2 = view.qvel(st_prev2)[:, dball : dball + 3]
             bv_prev = view.qvel(st_prev)[:, dball : dball + 3]
             bv_last = view.qvel(st_last)[:, dball : dball + 3]
-            bw_last = view.qvel(st_last)[:, dball + 3 : dball + 6]
+            _, bw_last = view.body_velocities(st_last, "basketball")
             lh_last, _ = view.body_poses(st_last, "left_wrist_yaw_link", origin=origins)
             rh_last, _ = view.body_poses(
                 st_last, "right_wrist_yaw_link", origin=origins
@@ -902,11 +922,27 @@ def run_overhead_16spot_optimization(
         elapsed = res.elapsed_s
         assert res.best_controls is not None and res.snapshot_controls is not None
         best_traj_np = res.best_controls.detach().cpu().numpy().astype(np.float32)
-        if not bool(valid_mask_np.all()):
+        snapshot_trajs_np = np.asarray(res.snapshot_controls, dtype=np.float32).copy()
+        need_fallback = (
+            (not bool(valid_mask_np.all()))
+            or (not bool(np.isfinite(best_traj_np).all()))
+            or (not bool(np.isfinite(snapshot_trajs_np).all()))
+        )
+        if need_fallback:
             with torch.no_grad():
                 warm_ctrl, _ = _decode(u_init)
             warm_np = warm_ctrl.detach().cpu().numpy().astype(np.float32)
-            best_traj_np[~valid_mask_np] = warm_np[~valid_mask_np]
+            bad_best = (~valid_mask_np) | (
+                ~np.isfinite(best_traj_np).all(axis=(-2, -1))
+            )
+            if bool(bad_best.any()):
+                best_traj_np[bad_best] = warm_np[bad_best]
+            for s_i in range(snapshot_trajs_np.shape[0]):
+                bad_snap = ~np.isfinite(snapshot_trajs_np[s_i]).all(axis=(-2, -1))
+                if s_i == snapshot_trajs_np.shape[0] - 1:
+                    bad_snap = bad_snap | (~valid_mask_np)
+                if bool(bad_snap.any()):
+                    snapshot_trajs_np[s_i, bad_snap] = warm_np[bad_snap]
         np.savez_compressed(
             output_dir / "level1_16spots.npz",
             q0_all=np.asarray(q0_all, dtype=np.float32),
@@ -938,7 +974,7 @@ def run_overhead_16spot_optimization(
             .numpy()
             .astype(np.float32),
             snapshot_iters=np.asarray(res.snapshot_iters, dtype=np.int32),
-            snapshot_trajs=res.snapshot_controls,  # (S, 16, H, 29)
+            snapshot_trajs=snapshot_trajs_np,  # (S, N, H, 29)
         )
         meta: dict[str, Any] = {
             "shot_style": "overhead_jumpshot_v2",
@@ -979,8 +1015,21 @@ def replay_and_record_overhead_16spots(
     ball_init_pelvis = npz["ball_init_pelvis"]
     opt_vel = npz["best_opt_vel"]
     snapshot_iters = npz["snapshot_iters"].tolist()
-    snapshot_trajs = npz["snapshot_trajs"]  # (S, 16, H, 29)
+    snapshot_trajs = npz["snapshot_trajs"]  # (S, N, H, 29)
     num_snaps, num_envs, horizon_steps, _ = snapshot_trajs.shape
+    if len(spots) != num_envs:
+        raise ValueError(
+            f"Metadata spots count ({len(spots)}) does not match snapshot batch size ({num_envs})."
+        )
+    valid_mask = (
+        np.asarray(npz["valid_mask"], dtype=bool)
+        if "valid_mask" in npz
+        else np.ones(num_envs, dtype=bool)
+    )
+    if valid_mask.shape != (num_envs,):
+        raise ValueError(
+            f"valid_mask shape {valid_mask.shape} does not match batch size ({num_envs},)."
+        )
 
     hoop = HoopGeometryCfg()
     scene_cfg = DiffShotSceneCfg(hoop=hoop)
@@ -1083,6 +1132,13 @@ def replay_and_record_overhead_16spots(
         j_map = torch.tensor(
             [joint_names.index(n) for n in robot_joint_names], device=dev
         )
+        rec_waist_roll_idx = robot_joint_names.index("waist_roll_joint")
+        rec_waist_pitch_idx = robot_joint_names.index("waist_pitch_joint")
+        rec_upper_indices = [
+            robot_joint_names.index(n) for n in joint_names[UPPER_START_IDX:]
+        ]
+        cmd_waist_roll_idx = joint_names.index("waist_roll_joint")
+        cmd_waist_pitch_idx = joint_names.index("waist_pitch_joint")
 
         root_poses = np.zeros((num_envs, 7), dtype=np.float32)
         ball_poses = np.zeros((num_envs, 7), dtype=np.float32)
@@ -1118,8 +1174,14 @@ def replay_and_record_overhead_16spots(
 
         for s_idx in range(num_snaps):
             it_num = int(snapshot_iters[s_idx])
-            traj_np = snapshot_trajs[s_idx]  # (16, H, 29)
-            traj_t = torch.as_tensor(traj_np, dtype=torch.float32, device=dev)[
+            is_final_snap = s_idx == num_snaps - 1
+            traj_np = snapshot_trajs[s_idx]  # (N, H, 29)
+            snap_finite = np.isfinite(traj_np).all(axis=(-2, -1))
+            row_valid = snap_finite & valid_mask
+            traj_exec = np.array(traj_np, dtype=np.float32, copy=True)
+            if not bool(snap_finite.all()):
+                traj_exec[~snap_finite] = q0_all[None, None, :]
+            traj_t = torch.as_tensor(traj_exec, dtype=torch.float32, device=dev)[
                 ..., j_map
             ]
 
@@ -1140,7 +1202,8 @@ def replay_and_record_overhead_16spots(
             peak_z = np.zeros(num_envs, dtype=np.float32)
             min_rim_d = np.full(num_envs, 99.0, dtype=np.float32)
             rel_backspin = np.zeros(num_envs, dtype=np.float32)
-            parity_err = np.zeros(num_envs, dtype=np.float32)
+            parity_vel_err = np.full(num_envs, np.nan, dtype=np.float32)
+            parity_pos_err = np.full(num_envs, np.nan, dtype=np.float32)
 
             for step in range(total_steps):
                 tgt_q = traj_t[:, min(step, horizon_steps - 1), :]
@@ -1174,19 +1237,35 @@ def replay_and_record_overhead_16spots(
                 if step == horizon_steps - 1:
                     bv_np = bv.detach().cpu().numpy()
                     bw_np = bw.detach().cpu().numpy()
-                    has_opt_pos = "best_opt_pos" in npz
-                    opt_pos_ref = (
-                        npz["best_opt_pos"] if has_opt_pos else np.zeros_like(bp_np)
-                    )
-                    parity = verify_trajectory_parity(
-                        opt_pos_ref,
-                        opt_vel,
-                        bp_np if has_opt_pos else np.zeros_like(bp_np),
-                        bv_np,
-                        yaw_rad=yaws,
-                        replay_origin=(root_poses[:, :3] if has_opt_pos else None),
-                    )
-                    parity_err[:] = parity.vel_err_m_s.astype(np.float32)
+                    if is_final_snap and bool(row_valid.any()):
+                        has_opt_pos = "best_opt_pos" in npz
+                        valid_idx = np.flatnonzero(row_valid)
+                        opt_pos_ref = (
+                            npz["best_opt_pos"][valid_idx]
+                            if has_opt_pos
+                            else np.zeros((len(valid_idx), 3), dtype=np.float32)
+                        )
+                        parity = verify_trajectory_parity(
+                            opt_pos_ref,
+                            opt_vel[valid_idx],
+                            (
+                                bp_np[valid_idx]
+                                if has_opt_pos
+                                else np.zeros((len(valid_idx), 3), dtype=np.float32)
+                            ),
+                            bv_np[valid_idx],
+                            yaw_rad=[yaws[int(i)] for i in valid_idx],
+                            replay_origin=(
+                                root_poses[valid_idx, :3] if has_opt_pos else None
+                            ),
+                        )
+                        parity_vel_err[valid_idx] = parity.vel_err_m_s.astype(
+                            np.float32
+                        )
+                        if has_opt_pos:
+                            parity_pos_err[valid_idx] = parity.pos_err_m.astype(
+                                np.float32
+                            )
                     for i in range(num_envs):
                         cy, sy = math.cos(-yaws[i]), math.sin(-yaws[i])
                         w_loc = np.array(
@@ -1198,8 +1277,11 @@ def replay_and_record_overhead_16spots(
                         )
                         rel_backspin[i] = -float(w_loc[1])
 
-            scored = tracker.scored.cpu().numpy()
-            shot_types = tracker.shot_type.cpu().numpy()
+            scored = tracker.scored.cpu().numpy() & row_valid
+            shot_types = np.where(
+                row_valid, tracker.shot_type.cpu().numpy(), SHOT_TYPE_NONE
+            )
+            score_steps_all[s_idx, ~row_valid] = -1
             rad_err = tracker.crossing_radial_error.cpu().numpy()
             ent_ang = tracker.entry_angle_deg.cpu().numpy()
             makes = int(scored.sum())
@@ -1207,17 +1289,60 @@ def replay_and_record_overhead_16spots(
 
             spot_rows = []
             for i, spot in enumerate(spots):
-                q_i = traj_np[i]
-                wr_span = math.degrees(float(q_i[:, 13].max() - q_i[:, 13].min()))
-                wp_span = math.degrees(float(q_i[:, 14].max() - q_i[:, 14].min()))
-                tail_drift = math.degrees(
-                    float(np.abs(q_i[-1, 12:] - q_i[-5, 12:]).max())
+                rec_q_i = rec_qpos_all[s_idx, : horizon_steps + 1, i, :]
+                wr_span = math.degrees(
+                    float(
+                        rec_q_i[:, rec_waist_roll_idx].max()
+                        - rec_q_i[:, rec_waist_roll_idx].min()
+                    )
                 )
-                st_lbl = _SHOT_LABELS.get(int(shot_types[i]), "MISS")
+                wp_span = math.degrees(
+                    float(
+                        rec_q_i[:, rec_waist_pitch_idx].max()
+                        - rec_q_i[:, rec_waist_pitch_idx].min()
+                    )
+                )
+                tail_start = max(0, len(rec_q_i) - 5)
+                tail_drift = math.degrees(
+                    float(
+                        np.abs(
+                            rec_q_i[-1, rec_upper_indices]
+                            - rec_q_i[tail_start, rec_upper_indices]
+                        ).max()
+                    )
+                )
+                cmd_q_i = traj_exec[i]
+                cmd_wr_span = math.degrees(
+                    float(
+                        cmd_q_i[:, cmd_waist_roll_idx].max()
+                        - cmd_q_i[:, cmd_waist_roll_idx].min()
+                    )
+                )
+                cmd_wp_span = math.degrees(
+                    float(
+                        cmd_q_i[:, cmd_waist_pitch_idx].max()
+                        - cmd_q_i[:, cmd_waist_pitch_idx].min()
+                    )
+                )
+                st_lbl = (
+                    _SHOT_LABELS.get(int(shot_types[i]), "MISS")
+                    if row_valid[i]
+                    else "FAILED"
+                )
                 rim_clear_mm = round(
                     compute_min_rim_clearance_m(rec_ball_all[s_idx, :, i, :3], hoop)
                     * 1000.0,
                     2,
+                )
+                p_vel_val = (
+                    round(float(parity_vel_err[i]), 4)
+                    if np.isfinite(parity_vel_err[i])
+                    else None
+                )
+                p_pos_val = (
+                    round(float(parity_pos_err[i]), 5)
+                    if np.isfinite(parity_pos_err[i])
+                    else None
                 )
                 spot_rows.append(
                     {
@@ -1225,6 +1350,7 @@ def replay_and_record_overhead_16spots(
                         "label": spot.label,
                         "distance_m": spot.distance_m,
                         "azimuth_deg": spot.azimuth_deg,
+                        "opt_valid": bool(row_valid[i]),
                         "scored": bool(scored[i]),
                         "shot_type": st_lbl,
                         "score_step": int(score_steps_all[s_idx, i]),
@@ -1240,8 +1366,11 @@ def replay_and_record_overhead_16spots(
                         "backspin_rad_s": round(float(rel_backspin[i]), 2),
                         "waist_roll_span_deg": round(wr_span, 2),
                         "waist_pitch_span_deg": round(wp_span, 2),
+                        "command_waist_roll_span_deg": round(cmd_wr_span, 2),
+                        "command_waist_pitch_span_deg": round(cmd_wp_span, 2),
                         "tail_drift_deg": round(tail_drift, 2),
-                        "parity_vel_err_m_s": round(float(parity_err[i]), 4),
+                        "parity_pos_err_m": p_pos_val,
+                        "parity_vel_err_m_s": p_vel_val,
                     }
                 )
             level1_reports.append(
@@ -1254,7 +1383,7 @@ def replay_and_record_overhead_16spots(
                 }
             )
             print(
-                f"[OVERHEAD VALIDATE iter {it_num:3d}] makes={makes:2d}/16 | swishes={swishes:2d}/16",
+                f"[OVERHEAD VALIDATE iter {it_num:3d}] makes={makes:2d}/{num_envs} | swishes={swishes:2d}/{num_envs}",
                 flush=True,
             )
 
@@ -1271,11 +1400,16 @@ def replay_and_record_overhead_16spots(
             if row["entry_angle_deg"] is not None
             else "N/A"
         )
+        par_s = (
+            f"{row['parity_vel_err_m_s']:.4f}m/s"
+            if row["parity_vel_err_m_s"] is not None
+            else "N/A"
+        )
         print(
             f"  [{row['env']:2d}] {row['label']:30s} | {row['shot_type']:6s} | "
             f"dr={dr_s:7s} | entry={ea_s:7s} | apex={row['apex_z_m']:.2f}m | "
             f"spin={row['backspin_rad_s']:+5.1f} | roll={row['waist_roll_span_deg']:.2f}deg | "
-            f"parity={row['parity_vel_err_m_s']:.4f}m/s",
+            f"parity={par_s}",
             flush=True,
         )
 
@@ -1347,11 +1481,13 @@ def repair_missed_overhead_spots(
             )
             cand_owner.append(idx)
 
+    saved_horizon = int(meta.get("horizon_steps", npz["best_traj"].shape[1]))
     tmp_dir = output_dir / "_repair_tmp"
     shutil.rmtree(tmp_dir, ignore_errors=True)
     run_overhead_16spot_optimization(
         tuple(cand_spots),
         num_iters=num_iters,
+        horizon_steps=saved_horizon,
         lr=lr,
         snapshot_iters=(num_iters - 1,),
         warmstart_jitter_std=warmstart_jitter_std,
@@ -1366,22 +1502,55 @@ def repair_missed_overhead_spots(
     best_rim_err = npz["best_rim_err"].copy()
     best_opt_vel = npz["best_opt_vel"].copy()
     best_opt_spin = npz["best_opt_spin"].copy()
+    best_opt_pos = npz["best_opt_pos"].copy() if "best_opt_pos" in npz else None
     snapshot_trajs = npz["snapshot_trajs"].copy()
+    valid_mask = (
+        np.asarray(npz["valid_mask"], dtype=bool).copy()
+        if "valid_mask" in npz
+        else np.ones(len(all_spots), dtype=bool)
+    )
+    cand_valid_mask = (
+        np.asarray(cand_npz["valid_mask"], dtype=bool)
+        if "valid_mask" in cand_npz
+        else np.ones(len(cand_rows), dtype=bool)
+    )
 
+    if cand_npz["best_traj"].shape[1:] != best_traj.shape[1:]:
+        raise ValueError(
+            f"Repair candidate trajectory shape {cand_npz['best_traj'].shape[1:]} does not match "
+            f"archive best_traj shape {best_traj.shape[1:]}."
+        )
+    if cand_npz["best_traj"].shape[1:] != snapshot_trajs.shape[2:]:
+        raise ValueError(
+            f"Repair candidate trajectory shape {cand_npz['best_traj'].shape[1:]} does not match "
+            f"archive snapshot_trajs shape {snapshot_trajs.shape[2:]}."
+        )
+
+    replaced_any = False
     for idx in missed_ids:
         c_indices = [ci for ci, owner in enumerate(cand_owner) if owner == idx]
-
-        # Prefer SWISH with smallest radial error, then any make, then smallest min_rim_dist
-        def _rank(ci: int) -> tuple[int, float]:
-            r = cand_rows[ci]
-            if r["shot_type"] == "SWISH":
-                return (0, float(r["crossing_radial_error_m"] or 1.0))
-            if r["scored"]:
-                return (1, float(r["crossing_radial_error_m"] or 1.0))
-            return (2, float(r["min_rim_dist_m"]))
-
-        winner = min(c_indices, key=_rank)
+        incumbent_rank = _rank_repair_spot(
+            final_rows[idx], opt_valid=bool(valid_mask[idx])
+        )
+        winner = min(
+            c_indices,
+            key=lambda ci: _rank_repair_spot(
+                cand_rows[ci], opt_valid=bool(cand_valid_mask[ci])
+            ),
+        )
+        winner_rank = _rank_repair_spot(
+            cand_rows[winner], opt_valid=bool(cand_valid_mask[winner])
+        )
         wr = cand_rows[winner]
+        if not bool(cand_valid_mask[winner]) or not (winner_rank < incumbent_rank):
+            print(
+                f"  [REPAIR KEEP INCUMBENT spot {idx:2d}] incumbent={final_rows[idx]['shot_type']} "
+                f"(dr={final_rows[idx]['crossing_radial_error_m']}) >= best cand={winner} "
+                f"({wr['shot_type']}, dr={wr['crossing_radial_error_m']}, valid={bool(cand_valid_mask[winner])})",
+                flush=True,
+            )
+            continue
+
         print(
             f"  [REPAIR WINNER spot {idx:2d}] cand={winner} ({wr['shot_type']}, "
             f"dr={wr['crossing_radial_error_m']}, parity={wr['parity_vel_err_m_s']})",
@@ -1391,15 +1560,32 @@ def repair_missed_overhead_spots(
         best_rim_err[idx] = cand_npz["best_rim_err"][winner]
         best_opt_vel[idx] = cand_npz["best_opt_vel"][winner]
         best_opt_spin[idx] = cand_npz["best_opt_spin"][winner]
+        if best_opt_pos is not None and "best_opt_pos" in cand_npz:
+            best_opt_pos[idx] = cand_npz["best_opt_pos"][winner]
         snapshot_trajs[-1, idx] = cand_npz["best_traj"][winner]
+        valid_mask[idx] = bool(cand_valid_mask[winner])
+        replaced_any = True
+
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    if not replaced_any:
+        print(
+            "[REPAIR] No candidate improved on incumbents; archive unchanged.",
+            flush=True,
+        )
+        return report
 
     npz["best_traj"] = best_traj
     npz["best_rim_err"] = best_rim_err
     npz["best_opt_vel"] = best_opt_vel
     npz["best_opt_spin"] = best_opt_spin
+    if best_opt_pos is not None:
+        npz["best_opt_pos"] = best_opt_pos
     npz["snapshot_trajs"] = snapshot_trajs
+    npz["valid_mask"] = valid_mask
     np.savez_compressed(npz_path, **npz)
-    shutil.rmtree(tmp_dir, ignore_errors=True)
+    meta["valid_mask"] = valid_mask.tolist()
+    meta["valid_count"] = int(valid_mask.sum())
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return replay_and_record_overhead_16spots(output_dir)
 
 
@@ -1439,7 +1625,9 @@ def main(argv: list[str] | None = None) -> None:
                 sys.executable,
                 "-u",
                 "-m",
-                "examples.sim.diffshot.diff_overhead_16spot",
+                "embodichain",
+                "run-example",
+                "sim/diffshot/diff_overhead_16spot",
                 "--stage",
                 sub,
                 "--iters",

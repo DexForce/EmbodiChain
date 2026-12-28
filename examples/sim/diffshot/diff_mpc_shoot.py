@@ -287,6 +287,7 @@ def _run_g1_mpc_rollout(
             BSplineTrajectorySpec(
                 num_steps=horizon_steps,
                 num_knots=NUM_KNOTS,
+                start_repeat=2,
                 end_repeat=2,
                 pin_start_indices=(0, 1, 2),
             ),
@@ -297,6 +298,11 @@ def _run_g1_mpc_rollout(
             up_low,
             up_high,
         ).detach()
+        with torch.no_grad():
+            warm_up_all, _ = spline_param.evaluate(
+                uk_ref, start_values=u0_q, low=up_low, high=up_high
+            )
+            warm_controls_all = torch.cat([q_legs_seq, warm_up_all], dim=-1)
         init_tf = torch.tensor(
             [0.74 + 0.14 * ((s.distance_m - 2.05) / 1.10) for s in spots],
             dtype=torch.float32,
@@ -336,6 +342,8 @@ def _run_g1_mpc_rollout(
 
         plant_state = initial_state
         last_planned_suffix: torch.Tensor | None = None
+        open_loop_valid_mask = torch.zeros(num_envs, dtype=torch.bool, device=device)
+        mpc_ever_valid_mask = torch.zeros(num_envs, dtype=torch.bool, device=device)
         max_disturb_step = max(disturb_steps) if disturb_steps else -1
 
         for step in range(horizon_steps):
@@ -370,7 +378,7 @@ def _run_g1_mpc_rollout(
                     bv_prev2 = view.qvel(st_prev2)[:, dball : dball + 3]
                     bv_prev = view.qvel(st_prev)[:, dball : dball + 3]
                     bv_last = view.qvel(st_last)[:, dball : dball + 3]
-                    bw_last = view.qvel(st_last)[:, dball + 3 : dball + 6]
+                    _, bw_last = view.body_velocities(st_last, "basketball")
                     lh_last, _ = view.body_poses(
                         st_last, "left_wrist_yaw_link", origin=origins
                     )
@@ -413,17 +421,40 @@ def _run_g1_mpc_rollout(
                     obs_state, prob, num_iters=step_iters, horizon_steps=rem
                 )
                 assert res.action is not None and res.planned_controls is not None
+                tick_valid = res.valid_mask.to(device=device, dtype=torch.bool)
+                mpc_ever_valid_mask |= tick_valid
+                fallback_suffix = (
+                    last_planned_suffix[:, 1:, :]
+                    if (
+                        last_planned_suffix is not None
+                        and last_planned_suffix.shape[1] == rem + 1
+                    )
+                    else warm_controls_all[:, step : step + rem, :]
+                )
+                planned_suffix = torch.where(
+                    tick_valid.view(num_envs, 1, 1),
+                    res.planned_controls.detach(),
+                    fallback_suffix,
+                )
+                finite_rows = torch.isfinite(planned_suffix).all(dim=(1, 2))
+                if not bool(finite_rows.all()):
+                    planned_suffix = torch.where(
+                        finite_rows.view(num_envs, 1, 1),
+                        planned_suffix,
+                        warm_controls_all[:, step : step + rem, :],
+                    )
                 if step == 0:
-                    open_loop_controls = res.planned_controls.detach().clone()
+                    open_loop_controls = planned_suffix.clone()
+                    open_loop_valid_mask = tick_valid & finite_rows
                 elif step > max_disturb_step:
                     tick_ms_list.append(res.elapsed_ms)
-                last_planned_suffix = res.planned_controls.detach()
-                cmd = res.action
+                last_planned_suffix = planned_suffix
+                cmd = planned_suffix[:, 0, :]
                 rim_cm = [
-                    round(100.0 * float(x), 2)
+                    round(100.0 * float(x), 2) if math.isfinite(float(x)) else None
                     for x in res.metrics["rim_err"].detach().cpu()
                 ]
-                valid_cnt = int(res.valid_mask.sum().item())
+                valid_cnt = int(tick_valid.sum().item())
                 tick_rim_cm.append(rim_cm)
                 print(
                     f"[G1 GradientMPC tick {step:2d}/{active_mpc_steps - 1} | rem={rem:2d} | iters={step_iters:3d}] "
@@ -436,6 +467,12 @@ def _run_g1_mpc_rollout(
                 cmd = last_planned_suffix[:, offset, :]
 
             applied_cmd = cmd.detach()
+            if not bool(torch.isfinite(applied_cmd).all()):
+                applied_cmd = torch.where(
+                    torch.isfinite(applied_cmd),
+                    applied_cmd,
+                    warm_controls_all[:, step, :],
+                )
             if step in disturb_steps:
                 applied_cmd = torch.clamp(applied_cmd + arm_disturb_vec, j_low, j_high)
             executed_controls[:, step, :] = applied_cmd
@@ -484,6 +521,8 @@ def _run_g1_mpc_rollout(
         .astype(np.float32),
         "opt_release_pos": opt_release_pos,
         "opt_release_vel": opt_release_vel,
+        "open_loop_valid_mask": open_loop_valid_mask.detach().cpu().numpy().tolist(),
+        "mpc_valid_mask": mpc_ever_valid_mask.detach().cpu().numpy().tolist(),
         "mean_online_tick_ms": (
             round(float(np.mean(tick_ms_list)), 1) if tick_ms_list else 0.0
         ),
@@ -499,6 +538,7 @@ def _replay_g1_hollow_rim(
     ball_init_pelvis: np.ndarray,
     controls_by_tag: dict[str, np.ndarray],
     *,
+    valid_mask_by_tag: dict[str, np.ndarray] | None = None,
     opt_release_tag: str | None = None,
     opt_release_pos: np.ndarray | None = None,
     opt_release_vel: np.ndarray | None = None,
@@ -641,7 +681,16 @@ def _replay_g1_hollow_rim(
 
         for tag, controls in controls_by_tag.items():
             horizon_steps = controls.shape[1]
-            traj_t = torch.as_tensor(controls, dtype=torch.float32, device=dev)[
+            ctrl_finite = np.isfinite(controls).all(axis=(-2, -1))
+            tag_valid = (
+                np.asarray(valid_mask_by_tag[tag], dtype=bool)
+                if (valid_mask_by_tag is not None and tag in valid_mask_by_tag)
+                else np.ones(num_envs, dtype=bool)
+            ) & ctrl_finite
+            controls_safe = np.array(controls, dtype=np.float32, copy=True)
+            if not bool(ctrl_finite.all()):
+                controls_safe[~ctrl_finite] = q0_all[None, None, :]
+            traj_t = torch.as_tensor(controls_safe, dtype=torch.float32, device=dev)[
                 ..., j_map
             ]
             robot.set_state(
@@ -696,27 +745,37 @@ def _replay_g1_hollow_rim(
                 )
                 parity_max_vel = round(parity.max_vel_err_m_s, 5)
 
-            scored = tracker.scored.detach().cpu().numpy().tolist()
-            shot_types = tracker.shot_type.detach().cpu().numpy().tolist()
+            scored = (tracker.scored.detach().cpu().numpy() & tag_valid).tolist()
+            shot_types = np.where(
+                tag_valid,
+                tracker.shot_type.detach().cpu().numpy(),
+                SHOT_TYPE_NONE,
+            ).tolist()
             spot_rows: list[dict[str, Any]] = []
             for i, spot in enumerate(spots):
                 p_seq = ball_traj[:, i, :]
                 dr_cm: float | None = None
-                for t in range(horizon_steps - 2, total_steps):
-                    z0, z1 = p_seq[t, 2], p_seq[t + 1, 2]
-                    if z0 >= rim_z >= z1 and z0 > z1:
-                        alpha = (z0 - rim_z) / (z0 - z1)
-                        pc = (1.0 - alpha) * p_seq[t] + alpha * p_seq[t + 1]
-                        dr_cm = round(
-                            float(np.linalg.norm(pc[:2] - hoop_xy)) * 100.0, 2
-                        )
-                        break
+                if tag_valid[i]:
+                    for t in range(horizon_steps - 2, total_steps):
+                        z0, z1 = p_seq[t, 2], p_seq[t + 1, 2]
+                        if z0 >= rim_z >= z1 and z0 > z1:
+                            alpha = (z0 - rim_z) / (z0 - z1)
+                            pc = (1.0 - alpha) * p_seq[t] + alpha * p_seq[t + 1]
+                            dr_cm = round(
+                                float(np.linalg.norm(pc[:2] - hoop_xy)) * 100.0, 2
+                            )
+                            break
                 spot_rows.append(
                     {
                         "env": i,
                         "label": spot.label,
+                        "opt_valid": bool(tag_valid[i]),
                         "scored": bool(scored[i]),
-                        "shot_type": _SHOT_LABELS.get(int(shot_types[i]), "UNKNOWN"),
+                        "shot_type": (
+                            _SHOT_LABELS.get(int(shot_types[i]), "UNKNOWN")
+                            if tag_valid[i]
+                            else "FAILED"
+                        ),
                         "rim_crossing_dr_cm": dr_cm,
                         "min_rim_clearance_mm": round(
                             compute_min_rim_clearance_m(p_seq, hoop) * 1000.0, 2
@@ -773,6 +832,11 @@ def run_g1_shooting_mpc_verification(
             "open_loop_nominal": run["open_loop_nominal_controls"],
             "open_loop_disturbed": run["open_loop_disturbed_controls"],
             "gradient_mpc_disturbed": run["mpc_controls"],
+        },
+        valid_mask_by_tag={
+            "open_loop_nominal": np.asarray(run["open_loop_valid_mask"], dtype=bool),
+            "open_loop_disturbed": np.asarray(run["open_loop_valid_mask"], dtype=bool),
+            "gradient_mpc_disturbed": np.asarray(run["mpc_valid_mask"], dtype=bool),
         },
         opt_release_tag="gradient_mpc_disturbed",
         opt_release_pos=run["opt_release_pos"],

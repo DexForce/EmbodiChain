@@ -148,6 +148,9 @@ class ShotScoreTracker:
         self.just_scored = torch.zeros(
             self.num_envs, dtype=torch.bool, device=self.device
         )
+        self._classification_finalized = torch.zeros(
+            self.num_envs, dtype=torch.bool, device=self.device
+        )
         self.touched_rim = torch.zeros(
             self.num_envs, dtype=torch.bool, device=self.device
         )
@@ -178,6 +181,7 @@ class ShotScoreTracker:
             self._has_prev.zero_()
             self.scored.zero_()
             self.just_scored.zero_()
+            self._classification_finalized.zero_()
             self.touched_rim.zero_()
             self.touched_backboard.zero_()
             self.shot_type.zero_()
@@ -195,6 +199,7 @@ class ShotScoreTracker:
         self._has_prev[idx] = False
         self.scored[idx] = False
         self.just_scored[idx] = False
+        self._classification_finalized[idx] = False
         self.touched_rim[idx] = False
         self.touched_backboard[idx] = False
         self.shot_type[idx] = SHOT_TYPE_NONE
@@ -301,7 +306,20 @@ class ShotScoreTracker:
                 torch.full_like(self.shot_type, SHOT_TYPE_SWISH),
             ),
         )
-        self.shot_type = torch.where(newly_scored, classified, self.shot_type)
+        # Keep shot classification open after crossing the rim plane until the
+        # ball physically clears the rim torus so post-plane grazing contacts
+        # update SWISH -> RIM_IN, then lock before any later floor bounce.
+        can_classify = self.scored & (~self._classification_finalized)
+        self.shot_type = torch.where(can_classify, classified, self.shot_type)
+        clear_z = rim_z - self.hoop.ball_radius - self.hoop.rim_tube_radius
+        horiz_rim_dist = torch.linalg.norm(
+            pos[:, :2] - self._rim_center[:2].unsqueeze(0), dim=-1
+        )
+        rim_outer_radius = self.hoop.rim_center_radius + self.hoop.rim_tube_radius
+        cleared_rim = (curr_z <= clear_z) | (
+            horiz_rim_dist > rim_outer_radius + self.hoop.ball_radius + 0.05
+        )
+        self._classification_finalized |= can_classify & cleared_rim
 
         self._prev_pos.copy_(pos)
         self._has_prev.fill_(True)
@@ -459,7 +477,7 @@ def sample_shooting_spots(
     if deterministic_grid:
         if num_envs == 1:
             radii = torch.tensor([0.5 * (r_min + r_max)], device=dev)
-            azimuth = torch.tensor([0.0], device=dev)
+            azimuth = torch.tensor([0.5 * (a_min + a_max)], device=dev)
         else:
             azimuth = torch.linspace(a_min, a_max, num_envs, device=dev)
             # Alternate mid-range and free-throw distances across the arc.

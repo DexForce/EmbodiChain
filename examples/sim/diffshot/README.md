@@ -100,7 +100,7 @@ python -m examples.sim.diffshot.diff_contact_bench \
   --output outputs/diffshot_contact_bench
 
 # 2. Stage-1 half-court physics verification + quick preview video
-python -m examples.sim.diffshot --renderer fast-rt --save-video \
+python -m examples.sim.diffshot --renderer fast-rt \
   --output outputs/diffshot_stage1
 
 # 3. 16-spot simultaneous 17-DOF Unitree G1 overhead jump-shot optimization + validation

@@ -69,7 +69,7 @@ from embodichain.lab.sim.cfg import (
     VisualObjectCfg,
 )
 from embodichain.lab.sim.material import VisualMaterialCfg
-from embodichain.lab.sim.sensors import CameraCfg
+from embodichain.lab.sim.sensors import CameraCfg, ContactSensorCfg
 from embodichain.lab.sim.shapes import CylinderCfg, SphereCfg
 
 from .arena_assets import (
@@ -87,7 +87,13 @@ from .diff_overhead_16spot import (
     _shooting_drive_maps,
 )
 from .scene import DiffShotSceneCfg, build_hoop_rim_cfg, resolve_unitree_g1_source
-from .scoring import HoopGeometryCfg
+from .scoring import (
+    SHOT_TYPE_BANK,
+    SHOT_TYPE_RIM_IN,
+    SHOT_TYPE_SWISH,
+    HoopGeometryCfg,
+    ShotScoreTracker,
+)
 
 __all__ = [
     "DirectorCamera",
@@ -700,194 +706,225 @@ def _build_showcase_sim(
     )
 
     sim = SimulationManager(sim_cfg)
-    add_enriched_arena_lighting(sim, theme=theme)
-    add_enriched_arena_visuals(
-        sim,
-        hoop_cfg,
-        spot_positions_xy=spot_xy if (num_envs == 1 and theme != "studio") else None,
-        textures=textures,
-        include_static_net=(cable_seg_half_lens is None),
-        theme=theme,
-    )
-
-    # Optional 168-segment replay visual net driven by recorded DexUni CableObject poses
-    net_segs: list[list[Any]] = []
-    if cable_seg_half_lens is not None:
-        mat_cotton = VisualMaterialCfg(
-            uid="replay_cable_cotton_net",
-            base_color=[0.95, 0.95, 0.93, 1.0],
-            roughness=0.86,
-            metallic=0.0,
+    try:
+        add_enriched_arena_lighting(sim, theme=theme)
+        add_enriched_arena_visuals(
+            sim,
+            hoop_cfg,
+            spot_positions_xy=(
+                spot_xy if (num_envs == 1 and theme != "studio") else None
+            ),
+            textures=textures,
+            include_static_net=(cable_seg_half_lens is None),
+            theme=theme,
         )
-        n_loops, n_segs = cable_seg_half_lens.shape
-        for k in range(n_loops):
-            loop_objs = []
-            for j in range(n_segs):
-                loop_objs.append(
+
+        # Optional 168-segment replay visual net driven by recorded DexUni CableObject poses
+        net_segs: list[list[Any]] = []
+        if cable_seg_half_lens is not None:
+            mat_cotton = VisualMaterialCfg(
+                uid="replay_cable_cotton_net",
+                base_color=[0.95, 0.95, 0.93, 1.0],
+                roughness=0.86,
+                metallic=0.0,
+            )
+            n_loops, n_segs = cable_seg_half_lens.shape
+            for k in range(n_loops):
+                loop_objs = []
+                for j in range(n_segs):
+                    loop_objs.append(
+                        sim.add_visual_object(
+                            VisualObjectCfg(
+                                uid=f"replay_net_l{k}_s{j}",
+                                init_pos=(0.0, 0.0, -18.0),
+                                shape=CylinderCfg(
+                                    radius=0.0046,
+                                    half_height=float(cable_seg_half_lens[k, j]),
+                                    axis="Z",
+                                    visual_material=mat_cotton,
+                                ),
+                            )
+                        )
+                    )
+                net_segs.append(loop_objs)
+
+        robots = []
+        for k in range(num_robots_per_env):
+            robots.append(
+                sim.add_robot(
+                    RobotCfg(
+                        uid=f"g1_{k}",
+                        fpath=g1_path,
+                        build_pk_chain=False,
+                        init_pos=(-2.5, 0.0, PELVIS_HEIGHT_M),
+                        control_parts={"locomotion": list(joint_names)},
+                        asset_physics_mode="overlay",
+                        root_props=ArticulationRootPropertiesCfg(
+                            fixed_base=True, self_collision_enabled=False
+                        ),
+                        joint_drive_props=JointDrivePropertiesCfg(
+                            drive_type="force", target_mode="position", **drives
+                        ),
+                    )
+                )
+            )
+
+        mat_ball = build_basketball_material(
+            uid="hero_basketball_mat", textures=textures
+        )
+        balls = []
+        for k in range(num_balls_per_env):
+            balls.append(
+                sim.add_visual_object(
+                    VisualObjectCfg(
+                        uid=f"vis_ball_{k}",
+                        init_pos=(0.0, 0.0, -15.0),
+                        shape=SphereCfg(
+                            radius=hoop_cfg.ball_radius,
+                            resolution=40,
+                            visual_material=mat_ball,
+                        ),
+                    )
+                )
+            )
+
+        # Low-variance luminous 3D trajectory arc pools (tamed emissive prevents RT fireflies!)
+        arc_palette = [
+            ("arc_red", [1.0, 0.24, 0.18, 1.0], [1.0, 0.20, 0.14], 0.95),
+            ("arc_amber", [1.0, 0.68, 0.18, 1.0], [1.0, 0.62, 0.12], 1.00),
+            ("arc_cyan", [0.18, 0.86, 1.0, 1.0], [0.14, 0.82, 1.0], 1.05),
+            ("arc_emerald", [0.18, 0.96, 0.58, 1.0], [0.14, 0.95, 0.54], 1.25),
+        ]
+        arc_pools: list[list[Any]] = []
+        for p_idx in range(num_arc_pools):
+            mat_name, bc, em, ei = arc_palette[p_idx % len(arc_palette)]
+            mat_arc = VisualMaterialCfg(
+                uid=f"{mat_name}_{p_idx}",
+                base_color=bc,
+                emissive=em,
+                emissive_intensity=ei,
+                roughness=0.28,
+            )
+            pool_objs = []
+            rad = 0.022 if p_idx < num_arc_pools - 1 else 0.026
+            for b_idx in range(16 * beads_per_arc):
+                pool_objs.append(
                     sim.add_visual_object(
                         VisualObjectCfg(
-                            uid=f"replay_net_l{k}_s{j}",
+                            uid=f"arc_p{p_idx}_b{b_idx}",
                             init_pos=(0.0, 0.0, -18.0),
-                            shape=CylinderCfg(
-                                radius=0.0046,
-                                half_height=float(cable_seg_half_lens[k, j]),
-                                axis="Z",
-                                visual_material=mat_cotton,
+                            shape=SphereCfg(
+                                radius=rad, resolution=12, visual_material=mat_arc
                             ),
                         )
                     )
                 )
-            net_segs.append(loop_objs)
+            arc_pools.append(pool_objs)
 
-    robots = []
-    for k in range(num_robots_per_env):
-        robots.append(
-            sim.add_robot(
-                RobotCfg(
-                    uid=f"g1_{k}",
-                    fpath=g1_path,
-                    build_pk_chain=False,
-                    init_pos=(-2.5, 0.0, PELVIS_HEIGHT_M),
-                    control_parts={"locomotion": list(joint_names)},
-                    asset_physics_mode="overlay",
-                    root_props=ArticulationRootPropertiesCfg(
-                        fixed_base=True, self_collision_enabled=False
-                    ),
-                    joint_drive_props=JointDrivePropertiesCfg(
-                        drive_type="force", target_mode="position", **drives
-                    ),
-                )
+        trail_beads = []
+        if num_trail_beads > 0:
+            mat_trail = VisualMaterialCfg(
+                uid="hero_ball_trail_glow",
+                base_color=[1.0, 0.68, 0.26, 1.0],
+                emissive=[1.0, 0.56, 0.18],
+                emissive_intensity=1.15,
+                roughness=0.25,
             )
-        )
-
-    mat_ball = build_basketball_material(uid="hero_basketball_mat", textures=textures)
-    balls = []
-    for k in range(num_balls_per_env):
-        balls.append(
-            sim.add_visual_object(
-                VisualObjectCfg(
-                    uid=f"vis_ball_{k}",
-                    init_pos=(0.0, 0.0, -15.0),
-                    shape=SphereCfg(
-                        radius=hoop_cfg.ball_radius,
-                        resolution=40,
-                        visual_material=mat_ball,
-                    ),
-                )
-            )
-        )
-
-    # Low-variance luminous 3D trajectory arc pools (tamed emissive prevents RT fireflies!)
-    arc_palette = [
-        ("arc_red", [1.0, 0.24, 0.18, 1.0], [1.0, 0.20, 0.14], 0.95),
-        ("arc_amber", [1.0, 0.68, 0.18, 1.0], [1.0, 0.62, 0.12], 1.00),
-        ("arc_cyan", [0.18, 0.86, 1.0, 1.0], [0.14, 0.82, 1.0], 1.05),
-        ("arc_emerald", [0.18, 0.96, 0.58, 1.0], [0.14, 0.95, 0.54], 1.25),
-    ]
-    arc_pools: list[list[Any]] = []
-    for p_idx in range(num_arc_pools):
-        mat_name, bc, em, ei = arc_palette[p_idx % len(arc_palette)]
-        mat_arc = VisualMaterialCfg(
-            uid=f"{mat_name}_{p_idx}",
-            base_color=bc,
-            emissive=em,
-            emissive_intensity=ei,
-            roughness=0.28,
-        )
-        pool_objs = []
-        rad = 0.022 if p_idx < num_arc_pools - 1 else 0.026
-        for b_idx in range(16 * beads_per_arc):
-            pool_objs.append(
-                sim.add_visual_object(
-                    VisualObjectCfg(
-                        uid=f"arc_p{p_idx}_b{b_idx}",
-                        init_pos=(0.0, 0.0, -18.0),
-                        shape=SphereCfg(
-                            radius=rad, resolution=12, visual_material=mat_arc
-                        ),
+            for k in range(num_trail_beads):
+                rad = 0.008 + 0.012 * (1.0 - k / max(1, num_trail_beads - 1))
+                trail_beads.append(
+                    sim.add_visual_object(
+                        VisualObjectCfg(
+                            uid=f"trail_bead_{k}",
+                            init_pos=(0.0, 0.0, -18.0),
+                            shape=SphereCfg(
+                                radius=rad, resolution=12, visual_material=mat_trail
+                            ),
+                        )
                     )
                 )
+
+        fx = width * 0.72
+        cam = sim.add_sensor(
+            CameraCfg(
+                uid="director_cam",
+                width=width,
+                height=height,
+                near=0.05,
+                far=60.0,
+                intrinsics=(fx, fx, width * 0.5, height * 0.5),
+                enable_color=True,
+                enable_depth=False,
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=(-5.2, -4.6, 2.8), target=(-0.6, 0.0, 1.9), up=(0.0, 0.0, 1.0)
+                ),
             )
-        arc_pools.append(pool_objs)
-
-    trail_beads = []
-    if num_trail_beads > 0:
-        mat_trail = VisualMaterialCfg(
-            uid="hero_ball_trail_glow",
-            base_color=[1.0, 0.68, 0.26, 1.0],
-            emissive=[1.0, 0.56, 0.18],
-            emissive_intensity=1.15,
-            roughness=0.25,
         )
-        for k in range(num_trail_beads):
-            rad = 0.008 + 0.012 * (1.0 - k / max(1, num_trail_beads - 1))
-            trail_beads.append(
-                sim.add_visual_object(
-                    VisualObjectCfg(
-                        uid=f"trail_bead_{k}",
-                        init_pos=(0.0, 0.0, -18.0),
-                        shape=SphereCfg(
-                            radius=rad, resolution=12, visual_material=mat_trail
-                        ),
-                    )
-                )
-            )
 
-    fx = width * 0.72
-    cam = sim.add_sensor(
-        CameraCfg(
-            uid="director_cam",
-            width=width,
-            height=height,
-            near=0.05,
-            far=60.0,
-            intrinsics=(fx, fx, width * 0.5, height * 0.5),
-            enable_color=True,
-            enable_depth=False,
-            extrinsics=CameraCfg.ExtrinsicsCfg(
-                eye=(-5.2, -4.6, 2.8), target=(-0.6, 0.0, 1.9), up=(0.0, 0.0, 1.0)
-            ),
-        )
-    )
+        sim.prepare()
+        handles = {
+            "robots": robots,
+            "balls": balls,
+            "arc_pools": arc_pools,
+            "trail_beads": trail_beads,
+            "net_segs": net_segs,
+            "cam": cam,
+            "director": DirectorCamera(cam, width, height),
+        }
+        return sim, handles
+    except Exception:
+        sim.close()
+        raise
 
-    sim.prepare()
-    handles = {
-        "robots": robots,
-        "balls": balls,
-        "arc_pools": arc_pools,
-        "trail_beads": trail_beads,
-        "net_segs": net_segs,
-        "cam": cam,
-        "director": DirectorCamera(cam, width, height),
-    }
-    return sim, handles
+
+def _format_hero_overlay_metrics(hero_info: dict[str, Any]) -> tuple[str, str]:
+    """Format hero crossing radial error and entry angle without fabricated fallbacks."""
+    raw_dr = hero_info.get("crossing_radial_error_m")
+    raw_ent = hero_info.get("entry_angle_deg")
+    dr_txt = f"{float(raw_dr) * 100.0:.2f} cm" if raw_dr is not None else "N/A"
+    ent_txt = f"{float(raw_ent):.1f}°" if raw_ent is not None else "N/A"
+    return dr_txt, ent_txt
 
 
 def _pick_hero_spot(report: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """Select the cleanest front-court mid-range SWISH spot for Act 3 Hero Bullet-Time."""
     final_spots = report["level1"][-1]["spots"]
+
+    def _dr_key(idx: int) -> float:
+        dr = final_spots[idx].get("crossing_radial_error_m")
+        return float(dr) if dr is not None else float("inf")
+
+    def _miss_key(idx: int) -> float:
+        d = final_spots[idx].get("min_rim_dist_m")
+        return float(d) if d is not None else float("inf")
+
     # Prefer front-court spots (|az| <= 35 deg) so the Act 3A -> 3B -> 3C right-side
     # camera dolly stays strictly on the court side without crossing behind the baseline.
     preferred = [
-        s["env"]
-        for s in final_spots
-        if s["shot_type"] == "SWISH"
-        and 2.1 <= s["distance_m"] <= 3.3
+        i
+        for i, s in enumerate(final_spots)
+        if s.get("shot_type") == "SWISH"
+        and 2.1 <= float(s["distance_m"]) <= 3.3
         and abs(float(s["azimuth_deg"])) <= 35.0
     ]
-    swish_indices = preferred or [
-        s["env"]
-        for s in final_spots
-        if s["shot_type"] == "SWISH" and 2.1 <= s["distance_m"] <= 3.3
+    mid_swish = preferred or [
+        i
+        for i, s in enumerate(final_spots)
+        if s.get("shot_type") == "SWISH" and 2.1 <= float(s["distance_m"]) <= 3.3
     ]
-    hero_i = (
-        min(
-            swish_indices,
-            key=lambda idx: final_spots[idx]["crossing_radial_error_m"] or 1.0,
-        )
-        if swish_indices
-        else 4
-    )
+    any_swish = mid_swish or [
+        i for i, s in enumerate(final_spots) if s.get("shot_type") == "SWISH"
+    ]
+    if any_swish:
+        hero_i = min(any_swish, key=_dr_key)
+        return hero_i, final_spots[hero_i]
+
+    any_make = [i for i, s in enumerate(final_spots) if bool(s.get("scored"))]
+    if any_make:
+        hero_i = min(any_make, key=_dr_key)
+        return hero_i, final_spots[hero_i]
+
+    hero_i = min(range(len(final_spots)), key=_miss_key)
     return hero_i, final_spots[hero_i]
 
 
@@ -940,7 +977,7 @@ def simulate_wave_cable_net(
 
     t0 = time.perf_counter()
     dt_outer = 1.0 / 120.0
-    sim = SimulationManager(
+    with SimulationManager(
         SimulationManagerCfg(
             width=128,
             height=128,
@@ -968,35 +1005,33 @@ def simulate_wave_cable_net(
             ),
             render_cfg=RenderCfg(renderer="no-render"),
         )
-    )
+    ) as sim:
+        phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
+        sim.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
 
-    phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
-    sim.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
-
-    ball_attrs = RigidBodyPhysicsCfg(
-        mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
-        collision_props=NewtonCollisionPropertiesCfg(margin=0.001, gap=0.002),
-        material_props=NewtonRigidBodyMaterialCfg(
-            dynamic_friction=0.45, ke=2.5e4, kd=200.0
-        ),
-    )
-    phys_balls = []
-    for i in range(16):
-        phys_balls.append(
-            sim.add_rigid_object(
-                RigidObjectCfg(
-                    uid=f"wave_ball_{i}",
-                    body_type="dynamic",
-                    init_pos=(-5.0 - 0.5 * i, 0.0, 4.0),
-                    shape=SphereCfg(radius=hoop.ball_radius, resolution=16),
-                    attrs=ball_attrs,
+        ball_attrs = RigidBodyPhysicsCfg(
+            mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
+            collision_props=NewtonCollisionPropertiesCfg(margin=0.001, gap=0.002),
+            material_props=NewtonRigidBodyMaterialCfg(
+                dynamic_friction=0.45, ke=2.5e4, kd=200.0
+            ),
+        )
+        phys_balls = []
+        for i in range(16):
+            phys_balls.append(
+                sim.add_rigid_object(
+                    RigidObjectCfg(
+                        uid=f"wave_ball_{i}",
+                        body_type="dynamic",
+                        init_pos=(-5.0 - 0.5 * i, 0.0, 4.0),
+                        shape=SphereCfg(radius=hoop.ball_radius, resolution=16),
+                        attrs=ball_attrs,
+                    )
                 )
             )
-        )
-    cables = add_deformable_cable_net(sim, hoop)
-    sim.prepare()
+        cables = add_deformable_cable_net(sim, hoop)
+        sim.prepare()
 
-    with sim:
         dev = torch.device(sim.device)
         zero_v3 = torch.zeros((1, 3), dtype=torch.float32, device=dev)
         park_poses = [
@@ -1152,7 +1187,9 @@ def render_bullettime_cable_act(
 
     t0 = time.perf_counter()
     dt_outer = 1.0 / 240.0
-    sim = SimulationManager(
+    act3c_frames: list[np.ndarray] = []
+    max_disp = 0.0
+    with SimulationManager(
         SimulationManagerCfg(
             width=width,
             height=height,
@@ -1179,89 +1216,101 @@ def render_bullettime_cable_act(
                 },
             ),
             render_cfg=build_offline_rt_render_cfg(
-                renderer=renderer, spp=spp, exposure=1.05 if theme == "studio" else 0.92
+                renderer=renderer,
+                spp=spp,
+                exposure=1.05 if theme == "studio" else 0.92,
             ),
         )
-    )
-
-    add_enriched_arena_lighting(sim, theme=theme)
-    add_enriched_arena_visuals(
-        sim,
-        hoop,
-        spot_positions_xy=spot_xy if theme != "studio" else None,
-        textures=textures,
-        include_static_net=False,
-        theme=theme,
-    )
-
-    phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
-    sim.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
-    mat_ball = build_basketball_material(uid="hero_bt_ball_mat", textures=textures)
-    ball = sim.add_rigid_object(
-        RigidObjectCfg(
-            uid="hero_basketball",
-            body_type="dynamic",
-            init_pos=tuple(p0.tolist()),
-            shape=SphereCfg(
-                radius=hoop.ball_radius, resolution=40, visual_material=mat_ball
-            ),
-            attrs=RigidBodyPhysicsCfg(
-                mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
-                collision_props=NewtonCollisionPropertiesCfg(margin=0.001, gap=0.002),
-                material_props=NewtonRigidBodyMaterialCfg(
-                    dynamic_friction=0.45, ke=2.5e4, kd=200.0
-                ),
-            ),
+    ) as sim:
+        add_enriched_arena_lighting(sim, theme=theme)
+        add_enriched_arena_visuals(
+            sim,
+            hoop,
+            spot_positions_xy=spot_xy if theme != "studio" else None,
+            textures=textures,
+            include_static_net=False,
+            theme=theme,
         )
-    )
-    cables = add_deformable_cable_net(sim, hoop)
 
-    # Delicate low-variance golden motion trail behind the soaring basketball
-    num_trail_beads = 14
-    mat_trail = VisualMaterialCfg(
-        uid="hero_bt_trail_glow",
-        base_color=[1.0, 0.68, 0.26, 1.0],
-        emissive=[1.0, 0.56, 0.18],
-        emissive_intensity=1.10,
-        roughness=0.25,
-    )
-    trail_beads = [
-        sim.add_visual_object(
-            VisualObjectCfg(
-                uid=f"bt_trail_{k}",
-                init_pos=(0.0, 0.0, -18.0),
+        phys_hoop = HoopGeometryCfg(rim_tube_radius=hoop.rim_tube_radius * 0.85)
+        sim.add_rigid_object(build_hoop_rim_cfg(DiffShotSceneCfg(hoop=phys_hoop)))
+        mat_ball = build_basketball_material(uid="hero_bt_ball_mat", textures=textures)
+        ball = sim.add_rigid_object(
+            RigidObjectCfg(
+                uid="hero_basketball",
+                body_type="dynamic",
+                init_pos=tuple(p0.tolist()),
                 shape=SphereCfg(
-                    radius=0.008 + 0.011 * (1.0 - k / max(1, num_trail_beads - 1)),
-                    resolution=12,
-                    visual_material=mat_trail,
+                    radius=hoop.ball_radius, resolution=40, visual_material=mat_ball
+                ),
+                attrs=RigidBodyPhysicsCfg(
+                    mass_props=MassPropertiesCfg(mass=hoop.ball_mass),
+                    collision_props=NewtonCollisionPropertiesCfg(
+                        margin=0.001, gap=0.002
+                    ),
+                    material_props=NewtonRigidBodyMaterialCfg(
+                        dynamic_friction=0.45, ke=2.5e4, kd=200.0
+                    ),
                 ),
             )
         )
-        for k in range(num_trail_beads)
-    ]
-
-    fx = width * 0.72
-    cam = sim.add_sensor(
-        CameraCfg(
-            uid="director_cam",
-            width=width,
-            height=height,
-            near=0.05,
-            far=60.0,
-            intrinsics=(fx, fx, width * 0.5, height * 0.5),
-            enable_color=True,
-            enable_depth=False,
-            extrinsics=CameraCfg.ExtrinsicsCfg(
-                eye=(-1.25, -1.28, 3.20), target=(0.04, 0.0, 2.94), up=(0.0, 0.0, 1.0)
-            ),
+        rim_sensor = sim.add_sensor(
+            ContactSensorCfg(
+                uid="bt_ball_rim_contact",
+                rigid_uid_list=["hero_basketball", "hoop_rim"],
+                filter_need_both_actor=True,
+                max_contacts_per_env=32,
+            )
         )
-    )
+        cables = add_deformable_cable_net(sim, hoop)
 
-    sim.prepare()
-    act3c_frames: list[np.ndarray] = []
-    with sim:
+        # Delicate low-variance golden motion trail behind the soaring basketball
+        num_trail_beads = 14
+        mat_trail = VisualMaterialCfg(
+            uid="hero_bt_trail_glow",
+            base_color=[1.0, 0.68, 0.26, 1.0],
+            emissive=[1.0, 0.56, 0.18],
+            emissive_intensity=1.10,
+            roughness=0.25,
+        )
+        trail_beads = [
+            sim.add_visual_object(
+                VisualObjectCfg(
+                    uid=f"bt_trail_{k}",
+                    init_pos=(0.0, 0.0, -18.0),
+                    shape=SphereCfg(
+                        radius=0.008 + 0.011 * (1.0 - k / max(1, num_trail_beads - 1)),
+                        resolution=12,
+                        visual_material=mat_trail,
+                    ),
+                )
+            )
+            for k in range(num_trail_beads)
+        ]
+
+        fx = width * 0.72
+        cam = sim.add_sensor(
+            CameraCfg(
+                uid="director_cam",
+                width=width,
+                height=height,
+                near=0.05,
+                far=60.0,
+                intrinsics=(fx, fx, width * 0.5, height * 0.5),
+                enable_color=True,
+                enable_depth=False,
+                extrinsics=CameraCfg.ExtrinsicsCfg(
+                    eye=(-1.25, -1.28, 3.20),
+                    target=(0.04, 0.0, 2.94),
+                    up=(0.0, 0.0, 1.0),
+                ),
+            )
+        )
+
+        sim.prepare()
         dev = torch.device(sim.device)
         dcam = DirectorCamera(cam, width, height)
+        bt_tracker = ShotScoreTracker(num_envs=1, hoop=hoop, device=dev)
         zero_v3 = torch.zeros((1, 3), dtype=torch.float32, device=dev)
         park_pose = torch.tensor(
             [[-4.0, 0.0, 4.0, 0.0, 0.0, 0.0, 1.0]], dtype=torch.float32, device=dev
@@ -1275,7 +1324,7 @@ def render_bullettime_cable_act(
 
         rest_pos = torch.stack([c.data.segment_pos_w[0] for c in cables], dim=0).clone()
 
-        # 2. Launch dynamic basketball on exact recorded Hero SWISH trajectory
+        # 2. Launch dynamic basketball on recorded hero trajectory
         ball.set_local_pose(
             torch.tensor(
                 [[p0[0], p0[1], p0[2], q0[0], q0[1], q0[2], q0[3]]],
@@ -1287,15 +1336,28 @@ def render_bullettime_cable_act(
             torch.tensor([[v0[0], v0[1], v0[2]]], dtype=torch.float32, device=dev),
             torch.tensor([[0.0, -8.0, 0.0]], dtype=torch.float32, device=dev),
         )
+        bt_tracker.reset()
 
         # Pre-seed history from recorded arc leading up to t_start so trail extends cleanly
         ball_hist: list[np.ndarray] = [
             _interp_ball_pose(rb_h, t_start - 0.5 * (24 - j)) for j in range(24)
         ]
+
+        def _step_and_track() -> np.ndarray:
+            sim.update(step=1, render_final_step=False)
+            b_pose = ball.get_local_pose()
+            bp = b_pose[:, :3]
+            bv = ball.body_data.lin_vel
+            rim_sensor.update()
+            r_hit = rim_sensor.get_data()["is_valid"].to(device=dev).any(dim=-1)
+            bt_tracker.update(bp, bv, rim_contact=r_hit)
+            pose_np = b_pose[0].cpu().numpy().astype(np.float32)
+            ball_hist.append(pose_np)
+            return pose_np
+
         # Advance 26 steps (0.108 s) to match Act 3B handoff right before rim entry
         for _ in range(26):
-            sim.update(step=1, render_final_step=False)
-            ball_hist.append(ball.get_local_pose()[0].cpu().numpy().astype(np.float32))
+            _step_and_track()
 
         # Warm up 1 Offline RT frame
         dcam.aim((-1.25, -1.28, 3.22), (0.04, 0.0, 2.96), fov_x_deg=44.0)
@@ -1303,25 +1365,47 @@ def render_bullettime_cable_act(
 
         # 3. Render 115 silky bullet-time frames (~0.18x–0.22x real-time) orbiting the rim & live net!
         n3c = 115
-        scored_now = False
         still_saved = False
-        max_disp = 0.0
-        dr_cm = (hero_info["crossing_radial_error_m"] or 0.0033) * 100.0
-        ent_d = hero_info["entry_angle_deg"] or 49.2
+        dr_txt, ent_txt = _format_hero_overlay_metrics(hero_info)
+        hero_shot_type = str(hero_info.get("shot_type", "MISS"))
+        hero_is_swish = hero_shot_type == "SWISH"
+        clear_z_m = hoop.rim_center[2] - hoop.ball_radius - hoop.rim_tube_radius
 
         for f in range(n3c):
             p = f / max(1, n3c - 1)
             # Slow down to 1 step (4.17ms) during rim entry & peak net stretch, 2 steps during rebound
             n_phys_steps = 1 if f < 82 else 2
             for _ in range(n_phys_steps):
-                sim.update(step=1, render_final_step=False)
-                ball_hist.append(
-                    ball.get_local_pose()[0].cpu().numpy().astype(np.float32)
-                )
+                _step_and_track()
 
             b_now = ball_hist[-1]
-            if b_now[2] <= hoop.rim_center[2] - 0.02:
-                scored_now = True
+            bt_scored = bool(bt_tracker.scored[0].item())
+            bt_type = int(bt_tracker.shot_type[0].item())
+            bt_touched_rim = bool(bt_tracker.touched_rim[0].item())
+
+            if bt_scored:
+                if bt_type == SHOT_TYPE_SWISH and hero_is_swish:
+                    badge_txt, badge_rgb = "SWISH!", (45, 240, 150)
+                elif bt_type == SHOT_TYPE_BANK or hero_shot_type == "BANK":
+                    badge_txt, badge_rgb = "BANK SHOT", (255, 205, 75)
+                elif bt_type == SHOT_TYPE_RIM_IN or bt_touched_rim:
+                    badge_txt, badge_rgb = "RIM-IN", (255, 205, 75)
+                else:
+                    badge_txt, badge_rgb = hero_shot_type, (255, 205, 75)
+            elif b_now[2] <= clear_z_m:
+                badge_txt, badge_rgb = "MISS", (245, 92, 86)
+            else:
+                badge_txt, badge_rgb = "0.22× BULLET TIME", (255, 110, 90)
+
+            contact_status = (
+                "zero rim/board touch"
+                if (hero_is_swish and not bt_touched_rim)
+                else (
+                    "rim contact detected"
+                    if bt_touched_rim
+                    else f"outcome: {hero_shot_type}"
+                )
+            )
 
             cur_pos = torch.stack([c.data.segment_pos_w[0] for c in cables], dim=0)
             disp = float(torch.linalg.norm(cur_pos - rest_pos, dim=-1).max().item())
@@ -1361,10 +1445,14 @@ def render_bullettime_cable_act(
 
             fr = _draw_top_pill(
                 fr,
-                "ACT III · 0.22× BULLET-TIME SWISH & DEFORMABLE CABLE NET",
-                f"12× DexUni CableObject net · radial error {dr_cm:.2f} cm · entry {ent_d:.1f}° · zero rim/board touch",
-                badge="SWISH!" if scored_now else "0.22× BULLET TIME",
-                badge_rgb=(45, 240, 150) if scored_now else (255, 110, 90),
+                (
+                    "ACT III · 0.22× BULLET-TIME SWISH & DEFORMABLE CABLE NET"
+                    if hero_is_swish
+                    else "ACT III · 0.22× BULLET-TIME REPLAY & DEFORMABLE CABLE NET"
+                ),
+                f"12× DexUni CableObject net · radial error {dr_txt} · entry {ent_txt} · {contact_status}",
+                badge=badge_txt,
+                badge_rgb=badge_rgb,
             )
             act3c_frames.append(fr)
 
@@ -2390,8 +2478,18 @@ def render_compare_cut(
     rq_init = snap_qpos[0, :, hero_i]
     rb_opt = snap_ball[-1, :, hero_i]
     rq_opt = snap_qpos[-1, :, hero_i]
-    dr_cm = (hero_info.get("crossing_radial_error_m") or 0.01) * 100.0
-    ent_d = hero_info.get("entry_angle_deg") or 49.0
+    dr_txt, ent_txt = _format_hero_overlay_metrics(hero_info)
+    hero_shot_type = str(hero_info.get("shot_type", "MISS"))
+    compare_badge = (
+        "PURE SWISH"
+        if hero_shot_type == "SWISH"
+        else (hero_shot_type if bool(hero_info.get("scored")) else "MISS")
+    )
+    compare_badge_rgb = (
+        (45, 240, 150)
+        if hero_shot_type == "SWISH"
+        else ((255, 205, 75) if bool(hero_info.get("scored")) else (245, 92, 86))
+    )
 
     t0 = time.perf_counter()
     sim, h = _build_showcase_sim(
@@ -2518,9 +2616,9 @@ def render_compare_cut(
             fr = _draw_top_pill(
                 fr,
                 f"AFTER DEXUNI ADJOINT · FULL ARC ({hero_spot.label})",
-                f"Radial error {dr_cm:.2f} cm · entry angle {ent_d:.1f}° · 16-segment hollow rim",
-                badge="PURE SWISH",
-                badge_rgb=(45, 240, 150),
+                f"Radial error {dr_txt} · entry angle {ent_txt} · 16-segment hollow rim",
+                badge=compare_badge,
+                badge_rgb=compare_badge_rgb,
             )
             beat_frames[2].append(fr)
             if f == int(n_b3 * 0.45):
@@ -2768,7 +2866,9 @@ def main(argv: list[str] | None = None) -> None:
                     sys.executable,
                     "-u",
                     "-m",
-                    "examples.sim.diffshot.director_demo",
+                    "embodichain",
+                    "run-example",
+                    "sim/diffshot/director_demo",
                     "--pass",
                     sub_pass,
                     "--theme",
