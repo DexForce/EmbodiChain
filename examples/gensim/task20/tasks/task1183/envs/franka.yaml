@@ -1,0 +1,194 @@
+max_episodes: 1
+max_episode_steps: 30000
+num_envs: 1
+arena_space: 2.5
+physics: default
+physics_config: {enable_ccd: true}
+env:
+  sim_steps_per_control: 4
+  events:
+    settle_objects_on_reset:
+      func: wait_for_dynamic_objects_to_settle
+      mode: reset
+      params:
+        entity_cfgs:
+        - {uid: puzzle_cube_001}
+        - {uid: paper_cup_001}
+        - {uid: plastic_bottle_001}
+        - {uid: wooden_block_001}
+        - {uid: rubber_ball_001}
+        - {uid: bowl_001}
+        - {uid: spoon_001}
+        - {uid: work_pad_001}
+        min_steps: 10
+        max_steps: 600
+        check_interval_steps: 2
+        required_stable_checks: 3
+        timeout_behavior: raise
+environment_id: task1183_franka_cohort60
+simulation:
+  light: {direct: [{uid: main_light, color: [0.6, 0.6, 0.6], intensity: 30.0, init_pos: [0.5, 0.0, 3.0]}]}
+  background:
+  - uid: table
+    shape: {shape_type: Mesh, fpath: ../../../assets/scene-4ec179bfdca3.glb, compute_uv: false, collision: {
+        approximation: convex_hull}}
+    init_pos: [0.0, 0.0, 0.0]
+    init_rot: [0.0, 0.0, 90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: {mass_props: {mass: 10.0}, material_props: &material_props_1 {static_friction: 0.95, dynamic_friction: 0.9,
+        restitution: 0.01}}
+    body_type: kinematic
+    init_local_pose: [[2.220446049250313e-16, -1.0, 0.0, 0.0], [1.0, 2.220446049250313e-16, 0.0, 0.0], [
+        0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+  rigid_object:
+  - uid: puzzle_cube_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-d130da0adcc6.glb
+      compute_uv: false
+      collision: &collision_1 {approximation: convex_decomposition, max_hulls: 16, acd_method: visacd}
+    init_pos: [-0.4128000939193157, 0.08291795761778886, 0.795882600593]
+    init_rot: [0.0, 0.0, 84.2367892519236]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: &attrs_1
+      mass_props: {mass: 0.01}
+      rigid_props:
+        linear_damping: 0.9
+        angular_damping: 0.9
+        max_depenetration_velocity: 10.0
+        max_linear_velocity: 5.0
+        max_angular_velocity: 5.0
+        min_position_iters: 32
+        min_velocity_iters: 8
+      collision_props: {contact_offset: 0.003, rest_offset: 0.001}
+      material_props: *material_props_1
+    body_type: dynamic
+    init_local_pose:
+    - [0.10041746988344585, -0.9949453913367341, 0.0, -0.4128000939193157]
+    - [0.994945391336734, 0.10041746988344585, 0.0, 0.08291795761778886]
+    - [0.0, 0.0, 1.0, 0.795882600593]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: paper_cup_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-21aabd037e8d.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [-0.3017638719584115, 0.5796771618636941, 0.795882600593]
+    init_rot: [0.0, 0.0, 105.52901058739238]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose:
+    - [-0.26772625706697584, -0.9634950188127115, 0.0, -0.3017638719584115]
+    - [0.9634950188127115, -0.2677262570669759, 0.0, 0.5796771618636941]
+    - [0.0, 0.0, 1.0, 0.795882600593]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: plastic_bottle_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-e59f22acac64.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [-0.43979841598578884, 0.8178364992026275, 0.795882600593]
+    init_rot: [0.0, 0.0, -11.94981172351859]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose:
+    - [0.9783293458342874, 0.20705480211638533, 0.0, -0.43979841598578884]
+    - [-0.20705480211638533, 0.9783293458342875, 0.0, 0.8178364992026275]
+    - [0.0, 0.0, 1.0, 0.795882600593]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: wooden_block_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-748f19637b9d.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [-0.4066543933625944, -0.6415488147363263, 0.795882600593]
+    init_rot: [0.0, 0.0, -71.01929797410875]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose:
+    - [0.3252496728714751, 0.9456281776136952, 0.0, -0.4066543933625944]
+    - [-0.9456281776136953, 0.3252496728714751, 0.0, -0.6415488147363263]
+    - [0.0, 0.0, 1.0, 0.795882600593]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: rubber_ball_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-1844eb299884.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [-0.4858016767993211, -0.21564082475502266, 0.795882600593]
+    init_rot: [0.0, 0.0, -29.437705639616414]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose:
+    - [0.8708905648388404, 0.49147698224299924, 0.0, -0.4858016767993211]
+    - [-0.49147698224299924, 0.8708905648388404, 0.0, -0.21564082475502266]
+    - [0.0, 0.0, 1.0, 0.795882600593]
+    - [0.0, 0.0, 0.0, 1.0]
+  - uid: bowl_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-30cb776156b8.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.26, -0.38, 0.795882600593]
+    init_rot: [0.0, 0.0, -90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[2.220446049250313e-16, 1.0, 0.0, 0.26], [-1.0, 2.220446049250313e-16, -0.0, -0.38],
+      [-0.0, 0.0, 1.0, 0.795882600593], [0.0, 0.0, 0.0, 1.0]]
+  - uid: spoon_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-b9c38c81d80c.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.26, 0.38, 0.795882600593]
+    init_rot: [0.0, 0.0, -90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[2.220446049250313e-16, 1.0, 0.0, 0.26], [-1.0, 2.220446049250313e-16, -0.0, 0.38],
+      [-0.0, 0.0, 1.0, 0.795882600593], [0.0, 0.0, 0.0, 1.0]]
+  - uid: work_pad_001
+    shape:
+      shape_type: Mesh
+      fpath: ../../../assets/scene-472fc15d408e.glb
+      compute_uv: false
+      collision: *collision_1
+    init_pos: [0.12, 0.0, 0.795882600593]
+    init_rot: [0.0, 0.0, -90.0]
+    body_scale: [1.0, 1.0, 1.0]
+    attrs: *attrs_1
+    body_type: dynamic
+    init_local_pose: [[2.220446049250313e-16, 1.0, 0.0, 0.12], [-1.0, 2.220446049250313e-16, -0.0, 0.0],
+      [-0.0, 0.0, 1.0, 0.795882600593], [0.0, 0.0, 0.0, 1.0]]
+  rigid_object_group: []
+  articulation:
+  - uid: timer_001
+    fpath: ../../../assets/scene-f8c8687c4cf7.usdc
+    init_pos: [-0.244684948823, -0.3, 0.875217435636]
+    init_rot: [0.0, 0.0, 90.0]
+    body_scale: [0.681172466278, 0.681172466278, 0.681172466278]
+    center_xy: [0.3, -0.23]
+    asset_physics_mode: overlay
+    init_local_pose: [[2.220446049250313e-16, -1.0, 0.0, -0.244684948823], [1.0, 2.220446049250313e-16,
+        0.0, -0.3], [0.0, 0.0, 1.0, 0.875217435636], [0.0, 0.0, 0.0, 1.0]]
+    root_props: {fixed_base: true}
+    build_pk_chain: false
+    qpos_limits: {button_travel: [0.0, 0.0030652759662976106]}
+    joint_drive_props:
+      target_mode: {button_travel: position_velocity}
+      stiffness: {button_travel: 5771.385683513188}
+      damping: {button_travel: 40.8075362873239}
+      max_effort: {button_travel: 35.38177965581417}
+render_cfg: {renderer: no-render}
+demo_max_attempts: 1
