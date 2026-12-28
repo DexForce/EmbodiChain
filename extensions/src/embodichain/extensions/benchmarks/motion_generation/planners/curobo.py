@@ -576,7 +576,7 @@ def _get_curobo_sphere_catalog() -> dict[str, Any]:
     return _CUROBO_SPHERE_CATALOG_CACHE
 
 
-def curobo_catalog_entry_tag(
+def _curobo_catalog_entry_tag(
     fit_params: dict[str, Any], collision_spheres: dict[str, Any]
 ) -> str:
     """Return a deterministic 16-hex digest for one pre-calibrated cuRobo sphere model."""
@@ -588,7 +588,7 @@ def curobo_catalog_entry_tag(
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
-def static_curobo_sphere_source(
+def _static_curobo_sphere_source(
     robot_id: str,
     *,
     use_precalibrated_spheres: bool = True,
@@ -616,7 +616,7 @@ def static_curobo_sphere_source(
     entry = entries.get(robot_id)
     if not isinstance(entry, dict) or "collision_spheres" not in entry:
         return "auto_fit"
-    tag = curobo_catalog_entry_tag(fit, entry["collision_spheres"])
+    tag = _curobo_catalog_entry_tag(fit, entry["collision_spheres"])
     return f"precalibrated:{tag}"
 
 
@@ -681,7 +681,7 @@ def _match_precalibrated_spheres(
                 break
         if matched:
             spheres = copy.deepcopy(entry["collision_spheres"])
-            return spheres, curobo_catalog_entry_tag(fit, spheres)
+            return spheres, _curobo_catalog_entry_tag(fit, spheres)
     return None
 
 

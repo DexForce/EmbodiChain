@@ -427,7 +427,7 @@ def method_execution_protocol_signature(
                 spec.params.get("condition_rollout_on_limits", False)
             )
         elif spec.adapter == "curobo":
-            from .planners.curobo import static_curobo_sphere_source
+            from .planners.curobo import _static_curobo_sphere_source
 
             exec_params.pop("steps_per_goal", None)
             use_precal = bool(spec.params.get("use_precalibrated_spheres", True))
@@ -452,7 +452,7 @@ def method_execution_protocol_signature(
             exec_params["collision_sphere_buffer"] = collision_sphere_buffer
             exec_params["curobo_sphere_source"] = str(
                 spec.params.get("curobo_sphere_source")
-                or static_curobo_sphere_source(
+                or _static_curobo_sphere_source(
                     canonical_robot_id(suite.robot_id),
                     use_precalibrated_spheres=use_precal,
                     auto_gen_force=force_autogen,
