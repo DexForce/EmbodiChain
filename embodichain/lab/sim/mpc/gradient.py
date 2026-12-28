@@ -32,13 +32,22 @@ def _clamp_optional(
     low: torch.Tensor | float | None,
     high: torch.Tensor | float | None,
 ) -> torch.Tensor:
-    if low is not None and high is not None:
-        return torch.clamp(tensor, min=low, max=high)
+    out = tensor
     if low is not None:
-        return torch.clamp(tensor, min=low)
+        low_v = (
+            low.to(device=out.device, dtype=out.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        out = torch.clamp(out, min=low_v)
     if high is not None:
-        return torch.clamp(tensor, max=high)
-    return tensor
+        high_v = (
+            high.to(device=out.device, dtype=out.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        out = torch.clamp(out, max=high_v)
+    return out
 
 
 def _clamp_inplace_optional(
@@ -46,12 +55,20 @@ def _clamp_inplace_optional(
     low: torch.Tensor | float | None,
     high: torch.Tensor | float | None,
 ) -> None:
-    if low is not None and high is not None:
-        tensor.clamp_(min=low, max=high)
-    elif low is not None:
-        tensor.clamp_(min=low)
-    elif high is not None:
-        tensor.clamp_(max=high)
+    if low is not None:
+        low_v = (
+            low.to(device=tensor.device, dtype=tensor.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        tensor.clamp_(min=low_v)
+    if high is not None:
+        high_v = (
+            high.to(device=tensor.device, dtype=tensor.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        tensor.clamp_(max=high_v)
 
 
 def _broadcast_env_mask(mask: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -383,17 +400,23 @@ class GradientMPCPlanner:
                 bounds = problem.aux_bounds.get(k)
                 if bounds is not None:
                     _clamp_inplace_optional(av, bounds[0], bounds[1])
+            incoming_params = params.detach().clone()
+            incoming_aux: dict[str, torch.Tensor] = {
+                k: v.detach().clone() for k, v in aux_vars.items()
+            }
 
         best_loss = torch.full(
             (num_envs,), float("inf"), dtype=params.dtype, device=device
         )
-        best_params = params.detach().clone()
+        best_params = incoming_params.clone()
         best_controls: torch.Tensor | None = None
         best_metrics: dict[str, torch.Tensor] = {}
         best_aux: dict[str, torch.Tensor] = {
-            k: v.detach().clone() for k, v in aux_vars.items()
+            k: v.clone() for k, v in incoming_aux.items()
         }
         any_valid = torch.zeros((num_envs,), dtype=torch.bool, device=device)
+        last_step_grad_ok = torch.zeros((num_envs,), dtype=torch.bool, device=device)
+        tracked_params: list[torch.Tensor] = [params, *aux_vars.values()]
 
         for it in range(iters):
             optimizer.zero_grad(set_to_none=True)
@@ -429,7 +452,8 @@ class GradientMPCPlanner:
             masked_loss = torch.where(
                 valid, per_env_loss, torch.zeros_like(per_env_loss)
             )
-            masked_loss.sum().backward()
+            if masked_loss.requires_grad:
+                masked_loss.sum().backward()
 
             with torch.no_grad():
                 grad_ok = valid.clone()
@@ -481,6 +505,7 @@ class GradientMPCPlanner:
                 rollback_mask = derailed & has_prev_best
                 eligible = grad_ok & (~metric_bad)
                 step_grad_ok = grad_ok & (~rollback_mask)
+                last_step_grad_ok = step_grad_ok
                 any_valid = any_valid | eligible
 
                 if params.grad is not None:
@@ -553,45 +578,199 @@ class GradientMPCPlanner:
                             best_metrics[mk],
                         )
 
+                # Snapshot parameters and per-row optimizer buffers before stepping
+                # so rejected rows never drift under stale momentum.
+                pre_params = params.detach().clone()
+                pre_aux = {k: v.detach().clone() for k, v in aux_vars.items()}
+                pre_opt_state: dict[int, dict[str, torch.Tensor]] = {}
+                for tp in tracked_params:
+                    st_dict = optimizer.state.get(tp)
+                    if st_dict:
+                        pre_opt_state[id(tp)] = {
+                            sk: sv.detach().clone()
+                            for sk, sv in st_dict.items()
+                            if isinstance(sv, torch.Tensor)
+                            and sv.ndim >= 1
+                            and sv.shape[0] == num_envs
+                        }
+
             optimizer.step()
 
             with torch.no_grad():
+                rejected = ~step_grad_ok
+                restore_p = torch.where(
+                    _broadcast_env_mask(rollback_mask, params),
+                    best_params,
+                    pre_params,
+                )
                 params.copy_(
                     torch.where(
-                        _broadcast_env_mask(rollback_mask, params),
-                        best_params,
+                        _broadcast_env_mask(rejected, params),
+                        restore_p,
                         params,
                     )
                 )
                 for k, av in aux_vars.items():
+                    restore_a = torch.where(
+                        _broadcast_env_mask(rollback_mask, av),
+                        best_aux[k],
+                        pre_aux[k],
+                    )
                     av.copy_(
                         torch.where(
-                            _broadcast_env_mask(rollback_mask, av),
-                            best_aux[k],
+                            _broadcast_env_mask(rejected, av),
+                            restore_a,
                             av,
                         )
                     )
+                for tp in tracked_params:
+                    st_dict = optimizer.state.get(tp)
+                    if not st_dict:
+                        continue
+                    prev_bufs = pre_opt_state.get(id(tp))
+                    for sk, sv in st_dict.items():
+                        if (
+                            isinstance(sv, torch.Tensor)
+                            and sv.ndim >= 1
+                            and sv.shape[0] == num_envs
+                        ):
+                            old_buf = (
+                                prev_bufs[sk]
+                                if (prev_bufs is not None and sk in prev_bufs)
+                                else torch.zeros_like(sv)
+                            )
+                            sv.copy_(
+                                torch.where(
+                                    _broadcast_env_mask(rejected, sv),
+                                    old_buf,
+                                    sv,
+                                )
+                            )
                 _clamp_inplace_optional(params, problem.param_low, problem.param_high)
                 for k, av in aux_vars.items():
                     bounds = problem.aux_bounds.get(k)
                     if bounds is not None:
                         _clamp_inplace_optional(av, bounds[0], bounds[1])
 
+        # Evaluate the final stepped candidate under no_grad so the last
+        # optimizer.step() update (including num_iters=1) can be selected.
         with torch.no_grad():
-            has_best = torch.isfinite(best_loss)
+            p_final = _clamp_optional(params, problem.param_low, problem.param_high)
+            controls_f, decoded_aux_f = problem.decode_controls(p_final)
+            rollout_f = self.session.rollout(
+                current_state,
+                controls_f,
+                horizon_steps=h_steps,
+                record_states=cfg.record_states,
+                tail_states=cfg.tail_states,
+            )
+            loss_f, metrics_f = problem.evaluate_rollout(
+                rollout_f, decoded_aux_f, aux_vars
+            )
+            if loss_f.shape != (num_envs,):
+                raise ValueError(
+                    f"evaluate_rollout must return cost of shape ({num_envs},), "
+                    f"got {tuple(loss_f.shape)}."
+                )
+            valid_f = rollout_f.valid.to(
+                device=device, dtype=torch.bool
+            ) & torch.isfinite(loss_f)
+            if (
+                guard.rollback_metric_key is not None
+                and guard.rollback_metric_key in metrics_f
+            ):
+                valid_f = valid_f & _row_finite(
+                    metrics_f[guard.rollback_metric_key].to(device=device)
+                )
+            metric_bad_f = torch.zeros(num_envs, dtype=torch.bool, device=device)
+            if (
+                iters >= guard.rollback_after_iter
+                and guard.rollback_metric_key is not None
+                and guard.rollback_metric_key in metrics_f
+                and (
+                    guard.rollback_abs_threshold is not None
+                    or guard.rollback_delta_threshold is not None
+                )
+            ):
+                cur_mf = metrics_f[guard.rollback_metric_key].detach().to(device=device)
+                cond_f = torch.ones(num_envs, dtype=torch.bool, device=device)
+                if guard.rollback_abs_threshold is not None:
+                    cond_f = cond_f & (cur_mf > guard.rollback_abs_threshold)
+                if guard.rollback_delta_threshold is not None:
+                    if guard.rollback_metric_key in best_metrics:
+                        prev_best_mf = best_metrics[guard.rollback_metric_key]
+                        cond_f = (
+                            cond_f
+                            & any_valid
+                            & (cur_mf > prev_best_mf + guard.rollback_delta_threshold)
+                        )
+                    else:
+                        cond_f = torch.zeros(num_envs, dtype=torch.bool, device=device)
+                metric_bad_f = cond_f
+
+            eligible_f = last_step_grad_ok & valid_f & (~metric_bad_f)
+            any_valid = any_valid | eligible_f
+
+            ctrl_f: torch.Tensor | None = None
+            if problem.extract_control_tensor is not None:
+                ctrl_f = problem.extract_control_tensor(controls_f, decoded_aux_f)
+            elif isinstance(controls_f, torch.Tensor):
+                ctrl_f = controls_f
+            if ctrl_f is not None and best_controls is None:
+                best_controls = _empty_invalid_like(ctrl_f.detach())
+            for mk, mv in metrics_f.items():
+                if (
+                    isinstance(mv, torch.Tensor)
+                    and mv.ndim >= 1
+                    and mv.shape[0] == num_envs
+                    and mk not in best_metrics
+                ):
+                    best_metrics[mk] = _empty_invalid_like(
+                        mv.detach().to(device=device)
+                    )
+
+            improved_f = eligible_f & (loss_f.detach() < best_loss)
+            best_loss = torch.where(improved_f, loss_f.detach(), best_loss)
+            best_params = torch.where(
+                _broadcast_env_mask(improved_f, best_params),
+                p_final.detach(),
+                best_params,
+            )
+            if ctrl_f is not None and best_controls is not None:
+                best_controls = torch.where(
+                    _broadcast_env_mask(improved_f, best_controls),
+                    ctrl_f.detach(),
+                    best_controls,
+                )
+            for k, av in aux_vars.items():
+                best_aux[k] = torch.where(
+                    _broadcast_env_mask(improved_f, best_aux[k]),
+                    av.detach(),
+                    best_aux[k],
+                )
+            for mk, mv in metrics_f.items():
+                if mk in best_metrics and isinstance(mv, torch.Tensor):
+                    mv_d = mv.detach().to(device=device)
+                    best_metrics[mk] = torch.where(
+                        _broadcast_env_mask(improved_f, best_metrics[mk]),
+                        mv_d,
+                        best_metrics[mk],
+                    )
+
+            # Restore best valid parameters; preserve incoming warm start for fully invalid rows.
             params.copy_(
                 torch.where(
-                    _broadcast_env_mask(has_best, params),
+                    _broadcast_env_mask(any_valid, params),
                     best_params,
-                    params,
+                    incoming_params,
                 )
             )
             for k, av in aux_vars.items():
                 av.copy_(
                     torch.where(
-                        _broadcast_env_mask(has_best, av),
+                        _broadcast_env_mask(any_valid, av),
                         best_aux[k],
-                        av,
+                        incoming_aux[k],
                     )
                 )
             _clamp_inplace_optional(params, problem.param_low, problem.param_high)

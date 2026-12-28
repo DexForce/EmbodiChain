@@ -60,16 +60,25 @@ class TrajectoryParamProtocol(Protocol):
 
 def _clamp_bounds(
     tensor: torch.Tensor,
-    low: torch.Tensor | None,
-    high: torch.Tensor | None,
+    low: torch.Tensor | float | None,
+    high: torch.Tensor | float | None,
 ) -> torch.Tensor:
-    if low is not None and high is not None:
-        return torch.clamp(tensor, min=low, max=high)
+    out = tensor
     if low is not None:
-        return torch.clamp(tensor, min=low)
+        low_v = (
+            low.to(device=out.device, dtype=out.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        out = torch.clamp(out, min=low_v)
     if high is not None:
-        return torch.clamp(tensor, max=high)
-    return tensor
+        high_v = (
+            high.to(device=out.device, dtype=out.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        out = torch.clamp(out, max=high_v)
+    return out
 
 
 def _pin_knot_zero(

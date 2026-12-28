@@ -298,13 +298,22 @@ def _clamp_optional(
     low: torch.Tensor | float | None,
     high: torch.Tensor | float | None,
 ) -> torch.Tensor:
-    if low is not None and high is not None:
-        return torch.clamp(tensor, min=low, max=high)
+    out = tensor
     if low is not None:
-        return torch.clamp(tensor, min=low)
+        low_v = (
+            low.to(device=out.device, dtype=out.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        out = torch.clamp(out, min=low_v)
     if high is not None:
-        return torch.clamp(tensor, max=high)
-    return tensor
+        high_v = (
+            high.to(device=out.device, dtype=out.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        out = torch.clamp(out, max=high_v)
+    return out
 
 
 def _clamp_inplace_optional(
@@ -312,12 +321,20 @@ def _clamp_inplace_optional(
     low: torch.Tensor | float | None,
     high: torch.Tensor | float | None,
 ) -> None:
-    if low is not None and high is not None:
-        tensor.clamp_(min=low, max=high)
-    elif low is not None:
-        tensor.clamp_(min=low)
-    elif high is not None:
-        tensor.clamp_(max=high)
+    if low is not None:
+        low_v = (
+            low.to(device=tensor.device, dtype=tensor.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        tensor.clamp_(min=low_v)
+    if high is not None:
+        high_v = (
+            high.to(device=tensor.device, dtype=tensor.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        tensor.clamp_(max=high_v)
 
 
 def _broadcast_env_mask(mask: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
@@ -490,7 +507,8 @@ class DifferentiableTrajectoryOptimizer:
             masked_loss = torch.where(
                 valid, per_env_loss, torch.zeros_like(per_env_loss)
             )
-            masked_loss.sum().backward()
+            if masked_loss.requires_grad:
+                masked_loss.sum().backward()
 
             with torch.no_grad():
                 grad_ok = valid.clone()

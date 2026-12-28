@@ -37,31 +37,47 @@ def _clamp_optional(
     low: torch.Tensor | float | None,
     high: torch.Tensor | float | None,
 ) -> torch.Tensor:
-    if low is not None and high is not None:
-        return torch.clamp(tensor, min=low, max=high)
+    out = tensor
     if low is not None:
-        return torch.clamp(tensor, min=low)
+        low_v = (
+            low.to(device=out.device, dtype=out.dtype)
+            if isinstance(low, torch.Tensor)
+            else low
+        )
+        out = torch.clamp(out, min=low_v)
     if high is not None:
-        return torch.clamp(tensor, max=high)
-    return tensor
+        high_v = (
+            high.to(device=out.device, dtype=out.dtype)
+            if isinstance(high, torch.Tensor)
+            else high
+        )
+        out = torch.clamp(out, max=high_v)
+    return out
 
 
 def _resolve_sampling_bound(
     bound: torch.Tensor | float | None,
     n_ctrl: int,
     n_samp: int,
+    param_ndim: int,
     device: torch.device,
     dtype: torch.dtype,
 ) -> tuple[torch.Tensor | float | None, torch.Tensor | float | None]:
-    """Return ``(ctrl_bound, flat_bound)`` handling scalar, per-env, or expanded bounds."""
+    """Return ``(ctrl_bound, flat_bound)`` handling scalar, trailing-broadcast,
+    per-env, or sample-expanded bounds."""
     if bound is None or not isinstance(bound, torch.Tensor):
         return bound, bound
     b = bound.to(device=device, dtype=dtype)
+    if b.ndim < param_ndim:
+        # Trailing-axis broadcast (e.g. per-DOF ``(D,)`` or ``(K, D)``):
+        # axis 0 is not the batch axis, so preserve as-is for both views.
+        return b, b
     total = n_ctrl * n_samp
-    if b.ndim >= 1 and b.shape[0] == total and total != n_ctrl:
-        return b[0::n_samp], b
-    if b.ndim >= 1 and b.shape[0] == n_ctrl and n_ctrl > 1:
-        return b, b.repeat_interleave(n_samp, dim=0)
+    if b.ndim == param_ndim:
+        if b.shape[0] == total and total != n_ctrl:
+            return b[0::n_samp], b
+        if b.shape[0] == n_ctrl and n_ctrl > 1:
+            return b, b.repeat_interleave(n_samp, dim=0)
     return b, b
 
 
@@ -382,10 +398,17 @@ class SamplingMPCPlanner:
         n_samp = cfg.num_samples
         total_envs = self.session.num_envs
 
+        device = self._mean_params.device
+        dtype = self._mean_params.dtype
+        low_ctrl, low_exp = _resolve_sampling_bound(
+            problem.param_low, n_ctrl, n_samp, self._mean_params.ndim, device, dtype
+        )
+        high_ctrl, high_exp = _resolve_sampling_bound(
+            problem.param_high, n_ctrl, n_samp, self._mean_params.ndim, device, dtype
+        )
+
         if shift_fn is not None and self._tick > 0:
-            self.shift(
-                shift_fn, param_low=problem.param_low, param_high=problem.param_high
-            )
+            self.shift(shift_fn, param_low=low_ctrl, param_high=high_ctrl)
 
         if num_iters is not None:
             rounds = num_iters
@@ -397,14 +420,6 @@ class SamplingMPCPlanner:
             raise ValueError(f"num_iters must be an integer >= 1, got {rounds!r}.")
 
         h_steps = problem.horizon_steps if horizon_steps is None else int(horizon_steps)
-        device = self._mean_params.device
-        dtype = self._mean_params.dtype
-        low_ctrl, low_exp = _resolve_sampling_bound(
-            problem.param_low, n_ctrl, n_samp, device, dtype
-        )
-        high_ctrl, high_exp = _resolve_sampling_bound(
-            problem.param_high, n_ctrl, n_samp, device, dtype
-        )
         mean_params = _clamp_optional(self._mean_params, low_ctrl, high_ctrl)
         mean_aux: dict[str, torch.Tensor] = {}
         aux_bounds_resolved: dict[
@@ -417,10 +432,10 @@ class SamplingMPCPlanner:
                 aux_bounds_resolved[k] = (None, None)
             else:
                 al_ctrl, al_flat = _resolve_sampling_bound(
-                    bounds[0], n_ctrl, n_samp, device, v.dtype
+                    bounds[0], n_ctrl, n_samp, v.ndim, device, v.dtype
                 )
                 ah_ctrl, ah_flat = _resolve_sampling_bound(
-                    bounds[1], n_ctrl, n_samp, device, v.dtype
+                    bounds[1], n_ctrl, n_samp, v.ndim, device, v.dtype
                 )
                 mean_aux[k] = _clamp_optional(v, al_ctrl, ah_ctrl)
                 aux_bounds_resolved[k] = (al_flat, ah_flat)
@@ -628,6 +643,10 @@ class SamplingMPCPlanner:
         final_params = mean_params
         final_aux = mean_aux
         final_controls = elite_controls
+        final_valid = any_valid_ever.clone()
+        final_metrics: dict[str, torch.Tensor] = {
+            k: v.clone() for k, v in elite_metrics.items()
+        }
         if cfg.update_rule == "weighted":
             # Decode final weighted mean cleanly via the problem's own decoder.
             final_flat = _clamp_optional(
@@ -652,14 +671,17 @@ class SamplingMPCPlanner:
                     record_states=cfg.record_states,
                     tail_states=cfg.tail_states,
                 )
-                check_costs, _ = problem.evaluate_rollout(
+                check_costs, check_metrics = problem.evaluate_rollout(
                     check_rollout, dec_aux, check_aux
                 )
                 c0 = check_costs[0::n_samp]
                 v0 = check_rollout.valid.to(device=device, dtype=torch.bool)[
                     0::n_samp
                 ] & torch.isfinite(c0)
-                use_elite = any_valid_ever & ((~v0) | (c0 > best_cost))
+                use_mean = v0 & ((~any_valid_ever) | (c0 <= best_cost))
+                use_elite = any_valid_ever & (~use_mean)
+                final_valid = any_valid_ever | v0
+
                 final_params = torch.where(
                     use_elite.view((n_ctrl,) + (1,) * (final_params.ndim - 1)),
                     elite_params,
@@ -677,17 +699,51 @@ class SamplingMPCPlanner:
                         elite_controls,
                         final_controls,
                     )
-                best_cost = torch.where(
-                    v0 & (c0 < best_cost),
-                    c0,
-                    best_cost,
-                )
+                best_cost = torch.where(use_mean, c0, best_cost)
+
+                all_metric_keys = set(final_metrics.keys()) | {
+                    mk
+                    for mk, mv in check_metrics.items()
+                    if isinstance(mv, torch.Tensor)
+                    and mv.ndim >= 1
+                    and mv.shape[0] == total_envs
+                }
+                for mk in all_metric_keys:
+                    cm_raw = check_metrics.get(mk)
+                    cm0 = (
+                        cm_raw.detach().to(device=device)[0::n_samp]
+                        if isinstance(cm_raw, torch.Tensor)
+                        and cm_raw.ndim >= 1
+                        and cm_raw.shape[0] == total_envs
+                        else None
+                    )
+                    em = final_metrics.get(mk)
+                    if cm0 is not None:
+                        if em is None:
+                            em = _empty_invalid_like(cm0)
+                        final_metrics[mk] = torch.where(
+                            use_mean.view((n_ctrl,) + (1,) * (em.ndim - 1)),
+                            cm0,
+                            em,
+                        )
+                    elif em is not None:
+                        final_metrics[mk] = torch.where(
+                            use_elite.view((n_ctrl,) + (1,) * (em.ndim - 1)),
+                            em,
+                            _empty_invalid_like(em),
+                        )
 
         if final_controls is not None:
             final_controls = torch.where(
-                any_valid_ever.view((n_ctrl,) + (1,) * (final_controls.ndim - 1)),
+                final_valid.view((n_ctrl,) + (1,) * (final_controls.ndim - 1)),
                 final_controls,
                 _empty_invalid_like(final_controls),
+            )
+        for mk, mv in final_metrics.items():
+            final_metrics[mk] = torch.where(
+                final_valid.view((n_ctrl,) + (1,) * (mv.ndim - 1)),
+                mv,
+                _empty_invalid_like(mv),
             )
 
         self._mean_params = final_params.detach().clone()
@@ -701,7 +757,7 @@ class SamplingMPCPlanner:
             params=self._mean_params.clone(),
             aux_params={k: v.clone() for k, v in self._mean_aux.items()},
             best_cost=best_cost.clone(),
-            valid_mask=any_valid_ever,
-            metrics=elite_metrics,
+            valid_mask=final_valid,
+            metrics=final_metrics,
             elapsed_ms=elapsed_ms,
         )

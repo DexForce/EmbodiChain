@@ -610,11 +610,17 @@ def _maybe_save_comparison_plot(
     ax1 = fig.add_subplot(1, 2, 1)
     x = np.arange(len(methods))
     width = 0.34
-    nom_vals = [nominal_results[m]["mean_dr_cm"] or 0.0 for m in methods]
-    dis_vals = [disturbed_results[m]["mean_dr_cm"] or 0.0 for m in methods]
-    b1 = ax1.bar(x - width / 2, nom_vals, width, label="Nominal", color="#4c78a8")
+    raw_nom = [nominal_results[m]["mean_dr_cm"] for m in methods]
+    raw_dis = [disturbed_results[m]["mean_dr_cm"] for m in methods]
+    finite_vals = [float(v) for v in (*raw_nom, *raw_dis) if v is not None]
+    y_ref = max(finite_vals, default=SWISH_RADIUS_CM * 2.0)
+    miss_y = max(SWISH_RADIUS_CM * 0.35, y_ref * 0.06)
+
+    nom_heights = [float(v) if v is not None else np.nan for v in raw_nom]
+    dis_heights = [float(v) if v is not None else np.nan for v in raw_dis]
+    b1 = ax1.bar(x - width / 2, nom_heights, width, label="Nominal", color="#4c78a8")
     b2 = ax1.bar(
-        x + width / 2, dis_vals, width, label="Mid-Launch Impulse", color="#e45756"
+        x + width / 2, dis_heights, width, label="Mid-Launch Impulse", color="#e45756"
     )
     ax1.axhline(
         SWISH_RADIUS_CM,
@@ -623,27 +629,50 @@ def _maybe_save_comparison_plot(
         lw=1.3,
         label=f"{SWISH_RADIUS_CM} cm swish radius",
     )
-    for bars in (b1, b2):
-        for bar in bars:
-            h = bar.get_height()
-            ax1.text(
-                bar.get_x() + bar.get_width() / 2,
-                h + 0.8,
-                f"{h:.1f}",
-                ha="center",
-                va="bottom",
-                fontsize=8,
-            )
+    for bars, raw_vals in ((b1, raw_nom), (b2, raw_dis)):
+        for bar, raw_v in zip(bars, raw_vals):
+            cx = bar.get_x() + bar.get_width() / 2
+            if raw_v is None:
+                ax1.scatter([cx], [miss_y], color="tab:red", marker="x", s=45, zorder=5)
+                ax1.text(
+                    cx,
+                    miss_y + y_ref * 0.03,
+                    "missed",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.5,
+                    color="tab:red",
+                    fontweight="bold",
+                )
+            else:
+                h = float(raw_v)
+                ax1.text(
+                    cx,
+                    h + max(0.8, y_ref * 0.015),
+                    f"{h:.1f}",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8,
+                )
+    ax1.set_ylim(bottom=0.0)
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels, fontsize=9)
     ax1.set_ylabel("Mean target crossing error [cm]")
-    ax1.set_title("8-Spot Basketball Throw: Open-Loop vs Closed-Loop MPC")
+    ax1.set_title(f"{len(targets)}-Spot Basketball Throw: Open-Loop vs Closed-Loop MPC")
     ax1.grid(True, axis="y", alpha=0.3)
     ax1.legend(fontsize=8)
 
-    # Panel 2: 3D disturbed trajectories for Free-Throw + Deep-Key showing disturbance recovery.
+    # Panel 2: 3D disturbed trajectories for representative available targets.
     ax2 = fig.add_subplot(1, 2, 2, projection="3d")
-    spot_indices = (3, 7)  # Free-Throw and Deep-Key
+    if len(targets) >= 8:
+        spot_indices: tuple[int, ...] = (3, 7)
+    elif len(targets) >= 2:
+        spot_indices = (0, len(targets) - 1)
+    elif len(targets) == 1:
+        spot_indices = (0,)
+    else:
+        spot_indices = ()
+
     for m, lbl, col in zip(
         methods, ("Open-Loop", "Gradient MPC", "DIAL-MPC", "MPPI"), colors
     ):
@@ -668,7 +697,10 @@ def _maybe_save_comparison_plot(
     ax2.set_xlabel("X [m]")
     ax2.set_ylabel("Y [m]")
     ax2.set_zlabel("Z [m]")
-    ax2.set_title("Disturbed Replay (Free-Throw & Deep-Key)")
+    spot_names = " & ".join(targets[si].label.split(" ")[0] for si in spot_indices)
+    ax2.set_title(
+        f"Disturbed Replay ({spot_names})" if spot_names else "Disturbed Replay"
+    )
     ax2.legend(fontsize=8, loc="upper left")
 
     fig.tight_layout()
@@ -699,7 +731,10 @@ def run_ballistic_mpc_benchmark(
     Returns:
         Summary dictionary comparing nominal and disturbed accuracy and timing.
     """
-    print("[1/4] Solving offline Open-Loop TrajOpt baseline (8 spots)...", flush=True)
+    print(
+        f"[1/4] Solving offline Open-Loop TrajOpt baseline ({len(targets)} spots)...",
+        flush=True,
+    )
     open_forces = _solve_open_loop_forces(targets)
 
     nominal: dict[str, dict[str, Any]] = {}

@@ -494,3 +494,34 @@ def test_result_valid_mask_and_failed_row_sentinels() -> None:
     assert torch.isfinite(res_mixed.best_controls[1]).all()
     assert torch.isfinite(res_mixed.best_metrics["opt_pos"][1]).all()
     assert bool(res_mixed.best_metrics["flag"][1].item())
+
+
+def test_mixed_scalar_and_tensor_aux_bounds_clamping() -> None:
+    """aux_bounds mixing float and tensor endpoints must clamp cleanly per env."""
+    num_envs = 2
+    session = _AnalyticRolloutSession(num_envs=num_envs, dt=0.1)
+
+    def _evaluate(rollout: DifferentiableRollout, _dec, aux):
+        target_s = torch.tensor([3.0, 3.0])
+        return (aux["s"] - target_s).square() + rollout.final_state.square().sum(
+            dim=-1
+        ), {}
+
+    problem = TrajOptProblem(
+        initial_state=torch.zeros((num_envs, 1)),
+        initial_params=torch.zeros((num_envs, 2, 1)),
+        decode_controls=lambda u: (u, None),
+        evaluate_rollout=_evaluate,
+        aux_params={"s": torch.tensor([-0.5, 0.5])},
+        aux_bounds={"s": (0.0, torch.tensor([1.0, 2.0]))},
+    )
+    res = DifferentiableTrajectoryOptimizer(
+        session,  # type: ignore[arg-type]
+        DifferentiableTrajOptCfg(num_iters=40, lr=0.2, aux_lr_scale=1.0),
+    ).optimize(problem)
+
+    assert bool(res.valid_mask.all())
+    assert float(res.best_aux_params["s"][0].item()) <= 1.0 + 1e-5
+    assert float(res.best_aux_params["s"][0].item()) >= 0.9
+    assert float(res.best_aux_params["s"][1].item()) <= 2.0 + 1e-5
+    assert float(res.best_aux_params["s"][1].item()) >= 1.8
