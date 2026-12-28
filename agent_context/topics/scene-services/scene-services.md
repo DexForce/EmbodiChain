@@ -22,11 +22,11 @@ scene graph, generation client or task lifecycle. Its facade loads lazily.
 | Source-declared prismatic, press and revolute physical bindings | `embodichain/lab/sim/scene/articulation_inputs.py`, `press_inputs.py`, `revolute_inputs.py` |
 | Explicit control roles, collider inputs and source lineage | `embodichain/lab/sim/scene/control_semantics.py`, `revolute_geometry.py`, `control_source.py`, `control_mass_source.py` |
 | Shared authored source reads and link-local collider inputs | `embodichain/lab/sim/spawn/source_geometry.py`; Scene retains its `LinkMesh` import |
-| Batched tensor geometry kernels | `embodichain/compute/geometry/` |
+| Batched tensor geometry kernels and pure-NumPy terrain heightfields | `embodichain/compute/geometry/` (`terrain.py` owns pure-NumPy Z-up heightfield generation and triangulation) |
 | CPU support, packing and constrained-layout strategies | `embodichain/lab/sim/scene/_support_cpu.py`, `_placement_cpu.py`, `_packing_cpu.py`, `_layout_cpu.py` |
 | Robot-aware object proposals and full-pose IK/FK checks | `embodichain/lab/sim/scene/workspace.py` |
 | Policy-free scene provider protocols, build contracts, entity filters & GenSim fragment export | `embodichain/lab/sim/scene/provider.py` (`SceneProvider`, `ProceduralSceneProvider`, `ExpandableSceneProvider`, `GenSimEditableSceneProvider`, `SceneBuildOptions`, `SceneTerrainData`) |
-| Generic USD and bidirectional GenSim scene providers | `embodichain/lab/sim/scene/providers.py` (`UsdSceneProvider`, `GenSimSceneProvider`, `load_gensim_scene_spec`) |
+| Generic USD, bidirectional GenSim scene providers, and shared studio lights | `embodichain/lab/sim/scene/providers.py` (`UsdSceneProvider`, `GenSimSceneProvider`, `default_scene_lights`, `load_gensim_scene_spec`) |
 | Gym `scene.id` adapter and Expansion Engine preset bridge | `embodichain/lab/sim/scene/gym_adapter.py` (`resolve_scene_for_gym`), `embodichain/lab/sim/scene/expansion_bridge.py` (`prepare_scene_expansion`) |
 | Existing-entity expansion proposals and host integration | [Scene expansion](../scene-expansion/scene-expansion.md) |
 

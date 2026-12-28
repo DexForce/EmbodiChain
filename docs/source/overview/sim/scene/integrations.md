@@ -170,3 +170,21 @@ cooked shapes, and contact observations have different contracts; select the
 acquisition API required by the consumer. See the
 [scene geometry API](../../../api_reference/embodichain/embodichain.lab.sim.scene.rst)
 and [cuRobo planner overview](../motion/planners/curobo_planner.md).
+
+## Reusable scene extensions and declarative expansion
+
+Core `embodichain.lab.sim.scene.expansion` defines simulator-free multi-modal
+proposal channels (`ScenePoseChange`, `ScenePhysicsChange`,
+`SceneJointInitChange`, `SceneAssetSwapChange`) on `SceneVariant` (preserving
+pose-only `scene-variant/v1` hashes when extra channels are empty) alongside
+composable spatial constraints (`PlanarRegionConstraint`, `PlanarBoxExclusion`,
+`PlanarCircleExclusion`, `MinPairwiseClearance`, `ConstrainedExpansionSpec`,
+`sample_constrained_variants`) and fragment/runtime application helpers
+(`apply_scene_variant_to_fragment`, `apply_scene_variant_extras`). Pure-NumPy
+procedural Z-up heightfield generation and triangulation live in
+`embodichain.compute.geometry.terrain`.
+
+Concrete domain scene packages under `embodichain.extensions.scenes` declare
+their regions, exclusion pads, clearances, and physics/joint ranges using these
+core contracts rather than embedding duplicate rejection loops or numerical
+triangulation kernels.

@@ -104,6 +104,13 @@ Public kernel namespace
    rotate_rigid_grasp
    transform_vertex_bounds
    aabb_sphere_cover
+   CURRICULUM_TERRAIN_SEQUENCE
+   GeneratedTerrain
+   VALID_TERRAIN_TYPES
+   generate_curriculum_terrain
+   generate_terrain_tile_heightfield
+   sample_heightfield_elevation
+   triangulate_heightfield
 
 AABB arithmetic and group reductions
 ------------------------------------
@@ -157,6 +164,13 @@ clearances outward in the caller's tensor dtype.
 
    transform_vertex_bounds
    aabb_sphere_cover
+   CURRICULUM_TERRAIN_SEQUENCE
+   GeneratedTerrain
+   VALID_TERRAIN_TYPES
+   generate_curriculum_terrain
+   generate_terrain_tile_heightfield
+   sample_heightfield_elevation
+   triangulate_heightfield
    input_mesh_bounds
    input_mesh_radius
    maximum_halfspace_violation
@@ -439,3 +453,27 @@ fluid-transfer conclusions.
 
 .. autofunction:: measure_pour_receiver
    :no-index:
+
+Procedural heightfield and terrain geometry
+-------------------------------------------
+
+Pure-NumPy deterministic Z-up heightfield generation, triangulation, elevation
+sampling, and curriculum terrain assembly. Free of simulation, Gym, and
+extension dependencies so locomotion RL tasks, raycast height scanners, and
+scene providers share one numerical implementation.
+
+.. currentmodule:: embodichain.compute.geometry.terrain
+
+.. autosummary::
+   :nosignatures:
+
+   VALID_TERRAIN_TYPES
+   CURRICULUM_TERRAIN_SEQUENCE
+   GeneratedTerrain
+   generate_terrain_tile_heightfield
+   triangulate_heightfield
+   sample_heightfield_elevation
+   generate_curriculum_terrain
+
+.. automodule:: embodichain.compute.geometry.terrain
+   :members:

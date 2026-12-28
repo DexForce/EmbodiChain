@@ -254,6 +254,7 @@ that package's normal simulation dependency requirements.
    export_fragment_to_gensim
    UsdSceneProvider
    GenSimSceneProvider
+   default_scene_lights
    load_gensim_scene_spec
    ResolvedGymScene
    resolve_scene_for_gym
@@ -451,6 +452,7 @@ A report passes only when its nonempty required checks all pass. Fixed-step sett
    export_fragment_to_gensim
    UsdSceneProvider
    GenSimSceneProvider
+   default_scene_lights
    load_gensim_scene_spec
    ResolvedGymScene
    resolve_scene_for_gym
@@ -762,6 +764,7 @@ embodichain.lab.sim.scene.providers
 
    UsdSceneProvider
    GenSimSceneProvider
+   default_scene_lights
    load_gensim_scene_spec
 
 .. automodule:: embodichain.lab.sim.scene.providers

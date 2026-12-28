@@ -250,6 +250,13 @@ def test_cached_canonical_manipulation_scenes_enforce_domain_constraints(
                 assert (
                     not in_excl
                 ), f"Prop {change.entity_uid} violated microwave door sweep!"
+            joint_map = {
+                jc.entity_uid: dict(jc.joint_qpos) for jc in variant.joint_init_changes
+            }
+            assert "microwave" in joint_map
+            assert 0.0 <= joint_map["microwave"]["door_hinge"] <= 1.05
+            assert "cabinet_drawer" in joint_map
+            assert 0.0 <= joint_map["cabinet_drawer"]["cabinet_to_drawer"] <= 0.16
     elif preset_id == "parts_tray_randomization":
         fixture_pad = spec.region_map()["fixture_mount_pad"]
         for variant in bundle.candidate_source:
@@ -260,6 +267,10 @@ def test_cached_canonical_manipulation_scenes_enforce_domain_constraints(
                     and fixture_pad.bounds_min[1] <= y <= fixture_pad.bounds_max[1]
                 )
                 assert not in_pad, f"Part {change.entity_uid} overlapped fixture_plate!"
+            phys_map = {pc.entity_uid: pc for pc in variant.physics_changes}
+            assert "target_peg" in phys_map
+            assert 0.05 <= float(phys_map["target_peg"].mass) <= 0.15
+            assert 0.4 <= float(phys_map["target_peg"].static_friction) <= 1.0
 
     exported = provider.export_editable_gensim(
         spec,
