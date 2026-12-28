@@ -117,9 +117,11 @@ Keep downloads separate from installed extras, local inputs and cache readiness.
 
 Distinguish `velocity_command` from `reference_clip`.
 The flat velocity adapter supports single-robot command rollouts and session
-attachment. G1 SuperMimic uses a standalone inference checkpoint and the
-packaged G1 recipe through `MotionPolicyProvider` (`native_gym`). DexForce H1
-uses a run manifest through `RLBundleProvider`. Both use the native headless
+attachment. G1 SuperMimic and 28-joint RP1 XMimic v2 use standalone inference
+checkpoints and their packaged recipes through `MotionPolicyProvider`
+(`native_gym`). RP1 keeps PartyMimic as the default for carrying scenarios.
+DexForce H1 uses a run manifest through `RLBundleProvider`. All three
+reference policies use the native headless
 motion workflow with per-clip step caps, a separate prepared motion library
 and per-clip metrics. For published reference policies, `motion_inference`
 in the policy catalog declares the observation mode and any required physics
