@@ -1,0 +1,592 @@
+program_id: robosyn_water_pouring_dry
+targets:
+  filled_cup_table_pose:
+    kind: pose
+    position:
+    - 0.6509009003639221
+    - 0.09425320476293564
+    - 0.8582451729774475
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - -0.00018178033374818863
+    - 0.999999983477955
+  cup_working_world:
+    kind: pose
+    position:
+    - 0.6199999999999999
+    - 0.16000000000000003
+    - 0.944
+    quaternion_xyzw:
+    - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+program:
+  kind: sequence
+  items:
+  - kind: segment
+    name: pick_cup
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: paper_cup
+        resources:
+          primary: left
+    instruction: Pick cup.
+    validators:
+    - kind: object_lifted
+      object: paper_cup
+      minimum_lift: 0.03
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: hold_cup
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: cup_working_hold
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: cup_wrist_clearance_1
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: cup_wrist_clearance_2
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: cup_wrist_clearance_3
+          resources:
+            primary: left
+    instruction: Hold cup.
+    validators:
+    - kind: object_near_target
+      object: paper_cup
+      target: cup_working_world
+      position_tolerance: 0.04
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: call_effect
+        ref: 1
+        assurance: verified
+      - kind: call_effect
+        ref: 2
+        assurance: verified
+      - kind: call_effect
+        ref: 3
+        assurance: verified
+      - kind: validator
+        ref: 0
+      prerequisites:
+      - kind: held
+        ref: paper_cup
+  - kind: segment
+    name: pick_bottle
+    steps:
+      kind: invoke
+      call:
+        kind: pick
+        object: water_bottle
+        resources:
+          primary: right
+    instruction: Pick bottle.
+    validators:
+    - kind: object_lifted
+      object: water_bottle
+      minimum_lift: 0.05
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: validator
+        ref: 0
+  - kind: segment
+    name: approach_cup
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_lift_clear
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_cup_approach
+          resources:
+            primary: right
+    instruction: Approach cup.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: call_effect
+        ref: 1
+        assurance: verified
+      prerequisites:
+      - kind: held
+        ref: water_bottle
+      - kind: held
+        ref: paper_cup
+  - kind: segment
+    name: tilt_empty_bottle_over_cup
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_01
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_02
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_03
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_04
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_05
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_06
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_07
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_08
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_09
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_tilt_10
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_dwell_11
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_12
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_13
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_14
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_15
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_16
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_17
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_18
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_19
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: water_upright_20
+          resources:
+            primary: right
+    instruction: Tilt the empty bottle over the cup and return it upright.
+    validators: []
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: call_effect
+        ref: 1
+        assurance: verified
+      - kind: call_effect
+        ref: 2
+        assurance: verified
+      - kind: call_effect
+        ref: 3
+        assurance: verified
+      - kind: call_effect
+        ref: 4
+        assurance: verified
+      - kind: call_effect
+        ref: 5
+        assurance: verified
+      - kind: call_effect
+        ref: 6
+        assurance: verified
+      - kind: call_effect
+        ref: 7
+        assurance: verified
+      - kind: call_effect
+        ref: 8
+        assurance: verified
+      - kind: call_effect
+        ref: 9
+        assurance: verified
+      - kind: call_effect
+        ref: 10
+        assurance: verified
+      - kind: call_effect
+        ref: 11
+        assurance: verified
+      - kind: call_effect
+        ref: 12
+        assurance: verified
+      - kind: call_effect
+        ref: 13
+        assurance: verified
+      - kind: call_effect
+        ref: 14
+        assurance: verified
+      - kind: call_effect
+        ref: 15
+        assurance: verified
+      - kind: call_effect
+        ref: 16
+        assurance: verified
+      - kind: call_effect
+        ref: 17
+        assurance: verified
+      - kind: call_effect
+        ref: 18
+        assurance: verified
+      - kind: call_effect
+        ref: 19
+        assurance: verified
+      prerequisites:
+      - kind: held
+        ref: water_bottle
+      - kind: held
+        ref: paper_cup
+  - kind: segment
+    name: set_bottle_down
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_lift_clear
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_turn_over_right_side
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_before_release
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: bottle_placement_entry
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: place
+          object: water_bottle
+          'on': on__table__water_bottle
+          resources:
+            primary: right
+    post:
+    - kind: wait_stable
+      entity: water_bottle
+      preset: bottle_still
+    instruction: Set bottle down.
+    validators:
+    - kind: condition
+      ref: bottle_on_table
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: call_effect
+        ref: 1
+        assurance: verified
+      - kind: call_effect
+        ref: 2
+        assurance: verified
+      - kind: call_effect
+        ref: 3
+        assurance: verified
+      - kind: call_effect
+        ref: 4
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: post_policy
+        ref: 0
+      prerequisites:
+      - kind: held
+        ref: water_bottle
+  - kind: segment
+    name: set_filled_cup_down
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_held_object
+          arguments:
+            target: cup_before_release
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: place
+          object: paper_cup
+          resources:
+            primary: left
+          at:
+            kind: target_ref
+            target: filled_cup_table_pose
+    instruction: Set filled cup down.
+    validators:
+    - kind: condition
+      ref: cup_on_table
+    - kind: condition
+      ref: cup_upright
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: verified
+      - kind: call_effect
+        ref: 1
+        assurance: verified
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      prerequisites:
+      - kind: held
+        ref: paper_cup
+  - kind: segment
+    name: return_left
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: empty_left_clear_of_cup
+          resources:
+            primary: left
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: left
+    instruction: Return left.
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+  - kind: segment
+    name: return_right
+    steps:
+      kind: sequence
+      items:
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.move_end_effector
+          arguments:
+            target: empty_right_clear_of_bottle
+          resources:
+            primary: right
+      - kind: invoke
+        call:
+          kind: registered
+          call_id: simulation.park
+          arguments: {}
+          resources:
+            primary: right
+    instruction: Return right.
+    validators:
+    - kind: condition
+      ref: cup_on_table
+    - kind: condition
+      ref: cup_upright
+    - kind: condition
+      ref: bottle_on_table
+    contract:
+      outcomes:
+      - kind: call_effect
+        ref: 0
+        assurance: projected
+      - kind: call_effect
+        ref: 1
+        assurance: projected
+      - kind: validator
+        ref: 0
+      - kind: validator
+        ref: 1
+      - kind: validator
+        ref: 2
+instruction: Lift the cup and bottle, tip the bottle over the cup, return both vessels upright to the table, and
+  park both arms.

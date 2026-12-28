@@ -131,12 +131,12 @@ before preparation and again after DexUni's scene-based dispatch.
 The pool then creates one target per view. `StereoCamera` expands rows in
 left-then-right order. Shared training buffers reject partial selections.
 
-Camera/StereoCamera intrinsics use Scene camera batches, preserving CPU/CUDA
-input selection order, negative indices and last-write-wins duplicate rows.
-Pose reads/writes, look-at and extrinsics reset retain
-their per-instance native paths. Shared image targets already batch their view
-buffers; ordered publication keeps preceding parameter writes visible to the
-next photograph. Stereo calibration and logical center poses remain sensor-owned.
+Camera/StereoCamera intrinsics and local pose writes use Scene camera batches,
+preserving CPU/CUDA selection order, negative indices and last-write-wins
+duplicate rows. Look-at and extrinsics reset use the same local pose path.
+Ordered capture observes these writes on the next frame. Scalar view setters
+have no such ordering guarantee. StereoCamera expands center poses into one
+batch of left views followed by right views. Pose reads remain per instance.
 
 Robot-mounted sensors are declared in `RobotCfg.sensors` with robot-local
 parent links. Cameras use their existing extrinsics; context-backed nonvisual

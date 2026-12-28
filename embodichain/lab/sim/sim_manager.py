@@ -108,7 +108,10 @@ from embodichain.lab.sim.objects import (
     RigidConstraint,
 )
 from embodichain.lab.sim.objects.backends.newton import _requires_mujoco_reset
-from embodichain.lab.sim.objects.backends.scene import _reset_mujoco_articulations
+from embodichain.lab.sim.objects.backends.scene import (
+    _reset_mujoco_articulations,
+    _write_mujoco_articulations,
+)
 from embodichain.lab.sim.objects.gizmo import Gizmo, GizmoCfg
 from embodichain.lab.sim.sensors import (
     SensorCfg,
@@ -7842,6 +7845,26 @@ class SimulationManager:
                     sensor._invalidate_samples(env_ids)
         if use_coordinated_newton_clear and not sparse_reset:
             self._clear_newton_articulation_dynamics(newton_articulation_batch)
+
+    def _write_mujoco_world_states(
+        self,
+        states: dict[str, dict[str, torch.Tensor]],
+        env_ids: Sequence[int] | None = None,
+    ) -> None:
+        """Commit recorded or calibrated states with one clear per solver world."""
+        actors = {**self._robots, **self._articulations}
+        # The writer updates the supplied prefix and preserves the remaining
+        # world members, including their independent drive targets.
+        names = list(states)
+        names.extend(uid for uid in actors if uid not in states)
+        selected = [actors[uid] for uid in states]
+        batch = self._newton_articulation_reset_batch(names, env_ids)
+        _write_mujoco_articulations(
+            batch,
+            selected,
+            selected[0]._resolve_env_ids(env_ids),
+            list(states.values()),
+        )
 
     def _newton_articulation_reset_batch(
         self,

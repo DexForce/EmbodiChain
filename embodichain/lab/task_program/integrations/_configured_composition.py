@@ -181,7 +181,7 @@ def _merge_runtime_services(
         task_services,
         path="integration.runtime_services",
         required=frozenset(),
-        optional=_TASK_RUNTIME_SERVICE_FIELDS,
+        optional=_TASK_RUNTIME_SERVICE_FIELDS | {"parallel_safety"},
     )
     result: dict[str, object] = {}
 
@@ -277,6 +277,8 @@ def _merge_runtime_services(
     evidence = task_evidence if task_evidence is not None else skill_profile_evidence
     if evidence is not None:
         result["control_part_evidence"] = deepcopy(evidence)
+    if "parallel_safety" in task:
+        result["parallel_safety"] = deepcopy(task["parallel_safety"])
     if "cable_material" in skill_profile and "cable_material" in task:
         raise ValueError("cable_material must have exactly one owner.")
     if "cable_material" in task or "cable_material" in skill_profile:
