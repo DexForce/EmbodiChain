@@ -326,8 +326,19 @@ class CuroboOfflinePlanner(OfflinePlanner):
             max_acceleration=max_a,
             world=world,
             auto_gen=CuroboAutoGenCfg(
+                cache_dir=params.get("cache_dir"),
+                num_spheres=(
+                    int(params["num_spheres"])
+                    if params.get("num_spheres") is not None
+                    else None
+                ),
                 sphere_density=float(params.get("sphere_density", 0.1)),
+                surface_radius=float(params.get("surface_radius", 0.005)),
                 iterations=int(params.get("auto_gen_iterations", 100)),
+                collision_sphere_buffer=float(
+                    params.get("collision_sphere_buffer", 0.0)
+                ),
+                force=bool(params.get("auto_gen_force", False)),
             ),
             collision_activation_distance=float(
                 params.get("collision_activation_distance", 0.03)
@@ -344,6 +355,9 @@ class CuroboOfflinePlanner(OfflinePlanner):
             warmup_iterations=int(params.get("warmup_iterations", 1)),
         )
         gen = MotionGenerator(MotionGenCfg(planner_cfg=planner_cfg))
+        _maybe_seed_precalibrated_curobo_yaml(
+            self.context.robot.robot_id, gen.planner, control_part="arm"
+        )
         self._generators[key] = gen
         return gen
 
@@ -526,3 +540,252 @@ class CuroboOfflinePlanner(OfflinePlanner):
 
     def close(self) -> None:
         self._destroy_sim()
+
+
+def _load_curobo_sphere_catalog() -> dict[str, Any]:
+    from pathlib import Path
+
+    catalog_path = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "curobo_collision_spheres.json"
+    )
+    if not catalog_path.is_file():
+        return {}
+    return json.loads(catalog_path.read_text(encoding="utf-8"))
+
+
+_CUROBO_SPHERE_CATALOG_CACHE: dict[str, Any] | None = None
+
+
+def _get_curobo_sphere_catalog() -> dict[str, Any]:
+    global _CUROBO_SPHERE_CATALOG_CACHE
+    if _CUROBO_SPHERE_CATALOG_CACHE is None:
+        _CUROBO_SPHERE_CATALOG_CACHE = _load_curobo_sphere_catalog()
+    return _CUROBO_SPHERE_CATALOG_CACHE
+
+
+def _match_precalibrated_spheres(
+    robot_id: str, sim_robot: Any, auto: Any
+) -> dict[str, list[dict[str, Any]]] | None:
+    import copy
+
+    catalog = _get_curobo_sphere_catalog()
+    entries = catalog.get("entries")
+    if not isinstance(entries, dict) or not entries:
+        return None
+    fit = catalog.get("fit_params", {})
+    if (
+        auto.num_spheres != fit.get("num_spheres")
+        or abs(float(auto.sphere_density) - float(fit.get("sphere_density", 0.1)))
+        > 1e-9
+        or abs(float(auto.surface_radius) - float(fit.get("surface_radius", 0.005)))
+        > 1e-9
+        or int(auto.iterations) != int(fit.get("iterations", 100))
+    ):
+        return None
+
+    actual_sigs: dict[str, tuple[int, int, list[int]]] = {}
+    for link_name in sim_robot.get_link_names() or []:
+        verts, faces = sim_robot.get_link_vert_face(link_name)
+        if verts is None or faces is None or verts.numel() == 0 or faces.numel() == 0:
+            continue
+        v_cpu = verts.detach().to(device="cpu", dtype=torch.float64)
+        vmin = torch.round(v_cpu.amin(dim=0) * 1e6).to(torch.int64).tolist()
+        vmax = torch.round(v_cpu.amax(dim=0) * 1e6).to(torch.int64).tolist()
+        actual_sigs[link_name] = (
+            int(verts.shape[0]),
+            int(faces.shape[0]),
+            [*vmin, *vmax],
+        )
+
+    candidates: list[dict[str, Any]] = []
+    if robot_id in entries:
+        candidates.append(entries[robot_id])
+    candidates.extend(ent for k, ent in entries.items() if k != robot_id)
+
+    actual_keys = set(actual_sigs)
+    for entry in candidates:
+        exp_sigs = entry.get("link_mesh_signatures", {})
+        if set(exp_sigs) != actual_keys:
+            continue
+        matched = True
+        for lk, (nv, nf, bounds) in actual_sigs.items():
+            exp = exp_sigs[lk]
+            if (
+                len(exp) != 8
+                or nv != exp[0]
+                or nf != exp[1]
+                or any(abs(a - b) > 5 for a, b in zip(bounds, exp[2:], strict=True))
+            ):
+                matched = False
+                break
+        if matched:
+            return copy.deepcopy(entry["collision_spheres"])
+    return None
+
+
+def _maybe_seed_precalibrated_curobo_yaml(
+    robot_id: str, curobo_planner: Any, *, control_part: str = "arm"
+) -> bool:
+    """Materialize cached cuRobo robot YAML from pre-calibrated MorphIt spheres when meshes match."""
+    import os
+    import tempfile
+
+    from curobo._src.robot.parser.parser_urdf import UrdfRobotParser
+    import yaml
+
+    from embodichain.lab.sim.motion.planners.curobo.curobo_yaml import (
+        _TCP_LINK,
+        _curobo_joint_limits,
+        _pose_matrix_to_list,
+        _write_velocity_limited_urdf,
+    )
+
+    robot = getattr(curobo_planner, "robot", None)
+    cfg = getattr(curobo_planner, "cfg", None)
+    if robot is None or cfg is None or cfg.auto_gen.force:
+        return False
+
+    auto = cfg.auto_gen
+    solvers = getattr(robot, "_solvers", None) or {}
+    solver = solvers.get(control_part) if solvers else None
+    tool_frame = getattr(solver, "end_link_name", None) if solver is not None else None
+    if tool_frame is None:
+        part_links = robot.get_control_part_link_names(control_part) or []
+        if not part_links:
+            return False
+        tool_frame = part_links[-1]
+
+    tool_frame_to_tcp = None
+    if solver is not None:
+        tcp_xpos = getattr(solver, "tcp_xpos", None)
+        if tcp_xpos is not None:
+            tool_frame_to_tcp = tcp_xpos.tolist()
+
+    urdf_path = robot.cfg.fpath
+    cache_dir = auto.cache_dir or os.path.join(
+        os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")),
+        "embodichain_curobo",
+    )
+    cache_key = curobo_planner._robot_yaml_cache_key(
+        urdf_path, control_part, tool_frame, auto, tool_frame_to_tcp
+    )
+    cache_path = os.path.join(cache_dir, f"{cache_key}.yml")
+    motion_urdf_path = os.path.splitext(cache_path)[0] + ".motion.urdf"
+    if os.path.exists(cache_path) and os.path.exists(motion_urdf_path):
+        return True
+
+    collision_spheres = _match_precalibrated_spheres(robot_id, robot, auto)
+    if not collision_spheres:
+        return False
+
+    limits = _curobo_joint_limits(
+        robot, max_velocity=cfg.max_velocity, max_acceleration=cfg.max_acceleration
+    )
+    control_joints = set((robot.control_parts or {}).get(control_part, []))
+    velocity_caps = dict(
+        zip(
+            (robot.joint_names[index] for index in robot.active_joint_ids),
+            limits["max_velocity"],
+        )
+    )
+    if any(velocity_caps.get(name) == 0 for name in control_joints):
+        return False
+
+    base_link: str | None = None
+    try:
+        parser = UrdfRobotParser(urdf_path, load_meshes=False, build_scene_graph=True)
+        parser.build_link_parent()
+        base_link = parser.root_link
+    except Exception:  # noqa: BLE001
+        base_link = None
+    if base_link is None:
+        link_names_fb = robot.get_link_names() or []
+        base_link = getattr(robot.cfg, "base_link_name", None) or (
+            link_names_fb[0] if link_names_fb else "base_link"
+        )
+
+    joint_names = list(robot.joint_names)
+    init_qpos = list(robot.cfg.init_qpos) if robot.cfg.init_qpos is not None else []
+    if len(init_qpos) != len(joint_names):
+        try:
+            init_qpos = robot.get_qpos()[0].detach().cpu().tolist()
+        except Exception:  # noqa: BLE001
+            init_qpos = [0.0] * len(joint_names)
+    cspace_pairs = [
+        (joint_names[index], float(init_qpos[index]))
+        for index in robot.active_joint_ids
+    ]
+    cspace = {
+        "joint_names": [j for j, _ in cspace_pairs],
+        "default_joint_position": [v for _, v in cspace_pairs],
+        "max_acceleration": limits["max_acceleration"],
+        "max_jerk": 500.0,
+        "cspace_distance_weight": [1.0] * len(cspace_pairs),
+        "null_space_weight": [1.0] * len(cspace_pairs),
+    }
+    lock_joints = {
+        jname: val for jname, val in cspace_pairs if jname not in control_joints
+    }
+
+    extra_links: dict[str, Any] = {}
+    resolved_tool_frame = tool_frame
+    if tool_frame_to_tcp is not None:
+        if _TCP_LINK in (robot.get_link_names() or []):
+            return False
+        transform = torch.as_tensor(
+            tool_frame_to_tcp, dtype=torch.float32, device="cpu"
+        )
+        if transform.shape != (4, 4) or not bool(torch.isfinite(transform).all()):
+            return False
+        extra_links[_TCP_LINK] = {
+            "link_name": _TCP_LINK,
+            "joint_name": f"{_TCP_LINK}_joint",
+            "joint_type": "FIXED",
+            "parent_link_name": tool_frame,
+            "fixed_transform": _pose_matrix_to_list(transform),
+            "link_mass": 0.0,
+            "link_inertia": [0.0] * 6,
+        }
+        resolved_tool_frame = _TCP_LINK
+
+    written_urdf = _write_velocity_limited_urdf(
+        urdf_path,
+        cache_path,
+        {name: value if value > 0 else 1.0 for name, value in velocity_caps.items()},
+    )
+    collision_link_names = list(collision_spheres.keys())
+    data: dict[str, Any] = {
+        "robot_cfg": {
+            "kinematics": {
+                "format_version": 2.0,
+                "base_link": base_link,
+                "urdf_path": written_urdf,
+                "asset_root_path": os.path.dirname(os.path.abspath(urdf_path)),
+                "tool_frames": [resolved_tool_frame],
+                "collision_link_names": collision_link_names,
+                "collision_spheres": collision_spheres,
+                "collision_sphere_buffer": float(auto.collision_sphere_buffer),
+                "mesh_link_names": list(collision_link_names),
+                "lock_joints": lock_joints or None,
+                "cspace": cspace,
+                "use_global_cumul": True,
+            }
+        }
+    }
+    if extra_links:
+        data["robot_cfg"]["kinematics"]["extra_links"] = extra_links
+
+    abs_dir = os.path.dirname(os.path.abspath(cache_path))
+    os.makedirs(abs_dir, exist_ok=True)
+    fd, tmp_yaml = tempfile.mkstemp(prefix=".curobo_seed_", suffix=".yml", dir=abs_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as yaml_file:
+            yaml.dump(data, yaml_file, default_flow_style=False, sort_keys=False)
+        os.replace(tmp_yaml, cache_path)
+    except Exception:
+        if os.path.exists(tmp_yaml):
+            os.unlink(tmp_yaml)
+        raise
+    return True

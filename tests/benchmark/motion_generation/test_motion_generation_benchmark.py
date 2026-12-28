@@ -534,7 +534,10 @@ def test_curobo_scene_spec_snapshot_builder_covers_box_sphere_and_cylinder() -> 
     assert "pillar" in world_scene["voxel"]
 
 
-def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu() -> None:
+@pytest.mark.gpu
+def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu(
+    tmp_path: Path,
+) -> None:
     """Verify CuroboOfflinePlanner consumes SceneSpec obstacles on GPU to plan a collision-free detour."""
     import importlib.util
 
@@ -610,8 +613,15 @@ def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu() -> None:
     assert t_res.failure_reason == "env_collision"
 
     # 2. cuRobo consumes SceneSpec via CollisionObjectSnapshot and plans a clean detour
+    #    Use an isolated empty cache_dir so cold-cache pre-calibrated YAML seeding is always exercised.
+    cold_cache_dir = tmp_path / "cold_curobo_cache"
     curobo = create_offline_planner(
-        MethodSpec(id="curobo", adapter="curobo", mode="offline"),
+        MethodSpec(
+            id="curobo",
+            adapter="curobo",
+            mode="offline",
+            params={"cache_dir": str(cold_cache_dir)},
+        ),
         ctx,
     )
     try:
@@ -620,6 +630,9 @@ def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu() -> None:
     finally:
         curobo.close()
 
+    assert list(
+        cold_cache_dir.glob("*.yml")
+    ), "expected pre-calibrated cuRobo YAML in cold cache_dir"
     assert (
         c_res.env_collision_free
     ), f"cuRobo collided: min_env={c_res.min_env_clearance_mm} mm"
