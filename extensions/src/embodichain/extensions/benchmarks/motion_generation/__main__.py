@@ -14,13 +14,11 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Run the installed motion-generation benchmark as a Python module."""
+"""Module execution entrypoint for Motion Generation Benchmark."""
 
 from __future__ import annotations
 
 from .cli import main
-
-__all__: list[str] = []
 
 if __name__ == "__main__":
     main()
