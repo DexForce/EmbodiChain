@@ -12,9 +12,9 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import torch
 from torch import nn
 
+from ..envs.runtime import is_cuda_oom
 from ..evaluation.metrics import evaluate_velocity_policy
 from ..evaluation.scoring import confirmed_index, summarize_learning_curve
 from .checkpoints import save_portable_checkpoint
@@ -214,9 +214,7 @@ class RunRecorder:
         args = self.args
         status = "completed"
         if error is not None:
-            status = (
-                "oom" if isinstance(error, torch.cuda.OutOfMemoryError) else "crash"
-            )
+            status = "oom" if is_cuda_oom(error) else "crash"
         use_critic = args.method in ("cg_shac", "cg_nablapo")
         regression = args.method == "cg_nablapo"
         train = max(elapsed - self.eval_seconds - self.setup, 1.0e-6)

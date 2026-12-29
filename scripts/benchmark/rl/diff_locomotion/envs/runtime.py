@@ -6,12 +6,13 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from dexsim.engine.newton_physics import MuJoCoAdjointCfg
 
-__all__ = ["build_adjoint", "runtime_versions"]
+__all__ = ["build_adjoint", "is_cuda_oom", "runtime_versions"]
 
 
 def build_adjoint(
@@ -95,3 +96,32 @@ def runtime_versions() -> dict[str, str]:
         "torch": str(torch.__version__),
         "cuda": str(torch.version.cuda),
     }
+
+
+def is_cuda_oom(error: BaseException | str) -> bool:
+    """Recognize CUDA allocation failures in a runner or a probe subprocess.
+
+    Args:
+        error: Exception or captured error output.
+
+    Returns:
+        Whether PyTorch or Warp reported a device allocation failure.
+    """
+    import torch
+
+    if isinstance(error, torch.cuda.OutOfMemoryError):
+        return True
+    if not isinstance(error, (RuntimeError, str)):
+        return False
+    # Warp can put the CUDA error code on stderr and only the allocator
+    # request in the Python exception. Keep the CUDA device in the match.
+    message = str(error).lower()
+    return (
+        message.strip() in {"out of memory", "runtimeerror: out of memory"}
+        or "outofmemoryerror:" in message
+        or "cuda out of memory" in message
+        or "cuda error: out of memory" in message
+        or "warp cuda error 2: out of memory" in message
+        or re.search(r"failed to allocate \d+ bytes on device 'cuda:\d+'", message)
+        is not None
+    )

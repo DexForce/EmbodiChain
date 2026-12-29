@@ -30,7 +30,7 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.networks import (
 )
 from scripts.benchmark.rl.diff_locomotion.algorithms.targets import make_targets
 from scripts.benchmark.rl.diff_locomotion.config import load_variant
-from scripts.benchmark.rl.diff_locomotion.envs.runtime import build_adjoint
+from scripts.benchmark.rl.diff_locomotion.envs.runtime import build_adjoint, is_cuda_oom
 from scripts.benchmark.rl.diff_locomotion.evaluation import eval_policy, transfer
 from scripts.benchmark.rl.diff_locomotion.experiments.diagnostics import WindowTrace
 from scripts.benchmark.rl.diff_locomotion.experiments.startup import (
@@ -415,6 +415,35 @@ def test_recorder_early_stop_and_update_counts(tmp_path: Path) -> None:
         and summary["critic_skipped_updates"] == 1
     )
     assert "crash" in json.loads((tmp_path / "summary.json").read_text())["status"]
+
+
+@pytest.mark.parametrize(
+    "error, status",
+    [
+        (torch.cuda.OutOfMemoryError(), "oom"),
+        (RuntimeError("Failed to allocate 241565696 bytes on device 'cuda:0'"), "oom"),
+        (RuntimeError("Failed to allocate 512 bytes on device 'cpu'"), "crash"),
+        (RuntimeError("CUDA error: an illegal memory access was encountered"), "crash"),
+    ],
+)
+def test_training_failure_status(
+    tmp_path: Path, error: RuntimeError, status: str
+) -> None:
+    """Record device allocation failures even when Warp raises RuntimeError."""
+    args = parse_args(["--case", "a_raw_h1_cg_shac"])
+    RunRecorder(args, {}, tmp_path, 0.0).finish(2.0, 128.0, error)
+    saved = json.loads((tmp_path / "summary.json").read_text())
+    assert saved["status"] == saved["stop_reason"] == status
+    assert saved["oom_count"] == int(status == "oom")
+    assert saved["crash"] == f"{type(error).__name__}: {error}"
+
+
+def test_memory_probe_error_output() -> None:
+    """Classify the error text retained when a subprocess exits before reporting."""
+    assert is_cuda_oom("RuntimeError: Failed to allocate 1024 bytes on device 'cuda:1'")
+    assert is_cuda_oom("Warp CUDA error 2: out of memory (in function wp_alloc_device)")
+    assert is_cuda_oom("torch.OutOfMemoryError: CUDA out of memory.")
+    assert not is_cuda_oom("RuntimeError: CPU allocator out of memory")
 
 
 def test_adjoint_checks_effective_backend_options(

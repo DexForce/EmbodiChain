@@ -99,6 +99,12 @@ to the normalizer. Check that the two snapshots have different statistics and
 give each trace a new path. Use `--deterministic` as a separate diagnostic and
 report the setting. Each replay records the precision and contact-order setting.
 
+Training and replay have separate contact-order settings. If a deterministic
+training check exceeds device memory, reduce `--num-envs` for both sides and
+keep the check separate from the standard comparison. `peak_vram_mb` measures
+only PyTorch allocations. A Warp CUDA allocation can fail at a much lower
+reported peak. Both runners count device allocation failures under `oom`.
+
 ## Check short-horizon physics derivatives
 
 Run the same two-step scalar objective at several action perturbations. This probe

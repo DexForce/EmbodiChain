@@ -36,6 +36,7 @@ from typing import Any
 
 from ..envs.isaac import ISAACLAB_TASK_MAP, build_env_and_agent_cfgs
 from ..envs.robots import get_task_spec
+from ..envs.runtime import is_cuda_oom
 from ..evaluation.isaac_metrics import evaluate_isaac_policy
 from ..evaluation.scoring import summarize_learning_curve
 
@@ -213,16 +214,12 @@ def run_phase_train(args: argparse.Namespace) -> None:
                 )
             finally:
                 vec_env.close()
-    except torch.cuda.OutOfMemoryError as exc:
-        oom_count += 1
-        status = "oom"
-        stop_reason = "oom"
-        crash_msg = f"CUDA OOM: {exc}"
     except Exception as exc:
-        status = "crash"
-        stop_reason = "crash"
+        oom_count = int(is_cuda_oom(exc))
+        status = stop_reason = "oom" if oom_count else "crash"
         crash_msg = f"{type(exc).__name__}: {exc}"
-        raise
+        if not oom_count:
+            raise
     finally:
         manifest = {
             "status": status,

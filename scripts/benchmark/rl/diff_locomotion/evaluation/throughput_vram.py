@@ -21,8 +21,8 @@ Measures:
 - Peak GPU VRAM (allocated & reserved MB) sweeping B = 1..OOM x H = 1..128
 - Linear regression slopes: MB/env (fixed H) and MB/step (fixed B)
 
-Uses isolated subprocesses per batch size B so CUDA OOM leaves zero allocator
-fragmentation and peak VRAM measurements are strictly accurate.
+Each batch size runs in a fresh subprocess. The memory counters cover PyTorch
+allocations only. Warp and other device allocators can exhaust memory earlier.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ import numpy as np
 import torch
 
 from ..envs.env import IsaacVelocityDiffEnv
+from ..envs.runtime import is_cuda_oom
 
 
 def _probe_batch_size(
@@ -77,7 +78,9 @@ def _probe_batch_size(
             enable_physics_dr=False,
             use_forward_cuda_graph=True,
         )
-    except torch.cuda.OutOfMemoryError as exc:
+    except RuntimeError as exc:
+        if not is_cuda_oom(exc):
+            raise
         res["oom_init"] = True
         res["error"] = str(exc)
         return res
@@ -203,11 +206,8 @@ def _probe_batch_size(
                     "peak_alloc_mb": round(peak_alloc_mb, 2),
                     "peak_reserved_mb": round(peak_res_mb, 2),
                 }
-            except (torch.cuda.OutOfMemoryError, RuntimeError) as exc:
-                if (
-                    isinstance(exc, RuntimeError)
-                    and "out of memory" not in str(exc).lower()
-                ):
+            except RuntimeError as exc:
+                if not is_cuda_oom(exc):
                     raise
                 res["horizons"][str(H)] = {"oom": True, "error": str(exc)[:200]}
                 gc.collect()
@@ -387,13 +387,10 @@ def main() -> None:
                         cell = json.loads(line[len("CELL_JSON:") :])
                 if cell is None:
                     err_tail = (proc.stderr or proc.stdout)[-400:]
-                    is_oom = ("OutOfMemory" in err_tail) or (
-                        "out of memory" in err_tail.lower()
-                    )
                     cell = {
                         "task": task,
                         "num_envs": B,
-                        "oom_init": is_oom,
+                        "oom_init": is_cuda_oom(err_tail),
                         "error": err_tail,
                     }
             except subprocess.TimeoutExpired:
