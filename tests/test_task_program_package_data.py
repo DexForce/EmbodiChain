@@ -83,6 +83,14 @@ _DEPLOYMENTS = {
         )
         for scene in ("office", "discoverse", "robosimgs")
     },
+    **{
+        Path(f"tasks/manipulation/workspace_pose_pick_place/task.ur3e{suffix}.yaml"): (
+            "workspace_pose_pick_place",
+            "task_program_workspace_pose_pick_place",
+            "ur3e_dh_pgi_140_80",
+        )
+        for suffix in ("", ".dexuni")
+    },
     Path("tasks/manipulation/repeated_pick_place/task.tianji_marvin.yaml"): (
         "repeated_tabletop_cube_pick_place",
         "repeated_pick_place_tabletop",
@@ -180,6 +188,10 @@ for _variant in (
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")
     ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
+    if _variant.startswith("dual_ur10_"):
+        _DEPLOYMENTS[
+            Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.dexuni.yaml")
+        ] = ("repeated_cube_pick_place_workbench", "robotiq140_tabletop", _variant)
 for _variant in ("so101_follower", "so101_follower.dexuni"):
     _DEPLOYMENTS[
         Path(f"tasks/manipulation/repeated_pick_place/task.{_variant}.yaml")

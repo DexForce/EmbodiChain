@@ -587,9 +587,10 @@ def test_open_drawer_config_owns_registered_lowerer_factory() -> None:
         registration.fingerprint
         == "8c26f478773895d74399f6f50e7784625719062b20ce76dc3c3c94b8ac7a7005"
     )
+    # The grasp generator also signs the PGI v2 source URDF digest.
     assert (
         integration.integration_fingerprint
-        == "7473bf680a4af88a9f5ff69dd807684900c71c5dd219110af897fde89891b1f3"
+        == "ab73688b36c6d80f27e08a67625afe84b4a3fae9950cdf539f510a2b13a4269c"
     )
     assert tuple(registration.catalog.registered_semantic_lowerer_declarations) == (
         _OPEN_DRAWER_CALL_ID,
