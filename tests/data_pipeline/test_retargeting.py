@@ -104,7 +104,27 @@ def test_bvh_uses_declared_intrinsic_channels_and_interpolates_before_fk(
         load_bvh(bvh, mapping, torch.device("cpu"))
 
 
-def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(tmp_path: Path):
+@pytest.mark.parametrize("dt,frames", [(0.03, 16), (0.0299, 15)])
+def test_bvh_ends_on_the_last_50_hz_grid_point(
+    tmp_path: Path, dt: float, frames: int
+) -> None:
+    """A 1 m/s translation ends at 0.30 s or just short of that grid point."""
+    bvh, mapping = _human(tmp_path)
+    lines = bvh.read_text().splitlines()
+    row = lines[-2].split()
+    lines[-4:] = ["Frames: 11", f"Frame Time: {dt}"]
+    for i in range(11):
+        row[0] = str(i * dt * 100)
+        lines.append(" ".join(row))
+    bvh.write_text("\n".join(lines))
+    motion = load_bvh(bvh, mapping, torch.device("cpu"))
+    np.testing.assert_allclose(motion.positions[:, 0, 0], np.arange(frames) / 50)
+
+
+@pytest.mark.parametrize("drop", [0, 2])
+def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(
+    tmp_path: Path, drop: int
+) -> None:
     bvh, mapping = _human(tmp_path)
     template = bvh.read_text().splitlines()[:-2]
     # Rotate the toe offset around a stationary ankle, independently of the pelvis.
@@ -114,21 +134,25 @@ def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(tmp_path: Pat
         i for i, line in enumerate(template) if line.startswith("JOINT left_ankle ")
     )
     template[i] = (
-        template[i].split("End Site")[0] + toe.replace("12 10 -80", "12 0 0") + " }"
+        template[i].split("End Site")[0]
+        + toe.replace("12 10 -80", f"12 0 {-drop}")
+        + " }"
     )
-    template[-2:] = ["Frames: 3", "Frame Time: 0.02"]
+    yaw = np.arange(60, 121)
+    template[-2:] = [f"Frames: {len(yaw)}", "Frame Time: 0.02"]
     ankle = FRAMES.index("left_ankle")
-    values = np.zeros((3, 6 + 3 * (len(FRAMES) + 1)))
+    values = np.zeros((len(yaw), 6 + 3 * (len(FRAMES) + 1)))
     values[:, 2] = 100
-    values[:, 6 + (ankle - 1) * 3 + 2] = [89, 90, 91]
+    values[:, 6 + (ankle - 1) * 3 + 2] = yaw
     bvh.write_text("\n".join(template + [" ".join(map(str, row)) for row in values]))
     rotations = load_bvh(bvh, mapping, torch.device("cpu")).rotations[:, ankle]
-    torch.testing.assert_close(
-        rotations[:, :, 2], torch.tensor([[0.0, 0.0, 1.0]]).expand(3, 3)
-    )
-    torch.testing.assert_close(
-        rotations[:, 1, 0], torch.deg2rad(torch.tensor([89.0, 90.0, 91.0])).sin()
-    )
+    # Yaw rotates the entire foot at fixed pitch, without inducing roll.
+    c, s = np.cos(np.deg2rad(yaw)), np.sin(np.deg2rad(yaw))
+    length = np.hypot(12, drop)
+    forward = np.column_stack((12 * c, 12 * s, np.full(len(yaw), -drop))) / length
+    normal = np.column_stack((drop * c, drop * s, np.full(len(yaw), 12))) / length
+    np.testing.assert_allclose(rotations[:, :, 0], forward, atol=1e-6)
+    np.testing.assert_allclose(rotations[:, :, 2], normal, atol=1e-6)
 
 
 def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
@@ -769,6 +793,31 @@ def test_continuous_joint_survives_contact_projection(tmp_path: Path) -> None:
     model.jnt_range[1] = [0, 5e-5]
     narrow = Projector(model, ("j",), (10.0,), {})
     np.testing.assert_allclose(refine(narrow, pose)[0][:, 7], 2.5e-5)
+
+
+def test_projection_checks_each_stored_joint_speed() -> None:
+    """One float32 step at 0.625 exceeds the slow axis limit at 50 Hz."""
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import Projector
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import (
+        project_support,
+        refine,
+    )
+
+    model = _sliding_spheres("xy", floor=False)
+    projector = Projector(model, ("y", "x"), (1.0, 2.5e-6), {})
+    poses = np.zeros((20, 9))
+    poses[:, 6] = 1
+    poses[:, 7] = np.arange(len(poses)) * 0.001
+    poses[:, 8] = 0.625
+    # The faster axis sets the overall peak and stays within its own limit.
+    fixed, _, stats = refine(projector, poses)
+    poses[:, 8] += poses[:, 7]
+    with pytest.raises(ValueError, match="speed limit.*x"):
+        refine(projector, poses)
+    # An optional support correction must leave the feasible clip available.
+    assert project_support(projector, poses, fixed, 0, len(fixed)) is None
+    assert stats["peak_joint_speed"] == pytest.approx(0.05, abs=1e-6)
+    np.testing.assert_array_equal(fixed[:, 8], 0.625)
 
 
 def test_compact_fortran_archive_is_shared_by_training_and_retargeting(

@@ -145,7 +145,9 @@ def _pin(candidate: np.ndarray, current: np.ndarray, inner: slice) -> None:
 
 
 def _validated_depth(projector: Projector, candidate: np.ndarray) -> np.ndarray | None:
-    if np.any(abs(np.diff(candidate[:, 7:], axis=0)) > projector.rates + 1e-6):
+    try:
+        projector.checked_peak_speed(candidate)
+    except _Infeasible:
         return None
     floor, depth, _ = projector.inspect(swept(candidate))
     if depth.max() > _SELF_TOLERANCE or floor.max() > 1e-6:
@@ -327,6 +329,7 @@ def project_support(
     )
     try:
         fixed, depth, *_ = projector.solve(candidate, None, 0.0, 32)
+        projector.checked_peak_speed(fixed)
     except _Infeasible:
         return None
     # A rate or height repair can propagate into an otherwise clean boundary.
@@ -379,6 +382,7 @@ def refine(
         stored,
         depths,
         dict(
+            peak_joint_speed=projector.checked_peak_speed(stored),
             projection_passes=passes,
             residual_windows=windows,
             residual_frames=frames,

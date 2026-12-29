@@ -90,7 +90,7 @@ def lift_endpoints(poses: np.ndarray, floors: np.ndarray) -> None:
 
 
 class _Infeasible(ValueError):
-    """The complete sweep still has an unresolved collision."""
+    """The stored trajectory violates a contact or joint speed constraint."""
 
 
 class Projector:
@@ -121,7 +121,9 @@ class Projector:
         self.bounds[:, ~model.jnt_limited[joint_ids].astype(bool)] = np.array(
             [[-np.inf], [np.inf]]
         )
-        self.rates = np.array(limits) * 0.999 / 50
+        self.joints = joints
+        self.limits = np.asarray(limits, dtype=np.float64)
+        self.rates = self.limits * 0.999 / 50
         self.jac = np.empty((2, 3, model.nv))
         self.columns = np.r_[0, 1, 2, 4, 5, 6, 3, self.order]
         self.velocity_indices = self.order - 1
@@ -133,6 +135,21 @@ class Projector:
             for body, parent in enumerate(model.body_parentid):
                 if not self.leg[body]:
                     self.leg[body] = self.leg[parent]
+
+    def checked_peak_speed(self, stored: np.ndarray) -> float:
+        """Check each joint after float32 storage and return the overall peak."""
+        # One float32 step can exceed a slow joint's entire 20 ms allowance.
+        # Subtract the stored values in float64 without copying both slices.
+        delta = np.subtract(stored[1:, 7:], stored[:-1, 7:], dtype=np.float64)
+        peaks = np.abs(delta, out=delta).max(axis=0, initial=0.0) * 50
+        exceeded = peaks > self.limits
+        if exceeded.any():
+            i = exceeded.argmax()
+            raise _Infeasible(
+                f"Stored trajectory exceeds speed limit for joint {self.joints[i]}: "
+                f"{peaks[i]:.9g} > {self.limits[i]:.9g}"
+            )
+        return float(peaks.max())
 
     def _step(
         self,

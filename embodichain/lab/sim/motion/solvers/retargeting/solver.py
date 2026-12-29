@@ -258,6 +258,8 @@ class RetargetSolver:
             self.batch,
             quality,
         )
+        if quality["support_accepted"]:
+            quality["peak_joint_speed"] = self.projection.checked_peak_speed(fixed)
         corrections = np.column_stack(
             (
                 fixed[:, 2] - reference_z,
@@ -268,7 +270,6 @@ class RetargetSolver:
             self_penetration_m=float(depths.max()),
             floor_lift_m=float(corrections[:, 0].max()),
             max_joint_correction_rad=float(corrections[:, 1].max()),
-            peak_joint_speed=float(abs(np.diff(fixed[:, 7:], axis=0)).max() * 50),
         )
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)

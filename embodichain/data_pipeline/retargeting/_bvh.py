@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 import re
 
@@ -91,7 +92,9 @@ def _read(payload: bytes) -> dict[str, np.ndarray]:
     if abs(fps - round(fps)) < 0.001 and round(fps) > 0:
         fps = float(round(fps))
     source = np.arange(n) / fps
-    t = np.arange(int(np.floor((n - 1) * 50 / fps)) + 1) / 50
+    # Match the one-ULP endpoint allowance in resample_floating_trajectory.
+    intervals = (n - 1) * 50 / fps
+    t = np.arange(math.floor(math.nextafter(intervals, math.inf)) + 1) / 50
     if len(t) < 2:
         raise ValueError("BVH duration is shorter than one 50 Hz interval")
     t = np.minimum(t, source[-1])
@@ -171,20 +174,19 @@ def decode_bvh(payload: bytes, mapping: bytes, device: torch.device) -> Landmark
             points[side + "_" + x] for x in ("hip", "knee", "ankle", "toe")
         ]
         forward = unit(toe - ankle)
-        # At a quarter turn the toe and pelvis lateral axes coincide. Project
-        # the shin onto the normal plane and unwrap the sign across frames.
-        normal = np.cross(forward, pelvis[:, :, 1])
-        singular = np.linalg.norm(normal, axis=1) < 1e-4
+        # The shin sets roll independently of pelvis yaw, even for a lowered
+        # toe. Only a shin parallel to the foot needs a pelvis reference.
+        shin = knee - ankle
+        normal = shin - (shin * forward).sum(1, keepdims=True) * forward
+        singular = np.linalg.norm(normal, axis=1) < 1e-7
         if singular.any():
             f = forward[singular]
-            up = (knee - ankle)[singular]
+            up = pelvis[singular, :, 2]
             vertical = up - (up * f).sum(1, keepdims=True) * f
             fallback = np.linalg.norm(vertical, axis=1) < 1e-7
-            vertical[fallback] = pelvis[singular, :, 2][fallback]
-            normal[singular] = vertical - (vertical * f).sum(1, keepdims=True) * f
+            vertical[fallback] = np.cross(f[fallback], pelvis[singular, :, 1][fallback])
+            normal[singular] = vertical
         normal = unit(normal)
-        if normal[0] @ (knee[0] - ankle[0]) < 0:
-            normal *= -1
         flips = (normal[1:] * normal[:-1]).sum(1) < 0
         normal[1:] *= np.cumprod(np.where(flips, -1, 1))[:, None]
         foot = np.stack((forward, np.cross(normal, forward), normal), -1)
