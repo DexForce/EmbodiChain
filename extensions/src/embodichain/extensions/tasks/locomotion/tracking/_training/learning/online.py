@@ -14,39 +14,25 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Shared measured collection, world-model fitting and differentiable policy updates."""
+"""Tracking update rules, independent of physical collection and run lifecycle."""
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from copy import deepcopy
 import time
 from typing import Any
-
 import torch
 
-from embodichain.extensions.models.dynamics.rwm import (
-    RobotWorldModelObjective,
-    TransitionReplay,
-    replay_supervised_batch,
-)
-from embodichain.extensions.models.dynamics.rwm.model import frozen_world_model
-from embodichain.learning.dynamics import (
-    OnlineModelBasedSchedule,
-    OnlineModelBasedScheduleCfg,
-)
+from embodichain.extensions.models.dynamics.rwm import RWMFitter, frozen_world_model
+from embodichain.learning.dynamics import OnlineModelBasedSchedule
 from embodichain.learning.rl.algo import build_algo
-from embodichain.learning.rl.differentiable_trainer import (
-    DifferentiableTrainer,
-    DifferentiableTrainerCfg,
-)
+from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 from embodichain.learning.rl.utils.optimizer import build_optimizer
-from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
-from embodichain.utils.cuda_graph import CUDAGraphCallable
-from ..._storage.checkpoint import evaluation_weights
-from .ema import update_ema
-from .execution import run_graph, stage_path, compile_path
+from embodichain.learning.optim import update_ema
+from .method import TrackingMethod
+from .execution import stage_path, compile_path
 
 __all__: list[str] = []
 
@@ -69,148 +55,122 @@ def build_algorithm(block: dict, policy: Any, device: torch.device) -> Any:
     return build_algo(block["name"], cfg, policy, device)
 
 
-class _GraphWorldLearner(SupervisedLearner):
-    """Replay only complete RWM windows. Adam and all update checks stay eager."""
-
-    _graph: CUDAGraphCallable | None = None
-
-    graph_status: str = "not_run"
-
-    def __getstate__(self) -> dict[str, Any]:
-        # Managed scenes validate checkpoints on a deep copy. Streams and graphs belong
-        # to the live model and must never follow a copy or a checkpoint.
-        return {**vars(self), "_graph": None}
-
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Rebuild static buffers lazily after restoring the model and optimizer."""
-        super().load_state_dict(state)
-        self._graph = None
-        self.graph_status = "not_run"
-
-    def _make_graph(self, device: torch.device) -> CUDAGraphCallable:
-        model, objective = self.model, self.objective
-        parameters = tuple(model.parameters())
-        weights = (
-            torch.tensor(objective.error_weights, dtype=torch.float32, device=device)
-            if objective.error_weights
-            else None
-        )
-
-        def gradients(
-            state: torch.Tensor,
-            actions: torch.Tensor,
-            contexts: torch.Tensor,
-            targets: torch.Tensor,
-        ) -> tuple[
-            torch.Tensor,
-            torch.Tensor,
-            torch.Tensor,
-            torch.Tensor,
-            tuple[torch.Tensor, ...],
-        ]:
-            loss, first, last, position = objective._complete_loss(
-                model, state, actions, contexts, targets, weights=weights
-            )
-            # Return the gradients as graph outputs. The learner clears .grad
-            # before each update, including on replay when Python does not run.
-            return (
-                loss.detach(),
-                first.detach(),
-                last.detach(),
-                position.detach(),
-                torch.autograd.grad(loss, parameters),
-            )
-
-        return CUDAGraphCallable(gradients, device=device, use_capture_guards=False)
-
-    def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
-        state = batch.inputs["initial_state"]
-        if not bool(batch.masks["valid"].all()):
-            self.graph_status = "eager (incomplete window)"
-            return super()._loss_and_backward(batch)
-        if self._graph is None:
-            self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = run_graph(
-            self._graph,
-            state.device,
-            state,
-            batch.inputs["actions"],
-            batch.inputs["contexts"],
-            batch.targets,
-        )
-        self.graph_status = (
-            "cuda_graph" if self._graph.is_captured else "eager (warming up)"
-        )
-        for parameter, grad in zip(self.model.parameters(), grads, strict=True):
-            parameter.grad = grad
-        return LossResult(
-            loss,
-            metrics=dict(
-                first_step_mse=first, last_step_mse=last, position_error_m=position
-            ),
-            weight=float(state.shape[0]),
-        )
+def build_fitter(
+    model: torch.nn.Module,
+    flow: dict,
+    weights: tuple[float, ...] | None,
+    device: torch.device,
+) -> RWMFitter:
+    """Select the fitting backend and initial optimizer from the task recipe."""
+    cfg = flow["method"]["world_model"]
+    optimizer = build_optimizer(
+        model.parameters(), _optimizer_config(cfg["optimizer"], device)
+    )
+    return RWMFitter.create(
+        model,
+        optimizer,
+        error_weights=weights,
+        compile_mode=flow["execution"]["compile_mode"],
+        cuda_graph=flow["execution"]["fit_cuda_graph"],
+    )
 
 
-class OnlineWorld(ABC):
-    """Shared online RWM cycle over measured transitions and imagined rollouts."""
+def policy_step(
+    trainer: DifferentiableTrainer,
+    freeze: AbstractContextManager,
+    average: Callable[[], None],
+) -> dict[str, float]:
+    """Keep gradients through states and average only committed actor steps."""
+    with freeze:
+        metrics = trainer.update_once()
+    if not metrics.get("skipped_update", 0):
+        average()
+    return metrics
 
-    def setup_world(
+
+class TrackingUpdates:
+    """Bind task-selected windows, normalization cadence and actor updates."""
+
+    def __init__(
         self,
-        *,
-        replay: TransitionReplay,
-        error_weights: tuple[float, ...] | None = None,
+        trainer: DifferentiableTrainer,
+        fitter: RWMFitter,
+        learning: TrackingMethod,
+        schedule: OnlineModelBasedSchedule,
+        norm_update_every: int,
+        phase_times: dict[str, float],
+        first_call_seconds: dict[str, float],
     ) -> None:
-        """Bind the supervised learner, replay and fractional collection schedule."""
-        flow = self.workflow
-        device = self.env.device
-        execution = flow["execution"]
-        use_graph = execution["fit_cuda_graph"] and device.type == "cuda"
-        self.compile_mode = execution["compile_mode"]
-        wm = flow["method"]["world_model"]
-        self.norm_update_every = wm["norm_update_every"]
-        self.phase_times = dict.fromkeys(
-            (
-                "collect",
-                "wm",
-                "apg",
-                "policy_rollout_actor",
-                "critic",
-                "checkpoint",
-                "evaluation",
-            ),
-            0.0,
-        )
-        self.first_call_seconds: dict[str, float] = {}
+        self.trainer = trainer
+        self.fitter = fitter
+        self.learning = learning
+        self.schedule = schedule
+        self.norm_update_every = norm_update_every
+        self.phase_times = phase_times
+        self.first_call_seconds = first_call_seconds
+        self.compile_mode = learning.execution["compile_mode"]
         self._actor_stepped = False
-        learner = _GraphWorldLearner if use_graph else SupervisedLearner
-        self.learner = learner(
-            self.model,
-            RobotWorldModelObjective(
-                None,
-                temporal_reduction="sum",
-                error_weights=error_weights,
-                compile_mode=None if use_graph else self.compile_mode,
-            ),
-            build_optimizer(
-                self.model.parameters(), _optimizer_config(wm["optimizer"], device)
-            ),
-            max_grad_norm=1.0,
-        )
-        self.replay = replay
-        self.schedule = OnlineModelBasedSchedule(
-            OnlineModelBasedScheduleCfg(
-                warmup_updates=flow.get("warmup_updates", 0),
-                updates_per_collect=flow["updates_per_collect"],
-                model_updates_per_cycle=flow["wm_batches"],
+        self._rates = [
+            (opt, [group["lr"] for group in opt.param_groups])
+            for opt in (
+                fitter.learner.optimizer,
+                trainer.algorithm.optimizer,
+                trainer.algorithm.critic_optimizer,
             )
+        ]
+
+    def update_rates(self) -> None:
+        self.learning.update_rates(
+            self.schedule, self._rates, self.trainer.algorithm.optimizer
         )
 
-    def execution_report(self) -> dict:
-        """Report observed capture status, including short runs that only warmed up."""
-        execution = self.workflow["execution"]
+    def average(self) -> None:
+        self._actor_stepped = True
+        update_ema(self.learning.ema, self.trainer.policy.actor, skipped=False)
 
-        device = self.env.device
+    def update_model(self) -> dict[str, float]:
+        """Fit only intact replay windows. Never cross a clip or a reset."""
+        start = time.perf_counter()
+        if self.compile_mode is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+        windows = self.learning.windows()
+        warmup = self.schedule.cfg.warmup_updates
+        if self.schedule.warmup_updates < warmup:
+            refresh = self.fitter.learner.num_updates % self.norm_update_every == 0
+        else:
+            refresh = (
+                self.schedule.policy_updates % self.norm_update_every == 0
+                and (self.schedule.model_updates - warmup)
+                % self.schedule.cfg.model_updates_per_cycle
+                == 0
+            )
+        metrics = self.fitter.update(windows, update_normalization=refresh)
+        elapsed = time.perf_counter() - start
+        self.first_call_seconds.setdefault("wm", elapsed)
+        self.phase_times["wm"] += elapsed
+        return metrics
+
+    def update_policy(self) -> dict[str, float]:
+        """Keep model parameters fixed through the complete policy backward pass."""
+        start = time.perf_counter()
+        if self.compile_mode is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+        metrics = policy_step(
+            self.trainer, frozen_world_model(self.fitter.learner.model), self.average
+        )
+        elapsed = time.perf_counter() - start
+        self.first_call_seconds.setdefault("apg", elapsed)
+        self.phase_times["apg"] += elapsed
+        self.phase_times["critic"] += metrics["critic_seconds"]
+        self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
+        return metrics
+
+    def execution_report(
+        self, device: torch.device, collection_compile_mode: str | None
+    ) -> dict:
+        """Report observed capture status, including short runs that only warmed up."""
+        execution = self.learning.execution
+
         fitted = "wm" in self.first_call_seconds
 
         def optimizer_path(optimizer: torch.optim.Optimizer, ran: bool) -> str:
@@ -224,12 +184,12 @@ class OnlineWorld(ABC):
 
         return dict(
             compile_mode=self.compile_mode,
-            collection_compile_mode=self.env.motion_cfg.compile_mode,
+            collection_compile_mode=collection_compile_mode,
             fit=(
                 stage_path(
                     execution["fit_cuda_graph"],
                     device,
-                    getattr(self.learner, "graph_status", "eager"),
+                    getattr(self.fitter.learner, "graph_status", "eager"),
                     fallback=compile_path(self.compile_mode),
                 )
                 if fitted
@@ -243,89 +203,7 @@ class OnlineWorld(ABC):
                 else "not_run"
             ),
             actor_optimizer=optimizer_path(
-                self.algorithm.optimizer, self._actor_stepped
+                self.trainer.algorithm.optimizer, self._actor_stepped
             ),
-            world_model_optimizer=optimizer_path(self.learner.optimizer, fitted),
+            world_model_optimizer=optimizer_path(self.fitter.learner.optimizer, fitted),
         )
-
-    def evaluation_weights(self) -> dict[str, Any]:
-        """Export the evaluation actor and buffers without mutating the live policy."""
-        ema = self.learning.ema
-        return evaluation_weights(
-            self.policy.state_dict(),
-            self.workflow["method"]["ema"],
-            ema.state_dict() if ema is not None else None,
-            self.trainer.num_updates,
-            self.trainer.num_skipped_updates,
-        )
-
-    def bind_imagination(self, cfg: DifferentiableTrainerCfg, imagined: Any) -> None:
-        self.imagined = imagined
-        self.trainer = DifferentiableTrainer(cfg, imagined, self.policy, self.algorithm)
-        self._rates = [
-            (opt, [group["lr"] for group in opt.param_groups])
-            for opt in (
-                self.learner.optimizer,
-                self.algorithm.optimizer,
-                self.algorithm.critic_optimizer,
-            )
-        ]
-
-    @abstractmethod
-    def collect(self) -> int:
-        """Append one batch of measured transitions and return the batch size."""
-        ...
-
-    def initialize_world(self) -> None:
-        """Refill only if the restored checkpoint did not include a full prefill."""
-        while self.replay.size < self.workflow["prefill_steps"]:
-            self.schedule.collect(self.collect, prefill=True)
-
-    def update_model(self) -> dict[str, float]:
-        """Fit only intact replay windows. Never cross a clip or a reset."""
-        start = time.perf_counter()
-        cfg = self.workflow
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        windows = self.learning.windows()
-        warmup = self.schedule.cfg.warmup_updates
-        if self.schedule.warmup_updates < warmup:
-            refresh = self.learner.num_updates % self.norm_update_every == 0
-        else:
-            refresh = (
-                self.schedule.policy_updates % self.norm_update_every == 0
-                and (self.schedule.model_updates - warmup) % cfg["wm_batches"] == 0
-            )
-        if refresh:
-            fields = ["state", "action", "next_state"]
-            if self.model.cfg.context_dim:
-                fields.append("context")
-            self.model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
-        metrics = self.learner.update(replay_supervised_batch(windows))
-        elapsed = time.perf_counter() - start
-        self.first_call_seconds.setdefault("wm", elapsed)
-        self.phase_times["wm"] += elapsed
-        return metrics
-
-    def update_policy(self) -> dict[str, float]:
-        """Keep model parameters fixed through the complete policy backward pass."""
-        start = time.perf_counter()
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        with frozen_world_model(self.model):
-            metrics = self.trainer.update_once()
-        skipped = bool(metrics.get("skipped_update", 0))
-        if not skipped:
-            self._actor_stepped = True
-        update_ema(self.learning.ema, self.policy.actor, skipped=skipped)
-        elapsed = time.perf_counter() - start
-        self.first_call_seconds.setdefault("apg", elapsed)
-        self.phase_times["apg"] += elapsed
-        self.phase_times["critic"] += metrics["critic_seconds"]
-        self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
-        return metrics
-
-    def advance(self) -> dict:
-        """Perform one physical collection and the scheduled learning updates."""
-        self.learning.update_rates(self.schedule, self._rates, self.algorithm.optimizer)
-        return self.schedule.step(self.collect, self.update_model, self.update_policy)

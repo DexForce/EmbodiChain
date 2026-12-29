@@ -192,21 +192,22 @@ def test_frozen_prediction_uses_evaluation_capacity_and_saved_precision():
             assert torch.equal(tensor, expected[name])
 
 
-def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
+def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path, monkeypatch):
     """Changing model construction or window draws must not shift a paired policy."""
     from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
+        Deployment,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
-    )
+    from embodichain.extensions.tasks.locomotion.tracking._training import session
 
     env = _physical_fixture()
+    env.reset = lambda *, seed: torch.manual_seed(seed)
+    env.close = lambda: None
+    monkeypatch.setattr(session, "build_measured_env", lambda *_: env)
+    monkeypatch.setattr(session, "training_identity", lambda *args, **kwargs: {})
 
     def draw(kind="kinematic", sampling="uniform"):
-        run = object.__new__(MotionTraining)
-        run.env = env
-        run.config = compose(
+        config = compose(
             dict(
                 trainer=dict(gym_config="fixture.yaml"),
                 policy=dict(
@@ -233,9 +234,10 @@ def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
             ),
             tmp_path,
         )
-        run.workflow = run.config["workflow"]
-        torch.manual_seed(run.workflow["seed"])
-        run._setup_learning()
+        run = session.TrackingSession(config, Deployment({}, None), tmp_path)
+        assert run.imagined.model is run.model
+        assert run.imagined.task is env.task
+        assert run.imagined.motion is env.motion
         for frame in range(7):
             ids = torch.full((2,), frame)
             state = pack_robot_state(env.motion.frame(ids))
@@ -252,7 +254,9 @@ def test_paired_ablation_keeps_policy_and_rollout_starts_fixed(tmp_path):
             )
         run.learning.windows()
         starts = run.imagined.start_provider()
-        return run.policy.state_dict(), starts.frame, torch.randperm(32)
+        result = run.policy.state_dict(), starts.frame, torch.randperm(32)
+        run.close()
+        return result
 
     with torch.random.fork_rng(devices=[]):
         baseline = draw()

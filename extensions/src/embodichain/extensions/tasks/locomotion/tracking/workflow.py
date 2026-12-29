@@ -150,9 +150,9 @@ def train(
             raise ValueError(
                 "This output directory already has an active training process"
             ) from exc
-        from ._training.session import MotionTraining
+        from ._training.session import TrackingSession
 
-        session = MotionTraining(recipe, resolved, directory, resume=resume)
+        session = TrackingSession(recipe, resolved, directory, resume=resume)
         try:
             if not resume and flow.get("wm_checkpoint"):
                 state = torch.load(

@@ -260,8 +260,8 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     from types import SimpleNamespace
     from unittest.mock import Mock
     import torch
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
+        TrackingCheckpoints,
     )
 
     config = {
@@ -270,7 +270,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         "algorithm": {"name": "apg_actor_critic", "cfg": {}},
         "workflow": {},
     }
-    workflow = object.__new__(MotionTraining)
+    workflow = SimpleNamespace()
     workflow.env = SimpleNamespace(device=torch.device("cpu"), start_sampler=Mock())
     workflow.config = config
     workflow.identity = {"motion": {"content_digest": "motion-v1:current"}}
@@ -282,7 +282,7 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
         {"schema": SCHEMA, "config": config, "identity": {"motion": saved_motion}}, path
     )
     with pytest.raises(ValueError, match="task identity differs"):
-        workflow.restore(path)
+        TrackingCheckpoints(workflow).restore(path)
     for owner in (
         workflow.policy,
         workflow.learner,
@@ -662,7 +662,7 @@ def test_imported_world_model_sources_survive_policy_export(
     corpus, state = paired_motion
     weights = torch.nn.Linear(1, 1).state_dict()
 
-    class Session(TrackingCheckpoints):
+    class Session:
         def __init__(self, config, resolved, directory, *, resume):
             self.model = torch.nn.Linear(1, 1)
             self.env = SimpleNamespace(device="cpu")
@@ -677,12 +677,12 @@ def test_imported_world_model_sources_survive_policy_export(
 
         def run(self, **kwargs):
             torch.testing.assert_close(self.model.state_dict(), weights)
-            return self.snapshot()
+            return TrackingCheckpoints(self).snapshot()
 
         def close(self):
             pass
 
-    monkeypatch.setattr(session, "MotionTraining", Session)
+    monkeypatch.setattr(session, "TrackingSession", Session)
     monkeypatch.setattr(
         physical, "evaluate", lambda *a, **kw: dict(clips=[], identity={})
     )

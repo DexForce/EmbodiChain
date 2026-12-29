@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,27 +28,36 @@ from typing import Any
 from uuid import uuid4
 
 import torch
+
 from embodichain.extensions.models.policy import (
     motion_tracking as motion_tracking,
 )  # Register the policy.
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
+from embodichain.learning.dynamics import (
+    OnlineModelBasedLoop,
+    OnlineModelBasedSchedule,
+    OnlineModelBasedScheduleCfg,
+)
+from embodichain.learning.rl.differentiable_trainer import (
+    DifferentiableTrainer,
+    DifferentiableTrainerCfg,
+)
 from embodichain.learning.rl.runtime import build_learning_policy_runtime
 
-from .collector import TrackingCollector
-from ..motion_model import model_error_weights, replay_motion_starts
 from .._config import Deployment
+from .._storage.checkpoint import TrackingCheckpoints, evaluation_weights
 from .._storage.identity import training_identity
-from .learning.online import OnlineWorld, build_algorithm
-from .learning.method import TrackingMethod
+from .._storage.metadata import TrainingLog, write_run_metadata
 from .._world import (
+    build_measured_env,
     build_model,
     build_replay,
-    build_measured_env,
     exploration_generator,
 )
+from ..motion_model import model_error_weights, replay_motion_starts
+from .collector import TrackingCollector
+from .learning.method import TrackingMethod
+from .learning.online import TrackingUpdates, build_algorithm, build_fitter
 from .loop import run_loop, save_json
-from .._storage.checkpoint import TrackingCheckpoints
-from .._storage.metadata import TrainingLog, write_run_metadata
 
 __all__: list[str] = []
 
@@ -74,7 +84,7 @@ def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
     }
 
 
-class MotionTraining(OnlineWorld, TrackingCheckpoints):
+class TrackingSession:
     """One measured-model and policy training session for all deployments."""
 
     def __init__(
@@ -99,6 +109,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
         self.restore_seconds = 0.0
         self.resume_checkpoint: Path | None = None
         self.output.mkdir(parents=True, exist_ok=True)
+        self.wm_source_digests: tuple[str | None, ...] = ()
         self._saved_policy: Path | None = None
         flow = self.workflow
         self.env = build_measured_env(gym, flow)
@@ -131,9 +142,10 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
                 model=self.model.cfg.to_dict(),
                 policy=self.policy.cfg.to_dict(),
             )
+            self.checkpoints = TrackingCheckpoints(self)
             self.construction_seconds = time.perf_counter() - self.invocation_started
             if resume is not None:
-                self.restore(resume)
+                self.checkpoints.restore(resume)
         except BaseException:
             self.close()
             raise
@@ -206,7 +218,9 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
         )
         if self.compile_mode is not None:
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
-        self.bind_imagination(trainer_config(flow), self.imagined)
+        self.trainer = DifferentiableTrainer(
+            trainer_config(flow), self.imagined, self.policy, self.algorithm
+        )
         self.policy.train()
         self.collector = TrackingCollector(
             e,
@@ -217,18 +231,92 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
             self.learning.tied,
         )
 
+        self.updates = TrackingUpdates(
+            self.trainer,
+            self.fitter,
+            self.learning,
+            self.schedule,
+            flow["method"]["world_model"]["norm_update_every"],
+            self.phase_times,
+            self.first_call_seconds,
+        )
+        self.online = OnlineModelBasedLoop(
+            self.schedule,
+            collect=self.collect,
+            update_model=self.updates.update_model,
+            update_policy=self.updates.update_policy,
+        )
+
     def _build_world(self) -> None:
         """Bind calibration, replay and learning dimensions from the measured world."""
         e = self.env
         self.model = build_model(e, self.workflow["method"]["world_model"])
-        self.setup_world(
-            error_weights=model_error_weights(e.profile.model_weights, e.device),
-            replay=build_replay(
-                e,
-                self.model,
-                capacity=self.workflow["buffer_steps"],
-                seed=self.workflow["seed"],
+        flow = self.workflow
+        self.compile_mode = flow["execution"]["compile_mode"]
+        self.replay = build_replay(
+            e, self.model, capacity=flow["buffer_steps"], seed=flow["seed"]
+        )
+        self.fitter = build_fitter(
+            self.model,
+            flow,
+            model_error_weights(e.profile.model_weights, e.device),
+            e.device,
+        )
+        self.learner = self.fitter.learner
+        self.phase_times = dict.fromkeys(
+            (
+                "collect",
+                "wm",
+                "apg",
+                "policy_rollout_actor",
+                "critic",
+                "checkpoint",
+                "evaluation",
             ),
+            0.0,
+        )
+        self.first_call_seconds: dict[str, float] = {}
+        self.schedule = OnlineModelBasedSchedule(
+            OnlineModelBasedScheduleCfg(
+                warmup_updates=flow.get("warmup_updates", 0),
+                updates_per_collect=flow["updates_per_collect"],
+                model_updates_per_cycle=flow["wm_batches"],
+            )
+        )
+
+    def execution_report(self) -> dict:
+        return self.updates.execution_report(
+            self.env.device, self.env.motion_cfg.compile_mode
+        )
+
+    def evaluation_weights(self) -> dict[str, Any]:
+        """Export the evaluation actor and buffers without mutating the live policy."""
+        ema = self.learning.ema
+        return evaluation_weights(
+            self.policy.state_dict(),
+            self.workflow["method"]["ema"],
+            ema.state_dict() if ema is not None else None,
+            self.trainer.num_updates,
+            self.trainer.num_skipped_updates,
+        )
+
+    def checkpoint(self, path: Path) -> None:
+        self.checkpoints.checkpoint(path)
+
+    def snapshot(self) -> dict:
+        return self.checkpoints.snapshot()
+
+    def initialize_world(
+        self,
+        *,
+        on_prefill: Callable[[], None] | None = None,
+        on_warmup: Callable[[dict[str, float]], None] | None = None,
+    ) -> None:
+        """Refill only the missing rows without spending restored online credit."""
+        self.online.prepare(
+            max(0, self.workflow["prefill_steps"] - self.replay.size),
+            on_prefill=on_prefill,
+            on_warmup=on_warmup,
         )
 
     def collect(self) -> int:
@@ -261,12 +349,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
         """Reuse a numbered snapshot only when this session wrote the current step."""
         checkpoint = self.output / f"policy-{self.index:06d}.pt"
         if self._saved_policy != checkpoint or not checkpoint.is_file():
-            self.save_policy(checkpoint)
+            self.checkpoints.save_policy(checkpoint)
             self._saved_policy = checkpoint
         return checkpoint
 
     def update(self) -> dict:
-        stats = self.advance()
+        self.updates.update_rates()
+        stats = self.online.step()
         return dict(
             **stats,
             **{k: float(v) for k, v in self.collector.latest_collection.items()},
@@ -310,23 +399,28 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints):
                 "restore_seconds": self.restore_seconds,
             },
         )
-        self.initialize_world()
-        self.log.record(
-            "prefill",
-            {
-                **{k: float(v) for k, v in self.collector.latest_collection.items()},
-                "seconds": time.perf_counter() - self.run_start,
-            },
-        )
-        warmup_started = time.perf_counter()
-        while self.schedule.warmup_updates < config["warmup_updates"]:
-            values = self.schedule.warmup(self.update_model)
+
+        def prefilled() -> None:
+            self.log.record(
+                "prefill",
+                {
+                    **{
+                        k: float(v) for k, v in self.collector.latest_collection.items()
+                    },
+                    "seconds": time.perf_counter() - self.run_start,
+                },
+            )
+            self.warmup_started = time.perf_counter()
+
+        def warmed(values: dict[str, float]) -> None:
             if (
                 self.schedule.warmup_updates % 25 == 0
                 or self.schedule.warmup_updates == config["warmup_updates"]
             ):
                 self.log.record("model_warmup", values)
-        self.warmup_seconds = time.perf_counter() - warmup_started
+
+        self.initialize_world(on_prefill=prefilled, on_warmup=warmed)
+        self.warmup_seconds = time.perf_counter() - self.warmup_started
         self.online_start = time.perf_counter()
 
     def run(self, *, target: int, cap: int | None = None) -> dict:

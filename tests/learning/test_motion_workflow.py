@@ -273,7 +273,7 @@ def resolved_session(monkeypatch):
         def close(self):
             pass
 
-    monkeypatch.setattr(session, "MotionTraining", Session)
+    monkeypatch.setattr(session, "TrackingSession", Session)
 
 
 @pytest.mark.parametrize(
@@ -447,7 +447,7 @@ def test_positive_fraction_needs_at_least_one_window(tmp_path, component, field)
 
 def test_execution_reports_disabled_compiler():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-        OnlineWorld,
+        TrackingUpdates,
     )
 
     env = SimpleNamespace(
@@ -457,17 +457,15 @@ def test_execution_reports_disabled_compiler():
         fit_cuda_graph=False, replay_cuda_graph=False, optimizer_cuda_graph=False
     )
     world = SimpleNamespace(
-        workflow=dict(execution=cfg),
         first_call_seconds={"wm": 1.0},
-        env=env,
         compile_mode="reduce-overhead",
-        learner=SimpleNamespace(optimizer=None),
-        learning=SimpleNamespace(replay_status="eager"),
-        algorithm=SimpleNamespace(optimizer=None),
+        fitter=SimpleNamespace(learner=SimpleNamespace(optimizer=None)),
+        learning=SimpleNamespace(replay_status="eager", execution=cfg),
+        trainer=SimpleNamespace(algorithm=SimpleNamespace(optimizer=None)),
         _actor_stepped=False,
     )
     with torch._dynamo.config.patch(disable=True):
-        report = OnlineWorld.execution_report(world)
+        report = TrackingUpdates.execution_report(world, env.device, None)
     assert (
         report["fit"].startswith("eager") and "torch.compile disabled" in report["fit"]
     )
@@ -917,7 +915,7 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
         KinematicWorldModelCfg,
         RobotWorldModelObjective,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+    from embodichain.extensions.models.dynamics.rwm._graph_learner import (
         _GraphWorldLearner,
     )
     from embodichain.learning.sl import SupervisedBatch, SupervisedLearner
@@ -983,7 +981,7 @@ def test_world_graph_gradients_and_restore(context_dim: int) -> None:
 )
 def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
+    from embodichain.learning.optim import (
         HiddenMuon,
     )
 
@@ -1114,9 +1112,9 @@ def test_actor_commutes_with_mirror_after_optimizer_update() -> None:
 def test_hidden_muon_graph_preserves_projection_hooks() -> None:
     """The accelerated second update and later replays must retain both projections."""
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
+    from embodichain.learning.optim import (
         HiddenMuon,
-        install,
+        enable_muon_graph,
     )
 
     net = torch.nn.Sequential(
@@ -1145,7 +1143,7 @@ def test_hidden_muon_graph_preserves_projection_hooks() -> None:
 
     opt.register_step_pre_hook(before)
     opt.register_step_post_hook(after)
-    install(opt)
+    enable_muon_graph(opt)
     for i in range(8):
         if i == 5:
             opt.load_state_dict(deepcopy(opt.state_dict()))
@@ -1231,8 +1229,12 @@ def test_mimic_windows_keep_replay_order_and_generator(fraction: float) -> None:
 @pytest.mark.parametrize("use_buffers", [False, True])
 def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffers):
     """Only successful actor updates advance EMA, including its buffer policy."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+    from contextlib import nullcontext
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        policy_step,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
+        evaluation_weights,
     )
 
     policy = torch.nn.Module()
@@ -1244,13 +1246,6 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
         use_buffers=use_buffers,
         multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(0.5),
     )
-    world = object.__new__(MotionTraining)
-    world.policy = policy
-    world.model = torch.nn.Linear(1, 1)
-    world.model._statistics_frozen = False
-    world.compile_mode = None
-    world.first_call_seconds = {}
-    world.phase_times = dict.fromkeys(("apg", "critic", "policy_rollout_actor"), 0.0)
 
     def update():
         trainer.num_updates += 1
@@ -1260,27 +1255,32 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
             policy.actor.weight.detach().add_(1)
         return dict(critic_seconds=0, skipped_update=skipped)
 
-    trainer = world.trainer = SimpleNamespace(
-        num_updates=0, num_skipped_updates=0, update_once=update
-    )
+    trainer = SimpleNamespace(num_updates=0, num_skipped_updates=0, update_once=update)
     cfg = {"enabled": True, "evaluation": "ema"}
-    world.workflow = {"method": {"ema": cfg}}
-    world.learning = SimpleNamespace(ema=ema)
+
+    def exported():
+        return evaluation_weights(
+            policy.state_dict(),
+            cfg,
+            ema.state_dict(),
+            trainer.num_updates,
+            trainer.num_skipped_updates,
+        )
 
     initial = policy.actor.weight.detach().clone()
     for i in range(4):
         policy.actor.scale.add_(1)
-        world.update_policy()
+        policy_step(trainer, nullcontext(), lambda: ema.update_parameters(policy.actor))
         assert int(ema.n_averaged) == (i + 1) // 2
         if i == 0:
-            torch.testing.assert_close(world.evaluation_weights(), policy.state_dict())
-    snapshot = world.evaluation_weights()
+            torch.testing.assert_close(exported(), policy.state_dict())
+    snapshot = exported()
     torch.testing.assert_close(snapshot["actor.weight"], initial + 1.5)
     assert snapshot["actor.scale"].item() == (6 if use_buffers else 7)
     torch.testing.assert_close(snapshot["critic.weight"], policy.critic.weight)
     torch.testing.assert_close(policy.actor.weight, initial + 2)
     cfg["evaluation"] = "live"
-    torch.testing.assert_close(world.evaluation_weights(), policy.state_dict())
+    torch.testing.assert_close(exported(), policy.state_dict())
 
 
 def test_tracking_profile_without_joint_naming_conventions(tmp_path, monkeypatch):

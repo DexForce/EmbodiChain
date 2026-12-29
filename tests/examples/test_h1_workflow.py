@@ -644,7 +644,7 @@ def _train_and_resume(directory: str) -> None:
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+        TrackingSession,
     )
 
     import math
@@ -695,7 +695,7 @@ def _train_and_resume(directory: str) -> None:
         path.write_text(json.dumps(gym))
         cfg["trainer"]["gym_config"] = str(path)
         flow["motion_path"] = str(root / "motion.npz")
-        run = MotionTraining(cfg, deployment(cfg), root)
+        run = TrackingSession(cfg, deployment(cfg), root)
         assert run.config["workflow"]["learning_batch"] == run.imagined.num_envs == 8
         assert not run.env.motion_cfg.observation_noise
         assert not run.imagined.cfg.observation_noise
@@ -736,7 +736,7 @@ def _train_and_resume(directory: str) -> None:
             if fixed:
                 assert full["simulation"]["environment_rng"] == {}
             assert ("ema" in full) == (name != "supermimic")
-            run.save_policy(root / "policy.pt")
+            run.checkpoints.save_policy(root / "policy.pt")
             exported = load_evaluation_state(root / "policy.pt")
             torch.testing.assert_close(
                 full["policy"], exported["policy"], rtol=0, atol=0
@@ -756,7 +756,7 @@ def _train_and_resume(directory: str) -> None:
             cfg = json.loads(json.dumps(cfg))
             cfg["workflow"]["source_preset"] = "independent-run"
             cfg = compose(cfg, root)
-            resumed = MotionTraining(
+            resumed = TrackingSession(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
             )
             e = resumed.env
@@ -775,7 +775,9 @@ def _train_and_resume(directory: str) -> None:
             )
             assert resumed.schedule.policy_updates == boundary
             assert resumed.replay.size == 0
+            credit = resumed.schedule.credit
             resumed.initialize_world()
+            assert resumed.schedule.credit == credit
             assert resumed.replay.size == 16
             assert resumed.learner.num_updates == boundary * 4
             while resumed.schedule.policy_updates <= boundary:
@@ -794,7 +796,7 @@ def _train_and_resume(directory: str) -> None:
             )
             assert all(np.isfinite(v) for v in second.values())
             resumed.checkpoint(root / "after.pt")
-            resumed.save_policy(root / "policy.pt")
+            resumed.checkpoints.save_policy(root / "policy.pt")
             after = load_evaluation_state(root / "after.pt")
             snapshot = load_evaluation_state(root / "policy.pt")
             torch.testing.assert_close(
@@ -828,22 +830,25 @@ def _train_and_resume(directory: str) -> None:
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
+            current = resumed.policy.actor.decoder[-1].weight.detach().clone()
             group = state["algorithm"]["optimizer"]["param_groups"][0]
             group["param_names"].reverse()
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="optimizer parameter layout"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt")
+            assert torch.equal(current, resumed.policy.actor.decoder[-1].weight)
+            assert resumed.schedule.policy_updates == boundary + 1
             group["param_names"].reverse()
             adam = state["algorithm"]["optimizer"]["param_groups"][-1]
             original = adam["betas"]
             adam["betas"] = (0.5, 0.8)
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="betas"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt")
             adam["betas"] = original
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt")
         finally:
             e.close()

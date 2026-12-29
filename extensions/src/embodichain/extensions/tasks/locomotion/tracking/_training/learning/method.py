@@ -12,10 +12,15 @@ import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
+from embodichain.learning.optim import (
+    HiddenMuon,
+    bind_parameters,
+    enable_muon_graph,
+    build_ema,
+)
 from embodichain.learning.sl import SupervisedLearner
+
 from ..._components import window_counts
-from .ema import build_ema
-from .optimizers import HiddenMuon, bind_parameters, install
 from .sampling import WindowGraph, tilted_frames
 from .symmetry import Mirror, TiedActor
 
@@ -58,11 +63,16 @@ class TrackingMethod:
         """Install projection on the final optimizer before averaging its actor."""
         self._bind_optimizers(actor, algorithm, learner)
         self._bind_symmetry(env, actor, algorithm.optimizer)
-        self.ema = build_ema(actor, self.cfg["ema"])
+        ema = self.cfg["ema"]
+        self.ema = (
+            build_ema(actor, decay=ema["decay"], use_buffers=ema["use_buffers"])
+            if ema["enabled"]
+            else None
+        )
         self._bind_sampling(env, replay)
         if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
-            install(learner.optimizer)
-            install(algorithm.optimizer)
+            enable_muon_graph(learner.optimizer)
+            enable_muon_graph(algorithm.optimizer)
 
     def _bind_optimizers(
         self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner

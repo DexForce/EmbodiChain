@@ -29,7 +29,7 @@ from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 
 import torch
 
-from embodichain.learning.rl.checkpoint import _atomic_write
+from embodichain.learning.checkpoint import atomic_write
 from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
 from .._storage.checkpoint import save_weights
@@ -57,7 +57,7 @@ class TrackingRun(Protocol):
 
 def save_json(path: Path, value: dict) -> None:
     data = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
-    _atomic_write(path, lambda stream: stream.write(data))
+    atomic_write(path, lambda stream: stream.write(data))
 
 
 def _trim_metrics(path: Path, iteration: int) -> None:
@@ -91,7 +91,7 @@ def _trim_metrics(path: Path, iteration: int) -> None:
         if previous is not None and previous != iteration:
             raise ValueError("Metrics stop before the saved iteration")
 
-    _atomic_write(path, copy_prefix)
+    atomic_write(path, copy_prefix)
 
 
 def run_loop(
