@@ -18,26 +18,38 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
+from collections.abc import Callable
+from dataclasses import dataclass, field
+import math
 from pathlib import Path
-import time
-from typing import TYPE_CHECKING, Any
+
 import torch
 
-from .identity import canonical_recipe, resume_identity
+from embodichain.learning.checkpoint import (
+    TrainingState,
+    atomic_write,
+    capture_rng,
+    restore_rng,
+    validate_rng,
+)
 
-from embodichain.learning.rl.checkpoint import _atomic_write, _capture_rng, _restore_rng
-
-if TYPE_CHECKING:
-    from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
+from .identity import (
+    canonical_recipe,
+    fixed_identity,
+    fixed_metadata,
+    resume_identity,
+    wm_source_digests,
+)
 
 __all__: list[str] = []
 
-SCHEMA = 9
+SCHEMA = 8
+LESSON_SCHEMA = 9
+_LESSONS = {"course", "practice", "archive", "starts", "wall_clock", "pipeline"}
 
 
 def save_weights(path: Path, state: dict) -> None:
-    _atomic_write(path, lambda stream: torch.save(state, stream))
+    atomic_write(path, lambda stream: torch.save(state, stream))
 
 
 def _ema_weights(
@@ -57,6 +69,9 @@ def _ema_weights(
     if (
         not expected
         or ema.keys() != expected.keys() | {"n_averaged"}
+        or not isinstance(ema["n_averaged"], torch.Tensor)
+        or ema["n_averaged"].shape != ()
+        or ema["n_averaged"].dtype != torch.long
         or ema["n_averaged"].item() != successful
     ):
         raise ValueError(
@@ -73,11 +88,14 @@ def _ema_weights(
 
 def check_schema(state: dict) -> None:
     """Reject implicit learning settings before attempting to load any weights."""
-    if state.get("schema") != SCHEMA:
+    schema = state.get("schema")
+    if type(schema) is not int or schema not in (SCHEMA, LESSON_SCHEMA):
         raise ValueError(
-            f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
+            f"Expected a self-contained schema {SCHEMA} or {LESSON_SCHEMA} motion checkpoint. "
             "Use the original training revision to evaluate or resume older artifacts."
         )
+    if schema == SCHEMA and state.keys() & _LESSONS:
+        raise ValueError("Schema 8 cannot restore curriculum state")
 
 
 def _check_recipe(state: dict) -> None:
@@ -100,24 +118,26 @@ def evaluation_weights(
     distributions cannot be pooled by averaging their standard deviations.
     """
     policy = _ema_weights(policy, method["ema"], ema, updates, skipped)
-    count = method["snapshots"]["count"]
+    count = method.get("snapshots", {}).get("count", 0)
     if snapshots is None:
         if count:
             raise ValueError("Missing actor snapshot window")
         return policy
-    if len(snapshots) > count:
+    if not isinstance(snapshots, list) or len(snapshots) > count:
         raise ValueError("Too many actor snapshots")
     if not snapshots:
         return policy
     result = policy.copy()
     keys = {k.removeprefix("actor.") for k in policy if k.startswith("actor.")}
-    if not keys or any(s.keys() != keys for s in snapshots):
+    if not keys or any(not isinstance(s, dict) or s.keys() != keys for s in snapshots):
         raise ValueError("Missing or extra actor snapshot tensors")
     for k in keys:
         name = "actor." + k
         tensors = [s[k] for s in snapshots]
         if any(
-            t.shape != policy[name].shape or t.dtype != policy[name].dtype
+            not torch.is_tensor(t)
+            or t.shape != policy[name].shape
+            or t.dtype != policy[name].dtype
             for t in tensors
         ):
             raise ValueError("Inconsistent actor snapshot shapes or precision")
@@ -184,223 +204,297 @@ def load_evaluation_state(checkpoint: Path, *, actor: str | None = None) -> dict
     return state
 
 
-def capture_training(session: Any, config: dict) -> dict:
-    """Capture common trainer state once. Backends add replay or physical rows."""
-    t: DifferentiableTrainer = session.trainer
-    return dict(
-        schema=SCHEMA,
-        purpose="training",
-        method=session.method,
-        run_id=session.run_id,
-        identity=session.identity,
-        config=config,
-        num_updates=t.num_updates,
-        policy=t.policy.state_dict(),
-        algorithm=t.algorithm.state_dict(),
-        best=session.best,
-        training_s=session.training_s,
-        rng=_capture_rng(t.env.device),
-        trainer=dict(
-            global_step=t.global_step,
-            num_updates=t.num_updates,
-            rollout_index=t._rollout_index,
-            num_skipped_updates=t.num_skipped_updates,
-            bptt_state=t.bptt_strategy.state_dict(),
-            episode_return=t._episode_return,
-            episode_length=t._episode_length,
-            returns=list(t.ret_window),
-            lengths=list(t.len_window),
-        ),
-    )
-
-
-def validate_training(session: Any, state: dict) -> None:
-    """Validate before mutating policy, optimizer or environment state."""
-    t = session.trainer
-    saved = state["trainer"]
-    count = saved["num_updates"]
+def _check_stream(device: torch.device, state: torch.Tensor) -> None:
+    """Decode a random stream on a temporary generator before touching live state."""
     if (
-        not state.get("run_id")
-        or not state.get("method")
-        or count != state["num_updates"]
+        not isinstance(state, torch.Tensor)
+        or state.dtype != torch.uint8
+        or state.ndim != 1
     ):
-        raise ValueError("Incompatible tracking checkpoint or update count")
-    if state["schedule"]["policy_updates"] != count:
-        raise ValueError("Checkpoint policy and world-model counters differ")
-    t.bptt_strategy.validate_state_dict(saved["bptt_state"], t.cfg)
-    _check_recipe(state)
-    _checkpoint_weights(state)
-    for optimizer, saved_opt in (
-        (t.algorithm.optimizer, state["algorithm"]["optimizer"]),
-        (t.algorithm.critic_optimizer, state["algorithm"]["critic_optimizer"]),
-        (session.learner.optimizer, state["model"]["optimizer"]),
-    ):
-        groups = saved_opt["param_groups"]
-        current = optimizer.state_dict()["param_groups"]
-        if len(groups) != len(current) or any(
-            a.get("param_names") != b["param_names"] or a["params"] != b["params"]
-            for a, b in zip(groups, current)
-        ):
-            raise ValueError("Incompatible optimizer parameter layout")
-        for saved_group, group in zip(groups, current, strict=True):
-            # The schedule owns the current rate. All other optimizer choices are static.
-            for key in (group.keys() | saved_group.keys()) - {
-                "params",
-                "param_names",
-                "lr",
-                "initial_lr",
-            }:
-                if (
-                    key not in group
-                    or key not in saved_group
-                    or group[key] != saved_group[key]
-                ):
-                    raise ValueError(f"Incompatible optimizer parameter {key}")
-    t.algorithm.validate_state_dict(state["algorithm"])
+        raise ValueError("Invalid generator state")
+    try:
+        torch.Generator(device=device).set_state(state.cpu())
+    except RuntimeError as exc:
+        raise ValueError("Invalid generator state") from exc
 
 
-def restore_training(session: Any, state: dict) -> None:
-    """Restore the validated trainer state."""
-    t = session.trainer
-    t.policy.load_state_dict(state["policy"])
-    t.algorithm.load_state_dict(state["algorithm"])
-    session.training_s = state["training_s"]
-    session.run_id = state["run_id"]
-    session.method = state["method"]
-    session.workflow["source_preset"] = state["config"]["workflow"]["source_preset"]
-    session.best = state["best"]
-    saved = state["trainer"]
-    t.global_step = saved["global_step"]
-    t.num_updates = saved["num_updates"]
-    t._rollout_index = saved["rollout_index"]
-    t.num_skipped_updates = saved["num_skipped_updates"]
-    t.bptt_strategy.load_state_dict(saved["bptt_state"], t.cfg)
-    t._episode_return.copy_(saved["episode_return"])
-    t._episode_length.copy_(saved["episode_length"])
-    for window, key in ((t.ret_window, "returns"), (t.len_window, "lengths")):
-        window.clear()
-        window.extend(saved[key])
-    _restore_rng(state["rng"], t.env.device)
+@dataclass(frozen=True, kw_only=True)
+class TrackingStreams:
+    """The persistent generators used between physical resets."""
 
+    device: torch.device
+    replay: torch.Generator
+    imagination: torch.Generator
+    paired: dict[str, torch.Generator]
+    environment_states: Callable[[], dict[str, torch.Tensor]]
+    get_generator: Callable[[str], torch.Generator]
 
-class TrackingCheckpoints:
-    """Restore the learner and random streams, then refill measured replay."""
-
-    def snapshot(self) -> dict:
+    def state_dict(self) -> dict:
         return dict(
-            schema=SCHEMA,
-            purpose="evaluation",
-            actor_source=_actor_source(
-                self.workflow["method"]["ema"],
-                self.trainer.num_updates - self.trainer.num_skipped_updates,
-                self.practice.snapshots.state_dict(),
-            ),
-            method=self.method,
-            run_id=self.run_id,
-            num_updates=self.trainer.num_updates,
-            identity=self.identity,
-            config=self.config,
-            schedule=self.schedule.state_dict(),
-            policy=self.evaluation_weights(),
-            gym_config=self.gym_config,
-            execution=self.execution_report(),
+            replay_rng=self.replay.get_state(),
+            imagination_rng=self.imagination.get_state(),
+            paired_rng={name: g.get_state() for name, g in self.paired.items()},
+            environment_rng=self.environment_states(),
         )
 
-    def save_policy(self, path: Path) -> None:
-        started = time.perf_counter()
-        save_weights(path, self.snapshot())
-        self.phase_times["checkpoint"] += time.perf_counter() - started
+    def validate_state_dict(self, streams: dict) -> None:
+        if streams.keys() != {
+            "replay_rng",
+            "imagination_rng",
+            "paired_rng",
+            "environment_rng",
+        }:
+            raise ValueError("Incompatible tracking random streams")
+        paired = streams["paired_rng"]
+        if paired.keys() != self.paired.keys():
+            raise ValueError("Incompatible paired ablation random streams")
+        environment = streams["environment_rng"]
+        # Some environment components create their streams only on the first step.
+        if not self.environment_states().keys() <= environment.keys():
+            raise ValueError("Missing environment random streams")
+        _check_stream(self.replay.device, streams["replay_rng"])
+        _check_stream(self.imagination.device, streams["imagination_rng"])
+        for name, value in paired.items():
+            _check_stream(self.paired[name].device, value)
+        for name, value in environment.items():
+            if not isinstance(name, str) or not name:
+                raise ValueError("Invalid environment generator name")
+            _check_stream(self.device, value)
 
-    def checkpoint(self, path: Path) -> None:
-        started = time.perf_counter()
-        state = capture_training(self, self.config)
-        state.update(
-            gym_config=self.gym_config,
-            execution=self.execution_report(),
+    def load_state_dict(self, streams: dict) -> None:
+        for name, generator in self.paired.items():
+            generator.set_state(streams["paired_rng"][name].cpu())
+        self.replay.set_state(streams["replay_rng"].cpu())
+        self.imagination.set_state(streams["imagination_rng"].cpu())
+        for name, rng in streams["environment_rng"].items():
+            self.get_generator(name).set_state(rng.cpu())
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunMetadata:
+    """Run metadata shared by policy exports and resumable checkpoints."""
+
+    method: str
+    run_id: str
+    num_updates: int
+    identity: dict
+    wm_source_digests: tuple[str | None, ...]
+    config: dict
+    schedule: dict
+    gym_config: dict
+    execution: dict
+
+    def fields(self) -> dict:
+        """Select the oldest lossless format from the components, independent of preset names."""
+        fixed = fixed_metadata(self.config, self.gym_config, self.identity)
+        if fixed is not None:
+            return dict(vars(self), schema=SCHEMA, **fixed)
+        return dict(vars(self), schema=LESSON_SCHEMA)
+
+    def snapshot(self, policy: dict, *, skipped: int, snapshots: list[dict]) -> dict:
+        """Keep training-only components out of the evaluation artifact."""
+        source = _actor_source(
+            self.config["workflow"]["method"]["ema"],
+            self.num_updates - skipped,
+            snapshots,
+        )
+        return dict(
+            self.fields(), purpose="evaluation", actor_source=source, policy=policy
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class RestoredRun:
+    """Small session-owned fields read from a validated training checkpoint."""
+
+    run_id: str
+    method: str
+    source_preset: str | None
+    wm_source_digests: tuple[str | None, ...]
+    best: tuple[float, float, float] | None
+    training_s: float
+    invalid_transitions: int
+
+
+@dataclass(frozen=True, kw_only=True)
+class TrackingCheckpoints:
+    """Coordinate component state without persisting graphs or the physical replay."""
+
+    trainer: TrainingState
+    learner: TrainingState
+    schedule: TrainingState
+    sampler: TrainingState
+    ema: torch.nn.Module | None
+    streams: TrackingStreams
+    lessons: dict[str, TrainingState | None] = field(default_factory=dict)
+
+    def _participants(self, schema: int) -> dict[str, TrainingState]:
+        components = {k: v for k, v in self.lessons.items() if v is not None}
+        if schema == SCHEMA:
+            # Fixed presets do not use the practice clock or actor history.
+            components.pop("practice", None)
+            if components:
+                raise ValueError("Schema 8 cannot restore curriculum state")
+        elif "practice" not in components or components.keys() - _LESSONS:
+            raise ValueError("Incompatible curriculum components")
+        return components
+
+    def checkpoint(
+        self,
+        path: Path,
+        run: RunMetadata,
+        *,
+        best: tuple[float, float, float] | None,
+        training_s: float,
+        invalid_transitions: int,
+    ) -> None:
+        """Keep the original top-level policy and algorithm keys for schema 8 readers."""
+        trainer = dict(self.trainer.state_dict())
+        state = dict(
+            purpose="training",
+            **run.fields(),
+            policy=trainer.pop("policy"),
+            algorithm=trainer.pop("algorithm"),
+            trainer=trainer,
             model=self.learner.state_dict(),
-            schedule=self.schedule.state_dict(),
-            sampler=self.env.start_sampler.state_dict(),
-            simulation=dict(
-                replay_rng=self.replay.generator.get_state(),
-                paired_rng={
-                    name: g.get_state() for name, g in self.paired_generators.items()
-                },
-                imagination_rng=self.imagined._generator.get_state(),
-                environment_rng={
-                    name: gen.get_state()
-                    for name, gen in getattr(
-                        self.env, "_component_generators", {}
-                    ).items()
-                },
-            ),
-            invalid_transitions=self.invalid_transitions,
+            best=best,
+            training_s=training_s,
+            rng=capture_rng(self.streams.device),
+            sampler=self.sampler.state_dict(),
+            simulation=self.streams.state_dict(),
+            invalid_transitions=invalid_transitions,
         )
-        if self.learning.ema is not None:
-            state["ema"] = self.learning.ema.state_dict()
-        state.update(
-            {
-                key: component.state_dict()
-                for key, component in self._lesson_state().items()
-            }
-        )
+        if self.ema is not None:
+            state["ema"] = self.ema.state_dict()
+        for key, component in self._participants(state["schema"]).items():
+            state[key] = component.state_dict()
         save_weights(path, state)
-        self.phase_times["checkpoint"] += time.perf_counter() - started
 
-    def _lesson_state(self) -> dict:
-        components = dict(
-            wall_clock=self.wall_clock,
-            practice=self.practice,
-            course=self.env.curriculum,
-            starts=self.practice.starts,
-            archive=self.learning.archive,
-        )
-        return {k: v for k, v in components.items() if v is not None}
-
-    def restore(self, path: Path) -> None:
-        """Check task and schedule identity before replacing live training state."""
-        started = time.perf_counter()
-        state = torch.load(path, weights_only=True, map_location="cpu")
+    def _validate(
+        self, state: dict, identity: dict
+    ) -> tuple[dict, dict[str, TrainingState]]:
+        """Validate the complete experiment and return the unpacked RL component."""
         check_schema(state)
-        if resume_identity(state.get("identity", {})) != resume_identity(self.identity):
+        expected = fixed_identity(identity) if state["schema"] == SCHEMA else identity
+        if expected is None or resume_identity(
+            state.get("identity", {})
+        ) != resume_identity(expected):
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."
             )
         if state.get("purpose") != "training":
             raise ValueError("Resume requires a full training checkpoint")
-        sampler = self.env.start_sampler
-        self.schedule.validate_state_dict(state["schedule"])
-        sampler.validate_state_dict(state["sampler"])
-        validate_training(self, state)
-        components = self._lesson_state()
-        if (
-            state.keys() & {"course", "starts", "practice", "archive", "wall_clock"}
-            != components.keys()
+        required = {
+            "config",
+            "run_id",
+            "method",
+            "num_updates",
+            "policy",
+            "algorithm",
+            "trainer",
+            "model",
+            "schedule",
+            "sampler",
+            "simulation",
+            "rng",
+            "training_s",
+            "best",
+            "invalid_transitions",
+        }
+        if missing := required - state.keys():
+            raise ValueError(f"Missing tracking checkpoint fields: {sorted(missing)}")
+        best = state["best"]
+        if best is not None and (
+            not isinstance(best, tuple)
+            or len(best) != 3
+            or any(type(v) not in (int, float) or not math.isfinite(v) for v in best)
         ):
+            raise ValueError("Invalid tracking checkpoint score")
+        if (
+            not isinstance(state["run_id"], str)
+            or not state["run_id"]
+            or not isinstance(state["method"], str)
+            or not state["method"]
+            or "source_preset" not in state["config"]["workflow"]
+            or type(state["num_updates"]) is not int
+            or type(state["invalid_transitions"]) is not int
+            or state["invalid_transitions"] < 0
+            or type(state["training_s"]) not in (int, float)
+            or not math.isfinite(state["training_s"])
+            or state["training_s"] < 0
+        ):
+            raise ValueError("Incompatible tracking checkpoint or update count")
+        _check_recipe(state)
+        if "_extra_state" in state["policy"]:
+            # The policy serializes only enabled optional heads and reflection.
+            policy = expected["policy"].copy()
+            if not policy.get("twin_critic"):
+                policy.pop("twin_critic", None)
+            if policy.get("reflection") is None:
+                policy.pop("reflection", None)
+            if state["policy"]["_extra_state"] != policy:
+                raise ValueError("Tracking policy checkpoint configuration differs.")
+        self.schedule.validate_state_dict(state["schedule"])
+        self.sampler.validate_state_dict(state["sampler"])
+        if {"policy", "algorithm"} & state["trainer"].keys():
+            raise ValueError(
+                "Duplicate policy or algorithm state in tracking checkpoint"
+            )
+        trainer = dict(
+            state["trainer"], policy=state["policy"], algorithm=state["algorithm"]
+        )
+        self.trainer.validate_state_dict(trainer)
+        self.learner.validate_state_dict(state["model"])
+        if (
+            state["num_updates"] != trainer["num_updates"]
+            or state["schedule"]["policy_updates"] != trainer["num_updates"]
+            or state["schedule"]["model_updates"] != state["model"]["num_updates"]
+        ):
+            raise ValueError("Checkpoint policy and world-model counters differ")
+        _checkpoint_weights(state)
+        validate_rng(state["rng"], self.streams.device)
+        self.streams.validate_state_dict(state["simulation"])
+        components = self._participants(state["schema"])
+        # Original schema 9 runs predate both source ancestry and frozen tails.
+        # They resumed from the live actor after refilling physical transitions.
+        if "wm_source_digests" not in state and "pipeline" not in state:
+            components.pop("pipeline", None)
+        if state.keys() & _LESSONS != components.keys():
             raise ValueError("Checkpoint curriculum components differ")
-        for k, v in components.items():
-            v.validate_state_dict(state[k])
-        streams = state["simulation"]
-        if streams["paired_rng"].keys() != self.paired_generators.keys():
-            raise ValueError("Incompatible paired ablation random streams")
-        for module, key in ((self.policy, "policy"), (self.learner, "model")):
-            deepcopy(module).load_state_dict(state[key])
-        if self.learning.ema is not None:
-            self.learning.ema.load_state_dict(state["ema"])
+        for key, component in components.items():
+            component.validate_state_dict(state[key])
+        if "course" in components and state["course"]["updates"] > state["num_updates"]:
+            raise ValueError("Physical course is ahead of the saved policy")
+        if "practice" in components:
+            practice = state["practice"]
+            if any(
+                (practice[k] or 0) > state["num_updates"]
+                for k in ("last_screen", "t0", "t1")
+            ):
+                raise ValueError("Practice is ahead of the saved policy")
+        return trainer, components
+
+    def restore(self, path: Path, identity: dict) -> RestoredRun:
+        """Validate all participants and run fields before loading any component."""
+        state = torch.load(path, weights_only=True, map_location="cpu")
+        trainer, components = self._validate(state, identity)
+        run = RestoredRun(
+            run_id=state["run_id"],
+            method=state["method"],
+            source_preset=state["config"]["workflow"]["source_preset"],
+            wm_source_digests=wm_source_digests(state),
+            best=state["best"],
+            training_s=state["training_s"],
+            invalid_transitions=state["invalid_transitions"],
+        )
+        self.trainer.load_state_dict(trainer)
         self.learner.load_state_dict(state["model"])
-        restore_training(self, state)
+        if self.ema is not None:
+            self.ema.load_state_dict(state["ema"])
         self.schedule.load_state_dict(state["schedule"])
-        sampler.load_state_dict(state["sampler"])
-        for k, v in components.items():
-            v.load_state_dict(state[k])
-        if self.env.curriculum is not None:
-            self.env.curriculum.set_progress(self.schedule.policy_updates)
-        self.invalid_transitions = state["invalid_transitions"]
-        for name, generator in self.paired_generators.items():
-            generator.set_state(streams["paired_rng"][name].cpu())
-        self.replay.generator.set_state(streams["replay_rng"].cpu())
-        self.imagined._generator.set_state(streams["imagination_rng"].cpu())
-        for name, rng in streams["environment_rng"].items():
-            self.env.get_generator(name).set_state(rng.cpu())
-        self.env.reset()
-        self.restore_seconds = time.perf_counter() - started
-        self.resume_checkpoint = path.resolve()
+        self.sampler.load_state_dict(state["sampler"])
+        for key, component in components.items():
+            component.load_state_dict(state[key])
+        restore_rng(state["rng"], self.streams.device)
+        self.streams.load_state_dict(state["simulation"])
+        return run

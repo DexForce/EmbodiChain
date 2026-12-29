@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -34,6 +34,18 @@ if TYPE_CHECKING:
     import mujoco as mj
 
 __all__ = ["RetargetSolver"]
+
+
+class _ClipTargets(NamedTuple):
+    """Clip-local IK goals and the source motion needed for contact repair."""
+
+    feet: Feet
+    seed: torch.Tensor
+    goals: torch.Tensor
+    height: torch.Tensor
+    travel: torch.Tensor
+    hip_height: torch.Tensor
+    scale: torch.Tensor
 
 
 class RetargetSolver:
@@ -178,6 +190,12 @@ class RetargetSolver:
         source_quality: dict[str, float] | None = None,
     ) -> FittedClip:
         """Fit a complete clip. No smoothing or derivative spans a clip boundary."""
+        inputs = self._prepare(source)
+        nominal, candidate = self._initial(inputs)
+        return self._repair(source, inputs, nominal, candidate, source_quality)
+
+    def _prepare(self, source: np.ndarray | LandmarkMotion) -> _ClipTargets:
+        """Express all goals in the target rig's moving horizontal frame."""
         # Remove horizontal translation before FK and IK. Otherwise even two
         # identical stances can take different solver steps far from the origin.
         blocks = []
@@ -217,9 +235,13 @@ class RetargetSolver:
                 motion.feet.position[:, :, :2] += origin[:, None]
                 footprints.append(motion.feet)
             source_feet = Feet(*(torch.cat(parts) for parts in zip(*footprints)))
-        seed, goals, height, travel, hip_height, scale = (
-            torch.cat(parts) for parts in zip(*blocks)
-        )
+        return _ClipTargets(source_feet, *(torch.cat(parts) for parts in zip(*blocks)))
+
+    def _initial(
+        self, inputs: _ClipTargets
+    ) -> tuple[np.ndarray, tuple[np.ndarray, torch.Tensor, torch.Tensor]]:
+        """Fit twice, retaining the first pass for local contact retries."""
+        source_feet, seed, goals, height, travel, hip_height, scale = inputs
         nominal, p, r = self._candidate(seed, goals, height)
         adjusted = goals.clone()
         hip = p[:, HIPS].mean(1)
@@ -232,8 +254,20 @@ class RetargetSolver:
             scale,
             self.target.rig.leg_adjustment,
         )
+        return nominal, self._candidate(seed, adjusted, height)
+
+    def _repair(
+        self,
+        source: np.ndarray | LandmarkMotion,
+        inputs: _ClipTargets,
+        nominal: np.ndarray,
+        candidate: tuple[np.ndarray, torch.Tensor, torch.Tensor],
+        source_quality: dict[str, float] | None = None,
+    ) -> FittedClip:
+        """Consume a local candidate, repair contacts and restore world travel."""
+        source_feet, goals, travel = inputs.feet, inputs.goals, inputs.travel
         poses, p, r = self._fit_contacts(
-            self._candidate(seed, adjusted, height), source_feet, travel, goals, height
+            candidate, source_feet, travel, goals, inputs.height
         )
         spread = None
         if self.hips:
@@ -258,6 +292,8 @@ class RetargetSolver:
             self.batch,
             quality,
         )
+        if quality["support_accepted"]:
+            quality["peak_joint_speed"] = self.projection.checked_peak_speed(fixed)
         corrections = np.column_stack(
             (
                 fixed[:, 2] - reference_z,
@@ -268,7 +304,6 @@ class RetargetSolver:
             self_penetration_m=float(depths.max()),
             floor_lift_m=float(corrections[:, 0].max()),
             max_joint_correction_rad=float(corrections[:, 1].max()),
-            peak_joint_speed=float(abs(np.diff(fixed[:, 7:], axis=0)).max() * 50),
         )
         # All quality statistics refer to the final, stored tracking coordinates.
         final = torch.as_tensor(fixed, device=self.device)

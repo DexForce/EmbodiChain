@@ -34,8 +34,14 @@ from unittest.mock import patch
 
 import torch
 
+from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+    TrackingCollector,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+    TrackingUpdates,
+)
 from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-    MotionTraining,
+    TrackingSession,
 )
 from embodichain.extensions.tasks.locomotion.tracking.workflow import train
 from embodichain.learning.rl.algo.apg import APG
@@ -72,9 +78,9 @@ class _Window:
         stack.enter_context(patch.object(owner, name, timed))
 
     def attach(self, stack: ExitStack) -> None:
-        step = MotionTraining.update
+        step = TrackingSession.update
 
-        def iteration(session: MotionTraining) -> dict:
+        def iteration(session: TrackingSession) -> dict:
             if self.wall is not None:
                 return step(session)
             if self.start is None and session.schedule.policy_updates == self.first:
@@ -87,11 +93,11 @@ class _Window:
                 self.wall = time.perf_counter() - self.start
             return stats
 
-        stack.enter_context(patch.object(MotionTraining, "update", iteration))
-        self.watch(stack, MotionTraining, "collect", "collection")
-        self.watch(stack, MotionTraining, "_prefetch", "prefetch")
-        self.watch(stack, MotionTraining, "update_model", "fit")
-        self.watch(stack, MotionTraining, "update_policy", "policy")
+        stack.enter_context(patch.object(TrackingSession, "update", iteration))
+        self.watch(stack, TrackingSession, "collect", "collection")
+        self.watch(stack, TrackingCollector, "prefetch", "prefetch")
+        self.watch(stack, TrackingUpdates, "update_model", "fit")
+        self.watch(stack, TrackingUpdates, "update_policy", "policy")
         self.watch(stack, APGActorCritic, "finish_update", "finish")
         self.watch(stack, APG, "finish_update", "actor_step")
 

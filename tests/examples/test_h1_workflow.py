@@ -809,7 +809,7 @@ def _train_and_resume(directory: str) -> None:
         load_policy,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+        TrackingSession,
     )
 
     import math
@@ -860,7 +860,7 @@ def _train_and_resume(directory: str) -> None:
         path.write_text(json.dumps(gym))
         cfg["trainer"]["gym_config"] = str(path)
         flow["motion_path"] = str(root / "motion.npz")
-        run = MotionTraining(cfg, deployment(cfg), root)
+        run = TrackingSession(cfg, deployment(cfg), root)
         assert run.config["workflow"]["learning_batch"] == run.imagined.num_envs == 8
         assert not run.env.motion_cfg.observation_noise
         assert not run.imagined.cfg.observation_noise
@@ -921,7 +921,7 @@ def _train_and_resume(directory: str) -> None:
             cfg = json.loads(json.dumps(cfg))
             cfg["workflow"]["source_preset"] = "independent-run"
             cfg = compose(cfg, root)
-            resumed = MotionTraining(
+            resumed = TrackingSession(
                 cfg, deployment(cfg), root, resume=root / "latest.pt"
             )
             e = resumed.env
@@ -940,12 +940,14 @@ def _train_and_resume(directory: str) -> None:
             )
             assert resumed.schedule.policy_updates == boundary
             assert resumed.replay.size == 0
+            credit = resumed.schedule.credit
             resumed.initialize_world()
+            assert resumed.schedule.credit == credit
             assert resumed.replay.size == 16
-            assert resumed.learner.num_updates == boundary * 4
+            assert resumed.fitter.learner.num_updates == boundary * 4
             while resumed.schedule.policy_updates <= boundary:
                 second = resumed.update()
-            assert resumed.learner.num_updates == (boundary + 1) * 4
+            assert resumed.fitter.learner.num_updates == (boundary + 1) * 4
             observed = resumed.execution_report()
             for stage in ("fit", "replay"):
                 assert (observed[stage] == "cuda_graph") == execution[
@@ -993,22 +995,25 @@ def _train_and_resume(directory: str) -> None:
             state = torch.load(
                 root / "latest.pt", weights_only=True, map_location="cpu"
             )
+            current = resumed.policy.actor.decoder[-1].weight.detach().clone()
             group = state["algorithm"]["optimizer"]["param_groups"][0]
             group["param_names"].reverse()
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="optimizer parameter layout"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
+            assert torch.equal(current, resumed.policy.actor.decoder[-1].weight)
+            assert resumed.schedule.policy_updates == boundary + 1
             group["param_names"].reverse()
             adam = state["algorithm"]["optimizer"]["param_groups"][-1]
             original = adam["betas"]
             adam["betas"] = (0.5, 0.8)
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="betas"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
             adam["betas"] = original
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):
-                resumed.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
         finally:
             e.close()

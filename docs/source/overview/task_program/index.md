@@ -74,10 +74,15 @@ the saved episode can be read. Passing these checks establishes position and
 stability for that run; it does not establish every possible physical property.
 See [assurance and acceptance](architecture.md#effect-assurance-is-mandatory).
 
-## Concise programs and demonstration skills
+## Concise programs, scaffolding, and demonstration skills
 
-See {doc}`authoring` for shorthand and explicit forms, named targets, measured
-holds, and named Demo Skills with automatic occurrence-bound sources.
+See {doc}`authoring` for concise YAML 1.2 shorthand (optional `targets`,
+inferred target kinds, identity/`yaw_deg`/`euler_xyz_deg` pose shorthands,
+built-in `simulation.*` call shorthands, and measured holds), named Demo Skills,
+and explicit AST forms. See {doc}`deployment` for named component references
+(`embodiment: franka_panda`, `execution_policy: open_loop`), smart
+`integration.yaml` defaults, and CLI scaffolding (`embodichain task-program init`,
+`list-components`, `inspect`, and `schema`).
 
 ## What stays with the integration?
 

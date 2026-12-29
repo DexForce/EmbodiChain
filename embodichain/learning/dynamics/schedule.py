@@ -57,13 +57,26 @@ class OnlineModelBasedSchedule:
     environment count and network architecture.
     """
 
-    def __init__(self, cfg: OnlineModelBasedScheduleCfg) -> None:
+    def __init__(
+        self,
+        cfg: OnlineModelBasedScheduleCfg,
+        *,
+        metric_names: tuple[str, str] = ("model", "policy"),
+    ) -> None:
+        """Bind the update budget and independent model/policy metric namespaces."""
         if (
-            cfg.warmup_updates < 0
-            or cfg.model_updates_per_cycle < 0
-            or any(
+            len(metric_names) != 2
+            or not all(isinstance(n, str) and n and "/" not in n for n in metric_names)
+            or metric_names[0] == metric_names[1]
+        ):
+            raise ValueError("Expected two distinct metric names")
+        self._model_prefix, self._policy_prefix = (name + "/" for name in metric_names)
+        if (
+            any(
                 type(v) is not int or v < 0
                 for v in (
+                    cfg.warmup_updates,
+                    cfg.model_updates_per_cycle,
                     cfg.model_only_cycles,
                     cfg.switch_cycle,
                     cfg.later_model_updates,
@@ -113,7 +126,12 @@ class OnlineModelBasedSchedule:
         *,
         elapsed_seconds: float | None = None,
     ) -> dict[str, float]:
-        """Collect once and execute the due model/policy cycles in dependency order."""
+        """Collect once, then execute each earned cycle in dependency order.
+
+        For a timed budget, pass total elapsed training seconds including prior
+        invocations. The caller owns this clock. Model callbacks can read
+        zero-based ``batch_index`` and ``batch_count`` during a cycle.
+        """
         if self.warmup_updates != self.cfg.warmup_updates:
             raise RuntimeError("Complete model warmup before online learning.")
         cfg = self.cfg
@@ -147,11 +165,11 @@ class OnlineModelBasedSchedule:
             batches = cfg.later_model_updates if late else cfg.model_updates_per_cycle
             self.batch_count = batches
             for self.batch_index in range(batches):
-                merge("wm/", update_model())
+                merge(self._model_prefix, update_model())
                 self.model_updates += 1
             self.batch_index = self.batch_count = 0
             if self.cycles >= cfg.model_only_cycles:
-                merge("apg/", update_policy())
+                merge(self._policy_prefix, update_policy())
                 self.policy_updates += 1
             self.cycles += 1
             self.late_cycles += int(late)
@@ -211,7 +229,9 @@ class OnlineModelBasedSchedule:
             not required <= late <= cycles
             or state["model_updates"] != expected_fits
             or state["policy_updates"] != max(0, cycles - cfg.model_only_cycles)
+            or type(state["credit"]) not in (int, float)
             or not 0 <= state["credit"] < 1
+            or (state["iterations"] and state["warmup_updates"] != cfg.warmup_updates)
             or not math.isclose(
                 cycles + state["credit"],
                 state["iterations"] * cfg.updates_per_collect,

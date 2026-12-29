@@ -274,12 +274,12 @@ class DifferentiableCollector:
         # Some fixed-horizon models can advance from actor observations alone
         # and score the entire trajectory at once. Only opt in when no consumer
         # needs a completed transition between actions.
-        actor_steps = getattr(self.env, "_actor_steps", None)
+        actor_steps = getattr(self.env, "actor_steps", None)
         separate = getattr(self.policy, "uses_separate_critic_obs", False)
         batched = None
         if (
-            actor_steps is not None
-            and getattr(self.policy, "_defer_critic_observation", False)
+            callable(actor_steps)
+            and getattr(self.policy, "defer_critic_observation", False)
             and separate
             and self.observation_normalizer is None
             and on_step_callback is None

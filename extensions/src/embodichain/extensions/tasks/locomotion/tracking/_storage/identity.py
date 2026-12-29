@@ -61,31 +61,148 @@ def identity(env: MotionTrackingEnv) -> dict:
     )
 
 
+_CONTROLS = (
+    "velocity_feedforward",
+    "setpoint_history",
+    "critic_root_error",
+    "critic_tracking_errors",
+    "reference_heading_preview",
+)
+
+
 def _controls(values: dict) -> dict:
     """An absent opt-in control and an explicitly disabled one are equivalent."""
-    result = values.copy()
-    for key in (
-        "velocity_feedforward",
-        "setpoint_history",
-        "critic_root_error",
-        "critic_tracking_errors",
-        "reference_heading_preview",
+    return {k: v for k, v in values.items() if k not in _CONTROLS or v != 0}
+
+
+def _fixed_options(options: dict) -> bool:
+    """Remove only deployment extensions with no effect in the fixed presets."""
+    if options.get("curriculum", {}).get("kind", "none") != "none":
+        return False
+    options.pop("curriculum", None)
+    for name in (
+        "compact_motion",
+        "masked_reset",
+        "start_gap",
+        "enable_self_collision",
     ):
-        if result.get(key) == 0:
-            del result[key]
+        if options.pop(name, False):
+            return False
+    if "task" in options:
+        options["task"] = _controls(options["task"])
+        if options["task"].keys() & set(_CONTROLS):
+            return False
+    return True
+
+
+def _fixed_recipe(config: dict) -> bool:
+    """Project a copy to the schema 8 vocabulary only for inactive extensions."""
+    from .._components import MethodCfg
+
+    flow = config["workflow"]
+    method = flow["method"]
+    defaults = MethodCfg().to_dict()
+    for key in (
+        "bound_critic",
+        "adjoint_clip",
+        "soap",
+        "archive",
+        "starts",
+        "screen",
+        "snapshots",
+        "actor_cost",
+    ):
+        if method.pop(key, defaults[key]) != defaults[key]:
+            return False
+    for block, keys in (
+        (
+            flow,
+            (
+                "wm_only_cycles",
+                "wm_switch_cycle",
+                "wm_switch_seconds",
+                "wm_staged_batches",
+                "wm_batches_after_switch",
+                "lagged_actor",
+            ),
+        ),
+        (method["symmetry"], ("average_actor",)),
+        (method["ema"], ("start_seconds", "half_life_seconds")),
+        (method["lr_schedule"], ("adaptive", "phases")),
+        (method["world_model"], ("semi_implicit", "body_loss")),
+        (config["algorithm"]["cfg"], ("actor_spike_scale", "critic_target_tau")),
+        (config.get("policy", {}).get("cfg", {}), ("twin_critic",)),
+    ):
+        if any(block.pop(k, None) for k in keys):
+            return False
+    config["algorithm"]["cfg"].pop("actor_spike_window", None)
+    # The choice of execution path is not a learning setting. Older runners
+    # can continue with their own implementations of these operations.
+    execution = flow.get("execution", {})
+    for key in (
+        "actor_geometry",
+        "policy_cuda_graph",
+        "compile_fit",
+        "overlap_collection",
+        "device_fit_gate",
+    ):
+        execution.pop(key, None)
+    return _fixed_options(flow.get("task_options", {}))
+
+
+def fixed_identity(saved: dict) -> dict | None:
+    """Return metadata understood by original fixed learners, or require schema 9."""
+    result = deepcopy(saved)
+    if "training" in result and not _fixed_recipe(result["training"]):
+        return None
+    if "observation" in result:
+        result["observation"] = _controls(result["observation"])
+        if result["observation"].keys() & set(_CONTROLS):
+            return None
+    if "task" in result and not _fixed_options(result["task"]):
+        return None
+    if "gym" in result and not _fixed_options(
+        result["gym"]["env"]["extensions"]["motion_tracking"]
+    ):
+        return None
+    for name, keys in (
+        ("wm", ("semi_implicit", "body_links", "body_loss")),
+        ("policy", ("reflection", "twin_critic")),
+    ):
+        if any(result.get(name, {}).pop(k, None) for k in keys):
+            return None
+    result.pop("clearance", None)
     return result
+
+
+def fixed_metadata(config: dict, gym: dict, saved: dict) -> dict | None:
+    """Keep recipe, deployment and identity in the same vocabulary on disk."""
+    recipe = deepcopy(config)
+    if not _fixed_recipe(recipe):
+        return None
+    deployment = deepcopy(gym)
+    if not _fixed_options(deployment["env"]["extensions"]["motion_tracking"]):
+        return None
+    fixed = fixed_identity(saved)
+    if fixed is None:
+        return None
+    return dict(config=recipe, gym_config=deployment, identity=fixed)
 
 
 def resume_identity(saved: dict) -> dict:
     """Compare effective settings without rewriting the stored recipe or clip bank."""
-    result = saved.copy()
+    result = deepcopy(saved)
+    if saved.get("corpus_digest") is not None:
+        # Compare archives by content. Both original locators remain on disk.
+        result["task"].pop("motion_path", None)
+        result["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
     if "observation" in saved:
         result["observation"] = _controls(saved["observation"])
     if "task" in saved.get("task", {}):
-        task = saved["task"]
+        task = result["task"]
         result["task"] = dict(task, task=_controls(task["task"]))
     if "training" in saved:
-        recipe = result["training"] = deepcopy(saved["training"])
+        recipe = result["training"]
         cfg = recipe["algorithm"]["cfg"]
         if cfg.get("critic_target_tau") == 0:
             del cfg["critic_target_tau"]
@@ -122,13 +239,61 @@ def verify_deployment(state: dict, current: dict) -> None:
             raise ValueError("Registered policy and deployment physics differ")
         return
     for key, value in current.items():
-        if key == "motion":
+        if key == "motion" or (
+            key == "clearance"
+            and state.get("schema") == 8
+            and key not in state["identity"]
+        ):
             continue
         saved = state["identity"].get(key)
         if key == "observation" and isinstance(saved, dict):
             saved, value = _controls(saved), _controls(value)
         if saved != value:
             raise ValueError("Checkpoint and deployment physics or controls differ")
+
+
+def training_motion(state: dict) -> tuple[str, tuple[str, ...]] | None:
+    """Bind default evaluations to the exact library of a corpus checkpoint."""
+    saved = state.get("identity", {})
+    if saved.get("corpus_digest") is None:
+        return None
+    motion = saved["motion"]
+    return motion["content_digest"], tuple(motion["names"])
+
+
+def verify_motion(motion: Any, expected: tuple[str, tuple[str, ...]] | None) -> None:
+    """Check the loaded library before collecting or scoring physical transitions."""
+    if expected is not None and expected != (motion.content_digest, motion.names):
+        raise ValueError(
+            "Motion corpus split differs from the expected states or clip order"
+        )
+
+
+def wm_source_digests(
+    state: dict, *, importing: bool = False
+) -> tuple[str | None, ...]:
+    """Track motion libraries used to fit imported dynamics, including unknown sources."""
+    flow = state.get("config", {}).get("workflow", {})
+    fixed = flow.get("learning_mode") == "fixed_world_model"
+    sources = state.get("wm_source_digests", ())
+    if not isinstance(sources, (tuple, list)) or any(
+        item is not None and (not isinstance(item, str) or not item) for item in sources
+    ):
+        raise ValueError("Invalid world-model source digests")
+    # A legacy tracking run could lose its initialization path on resume.
+    # Only standalone fits (learner) and explicit fresh runs have no ancestors.
+    if not sources and (
+        fixed
+        or flow.get("wm_checkpoint")
+        or ("wm_source_digests" not in state and "learner" not in state)
+    ):
+        sources = (None,)
+    if not importing or fixed:
+        # Policy-only training does not fit the frozen dynamics on its own motions.
+        return tuple(sources)
+    motion = state.get("identity", {}).get("motion")
+    digest = motion.get("content_digest") if isinstance(motion, dict) else motion
+    return (*sources, digest if isinstance(digest, str) and digest else None)
 
 
 def canonical_recipe(config: dict[str, Any]) -> dict[str, Any]:

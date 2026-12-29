@@ -102,6 +102,7 @@ def screen_checkpoint(
         )
         seconds = time.perf_counter() - start
         return dict(
+            evaluation_role="training_screen",
             checkpoint_sha256=checkpoint_digest,
             actor_source=state["actor_source"],
             corpus_digest=digest,

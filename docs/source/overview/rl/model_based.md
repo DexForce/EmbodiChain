@@ -87,6 +87,21 @@ to measured and imagined histories.
 | BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
+The presets use a constant fitting budget. For a custom Python workflow,
+bind collection, model and policy callbacks to `OnlineModelBasedLoop`.
+The default metric namespaces are `model/` and `policy/`. Tracking sets
+`metric_names=("wm", "apg")` on its scheduler to preserve existing logs.
+
+In `OnlineModelBasedScheduleCfg`, `model_only_cycles` continues collecting
+fresh data while postponing policy updates. Set `later_model_updates`
+with `switch_cycle`, `switch_seconds`, or both to change the number of fits
+per cycle at the first threshold reached. For timed schedules pass cumulative
+training time to `loop.step(elapsed_seconds=...)` and persist that clock across
+resumes. Prefill leaves fractional credit intact. When staging work, publish
+one transition row after its readers finish and return each completed fit
+through the step callback exactly once. These are SDK options for custom
+loops. The tracking preset YAML files retain their original budgets.
+
 The presets use 4,096 physical environments. `workflow.learning_batch`
 counts starts sampled from measured replay. `--num-envs` caps this batch.
 The optional `action_adjoint_max_norm` sets a per-environment bound on
@@ -266,6 +281,13 @@ weight after splitting the valid rows. Empty batches skip the optimizer.
 The start sampler runs each update. A change of actor cost
 invalidates the captured rollout. Check `actor_backward`, `actor_optimizer`
 and `critic` separately in the execution report.
+
+A new fixed-horizon environment exposes `prepare_graph_rollout(seed)` for
+sampling outside capture and `reset_graph_rollout(inputs)` for the captured
+reset. The algorithm implements `fixed_backward(rollout)` for tensor work
+and `accept_fixed_backward(result, steps)` for host accounting after replay.
+The complete-rollout strategy checks these capabilities at runtime.
+The motion actor-critic implements this contract.
 The `execution` report in `result.json` and checkpoints shows the actual
 path per stage, including unavailable or warming-up graphs. A stage that
 has not run in this process reports `not_run`, including model fitting
@@ -338,7 +360,7 @@ TD(lambda) targets after actor backward.
 
 | `trainer.rollout_mode` (aliases) | Temporal boundary | Requirements & typical use |
 | --- | --- | --- |
-| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. CUDA Graph replay requires a graph-aware fixed-horizon model, APG actor-critic and one microbatch. |
+| `complete` (`full_bptt`) | Independent full-horizon trajectories per microbatch (`gradient_accumulation_steps`). | Stops accumulating rewards after each row's first `done`. Scheduled environments supply per-rollout horizons. CUDA Graph replay requires a graph-aware fixed-horizon environment and algorithm, one microbatch and unit objective scale. |
 | `segmented` (`truncated_bptt`, default) | Fixed `segment_length` windows separated by `detach_state()` up to `update_horizon`. | Requires `same_step` auto-reset. Paired with `apg_actor_critic`, this yields SHAC (Short-Horizon Actor-Critic). Set `trainer.use_cuda_graph: true` (or `TruncatedBPTTStrategy(use_cuda_graph=True)`) to capture the `segment_length` rollout + frozen-critic bootstrap + backward pass (and optional critic TD(lambda) Adam loop) into CUDA Graphs via {mod}`embodichain.utils.cuda_graph` (requires CUDA, `update_horizon == segment_length`, `checkpoint_replay=True`, 1-D `Box` observations, and `adversarial_dr` disabled; checkpoints remain interchangeable with eager `segmented`). |
 | `checkpointed_bptt` (`checkpointed`) | Two-pass exact full-horizon BPTT: a no-grad forward sweep storing block boundaries, followed by reverse-order differentiable replay. | Requires {class}`~embodichain.learning.rl.env.CheckpointedDifferentiableEnvProtocol` (and `_supports_replay = True` on Scene tasks). Caps graph/tape memory at `O(segment_length)` while matching `complete` gradients. |
 | `adaptive_truncated_bptt` (`ahac`) | Online event/contact cutting plus closed-loop horizon control between `min_segment_length` and `segment_length`. | Continuous `same_step` trajectories. Cuts immediately on truthy `cut_info_key` or `contact_metric_key` exceeding `contact_threshold` (or non-finite), and shrinks the active cap after skipped updates, non-finite adjoints, or excessive clipping. Paired with `apg_actor_critic`, this yields AHAC. |

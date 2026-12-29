@@ -24,10 +24,18 @@ def test_method_archives_real_windows_before_augmentation_and_survives_fifo_wrap
     replay = TransitionReplay(
         4, 1, 1, 1, context_dim=1, extra_fields={"usable": (None, torch.bool)}
     )
-    learner = object.__new__(TrackingMethod)
-    learner.cfg = {"archive": dict(share=0.5, capacity=12), "sampling": {}}
-    learner.batch, learner.horizon = 64, 2
-    learner.hard, learner.flip = 0, 64
+    learner = TrackingMethod(
+        dict(
+            wm_batch=64,
+            wm_horizon=2,
+            execution=dict(replay_cuda_graph=False),
+            method=dict(
+                sampling={},
+                augmentation=dict(mirror_fraction=1.0),
+                archive=dict(share=0.5, capacity=12),
+            ),
+        )
+    )
     learner._bind_sampling(SimpleNamespace(device=replay.device), replay)
 
     def augment(windows, count):
@@ -76,7 +84,12 @@ def test_method_archives_real_windows_before_augmentation_and_survives_fifo_wrap
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
 def test_archive_preserves_shuffled_priority_quota(device):
     replay = TransitionReplay(
-        4, 1, 1, 1, device=device, extra_fields={"frame": (None, torch.long)}
+        4,
+        1,
+        1,
+        1,
+        device=device,
+        extra_fields={"frame": (None, torch.long), "usable": (None, torch.bool)},
     )
     flow = dict(
         wm_batch=8,
@@ -108,7 +121,15 @@ def test_archive_preserves_shuffled_priority_quota(device):
         for value in values:
             state = torch.tensor([[float(value)]], device=device)
             frame = torch.tensor([int(value == 1)], device=device)
-            replay.append(state, state, state, extras={"frame": frame})
+            replay.append(
+                state,
+                state,
+                state,
+                extras={
+                    "frame": frame,
+                    "usable": torch.ones_like(frame, dtype=torch.bool),
+                },
+            )
 
     fill([0] * 4)
     learner.windows()

@@ -29,6 +29,7 @@ import torch
 
 from embodichain.learning.rl.policy_evaluation.report import write_evaluation_report
 from ._config import preset_names, Deployment, compose, deployment, validate_recipe
+from ._storage.identity import wm_source_digests
 
 __all__ = ["train", "preset_names", "evaluate_checkpoint"]
 
@@ -158,9 +159,9 @@ def train(
             raise ValueError(
                 "This output directory already has an active training process"
             ) from exc
-        from ._training.session import MotionTraining
+        from ._training.session import TrackingSession
 
-        session = MotionTraining(recipe, resolved, directory, resume=resume)
+        session = TrackingSession(recipe, resolved, directory, resume=resume)
         try:
             if not resume and flow.get("wm_checkpoint"):
                 state = torch.load(
@@ -170,6 +171,7 @@ def train(
                 )
                 learner = state["learner"] if "learner" in state else state["model"]
                 session.model.load_state_dict(learner["model"])
+                session.wm_source_digests = wm_source_digests(state, importing=True)
             return session.run(
                 cap=eval_cap,
                 target=target,

@@ -29,7 +29,7 @@ from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
 
 import torch
 
-from embodichain.learning.rl.checkpoint import _atomic_write
+from embodichain.learning.checkpoint import atomic_write
 from embodichain.learning.rl.policy_evaluation.manifest import write_run_manifest
 
 from .._storage.checkpoint import save_weights
@@ -47,6 +47,8 @@ class TrackingRun(Protocol):
     training_s: float
 
     @property
+    def pending_collections(self) -> int: ...
+    @property
     def index(self) -> int: ...
     def update(self) -> dict: ...
     def record_step(self, record: dict, stream: TextIO, *, final: bool) -> None: ...
@@ -57,7 +59,7 @@ class TrackingRun(Protocol):
 
 def save_json(path: Path, value: dict) -> None:
     data = (json.dumps(value, indent=2, allow_nan=False) + "\n").encode()
-    _atomic_write(path, lambda stream: stream.write(data))
+    atomic_write(path, lambda stream: stream.write(data))
 
 
 def _trim_metrics(path: Path, iteration: int) -> None:
@@ -91,7 +93,7 @@ def _trim_metrics(path: Path, iteration: int) -> None:
         if previous is not None and previous != iteration:
             raise ValueError("Metrics stop before the saved iteration")
 
-    _atomic_write(path, copy_prefix)
+    atomic_write(path, copy_prefix)
 
 
 def run_loop(
@@ -196,9 +198,7 @@ def run_loop(
             )
             if max_wall_seconds is not None:
                 step_reserve = max(step_reserve * 0.99, min(elapsed, 5.0))
-            final = i == target or (
-                not getattr(session, "pending_collections", 0) and budget_spent()
-            )
+            final = i == target or (not session.pending_collections and budget_spent())
             session.record_step(record, stream, final=final)
             due = (
                 i == first_eval
@@ -225,7 +225,12 @@ def run_loop(
                 review = report["metrics"]
                 report.update(method=session.method, iteration=i, update=update)
                 save_json(output / f"eval_{i:06d}.json", report)
-                score = None if review["invalid"] else checkpoint_rank(review)
+                eligible = (
+                    report.get("evaluation_role", "validation") == "validation"
+                    and "generalization" not in report
+                    and not review["invalid"]
+                )
+                score = checkpoint_rank(review) if eligible else None
                 if score is not None and (session.best is None or score > session.best):
                     session.best = score
                     save_weights(best, session.snapshot())

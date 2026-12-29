@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
@@ -436,6 +437,15 @@ def test_registered_trainer_checkpoint_restores_both_adam_updates(tmp_path):
     assert trainer.global_step == 3
     checkpoint = trainer.save_checkpoint(tmp_path / "actor_critic.pt")
     restored = build()
+    before = deepcopy(restored.policy.state_dict())
+    for name in ("optimizer", "critic_optimizer"):
+        bad = deepcopy(trainer.state_dict())
+        next(iter(bad["algorithm"][name]["state"].values()))["step"] = None
+        with pytest.raises(ValueError, match="step"):
+            restored.load_state_dict(bad)
+        torch.testing.assert_close(restored.policy.state_dict(), before)
+        assert not restored.algorithm.optimizer.state
+        assert not restored.algorithm.critic_optimizer.state
     restored.load_checkpoint(checkpoint)
     assert restored.num_updates == 1 and restored.global_step == 3
     for name in ("optimizer", "critic_optimizer"):
@@ -621,8 +631,6 @@ def test_critic_minibatches_exclude_zero_weight_rows(boundary):
 
 
 def test_all_zero_critic_weights_preserve_existing_adam_momentum():
-    from copy import deepcopy
-
     p = policy()
     algo = algorithm(p, critic_target_tau=0.25)
     algo.cfg.critic_minibatches = 3

@@ -128,11 +128,19 @@ def test_screen_rejects_mismatched_physics_and_future_history():
         dict(start_gap=0.0),
         dict(corpus_digest="different"),
         dict(full_horizon=False),
+        dict(evaluation_role="generalization"),
+        dict(generalization={}),
         dict(clips=screen["clips"][:-1]),
         dict(clips=[dict(screen["clips"][0], practice_frame=5), *screen["clips"][1:]]),
     ):
         with pytest.raises(ValueError):
             compare_screen({**screen, **override}, physics)
+    for held_out in (dict(generalization={}), dict(evaluation_role="generalization")):
+        with pytest.raises(ValueError, match="training-split"):
+            compare_screen(screen, {**physics, **held_out})
+        previous = dict(physics, iteration=10, checkpoint_sha256="old", **held_out)
+        with pytest.raises(ValueError, match="training-split"):
+            compare_screen(screen, physics, historical=previous)
     with pytest.raises(ValueError, match="earlier"):
         compare_screen(screen, physics, historical=physics)
     physics["reset"]["assigned_start_frames"][-1] += 1

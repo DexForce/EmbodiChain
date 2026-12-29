@@ -1,10 +1,8 @@
 integration_id: robosyn_manipulate_pipette_tianji
 program_id: robosyn_manipulate_pipette
 requires:
-  scene_contract: robosyn_pipette_root_projection_scene
   embodiment_contract: dual_arm_parallel_gripper
 scene_binding:
-  contract_id: robosyn_pipette_root_projection_scene
   registry_id: robosyn_pipette_registry
   rigid_objects:
   - entity_id: table
@@ -29,10 +27,8 @@ scene_binding:
     semantic_type: floating_mechanical_body
 profile:
   defaults: {}
-  effect_monitors: {}
   skill_options:
-    simulation.park:
-      kind: move_joints
+    park: {}
 runtime_services:
   registered_semantic_lowerers:
   - kind: park

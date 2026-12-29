@@ -24,8 +24,15 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-    _GraphWorldLearner,
+from embodichain.extensions.models.dynamics.rwm import RWMFitter
+from embodichain.extensions.models.dynamics.rwm._graph_learner import _GraphWorldLearner
+from embodichain.extensions.tasks.locomotion.tracking._training.pipeline import (
+    TrackingPipeline,
+)
+from embodichain.learning.dynamics import (
+    OnlineModelBasedLoop,
+    OnlineModelBasedSchedule,
+    OnlineModelBasedScheduleCfg,
 )
 from embodichain.learning.sl import LossResult, SupervisedBatch
 
@@ -107,11 +114,7 @@ def test_fused_adam_commits_only_the_finite_prefix(device):
 
 def test_timed_switch_flushes_before_policy_and_rejects_incomplete_windows():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-        OnlineWorld,
-    )
-    from embodichain.learning.dynamics import (
-        OnlineModelBasedSchedule,
-        OnlineModelBasedScheduleCfg,
+        TrackingUpdates,
     )
 
     schedule = OnlineModelBasedSchedule(
@@ -121,7 +124,8 @@ def test_timed_switch_flushes_before_policy_and_rejects_incomplete_windows():
             model_updates_per_cycle=3,
             switch_seconds=5,
             later_model_updates=2,
-        )
+        ),
+        metric_names=("wm", "apg"),
     )
     model = torch.nn.Linear(1, 1, bias=False)
     learner = _Fit(model, None, torch.optim.Adam(model.parameters(), fused=True))
@@ -138,24 +142,24 @@ def test_timed_switch_flushes_before_policy_and_rejects_incomplete_windows():
             valid=value[..., 0] > 0,
         )
 
-    world = SimpleNamespace(
-        device_fit_gate=True,
-        schedule=schedule,
-        learner=learner,
-        learning=SimpleNamespace(windows=windows),
-        compile_mode=None,
-        model=SimpleNamespace(
-            cfg=SimpleNamespace(context_dim=0), update_normalization=lambda *_: None
+    model.cfg = SimpleNamespace(context_dim=0)
+    model.update_normalization = lambda *_: None
+    updates = TrackingUpdates(
+        None,
+        RWMFitter(learner),
+        SimpleNamespace(
+            windows=windows, execution=dict(device_fit_gate=True, compile_mode=None)
         ),
-        norm_update_every=5,
-        first_call_seconds={},
-        phase_times={"wm": 0.0},
+        schedule,
+        5,
+        {"wm": 0.0},
+        {},
     )
 
     def cycle(elapsed):
         return schedule.step(
             lambda: 1,
-            lambda: OnlineWorld.update_model(world),
+            updates.update_model,
             lambda: {"seen": learner.num_updates},
             elapsed_seconds=elapsed,
         )
@@ -263,3 +267,285 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
         )
 
     torch.testing.assert_close(refresh(True), refresh(False), atol=0, rtol=0)
+
+
+def test_staged_fitting_reads_the_previous_ring_then_commits_before_policy() -> None:
+    schedule = OnlineModelBasedSchedule(
+        OnlineModelBasedScheduleCfg(
+            warmup_updates=0,
+            updates_per_collect=0.4,
+            model_updates_per_cycle=3,
+            switch_cycle=1,
+            later_model_updates=2,
+        ),
+        metric_names=("wm", "apg"),
+    )
+    ring, reads, starts = [], [], []
+
+    def collect():
+        ring.append(len(ring) + 1)
+        return 4
+
+    def fit(*, batch_index=None):
+        reads.append(ring[-1])
+        return {"loss": ring[-1]}
+
+    def actor():
+        starts.append(ring[-1])
+        return {}
+
+    online = OnlineModelBasedLoop(
+        schedule, collect=collect, update_model=fit, update_policy=actor
+    )
+    pipeline = TrackingPipeline(
+        dict(
+            collections=5, wm_staged_batches=2, execution={"overlap_collection": False}
+        ),
+        SimpleNamespace(env=SimpleNamespace(device=torch.device("cpu"))),
+        online,
+        SimpleNamespace(update_model=fit),
+        None,
+        {},
+    )
+    records = [pipeline.step() for _ in range(5)]
+    assert reads == [2, 2, 3, 4, 4] and starts == [3, 5]
+    assert records[2]["wm/loss"] == pytest.approx(7 / 3)
+    assert schedule.model_updates == 5 and schedule.physical_transitions == 20
+    schedule.validate_state_dict(schedule.state_dict())
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_fit_pipeline_orders_async_reads_before_replay_overwrite() -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
+        FitPipeline,
+    )
+
+    pipeline = FitPipeline(torch.device("cuda"))
+    ring = torch.zeros(65536, device="cuda")
+    reads = []
+
+    def fit():
+        reads.append(ring.clone())
+        return [{"loss": 0.0}]
+
+    def collect(*, before_publish):
+        before_publish()
+        ring.add_(1)
+        return 1
+
+    try:
+        with torch.cuda.stream(torch.cuda.Stream()):
+            ring.fill_(1)
+            for _ in range(16):
+                assert pipeline.run(collect, fit) == (1, [{"loss": 0.0}])
+            values = torch.stack(reads).cpu()
+        torch.testing.assert_close(
+            values, torch.arange(1.0, 17.0)[:, None].expand_as(values)
+        )
+        with pytest.raises(RuntimeError, match="fit failure"):
+            pipeline.run(
+                collect, lambda: (_ for _ in ()).throw(RuntimeError("fit failure"))
+            )
+        assert ring[0].item() == 17
+    finally:
+        pipeline.close()
+
+
+def test_lookahead_stops_at_publication_and_checkpoint_boundaries() -> None:
+
+    session = SimpleNamespace(
+        workflow=dict(checkpoint_every=0, snapshot_every=0, eval_every=0),
+        schedule=SimpleNamespace(
+            cfg=SimpleNamespace(updates_per_collect=0.4),
+            credit=0.8,
+            policy_updates=16,
+            iterations=42,
+        ),
+        practice=SimpleNamespace(
+            deadline=float("inf"), needs_current_evidence=lambda u: u == 50
+        ),
+        target=100,
+        _pipeline_start=16,
+    )
+    lookahead = TrackingPipeline._lookahead
+    assert lookahead(session) == (2, 0)
+    session.schedule.credit = 0.6
+    assert lookahead(session) == (3, 0)
+    session.target = 44
+    assert lookahead(session) == (1, 2)
+    session.target = 100
+    session.workflow["snapshot_every"] = 43
+    assert lookahead(session) == (3, 0)
+    for key in ("checkpoint_every", "eval_every", "first_eval"):
+        session.workflow[key] = 44
+        assert lookahead(session) == (1, 2)
+        session.workflow[key] = 43
+        assert lookahead(session) == (0, 3)
+        session.workflow[key] = 0
+    session.schedule.credit = 0.4
+    assert lookahead(session) == (0, 0)
+    session.schedule.credit = 0.8
+    session._pipeline_start = 116
+    session.schedule.policy_updates = 100
+    assert lookahead(session) == (0, 0)
+    session.schedule.policy_updates = 116
+    assert lookahead(session) == (2, 0)
+    session._pipeline_start = 16
+    session.schedule.policy_updates = 49
+    assert lookahead(session) == (0, 2)
+    session.schedule.policy_updates = 50
+    rate = session.schedule.cfg.updates_per_collect = 0.13548387096773548
+    session.target = 500
+    credit = 0.0
+    for _ in range(147):
+        credit += rate
+        if credit >= 1.0 - 1e-12:
+            credit = max(0.0, credit - 1)
+    session.schedule.credit = credit
+    session.schedule.iterations = 147
+    assert lookahead(session) == (7, 0)
+    session.practice.deadline = 0
+    assert lookahead(session) == (0, 7)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_cycle_isolates_parameters_normalization_and_rows(device: str) -> None:
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
+        CyclePipeline,
+    )
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    live = torch.nn.Linear(1, 1, bias=False, device=device)
+    live.cfg = SimpleNamespace(amp_bfloat16=True)
+    live.register_buffer("mean", torch.zeros((), device=device))
+    pipeline = CyclePipeline(live, torch.device(device), overlap=True)
+    assert live.cfg.amp_bfloat16 and not pipeline.actor.cfg.amp_bfloat16
+
+    @torch.no_grad()
+    def learn():
+        live.weight.add_(2)
+        live.mean.add_(1)
+        return {"updated": True}
+
+    def collect():
+        frozen = pipeline.actor
+        row = frozen(torch.ones((1, 1), device=device)) + frozen.mean
+        pipeline.pending.append((row, {}, None))
+
+    try:
+        with torch.no_grad():
+            live.weight.fill_(1)
+        for i in range(3):
+            pipeline.snapshot(live)
+            assert pipeline.run(learn, collect)["updated"]
+            with pytest.raises(RuntimeError, match="Unpublished"):
+                pipeline.snapshot(live)
+            assert pipeline.pending.popleft()[0].item() == 1 + 3 * i
+        assert pipeline.overlapped == (3 if device == "cuda" else 0)
+
+        def partial():
+            collect()
+            raise RuntimeError("failed simulation")
+
+        pipeline.deferred = 2
+        with pytest.raises(RuntimeError, match="failed simulation"):
+            pipeline.run(learn, partial)
+        assert not pipeline.pending and not pipeline.deferred
+    finally:
+        pipeline.close()
+
+
+def test_lagged_actor_resume_consumes_only_published_rows():
+    """A cut between frozen rows must not spend the remaining actor on refill."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+        TrackingCollector,
+    )
+    from embodichain.extensions.models.dynamics.rwm.robot_state import (
+        unpack_robot_state,
+    )
+
+    config = dict(
+        collections=35,
+        checkpoint_every=0,
+        eval_every=0,
+        lagged_actor=True,
+        execution=dict(compile_mode=None, overlap_collection=False),
+        action_noise=0.0,
+        deterministic_fraction=1.0,
+    )
+    actor = torch.nn.Linear(1, 1, bias=False)
+    actor.cfg = SimpleNamespace(amp_bfloat16=False)
+    torch.nn.init.ones_(actor.weight)
+    policy = SimpleNamespace(actor=actor, update_actor_normalization=lambda obs: None)
+    state = unpack_robot_state(torch.zeros(1, 20))
+    rows = []
+    end = torch.zeros(1, dtype=torch.bool)
+
+    def step(action):
+        after = dict(
+            state=state, action=action, setpoint_action=action + 2, usable=~end
+        )
+        return None, action.flatten(), end, end, {"transition": after}
+
+    env = SimpleNamespace(
+        device=torch.device("cpu"),
+        num_envs=1,
+        curriculum=None,
+        step=step,
+        task=SimpleNamespace(cfg=SimpleNamespace(setpoint_history=True)),
+        capture_transition_start=lambda: dict(state=state, frame=0, previous_action=0),
+        policy_observation=lambda: torch.ones(1, 1),
+    )
+    replay = SimpleNamespace(
+        extra_fields={"policy_action": None},
+        append=lambda *args, extras, **kwargs: rows.append(
+            float(extras["policy_action"])
+        ),
+    )
+    practice = SimpleNamespace(
+        deadline=float("inf"), needs_current_evidence=lambda i: False
+    )
+
+    @torch.no_grad()
+    def advance():
+        actor.weight.add_(1)
+        return {}
+
+    def build():
+        collector = TrackingCollector(env, policy, replay, config, None, None)
+        schedule = OnlineModelBasedSchedule(
+            OnlineModelBasedScheduleCfg(
+                warmup_updates=0, updates_per_collect=0.5, model_updates_per_cycle=1
+            )
+        )
+        online = OnlineModelBasedLoop(
+            schedule,
+            collect=collector.collect,
+            update_model=dict,
+            update_policy=advance,
+        )
+        return TrackingPipeline(
+            config, collector, online, None, practice, {"collect": 0.0}
+        )
+
+    initial = build()
+    for _ in range(34):
+        initial.step()
+    assert initial.pending_collections == 1 and len(rows) == 34
+    with pytest.raises(RuntimeError, match="unpublished"):
+        initial.state_dict()
+    initial.step()
+    saved = initial.state_dict()
+    assert saved["deferred"] == 1 and rows[-2:] == [19, 19]
+    restored = build()
+    restored.schedule.load_state_dict(initial.schedule.state_dict())
+    with pytest.raises(ValueError, match="actor layout"):
+        restored.load_state_dict(dict(saved, actor={}))
+    restored.load_state_dict(saved)
+    restored.online.prepare(1)
+    restored.step()
+    restored.step()
+    assert rows[-3:] == [20, 19, 21]
+    assert restored.state_dict() == dict(deferred=0, actor=None)

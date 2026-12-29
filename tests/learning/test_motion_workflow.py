@@ -273,7 +273,7 @@ def resolved_session(monkeypatch):
         def close(self):
             pass
 
-    monkeypatch.setattr(session, "MotionTraining", Session)
+    monkeypatch.setattr(session, "TrackingSession", Session)
 
 
 @pytest.mark.parametrize(
@@ -530,9 +530,10 @@ def test_split_execution_rejects_invalid_combinations(tmp_path, changes, match) 
         validate_recipe(cfg, deployment(cfg).gym)
 
 
-def test_staged_fitting_reads_the_previous_ring_then_commits_before_policy() -> None:
+def test_staged_batches_refresh_statistics_once_and_policy_needs_no_critic():
+    """Speculative fits share the future cycle, before the scheduler commits it."""
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-        OnlineWorld,
+        TrackingUpdates,
     )
     from embodichain.learning.dynamics import (
         OnlineModelBasedSchedule,
@@ -541,184 +542,44 @@ def test_staged_fitting_reads_the_previous_ring_then_commits_before_policy() -> 
 
     schedule = OnlineModelBasedSchedule(
         OnlineModelBasedScheduleCfg(
-            warmup_updates=0,
-            updates_per_collect=0.4,
-            model_updates_per_cycle=3,
-            switch_cycle=1,
-            later_model_updates=2,
+            warmup_updates=0, updates_per_collect=1.0, model_updates_per_cycle=3
         )
     )
-    ring, reads, starts = [], [], []
+    refresh = []
 
-    def collect():
-        ring.append(len(ring) + 1)
-        return 4
+    def fit(windows, *, update_normalization):
+        refresh.append(update_normalization)
+        return {"loss": 1.0}
 
-    def fit(*, batch_index=None):
-        reads.append(ring[-1])
-        return {"loss": ring[-1]}
+    model = torch.nn.Linear(1, 1)
+    model._statistics_frozen = False
 
-    def actor():
-        starts.append(ring[-1])
-        return {}
+    def policy():
+        assert not model.weight.requires_grad
+        return {"reward": 2.0}
 
-    world = SimpleNamespace(
-        learning=SimpleNamespace(update_rates=lambda *_: None),
-        _rates=[],
-        algorithm=SimpleNamespace(optimizer=None),
-        wall_clock=None,
-        schedule=schedule,
-        workflow={"wm_staged_batches": 2},
-        _pipeline=None,
-        collect=collect,
-        update_model=fit,
-        update_policy=actor,
-    )
-    records = [OnlineWorld.advance(world) for _ in range(5)]
-    assert reads == [2, 2, 3, 4, 4] and starts == [3, 5]
-    assert records[2]["wm/loss"] == pytest.approx(7 / 3)
-    assert schedule.model_updates == 5 and schedule.physical_transitions == 20
-    schedule.validate_state_dict(schedule.state_dict())
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
-def test_fit_pipeline_orders_async_reads_before_replay_overwrite() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
-        FitPipeline,
-    )
-
-    pipeline = FitPipeline(torch.device("cuda"))
-    ring = torch.zeros(65536, device="cuda")
-    reads = []
-
-    def fit():
-        reads.append(ring.clone())
-        return [{"loss": 0.0}]
-
-    def collect(*, before_publish):
-        before_publish()
-        ring.add_(1)
-        return 1
-
-    try:
-        with torch.cuda.stream(torch.cuda.Stream()):
-            ring.fill_(1)
-            for _ in range(16):
-                assert pipeline.run(collect, fit) == (1, [{"loss": 0.0}])
-            values = torch.stack(reads).cpu()
-        torch.testing.assert_close(
-            values, torch.arange(1.0, 17.0)[:, None].expand_as(values)
-        )
-        with pytest.raises(RuntimeError, match="fit failure"):
-            pipeline.run(
-                collect, lambda: (_ for _ in ()).throw(RuntimeError("fit failure"))
-            )
-        assert ring[0].item() == 17
-    finally:
-        pipeline.close()
-
-
-def test_lookahead_stops_at_publication_and_checkpoint_boundaries() -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
-    )
-
-    session = SimpleNamespace(
-        workflow=dict(checkpoint_every=0, snapshot_every=0, eval_every=0),
-        schedule=SimpleNamespace(
-            cfg=SimpleNamespace(updates_per_collect=0.4), credit=0.8, policy_updates=16
+    updates = TrackingUpdates(
+        SimpleNamespace(
+            update_once=policy, policy=SimpleNamespace(actor=torch.nn.Linear(1, 1))
         ),
-        practice=SimpleNamespace(
-            deadline=float("inf"), needs_current_evidence=lambda u: u == 50
-        ),
-        index=42,
-        _target=100,
-        _pipeline_start=16,
+        SimpleNamespace(learner=SimpleNamespace(model=model), update=fit),
+        SimpleNamespace(execution={"compile_mode": None}, windows=dict, ema=None),
+        schedule,
+        2,
+        dict.fromkeys(("wm", "apg", "critic", "policy_rollout_actor"), 0.0),
+        {},
     )
-    lookahead = MotionTraining._lookahead
-    assert lookahead(session) == (2, 0)
-    session.schedule.credit = 0.6
-    assert lookahead(session) == (3, 0)
-    session._target = 44
-    assert lookahead(session) == (1, 0)
-    session._target = 100
-    session.workflow["snapshot_every"] = 43
-    assert lookahead(session) == (3, 0)
-    for key in ("checkpoint_every", "eval_every", "first_eval"):
-        session.workflow[key] = 44
-        assert lookahead(session) == (1, 2)
-        session.workflow[key] = 43
-        assert lookahead(session) == (0, 3)
-        session.workflow[key] = 0
-    session.schedule.credit = 0.4
-    assert lookahead(session) == (0, 0)
-    session.schedule.credit = 0.8
-    session._pipeline_start = 116
-    session.schedule.policy_updates = 100
-    assert lookahead(session) == (0, 0)
-    session.schedule.policy_updates = 116
-    assert lookahead(session) == (2, 0)
-    session._pipeline_start = 16
-    session.schedule.policy_updates = 49
-    assert lookahead(session) == (0, 2)
-    session.schedule.policy_updates = 50
-    rate = session.schedule.cfg.updates_per_collect = 0.13548387096773548
-    session._target = 500
-    credit = 0.0
-    for _ in range(147):
-        credit += rate
-        if credit >= 1.0 - 1e-12:
-            credit = max(0.0, credit - 1)
-    session.schedule.credit = credit
-    session.index = 147
-    assert lookahead(session) == (7, 0)
-    session.practice.deadline = 0
-    assert lookahead(session) == (0, 7)
-
-
-@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
-def test_cycle_isolates_parameters_normalization_and_rows(device: str) -> None:
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.execution import (
-        CyclePipeline,
-    )
-
-    if device == "cuda" and not torch.cuda.is_available():
-        pytest.skip("requires CUDA")
-    live = torch.nn.Linear(1, 1, bias=False, device=device)
-    live.cfg = SimpleNamespace(amp_bfloat16=True)
-    live.register_buffer("mean", torch.zeros((), device=device))
-    pipeline = CyclePipeline(live, torch.device(device), overlap=True)
-    assert live.cfg.amp_bfloat16 and not pipeline.actor.cfg.amp_bfloat16
-
-    @torch.no_grad()
-    def learn():
-        live.weight.add_(2)
-        live.mean.add_(1)
-        return {"updated": True}
-
-    def collect():
-        frozen = pipeline.actor
-        row = frozen(torch.ones((1, 1), device=device)) + frozen.mean
-        pipeline.pending.append((row, {}, None))
-
-    try:
-        with torch.no_grad():
-            live.weight.fill_(1)
-        for i in range(3):
-            pipeline.snapshot(live)
-            assert pipeline.run(learn, collect)["updated"]
-            with pytest.raises(RuntimeError, match="Unpublished"):
-                pipeline.snapshot(live)
-            assert pipeline.pending.popleft()[0].item() == 1 + 3 * i
-        assert pipeline.overlapped == (3 if device == "cuda" else 0)
-    finally:
-        pipeline.close()
+    staged = iter([updates.update_model(batch_index=i) for i in range(3)])
+    for fn in (lambda: next(staged), updates.update_model, updates.update_model):
+        schedule.step(lambda: 1, fn, updates.update_policy)
+    assert refresh == [True, False, False, False, False, False, True, False, False]
+    assert model.weight.requires_grad
+    assert schedule.model_updates == 9 and schedule.policy_updates == 3
 
 
 def test_execution_reports_disabled_compiler():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
-        OnlineWorld,
+        TrackingUpdates,
     )
 
     env = SimpleNamespace(
@@ -731,18 +592,16 @@ def test_execution_reports_disabled_compiler():
         actor_geometry="step",
     )
     world = SimpleNamespace(
-        _pipeline=None,
-        workflow=dict(execution=cfg),
         first_call_seconds={"wm": 1.0},
-        env=env,
         compile_mode="reduce-overhead",
-        learner=SimpleNamespace(optimizer=None),
-        learning=SimpleNamespace(replay_status="eager"),
-        algorithm=SimpleNamespace(optimizer=None),
+        fitter=SimpleNamespace(learner=SimpleNamespace(optimizer=None)),
+        learning=SimpleNamespace(
+            replay_status="eager", execution=cfg, optimizers={"actor": None}
+        ),
         _actor_stepped=False,
     )
     with torch._dynamo.config.patch(disable=True):
-        report = OnlineWorld.execution_report(world)
+        report = TrackingUpdates.execution_report(world, env.device, None)
     assert (
         report["fit"].startswith("eager") and "torch.compile disabled" in report["fit"]
     )
@@ -813,7 +672,8 @@ def test_tilt_priority_stops_at_clip_boundary():
 
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
-def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
+@pytest.mark.parametrize("with_critic", [True, False])
+def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path, with_critic):
     from embodichain.extensions.models.dynamics.rwm import TransitionReplay
     from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
@@ -847,8 +707,15 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
         model=model, optimizer=torch.optim.Adam(model.parameters())
     )
     method = TrackingMethod(cfg["workflow"])
-    replay = TransitionReplay(method.horizon, 1, 4, 4)
-    method.bind(SimpleNamespace(device=replay.device), actor, algo, learner, replay)
+    if not with_critic:
+        del algo.critic_optimizer, algo.policy.critic
+    replay = TransitionReplay(
+        method.horizon, 1, 1, 1, extra_fields={"usable": (None, torch.bool)}
+    )
+    method.bind(
+        SimpleNamespace(device=torch.device("cpu")), actor, algo, learner, replay
+    )
+    assert ("critic" in method.optimizers) == with_critic
     mu, adam = algo.optimizer.param_groups
     assert mu["params"] == [actor.encoder[1].weight]
     assert set(adam["params"]) == set(actor.parameters()) - {actor.encoder[1].weight}
@@ -856,8 +723,6 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
     assert isinstance(learner.optimizer, torch.optim.Adam) and method.ema is None
     method.update_rates(
         SimpleNamespace(iterations=125000, policy_updates=0),
-        [(algo.optimizer, [0.01, 0.01])],
-        algo.optimizer,
     )
     assert mu["lr"] == adam["lr"] == pytest.approx(0.00515)
 
@@ -900,6 +765,7 @@ class _Session:
     """Two-step run with a deliberately weaker second policy."""
 
     method = "rwm"
+    pending_collections = 0
 
     def __init__(self):
         self.index = 0
@@ -931,19 +797,26 @@ class _Session:
         save_weights(path, dict(**self.snapshot(), trainer={}, best=self.best))
 
 
+@pytest.mark.parametrize(
+    "excluded",
+    [{"invalid": 1}, {"generalization": {}}, {"evaluation_role": "training_screen"}],
+)
 def test_invalid_evaluation_keeps_latest_without_publishing_best(
     tmp_path: Path,
+    excluded: dict,
 ) -> None:
     session = _Session()
 
     def evaluate(label, cap):
+        role = excluded.copy() if session.index != 2 else {}
         return dict(
             metrics=dict(
                 complete=1,
                 coverage=1.0,
                 reward=session.index,
-                invalid=int(session.index != 2),
-            )
+                invalid=role.pop("invalid", 0),
+            ),
+            **role,
         )
 
     session.evaluate = evaluate
@@ -959,7 +832,9 @@ def test_invalid_evaluation_keeps_latest_without_publishing_best(
             cap=None,
         )
         report = json.loads((tmp_path / f"eval_{target:06d}.json").read_text())
-        assert report["metrics"]["invalid"] == int(target != 2)
+        assert report["metrics"]["invalid"] == (
+            excluded.get("invalid", 0) if target != 2 else 0
+        )
         latest = torch.load(tmp_path / "latest.pt", weights_only=True)
         assert latest["num_updates"] == target
         best = tmp_path / "best.pt"
@@ -1194,7 +1069,7 @@ def test_world_graph_gradients_and_restore(context_dim: int, compile_fit: bool) 
         KinematicWorldModelCfg,
         RobotWorldModelObjective,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+    from embodichain.extensions.models.dynamics.rwm._graph_learner import (
         _GraphWorldLearner,
     )
     from embodichain.learning.sl import SupervisedBatch, SupervisedLearner
@@ -1268,7 +1143,7 @@ def test_world_graph_gradients_and_restore(context_dim: int, compile_fit: bool) 
 )
 def test_hidden_muon_matches_native_optimizers_across_resume() -> None:
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
+    from embodichain.learning.optim import (
         HiddenMuon,
     )
 
@@ -1572,9 +1447,9 @@ def test_actor_commutes_with_mirror_after_optimizer_update(average) -> None:
 def test_hidden_muon_graph_preserves_projection_hooks() -> None:
     """The accelerated second update and later replays must retain both projections."""
     from copy import deepcopy
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers import (
+    from embodichain.learning.optim import (
         HiddenMuon,
-        install,
+        enable_muon_graph,
     )
 
     net = torch.nn.Sequential(
@@ -1603,7 +1478,7 @@ def test_hidden_muon_graph_preserves_projection_hooks() -> None:
 
     opt.register_step_pre_hook(before)
     opt.register_step_post_hook(after)
-    install(opt)
+    enable_muon_graph(opt)
     for i in range(8):
         if i == 5:
             opt.load_state_dict(deepcopy(opt.state_dict()))
@@ -1689,8 +1564,13 @@ def test_mimic_windows_keep_replay_order_and_generator(fraction: float) -> None:
 @pytest.mark.parametrize("use_buffers", [False, True])
 def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffers):
     """Only successful actor updates advance EMA, including its buffer policy."""
-    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+    from contextlib import nullcontext
+    from embodichain.learning.optim import update_ema
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        policy_step,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
+        evaluation_weights,
     )
 
     policy = torch.nn.Module()
@@ -1702,13 +1582,6 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
         use_buffers=use_buffers,
         multi_avg_fn=torch.optim.swa_utils.get_ema_multi_avg_fn(0.5),
     )
-    world = object.__new__(MotionTraining)
-    world.policy = policy
-    world.model = torch.nn.Linear(1, 1)
-    world.model._statistics_frozen = False
-    world.compile_mode = None
-    world.first_call_seconds = {}
-    world.phase_times = dict.fromkeys(("apg", "critic", "policy_rollout_actor"), 0.0)
 
     def update():
         trainer.num_updates += 1
@@ -1718,28 +1591,37 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
             policy.actor.weight.detach().add_(1)
         return dict(critic_seconds=0, skipped_update=skipped)
 
-    trainer = world.trainer = SimpleNamespace(
-        num_updates=0, num_skipped_updates=0, update_once=update
-    )
+    trainer = SimpleNamespace(num_updates=0, num_skipped_updates=0, update_once=update)
     cfg = {"enabled": True, "evaluation": "ema"}
-    world.workflow = {"method": {"ema": cfg, "snapshots": {"count": 0}}}
-    world.learning = SimpleNamespace(ema=ema)
-    world.practice = SimpleNamespace(snapshots=SimpleNamespace(state_dict=list))
+
+    def exported():
+        return evaluation_weights(
+            policy.state_dict(),
+            dict(ema=cfg, snapshots=dict(count=0)),
+            ema.state_dict(),
+            trainer.num_updates,
+            trainer.num_skipped_updates,
+            [],
+        )
 
     initial = policy.actor.weight.detach().clone()
     for i in range(4):
         policy.actor.scale.add_(1)
-        world.update_policy()
+        policy_step(
+            trainer,
+            nullcontext(),
+            lambda skipped: update_ema(ema, policy.actor, skipped=skipped),
+        )
         assert int(ema.n_averaged) == (i + 1) // 2
         if i == 0:
-            torch.testing.assert_close(world.evaluation_weights(), policy.state_dict())
-    snapshot = world.evaluation_weights()
+            torch.testing.assert_close(exported(), policy.state_dict())
+    snapshot = exported()
     torch.testing.assert_close(snapshot["actor.weight"], initial + 1.5)
     assert snapshot["actor.scale"].item() == (6 if use_buffers else 7)
     torch.testing.assert_close(snapshot["critic.weight"], policy.critic.weight)
     torch.testing.assert_close(policy.actor.weight, initial + 2)
     cfg["evaluation"] = "live"
-    torch.testing.assert_close(world.evaluation_weights(), policy.state_dict())
+    torch.testing.assert_close(exported(), policy.state_dict())
 
 
 @pytest.mark.parametrize("half_life,expected", [(0.0, 5.0), (2.0, 4.0)])
@@ -1749,7 +1631,7 @@ def test_wall_clock_ema_copies_live_then_blends_only_successful_updates(
     from embodichain.extensions.tasks.locomotion.tracking._training.learning import (
         online,
     )
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.ema import (
+    from embodichain.learning.optim import (
         build_ema,
         update_ema,
     )
@@ -1762,29 +1644,24 @@ def test_wall_clock_ema_copies_live_then_blends_only_successful_updates(
         half_life_seconds=half_life,
     )
     actor = torch.nn.Linear(1, 1, bias=False)
-    ema = build_ema(actor, cfg)
-    clock = online._TrainingClock(100.0)
+    ema = build_ema(actor, decay=cfg["decay"], use_buffers=cfg["use_buffers"])
+    clock = online.TrainingClock(100.0)
 
     def advance(now, value, skipped=False):
         actor.weight.detach().fill_(value)
-        elapsed = clock.elapsed(now)
         update_ema(
             ema,
             actor,
             skipped=skipped,
-            cfg=cfg,
-            elapsed=elapsed,
-            previous=clock.last_ema,
+            decay=None if skipped else clock.decay(cfg, now),
         )
-        if not skipped:
-            clock.last_ema = elapsed
 
     advance(101.0, 1)
     advance(109.0, 2)
     assert ema.module.weight.item() == 2
     monkeypatch.setattr(online, "time", SimpleNamespace(perf_counter=lambda: 109.5))
     state = clock.state_dict()
-    clock = online._TrainingClock(1000.0)
+    clock = online.TrainingClock(1000.0)
     clock.load_state_dict(state)
     advance(1001.5, 200, skipped=True)
     advance(1002.5, 6)
@@ -1976,7 +1853,7 @@ def test_recipe_uses_verified_mirror_pairs_only():
     assert mirror_pairs(split).tolist() == [[0, 1]]
 
 
-def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatch):
+def test_tracking_value_bound_uses_task_reward_and_algorithm_discount():
     """Keep the return bound opt-in and derive it from the deployment."""
     from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
@@ -1985,14 +1862,6 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatc
     )
     from embodichain.extensions.tasks.locomotion.tracking._training import session
 
-    monkeypatch.setattr(session, "build_policy", lambda *args: object())
-    monkeypatch.setattr(session, "build_algorithm", lambda block, *_: block["cfg"])
-    env = SimpleNamespace(
-        task=SimpleNamespace(max_step_reward=0.125),
-        single_observation_space=None,
-        single_action_space=None,
-        device="cpu",
-    )
     for preset, method, expected in [
         ("blinkmimic", {}, None),
         ("blinkmimic_v2", {}, 2.5),
@@ -2012,9 +1881,13 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatc
         )
         gym = deployment(cfg).gym
         validate_recipe(cfg, gym)
-        run = SimpleNamespace(config=cfg, workflow=cfg["workflow"])
-        session.MotionTraining._build_policy(run, {}, env)
-        assert run.algorithm.get("value_upper_bound") == pytest.approx(expected)
+        selected = session.algorithm_config(
+            cfg["algorithm"],
+            max_step_reward=(
+                0.125 if cfg["workflow"]["method"]["bound_critic"] else None
+            ),
+        )
+        assert selected["cfg"].get("value_upper_bound") == pytest.approx(expected)
         assert "value_upper_bound" not in cfg["algorithm"]["cfg"]
     gym["env"]["extensions"]["motion_tracking"]["task"] = {"reward_weights": [1.0] * 8}
     with pytest.raises(ValueError, match="nonpositive penalties"):
@@ -2022,18 +1895,15 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount(monkeypatc
 
 
 def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
-        TrackingMethod,
-    )
     from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
         Practice,
     )
     from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
         load_evaluation_state,
-        SCHEMA,
+        LESSON_SCHEMA,
     )
     from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-        MotionTraining,
+        TrackingSession,
     )
     from embodichain.extensions.tasks.locomotion.tracking._config import compose
 
@@ -2046,26 +1916,16 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
         0.00064
     )
     assert flow["collections"] * flow["updates_per_collect"] == 6500
-    method = TrackingMethod(flow)
-    method.boost = 1.0
-    method.algorithm = SimpleNamespace(cfg=SimpleNamespace(critic_epochs=5))
     actor = torch.nn.Linear(1, 1, bias=False)
     actor.register_buffer("count", torch.tensor(10))
-    opt = torch.optim.Adam(actor.parameters(), lr=1.0)
     clock = SimpleNamespace(policy_updates=0, iterations=0)
-    for update, epochs in ((1999, 5), (2000, 5), (2999, 5), (3000, 1), (6500, 1)):
-        clock.policy_updates = update
-        method.update_rates(clock, [(opt, [1.0])], opt)
-        assert method.algorithm.cfg.critic_epochs == epochs
-    assert opt.param_groups[0]["lr"] == pytest.approx(0.3)
     policy = torch.nn.Module()
     policy.actor = actor
     policy.critic = torch.nn.Linear(1, 1)
     actor.obs_norm = torch.nn.Module()
     actor.obs_norm.register_buffer("mean", torch.zeros(1))
     ema = torch.optim.swa_utils.AveragedModel(actor)
-    run = object.__new__(MotionTraining)
-    run._cycles = None
+    run = object.__new__(TrackingSession)
     run.workflow = flow
     run.env = SimpleNamespace(device="cpu", curriculum=None)
     run.policy = policy
@@ -2074,7 +1934,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     run.trainer = SimpleNamespace(num_updates=6500, num_skipped_updates=1)
     flow["method"]["starts"].update(deployment_share=0.0, exam_share=0.0)
     flow["method"]["screen"]["every"] = 0
-    plan = Practice(run)
+    plan = Practice(flow, run.env)
     # Intervening updates and a skipped step on the boundary must be ignored.
     for i in range(34, 66):
         clock.policy_updates = 100 * i
@@ -2083,9 +1943,13 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
             ema.module.weight.fill_(63 if i == 65 else i)
             ema.module.obs_norm.mean.fill_(i)
             ema.module.count.fill_(i)
-        plan.after(run, {"apg/skipped_update": float(i == 60)})
+        plan.snapshots.update(
+            clock.policy_updates,
+            lambda name: ema.module if name == "ema" else actor,
+            skipped=i == 60,
+        )
     ema.n_averaged.fill_(6499)
-    run.practice = Practice(run)
+    run.practice = Practice(flow, run.env)
     run.practice.load_state_dict(plan.state_dict())
     result = run.evaluation_weights()
     # This five-snapshot sum distinguishes direct CPU division from the
@@ -2097,7 +1961,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
     assert actor.weight.item() == -65
     torch.testing.assert_close(result["critic.bias"], policy.critic.bias)
     state = dict(
-        schema=SCHEMA,
+        schema=LESSON_SCHEMA,
         purpose="training",
         method="blinkmimic_v2",
         run_id="test",
@@ -2152,17 +2016,10 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
         set_progress=lambda _: None,
         observe_screen=lambda *args: None,
     )
-    run = SimpleNamespace(
-        workflow=flow,
-        env=SimpleNamespace(device="cpu", curriculum=course),
-        learning=SimpleNamespace(ema=None),
-        schedule=SimpleNamespace(policy_updates=0),
-        phase_times=dict(screen=0.0),
-        record=lambda *args: None,
-    )
-    plan = Practice(run)
+    env = SimpleNamespace(device="cpu", curriculum=course)
+    plan = Practice(flow, env)
     flow["collections"] = 6000
-    resumed = Practice(run)
+    resumed = Practice(flow, env)
     assert resumed.clock.fallback == 1920
     resumed.load_state_dict(plan.state_dict())
     assert resumed.clock.fallback == 19200
@@ -2171,18 +2028,20 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
             risk=torch.ones(200), practice_frame=torch.zeros(200, dtype=torch.long)
         )
     )
-    run.schedule.policy_updates = 449
+
+    def observe(updates, pending):
+        return plan.after(
+            updates, skipped=False, pending=pending, select=lambda _: None, model=None
+        )
+
     assert not plan.needs_current_evidence(449)
-    run.pending_collections = 3
     plan.wall_fallback = 0.0
-    plan.after(run, {})
+    observe(449, 3)
     assert not plan.clock.t1 and not plan.clock.peak
     plan.wall_fallback = float("inf")
-    run.pending_collections = 0
     for update in (450, 500, 550):
         assert plan.needs_current_evidence(update)
-        run.schedule.policy_updates = update
-        plan.after(run, {})
+        observe(update, 0)
     assert (plan.clock.peak, plan.clock.t0, plan.clock.t1, plan.last_screen) == (
         100,
         500,
@@ -2195,13 +2054,113 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
 
 
 def test_actor_ema_preserves_discrete_reflection_indices():
-    from embodichain.extensions.tasks.locomotion.tracking._training.learning.ema import (
+    from embodichain.learning.optim import (
         build_ema,
     )
 
     actor = torch.nn.Linear(4, 2)
     actor.register_buffer("permutation", torch.arange(3000), persistent=False)
-    ema = build_ema(actor, dict(enabled=True, use_buffers=True, decay=0.9))
+    ema = build_ema(actor, use_buffers=True, decay=0.9)
     ema.update_parameters(actor)
     ema.update_parameters(actor)
     assert torch.equal(ema.module.permutation, actor.permutation)
+
+
+@pytest.mark.parametrize("setpoint_history", [False, True])
+def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history):
+    """Collect a terminal row and an unusable continuing row in one vector step."""
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+        TrackingCollector,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._world import build_replay
+
+    def state(q):
+        return dict(
+            pos=torch.zeros(2, 3),
+            rot=torch.eye(3).expand(2, 3, 3),
+            v=torch.zeros(2, 3),
+            w=torch.zeros(2, 3),
+            q=torch.tensor(q).reshape(2, 1),
+            qd=torch.zeros(2, 1),
+        )
+
+    def step(action):
+        transition = dict(
+            state=state([5.0, 6.0]),
+            action=action,
+            setpoint_action=action + 1,
+            usable=torch.tensor([True, False]),
+        )
+        return (
+            state([-1.0, 6.0]),
+            torch.ones(2),
+            torch.tensor([True, False]),
+            torch.zeros(2, dtype=torch.bool),
+            dict(transition=transition),
+        )
+
+    env = SimpleNamespace(
+        num_envs=2,
+        device=torch.device("cpu"),
+        task=SimpleNamespace(
+            dof=1, cfg=SimpleNamespace(setpoint_history=setpoint_history)
+        ),
+        curriculum=None,
+        context_dim=1,
+        step=step,
+        policy_observation=lambda: torch.tensor([[2.0], [3.0]]),
+        capture_transition_start=lambda: dict(
+            state=state([0.0, 1.0]),
+            frame=torch.arange(2),
+            previous_action=torch.zeros(2, 1),
+            context=torch.ones(2, 1),
+        ),
+    )
+    replay = build_replay(
+        env,
+        SimpleNamespace(state_dim=20, cfg=SimpleNamespace(action_dim=1)),
+        capacity=2,
+        seed=0,
+        record_actions=True,
+    )
+    collector = TrackingCollector(
+        env,
+        SimpleNamespace(
+            actor=lambda obs: obs, update_actor_normalization=lambda obs: None
+        ),
+        replay,
+        dict(
+            action_noise=0.0,
+            deterministic_fraction=1.0,
+            execution=dict(compile_mode=None),
+        ),
+        None,
+        None,
+    )
+
+    def failed_reader():
+        assert replay.size == 0
+        raise RuntimeError("model update failed")
+
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        TrackingSession,
+    )
+
+    session = SimpleNamespace(
+        collector=collector, first_call_seconds={}, phase_times={"collect": 0.0}
+    )
+    with pytest.raises(RuntimeError, match="model update failed"):
+        TrackingSession.collect(session, before_publish=failed_reader)
+    assert replay.size == collector.invalid_transitions == 0
+    assert not collector.latest_collection
+    assert collector.collect() == 2
+    data = replay.state_dict()["data"]
+    assert data["next_state"][0, :, 18].tolist() == [5.0, 6.0]
+    assert data["action"][0, :, 0].tolist() == [3.0, 4.0]
+    assert data["policy_action"][0, :, 0].tolist() == (
+        [3.0, 4.0] if setpoint_history else [2.0, 3.0]
+    )
+    assert data["usable"][0].tolist() == [True, False]
+    assert data["terminated"][0].tolist() == [True, False]
+    assert collector.invalid_transitions == 1

@@ -460,3 +460,47 @@ moves less than 2 mm. Coverage requires the target sole to stay within
 10 mm of ground at both ends. Horizontal travel starts at the first frame.
 Hip height and absolute XY retain the world origin. For difficult motions
 check peak height errors as well as means.
+
+### Isolate the effect of contact repair
+
+Use a small matched selection. The ablation holds the source and four
+outputs in memory. Run the external backend separately and export its
+50 Hz target states as `motion.npz` in target joint order, with world
+XYZ, XYZW quaternions and the same clip names and frame counts as the
+source. Each BVH name is its filename stem. The benchmark uses those
+names to pair clips even when the external archive is reordered.
+
+```bash
+python -m scripts.benchmark.robotics.motion_retargeting_ablation \
+  --source "$g1_selection" --source-profile unitree/g1 \
+  --target-profile roboparty/rp1 --candidate "$hhtools_rp1" \
+  --output results/g1-rp1
+
+python -m scripts.benchmark.robotics.motion_retargeting_ablation \
+  --source "$soma_bvh" --bvh-map "$soma_mapping" \
+  --target-profile unitree/g1 --candidate "$soma_g1" \
+  --output results/soma-g1
+```
+
+Choose a fresh output directory. Each stage writes `motion.npz` when
+at least one clip succeeds.
+
+| Stage | What is scored |
+|---|---|
+| `embodi_initial` | Both whole-body IK passes, including filtered joints, rate limits and sole-height alignment, before the contact correction shared below. |
+| `embodi_full` | The standard solver result, including local retries from the first IK pass. |
+| `external_initial` | The supplied poses, including any processing already applied by the external backend. |
+| `external_repaired` | The supplied poses after local-frame conversion, joint bounds and rates, sole-height alignment and shared contact repair. Retries use this external fit alone. |
+
+Both repaired stages use source-derived goals, the same target geometry,
+differential foot IK, swept collision checks, local support recovery and
+horizontal stabilization. The external branch skips both whole-body IK
+passes and their joint smoothing. Treat initial poses as diagnostic data.
+
+`report.md` uses the same independent scorer as `--candidate`. Compare
+the **common** rows on clips that succeeded in all four stages. **Available**
+rows pool all successes of one stage when its selection differs. Check
+`failures.json` for missing, mismatched or infeasible clips before comparing
+quality. The stage times include first calls and exclude source preparation,
+archive I/O and external conversion. Measure end-to-end throughput separately
+with the regular benchmark and the external converter on the same hardware.

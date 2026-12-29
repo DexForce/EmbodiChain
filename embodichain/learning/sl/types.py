@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 import torch
 from torch import nn
 
+from embodichain.learning.checkpoint import TrainingState
+
 if TYPE_CHECKING:
     from .learner import SupervisedLearner
 
@@ -103,7 +105,7 @@ class LossResult:
     weight: float = 1.0
 
 
-class SupervisedTrainingState(Protocol):
+class SupervisedTrainingState(TrainingState, Protocol):
     """Explicit update participant with owned rank-local checkpoint state.
 
     Participants commit in insertion order after optimizer success and before
@@ -123,22 +125,6 @@ class SupervisedTrainingState(Protocol):
 
         Returns:
             State whose mutable values do not alias the live participant.
-        """
-        ...
-
-    def validate_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Validate compatibility without changing live state.
-
-        Args:
-            state: Candidate checkpoint state.
-        """
-        ...
-
-    def load_state_dict(self, state: Mapping[str, Any]) -> None:
-        """Restore a previously validated snapshot.
-
-        Args:
-            state: State accepted by validate_state_dict.
         """
         ...
 

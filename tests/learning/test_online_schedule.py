@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import pytest
 from embodichain.learning.dynamics import (
+    OnlineModelBasedLoop,
     OnlineModelBasedScheduleCfg,
     OnlineModelBasedSchedule,
 )
@@ -54,7 +55,17 @@ def test_prefill_warmup_and_resumed_fractional_update_credit():
     schedule.step(collect, model, policy)
     assert events == ["collect", "model", "model", "collect", "collect"]
     restored = OnlineModelBasedSchedule(schedule.cfg)
-    restored.load_state_dict(schedule.state_dict())
+    saved = schedule.state_dict()
+    before = restored.state_dict()
+    for changes in (
+        {"credit": 0.0},
+        {"model_updates": 3},
+        {"warmup_updates": 1, "model_updates": 1},
+    ):
+        with pytest.raises(ValueError, match="schedule"):
+            restored.load_state_dict({**saved, **changes})
+        assert restored.state_dict() == before
+    restored.load_state_dict(saved)
     events.clear()
     for _ in range(3):
         restored.step(collect, model, policy)
@@ -80,6 +91,64 @@ def test_prefill_warmup_and_resumed_fractional_update_credit():
     assert restored.credit == pytest.approx(0.0)
 
 
+def test_online_loop_refill_preserves_credit_without_extensions():
+    """A resumed physics-free loop spends its credit only at the next publication."""
+    import subprocess
+    import sys
+    import textwrap
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent("""
+        import sys
+        import math
+        class NoExtensions:
+            def find_spec(self, fullname, *args):
+                if fullname.startswith("embodichain.extensions"):
+                    raise AssertionError(fullname)
+        sys.meta_path.insert(0, NoExtensions())
+        from embodichain.learning.dynamics import (
+            OnlineModelBasedLoop, OnlineModelBasedSchedule, OnlineModelBasedScheduleCfg,
+        )
+        events = []
+        def record(name, result):
+            def run():
+                events.append(name)
+                return result
+            return run
+        def make(batches, warmup):
+            schedule = OnlineModelBasedSchedule(OnlineModelBasedScheduleCfg(
+                warmup_updates=warmup, updates_per_collect=0.4, model_updates_per_cycle=batches))
+            return OnlineModelBasedLoop(schedule, collect=record('collect', 8),
+                update_model=record('model', {'loss':1.0}),update_policy=record('policy', {}))
+        for batches,warmup in ((5, 1), (0, 0)):
+            original = make(batches,warmup)
+            original.prepare(1)
+            original.step()
+            original.step()
+            restored = make(batches,warmup)
+            restored.schedule.load_state_dict(original.schedule.state_dict())
+            events.clear()
+            restored.prepare(64)
+            assert events == ['collect']*64
+            assert math.isclose(restored.schedule.credit, 0.8)
+            events.clear()
+            restored.step(collect=record('publish', 8),update_model=record('fit', {}))
+            assert events == ['publish']+['fit']*batches+['policy']
+            assert math.isclose(restored.schedule.credit, 0.2)
+            assert restored.schedule.physical_transitions == (65+3)*8
+            assert restored.schedule.model_updates == warmup+batches
+            assert restored.schedule.policy_updates == 1
+            restored.step()
+            assert events[-1] == 'collect'
+    """),
+        ],
+        check=True,
+    )
+
+
 def test_online_model_only_phase_collects_and_resumes_at_the_switch():
     cfg = OnlineModelBasedScheduleCfg(
         warmup_updates=0,
@@ -102,7 +171,7 @@ def test_online_model_only_phase_collects_and_resumes_at_the_switch():
 
     for _ in range(2):
         assert advance() == {}
-        assert advance() == {"wm/mse": 1.0}
+        assert advance() == {"model/mse": 1.0}
     assert schedule.physical_transitions == 32 and schedule.policy_updates == 0
     assert calls == [(i, j) for i in range(2) for j in range(3)]
     for _ in range(3):
@@ -110,7 +179,7 @@ def test_online_model_only_phase_collects_and_resumes_at_the_switch():
     state = schedule.state_dict()
     schedule = OnlineModelBasedSchedule(cfg)
     schedule.load_state_dict(state)
-    assert advance() == {"wm/mse": 1.0, "apg/reward": 2.0}
+    assert advance() == {"model/mse": 1.0, "policy/reward": 2.0}
     assert (schedule.cycles, schedule.model_updates, schedule.policy_updates) == (
         4,
         10,
@@ -137,12 +206,15 @@ def test_first_of_wall_time_and_cycle_selects_the_later_fit_budget(
         later_model_updates=1,
     )
     schedule = OnlineModelBasedSchedule(cfg)
+    loop = OnlineModelBasedLoop(
+        schedule, collect=lambda: 8, update_model=dict, update_policy=dict
+    )
     with pytest.raises(ValueError, match="elapsed"):
-        schedule.step(lambda: 8, dict, dict)
+        loop.step()
     assert schedule.physical_transitions == 0
     for now, fits in zip((0.0, 4.99, 5.0), expected, strict=True):
         count = schedule.model_updates
-        schedule.step(lambda: 8, dict, dict, elapsed_seconds=now)
+        loop.step(elapsed_seconds=now)
         assert schedule.model_updates - count == fits
     saved = schedule.state_dict()
     restored = OnlineModelBasedSchedule(cfg)

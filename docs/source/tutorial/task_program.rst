@@ -69,42 +69,43 @@ Declare object-centric intent
 
 The program names semantic scene entities and robot resources. It contains no
 joint names, planners, controller commands, simulator objects, or Python
-callables:
+callables. Prefer concise YAML 1.2 shorthand (omitting default identity
+orientations, inferred target ``kind``, and verbose AST wrappers); explicit
+``kind:`` AST declarations remain supported and compile to the exact same
+``program_fingerprint``:
 
 .. code-block:: yaml
 
    program_id: repeated_cube_pick_place
    targets:
      drop_pose:
-       kind: cyclic_pose
        values:
          - position: [-0.40, 0.48, 0.10]
-           quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
          - position: [-0.42, -0.08, 0.10]
-           quaternion_xyzw: [0.0, 0.0, 0.0, 1.0]
    program:
-     kind: repeat
-     count: 3
-     body:
-       kind: segment
-       name: move_cube
-       steps:
-         kind: sequence
-         items:
-           - kind: invoke
-             call:
-               kind: pick
+     repeat:
+       count: 3
+       body:
+         segment: move_cube
+         steps:
+           - pick:
                object: cube
-           - kind: invoke
-             call:
-               kind: place
+           - place:
                object: cube
-               at: {kind: target_ref, target: drop_pose}
+               at: drop_pose
 
 ``cube`` is a canonical semantic object rather than a simulator UID. The
 program deliberately contains no integration selection or robot-specific
-resource ID. The task integration supplies the logical Pick and Place resource
-defaults, and the selected embodiment supplies compatible concrete endpoints.
+resource ID. When omitted from ``integration.yaml``, single-arm or unambiguous
+resource defaults, default ``skill_options``, and policy-appropriate
+``effect_monitors`` are inferred deterministically from the selected embodiment
+and execution policy. You can also scaffold a minimal starter bundle with:
+
+.. code-block:: bash
+
+   embodichain task-program list-components
+   embodichain task-program init ./my_task \
+     --embodiment franka_panda --policy open_loop
 
 Compose the deployment
 ----------------------
@@ -122,12 +123,13 @@ components and an embodiment. It does not enable expansion:
 .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.franka.yaml
    :language: yaml
 
-During ``config_to_cfg()``, the component resolver expands these selections,
-checks that every semantic ``simulation_uid`` exists in the physical scene,
-validates the scene and embodiment contracts, binds the exact scene-registry,
-robot-profile, and policy-preset IDs into the otherwise unbound program, and
-registers the common ``EmbodiedEnv``. Component references resolve relative to
-the runnable deployment file.
+During ``config_to_cfg()``, the component resolver expands these selections
+(resolving both short official names such as ``franka_panda`` /
+``trajectory_open_loop`` and explicit relative paths from the runnable
+deployment file), checks that every semantic ``simulation_uid`` exists in the
+physical scene, validates the scene and embodiment contracts, binds the exact
+scene-registry, robot-profile, and policy-preset IDs into the otherwise unbound
+program, and registers the common ``EmbodiedEnv``.
 
 Select effect assurance explicitly
 ----------------------------------
@@ -142,21 +144,24 @@ advance. The trajectory-only component selects projected assurance:
    effect_assurance: projected
 
 ``projected`` applies the action plan's expected symbolic effect after command
-completion. The matching task integration must declare an empty
-``effect_monitors`` mapping, and successful completion is not proof that the
-physical grasp or release occurred.
+completion. Under ``projected``, omitting ``profile.effect_monitors`` defaults
+to ``{}``, and successful completion is not proof that the physical grasp or
+release occurred. For new tasks, the arm-agnostic ``open_loop``,
+``verified_ik``, and ``verified_motion_gen`` policies work across both
+single-arm and dual-arm embodiments without declaring a specific
+``embodiment_contract``.
 
 For a physically verified curated call, select ``verified`` in the execution
-policy and map every used Pick, Place, or HandOver call to an explicit monitor
-in the task integration:
+policy. Built-in curated calls (``pick``, ``place``, ``hand_over``,
+``move_held_object``) default to ``builtin.composite_effect`` revision ``"1"``
+when ``profile.effect_monitors`` is omitted; override only the monitor
+parameters you need:
 
 .. code-block:: yaml
 
    profile:
      effect_monitors:
        hand_over:
-         monitor_id: builtin.composite_effect
-         revision: "1"
          params: {consecutive_samples: 10}
 
 The integration must also install the evidence providers required by that
@@ -227,23 +232,19 @@ A segment can distinguish physical-call verification from task acceptance:
 .. code-block:: yaml
 
    program:
-     kind: segment
-     name: deliver_can
+     segment: deliver_can
      steps:
-       kind: invoke
-       call:
-         kind: hand_over
+       hand_over:
          object: can
-         final_target: {kind: target_ref, target: delivery_pose}
+         final_target: delivery_pose
      post:
-       - kind: wait_stable
-         entity: can
-         preset: rigid_object
+       - wait_stable:
+           entity: can
      validators:
-       - kind: object_near_target
-         object: can
-         target: delivery_pose
-         position_tolerance: 0.12
+       - object_near_target:
+           object: can
+           target: delivery_pose
+           position_tolerance: 0.12
 
 The effect monitor verifies the semantic HandOver transition. ``wait_stable``
 advances environment behavior after motion. ``object_near_target`` decides

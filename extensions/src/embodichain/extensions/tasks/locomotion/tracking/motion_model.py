@@ -263,7 +263,7 @@ class MotionModelEnv:
         if self.cfg.actor_geometry != "step":
             if self.cfg.compile_mode is not None:
                 raise ValueError("Batched actor geometry requires compile_mode=None.")
-            self._actor_steps = self._batched_steps
+            self.actor_steps = self._batched_steps
             self._batch_score = self._score
             if self.cfg.actor_geometry in ("compiled", "fused"):
                 # The full BPTT graph owns capture, static inputs and RNG.
@@ -303,8 +303,8 @@ class MotionModelEnv:
         )
         self._reference_length = max(offsets) + self.cfg.horizon + 1
         self._steps = 0
-        self._generator = torch.Generator(device=self.device)
-        self._generator.manual_seed(torch.initial_seed())
+        self.generator = torch.Generator(device=self.device)
+        self.generator.manual_seed(torch.initial_seed())
         policy_dim = task.observation_dim * task.cfg.history_steps + task.goal_dim
         critic_dim = (
             task.critic_feature_dim + task.critic_goal_dim + model.cfg.context_dim + 1
@@ -359,7 +359,7 @@ class MotionModelEnv:
         self, seed: int | None, options: Mapping[str, Any] | None = None
     ) -> MotionModelStart:
         if seed is not None:
-            self._generator.manual_seed(seed)
+            self.generator.manual_seed(seed)
         if options and "starts" in options:
             self.set_starts(options["starts"])
         elif self.start_provider is not None:
@@ -371,17 +371,19 @@ class MotionModelEnv:
         self._rollout_generation += 1
         return self._start
 
-    def _prepare_graph_rollout(
+    def prepare_graph_rollout(
         self, seed: int | None
     ) -> tuple[dict[str, torch.Tensor], torch.Generator, tuple[Any, ...]]:
+        """Sample inputs and return the generator and capture-sensitive settings."""
         # Sampling and the curriculum clock are host-side work. The failure
         # cost switches on at a scheduled update and changes the captured loss.
         if self.cfg.compile_mode is not None:
             raise ValueError("Complete CUDA Graph rollouts require compile_mode=None.")
         start = self._sample_start(seed)
-        return vars(start), self._generator, (self.actor_cost.failure_weight,)
+        return vars(start), self.generator, (self.actor_cost.failure_weight,)
 
-    def _reset_graph_rollout(self, inputs: dict[str, torch.Tensor]) -> TensorDict:
+    def reset_graph_rollout(self, inputs: dict[str, torch.Tensor]) -> TensorDict:
+        """Initialize the graph from sampled tensors without advancing the sampler."""
         return self._reset_from_start(MotionModelStart(**inputs))
 
     def _reset_from_start(self, s: MotionModelStart) -> TensorDict:
@@ -435,7 +437,7 @@ class MotionModelEnv:
         if not self.cfg.observation_noise:
             return torch.zeros(shape, device=self.device)
         return (
-            torch.rand(shape, device=self.device, generator=self._generator) * 2 - 1
+            torch.rand(shape, device=self.device, generator=self.generator) * 2 - 1
         ) * self.task.noise_scale
 
     def _refresh(self, *, noise_goal: bool = True) -> TensorDict:
@@ -454,7 +456,7 @@ class MotionModelEnv:
             split = goal.reshape(*goal.shape[:-1], offsets, goal.shape[-1] // offsets)
             noise = (
                 torch.rand(
-                    split[..., :3].shape, device=self.device, generator=self._generator
+                    split[..., :3].shape, device=self.device, generator=self.generator
                 )
                 * 2
                 - 1
@@ -486,7 +488,7 @@ class MotionModelEnv:
                 torch.randn(
                     (self.num_envs, self.task.dof),
                     device=self.device,
-                    generator=self._generator,
+                    generator=self.generator,
                 )
                 * self.cfg.action_noise
             )
@@ -504,7 +506,7 @@ class MotionModelEnv:
                 torch.rand(
                     (self.num_envs, len(self.task.cfg.future_offsets), 3),
                     device=self.device,
-                    generator=self._generator,
+                    generator=self.generator,
                 )
                 * 2
                 - 1
@@ -879,7 +881,7 @@ class MotionModelEnv:
         return tensors, {
             "window": (id(self), self._rollout_generation),
             "steps": self._steps,
-            "rng": self._generator.get_state(),
+            "rng": self.generator.get_state(),
         }
 
     def restore_checkpoint_state(
@@ -908,7 +910,7 @@ class MotionModelEnv:
             critic,
         ) = state_tensors
         self._steps = metadata["steps"]
-        self._generator.set_state(metadata["rng"].cpu())
+        self.generator.set_state(metadata["rng"].cpu())
         self._observation = TensorDict(
             {"policy": policy, "critic": critic},
             batch_size=[self.num_envs],

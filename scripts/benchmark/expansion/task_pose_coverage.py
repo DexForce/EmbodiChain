@@ -86,14 +86,45 @@ def _worker(args) -> None:
         "task.obstacle.ur5.yaml" if args.scene == "obstacle" else "task.ur5.yaml"
     )
     raw = yaml.safe_load(deployment.read_text())
+    from embodichain.utils.config_paths import resolve_component_path
+
     # Resolve every component before writing an installation-specific deployment.
-    for key in ("environment", "embodiment"):
-        raw[key]["component"] = str((TASK / raw[key]["component"]).resolve())
-    for key in ("program", "integration", "execution_policy"):
-        raw["task_program"][key] = str((TASK / raw["task_program"][key]).resolve())
+    for key, cat in (("environment", None), ("embodiment", "embodiments")):
+        entry = raw[key]
+        if isinstance(entry, str):
+            resolved = (
+                resolve_component_path(entry, category=cat, base_dir=TASK).resolve()
+                if cat is not None
+                else (TASK / entry).resolve()
+            )
+            raw[key] = {"component": str(resolved)}
+        else:
+            ref = entry["component"]
+            resolved = (
+                resolve_component_path(ref, category=cat, base_dir=TASK).resolve()
+                if cat is not None
+                else (TASK / ref).resolve()
+            )
+            entry["component"] = str(resolved)
+    for key, cat in (
+        ("program", None),
+        ("integration", None),
+        ("execution_policy", "execution_policies"),
+    ):
+        entry = raw["task_program"][key]
+        ref = entry["component"] if isinstance(entry, dict) else entry
+        resolved = (
+            resolve_component_path(ref, category=cat, base_dir=TASK).resolve()
+            if cat is not None
+            else (TASK / ref).resolve()
+        )
+        if isinstance(entry, dict):
+            entry["component"] = str(resolved)
+        else:
+            raw["task_program"][key] = str(resolved)
     if args.installation != "nominal":
         sign = 1 if args.installation == "positive" else -1
-        raw["embodiment"]["overrides"].update(
+        raw["embodiment"].setdefault("overrides", {}).update(
             init_pos=[sign * 0.05, 0, 0], init_rot=[0, 0, sign * 10]
         )
     if args.media:

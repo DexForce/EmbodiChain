@@ -29,6 +29,7 @@ from typing import Any, Iterator
 import torch
 from tensordict import TensorDict
 
+from embodichain.learning.optim.parameter_groups import validate_parameter_groups
 from embodichain.learning.rl.bptt import (
     DifferentiableRolloutChunk,
     EpisodeBoundaryMode,
@@ -309,7 +310,8 @@ class APGActorCritic(APG):
         """
         self._accumulate_chunk(chunk, fixed_horizon=False)
 
-    def _fixed_backward(self, rollout: DifferentiableRollout) -> _ActorBackward:
+    def fixed_backward(self, rollout: DifferentiableRollout) -> _ActorBackward:
+        """Compute one fixed-horizon tensor payload without advancing host counters."""
         result = self._accumulate_chunk(
             DifferentiableRolloutChunk(
                 rollout, episode_boundary=EpisodeBoundaryMode.STOP
@@ -568,7 +570,8 @@ class APGActorCritic(APG):
             )
             return None
 
-    def _accept_fixed_backward(self, result: _ActorBackward, steps: int) -> None:
+    def accept_fixed_backward(self, result: _ActorBackward, steps: int) -> None:
+        """Publish the completed backward pass exactly once before the optimizer step."""
         # Python side effects do not replay. Rebind the static gradients and
         # publish only this iteration's counters before normal optimizer checks.
         (
@@ -946,21 +949,9 @@ class APGActorCritic(APG):
                 )
             ):
                 raise ValueError("Incompatible actor spike history.")
-        saved = state["critic_optimizer"]
-        groups = saved["param_groups"]
-        if len(groups) != len(self.critic_optimizer.param_groups):
-            raise ValueError("Incompatible critic optimizer parameter groups.")
-        for group, current in zip(groups, self.critic_optimizer.param_groups):
-            if len(group["params"]) != len(current["params"]):
-                raise ValueError("Incompatible critic optimizer parameter count.")
-            for identifier, parameter in zip(group["params"], current["params"]):
-                for value in saved["state"].get(identifier, {}).values():
-                    if (
-                        isinstance(value, torch.Tensor)
-                        and value.ndim > 0
-                        and value.shape != parameter.shape
-                    ):
-                        raise ValueError("Incompatible critic optimizer state shape.")
+        if "critic_optimizer" not in state:
+            raise ValueError("Checkpoint is missing critic_optimizer")
+        validate_parameter_groups(self.critic_optimizer, state["critic_optimizer"])
 
     def _load_state_dict(self, state: dict[str, Any], *, resume_scheduler: str) -> None:
         super()._load_state_dict(state, resume_scheduler=resume_scheduler)

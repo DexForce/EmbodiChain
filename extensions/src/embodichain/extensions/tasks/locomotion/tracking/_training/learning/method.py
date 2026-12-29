@@ -12,12 +12,17 @@ import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
+from embodichain.learning.optim import (
+    HiddenMuon,
+    bind_parameters,
+    enable_muon_graph,
+    build_ema,
+)
 from embodichain.learning.sl import SupervisedLearner
+
 from ..._components import window_counts
 from .archive import WindowArchive
 from .soap import ActorSOAP
-from .ema import build_ema
-from .optimizers import HiddenMuon, bind_parameters, install
 from .sampling import WindowGraph, tilted_frames
 from .symmetry import Mirror, TiedActor
 
@@ -59,15 +64,17 @@ class TrackingMethod:
     ) -> None:
         """Install projection on the final optimizer before averaging its actor."""
         self._bind_optimizers(actor, algorithm, learner)
-        self.algorithm = algorithm
-        self.boost = 1.0
         self._bind_symmetry(env, actor, algorithm.optimizer)
-        self.ema = build_ema(actor, self.cfg["ema"])
+        ema = self.cfg["ema"]
+        self.ema = (
+            build_ema(actor, decay=ema["decay"], use_buffers=ema["use_buffers"])
+            if ema["enabled"]
+            else None
+        )
         self._bind_sampling(env, replay)
         if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
-            install(learner.optimizer)
-            if not self.cfg["soap"]["enabled"]:
-                install(algorithm.optimizer)
+            enable_muon_graph(learner.optimizer)
+            enable_muon_graph(algorithm.optimizer)
 
     def _bind_optimizers(
         self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
@@ -93,7 +100,24 @@ class TrackingMethod:
             )
         bind_parameters(learner.model, learner.optimizer)
         bind_parameters(actor, algorithm.optimizer)
-        bind_parameters(algorithm.policy.critic, algorithm.critic_optimizer)
+        self.optimizers = {
+            "world_model": learner.optimizer,
+            "actor": algorithm.optimizer,
+        }
+        critic = getattr(algorithm, "critic_optimizer", None)
+        if critic is not None:
+            bind_parameters(algorithm.policy.critic, critic)
+            self.optimizers["critic"] = critic
+        if any("critic_epochs" in phase for phase in self.cfg["lr_schedule"]["phases"]):
+            if critic is None or not hasattr(algorithm.cfg, "critic_epochs"):
+                raise ValueError(
+                    "A critic epoch schedule requires a configurable critic"
+                )
+            self._critic_cfg = algorithm.cfg
+        self._initial_rates = {
+            name: tuple(group["lr"] for group in opt.param_groups)
+            for name, opt in self.optimizers.items()
+        }
 
     def _bind_symmetry(
         self, env: Any, actor: torch.nn.Module, optimizer: torch.optim.Optimizer
@@ -131,7 +155,7 @@ class TrackingMethod:
             priority=priority,
             hard=self.hard,
             flip=self.flip if self.archive is None else 0,
-            capture=env.device.type == "cuda" and self.execution["replay_cuda_graph"],
+            capture=self.execution["replay_cuda_graph"],
             reserve=self.archive is not None,
         )
 
@@ -153,24 +177,23 @@ class TrackingMethod:
         return windows
 
     def update_rates(
-        self,
-        schedule: OnlineModelBasedSchedule,
-        groups: list[tuple[torch.optim.Optimizer, list[float]]],
-        actor_optimizer: torch.optim.Optimizer,
+        self, schedule: OnlineModelBasedSchedule, *, boost: float = 1.0
     ) -> None:
         """Use one explicit time base for the cosine and optional actor multiplier."""
         cfg = self.cfg["lr_schedule"]
         for phase in cfg["phases"]:
-            if schedule.policy_updates >= phase["start"]:
-                cfg = {**cfg, **phase}
-                if "critic_epochs" in phase:
-                    self.algorithm.cfg.critic_epochs = phase["critic_epochs"]
+            if schedule.policy_updates < phase["start"]:
+                break
+            cfg = {**cfg, **phase}
+            if "critic_epochs" in phase:
+                self._critic_cfg.critic_epochs = phase["critic_epochs"]
         base, actor = learning_rate_scales(
             cfg,
             collections=schedule.iterations,
             policy_updates=schedule.policy_updates,
         )
-        for optimizer, rates in groups:
-            multiplier = actor if optimizer is actor_optimizer else base
+        for name, optimizer in self.optimizers.items():
+            rates = self._initial_rates[name]
+            multiplier = actor if name == "actor" else base
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
-                group["lr"] = lr * multiplier * self.boost
+                group["lr"] = lr * multiplier * boost

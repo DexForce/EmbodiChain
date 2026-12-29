@@ -317,15 +317,25 @@ def _prepare_named_demo_skills(task):
                 },
             }
         )
-        profile = task["profile"]
-        profile.setdefault("skill_options", {}).setdefault(
+        profile = task.setdefault("profile", {})
+        if "skill_options" not in profile and "action_options" not in profile:
+            from ._configured_composition import _infer_default_skill_options
+
+            profile["skill_options"] = _infer_default_skill_options(services)
+        options_key = (
+            "action_options"
+            if "action_options" in profile and "skill_options" not in profile
+            else "skill_options"
+        )
+        profile.setdefault(options_key, {}).setdefault(
             factory.call_id, {"kind": "execute_demo_skill"}
         )
-        defaults = profile.setdefault("defaults", {})
-        if "execute_demo_skill" not in defaults:
-            primary = defaults.get("pick_up", defaults.get("move_held_object"))
-            if primary is not None:
-                defaults["execute_demo_skill"] = dict(primary)
+        if "defaults" in profile:
+            defaults = profile["defaults"]
+            if "execute_demo_skill" not in defaults:
+                primary = defaults.get("pick_up", defaults.get("move_held_object"))
+                if primary is not None:
+                    defaults["execute_demo_skill"] = dict(primary)
         if factory.terminal_held_role or factory.release_on_exit:
             monitors = profile.setdefault("effect_monitors", {})
             monitors.setdefault(

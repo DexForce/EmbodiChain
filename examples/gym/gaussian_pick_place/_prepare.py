@@ -55,7 +55,10 @@ def write_json(path: Path, value: Any) -> None:
 
 def _snapshot_configs(resolved: Path) -> Path:
     """Freeze official definitions in the existing portable recording layout."""
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
     task_root = (
         resolve_config_path(TASK_CONFIG_ROOT + "/task.office.yaml", base_dir=HERE)
@@ -71,14 +74,23 @@ def _snapshot_configs(resolved: Path) -> Path:
     for scene in SCENES:
         path = resolved / f"task.{scene}.yaml"
         deployment = yaml.safe_load(path.read_text())
-        embodiment = resolve_config_path(
-            deployment["embodiment"]["component"], base_dir=task_root
+        raw_emb = deployment["embodiment"]
+        emb_ref = raw_emb["component"] if isinstance(raw_emb, dict) else raw_emb
+        embodiment = resolve_component_path(
+            emb_ref, category="embodiments", base_dir=task_root
         ).resolve(strict=True)
         snapshot = f"embodiment.{scene}.yaml"
         shutil.copyfile(embodiment, resolved / snapshot)
-        deployment["embodiment"]["component"] = snapshot
-        policy = resolve_config_path(
-            deployment["task_program"]["execution_policy"], base_dir=task_root
+        if isinstance(raw_emb, dict):
+            raw_emb["component"] = snapshot
+        else:
+            deployment["embodiment"] = snapshot
+        raw_policy = deployment["task_program"]["execution_policy"]
+        policy_ref = (
+            raw_policy["component"] if isinstance(raw_policy, dict) else raw_policy
+        )
+        policy = resolve_component_path(
+            policy_ref, category="execution_policies", base_dir=task_root
         ).resolve(strict=True)
         if policy_source is not None and policy_source != policy:
             raise ValueError(
@@ -87,7 +99,10 @@ def _snapshot_configs(resolved: Path) -> Path:
         if policy_source is None:
             shutil.copyfile(policy, resolved / "execution_policy.yaml")
             policy_source = policy
-        deployment["task_program"]["execution_policy"] = "execution_policy.yaml"
+        if isinstance(raw_policy, dict):
+            raw_policy["component"] = "execution_policy.yaml"
+        else:
+            deployment["task_program"]["execution_policy"] = "execution_policy.yaml"
         path.write_text(yaml.safe_dump(deployment, sort_keys=False))
     return task_root
 

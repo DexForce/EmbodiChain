@@ -427,8 +427,10 @@ class FullBPTTStrategy(BPTTStrategy):
 
     Supports fixed horizons as well as ``ScheduledDifferentiableEnvProtocol``
     variable-horizon rollouts with gradient accumulation across microbatches.
-    With ``use_cuda_graph=True``, a graph-aware fixed-horizon model can replay
-    one complete APG actor-critic rollout and backward per CUDA update.
+    With ``use_cuda_graph=True``, the environment prepares start tensors with
+    ``prepare_graph_rollout`` and resets from them with ``reset_graph_rollout``.
+    The algorithm computes a tensor payload in the captured backward and accepts
+    it exactly once outside capture, before the ordinary optimizer step.
     """
 
     canonical_mode = "complete"
@@ -460,8 +462,8 @@ class FullBPTTStrategy(BPTTStrategy):
         if (
             spec is None
             or spec.lifecycle != "fixed_horizon"
-            or not callable(getattr(env, "_prepare_graph_rollout", None))
-            or not callable(getattr(env, "_reset_graph_rollout", None))
+            or not callable(getattr(env, "prepare_graph_rollout", None))
+            or not callable(getattr(env, "reset_graph_rollout", None))
         ):
             raise ValueError(
                 "This complete rollout environment does not support use_cuda_graph=True."
@@ -562,30 +564,31 @@ class FullBPTTStrategy(BPTTStrategy):
         spec: DifferentiableRolloutSpec,
         seed: int | None,
     ) -> None:
-        from embodichain.learning.rl.algo.apg_actor_critic import APGActorCritic
-
         algo, env = trainer.algorithm, trainer.env
+        fixed_backward = getattr(algo, "fixed_backward", None)
+        accept_backward = getattr(algo, "accept_fixed_backward", None)
         if (
-            not isinstance(algo, APGActorCritic)
+            not callable(fixed_backward)
+            or not callable(accept_backward)
             or trainer.adversarial_dr is not None
             or not isinstance(spec.objective_scale, (float, int))
             or spec.objective_scale != 1.0
         ):
             raise ValueError(
-                "Complete CUDA Graph rollouts require fixed-horizon APGActorCritic "
+                "Complete CUDA Graph rollouts require a graph-aware algorithm "
                 "with unit objective scale and no adversarial DR."
             )
-        inputs, generator, settings = env._prepare_graph_rollout(seed)
-        key = (id(trainer), id(generator), spec.num_steps, settings)
+        inputs, generator, settings = env.prepare_graph_rollout(seed)
+        key = (id(trainer), id(env), id(algo), id(generator), spec.num_steps, settings)
         if self._actor_graph is None or key != self._graph_key:
 
             def backward(starts: dict[str, torch.Tensor]) -> tuple[Any, ...]:
-                trainer.collector.set_observation(env._reset_graph_rollout(starts))
+                trainer.collector.set_observation(env.reset_graph_rollout(starts))
                 rollout = trainer._collect_rollout(spec.num_steps)
                 samples = None
                 if trainer.observation_normalizer is not None:
                     samples = rollout.observations.detach(), rollout.alive_mask
-                return algo._fixed_backward(rollout), samples
+                return fixed_backward(rollout), samples
 
             self._actor_graph = CUDAGraphCallable(
                 backward,
@@ -599,7 +602,7 @@ class FullBPTTStrategy(BPTTStrategy):
         self.actor_graph_status = (
             "cuda_graph" if self._actor_graph.is_captured else "eager (warming up)"
         )
-        algo._accept_fixed_backward(result, spec.num_steps)
+        accept_backward(result, spec.num_steps)
         if samples is not None:
             observations, alive = samples
             trainer.observation_normalizer.update(observations[alive])

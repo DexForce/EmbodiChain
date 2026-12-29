@@ -30,14 +30,31 @@ A program owns:
 - one bounded program tree.
 
 Supported node families are sequence, repeat, segment, invoke, and parallel
-with an owned barrier. Built-in call configs are Pick, Place, HandOver, and MoveHeldObject. List/action
-shorthand expands to the same strict AST; objects stay explicit and string
-`at`/`final_target` fields select named targets. Targets support world poses,
-scene-relative poses and repeat-local cyclic poses. Typed transport and duration
-`hold` policies require verified effects. Use `demo_skill: {skill, roles}` only
-with an alias declared by the selected integration's `runtime_services.demo_skills`;
-composition generates its content-pinned occurrence sources.
-`RegisteredSemanticCallCfg` is the extension payload for an allowlisted call.
+with an owned barrier. Built-in call configs are Pick, Place, HandOver, and
+MoveHeldObject. List/action shorthand expands to the same strict AST; objects
+stay explicit and string `at`/`final_target` fields select named targets.
+
+Concise authoring shorthands (YAML 1.2 loader, preserving exact compiled
+identity):
+
+- `on:` / `off:` / `yes:` / `no:` remain unquoted strings under YAML 1.2;
+- `targets:` may be omitted (defaults to `{}`);
+- target `kind` is inferred from `position` (`pose`, default `frame: world`),
+  `entity` + `position` (`scene_relative`, default `frame: parent`), or `values`
+  (`cyclic_pose`);
+- pose orientation defaults to `[0.0, 0.0, 0.0, 1.0]`, or accepts `yaw_deg` or
+  `euler_xyz_deg` instead of `quaternion_xyzw`;
+- `wait_stable` defaults `preset` to `rigid_object`, and `post`/`validators`
+  accept `{<kind>: {...}}` shorthand;
+- common `simulation.*` registered calls accept direct action keys (`slide`,
+  `park`, `pour`, `move_end_effector`, `axis_align`, `place_relative`,
+  `push_object`, `press`, `twist`, `open_door`, `coordinated_transport`).
+
+Typed transport and duration `hold` policies require verified effects. Use
+`demo_skill: {skill, roles}` only with an alias declared by the selected
+integration's `runtime_services.demo_skills`; composition generates its
+content-pinned occurrence sources. `RegisteredSemanticCallCfg` is the extension
+payload for any other allowlisted call.
 
 Do not serialize the trusted integration selection. It is injected from the
 runnable deployment after component composition.

@@ -120,28 +120,34 @@ class CyclePipeline:
     def run(self, learn: Callable[[], dict], collect: Callable[[], None]) -> dict:
         """Join even on a failed launch. Never publish a partially written cycle."""
         stream = self.stream
-        if stream is None or self.worker is None:
-            stats = learn()
-            collect()
-            return stats
-
-        owner = torch.cuda.current_stream(stream.device)
-        stream.wait_stream(owner)
-
-        def train() -> dict:
-            with torch.cuda.device(stream.device), torch.cuda.stream(stream):
-                return learn()
-
-        future = self.worker.submit(train)
         try:
-            try:
+            if stream is None or self.worker is None:
+                stats = learn()
                 collect()
+                return stats
+
+            owner = torch.cuda.current_stream(stream.device)
+            stream.wait_stream(owner)
+
+            def train() -> dict:
+                with torch.cuda.device(stream.device), torch.cuda.stream(stream):
+                    return learn()
+
+            future = self.worker.submit(train)
+            try:
+                try:
+                    collect()
+                finally:
+                    stats = future.result()
             finally:
-                stats = future.result()
-        finally:
-            owner.wait_stream(stream)
-        self.overlapped += len(self.pending)
-        return stats
+                owner.wait_stream(stream)
+            self.overlapped += len(self.pending)
+            return stats
+        except BaseException:
+            # A failed cycle cannot publish a prefix of speculative physics.
+            self.pending.clear()
+            self.deferred = 0
+            raise
 
     def close(self) -> None:
         if self.worker is not None:

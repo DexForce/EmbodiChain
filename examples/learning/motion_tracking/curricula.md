@@ -65,6 +65,38 @@ the original learning settings. Omitted opt-in controls and explicit off
 values have the same effect. Changing a control, the model batch schedule
 or the averaging clock requires a new run.
 
+## Resume a curriculum
+
+After a short first run with a larger configured budget, use the bound
+recipe and full training checkpoint. For example, continue a run stopped
+at 100 physical collections to a total of 200.
+
+```bash
+run=outputs/g1-mimicnow
+python examples/learning/motion_tracking/train.py --config "$run/configs/train.json" \
+  --resume "$run/latest.pt" --iterations 200 --output "$run"
+```
+
+The schedule restores update credit, model-only cycles and any switch that
+has already happened. The timed switch and EMA use cumulative elapsed training
+time, including setup and excluding time between invocations. An optional
+`--max-wall-seconds` applies only to the current invocation. Confirm the
+restored counters in `result.json`. The simulator starts fresh and refills the
+short-term ring without consuming update credit.
+
+Schema 9 saves the enabled course, occupied start rows, window archive,
+practice milestones and selected actor history. A lagged run drains measured
+rows before a full checkpoint. If a boundary interrupts a frozen group,
+the checkpoint retains its actor, normalization and remaining row count.
+The live actor refills replay first. Only subsequent online collections spend
+the frozen remainder. Earlier schema 9 checkpoints without this state restart
+collection with live weights. Neither file format serializes CUDA graphs.
+
+Use the training split for practice and model screening. Compare policies on
+the same validation protocol. Reserve the paired `--generalization` split
+for final evaluation. It cannot supply training starts, screening labels or
+checkpoint rankings.
+
 ## Timed BONES-SEED comparison
 
 Use [the G1 configuration](mimicnow_bones_seed.yaml) for a matched workload.
@@ -180,8 +212,8 @@ Upstream uses its own simulator stack.
   next cycle's FP32 actions. A separate generator supplies exploration noise.
   New transitions stay outside replay until learning completes. They are
   published in physical order, with the original pre-reset successor.
-  The initial 16 policy updates after startup or restore use live collection
-  to warm up CUDA graphs. Full checkpoints, curriculum evidence updates,
+  The first 16 policy updates after startup or restore create no new frozen
+  groups while CUDA graphs warm up. Full checkpoints, curriculum evidence updates,
   evaluations and the last 15 seconds
   of a timed run stop prefetch. Remaining rows use the same frozen actor on
   demand. Policy-only snapshots do not interrupt prefetch.

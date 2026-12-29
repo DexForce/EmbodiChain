@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import math
 from typing import Any
 
@@ -16,6 +16,14 @@ from torch import nn
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 
 __all__: list[str] = []
+
+
+def _axes(value: torch.Tensor) -> dict[int, int]:
+    return {
+        axis: size
+        for axis, size in enumerate(value.shape)
+        if value.ndim == 2 and size <= 4096
+    }
 
 
 def _project(
@@ -124,6 +132,34 @@ class ActorSOAP(torch.optim.Optimizer):
         self._graph: CUDAGraphCallable | None = None
         if use_cuda_graph:
             self.register_load_state_dict_post_hook(ActorSOAP._reset_graph)
+
+    @staticmethod
+    def validate_parameter_state(
+        parameter: nn.Parameter, slots: Mapping[str, Any]
+    ) -> None:
+        """Check moment and per-axis factor layouts before restoring any weights."""
+
+        def matches(value: Any, shape: tuple[int, ...]) -> bool:
+            return (
+                isinstance(value, torch.Tensor)
+                and value.shape == shape
+                and value.dtype == parameter.dtype
+            )
+
+        if type(slots.get("step")) is not int or slots["step"] < 1:
+            raise ValueError("Invalid SOAP step")
+        for name in ("mean", "variance"):
+            if not matches(slots.get(name), parameter.shape):
+                raise ValueError(f"Incompatible SOAP {name}")
+        axes = _axes(parameter)
+        for name in ("bases", "grams"):
+            factors = slots.get(name)
+            if (
+                not isinstance(factors, Mapping)
+                or factors.keys() != axes.keys()
+                or any(not matches(factors[i], (n, n)) for i, n in axes.items())
+            ):
+                raise ValueError(f"Incompatible SOAP {name}")
 
     def _reset_graph(self) -> None:
         self._graph = None
@@ -278,8 +314,7 @@ class ActorSOAP(torch.optim.Optimizer):
                         bases={},
                         grams={
                             axis: gradient.new_zeros(size, size)
-                            for axis, size in enumerate(gradient.shape)
-                            if gradient.ndim == 2 and size <= 4096
+                            for axis, size in _axes(gradient).items()
                         },
                     )
                 state["step"] += 1

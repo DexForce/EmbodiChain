@@ -28,7 +28,8 @@ import torch
 import yaml
 
 from embodichain.learning.rl.algo import build_algo
-from embodichain.learning.rl.checkpoint import _atomic_write, _resolve_resume
+from embodichain.learning.checkpoint import atomic_write
+from embodichain.learning.rl.checkpoint import _resolve_resume
 from embodichain.learning.rl.policies import ActorCritic
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.train import (
@@ -596,7 +597,7 @@ def test_deleted_run_artifact_fails_before_write_or_final_reuse(
     def unexpected_write(*args, **kwargs):
         pytest.fail("Missing artifacts must be detected before writing a checkpoint")
 
-    monkeypatch.setattr(checkpoints, "_atomic_write", unexpected_write)
+    monkeypatch.setattr(checkpoints, "atomic_write", unexpected_write)
     with pytest.raises(FileNotFoundError) as failure:
         if operation == "periodic":
             trainer.train(64)
@@ -687,7 +688,7 @@ def test_periodic_saves_reuse_frozen_configs_and_final_checkpoint(
     config_path = tmp_path / "train.yaml"
     config_path.write_text(yaml.safe_dump(config))
     collect = Trainer._collect_rollout
-    atomic_write = training._atomic_write
+    atomic_write = training.atomic_write
     snapshot_writes = []
     checkpoint_writes = []
     save = Trainer.save_checkpoint
@@ -705,7 +706,7 @@ def test_periodic_saves_reuse_frozen_configs_and_final_checkpoint(
         checkpoint_writes.append(self.num_updates)
         return save(self, path)
 
-    monkeypatch.setattr(training, "_atomic_write", record_snapshot)
+    monkeypatch.setattr(training, "atomic_write", record_snapshot)
     monkeypatch.setattr(Trainer, "_collect_rollout", remove_source_after_first_update)
     monkeypatch.setattr(Trainer, "save_checkpoint", record_checkpoint)
     result = train_from_config(str(config_path))
@@ -756,7 +757,7 @@ def test_atomic_write_preserves_previous_contents_on_error(tmp_path):
         raise OSError("injected failure")
 
     with pytest.raises(OSError, match="injected"):
-        _atomic_write(path, broken)
+        atomic_write(path, broken)
     assert path.read_bytes() == b"complete"
     assert list(tmp_path.iterdir()) == [path]
 
@@ -1215,18 +1216,22 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
 ):
     from types import SimpleNamespace
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils._yaml import safe_load_yaml
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
     source = (
         Path(__file__).resolve().parents[2]
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
-    raw = yaml.safe_load(source.read_text())
+    raw = safe_load_yaml(source.read_text())
     if export_resources:
         environment_file = resolve_config_path(
             raw["environment"]["component"], base_dir=source.parent
         )
-        component = yaml.safe_load(environment_file.read_text())
+        component = safe_load_yaml(environment_file.read_text())
         component.setdefault("env", {})["resource_export"] = {
             "func": f"{__name__}:_export_prepared_policy_resource"
         }
@@ -1237,8 +1242,14 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
         for field in ("program", "integration", "execution_policy"):
             selected = raw["task_program"][field]
             selected = selected["component"] if isinstance(selected, dict) else selected
-            path = resolve_config_path(selected, base_dir=source.parent)
-            raw["task_program"][field] = {"inline": yaml.safe_load(path.read_text())}
+            path = (
+                resolve_component_path(
+                    selected, category="execution_policies", base_dir=source.parent
+                )
+                if field == "execution_policy"
+                else resolve_config_path(selected, base_dir=source.parent)
+            )
+            raw["task_program"][field] = {"inline": safe_load_yaml(path.read_text())}
     original = deepcopy(raw)
     expected = config_to_cfg(raw, source_path=source, _register_env=False)
     run = tmp_path / "run"

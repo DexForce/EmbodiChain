@@ -52,7 +52,12 @@ from embodichain.learning.rl.env_checker import _preserve_random_state
 from embodichain.learning.rl.evaluation import evaluate_episodes
 from embodichain.learning.rl.policies import Policy
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
-from embodichain.learning.rl.checkpoint import _load, _save
+from embodichain.learning.rl.checkpoint import (
+    _load,
+    _save,
+    _validate_state_layout,
+    _validate_observation_normalizer,
+)
 from embodichain.learning.rl.utils import scheduler_needs_horizon
 from embodichain.utils import configclass
 
@@ -72,7 +77,7 @@ class DifferentiableTrainerCfg:
     Zero disables clipping.
 
     In complete mode, ``use_cuda_graph=True`` requires a graph-aware
-    fixed-horizon model, APGActorCritic, one independent rollout per update
+    fixed-horizon model and algorithm, one independent rollout per update
     and a unit objective scale. Sampling, finite-value decisions, normalization
     updates and optimizer scheduling remain outside the captured backward.
     """
@@ -451,6 +456,165 @@ class DifferentiableTrainer:
         alive_observations = observations[rollout.alive_mask]
         self.observation_normalizer.update(alive_observations.detach())
 
+    def state_dict(self) -> dict[str, Any]:
+        """Capture learning and episode state at a completed update boundary.
+
+        Returns:
+            A PyTorch-style mapping to serialize before the next update. The
+            caller owns environment state, RNG streams and run metadata.
+        """
+        state = dict(
+            policy=self.policy.state_dict(),
+            algorithm=self.algorithm.state_dict(),
+            global_step=self.global_step,
+            num_updates=self.num_updates,
+            num_skipped_updates=self.num_skipped_updates,
+            rollout_index=self._rollout_index,
+            bptt_state=self.bptt_strategy.state_dict(),
+            episode_return=self._episode_return,
+            episode_length=self._episode_length,
+            returns=list(self.ret_window),
+            lengths=list(self.len_window),
+        )
+        if self.observation_normalizer is not None:
+            state["observation_normalizer"] = self.observation_normalizer.state_dict()
+        if self.adversarial_dr is not None:
+            state["adversarial_dr"] = self.adversarial_dr.state_dict()
+        return state
+
+    def validate_state_dict(
+        self, state: Mapping[str, Any], *, resume_scheduler: str = "restore"
+    ) -> None:
+        """Validate a complete update boundary without changing the trainer.
+
+        Args:
+            state: Candidate state from :meth:`state_dict`.
+            resume_scheduler: Whether to restore or restart the learning-rate curve.
+        """
+        required = {
+            "policy",
+            "algorithm",
+            "global_step",
+            "num_updates",
+            "num_skipped_updates",
+            "rollout_index",
+            "bptt_state",
+            "episode_return",
+            "episode_length",
+            "returns",
+            "lengths",
+        }
+        if self.observation_normalizer is not None:
+            required.add("observation_normalizer")
+        if self.adversarial_dr is not None:
+            required.add("adversarial_dr")
+        if not isinstance(state, Mapping) or state.keys() != required:
+            raise ValueError("Incompatible differentiable trainer state fields")
+        for name in (
+            "global_step",
+            "num_updates",
+            "num_skipped_updates",
+            "rollout_index",
+        ):
+            if type(state[name]) is not int or state[name] < 0:
+                raise ValueError(f"Invalid checkpoint {name}.")
+        if state["num_skipped_updates"] > state["num_updates"]:
+            raise ValueError("Invalid checkpoint num_skipped_updates.")
+        for key, value in (
+            ("episode_return", self._episode_return),
+            ("episode_length", self._episode_length),
+        ):
+            saved = state[key]
+            if (
+                not isinstance(saved, torch.Tensor)
+                or saved.shape != value.shape
+                or saved.dtype != value.dtype
+            ):
+                raise ValueError(f"Incompatible checkpoint {key} shape or dtype.")
+        if (
+            len(state["returns"]) != len(state["lengths"])
+            or len(state["returns"]) > self.ret_window.maxlen
+            or any(
+                type(value) not in (float, int)
+                for key in ("returns", "lengths")
+                for value in state[key]
+            )
+        ):
+            raise ValueError("Incompatible episode statistics")
+        policy = self.policy.state_dict()
+        _validate_state_layout(policy, state["policy"], "policy")
+        self.bptt_strategy.validate_state_dict(state["bptt_state"], self.cfg)
+        _validate_observation_normalizer(
+            self.observation_normalizer, state.get("observation_normalizer")
+        )
+        if self.adversarial_dr is not None:
+            self.adversarial_dr._decode_state(state["adversarial_dr"])
+        self.algorithm.validate_state_dict(
+            state["algorithm"], resume_scheduler=resume_scheduler
+        )
+
+    def load_state_dict(
+        self, state: Mapping[str, Any], *, resume_scheduler: str = "restore"
+    ) -> None:
+        """Restore a compatible in-memory state, including episode statistics.
+
+        Args:
+            state: Component state from :meth:`state_dict`.
+            resume_scheduler: Whether to restore or restart the learning-rate curve.
+        """
+        self.validate_state_dict(state, resume_scheduler=resume_scheduler)
+        self.policy.load_state_dict(state["policy"])
+        self.algorithm._load_state_dict(
+            state["algorithm"], resume_scheduler=resume_scheduler
+        )
+        if self.observation_normalizer is not None:
+            self.observation_normalizer.load_state_dict(state["observation_normalizer"])
+        if self.adversarial_dr is not None:
+            self.adversarial_dr.load_state_dict(state["adversarial_dr"])
+        self.global_step = state["global_step"]
+        self.num_updates = state["num_updates"]
+        self.num_skipped_updates = state["num_skipped_updates"]
+        self._rollout_index = state["rollout_index"]
+        self.bptt_strategy.load_state_dict(state["bptt_state"], self.cfg)
+        self._episode_return.copy_(state["episode_return"])
+        self._episode_length.copy_(state["episode_length"])
+        for window, key in ((self.ret_window, "returns"), (self.len_window, "lengths")):
+            window.clear()
+            window.extend(state[key])
+        self.collector._observation = None
+        self._last_saved_update = None
+        frequency = self.cfg.eval_frequency_steps
+        self._next_eval_step = (
+            (self.global_step // frequency + 1) * frequency if frequency > 0 else None
+        )
+        self.start_time = time.time()
+        self._start_step = self.global_step
+
+    def _standalone_state(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Adapt the flat RL file format, starting the environment with fresh episodes."""
+        return {
+            "policy": payload["policy"],
+            "algorithm": {
+                key: payload[key]
+                for key in self.algorithm.state_dict()
+                if key in payload
+            },
+            "global_step": payload["global_step"],
+            "num_updates": payload["num_updates"],
+            "num_skipped_updates": payload.get("num_skipped_updates", 0),
+            "rollout_index": payload["rollout_index"],
+            "bptt_state": payload.get("bptt_state", {}),
+            "episode_return": torch.zeros_like(self._episode_return),
+            "episode_length": torch.zeros_like(self._episode_length),
+            "returns": [],
+            "lengths": [],
+            **{
+                key: payload[key]
+                for key in ("adversarial_dr", "observation_normalizer")
+                if key in payload
+            },
+        }
+
     def save_checkpoint(self, path: str | Path | None = None) -> str:
         """Atomically save learning state and update the run index.
 
@@ -465,16 +629,7 @@ class DifferentiableTrainer:
                 Path(self.cfg.checkpoint_dir)
                 / f"{self.cfg.experiment_name}_step_{self.global_step}.pt"
             )
-        extra = {
-            "rollout_index": self._rollout_index,
-            "num_skipped_updates": self.num_skipped_updates,
-        }
-        extra["bptt_state"] = self.bptt_strategy.state_dict()
-        if self.observation_normalizer is not None:
-            extra["observation_normalizer"] = self.observation_normalizer.state_dict()
-        if self.adversarial_dr is not None:
-            extra["adversarial_dr"] = self.adversarial_dr.state_dict()
-        return _save(self, path, extra)
+        return _save(self, path, {})
 
     def load_checkpoint(
         self, path: str | Path, *, resume_scheduler: str = "restore"
@@ -486,18 +641,7 @@ class DifferentiableTrainer:
             resume_scheduler: Restore the saved LR curve or restart the
                 configured curve while preserving optimizer momentum.
         """
-        checkpoint = _load(self, path, resume_scheduler)
-        self._rollout_index = int(checkpoint["rollout_index"])
-        self.num_skipped_updates = checkpoint.get("num_skipped_updates", 0)
-        self.bptt_strategy.load_state_dict(checkpoint.get("bptt_state", {}), self.cfg)
-        if self.adversarial_dr is not None and "adversarial_dr" in checkpoint:
-            self.adversarial_dr.load_state_dict(checkpoint["adversarial_dr"])
-        frequency = self.cfg.eval_frequency_steps
-        self._next_eval_step = (
-            (self.global_step // frequency + 1) * frequency if frequency > 0 else None
-        )
-        self.start_time = time.time()
-        self._start_step = self.global_step
+        _load(self, path, resume_scheduler)
 
     def get_summary(self) -> dict[str, Any]:
         """Return the current in-memory training summary."""

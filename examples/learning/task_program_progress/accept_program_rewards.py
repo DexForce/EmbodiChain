@@ -188,7 +188,10 @@ def _configuration(args, root):
             / "extensions/src/embodichain/extensions/tasks/configs/components/execution_policies/trajectory_open_loop.yaml"
         )
     }
-    config["embodiment"] = deepcopy(expert["embodiment"])
+    raw_emb = deepcopy(expert["embodiment"])
+    config["embodiment"] = (
+        raw_emb if isinstance(raw_emb, dict) else {"component": raw_emb}
+    )
     config["embodiment"]["component"] = str(
         root
         / "extensions/src/embodichain/extensions/tasks/configs/components/embodiments/cobotmagic.yaml"

@@ -41,23 +41,51 @@ installations and upgrades.
 
 Use `embodichain mcp --session ID` to read configured robot joints from an existing DexSim World. See the [stdio connection guide](mcp.rst).
 
-## Inspect a Task Program
+## Task Program CLI
 
-Use `embodichain task-program inspect` to check a deployment without starting a
-simulator. Pass one or more runnable deployment files. The following example
-uses the official repeated pick-and-place task.
+`embodichain task-program` provides offline tools for inspecting, visualizing,
+scaffolding, splitting, migrating, discovering components, and exporting JSON
+Schemas without starting a simulator:
+
+| Subcommand | Purpose |
+|---|---|
+| `inspect <deployment...>` | Validate one or more runnable deployments offline, trace owners (`--explain`), check readiness (`--check-readiness`), or render a flow graph (`--graph ascii\|mermaid`, `--strict-contracts`, `--json`) |
+| `init <output_dir>` | Scaffold a minimal, preflight-verified Task Program bundle (`--name`, `--env`, `--embodiment`, `--policy`, `--physics`, `--single-file`, `--with-schema`, `--force`) |
+| `split <deployment>` | Split a single-file inline prototype into standard `task_program/{program,integration}.yaml` component files with exact fingerprint parity (`--output-dir`, `--force`) |
+| `migrate <paths...>` | Losslessly migrate legacy Task Program YAMLs to concise P0/P1/P2 syntax with automatic fingerprint parity verification and rollback (`--write`, `--check`, `--json`) |
+| `list-components` | List official named embodiments, execution policies, expansion policies, and call shorthands (`--kind all\|embodiments\|execution_policies\|expansion_policies\|calls`, `--json`) |
+| `schema` | Export Draft 2020-12 JSON Schema(s) (`--kind program\|integration\|execution_policy\|deployment\|all`, `--output PATH`) for IDE autocompletion and offline validation |
 
 ```bash
+# Inspect an official deployment, render its flow graph, and check grasp-cache readiness
 embodichain task-program inspect \
   embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.ur5.yaml \
-  --explain --json
+  --explain --graph ascii --check-readiness
+
+# List official named embodiments, execution policies, and call shorthands
+embodichain task-program list-components
+
+# Scaffold a single-file prototype, then split it for multi-robot reuse
+embodichain task-program init ./my_pick_place \
+  --embodiment franka_panda --policy open_loop --single-file
+embodichain task-program split ./my_pick_place/task.franka_panda.yaml
+
+# Preview or apply lossless migration to concise syntax
+embodichain task-program migrate ./my_pick_place --write
+
+# Export all Draft 2020-12 JSON Schemas for editor autocompletion
+embodichain task-program schema --kind all --output schemas/task_program
 ```
 
-`--explain` adds compiled calls, scene bindings, effective parameter values and
-their sources. `--strict-contracts` requires complete segment contracts.
-`--json` returns one report containing `deployments` and `errors`. The command
-processes every input and exits with status 1 if any deployment fails.
-Static checks do not measure physical success.
+`inspect --explain` adds compiled calls, scene bindings, effective parameter
+values, and their sources (distinguishing authored values, smart defaults, and
+deployment overrides). `--graph ascii|mermaid` prints the compiled segment and
+call topology. `--check-readiness` reports whether sampled grasp caches are
+required and prints the exact `precompute-grasp-cache` command.
+`--strict-contracts` requires complete segment contracts. `--json` returns one
+report containing `deployments` and `errors`. The command processes every input
+and exits with status 1 if any deployment fails. Static checks do not measure
+physical success.
 
 ---
 
@@ -419,6 +447,7 @@ embodichain run-task --gym_config config.yaml \
 | ``--preview`` | ``False`` | Enter interactive preview mode |
 | ``--filter_visual_rand`` | ``False`` | Filter out visual randomization |
 | ``--filter_dataset_saving`` | ``False`` | Filter out dataset saving |
+| ``--auto-prepare-grasp-cache`` | ``False`` | Automatically prepare missing sampled grasp label caches before running a Task Program deployment |
 | ``--max_episodes`` | *(from config)* | Override the exact number of persisted per-environment episodes; vector batches are trimmed to this count |
 | ``--record_trajectory`` | ``False`` | Record per-object kinematic trajectories during generation (for replay). Episodes auto-save to ``--trajectory_save_dir`` (or ``~/.cache/embodichain_data/trajectories/<run_id>/``) |
 | ``--trajectory_save_dir`` | ``None`` | Directory for auto-saved trajectories (default: ``~/.cache/embodichain_data/trajectories/<run_id>/``) |

@@ -1,5 +1,18 @@
-# Copyright (c) 2026 The EmbodiChain Project Developers
-# SPDX-License-Identifier: Apache-2.0
+# ----------------------------------------------------------------------------
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+# ----------------------------------------------------------------------------
 
 """Hidden-layer Muon, Adam and their optional captured updates."""
 
@@ -12,19 +25,7 @@ from torch import nn
 
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 
-__all__: list[str] = []
-
-
-def bind_parameters(module: nn.Module, optimizer: torch.optim.Optimizer) -> None:
-    """Require exact ownership and persist names in update order for safe resume."""
-    names = {
-        param: name for name, param in module.named_parameters() if param.requires_grad
-    }
-    params = [p for group in optimizer.param_groups for p in group["params"]]
-    if len(params) != len(names) or set(params) != names.keys():
-        raise ValueError("Optimizer must own each trainable parameter exactly once")
-    for group in optimizer.param_groups:
-        group["param_names"] = [names[p] for p in group["params"]]
+__all__ = ["HiddenMuon", "enable_muon_graph"]
 
 
 class HiddenMuon(torch.optim.Optimizer):
@@ -32,7 +33,14 @@ class HiddenMuon(torch.optim.Optimizer):
 
     Both optimizers share the outer parameter groups and state. The standard
     learner owns clipping, nonfinite checks, counters and serialization.
+
+    Args:
+        networks: Networks whose interior linear layers use Muon.
+        adam: Fresh single-group optimizer owning the full parameter set.
     """
+
+    # Preserve the fully qualified wire identity used in schema 8 learner state.
+    checkpoint_type = "embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers.HiddenMuon"
 
     def __init__(self, networks: Sequence[nn.Module], adam: torch.optim.Adam) -> None:
         if (
@@ -41,7 +49,7 @@ class HiddenMuon(torch.optim.Optimizer):
             or adam.state
         ):
             raise ValueError("Hidden Muon requires one fresh Adam parameter group")
-        group = adam.param_groups[0]
+        group = dict(adam.param_groups[0])
         hidden = []
         for net in networks:
             hidden.extend(
@@ -56,10 +64,17 @@ class HiddenMuon(torch.optim.Optimizer):
             raise ValueError(
                 "Muon requires interior matrices in the Adam parameter group"
             )
-        group["params"] = [p for p in group["params"] if p not in matrices]
         muon = torch.optim.Muon(
             hidden, lr=group["lr"], weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
         )
+        # Muon follows network order, which can differ from Adam's input order.
+        params = group["params"]
+        group["params"] = [p for p in params if p not in matrices]
+        if "param_names" in group:
+            names = dict(zip(params, group["param_names"], strict=True))
+            muon.param_groups[0]["param_names"] = [names[p] for p in hidden]
+            group["param_names"] = [names[p] for p in group["params"]]
+        adam = torch.optim.Adam([group])
         super().__init__(muon.param_groups + adam.param_groups, {})
         self._try_graph_step: Callable[[], bool] | None = None
         self._bind(muon, adam)
@@ -67,7 +82,9 @@ class HiddenMuon(torch.optim.Optimizer):
     def _bind(self, muon: torch.optim.Muon, adam: torch.optim.Adam) -> None:
         self._muon = muon
         self._adam = adam
-        self._muon.state = self._adam.state = self.state
+        self._muon.state = self.state
+        # Native Adam migrates legacy numeric step counters to scalar tensors.
+        self._adam.__setstate__({"state": self.state})
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         super().__setstate__(state)
@@ -151,10 +168,20 @@ class _Update:
             p.add_(u, alpha=-_adjust_lr(group["lr"], group["adjust_lr_fn"], p.shape))
 
 
-def install(opt: Any) -> None:
-    """Keep the eager fallback for restore, incomplete gradients or unsupported Muon."""
+def enable_muon_graph(opt: torch.optim.Optimizer) -> None:
+    """Enable replay after warmup when the optimizer supports captured Muon.
+
+    Args:
+        opt: Fresh optimizer. Non-Muon optimizers keep their existing step.
+    """
 
     if not isinstance(opt, HiddenMuon):
+        return
+    device = opt.param_groups[0]["params"][0].device
+    if device.type != "cuda" or any(
+        p.device != device for group in opt.param_groups for p in group["params"]
+    ):
+        opt.graph_status = "eager (requires one CUDA device)"
         return
     try:
         from torch.optim._muon import _zeropower_via_newtonschulz, _adjust_lr

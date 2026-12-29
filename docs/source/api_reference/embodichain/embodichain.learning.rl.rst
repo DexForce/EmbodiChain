@@ -150,6 +150,13 @@ BPTT Strategies
 Differentiable Trainer
 ----------------------
 
+Use ``state_dict()``, ``validate_state_dict()`` and ``load_state_dict()``
+to include a differentiable trainer in a coordinated checkpoint. The
+in-memory state includes active return and length counters, recent episode
+statistics, optional normalization, and rollout and optimizer progress.
+The standalone ``load_checkpoint()`` path starts a fresh rollout and clears
+episode statistics.
+
 .. automodule:: embodichain.learning.rl.differentiable_trainer
    :members:
    :undoc-members:

@@ -87,3 +87,64 @@ def test_interrupted_shared_asset_write_can_be_retried(
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         prepare._write(target, b"other", sha256(b"other").hexdigest())
     assert target.read_bytes() == payload
+
+
+def test_check_config_supports_concise_refs_and_migrated_controls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "tasks/task1171"
+    for rel, content in {
+        "envs/franka.yaml": b"physics: default\n",
+        "embodiments/franka.yaml": b"robot: franka\n",
+        "execution_policies/franka.yaml": b"policy_id: p\n",
+        "task_program/program.franka.yaml": b"program_id: p\n",
+        "task_program/integration.franka.yaml": b"program_id: p\n",
+        "task.franka.yaml": (
+            b"environment:\n  component: envs/franka.yaml\n"
+            b"embodiment: embodiments/franka.yaml\n"
+            b"task_program:\n"
+            b"  program: task_program/program.franka.yaml\n"
+            b"  integration: task_program/integration.franka.yaml\n"
+            b"  execution_policy: execution_policies/franka.yaml\n"
+        ),
+    }.items():
+        p = folder / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content)
+
+    monkeypatch.setattr(prepare, "SUITE", tmp_path)
+    base_selector = sha256(b"legacy-selector").hexdigest()
+    expected = {
+        "selector": base_selector,
+        "environment": sha256((folder / "envs/franka.yaml").read_bytes()).hexdigest(),
+        "embodiment": sha256(
+            (folder / "embodiments/franka.yaml").read_bytes()
+        ).hexdigest(),
+        "execution_policy": sha256(
+            (folder / "execution_policies/franka.yaml").read_bytes()
+        ).hexdigest(),
+        "program": sha256(
+            (folder / "task_program/program.franka.yaml").read_bytes()
+        ).hexdigest(),
+        "integration": sha256(
+            (folder / "task_program/integration.franka.yaml").read_bytes()
+        ).hexdigest(),
+    }
+    migrated = {
+        "selector": {
+            "base_sha256": base_selector,
+            "sha256": sha256((folder / "task.franka.yaml").read_bytes()).hexdigest(),
+        }
+    }
+    prepare._check_config("task1171", "franka", expected, migrated)
+
+    # Fails closed if upstream manifest changes the base digest.
+    with pytest.raises(ValueError, match="Stale migrated control digest"):
+        prepare._check_config(
+            "task1171", "franka", {**expected, "selector": "0" * 64}, migrated
+        )
+
+    # Fails closed if the local migrated file is modified.
+    (folder / "task.franka.yaml").write_bytes(b"tampered: true\n")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        prepare._check_config("task1171", "franka", expected, migrated)

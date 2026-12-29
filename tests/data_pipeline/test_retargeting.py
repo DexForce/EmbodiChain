@@ -104,7 +104,27 @@ def test_bvh_uses_declared_intrinsic_channels_and_interpolates_before_fk(
         load_bvh(bvh, mapping, torch.device("cpu"))
 
 
-def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(tmp_path: Path):
+@pytest.mark.parametrize("dt,frames", [(0.03, 16), (0.0299, 15)])
+def test_bvh_ends_on_the_last_50_hz_grid_point(
+    tmp_path: Path, dt: float, frames: int
+) -> None:
+    """A 1 m/s translation ends at 0.30 s or just short of that grid point."""
+    bvh, mapping = _human(tmp_path)
+    lines = bvh.read_text().splitlines()
+    row = lines[-2].split()
+    lines[-4:] = ["Frames: 11", f"Frame Time: {dt}"]
+    for i in range(11):
+        row[0] = str(i * dt * 100)
+        lines.append(" ".join(row))
+    bvh.write_text("\n".join(lines))
+    motion = load_bvh(bvh, mapping, torch.device("cpu"))
+    np.testing.assert_allclose(motion.positions[:, 0, 0], np.arange(frames) / 50)
+
+
+@pytest.mark.parametrize("drop", [0, 2])
+def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(
+    tmp_path: Path, drop: int
+) -> None:
     bvh, mapping = _human(tmp_path)
     template = bvh.read_text().splitlines()[:-2]
     # Rotate the toe offset around a stationary ankle, independently of the pelvis.
@@ -114,21 +134,25 @@ def test_bvh_foot_orientation_is_continuous_through_a_quarter_turn(tmp_path: Pat
         i for i, line in enumerate(template) if line.startswith("JOINT left_ankle ")
     )
     template[i] = (
-        template[i].split("End Site")[0] + toe.replace("12 10 -80", "12 0 0") + " }"
+        template[i].split("End Site")[0]
+        + toe.replace("12 10 -80", f"12 0 {-drop}")
+        + " }"
     )
-    template[-2:] = ["Frames: 3", "Frame Time: 0.02"]
+    yaw = np.arange(60, 121)
+    template[-2:] = [f"Frames: {len(yaw)}", "Frame Time: 0.02"]
     ankle = FRAMES.index("left_ankle")
-    values = np.zeros((3, 6 + 3 * (len(FRAMES) + 1)))
+    values = np.zeros((len(yaw), 6 + 3 * (len(FRAMES) + 1)))
     values[:, 2] = 100
-    values[:, 6 + (ankle - 1) * 3 + 2] = [89, 90, 91]
+    values[:, 6 + (ankle - 1) * 3 + 2] = yaw
     bvh.write_text("\n".join(template + [" ".join(map(str, row)) for row in values]))
     rotations = load_bvh(bvh, mapping, torch.device("cpu")).rotations[:, ankle]
-    torch.testing.assert_close(
-        rotations[:, :, 2], torch.tensor([[0.0, 0.0, 1.0]]).expand(3, 3)
-    )
-    torch.testing.assert_close(
-        rotations[:, 1, 0], torch.deg2rad(torch.tensor([89.0, 90.0, 91.0])).sin()
-    )
+    # Yaw rotates the entire foot at fixed pitch, without inducing roll.
+    c, s = np.cos(np.deg2rad(yaw)), np.sin(np.deg2rad(yaw))
+    length = np.hypot(12, drop)
+    forward = np.column_stack((12 * c, 12 * s, np.full(len(yaw), -drop))) / length
+    normal = np.column_stack((drop * c, drop * s, np.full(len(yaw), 12))) / length
+    np.testing.assert_allclose(rotations[:, :, 0], forward, atol=1e-6)
+    np.testing.assert_allclose(rotations[:, :, 2], normal, atol=1e-6)
 
 
 def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
@@ -157,6 +181,8 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         rig.replace(ik_weights={"chest": (1.0, -1.0)}).check()
     with pytest.raises(ValueError, match="foot constraints"):
         rig.replace(leg_adjustment=-0.01).check()
+    with pytest.raises(ValueError, match="speed limit"):
+        rig.replace(rates=(3.0,), speed_limit=float("nan")).check()
     calls = []
     inspections = []
 
@@ -771,6 +797,31 @@ def test_continuous_joint_survives_contact_projection(tmp_path: Path) -> None:
     np.testing.assert_allclose(refine(narrow, pose)[0][:, 7], 2.5e-5)
 
 
+def test_projection_checks_each_stored_joint_speed() -> None:
+    """One float32 step at 0.625 exceeds the slow axis limit at 50 Hz."""
+    from embodichain.lab.sim.motion.solvers.retargeting._projection import Projector
+    from embodichain.lab.sim.motion.solvers.retargeting._recovery import (
+        project_support,
+        refine,
+    )
+
+    model = _sliding_spheres("xy", floor=False)
+    projector = Projector(model, ("y", "x"), (1.0, 2.5e-6), {})
+    poses = np.zeros((20, 9))
+    poses[:, 6] = 1
+    poses[:, 7] = np.arange(len(poses)) * 0.001
+    poses[:, 8] = 0.625
+    # The faster axis sets the overall peak and stays within its own limit.
+    fixed, _, stats = refine(projector, poses)
+    poses[:, 8] += poses[:, 7]
+    with pytest.raises(ValueError, match="speed limit.*x"):
+        refine(projector, poses)
+    # An optional support correction must leave the feasible clip available.
+    assert project_support(projector, poses, fixed, 0, len(fixed)) is None
+    assert stats["peak_joint_speed"] == pytest.approx(0.05, abs=1e-6)
+    np.testing.assert_array_equal(fixed[:, 8], 0.625)
+
+
 def test_compact_fortran_archive_is_shared_by_training_and_retargeting(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -913,6 +964,34 @@ def test_bvh_cache_uses_one_calibration_and_rejects_changed_input(
     assert not job.result.exists()
 
 
+def _benchmark_rig(path: Path, roll: float = 0.0) -> RetargetRig:
+    """One chest hinge and two ground pads with independently calibrated axes."""
+    links = []
+    for name in FRAMES:
+        foot = name.endswith("_ankle")
+        pad = ""
+        if foot or name in ("pelvis", "chest"):
+            pad = '<collision><geometry><sphere radius="0.02"/></geometry></collision>'
+        links.append(f'<link name="{name}">{pad}</link>')
+        if name != "pelvis":
+            y = (0.1 if name.startswith("left") else -0.1) if foot else 0
+            z = -0.98 if foot else 0.2 if name == "chest" else 0
+            kind = "continuous" if name == "chest" else "fixed"
+            links.append(
+                f'<joint name="{name}" type="{kind}"><parent link="pelvis"/><child link="{name}"/>'
+                f'<origin xyz="0 {y} {z}" rpy="{roll if name == "chest" else 0} 0 0"/></joint>'
+            )
+    path.write_text('<robot name="test">' + "".join(links) + "</robot>")
+    return RetargetRig(
+        asset=path,
+        joints=("chest",),
+        rest=(0.0,),
+        root="pelvis",
+        frames=dict(zip(FRAMES, FRAMES)),
+        speed_limit=1.0,
+    )
+
+
 def test_benchmark_pools_whole_clips_and_calibrates_chest_axes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -922,26 +1001,7 @@ def test_benchmark_pools_whole_clips_and_calibrates_chest_axes(
         # The two chest frames differ by a fixed quarter-turn. Root yaw
         # makes left and right multiplication by this offset distinguishable.
         path = tmp_path / f"{label}.urdf"
-        links = []
-        for name in FRAMES:
-            pad = '<collision><geometry><sphere radius="0.02"/></geometry></collision>'
-            links.append(f'<link name="{name}">{pad}</link>')
-            if name != "pelvis":
-                z = -0.98 if name.endswith("_ankle") else 0
-                kind = "continuous" if name == "chest" else "fixed"
-                links.append(
-                    f'<joint name="{name}" type="{kind}"><parent link="pelvis"/><child link="{name}"/>'
-                    f'<origin xyz="0 0 {z}" rpy="{roll if name == "chest" else 0} 0 0"/></joint>'
-                )
-        path.write_text('<robot name="test">' + "".join(links) + "</robot>")
-        rig = RetargetRig(
-            asset=path,
-            joints=("chest",),
-            rest=(0.0,),
-            root="pelvis",
-            frames=dict(zip(FRAMES, FRAMES)),
-            speed_limit=1.0,
-        )
+        rig = _benchmark_rig(path, roll)
         poses = np.zeros((9, 8), np.float32)
         poses[:, 2] = 1
         poses[:, 5:7] = [np.sin(0.3), np.cos(0.3)]
@@ -965,3 +1025,75 @@ def test_benchmark_pools_whole_clips_and_calibrates_chest_axes(
     assert values[2:7] == ["0.00", "0.00", "22.22", "120.00", "200.00"]
     assert values[9:12] == ["0.00", "83.33", "0.00"]
     assert rows[-1].split(" | ")[6:8] == ["200.00", "3"]
+
+
+def test_retargeting_ablation_preserves_external_fit_and_counts_missing_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The external chest angle must survive repairs even when input order differs."""
+    from argparse import Namespace
+    from embodichain.lab.sim.motion.solvers.retargeting import _ik
+    from scripts.benchmark.robotics import motion_retargeting_ablation as ablation
+
+    rig = _benchmark_rig(tmp_path / "robot.urdf")
+    monkeypatch.setattr(ablation, "load_retarget_rig", lambda *args, **kwargs: rig)
+
+    # Only replace the Newton fit. Exercise real FK, contact repair and scoring.
+    class Seed:
+        def __init__(self, *args):
+            pass
+
+        def solve(self, seed, goals):
+            return seed
+
+    monkeypatch.setattr(_ik, "PoseFitter", Seed)
+    poses = np.zeros((9, 8), np.float32)
+    poses[:, 0] = 4.5
+    poses[:, 2] = poses[:, 6] = 1
+    MotionLibrary(
+        poses, np.zeros((9, 7)), [3, 3, 3], ["a", "b", "c"], rig.joints, 50
+    ).save_npz(tmp_path / "motion.npz")
+    external = poses[:6].copy()
+    external[:, 7] = 0.2
+    external[:3, 2] -= 0.1
+    path = tmp_path / "external.npz"
+    MotionLibrary(
+        external, np.zeros((6, 7)), [3, 3], ["b", "a"], rig.joints, 50
+    ).save_npz(path)
+    out = tmp_path / "out"
+    ablation.run_all_benchmarks(
+        Namespace(
+            source=tmp_path,
+            source_profile="source",
+            target_profile="target",
+            source_urdf=None,
+            target_urdf=None,
+            bvh_map=None,
+            candidate=path,
+            output=out,
+            device="cpu",
+            batch_frames=4,
+        )
+    )
+    audit = json.loads((out / "failures.json").read_text())
+    assert audit["common"] == ["a", "b"]
+    assert list(audit["failures"]["external_repaired"]) == ["c"]
+    assert not audit["failures"]["embodi_full"]
+    for label in ("embodi_initial", "embodi_full"):
+        with np.load(out / label / "motion.npz") as data:
+            np.testing.assert_allclose(data["qpos"], poses, atol=1e-6)
+    with np.load(out / "external_initial" / "motion.npz") as data:
+        np.testing.assert_array_equal(data["qpos"], np.roll(external, 3, axis=0))
+    with np.load(out / "external_repaired" / "motion.npz") as data:
+        expected = poses[:6].copy()
+        expected[:, 7] = 0.2
+        np.testing.assert_allclose(data["qpos"], expected, atol=1e-6)
+    rows = (out / "report.md").read_text().splitlines()
+    header = next(r for r in rows if r.startswith("| Stage | Clip |")).split(" | ")
+    floor = {
+        row[1]: row[header.index("Floor mm")]
+        for line in rows
+        if line.startswith("| external_initial | ")
+        if (row := line.split(" | "))[1] in audit["common"]
+    }
+    assert floor == {"a": "0.000", "b": "100.000"}

@@ -1,17 +1,11 @@
 program_id: robotwin_open_microwave
-instruction: 'There is a silver microwave at the far side of the table, slightly left of the middle, with its door
-  facing the robot. The door is hinged on its left side and is already ajar: its free right edge stands a few centimetres
-  off the microwave. Use the right arm only, with the hand half open. Slide the hand onto the free edge of the door
-  so that one finger is behind the door, then swing the door further open about its hinge, gradually, until it is
-  clearly open, about 60 degrees from closed. Keep the hand at the door edge at the end.'
-targets: {}
+instruction: 'There is a silver microwave at the far side of the table, slightly left of the middle, with its door facing the robot. The door is hinged on its left side and is already ajar: its free right edge stands a few centimetres off the microwave. Use the right arm only, with the hand half open. Slide the hand onto
+  the free edge of the door so that one finger is behind the door, then swing the door further open about its hinge, gradually, until it is clearly open, about 60 degrees from closed. Keep the hand at the door edge at the end.'
 program:
   segment: swing_door_open
   steps:
-    registered:
-      call_id: simulation.move_end_effector
-      arguments:
-        target: door_open_arc
+    move_end_effector:
+      target: door_open_arc
       resources:
         primary: right
   validators:

@@ -21,7 +21,9 @@ from .._storage.checkpoint import (
 from .._storage.identity import (
     identity,
     motion_identity,
+    training_motion,
     verify_deployment,
+    verify_motion,
 )
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from .._storage.metadata import (
@@ -84,8 +86,10 @@ def evaluate_world_model(
     gym["num_envs"] = num_envs
     env = build_measured_env(gym, config)
     try:
-        env.reset(seed=seed)
         verify_deployment(saved, identity(env))
+        if motion_path is None:
+            verify_motion(env.motion, training_motion(saved))
+        env.reset(seed=seed)
         model, policy, replay = load_prediction(
             env, saved, collect_steps=collect_steps, seed=seed
         )

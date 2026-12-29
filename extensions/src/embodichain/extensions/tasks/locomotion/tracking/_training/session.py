@@ -21,40 +21,57 @@ from __future__ import annotations
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import datetime, timezone
+from functools import cached_property, partial
 from pathlib import Path
-import resource
 import time
 from typing import Any
 from uuid import uuid4
 
 import torch
+
 from embodichain.extensions.models.policy import (
     motion_tracking as motion_tracking,
 )  # Register the policy.
-from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainerCfg
-from embodichain.learning.rl.policies import build_policy
+from embodichain.learning.dynamics import (
+    OnlineModelBasedLoop,
+    OnlineModelBasedSchedule,
+    OnlineModelBasedScheduleCfg,
+)
+from embodichain.learning.rl.differentiable_trainer import (
+    DifferentiableTrainer,
+    DifferentiableTrainerCfg,
+)
+from embodichain.learning.rl.runtime import build_learning_policy_runtime
 
-from embodichain.learning.rl.env import build_learning_env
-from ..motion_model import MotionModelStart, model_error_weights, replay_motion_starts
-from .learning.symmetry import actor_reflection
-from .learning.execution import CyclePipeline
-from .practice import Practice, mirror_pairs
 from .._config import Deployment
+from .._storage.checkpoint import (
+    TrackingCheckpoints,
+    RunMetadata,
+    TrackingStreams,
+    evaluation_weights,
+    save_weights,
+)
 from .._storage.identity import training_identity
-from .learning.online import OnlineWorld, build_algorithm
-from .learning.method import TrackingMethod
+from .._storage.metadata import TrainingLog, write_run_metadata
 from .._world import (
+    build_measured_env,
     build_model,
     build_replay,
-    build_measured_env,
-    measure,
-    publish,
-    sample_transition,
     exploration_generator,
 )
+from ..motion_model import model_error_weights, replay_motion_starts
+from .collector import TrackingCollector
+from .learning.method import TrackingMethod
+from .learning.online import (
+    TrackingUpdates,
+    TrainingClock,
+    build_algorithm,
+    build_fitter,
+)
+from .learning.symmetry import actor_reflection
+from .pipeline import TrackingPipeline
+from .practice import Practice, actor_for, mirror_pairs
 from .loop import run_loop, save_json
-from .._storage.checkpoint import TrackingCheckpoints
-from .._storage.metadata import TrainingLog, write_run_metadata
 
 __all__: list[str] = []
 
@@ -70,19 +87,16 @@ def trainer_config(flow: dict) -> DifferentiableTrainerCfg:
     )
 
 
-def _optimizer_steps(optimizer: torch.optim.Optimizer) -> dict[str, int]:
-    """Read actual Adam step ranges, including restored optimizer history."""
-    steps = [
-        int(state["step"]) for state in optimizer.state.values() if "step" in state
-    ]
-    return {
-        "minimum": min(steps, default=0),
-        "maximum": max(steps, default=0),
-        "parameters_with_state": len(steps),
-    }
+def algorithm_config(block: dict, *, max_step_reward: float | None) -> dict:
+    """Apply an optional task-derived return bound without editing the recipe."""
+    if max_step_reward is None:
+        return block
+    cfg = block["cfg"]
+    limit = max_step_reward / (1.0 - cfg["gamma"])
+    return dict(block, cfg=dict(cfg, value_upper_bound=limit))
 
 
-class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
+class TrackingSession:
     """One measured-model and policy training session for all deployments."""
 
     def __init__(
@@ -95,8 +109,6 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
     ) -> None:
         self.invocation_started = time.perf_counter()
         self.invocation_started_at = datetime.now(timezone.utc).isoformat()
-        self.sampled_peak_process_gpu_bytes = 0
-        self.sampled_peak_device_used_bytes = 0
         self.output = output
         self.config = config
         self.workflow = config["workflow"]
@@ -108,17 +120,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         self.training_s = 0.0
         self.restore_seconds = 0.0
         self.resume_checkpoint: Path | None = None
-        self.environment_metadata: str | None = None
-        self.invalid_transitions = 0
-        self.latest_collection = {}
         self.output.mkdir(parents=True, exist_ok=True)
-        self._stream = None
+        self.wm_source_digests: tuple[str | None, ...] = ()
         self._saved_policy: Path | None = None
         flow = self.workflow
         self.env = build_measured_env(gym, flow)
-        self.imagined = None
-        self._cycles: CyclePipeline | None = None
-        self._target = flow["collections"]
+        self.runtime = None
+        self.pipeline = None
         try:
             if corpus is not None:
                 corpus.train.verify(
@@ -129,6 +137,17 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     self.env.curriculum.set_mirror_pairs(mirror_pairs(corpus.train))
             self.env.reset(seed=flow["seed"])
             self._setup_learning(corpus.train.sources if corpus is not None else ())
+            self.log = TrainingLog(
+                output,
+                self.env.device,
+                self.schedule,
+                self.trainer,
+                self.phase_times,
+                kind=flow["kind"],
+                log_every=flow["log_every"],
+                started=self.invocation_started,
+                started_at=self.invocation_started_at,
+            )
             self.identity = training_identity(
                 self.env,
                 gym,
@@ -140,10 +159,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             )
             self.construction_seconds = time.perf_counter() - self.invocation_started
             if resume is not None:
-                self.restore(resume)
-            # Restoring resets all process-local CUDA graphs. Count warmup
-            # from this invocation, even if the saved policy is advanced.
-            self._pipeline_start = self.schedule.policy_updates + 16
+                self._restore(resume)
         except BaseException:
             self.close()
             raise
@@ -157,7 +173,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                     f"Policy {name} differs from the motion task: {configured} != {value}"
                 )
 
-    def _setup_learning(self, sources: tuple[str, ...] = ()) -> None:
+    def _setup_learning(self, sources: tuple[str, ...]) -> None:
         """Preserve the recipe's random draw order independently of the simulator."""
         self.learning = TrackingMethod(self.workflow)
         block = deepcopy(self.config["policy"])
@@ -180,207 +196,287 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self.paired_generators["exploration"] = exploration_generator(
                 e.device, flow["seed"]
             )
-        self.practice = Practice(self, sources)
+        self.practice = Practice(flow, e, sources)
         self.phase_times["screen"] = 0.0
         if flow["method"]["symmetry"]["average_actor"]:
             block["cfg"]["reflection"] = actor_reflection(
                 e.task, e.profile.reflection()
             )
-        self.imagined = build_learning_env(
-            "MotionTrackingModelRL",
-            num_envs=batch,
-            device=e.device,
+        env_config = dict(
             horizon=flow["horizon"],
-            compile_mode=flow["execution"]["compile_mode"],
+            compile_mode=self.compile_mode,
             observation_noise=e.motion_cfg.observation_noise,
             actor_geometry=flow["execution"]["actor_geometry"],
             adjoint_clip=flow["method"]["adjoint_clip"],
-            model=self.model,
-            motion=e.motion,
-            task=e.task,
-            actor_cost=flow["method"]["actor_cost"],
-            profile=e.profile,
-            start_provider=self._sample_starts,
         )
-        self._build_policy(block, self.imagined)
+        replay, starts = self.replay, self.paired_generators.get("starts")
+        bank, schedule = self.practice.starts, self.schedule
+
+        def sample_starts():
+            start = replay_motion_starts(
+                replay, batch, e.task, e.motion, generator=starts
+            )
+            return start if bank is None else bank.mix(start, schedule.policy_updates)
+
+        self.runtime = build_learning_policy_runtime(
+            {
+                "trainer": {
+                    "learning_env": {"name": "MotionTrackingModelRL", "cfg": env_config}
+                },
+                "policy": block,
+            },
+            device=e.device,
+            num_envs=batch,
+            resources=dict(
+                model=self.model,
+                motion=e.motion,
+                task=e.task,
+                start_provider=sample_starts,
+                actor_cost=flow["method"]["actor_cost"],
+                profile=e.profile,
+            ),
+        )
+        self.imagined, self.policy = self.runtime.env, self.runtime.policy
+        block = algorithm_config(
+            self.config["algorithm"],
+            max_step_reward=(
+                e.task.max_step_reward if flow["method"]["bound_critic"] else None
+            ),
+        )
+        algorithm = build_algorithm(block, self.policy, e.device)
         self.learning.bind(
             self.env,
             self.policy.actor,
-            self.algorithm,
-            self.learner,
+            algorithm,
+            self.fitter.learner,
             self.replay,
         )
         if self.compile_mode is not None:
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
-        self.bind_imagination(trainer_config(flow), self.imagined)
+        self.trainer = DifferentiableTrainer(
+            trainer_config(flow), self.imagined, self.policy, algorithm
+        )
         self.policy.train()
-        if flow.get("lagged_actor"):
-            self._cycles = CyclePipeline(
-                self.policy.actor, e.device, flow["execution"]["overlap_collection"]
-            )
-
-    def _sample_starts(self) -> MotionModelStart:
-        start = replay_motion_starts(
+        collection = self.practice.collection
+        self.select_actor = select = partial(
+            actor_for, self.policy.actor, self.learning.ema
+        )
+        self.collector = TrackingCollector(
+            e,
+            self.policy,
             self.replay,
-            self.workflow["learning_batch"],
-            self.env.task,
-            self.env.motion,
-            generator=self.paired_generators.get("starts"),
-        )
-        starts = self.practice.starts
-        return (
-            start if starts is None else starts.mix(start, self.schedule.policy_updates)
+            flow,
+            self.paired_generators.get("exploration"),
+            self.learning.tied,
+            actions=lambda obs, action: collection.actions(
+                obs, action, schedule.policy_updates, select
+            ),
+            record=lambda before, step: collection.record(
+                before, step, schedule.policy_updates
+            ),
         )
 
-    def _build_policy(self, block: dict, env: Any) -> None:
-        self.policy = build_policy(
-            block, env.single_observation_space, env.single_action_space, env.device
+        ema = flow["method"]["ema"]
+        timed = flow.get("wm_switch_seconds") or (
+            ema["enabled"] and (ema["start_seconds"] or ema["half_life_seconds"])
         )
-        algorithm = self.config["algorithm"]
-        if self.workflow["method"]["bound_critic"]:
-            cfg = algorithm["cfg"]
-            limit = env.task.max_step_reward / (1.0 - cfg["gamma"])
-            algorithm = dict(algorithm, cfg=dict(cfg, value_upper_bound=limit))
-        self.algorithm = build_algorithm(algorithm, self.policy, env.device)
+        self.wall_clock = TrainingClock(self.invocation_started) if timed else None
+        self.updates = TrackingUpdates(
+            self.trainer,
+            self.fitter,
+            self.learning,
+            self.schedule,
+            flow["method"]["world_model"]["norm_update_every"],
+            self.phase_times,
+            self.first_call_seconds,
+            wall_clock=self.wall_clock,
+        )
+        self.online = OnlineModelBasedLoop(
+            self.schedule,
+            collect=self.collect,
+            update_model=self.updates.update_model,
+            update_policy=self.updates.update_policy,
+        )
+
+        self.pipeline = TrackingPipeline(
+            flow,
+            self.collector,
+            self.online,
+            self.updates,
+            self.practice,
+            self.phase_times,
+        )
 
     def _build_world(self) -> None:
         """Bind calibration, replay and learning dimensions from the measured world."""
         e = self.env
         self.model = build_model(e, self.workflow["method"]["world_model"])
-        self.setup_world(
-            error_weights=model_error_weights(e.profile.model_weights, e.device),
-            replay=build_replay(
-                e,
-                self.model,
-                capacity=self.workflow["buffer_steps"],
-                seed=self.workflow["seed"],
+        flow = self.workflow
+        self.compile_mode = flow["execution"]["compile_mode"]
+        self.replay = build_replay(
+            e, self.model, capacity=flow["buffer_steps"], seed=flow["seed"]
+        )
+        self.fitter = build_fitter(
+            self.model,
+            flow,
+            model_error_weights(e.profile.model_weights, e.device),
+            e.device,
+        )
+        self.phase_times = dict.fromkeys(
+            (
+                "collect",
+                "wm",
+                "apg",
+                "policy_rollout_actor",
+                "critic",
+                "checkpoint",
+                "evaluation",
+            ),
+            0.0,
+        )
+        self.first_call_seconds: dict[str, float] = {}
+        self.schedule = OnlineModelBasedSchedule(
+            OnlineModelBasedScheduleCfg(
+                warmup_updates=flow.get("warmup_updates", 0),
+                updates_per_collect=flow["updates_per_collect"],
+                model_updates_per_cycle=flow["wm_batches"],
+                model_only_cycles=flow.get("wm_only_cycles", 0),
+                switch_cycle=flow.get("wm_switch_cycle", 0),
+                switch_seconds=flow.get("wm_switch_seconds", 0.0),
+                later_model_updates=flow.get("wm_batches_after_switch", 0),
+            ),
+            metric_names=("wm", "apg"),
+        )
+
+    def execution_report(self) -> dict:
+        return dict(
+            self.updates.execution_report(
+                self.env.device, self.env.motion_cfg.compile_mode
+            ),
+            overlapped_collections=self.pipeline.overlapped,
+            actor_step=self.imagined.actor_step_status,
+        )
+
+    def evaluation_weights(self) -> dict[str, Any]:
+        """Export the evaluation actor and buffers without mutating the live policy."""
+        ema = self.learning.ema
+        return evaluation_weights(
+            self.policy.state_dict(),
+            self.workflow["method"],
+            ema.state_dict() if ema is not None else None,
+            self.trainer.num_updates,
+            self.trainer.num_skipped_updates,
+            self.practice.snapshots.state_dict(),
+        )
+
+    def _run_metadata(self) -> RunMetadata:
+        return RunMetadata(
+            method=self.method,
+            run_id=self.run_id,
+            num_updates=self.trainer.num_updates,
+            identity=self.identity,
+            wm_source_digests=self.wm_source_digests,
+            config=self.config,
+            schedule=self.schedule.state_dict(),
+            gym_config=self.gym_config,
+            execution=self.execution_report(),
+        )
+
+    @cached_property
+    def checkpoints(self) -> TrackingCheckpoints:
+        """Bind state participants only when saving or restoring training."""
+        return TrackingCheckpoints(
+            trainer=self.trainer,
+            learner=self.fitter.learner,
+            schedule=self.schedule,
+            sampler=self.env.start_sampler,
+            ema=self.learning.ema,
+            lessons=dict(
+                practice=self.practice,
+                wall_clock=self.wall_clock,
+                course=self.env.curriculum,
+                starts=self.practice.starts,
+                archive=self.learning.archive,
+                pipeline=self.pipeline if self.workflow.get("lagged_actor") else None,
+            ),
+            streams=TrackingStreams(
+                device=self.env.device,
+                replay=self.replay.generator,
+                imagination=self.imagined.generator,
+                paired=self.paired_generators,
+                environment_states=self.env.generator_states,
+                get_generator=self.env.get_generator,
             ),
         )
 
-    @torch.no_grad()
-    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
-        """Publish one queued or freshly collected row and update normalization."""
-        start = time.perf_counter()
-        if self.compile_mode is not None:
-            torch.compiler.cudagraph_mark_step_begin()
-        queue = self._cycles.pending if self._cycles else None
-        if queue:
-            obs, before, step = queue.popleft()
-        else:
-            before = self.env.capture_transition_start()
-            obs = self.env.policy_observation()
-            step = None
-        self.policy.update_actor_normalization(obs)
-        if self.learning.tied is not None:
-            self.learning.tied.normalize(self.policy.actor)
-        collection = self.practice.collection
-        if step is None:
-            actor = self.policy.actor
-            if self._cycles and self._cycles.deferred:
-                # A durable boundary interrupted prefetch. Keep using the frozen
-                # weights and statistics for the rest of that cycle.
-                actor = self._cycles.actor
-                self._cycles.deferred -= 1
-            action = collection.actions(self, obs, actor(obs))
-            step = measure(
-                self.env,
-                self.replay,
-                before,
-                action,
-                self.workflow,
-                self.paired_generators.get("exploration"),
-                before_publish=before_publish,
+    def checkpoint(self, path: Path) -> None:
+        started = time.perf_counter()
+        if self.pending_collections:
+            raise RuntimeError(
+                "Publish queued physical transitions before checkpointing"
             )
-        else:
-            publish(self.env, self.replay, before, step)
-        collection.record(before, step, self.schedule.policy_updates)
-        self.invalid_transitions += int((~step.extras["usable"]).sum())
-        self.latest_collection = {
-            "step_reward": step.reward.mean(),
-            "terminated_fraction": step.terminated.float().mean(),
-            "invalid_transitions": self.invalid_transitions,
-        }
+        self.checkpoints.checkpoint(
+            path,
+            self._run_metadata(),
+            best=self.best,
+            training_s=self.training_s,
+            invalid_transitions=self.collector.invalid_transitions,
+        )
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def _restore(self, path: Path) -> None:
+        """Reset the measured environment only after recovering all random streams."""
+        started = time.perf_counter()
+        if self.replay.size or self._saved_policy is not None:
+            raise RuntimeError("Resume requires a fresh tracking session")
+        run = self.checkpoints.restore(path, self.identity)
+        self.training_s = run.training_s
+        self.run_id = run.run_id
+        self.method = run.method
+        self.workflow["source_preset"] = run.source_preset
+        self.best = run.best
+        self.wm_source_digests = run.wm_source_digests
+        self.collector.invalid_transitions = run.invalid_transitions
+        if self.env.curriculum is not None:
+            self.env.curriculum.set_progress(self.schedule.policy_updates)
+        self.env.reset()
+        self.restore_seconds = time.perf_counter() - started
+        self.resume_checkpoint = path.resolve()
+
+    def snapshot(self) -> dict:
+        return self._run_metadata().snapshot(
+            self.evaluation_weights(),
+            skipped=self.trainer.num_skipped_updates,
+            snapshots=self.practice.snapshots.state_dict(),
+        )
+
+    def save_policy(self, path: Path) -> None:
+        """Write the actor selected by the live evaluation recipe."""
+        started = time.perf_counter()
+        save_weights(path, self.snapshot())
+        self.phase_times["checkpoint"] += time.perf_counter() - started
+
+    def initialize_world(
+        self,
+        *,
+        on_prefill: Callable[[], None] | None = None,
+        on_warmup: Callable[[dict[str, float]], None] | None = None,
+    ) -> None:
+        """Refill only the missing rows without spending restored online credit."""
+        self.online.prepare(
+            max(0, self.workflow["prefill_steps"] - self.replay.size),
+            on_prefill=on_prefill,
+            on_warmup=on_warmup,
+        )
+
+    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
+        """Time one collection, waiting for any replay reader before publishing."""
+        start = time.perf_counter()
+        count = self.collector.collect(before_publish=before_publish)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("collect", elapsed)
         self.phase_times["collect"] += elapsed
-        return self.env.num_envs
-
-    @property
-    def pending_collections(self) -> int:
-        """Rows whose simulator state must not be saved before publication."""
-        return len(self._cycles.pending) if self._cycles else 0
-
-    def _lookahead(self) -> tuple[int, int]:
-        """Return prefetch and deferred counts for one frozen actor version."""
-        cfg = self.workflow
-        rate = self.schedule.cfg.updates_per_collect
-        credit = self.schedule.credit + rate
-        if credit < 1.0 - 1e-12 or self.schedule.policy_updates < self._pipeline_start:
-            return 0, 0
-        index = self.index + 1
-        # Mirror the schedule's floating-point addition order. A closed
-        # form can overshoot the next update by one row near the tolerance.
-        credit = max(0.0, credit - 1.0)
-        group = 0
-        while index + group < self._target and credit < 1.0 - 1e-12:
-            group += 1
-            credit += rate
-        # Near hand-in stop speculating without changing policy lag or dtype.
-        if (
-            time.perf_counter() + 15 >= self.practice.deadline
-            or self.practice.needs_current_evidence(self.schedule.policy_updates + 1)
-        ):
-            return 0, group
-        count = group
-        # Policy-only snapshots do not serialize simulator or sampler state.
-        for key in ("checkpoint_every", "eval_every"):
-            period = cfg[key]
-            if period:
-                count = min(count, (-index) % period)
-        first = cfg.get("first_eval")
-        if first and first >= index:
-            count = min(count, first - index)
-        return count, group - count
-
-    @torch.no_grad()
-    def _prefetch(self, cycles: CyclePipeline, count: int) -> None:
-        """Advance only the physical environment. No replay or learner writes."""
-        start = time.perf_counter()
-        for _ in range(count):
-            before = self.env.capture_transition_start()
-            obs = self.env.policy_observation()
-            step = sample_transition(
-                self.env,
-                before,
-                cycles.actor(obs),
-                self.workflow,
-                self.paired_generators["exploration"],
-            )
-            # Gym and action managers can reuse buffers on the next step.
-            # Keep the packed states and copy all borrowed output vectors.
-            step = step._replace(
-                control=step.control.clone(),
-                policy_action=step.policy_action.clone(),
-                reward=step.reward.clone(),
-                terminated=step.terminated.clone(),
-                truncated=step.truncated.clone(),
-            )
-            cycles.pending.append((obs, before, step))
-        self.phase_times["collect"] += time.perf_counter() - start
-
-    def _cycle(self, cycles: CyclePipeline, count: int, deferred: int) -> dict:
-        # Consume the current row before the worker starts reading the ring.
-        committed = self.collect()
-        cycles.snapshot(self.policy.actor)
-        cycles.deferred = deferred
-        if not count:
-            return self.advance(collected_count=committed)
-        if self.env.curriculum is not None:
-            self.env.curriculum.set_progress(self.schedule.policy_updates + 1)
-        return cycles.run(
-            lambda: self.advance(collected_count=committed),
-            lambda: self._prefetch(cycles, count),
-        )
+        return count
 
     @property
     def index(self) -> int:
@@ -388,14 +484,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         return self.schedule.iterations
 
     def record_step(self, record: dict, stream: Any, *, final: bool) -> None:
-        self._stream = stream
-        record.update(
-            elapsed_seconds=time.perf_counter() - self.online_start,
-            allocated_bytes=torch.cuda.memory_allocated(),
-            reserved_bytes=torch.cuda.memory_reserved(),
-        )
-        self.record("online", record)
-
+        self.log.online(record, stream)
         interval = self.workflow["snapshot_every"]
         if final or (interval and self.index % interval == 0):
             self._export_policy()
@@ -408,27 +497,40 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             self._saved_policy = checkpoint
         return checkpoint
 
+    @property
+    def pending_collections(self) -> int:
+        """Simulated rows awaiting publication to replay."""
+        return self.pipeline.pending_collections
+
     def update(self) -> dict:
         previous = self.schedule.policy_updates
-        self.practice.before(self)
-        cycles = self._cycles
-        count, deferred = self._lookahead() if cycles else (0, 0)
-        stats = (
-            self._cycle(cycles, count, deferred)
-            if cycles and (count or deferred)
-            else self.advance()
+        self.imagined.actor_cost.failure_weight = self.practice.failure_weight(previous)
+        self.learning.update_rates(
+            self.schedule, boost=self.practice.learning_rate_multiplier(previous)
         )
-        if cycles:
-            # Curriculum evidence follows the simulator. Physical steps
-            # count only published rows until the pending group drains.
+        elapsed = (
+            self.wall_clock.elapsed(time.perf_counter()) if self.wall_clock else None
+        )
+        stats = self.pipeline.step(elapsed_seconds=elapsed)
+        if self.workflow.get("lagged_actor"):
             stats["physical/executed_steps"] = (
                 self.schedule.physical_transitions
                 + self.pending_collections * self.env.num_envs
             )
         if previous != self.schedule.policy_updates:
-            self.practice.after(self, stats)
+            screen = self.practice.after(
+                self.schedule.policy_updates,
+                skipped=bool(stats.get("apg/skipped_update", 0)),
+                pending=self.pending_collections,
+                select=self.select_actor,
+                model=self.model,
+            )
+            if screen is not None:
+                self.phase_times["screen"] += screen["seconds"]
+                self.log.record("screen", screen)
         if (
             self.env.curriculum is not None
+            and not self.pending_collections
             and self.index % self.workflow["log_every"] == 0
         ):
             stats.update(
@@ -439,7 +541,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             )
         return dict(
             **stats,
-            **{k: float(v) for k, v in self.latest_collection.items()},
+            **{k: float(v) for k, v in self.collector.latest_collection.items()},
             physical_steps=self.schedule.physical_transitions,
             imagined_steps=self.trainer.global_step,
             wm_updates=self.schedule.model_updates,
@@ -455,13 +557,13 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         )
         elapsed = time.perf_counter() - started
         self.phase_times["evaluation"] += elapsed
-        self.record(
+        self.log.record(
             "evaluation", {"seconds": elapsed, "metrics": evaluation["metrics"]}
         )
         return evaluation
 
     def _prepare_online(self) -> None:
-        self.environment_metadata = write_run_metadata(
+        self.log.environment_metadata = write_run_metadata(
             self.output,
             invocation_started_at=self.invocation_started_at,
             config=dict(self.workflow, amp=self.policy.cfg.amp_bfloat16),
@@ -471,33 +573,12 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             device=self.env.device,
             resume_checkpoint=self.resume_checkpoint,
         ).name
-        config = self.workflow
-        self.run_start = time.perf_counter()
-        self.record(
-            "constructed",
-            {
-                "construction_seconds": self.construction_seconds,
-                "restore_seconds": self.restore_seconds,
-            },
+        self.log.start(self.construction_seconds, self.restore_seconds)
+        self.initialize_world(
+            on_prefill=lambda: self.log.prefilled(self.collector.latest_collection),
+            on_warmup=self.log.warmed,
         )
-        self.initialize_world()
-        self.record(
-            "prefill",
-            {
-                **{k: float(v) for k, v in self.latest_collection.items()},
-                "seconds": time.perf_counter() - self.run_start,
-            },
-        )
-        warmup_started = time.perf_counter()
-        while self.schedule.warmup_updates < config["warmup_updates"]:
-            values = self.schedule.warmup(self.update_model)
-            if (
-                self.schedule.warmup_updates % 25 == 0
-                or self.schedule.warmup_updates == config["warmup_updates"]
-            ):
-                self.record("model_warmup", values)
-        self.warmup_seconds = time.perf_counter() - warmup_started
-        self.online_start = time.perf_counter()
+        self.log.start_online()
 
     def run(
         self,
@@ -508,7 +589,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
         max_wall_seconds: float | None = None,
     ) -> dict:
         config = self.workflow
-        self._target = target
+        self.pipeline.target = target
         start = self.invocation_started if started_at is None else started_at
         if self.wall_clock is not None:
             self.wall_clock.started = start
@@ -519,7 +600,7 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
             common = run_loop(
                 self,
                 self.output,
-                self.config,
+                self._run_metadata().fields()["config"],
                 target=target,
                 started_at=started_at,
                 max_wall_seconds=max_wall_seconds,
@@ -534,51 +615,31 @@ class MotionTraining(OnlineWorld, TrackingCheckpoints, TrainingLog):
                 prepare_online=self._prepare_online,
             )
         finally:
-            self._stream = None
+            self.log.stream = None
         result = {
             **common,
-            "kind": config["kind"],
+            **self.log.summary(self.learning.optimizers),
             "practice": {
                 k: v for k, v in self.practice.state_dict().items() if k != "snapshots"
             },
-            "invocation_started_at": self.invocation_started_at,
-            "environment_metadata": self.environment_metadata,
-            "counters": self.schedule.state_dict(),
-            "imagined_transitions": self.trainer.global_step,
-            "phase_seconds": self.phase_times,
             "execution": self.execution_report(),
-            "optimizer_steps": {
-                "world_model": _optimizer_steps(self.learner.optimizer),
-                "actor": _optimizer_steps(self.algorithm.optimizer),
-                "critic": _optimizer_steps(self.algorithm.critic_optimizer),
-            },
             "first_call_seconds": self.first_call_seconds,
-            "peak_allocated_bytes": torch.cuda.max_memory_allocated(),
-            "peak_reserved_bytes": torch.cuda.max_memory_reserved(),
-            "process_peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-            * 1024,
-            "run_seconds": time.perf_counter() - self.run_start,
-            "warmup_seconds": self.warmup_seconds,
             "construction_seconds": self.construction_seconds,
             "restore_seconds": self.restore_seconds,
-            "resources_at_end": self.resource_usage(),
-            "sampled_peak_process_gpu_bytes": self.sampled_peak_process_gpu_bytes
-            or None,
-            "sampled_peak_device_used_bytes": self.sampled_peak_device_used_bytes,
-            "timing_scope": "Current invocation's host elapsed wall time; learner scalar metrics synchronize updates. APG contains policy_rollout_actor and critic. Construction and first calls include lazy runtime/kernel initialization. Group metrics by invocation_started_at to combine resumed runs.",
-            "memory_scope": "Torch peaks cover this invocation. Process GPU usage includes native allocations from nvidia-smi; device usage includes other processes. Sampled maxima cover phase/log boundaries, not every allocation.",
             "replay_bytes": self.replay.allocated_bytes,
-            "invalid_transitions": self.invalid_transitions,
+            "invalid_transitions": self.collector.invalid_transitions,
         }
         save_json(self.output / "result.json", result)
-        self.record("completed", result)
+        self.log.record("completed", result)
         return result
 
     def close(self) -> None:
-        if self._cycles is not None:
-            self._cycles.close()
-        if self._pipeline is not None:
-            self._pipeline.close()
-        if self.imagined is not None:
-            self.imagined.close()
-        self.env.close()
+        try:
+            try:
+                if self.pipeline is not None:
+                    self.pipeline.close()
+            finally:
+                if self.runtime is not None:
+                    self.runtime.close()
+        finally:
+            self.env.close()

@@ -297,7 +297,7 @@ def test_paired_direction_draws_preserve_other_sources_and_resume(env):
             collections=100,
             updates_per_collect=1,
         )
-        starts = Practice(SimpleNamespace(env=env, workflow=workflow)).starts
+        starts = Practice(workflow, env).starts
         for pool in ("exam", "practice"):
             starts.banks[pool].insert(_starts(env, [0, 7]))
         return starts

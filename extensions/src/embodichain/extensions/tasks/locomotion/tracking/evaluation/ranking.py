@@ -18,6 +18,7 @@ def _outcomes(report: dict, screen: dict) -> tuple[dict[str, int], set[str]]:
     motion = screen.get("motion_digest")
     if (
         "generalization" in report
+        or report.get("evaluation_role", "validation") != "validation"
         or report.get("full_horizon") is not True
         or not motion
         or report.get("training_motion_digest") != motion
@@ -94,6 +95,7 @@ def compare_screen(
         or screen.get("actor_source") != physical.get("actor_source")
         or screen.get("full_horizon") is not True
         or "generalization" in screen
+        or screen.get("evaluation_role", "training_screen") != "training_screen"
     ):
         raise ValueError("Expected a full screen of the same checkpoint and actor")
     failures, invalid = _outcomes(physical, screen)

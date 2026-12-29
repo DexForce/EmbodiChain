@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import math
 import time
 from typing import Any
@@ -15,7 +16,6 @@ import torch
 from .._components import ScreenCfg
 from .._screen import MotionScreen
 from ..motion_model import MotionModelStart
-from .learning.ema import ActorSnapshots, actor_for
 from .learning.starts import ActorStarts
 
 __all__: list[str] = []
@@ -41,6 +41,48 @@ def mirror_pairs(split: Any) -> torch.Tensor:
         ):
             pairs.append((j, i))
     return torch.tensor(pairs, dtype=torch.long).reshape(-1, 2)
+
+
+ActorSelector = Callable[[str], torch.nn.Module]
+
+
+def actor_for(
+    live: torch.nn.Module, ema: torch.optim.swa_utils.AveragedModel | None, source: str
+) -> torch.nn.Module:
+    """Use an explicit policy for exams, model predictions or snapshot capture."""
+    if source == "live":
+        return live
+    if source == "ema" and ema is not None:
+        return ema.module
+    raise ValueError(f"Unavailable actor source {source!r}")
+
+
+class ActorSnapshots:
+    """Keep a bounded trailing window of successful actor updates."""
+
+    def __init__(self, cfg: dict, device: torch.device) -> None:
+        self.cfg = cfg
+        self.device = device
+        self._window: list[dict[str, torch.Tensor]] = []
+
+    def update(self, updates: int, select: ActorSelector, *, skipped: bool) -> None:
+        count = self.cfg["count"]
+        if not count or skipped or updates % self.cfg["interval"]:
+            return
+        actor = select(self.cfg["source"])
+        self._window.append({k: v.clone() for k, v in actor.state_dict().items()})
+        del self._window[:-count]
+
+    def state_dict(self) -> list[dict[str, torch.Tensor]]:
+        return self._window
+
+    def validate_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        if not isinstance(state, list) or len(state) > self.cfg["count"]:
+            raise ValueError("Invalid actor snapshot window")
+
+    def load_state_dict(self, state: list[dict[str, torch.Tensor]]) -> None:
+        self.validate_state_dict(state)
+        self._window = [{k: v.to(self.device) for k, v in s.items()} for s in state]
 
 
 class ProgressClock:
@@ -105,29 +147,30 @@ class ProgressClock:
 class PhysicalCollection:
     """Select exam actions and preserve pre-reset origins for measured starts."""
 
-    def __init__(self, session: Any, starts: ActorStarts | None) -> None:
-        self.course = session.env.curriculum
+    def __init__(self, env: Any, starts: ActorStarts | None) -> None:
+        self.env = env
         self.starts = starts if starts is not None and "exam" in starts.banks else None
         self.origins = None
 
     def actions(
-        self, session: Any, obs: torch.Tensor, action: torch.Tensor
+        self,
+        obs: torch.Tensor,
+        action: torch.Tensor,
+        updates: int,
+        select: ActorSelector,
     ) -> torch.Tensor:
-        course = self.course
+        course = self.env.curriculum
         if course is None:
             return action
-        updates = session.schedule.policy_updates
         course.set_progress(updates)
         cfg = course.cfg
         if cfg.kind != "exam" or updates < cfg.exam_start:
             return action
         if self.starts is not None and updates >= self.starts.cfg["exam_start"]:
-            self.origins = course.exam_mask.clone(), session.env.clean_history.clone()
+            self.origins = course.exam_mask.clone(), self.env.clean_history.clone()
         if cfg.actor == "live" or not updates:
             return action
-        return torch.where(
-            course.exam_mask[:, None], actor_for(session, cfg.actor)(obs), action
-        )
+        return torch.where(course.exam_mask[:, None], select(cfg.actor)(obs), action)
 
     def record(self, before: dict, step: Any, updates: int) -> None:
         if self.origins is None:
@@ -148,12 +191,12 @@ class PhysicalCollection:
 class Practice:
     """Coordinate independent components only at the specified update boundaries."""
 
-    def __init__(self, session: Any, sources: tuple[str, ...] = ()) -> None:
-        flow = session.workflow
+    def __init__(self, flow: dict, env: Any, sources: tuple[str, ...] = ()) -> None:
+        self.env = env
         method = flow["method"]
         self.screen_cfg = ScreenCfg(**method["screen"])
         self.screen = None
-        self.snapshots = ActorSnapshots(method["snapshots"], session.env.device)
+        self.snapshots = ActorSnapshots(method["snapshots"], env.device)
         self.clock = ProgressClock(flow)
         self.last_screen = 0
         self.adaptive = method["lr_schedule"]["adaptive"]
@@ -166,29 +209,30 @@ class Practice:
             if sources and method["starts"]["balance_sources"]:
                 groups = {source: i for i, source in enumerate(sorted(set(sources)))}
                 source_ids = torch.tensor(
-                    [groups[s] for s in sources], device=session.env.device
+                    [groups[s] for s in sources], device=env.device
                 )
             self.starts = ActorStarts(
-                session.env,
+                env,
                 method["starts"],
                 flow["seed"],
                 horizon=flow["horizon"],
                 source_ids=source_ids,
                 paired_ablation=flow["paired_ablation"],
             )
-        self.collection = PhysicalCollection(session, self.starts)
+        self.collection = PhysicalCollection(env, self.starts)
         self.cost = method["actor_cost"]
 
-    def before(self, session: Any) -> None:
-        updates = session.schedule.policy_updates
-        if self.cost["failure_weight"]:
-            session.imagined.actor_cost.failure_weight = (
-                self.cost["failure_weight"]
-                if updates >= self.cost["failure_start"]
-                else 0.0
-            )
-        if self.adaptive:
-            session.learning.boost = self.clock.rate(updates)
+    def failure_weight(self, updates: int) -> float:
+        """Enable the failure penalty at its own configured milestone."""
+        return (
+            self.cost["failure_weight"]
+            if updates >= self.cost["failure_start"]
+            else 0.0
+        )
+
+    def learning_rate_multiplier(self, updates: int) -> float:
+        """Apply the physical clock only to recipes that opt into it."""
+        return self.clock.rate(updates) if self.adaptive else 1.0
 
     def _screen_due(self, updates: int) -> bool:
         cfg = self.screen_cfg
@@ -214,15 +258,23 @@ class Practice:
         )
 
     @torch.no_grad()
-    def after(self, session: Any, stats: dict) -> None:
-        updates = session.schedule.policy_updates
-        course = session.env.curriculum
-        self.snapshots.update(session, skipped=bool(stats.get("apg/skipped_update", 0)))
+    def after(
+        self,
+        updates: int,
+        *,
+        skipped: bool,
+        pending: int,
+        select: ActorSelector,
+        model: torch.nn.Module,
+    ) -> dict | None:
+        """Record published evidence and return diagnostics only after a screen."""
+        course = self.env.curriculum
+        self.snapshots.update(updates, select, skipped=skipped)
         cfg = self.screen_cfg
         triggered = cfg.every and cfg.trigger == "physical"
         # A deadline crossed during concurrent learning is handled at the
         # next publication boundary, never against speculative evidence.
-        if session.pending_collections:
+        if pending:
             return
         if (self.adaptive or triggered) and not self.clock.t1:
             fallback = self.clock.fallback_due(updates, self.wall_fallback)
@@ -237,10 +289,8 @@ class Practice:
             return
         start = time.perf_counter()
         if self.screen is None:
-            actor = actor_for(session, cfg.actor)
-            self.screen = MotionScreen(
-                session.env, session.model, actor, cfg, measure_body=False
-            )
+            actor = select(cfg.actor)
+            self.screen = MotionScreen(self.env, model, actor, cfg, measure_body=False)
         store = self.starts.begin_screen() if self.starts else None
         outcome = self.screen.run(store)
         if course is not None:
@@ -251,17 +301,13 @@ class Practice:
         failures = int((outcome.risk > 1).sum())
         elapsed = time.perf_counter() - start
         self.screen_estimate = elapsed
-        session.phase_times["screen"] += elapsed
         self.last_screen = updates
-        session.record(
-            "screen",
-            dict(
-                predicted_failures=failures,
-                seconds=elapsed,
-                policy_updates=updates,
-                t0=self.clock.t0,
-                t1=self.clock.t1,
-            ),
+        return dict(
+            predicted_failures=failures,
+            seconds=elapsed,
+            policy_updates=updates,
+            t0=self.clock.t0,
+            t1=self.clock.t1,
         )
 
     def state_dict(self) -> dict:

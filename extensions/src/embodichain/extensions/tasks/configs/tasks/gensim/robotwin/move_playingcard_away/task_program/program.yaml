@@ -1,8 +1,5 @@
 program_id: robotwin_move_playingcard_away
-instruction: There is a red box of playing cards with a yellow picture on it, lying flat in the middle of the table,
-  slightly left of the center. Use the left arm only. Pick up the box of playing cards and place it on the table
-  on the left side of the table, farther away from the middle. Then release it.
-targets: {}
+instruction: There is a red box of playing cards with a yellow picture on it, lying flat in the middle of the table, slightly left of the center. Use the left arm only. Pick up the box of playing cards and place it on the table on the left side of the table, farther away from the middle. Then release it.
 program:
 - segment: pick_card_box
   steps:
