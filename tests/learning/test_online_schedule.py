@@ -78,3 +78,61 @@ def test_prefill_warmup_and_resumed_fractional_update_credit():
     )
     assert restored.prefill_steps == 1 and restored.physical_transitions == 48
     assert restored.credit == pytest.approx(0.0)
+
+
+def test_online_loop_refill_preserves_credit_without_extensions():
+    """A resumed physics-free loop spends its credit only at the next publication."""
+    import subprocess
+    import sys
+    import textwrap
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            textwrap.dedent("""
+        import sys
+        import math
+        class NoExtensions:
+            def find_spec(self, fullname, *args):
+                if fullname.startswith("embodichain.extensions"):
+                    raise AssertionError(fullname)
+        sys.meta_path.insert(0, NoExtensions())
+        from embodichain.learning.dynamics import (
+            OnlineModelBasedLoop, OnlineModelBasedSchedule, OnlineModelBasedScheduleCfg,
+        )
+        events = []
+        def record(name, result):
+            def run():
+                events.append(name)
+                return result
+            return run
+        def make(batches, warmup):
+            schedule = OnlineModelBasedSchedule(OnlineModelBasedScheduleCfg(
+                warmup_updates=warmup, updates_per_collect=0.4, model_updates_per_cycle=batches))
+            return OnlineModelBasedLoop(schedule, collect=record('collect', 8),
+                update_model=record('model', {'loss':1.0}),update_policy=record('policy', {}))
+        for batches,warmup in ((5, 1), (0, 0)):
+            original = make(batches,warmup)
+            original.prepare(1)
+            original.step()
+            original.step()
+            restored = make(batches,warmup)
+            restored.schedule.load_state_dict(original.schedule.state_dict())
+            events.clear()
+            restored.prepare(64)
+            assert events == ['collect']*64
+            assert math.isclose(restored.schedule.credit, 0.8)
+            events.clear()
+            restored.step(collect=record('publish', 8),update_model=record('fit', {}))
+            assert events == ['publish']+['fit']*batches+['policy']
+            assert math.isclose(restored.schedule.credit, 0.2)
+            assert restored.schedule.physical_transitions == (65+3)*8
+            assert restored.schedule.model_updates == warmup+batches
+            assert restored.schedule.policy_updates == 1
+            restored.step()
+            assert events[-1] == 'collect'
+    """),
+        ],
+        check=True,
+    )

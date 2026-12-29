@@ -267,3 +267,60 @@ def test_complete_windows_require_scalar_metadata_before_sampling(field, dtype):
     with pytest.raises(ValueError, match="scalar"):
         replay.sample_complete_windows(1, 1, consecutive_frames=field == "frame")
     assert torch.equal(replay.generator.get_state(), before)
+
+
+def test_sdk_windows_apply_only_declared_selection_fields() -> None:
+    """Prefer valid consecutive sensor samples independently of tracking conventions."""
+    from embodichain.learning.dynamics.replay import (
+        ReplayWindowSampler,
+        TransitionReplay as DeviceReplay,
+    )
+
+    replay = DeviceReplay(
+        7,
+        1,
+        1,
+        1,
+        seed=9,
+        extra_fields={
+            "tick": (None, torch.int64),
+            "calibrated": (None, torch.bool),
+            "usable": (None, torch.bool),
+        },
+    )
+    for tick in (0, 1, 4, 5, 6, 7, 8):
+        state = torch.tensor([[float(tick)]])
+        replay.append(
+            state,
+            state,
+            state + 1,
+            extras={
+                "tick": torch.tensor([tick]),
+                "calibrated": torch.tensor([tick != 5]),
+                "usable": torch.tensor([False]),
+            },
+        )
+
+    # Of the preferred starts 1, 4 and 6, the first crosses a discontinuity,
+    # the second leads to an uncalibrated step and only the third is valid.
+    preferred = torch.zeros(9, dtype=torch.bool)
+    preferred[[1, 4, 6]] = True
+    sampler = ReplayWindowSampler(
+        replay,
+        1,
+        2,
+        valid_field="calibrated",
+        index_field="tick",
+        consecutive=True,
+        preferred_mask=preferred,
+        preferred_count=1,
+        fields=("tick",),
+    )
+    # Consider every two-step start once, independent of random oversampling.
+    starts = torch.arange(6)
+    rows, envs, enough = sampler.select(starts, torch.zeros_like(starts))
+    assert enough
+    sample = sampler.fetch(rows, envs, torch.tensor([0]))
+    assert set(sample) == {"valid", "tick"}
+    assert sample["valid"].all()
+    torch.testing.assert_close(sample["tick"], torch.tensor([[6, 7]]))

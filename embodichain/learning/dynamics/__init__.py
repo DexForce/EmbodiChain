@@ -18,6 +18,14 @@
 
 from __future__ import annotations
 
+from .online import OnlineModelBasedLoop
+from .replay import TransitionReplay, ReplayWindowSampler
 from .schedule import OnlineModelBasedScheduleCfg, OnlineModelBasedSchedule
 
-__all__ = ["OnlineModelBasedScheduleCfg", "OnlineModelBasedSchedule"]
+__all__ = [
+    "TransitionReplay",
+    "ReplayWindowSampler",
+    "OnlineModelBasedLoop",
+    "OnlineModelBasedScheduleCfg",
+    "OnlineModelBasedSchedule",
+]
