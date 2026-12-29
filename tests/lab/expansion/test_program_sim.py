@@ -340,7 +340,9 @@ def test_native_task_program_two_rows_one_world(source, native_grasp_probe):
         cwd=root,
         env={
             **os.environ,
-            "PYTHONPATH": str(root),
+            "PYTHONPATH": os.pathsep.join(
+                (str(root), str(root / "extensions" / "src"))
+            ),
         },
         capture_output=True,
         text=True,

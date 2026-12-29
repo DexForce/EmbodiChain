@@ -63,10 +63,28 @@ from .schema import (
     WaitStablePostCfg,
 )
 
-from .authoring import NormalizedTaskProgram, normalize_task_program
+from .authoring import (
+    NormalizedTaskProgram,
+    REGISTERED_CALL_SHORTHANDS,
+    normalize_task_program,
+)
+from .json_schema import SCHEMA_KINDS, build_task_program_json_schema
+from .migrate import (
+    dump_concise_yaml,
+    migrate_deployment_dict,
+    migrate_integration_dict,
+    migrate_program_dict,
+)
 
 __all__ = [
     "NormalizedTaskProgram",
+    "REGISTERED_CALL_SHORTHANDS",
+    "SCHEMA_KINDS",
+    "build_task_program_json_schema",
+    "dump_concise_yaml",
+    "migrate_deployment_dict",
+    "migrate_integration_dict",
+    "migrate_program_dict",
     "normalize_task_program",
     "PoseTargetCfg",
     "SceneRelativePoseTargetCfg",

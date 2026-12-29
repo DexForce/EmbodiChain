@@ -1,0 +1,148 @@
+program_id: robosyn_item_assembly
+instruction: Item assembly.
+targets:
+  seated_left_tube:
+    entity: left_tube
+    position: [0.0, 0.0, 0.0]
+  seated_right_tube:
+    entity: right_tube
+    position: [0.0, 0.0, 0.0]
+program:
+- segment: pick_right_tube
+  instruction: Pick right tube.
+  steps:
+    pick:
+      object: right_tube
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_lifted:
+      object: right_tube
+      minimum_lift: 0.06
+- segment: present_right_tube
+  instruction: Present right tube.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments: {target: right_docking_datum}
+      resources:
+        primary: right
+  contract:
+    prerequisites:
+    - kind: held
+      ref: right_tube
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: pick_left_tube
+  instruction: Pick left tube.
+  steps:
+    pick:
+      object: left_tube
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_lifted:
+      object: left_tube
+      minimum_lift: 0.06
+- segment: dock_left_tube
+  instruction: Dock left tube.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments: {target: horizontal_end_to_end}
+      resources:
+        primary: left
+  contract:
+    prerequisites:
+    - kind: held
+      ref: left_tube
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+    - kind: validator
+      ref: 0
+  post:
+  - wait_stable:
+      entity: left_tube
+      preset: dock_still
+  validators:
+  - condition:
+      ref: connectors_axial
+- segment: release_seated_left_tube
+  instruction: Release seated left tube.
+  steps:
+    place:
+      object: left_tube
+      at: seated_left_tube
+      resources:
+        primary: left
+  contract:
+    prerequisites:
+    - kind: held
+      ref: left_tube
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: release_seated_right_tube
+  instruction: Release seated right tube.
+  steps:
+    place:
+      object: right_tube
+      at: seated_right_tube
+      resources:
+        primary: right
+  contract:
+    prerequisites:
+    - kind: held
+      ref: right_tube
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - condition:
+      ref: connectors_axial
+- segment: return_left
+  instruction: Return left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: return_right
+  instruction: Return right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected

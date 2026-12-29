@@ -23,6 +23,54 @@ Declare an {class}`~cfg.ArticulationCfg` with `sim.add_articulation(cfg)`.
 | `attrs`, `link_attrs` | Shared rigid-body properties and per-link overrides. |
 | `build_pk_chain` | Defaults to `True` for FK and Jacobians. Set `False` to load a supported simulation topology that cannot be represented as a kinematic tree. |
 
+URDF links collide only through their explicit `<collision>` elements.
+A link with visual geometry alone can still render, carry inertia and
+participate in the joint chain. Add collision geometry to the source when
+contact is required. For an existing collision link, see the
+[Newton contact material API](sim_rigid_object.md#edit-newton-contact-material).
+
+For a robot with two colliding finger links, columns follow the supplied
+link names. In this example the first row belongs to environment 3.
+
+```python
+links = ["left_finger", "right_finger"]
+sim.set_newton_contact_properties(
+    "arm", link_names=links, env_ids=[3, 0],
+    dynamic_friction=[[0.3, 0.4], [0.7, 0.8]], kd=[10.0, 20.0],
+)
+material = sim.get_newton_contact_properties(
+    "arm", link_names=links, env_ids=[3, 0], fields=["dynamic_friction", "kd"]
+)
+```
+
+Each output has shape `(2, 2)`. Use `link_name` for a single link or
+`link_names` for distinct link names. A missing collider, invalid value
+or scheduled writer conflict rejects the entire update before writing.
+
+## Sleeping and solver checks
+
+On Newton, set `solver_cfg.mujoco_options.enable_sleeping=True` on a supported
+CUDA solver. Sleeping is off by default. The Default backend's
+`sleep_threshold` has no effect on Newton. For an articulation or robot
+set `root_props.newton_sleep_policy` before scene creation. Omit it to retain
+the source policy. `auto` uses MuJoCo eligibility, `allowed` permits a passive
+tree with actuators to sleep, `never` keeps it awake and `init` starts it
+asleep when enabled.
+
+```python
+sleeping = arm.is_sleeping(env_ids=[3, 0])
+islands = arm.get_constraint_island(env_ids=[3, 0])
+friction = sim.get_newton_solver_friction("arm", link_names=links, env_ids=[3, 0])
+```
+
+Each selected articulation returns one boolean. On Newton all movable
+trees must sleep, and an articulation without movable trees reports false.
+Island keys are meaningful only within one scene and step. The island
+query requires enabled MuJoCo sleeping, returns -1 without awake trees
+and raises if awake trees span multiple islands. Friction is a detached
+CPU tensor of shape `(2, 2, 3)` in this example. Call between steps outside
+CUDA Graph capture.
+
 ## Setup & Initialization
 
 Run this headless example from the repository root. The bundled hinge URDF

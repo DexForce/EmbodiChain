@@ -89,7 +89,8 @@ python -m pip install torch==2.11.0 torchvision==0.26.0 torchcodec==0.11.1 \
 The SDK matrix CI checks a clean CPU installation, recording/loading, video
 decoding, and an official ACT update/checkpoint/reset. GPU simulation and full policy learning acceptance
 are separate checks. Install EmbodiChain with the DexForce index enabled so
-the package manager selects the matching `dexsim_engine` wheel. The index
+the package manager selects the matching `dexsim_engine` wheel. This checkout
+pins DexSim `0.7.1rc1` for the plasticity and object reset APIs. The index
 provides Linux x86_64 wheels for CPython 3.11 and 3.12.
 
 Recordings retain the existing task/subtask table and depth-sidecar schema on

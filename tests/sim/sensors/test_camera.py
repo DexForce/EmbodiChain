@@ -328,7 +328,9 @@ def test_camera_parent_attachment_cpu() -> None:
 
 @pytest.mark.no_sim
 @pytest.mark.parametrize("stereo", [False, True])
-def test_camera_attachment_reapplies_parent_relative_extrinsics(stereo: bool) -> None:
+def test_camera_attachment_reapplies_parent_relative_extrinsics(
+    monkeypatch: pytest.MonkeyPatch, stereo: bool
+) -> None:
     """Every view attaches to its own arena node before resetting its local pose."""
     cfg_type = StereoCameraCfg if stereo else CameraCfg
     camera_type = StereoCamera if stereo else Camera
@@ -339,11 +341,10 @@ def test_camera_attachment_reapplies_parent_relative_extrinsics(stereo: bool) ->
     )
     camera.num_instances = 2
     camera._is_attached = False
+    if stereo:
+        camera._half_baseline = camera.cfg.left_to_right[:3, 3] * 0.5
     views = [
-        [
-            MagicMock(spec=["attach_node", "set_local_pose"])
-            for _ in range(2 if stereo else 1)
-        ]
+        [MagicMock(spec=["attach_node"]) for _ in range(2 if stereo else 1)]
         for _ in range(2)
     ]
     camera._entities = [
@@ -352,23 +353,26 @@ def test_camera_attachment_reapplies_parent_relative_extrinsics(stereo: bool) ->
     ]
     nodes = [object(), object()]
 
+    def check_poses(poses: torch.Tensor, *, rows: list[int] | None, frame: str) -> None:
+        assert rows is None and frame == "local"
+        for node, pair in zip(nodes, views, strict=True):
+            for view in pair:
+                view.attach_node.assert_called_once_with(node)
+        expected = camera.cfg.extrinsics.transformation.repeat(2, 1, 1)
+        if stereo:
+            expected = expected.repeat(2, 1, 1)
+            expected[:2, 0, 3] -= 0.025
+            expected[2:, 0, 3] += 0.025
+        torch.testing.assert_close(poses, expected)
+
+    batch = MagicMock()
+    batch.apply_pose.side_effect = check_poses
+    monkeypatch.setattr(Camera, "_batch", batch)
     assert not camera.is_attached
     camera.attach_to_parent_nodes(nodes)
 
     assert camera.is_attached
-    for node, pair in zip(nodes, views, strict=True):
-        for index, view in enumerate(pair):
-            view.attach_node.assert_called_once_with(node)
-            assert [call[0] for call in view.method_calls] == [
-                "attach_node",
-                "set_local_pose",
-            ]
-            expected_pose = camera.cfg.extrinsics.transformation.numpy().copy()
-            if stereo:
-                expected_pose[0, 3] += (-0.5 if index == 0 else 0.5) * 0.05
-            np.testing.assert_allclose(
-                view.set_local_pose.call_args.args[0], expected_pose
-            )
+    batch.apply_pose.assert_called_once()
 
 
 @pytest.mark.no_sim
@@ -502,8 +506,14 @@ def test_camera_native_batch_selection_reset_and_owned_reads(stereo, input_devic
         expected[[2, 0], :3, 3] = values[:, :3].to(sim.device)
         torch.testing.assert_close(camera.get_local_pose(to_matrix=True), expected)
         torch.testing.assert_close(camera.get_arena_pose(to_matrix=True), expected)
+        if stereo:
+            left_eye, right_eye = camera.get_left_right_arena_pose()
+            torch.testing.assert_close(
+                right_eye[:, :3, 3] - left_eye[:, :3, 3], 0.05 * expected[:, :3, 0]
+            )
         torch.testing.assert_close(snapshot, initial)
-        camera.set_local_pose(expected[[0, 2]], env_ids=[2, 0])
+        # Row -1 aliases row 2, so its last pose must win for both eyes.
+        camera.set_local_pose(expected[[1, 2, 0]], env_ids=[-1, 0, 2])
         torch.testing.assert_close(
             camera.get_local_pose(to_matrix=True), expected[[2, 1, 0]]
         )
@@ -609,24 +619,24 @@ def test_batched_camera_depth_matches_known_geometry(stereo):
         )
         if stereo:
             cfg.intrinsics_right = cfg.intrinsics
+
+        def check_next_frame(camera: Camera, expected: float) -> None:
+            camera.update()
+            for key in (("depth", "depth_right") if stereo else ("depth",)):
+                assert camera.get_data()[key][0, 16, 16].item() == pytest.approx(
+                    expected, abs=2e-3
+                )
+
         camera = sim.add_sensor(cfg)
         sim.prepare()
         pose = torch.eye(4, device=sim.device).unsqueeze(0)
         pose[:, 2, 3] = 3
         camera.set_local_pose(pose)
-        camera.update()
         # Camera z=3 minus top surface z=1.1 gives 1.9 metres.
-        for key in (("depth", "depth_right") if stereo else ("depth",)):
-            assert camera.get_data()[key][0, 16, 16].item() == pytest.approx(
-                1.9, abs=2e-3
-            )
+        check_next_frame(camera, 1.9)
         pose[:, 2, 3] = 4
         camera.set_local_pose(pose)
-        camera.update()
-        for key in (("depth", "depth_right") if stereo else ("depth",)):
-            assert camera.get_data()[key][0, 16, 16].item() == pytest.approx(
-                2.9, abs=2e-3
-            )
+        check_next_frame(camera, 2.9)
         sim.add_visual_object(
             VisualObjectCfg(
                 uid="distant_target",
@@ -636,20 +646,14 @@ def test_batched_camera_depth_matches_known_geometry(stereo):
         )
         sim.prepare()
         camera.set_intrinsics(torch.tensor(cfg.intrinsics, device=sim.device))
-        camera.update()
-        assert camera.get_data()["depth"][0, 16, 16].item() == pytest.approx(
-            2.9, abs=2e-3
-        )
+        check_next_frame(camera, 2.9)
         sim.remove_asset(camera.uid)
         with pytest.raises(RuntimeError, match="destroyed"):
             camera.set_intrinsics(torch.tensor(cfg.intrinsics))
         # Reusing the shared target name must not revive the old facade.
         camera = sim.add_sensor(cfg)
         camera.set_local_pose(pose)
-        camera.update()
-        assert camera.get_data()["depth"][0, 16, 16].item() == pytest.approx(
-            2.9, abs=2e-3
-        )
+        check_next_frame(camera, 2.9)
     finally:
         sim.close()
 
@@ -863,3 +867,81 @@ def test_failed_image_read_invalidates_capture_metadata() -> None:
     with pytest.raises(RuntimeError, match="read failed"):
         camera.update(fetch_only=True)
     assert camera.get_capture_metadata() is None
+
+
+@pytest.mark.no_sim
+def test_independent_stereo_pipeline_switch_invalidates_only_its_groups(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dexsim
+    from embodichain.lab.sim.sensors._camera_group_pool import _CameraGroupPool
+
+    monkeypatch.setattr(
+        dexsim,
+        "get_world_config",
+        lambda: SimpleNamespace(renderer=dexsim.types.Renderer.UNIFIED),
+    )
+    owner = object.__new__(SimulationManager)
+    camera = object.__new__(StereoCamera)
+    camera._is_destroyed = False
+    camera._owner_ref = lambda: owner
+    camera.cfg = StereoCameraCfg(uid="preview", independent_selection=True)
+    groups = (MagicMock(), MagicMock())
+    for gid, group in enumerate(groups):
+        group.get_group_id.return_value = gid
+        group.set_render_pipeline.return_value = True
+    scene = MagicMock()
+    scene.create_camera_group.side_effect = groups
+    camera._camera_groups = _CameraGroupPool(1).acquire(camera.cfg, 2, scene).groups
+    other = MagicMock(spec=Camera)
+    other.group_ids = (2,)
+    other._capture_metadata = {"valid": True}
+    owner._sensors = {"preview": camera, "other": other}
+    owner._gaussian_captures = {gid: {} for gid in (0, 1, 2)}
+
+    camera._capture_metadata = {"valid": True}
+    owner._invalidate_gaussian_captures(1)
+    assert camera.get_capture_metadata() is None
+    assert set(owner._gaussian_captures) == {0, 2}
+    assert camera.set_render_pipeline("rt")
+    assert set(owner._gaussian_captures) == {2}
+    assert other._capture_metadata == {"valid": True}
+    for group in groups:
+        group.set_render_pipeline.assert_called_once()
+
+
+@pytest.mark.no_sim
+def test_stereo_selection_is_scoped_to_the_selected_eye_and_arena():
+    camera = object.__new__(StereoCamera)
+    camera._is_destroyed = False
+    camera._camera_handles = tuple(MagicMock() for _ in range(4))
+    camera._num_instances = 2
+    camera.cfg = StereoCameraCfg(uid="preview", independent_selection=True)
+    groups = [MagicMock() for _ in range(4)]
+    for group in groups:
+        group.get_render_pipeline_state.return_value = {"styled_selection": True}
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", tuple(_CameraGroupSlice(group, 0, 1) for group in groups)
+    )
+    camera.set_overlay_selection([(42, -1)], env_ids=[1], eye="right")
+    assert [h.set_overlay_selection.call_count for h in groups] == [
+        0,
+        0,
+        0,
+        1,
+    ]
+    camera.set_overlay_selection([], env_ids=[0])
+    assert [h.set_overlay_selection.call_count for h in groups] == [
+        1,
+        0,
+        1,
+        1,
+    ]
+    with pytest.raises(ValueError, match="four"):
+        camera.set_overlay_selection([(42, -1)], outline_width=3.0)
+    camera._camera_lease = _CameraGroupLease(
+        0, "preview", (_CameraGroupSlice(groups[0], 0, 4),), owns_targets=False
+    )
+    with pytest.raises(ValueError, match="independent_selection"):
+        camera.set_overlay_selection([(42, -1)])
+    assert groups[0].set_overlay_selection.call_count == 1

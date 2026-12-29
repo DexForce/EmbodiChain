@@ -1,5 +1,8 @@
 # Image-to-execution GenSim workflow
 
+For the 20 released Task Program scenes, the [Task20 YAML migration candidates](task20/README.md)
+show the standard launcher configuration and the remaining native validation gates.
+
 For the fixed-input dual-UR5 table/cube reproduction, use the
 [scripted pick/place example](scripted_pick_place/README.md). It requires no live
 model services, rebuilds its inputs/deployment in each new process, and saves
@@ -14,6 +17,10 @@ The [RoboHome cup-on-tray example](robohome_pick_place/README.md) generates a
 room through the optional RoboHome provider and executes a dual-UR5 task in it.
 The [RP1 room pick-and-place example](rp1_room_pick_place/README.md) runs four
 PartyMimic tasks in a prepared room and renders the recorded rollouts.
+
+The [RoboSyn stock-CLI demonstrations](../../extensions/src/embodichain/extensions/tasks/configs/tasks/gensim/robosyn/README.md) use pinned generated
+scene assets and configured Task Programs. Tasks 01 through 10 each have a
+dual-arm Franka and a Tianji deployment in the showcase catalog.
 
 The live-service route below uses your photograph and configured model services.
 

@@ -127,6 +127,30 @@ Pass `--no-registry` to `python -m embodichain.mcp.capabilities` to expose only
 explicit directory YAMLs. See {doc}`policy_playground` for the unified policy
 catalog and Playground CLI.
 
+## Cancellation, motion reports and replay
+
+Inside a host adapter, `hub.adapter(robot)` returns the currently attached
+policy adapter for an articulation path. Keep that object on the host. For
+a remote client use `controller_status` to read its report.
+
+Use `execute_capability(..., watch=True)` to request `moved` for dynamic
+rigid bodies. The returned `steps` is the actual step count. Cancelling the
+call signals the host between updates. Each command, status query and step
+request uses the Session's `request_timeout` in wall-clock seconds, independently
+of the simulated duration. A timeout signals cancellation and returns a tool
+error. Completed steps are retained. Check controller status and wait for the
+active request to finish before retrying.
+
+Use DexSim's native batch queries with `object_refs` and its own
+`dexsim_save_snapshot` and `dexsim_restore_snapshot` tools. Newton posture
+snapshots cover rigid and articulation poses. Restoration clears velocities,
+restarts affected controllers and preserves time. Plastic history is outside
+the snapshot. Use the object reset API for a fresh specimen.
+
+`dexsim session export-script SESSION_ID --output replay.py` exports recorded
+operations. Keep the original adapters, model files and initial scene available.
+Replaying a journal cannot recover unrecorded solver state.
+
 ## Motion Profile policies
 
 A Motion Profile builds a Policy Spec in code. To use it from a capability YAML,

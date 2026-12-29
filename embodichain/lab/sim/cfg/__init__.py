@@ -47,9 +47,16 @@ from .attachments import (
 from .asset import AssetPhysicsMode, ObjectBaseCfg, _resolve_asset_physics_mode
 from .fluid import FluidObjectCfg, FluidSpawnCfg, FluidRenderCfg
 from .source import UsdSourceCfg
-from .cable import CableAttachmentCfg, CableObjectCfg, CablePhysicsCfg
+from .cable import (
+    CableAttachmentCfg,
+    CableObjectCfg,
+    CablePhysicsCfg,
+    CablePlasticityCfg,
+)
 from .usd import UsdImportCfg
 from .deformable import (
+    ClothPlasticityCfg,
+    SoftBodyPlasticityCfg,
     MaterialPointModelCfg,
     TetrahedralModelCfg,
     TriangleSurfaceModelCfg,
@@ -148,6 +155,9 @@ __all__ = [
     "GaussianRenderCfg",
     "CableObjectCfg",
     "CablePhysicsCfg",
+    "CablePlasticityCfg",
+    "ClothPlasticityCfg",
+    "SoftBodyPlasticityCfg",
     "CableAttachmentCfg",
     "DeformableAttachmentCfg",
     "ParticleCurveDriveCfg",

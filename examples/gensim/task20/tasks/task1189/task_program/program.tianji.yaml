@@ -1,0 +1,280 @@
+program_id: gensim_task1189_tianji
+instruction: Stand the fallen cup upright and place it on the separate cup pad beside the coffee machine, not on the machine body or its internal drip tray. Press the coffee machine's start button once, then move the same cup into the serving tray.
+targets:
+  step_01_upright_target:
+    position: [0.43, 0.45, 0.7198120854794979]
+    quaternion_xyzw: [0.612372435695794, 0.353553390593274, -0.353553390593274, -0.612372435695794]
+  step_01_upright_staging_target:
+    position: [0.43, 0.45, 0.8575934605041282]
+    quaternion_xyzw: [0.43045933457687935, 0.5609855267969309, -0.5609855267969309, -0.43045933457687935]
+  step_01_approach_above_lain_cup:
+    position: [0.4552258535896432, 0.44786608008384327, 0.9001696305854627]
+    quaternion_xyzw: [0.6568665733939284, 0.7521753417251059, 0.03946728908803988, -0.034653905270255116]
+  button_staging:
+    position: [0.47038730904184456, -0.0661801472246099, 0.8995575255855394]
+    quaternion_xyzw: [-1.2180242574596342e-16, 0.7071067811865475, 3.520682012241409e-17, 0.7071067811865475]
+  button_stroke:
+    position: [0.5733873090418445, -0.06618014722460987, 0.8995575255855394]
+    quaternion_xyzw: [-1.2180242574596342e-16, 0.7071067811865475, 3.520682012241409e-17, 0.7071067811865475]
+  button_retract:
+    position: [0.47038730904184456, -0.0661801472246099, 0.8995575255855394]
+    quaternion_xyzw: [-1.2180242574596342e-16, 0.7071067811865475, 3.520682012241409e-17, 0.7071067811865475]
+program:
+- segment: step_01__above_lain_cup
+  instruction: Move the end effector to step_01_approach_above_lain_cup.
+  steps:
+    park:
+      resources:
+        primary: left_initial_stage
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_01__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Move the held cup_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: step_01_upright_staging_target
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_04
+  instruction: Place cup_001.
+  steps:
+    place:
+      object: cup_001
+      at: step_01_upright_target
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_06
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_04.stable
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: table
+      displacement: [-0.12000000000000005, 0.45, 0.6948120854794979]
+      position_tolerance: 0.1
+- segment: step_02__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_02
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: catch_pad_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_02__call_02.stable
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: catch_pad_001
+      displacement: [0.0, 0.0, 0.06540245107840746]
+      position_tolerance: 0.1
+- segment: handoff__left_park
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__form_pusher
+  instruction: Close the right hand to form the button pusher.
+  steps:
+    park:
+      resources:
+        primary: right_button_close
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__button_staging
+  instruction: Approach the coffee machine start button.
+  steps:
+    move_end_effector:
+      target: button_staging
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__call_02
+  instruction: Physically depress the coffee machine start button once.
+  steps:
+    move_end_effector:
+      target: button_stroke
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: coffee_maker_001
+      joint: start_button_press
+      minimum_position: 0.005
+- segment: step_03__button_release
+  instruction: Withdraw the right fingers from the button.
+  steps:
+    move_end_effector:
+      target: button_retract
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__open_pusher
+  instruction: Open the right gripper after releasing the button.
+  steps:
+    park:
+      resources:
+        primary: right_button_open
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__call_03
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: coffee_maker_001
+      joint: start_button_press
+      maximum_position: 0.001
+- segment: step_04__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_04__call_02
+  instruction: Place cup_001.
+  steps:
+    place:
+      object: cup_001
+      inside: inside__service_tray_001__cup_001
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: finish__left_park
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: false
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: cup_001_at_service_tray

@@ -151,9 +151,9 @@ def _load_mapping(resource: Traversable) -> Mapping[str, Any]:
     if resource.name.lower().endswith(".json"):
         value = json.loads(text)
     else:
-        import yaml
+        from embodichain.utils._yaml import safe_load_yaml
 
-        value = yaml.safe_load(text)
+        value = safe_load_yaml(text)
     if not isinstance(value, Mapping):
         raise TypeError(f"Task config must contain a mapping: {resource}")
     return value
@@ -187,12 +187,15 @@ def _iter_task_directories(
 def _config_embodiment_names(config: Mapping[str, Any]) -> tuple[str, ...]:
     """Infer display names for the embodiment selected by a task config."""
     embodiment = config.get("embodiment")
-    if isinstance(embodiment, Mapping):
-        component = embodiment.get("component")
-        if type(component) is str and component and component == component.strip():
-            component_name = PurePosixPath(component).stem
-            if component_name:
-                return (component_name,)
+    component = (
+        embodiment
+        if type(embodiment) is str
+        else embodiment.get("component") if isinstance(embodiment, Mapping) else None
+    )
+    if type(component) is str and component and component == component.strip():
+        component_name = PurePosixPath(component).stem
+        if component_name:
+            return (component_name,)
 
     robot = config.get("robot")
     if isinstance(robot, Mapping):

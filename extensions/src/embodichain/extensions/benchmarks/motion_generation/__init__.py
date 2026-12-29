@@ -14,55 +14,121 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Evaluate motion planners using installed suites and external adapters.
+"""Motion Generation Benchmark: Offline Planning and Online Reactive evaluation.
 
-Configuration and evaluation contracts load on access. Importing the package
-or loading a suite does not construct a simulator.
+Loading suites, resolving robots, or evaluating trajectories never constructs a
+simulator. Simulator-backed planners instantiate headless scenes lazily.
 """
 
 from __future__ import annotations
 
-from importlib import import_module
-from typing import Any
+from .config import (
+    MethodSpec,
+    SuiteSpec,
+    TrackSpec,
+    available_builtin_suites,
+    load_suite,
+    method_execution_protocol_sha256,
+    method_execution_protocol_signature,
+    stable_config_sha256,
+)
+from .contracts import (
+    AttachedSphere,
+    BenchmarkReport,
+    CaseOutcome,
+    MeshObstacle,
+    MethodSummary,
+    MotionCase,
+    MotionLimitSpec,
+    OfflinePlanOutput,
+    OnlineRolloutTrace,
+    OnlineStepCommand,
+    OnlineTarget,
+    PrimitiveObstacle,
+    SceneSpec,
+    ToleranceSpec,
+)
+from .dataset import (
+    ensure_suite_corpus,
+    generate_suite_cases,
+    load_corpus,
+    save_corpus,
+)
+from .evaluator import evaluate_offline_output, evaluate_online_trace
+from .planners import (
+    OfflinePlanner,
+    OnlineController,
+    PlannerContext,
+    create_offline_planner,
+    create_online_controller,
+    register_offline_planner,
+    register_online_controller,
+)
+from .reporting import (
+    compare_reports,
+    format_markdown_report,
+    summarize_method_outcomes,
+    write_benchmark_artifacts,
+)
+from .robots import (
+    BUILTIN_ROBOT_IDS,
+    BenchmarkRobot,
+    BenchmarkRobotKinematics,
+    RobotSpec,
+    builtin_robot_spec,
+    canonical_robot_id,
+    resolve_benchmark_robot,
+)
+from .runner import DEFAULT_CORPUS_ROOT, run_benchmark, run_online_case
 
 __all__ = [
-    "BenchmarkCase",
-    "BenchmarkRunResult",
-    "PlannerAdapter",
+    "AttachedSphere",
+    "BUILTIN_ROBOT_IDS",
+    "BenchmarkReport",
+    "BenchmarkRobot",
+    "BenchmarkRobotKinematics",
+    "CaseOutcome",
+    "DEFAULT_CORPUS_ROOT",
+    "MeshObstacle",
+    "MethodSpec",
+    "MethodSummary",
+    "MotionCase",
+    "MotionLimitSpec",
+    "OfflinePlanOutput",
+    "OfflinePlanner",
+    "OnlineController",
+    "OnlineRolloutTrace",
+    "OnlineStepCommand",
+    "OnlineTarget",
     "PlannerContext",
-    "PlannerSpecCfg",
-    "SuiteCfg",
+    "PrimitiveObstacle",
+    "RobotSpec",
+    "SceneSpec",
+    "SuiteSpec",
+    "ToleranceSpec",
+    "TrackSpec",
+    "available_builtin_suites",
+    "builtin_robot_spec",
+    "canonical_robot_id",
+    "compare_reports",
+    "create_offline_planner",
+    "create_online_controller",
+    "ensure_suite_corpus",
+    "evaluate_offline_output",
+    "evaluate_online_trace",
+    "format_markdown_report",
+    "generate_suite_cases",
+    "load_corpus",
     "load_suite",
-    "run_all_benchmarks",
+    "method_execution_protocol_sha256",
+    "method_execution_protocol_signature",
+    "register_offline_planner",
+    "register_online_controller",
+    "resolve_benchmark_robot",
     "run_benchmark",
-    "prepare_case_manifest",
-    "resolve_quality_devices",
+    "run_online_case",
+    "save_corpus",
+    "stable_config_sha256",
+    "summarize_method_outcomes",
+    "write_benchmark_artifacts",
 ]
-
-_EXPORT_MODULES = {
-    "BenchmarkCase": ".models",
-    "BenchmarkRunResult": ".runner",
-    "PlannerAdapter": ".planners.base",
-    "PlannerContext": ".planners.base",
-    "PlannerSpecCfg": ".config",
-    "SuiteCfg": ".config",
-    "load_suite": ".config",
-    "run_all_benchmarks": ".cli",
-    "run_benchmark": ".api",
-    "prepare_case_manifest": ".api",
-    "resolve_quality_devices": ".parallel",
-}
-
-
-def __getattr__(name: str) -> Any:
-    """Load one public benchmark export on first access."""
-    if name not in _EXPORT_MODULES:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(import_module(_EXPORT_MODULES[name], __name__), name)
-    globals()[name] = value
-    return value
-
-
-def __dir__() -> list[str]:
-    """Include lazy public exports in interactive discovery."""
-    return sorted(set(globals()) | set(__all__))

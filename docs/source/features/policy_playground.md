@@ -46,6 +46,7 @@ Installing the local `extensions/` project registers official policies via the
 | `g1-supermimic` | `UnitreeG1` | `motion_tracking` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `dexforce-h1-motion-rwm-dexuni`* | `DexforceH1` | `rl_bundle` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
+| `rp1-xmimic-v2` | `RoboPartyRP1` (`28dof`) | `motion_tracking` | `episodic` | `newton` | 50 Hz | Headless | No |
 | `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | Via `rp1_loaded_step_up` |
 | `microduck-walking`* and other MicroDuck ONNX releases | `MicroDuck` | `onnx_controller` | `episodic` | `newton` | 50 Hz | Viewer / Headless | No |
 
@@ -152,6 +153,26 @@ For a complete run, check `full_horizon`, `failures`, `metrics.complete` and
 `metrics.coverage` in the evaluation file at `report_path`. The `clips` array
 lists the number of steps, end reasons and tracking errors for each motion.
 A capped run stops at `evaluation_limit` and does not measure full coverage.
+
+### RoboParty RP1 XMimic v2
+
+Use `rp1-xmimic-v2` for whole-body motion tracking on the 28-joint RP1.
+The default RP1 policy remains PartyMimic for carrying scenarios.
+XMimic v2 runs headless at 50 Hz on a CUDA GPU with Newton and MuJoCo Warp.
+
+Prepare the G1 library as described above, then retarget it once for RP1.
+Skip the retargeting command if `LAFAN1RP1/motion.npz` is already available
+under the same `EMBODICHAIN_DATA_ROOT`. The motion library stays local.
+
+```bash
+embodichain run-example learning/motion_tracking/retarget_rp1.py
+embodichain playground run rp1-xmimic-v2 --headless --output outputs/rp1-xmimic-v2 --json
+```
+
+The first run downloads and verifies the [inference weights and notices](https://huggingface.co/DexForceAI/embodichain_model/tree/4d2113c569a113b414886daf49f36aec2189331f/neural_dynamics/motion_tracking/rp1/xmimic_v2/v1).
+To cache them separately, run `embodichain playground prepare rp1-xmimic-v2`.
+Use `--control-steps 250` for a five-second check per clip or omit the cap to
+evaluate all 40 references. The report uses the same metrics as SuperMimic.
 
 ### DexForce H1 reference motion
 

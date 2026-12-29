@@ -1,0 +1,10 @@
+task_key: robosyn_drawer_open_place
+title: RoboSyn Open Drawer and Place Tomato
+summary: Open the drawer, place the tomato inside and leave the drawer open.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+  tianji:
+    config: task.tianji.yaml

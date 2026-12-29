@@ -3,7 +3,7 @@
   "kind": "static-architecture",
   "coverage": "curated-sample",
   "repository": "DexForce/EmbodiChain",
-  "revision": "c6dcd2d5fed5d33b68a7a0279365a8441f434afe",
+  "revision": "9649f8a54b8feefcb82ca45ee4c01948fe6010d8",
   "source_ref": "HEAD",
   "package_version": "0.4.0",
   "topic_index": "agent_context/MAP.yaml",
@@ -506,8 +506,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "BufferedGymCommandSink",
-          "start_line": 911,
-          "end_line": 911,
+          "start_line": 892,
+          "end_line": 892,
           "excerpt": "class BufferedGymCommandSink:"
         }
       ],
@@ -691,8 +691,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 2078,
-          "end_line": 2078,
+          "start_line": 2022,
+          "end_line": 2022,
           "excerpt": "def build_env_cfg_from_args("
         }
       ],
@@ -1177,8 +1177,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 623,
-          "end_line": 623,
+          "start_line": 621,
+          "end_line": 621,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ],
@@ -1316,91 +1316,6 @@
         }
       ],
       "details": "The runner advances an atomic session through observation, command, and clock interfaces. Its command sink determines where commands go. Acknowledgement of a command is distinct from confirmation that a physical effect has occurred."
-    },
-    {
-      "id": "extensions-playground",
-      "label": "Official Playground extensions",
-      "kind": "package",
-      "topic_ids": [
-        "robot-system"
-      ],
-      "summary": "Official Playground demo presets, standalone policy scenario providers, and presentation assets.",
-      "details": "Lives in embodichain-extensions under embodichain.extensions.playground. Registers curated demo presets via embodichain.playground_demos (_demos.py) and supplies dedicated policy-scene providers (e.g. PartyMimic RP1 and MicroDuck scenarios and Motion Lab presentations) that plug into core embodichain.lab.policy sessions.",
-      "boundaries": [
-        "Owns concrete curated demo presets and policy-coupled showcase scenarios, separate from reusable policy-free scenes in extensions.scenes.",
-        "Presentation cameras, lighting, and decorative shells stay optional and are skipped in headless runs."
-      ],
-      "evidence": [
-        {
-          "path": "extensions/src/embodichain/extensions/playground/_demos.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 8,
-          "excerpt": "\"\"\"Pure-metadata official Playground demo presets.\n\nRegistered through ``embodichain.playground_demos``. Each preset references\nexisting scene, robot, and policy IDs without importing runtime libraries.\n\"\"\""
-        },
-        {
-          "path": "extensions/src/embodichain/extensions/playground/providers.py",
-          "symbol": "<module>",
-          "start_line": 17,
-          "end_line": 17,
-          "excerpt": "\"\"\"Playground providers for finite policies with authored, task-specific scenes.\"\"\""
-        }
-      ],
-      "documentation": [
-        {
-          "docname": "features/policy_playground",
-          "label": "Policy & Scene Playground",
-          "source_extension": ".md"
-        },
-        {
-          "docname": "guides/policy_playground",
-          "label": "Core SDK vs Official Extensions architecture",
-          "source_extension": ".md"
-        }
-      ]
-    },
-    {
-      "id": "extensions-scenes",
-      "label": "Official scene extensions",
-      "kind": "package",
-      "topic_ids": [
-        "robot-system",
-        "scene-services"
-      ],
-      "summary": "Official reusable SimReady scenes, shared prefabs, and domain scene providers registered via embodichain.scenes.",
-      "details": "Lives in the optional embodichain-extensions distribution under embodichain.extensions.scenes. Provides a pure-metadata catalog (_catalog.py), shared calibrated prefabs and presentation packs (prefabs/), and concrete providers for household/mobile manipulation (robocasa-kitchen), precision assembly (industrial-assembly-workbench), locomotion terrain courses (locomotion-terrain-course), workcells, SimReady USD rooms, and visual-only 3DGS scans.",
-      "boundaries": [
-        "Strictly isolated from policy/task code: must never import embodichain.lab.policy, embodichain.extensions.playground, or embodichain.extensions.tasks.",
-        "Catalog entry point _catalog.py stays free of heavy runtime imports; concrete providers load lazily on demand."
-      ],
-      "evidence": [
-        {
-          "path": "extensions/src/embodichain/extensions/scenes/__init__.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 4,
-          "excerpt": "\"\"\"Official reusable SimReady scenes and scene providers, loaded on demand.\"\"\""
-        },
-        {
-          "path": "extensions/src/embodichain/extensions/scenes/_catalog.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 9,
-          "excerpt": "\"\"\"Pure-metadata official scene catalog registered via ``embodichain.scenes``.\n\nKeep this module strictly free of runtime imports (no ``torch``, ``dexsim``,\n``open3d``, ``embodichain.lab``, or ``embodichain.data``) so cold CLI and MCP\ndiscovery stays lightweight.\n\"\"\""
-        }
-      ],
-      "documentation": [
-        {
-          "docname": "overview/sim/scene/index",
-          "label": "Scene services & extension architecture",
-          "source_extension": ".md"
-        },
-        {
-          "docname": "features/policy_playground",
-          "label": "Official reusable scenes catalog",
-          "source_extension": ".md"
-        }
-      ]
     },
     {
       "id": "gen-sim-sessions",
@@ -1671,8 +1586,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge",
-          "start_line": 1226,
-          "end_line": 1226,
+          "start_line": 1178,
+          "end_line": 1178,
           "excerpt": "class TaskProgramDemoBridge:"
         }
       ],
@@ -1706,8 +1621,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/catalog.py",
           "symbol": "TaskProgramIntegrationCatalog",
-          "start_line": 682,
-          "end_line": 682,
+          "start_line": 681,
+          "end_line": 681,
           "excerpt": "class TaskProgramIntegrationCatalog:"
         }
       ],
@@ -1893,13 +1808,12 @@
       "label": "Motion benchmarks",
       "kind": "package",
       "topic_ids": [
-        "motion-planning",
-        "atomic-actions"
+        "motion-planning"
       ],
-      "summary": "Evaluates motion planners and Atomic Skills using installed suites and external adapters.",
-      "details": "Call run_benchmark from another Python project, or use the motion-generation CLI, to select a packaged suite and planner adapters. The benchmark owns seeded case generation, simulation lifetime, evaluation, and report artifacts. Motion Planning and Atomic Skills retain separate evaluation criteria.",
+      "summary": "Evaluates offline motion planners and online reactive controllers on shared robot workloads.",
+      "details": "Call run_benchmark from Python, or use the motion-generation CLI, to evaluate offline planners and online controllers across built-in robot suites. Simulator-free forward kinematics and swept MorphIt/SceneSpec collision audits score trajectories; simulator-backed planners instantiate headless scenes lazily.",
       "boundaries": [
-        "Loading a suite does not construct a simulator. Run evaluations serially within a process."
+        "Loading suites, resolving robots, or evaluating trajectories never constructs a simulator."
       ],
       "evidence": [
         {
@@ -1907,7 +1821,7 @@
           "symbol": "<module>",
           "start_line": 17,
           "end_line": 21,
-          "excerpt": "\"\"\"Evaluate motion planners using installed suites and external adapters.\n\nConfiguration and evaluation contracts load on access. Importing the package\nor loading a suite does not construct a simulator.\n\"\"\""
+          "excerpt": "\"\"\"Motion Generation Benchmark: Offline Planning and Online Reactive evaluation.\n\nLoading suites, resolving robots, or evaluating trajectories never constructs a\nsimulator. Simulator-backed planners instantiate headless scenes lazily.\n\"\"\""
         }
       ],
       "documentation": [
@@ -2250,48 +2164,6 @@
       "details": "Planning backends produce robot trajectories with different timing, geometric, or collision constraints. Choose a backend through motion configuration; use MotionGenerator as the composition entry point when building a complete motion request."
     },
     {
-      "id": "playground-runtime",
-      "label": "Playground & policy runtime",
-      "kind": "package",
-      "topic_ids": [
-        "robot-system"
-      ],
-      "summary": "Core host runtime for robot-policy composition, DirectSceneSession execution, scene validation, and demo dispatch.",
-      "details": "Owns ComposedRobotPolicy, RobotPolicyController, policy Playground sessions, DirectSceneSession, static/runtime/multi-env validate_scene_spec, run_scene_playground, and run_demo_playground. Consumes core pure-metadata catalogs and policy-free sim.scene providers without creating a parallel playground simulator stack.",
-      "boundaries": [
-        "Single host runtime under embodichain.lab.policy; no parallel lab/playground or lab/sim/playground package.",
-        "Headless sessions skip optional presentation packs unless rendering or screenshots are explicitly requested."
-      ],
-      "evidence": [
-        {
-          "path": "embodichain/lab/policy/__init__.py",
-          "symbol": "<module>",
-          "start_line": 17,
-          "end_line": 17,
-          "excerpt": "\"\"\"Robot-Policy composition, unified controllers, and Playground execution.\"\"\""
-        },
-        {
-          "path": "embodichain/lab/policy/scene_session.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 4,
-          "excerpt": "\"\"\"Direct simulation session, qualification, and demo dispatch for scenes.\"\"\""
-        }
-      ],
-      "documentation": [
-        {
-          "docname": "guides/policy_playground",
-          "label": "Compose & register Playground policies and scenes",
-          "source_extension": ".md"
-        },
-        {
-          "docname": "api_reference/policy_composition",
-          "label": "Playground & policy composition API reference",
-          "source_extension": ".rst"
-        }
-      ]
-    },
-    {
       "id": "policy",
       "label": "Policy models",
       "kind": "class",
@@ -2515,8 +2387,8 @@
         {
           "path": "embodichain/lab/gym/envs/managers/datasets.py",
           "symbol": "LeRobotRecorder",
-          "start_line": 198,
-          "end_line": 198,
+          "start_line": 167,
+          "end_line": 167,
           "excerpt": "class LeRobotRecorder(Functor):"
         }
       ],
@@ -2894,54 +2766,6 @@
       ]
     },
     {
-      "id": "scene-catalog",
-      "label": "Scene & demo catalogs",
-      "kind": "module",
-      "topic_ids": [
-        "robot-system",
-        "scene-services"
-      ],
-      "summary": "Pure-metadata registries for reusable scenes and assumption-guarded Playground demo presets.",
-      "details": "Core entry-point registries discovering SceneSpec records via embodichain.scenes and DemoPresetSpec records via embodichain.playground_demos. Provides cold, simulator-free discovery, parameter schema validation, 5-axis independent capability evidence, YAML manifest loading, compatibility checks, and fail-closed demo assumption verification.",
-      "boundaries": [
-        "Pure metadata only: must not import torch, dexsim, open3d, embodichain.lab, or embodichain.data at discovery time.",
-        "Five capability-evidence axes (rendering, physical_stepping, robot_interaction, task_execution, rl_readiness) are strictly independent."
-      ],
-      "evidence": [
-        {
-          "path": "embodichain/scene_registry.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 10,
-          "excerpt": "\"\"\"Lightweight scene catalog, anchor/entity metadata, and compatibility checks.\n\nEach ``embodichain.scenes`` entry point provides a mapping from scene IDs to\npure-metadata specifications. Catalogs must defer imports of runtime models,\nPyTorch, Open3D, DexSim, ``embodichain.data``, and ``embodichain.lab`` so CLI,\nMCP, and website discovery remain fast and runtime-free.\n\"\"\""
-        },
-        {
-          "path": "embodichain/demo_registry.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 10,
-          "excerpt": "\"\"\"Lightweight Playground demo preset catalog and pre-launch validation.\n\nA saved **demo preset** combines existing scene, robot, policy, scenario, and\npresentation IDs alongside explicit physical assumptions. Changing an\nassumption-guarded parameter invalidates the preset before simulation starts.\nCatalogs must remain pure metadata with zero runtime imports.\n\"\"\""
-        }
-      ],
-      "documentation": [
-        {
-          "docname": "features/policy_playground",
-          "label": "Policy & Scene Playground overview",
-          "source_extension": ".md"
-        },
-        {
-          "docname": "guides/policy_playground",
-          "label": "Playground & Scene architecture guide",
-          "source_extension": ".md"
-        },
-        {
-          "docname": "api_reference/policy_composition",
-          "label": "Scene & demo registry API reference",
-          "source_extension": ".rst"
-        }
-      ]
-    },
-    {
       "id": "scene-editing",
       "label": "Scene editing",
       "kind": "module",
@@ -2987,8 +2811,8 @@
           "path": "embodichain/lab/sim/scene/expansion/__init__.py",
           "symbol": "<module>",
           "start_line": 28,
-          "end_line": 37,
-          "excerpt": "from .cfg import SceneExpansionCfg\nfrom .contracts import (\n    SceneAssetSwapChange,\n    SceneJointInitChange,\n    ScenePhysicsChange,\n    ScenePoseChange,\n    SceneVariant,\n)\nfrom .conditions import SceneLayoutCondition\nfrom .source import FixedSceneCandidateSource"
+          "end_line": 31,
+          "excerpt": "from .cfg import SceneExpansionCfg\nfrom .contracts import ScenePoseChange, SceneVariant\nfrom .conditions import SceneLayoutCondition\nfrom .source import FixedSceneCandidateSource"
         },
         {
           "path": "embodichain/lab/sim/scene/expansion/source.py",
@@ -3188,14 +3012,13 @@
       "topic_ids": [
         "scene-services"
       ],
-      "summary": "Composes explicit configurations, defines policy-free scene provider/bridge contracts, proposes layouts, and operates on caller-owned physical state.",
+      "summary": "Composes explicit configurations, proposes layouts, and operates on caller-owned physical state.",
       "details": "Scene services are shared by standalone recipes, GenSim adapters, Gym reset events, Task Program and Expansion Engine hosts. They compose existing entity configurations, solve fixed-orientation XY layouts, query or change selected-row physical state, and collect measured validation. Compute owns reusable tensor geometry kernels; scene services retain CPU support, polygon-placement, packing and SLSQP strategies. Spawn and SimulationManager retain native resource and topology ownership; callers retain stepping, task lifecycle and persistence.",
       "boundaries": [
         "Arena-local Z-up geometry in metres; AABB layout is not exact mesh collision or task-success evidence.",
         "Basic state capture, restoration and rigid pose changes support explicit ordered environment selections with fixed topology; snapshots remain owner-bound physical state, not complete backend checkpoints.",
         "GenSim retains model calls, assets, editing semantics, temporary simulation lifetime and export formats.",
-        "Tensor geometry and expansion sampling have separate CPU/CUDA batch contracts; CPU strategies do not become GPU solvers. Settling requires full-world selection; the Task Program scene expansion host prepares and restores explicit rows with independent measured acceptance.",
-        "Policy-free SceneProvider, Gym scene.id adapter, Expansion preset bridge, and GenSim provider stay in core sim.scene without importing lab.policy or extensions."
+        "Tensor geometry and expansion sampling have separate CPU/CUDA batch contracts; CPU strategies do not become GPU solvers. Settling requires full-world selection; the Task Program scene expansion host prepares and restores explicit rows with independent measured acceptance."
       ],
       "evidence": [
         {
@@ -3225,13 +3048,6 @@
           "start_line": 251,
           "end_line": 254,
           "excerpt": "    if set(view.env_ids) != set(range(view._num_envs)):\n        raise ValueError(\n            \"Settling requires a full-world selection because physics advances every row\"\n        )"
-        },
-        {
-          "path": "embodichain/lab/sim/scene/provider.py",
-          "symbol": "<module>",
-          "start_line": 4,
-          "end_line": 9,
-          "excerpt": "\"\"\"Policy-free scene provider protocols, build contracts, and GenSim export helpers.\n\nThis module intentionally avoids importing ``embodichain.lab.policy`` or\n``embodichain.extensions`` so both Gym environments, Expansion Engine hosts,\nand Playground sessions can consume registered scenes without circular imports.\n\"\"\""
         }
       ],
       "documentation": [
@@ -3470,8 +3286,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "SimulationTaskProgramFactory",
-          "start_line": 738,
-          "end_line": 738,
+          "start_line": 733,
+          "end_line": 733,
           "excerpt": "class SimulationTaskProgramFactory(TaskProgramEnvironmentFactory):"
         }
       ],
@@ -3504,8 +3320,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager",
-          "start_line": 599,
-          "end_line": 599,
+          "start_line": 596,
+          "end_line": 596,
           "excerpt": "class SimulationManager:"
         }
       ],
@@ -4303,8 +4119,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter.create_bridge",
-          "start_line": 1109,
-          "end_line": 1114,
+          "start_line": 1101,
+          "end_line": 1106,
           "excerpt": "        bridge = TaskProgramDemoBridge(\n            program,\n            assembly.runtime,\n            assembly.command_sink,\n            assembly.clock,\n            post_policy_port=self._post_policy_port,"
         }
       ]
@@ -4339,8 +4155,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 839,
-          "end_line": 840,
+          "start_line": 831,
+          "end_line": 832,
           "excerpt": "        runtime = SemanticCallExecutor(\n            semantic.compiler,"
         }
       ]
@@ -4357,9 +4173,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 831,
-          "end_line": 835,
-          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
+          "start_line": 827,
+          "end_line": 827,
+          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
         }
       ]
     },
@@ -4465,8 +4281,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge.__init__",
-          "start_line": 1364,
-          "end_line": 1364,
+          "start_line": 1316,
+          "end_line": 1316,
           "excerpt": "        self._clock = clock"
         }
       ]
@@ -4483,15 +4299,15 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge.__init__",
-          "start_line": 1362,
-          "end_line": 1362,
+          "start_line": 1314,
+          "end_line": 1314,
           "excerpt": "        self._runtime = runtime"
         },
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 839,
-          "end_line": 840,
+          "start_line": 831,
+          "end_line": 832,
           "excerpt": "        runtime = SemanticCallExecutor(\n            semantic.compiler,"
         }
       ]
@@ -4508,15 +4324,15 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge.__init__",
-          "start_line": 1361,
-          "end_line": 1361,
+          "start_line": 1313,
+          "end_line": 1313,
           "excerpt": "        self._program = program"
         },
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter.create_bridge",
-          "start_line": 1109,
-          "end_line": 1111,
+          "start_line": 1101,
+          "end_line": 1103,
           "excerpt": "        bridge = TaskProgramDemoBridge(\n            program,\n            assembly.runtime,"
         }
       ]
@@ -4533,8 +4349,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge.__init__",
-          "start_line": 1363,
-          "end_line": 1363,
+          "start_line": 1315,
+          "end_line": 1315,
           "excerpt": "        self._sink = command_sink"
         }
       ]
@@ -4551,8 +4367,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "TaskProgramDemoBridge._segment_actions",
-          "start_line": 2267,
-          "end_line": 2267,
+          "start_line": 2208,
+          "end_line": 2208,
           "excerpt": "                        self._sink.pop(),"
         }
       ]
@@ -4569,8 +4385,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 212,
-          "end_line": 212,
+          "start_line": 202,
+          "end_line": 202,
           "excerpt": "        target=\"embodichain.toolkits.acd.cli:main\","
         }
       ]
@@ -4587,8 +4403,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 72,
-          "end_line": 72,
+          "start_line": 67,
+          "end_line": 67,
           "excerpt": "        target=\"embodichain.data.download:main\","
         }
       ]
@@ -4605,22 +4421,22 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 122,
-          "end_line": 122,
+          "start_line": 117,
+          "end_line": 117,
           "excerpt": "        target=\"embodichain.lab.scripts.run_task:cli\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "_load_handler",
-          "start_line": 267,
-          "end_line": 269,
+          "start_line": 257,
+          "end_line": 259,
           "excerpt": "    module_name, attribute = target.split(\":\", maxsplit=1)\n    module = importlib.import_module(module_name)\n    return getattr(module, attribute)"
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 303,
-          "end_line": 304,
+          "start_line": 293,
+          "end_line": 294,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4637,8 +4453,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 197,
-          "end_line": 197,
+          "start_line": 187,
+          "end_line": 187,
           "excerpt": "        target=\"embodichain.lab.scripts.annotate_grasp:cli\","
         }
       ]
@@ -4655,15 +4471,15 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 51,
-          "end_line": 52,
+          "start_line": 46,
+          "end_line": 47,
           "excerpt": "        name=\"mcp\",\n        target=\"embodichain.cli.mcp:main\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 303,
-          "end_line": 304,
+          "start_line": 293,
+          "end_line": 294,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4698,8 +4514,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 192,
-          "end_line": 192,
+          "start_line": 182,
+          "end_line": 182,
           "excerpt": "        target=\"embodichain.learning.rl.policy_evaluation.cli:cli\","
         }
       ]
@@ -4716,8 +4532,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 87,
-          "end_line": 87,
+          "start_line": 82,
+          "end_line": 82,
           "excerpt": "        target=\"embodichain.gen_sim.scene_engine.cli.start:main\","
         }
       ]
@@ -4734,8 +4550,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 77,
-          "end_line": 77,
+          "start_line": 72,
+          "end_line": 72,
           "excerpt": "        target=\"embodichain.gen_sim.asset_engine.cli.start:main\","
         }
       ]
@@ -4752,22 +4568,22 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 187,
-          "end_line": 187,
+          "start_line": 177,
+          "end_line": 177,
           "excerpt": "        target=\"embodichain.learning.rl.train:cli\","
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "_load_handler",
-          "start_line": 267,
-          "end_line": 269,
+          "start_line": 257,
+          "end_line": 259,
           "excerpt": "    module_name, attribute = target.split(\":\", maxsplit=1)\n    module = importlib.import_module(module_name)\n    return getattr(module, attribute)"
         },
         {
           "path": "embodichain/cli/main.py",
           "symbol": "main",
-          "start_line": 303,
-          "end_line": 304,
+          "start_line": 293,
+          "end_line": 294,
           "excerpt": "        handler = _load_handler(command.target)\n        handler(arguments[1:])"
         }
       ]
@@ -4784,8 +4600,8 @@
         {
           "path": "embodichain/cli/main.py",
           "symbol": "<module>",
-          "start_line": 227,
-          "end_line": 227,
+          "start_line": 217,
+          "end_line": 217,
           "excerpt": "        target=\"embodichain.lab.scripts.analyze_workspace:cli\","
         }
       ]
@@ -4852,24 +4668,6 @@
       ]
     },
     {
-      "id": "components-calls-scene-services-gym-adapter",
-      "source": "components",
-      "target": "scene-services",
-      "relation": "calls",
-      "description": "Gym component composition resolves scene.id selections and embodiment.anchor mounts via gym_adapter.",
-      "provenance": "source-reviewed",
-      "scope": "Gym deployment resolution with registered reusable scenes.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/gym/utils/_component_composition.py",
-          "symbol": "_resolve_scene_component",
-          "start_line": 741,
-          "end_line": 744,
-          "excerpt": "        from embodichain.lab.sim.scene.gym_adapter import resolve_scene_for_gym\n\n        resolved_scene = resolve_scene_for_gym(\n            scene_id,"
-        }
-      ]
-    },
-    {
       "id": "config-loader-calls-components",
       "source": "config-loader",
       "target": "components",
@@ -4881,8 +4679,8 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 890,
-          "end_line": 893,
+          "start_line": 838,
+          "end_line": 841,
           "excerpt": "    component_resolution = _resolve_gym_components(\n        config, base_dir=base_dir, component_sources=component_sources\n    )\n    config = component_resolution.config"
         }
       ]
@@ -4899,15 +4697,15 @@
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "config_to_cfg",
-          "start_line": 878,
-          "end_line": 878,
+          "start_line": 826,
+          "end_line": 826,
           "excerpt": "    env_cfg = EmbodiedEnvCfg()"
         },
         {
           "path": "embodichain/lab/gym/utils/gym_utils.py",
           "symbol": "build_env_cfg_from_args",
-          "start_line": 2156,
-          "end_line": 2161,
+          "start_line": 2100,
+          "end_line": 2105,
           "excerpt": "        cfg: EmbodiedEnvCfg = config_to_cfg(\n            config_for_registration,\n            manager_modules=get_manager_modules(),\n            source_path=gym_config_source_path,\n            task_program_path_override=getattr(args, \"task_program\", None),\n        )"
         },
         {
@@ -5143,8 +4941,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.__init__",
-          "start_line": 1038,
-          "end_line": 1038,
+          "start_line": 1036,
+          "end_line": 1036,
           "excerpt": "                self.dataset_manager = DatasetManager(self.cfg.dataset, self)"
         }
       ]
@@ -5161,8 +4959,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._init_sim_state",
-          "start_line": 1559,
-          "end_line": 1559,
+          "start_line": 1557,
+          "end_line": 1557,
           "excerpt": "            self.event_manager = EventManager(self.cfg.events, self)"
         }
       ]
@@ -5197,8 +4995,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.create_task_program_bridge",
-          "start_line": 4993,
-          "end_line": 4993,
+          "start_line": 4900,
+          "end_line": 4900,
           "excerpt": "        bridge = self._checked_task_program_adapter().create_bridge("
         }
       ]
@@ -5215,8 +5013,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv.compile_task_program",
-          "start_line": 4928,
-          "end_line": 4928,
+          "start_line": 4835,
+          "end_line": 4835,
           "excerpt": "        return self._checked_task_program_adapter().compile(program)"
         }
       ]
@@ -5233,8 +5031,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv._declare_robot",
-          "start_line": 4621,
-          "end_line": 4621,
+          "start_line": 4557,
+          "end_line": 4557,
           "excerpt": "        return self.sim.add_robot(robot_cfg)"
         }
       ]
@@ -5251,8 +5049,8 @@
         {
           "path": "embodichain/lab/gym/envs/embodied_env.py",
           "symbol": "EmbodiedEnv",
-          "start_line": 623,
-          "end_line": 623,
+          "start_line": 621,
+          "end_line": 621,
           "excerpt": "class EmbodiedEnv(BaseEnv):"
         }
       ]
@@ -5362,42 +5160,6 @@
       ]
     },
     {
-      "id": "extensions-playground-extends-playground-runtime",
-      "source": "extensions-playground",
-      "target": "playground-runtime",
-      "relation": "imports",
-      "description": "Official Playground scenario providers build on core lab.policy session and provider contracts.",
-      "provenance": "source-reviewed",
-      "scope": "Official Playground extension providers.",
-      "evidence": [
-        {
-          "path": "extensions/src/embodichain/extensions/playground/providers.py",
-          "symbol": "<module>",
-          "start_line": 30,
-          "end_line": 35,
-          "excerpt": "from embodichain.lab.policy.playground import ScenePlaygroundSession\nfrom embodichain.lab.policy.provider import (\n    ArtifactStatus,\n    PlaygroundRunOptions,\n    PreparedArtifacts,\n)"
-        }
-      ]
-    },
-    {
-      "id": "extensions-scenes-implements-scene-services",
-      "source": "extensions-scenes",
-      "target": "scene-services",
-      "relation": "imports",
-      "description": "Official domain scene providers implement core policy-free SceneProvider contracts without importing lab.policy.",
-      "provenance": "source-reviewed",
-      "scope": "Official scene extension providers under embodichain.extensions.scenes.",
-      "evidence": [
-        {
-          "path": "extensions/src/embodichain/extensions/scenes/household/kitchen.py",
-          "symbol": "<module>",
-          "start_line": 13,
-          "end_line": 20,
-          "excerpt": "from embodichain.lab.sim.scene.provider import (\n    PreparedSceneArtifacts,\n    SceneArtifactStatus,\n    SceneBuildOptions,\n    SceneBuildResult,\n    apply_scene_entity_filters,\n    export_fragment_to_gensim,\n)"
-        }
-      ]
-    },
-    {
       "id": "factory-constructs-engine",
       "source": "simulation-factory",
       "target": "atomic-engine",
@@ -5409,8 +5171,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "SimulationTaskProgramFactory.create_atomic_skill_engine",
-          "start_line": 1246,
-          "end_line": 1247,
+          "start_line": 1200,
+          "end_line": 1201,
           "excerpt": "        engine = AtomicSkillEngine(\n            motion_generator,"
         }
       ]
@@ -5427,8 +5189,8 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "SimulationTaskProgramFactory._create_motion_generator",
-          "start_line": 1478,
-          "end_line": 1479,
+          "start_line": 1405,
+          "end_line": 1406,
           "excerpt": "            generator = MotionGenerator(\n                MotionGenCfg(planner_cfg=planner_cfg), **selection_kwargs"
         }
       ]
@@ -5618,16 +5380,16 @@
       "source": "motion-benchmarks",
       "target": "simulation-manager",
       "relation": "constructs",
-      "description": "Create a simulation manager for a fixed benchmark scenario batch.",
+      "description": "Construct a headless SimulationManager lazily for simulator-backed offline planning.",
       "provenance": "source-reviewed",
-      "scope": "BenchmarkRunner._create_simulation.",
+      "scope": "CuroboOfflinePlanner._ensure_sim.",
       "evidence": [
         {
-          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/runner.py",
-          "symbol": "BenchmarkRunner._create_simulation",
-          "start_line": 276,
-          "end_line": 287,
-          "excerpt": "        sim = SimulationManager(\n            SimulationManagerCfg(\n                headless=self.headless,\n                sim_device=str(self.device),\n                num_envs=batch_size,\n                arena_space=2.0,\n                physics_cfg=DefaultPhysicsCfg(\n                    num_substeps=self.suite.protocol.physics_substeps\n                ),\n            ),\n            requires_native_renderer=not self.headless or self.video.enabled,\n        )"
+          "path": "extensions/src/embodichain/extensions/benchmarks/motion_generation/planners/curobo.py",
+          "symbol": "CuroboOfflinePlanner._ensure_sim",
+          "start_line": 224,
+          "end_line": 233,
+          "excerpt": "        self._sim = SimulationManager(\n            SimulationManagerCfg(\n                headless=True,\n                sim_device=str(self.context.device),\n                num_envs=batch_size,\n                arena_space=2.0,\n                physics_cfg=DefaultPhysicsCfg(),\n            ),\n            requires_native_renderer=False,\n        )"
         }
       ]
     },
@@ -5722,42 +5484,6 @@
       ]
     },
     {
-      "id": "playground-runtime-reads-scene-catalog",
-      "source": "playground-runtime",
-      "target": "scene-catalog",
-      "relation": "calls",
-      "description": "DirectSceneSession resolves registered scene specs lazily by scene ID.",
-      "provenance": "source-reviewed",
-      "scope": "Playground direct scene session startup.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/policy/scene_session.py",
-          "symbol": "DirectSceneSession.__init__",
-          "start_line": 567,
-          "end_line": 567,
-          "excerpt": "        resolved_spec = spec if isinstance(spec, SceneSpec) else get_scene_spec(spec)"
-        }
-      ]
-    },
-    {
-      "id": "playground-runtime-uses-scene-services",
-      "source": "playground-runtime",
-      "target": "scene-services",
-      "relation": "calls",
-      "description": "DirectSceneSession resolves policy-free SceneProvider implementations through lab.sim.scene.provider.",
-      "provenance": "source-reviewed",
-      "scope": "Playground direct scene session provider dispatch.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/policy/scene_session.py",
-          "symbol": "DirectSceneSession.__init__",
-          "start_line": 570,
-          "end_line": 570,
-          "excerpt": "        self._provider = provider or resolve_scene_provider(resolved_spec)"
-        }
-      ]
-    },
-    {
       "id": "recording-constructs-depth-video",
       "source": "recording",
       "target": "depth-video",
@@ -5769,8 +5495,8 @@
         {
           "path": "embodichain/lab/gym/envs/managers/datasets.py",
           "symbol": "LeRobotRecorder._initialize_dataset",
-          "start_line": 1845,
-          "end_line": 1845,
+          "start_line": 1805,
+          "end_line": 1805,
           "excerpt": "            self._depth_manager = DepthSidecarManager("
         }
       ]
@@ -6089,9 +5815,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/environment.py",
           "symbol": "TaskProgramEnvironmentAdapter._assemble_execution_runtime",
-          "start_line": 831,
-          "end_line": 835,
-          "excerpt": "        command_sink = BufferedGymCommandSink(\n            command_encoder,\n            clock,\n            controller_action_factory=action_factory,\n        )"
+          "start_line": 827,
+          "end_line": 827,
+          "excerpt": "        command_sink = BufferedGymCommandSink(command_encoder, clock)"
         }
       ]
     },
@@ -6387,24 +6113,6 @@
       ]
     },
     {
-      "id": "scene-services-imports-scene-catalog",
-      "source": "scene-services",
-      "target": "scene-catalog",
-      "relation": "imports",
-      "description": "SceneProvider contracts consume pure-metadata SceneSpec and SceneRegionSpec definitions.",
-      "provenance": "source-reviewed",
-      "scope": "Policy-free core scene provider layer.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/scene/provider.py",
-          "symbol": "<module>",
-          "start_line": 22,
-          "end_line": 22,
-          "excerpt": "from embodichain.scene_registry import SceneAnchorSpec, SceneRegionSpec, SceneSpec"
-        }
-      ]
-    },
-    {
       "id": "scene-services-references-manager",
       "source": "scene-services",
       "target": "simulation-manager",
@@ -6452,15 +6160,15 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 5340,
-          "end_line": 5341,
+          "start_line": 5337,
+          "end_line": 5338,
           "excerpt": "        robot = self._declare_spawn_articulation(cfg, Robot)\n        self._robots[uid] = robot"
         },
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_spawn_articulation",
-          "start_line": 5399,
-          "end_line": 5402,
+          "start_line": 5396,
+          "end_line": 5399,
           "excerpt": "        facade = facade_type(\n            cfg=cfg,\n            device=self.device,\n        )"
         }
       ]
@@ -6477,8 +6185,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.start_visualization",
-          "start_line": 1318,
-          "end_line": 1323,
+          "start_line": 1315,
+          "end_line": 1320,
           "excerpt": "        runtime = VisualizationRuntime(\n            SceneExporter(self, visualization_cfg),\n            visualization_cfg,\n        )\n        self._visualization_runtime = runtime\n        runtime.start()"
         }
       ]
@@ -6495,8 +6203,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_robot",
-          "start_line": 5341,
-          "end_line": 5346,
+          "start_line": 5338,
+          "end_line": 5343,
           "excerpt": "        self._robots[uid] = robot\n        if was_materialized:\n            self.prepare()\n        for sensor_cfg in mounted_sensors:\n            self.add_sensor(sensor_cfg)\n        return robot"
         }
       ]
@@ -6513,8 +6221,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.enable_gizmo",
-          "start_line": 5559,
-          "end_line": 5559,
+          "start_line": 5556,
+          "end_line": 5556,
           "excerpt": "            gizmo = Gizmo(target, gizmo_cfg, control_part)"
         }
       ]
@@ -6531,8 +6239,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._register_rigid_constraint",
-          "start_line": 4900,
-          "end_line": 4900,
+          "start_line": 4897,
+          "end_line": 4897,
           "excerpt": "        constraint = RigidConstraint("
         }
       ]
@@ -6549,8 +6257,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_rigid_object_group",
-          "start_line": 5150,
-          "end_line": 5150,
+          "start_line": 5147,
+          "end_line": 5147,
           "excerpt": "        group = RigidObjectGroup("
         }
       ]
@@ -6567,8 +6275,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager._declare_rigid_objects",
-          "start_line": 4264,
-          "end_line": 4264,
+          "start_line": 4261,
+          "end_line": 4261,
           "excerpt": "            rigid_obj = RigidObject(cfg=cfg, device=self.device)"
         }
       ]
@@ -6585,8 +6293,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_articulation",
-          "start_line": 5251,
-          "end_line": 5251,
+          "start_line": 5248,
+          "end_line": 5248,
           "excerpt": "        self._articulations[uid] = articulation"
         }
       ]
@@ -6603,8 +6311,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_deformable_object",
-          "start_line": 4769,
-          "end_line": 4769,
+          "start_line": 4766,
+          "end_line": 4766,
           "excerpt": "        self._deformable_objects[uid] = deformable"
         }
       ]
@@ -6621,8 +6329,8 @@
         {
           "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "SimulationManager.add_light",
-          "start_line": 3715,
-          "end_line": 3715,
+          "start_line": 3712,
+          "end_line": 3712,
           "excerpt": "        self._lights[uid] = batch_lights"
         }
       ]
@@ -6639,8 +6347,8 @@
         {
           "path": "embodichain/lab/gym/envs/task_program/bridge.py",
           "symbol": "BufferedGymCommandSink.__init__",
-          "start_line": 930,
-          "end_line": 931,
+          "start_line": 908,
+          "end_line": 909,
           "excerpt": "        self._encoder = encoder\n        self._clock = clock"
         }
       ]
@@ -6790,6 +6498,24 @@
       ]
     },
     {
+      "id": "static-imports-0d43c42946e5",
+      "source": "simulation-manager",
+      "target": "gizmo",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "<module>",
+          "start_line": 99,
+          "end_line": 99,
+          "excerpt": "from embodichain.lab.sim.objects.gizmo import Gizmo, GizmoCfg"
+        }
+      ]
+    },
+    {
       "id": "static-imports-0d57b196d897",
       "source": "differentiable-trainer",
       "target": "configuration",
@@ -6894,24 +6620,6 @@
           "start_line": 80,
           "end_line": 80,
           "excerpt": "from embodichain.lab.task_program.semantics.scene import SceneRegistry"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-1645542b8c47",
-      "source": "integration-catalog",
-      "target": "semantic-compiler",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/task_program/integrations/catalog.py",
-          "symbol": "<module>",
-          "start_line": 82,
-          "end_line": 89,
-          "excerpt": "from embodichain.lab.task_program.compiler.lowering import (\n    _ObjectStateFlow,\n    ContainerRelationTargetGrounder,\n    HandOverPoseProvider,\n    RegisteredSemanticLowerer,\n    RelationTargetGrounder,\n    SupportSurfaceRelationTargetGrounder,\n)"
         }
       ]
     },
@@ -7114,9 +6822,9 @@
       ]
     },
     {
-      "id": "static-imports-2d30554fa2b6",
+      "id": "static-imports-2d2dbda986d6",
       "source": "simulation-factory",
-      "target": "step-clock",
+      "target": "scene-registry",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
       "provenance": "static-extracted",
@@ -7125,27 +6833,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "<module>",
-          "start_line": 93,
-          "end_line": 97,
-          "excerpt": "from embodichain.lab.gym.envs.task_program.bridge import (\n    EnvironmentStepClock,\n    TaskProgramDemoBridge,\n    GymPlanningObservationProvider,\n)"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-30fe68ad9500",
-      "source": "simulation-factory",
-      "target": "simulation-manager",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration under if TYPE_CHECKING. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
-          "symbol": "<module>",
-          "start_line": 110,
-          "end_line": 110,
-          "excerpt": "    from embodichain.lab.sim.sim_manager import SimulationManager"
+          "start_line": 83,
+          "end_line": 88,
+          "excerpt": "from embodichain.lab.task_program.semantics.scene import (\n    SceneCollisionRole,\n    SceneCollisionWorldMode,\n    RegistrySceneProvider,\n    SceneRegistry,\n)"
         }
       ]
     },
@@ -7218,24 +6908,6 @@
           "start_line": 52,
           "end_line": 52,
           "excerpt": "from embodichain.utils import logger, configclass"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-3aa7877b5043",
-      "source": "simulation-manager",
-      "target": "configuration",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "<module>",
-          "start_line": 183,
-          "end_line": 183,
-          "excerpt": "from embodichain.utils import configclass, logger"
         }
       ]
     },
@@ -7326,6 +6998,24 @@
           "start_line": 38,
           "end_line": 38,
           "excerpt": "from embodichain.utils import configclass"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-411117679bab",
+      "source": "simulation-manager",
+      "target": "sensors",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "<module>",
+          "start_line": 100,
+          "end_line": 109,
+          "excerpt": "from embodichain.lab.sim.sensors import (\n    SensorCfg,\n    BaseSensor,\n    Camera,\n    CameraCfg,\n    StereoCamera,\n    StereoCameraCfg,\n    ContactSensor,\n    SensorContext,\n)"
         }
       ]
     },
@@ -7438,6 +7128,24 @@
       ]
     },
     {
+      "id": "static-imports-558eeb1f9c9d",
+      "source": "integration-catalog",
+      "target": "parallel-execution",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/catalog.py",
+          "symbol": "<module>",
+          "start_line": 95,
+          "end_line": 97,
+          "excerpt": "from embodichain.lab.task_program.runtime.parallel_executor import (\n    ParallelCommandSafetyValidator,\n)"
+        }
+      ]
+    },
+    {
       "id": "static-imports-5610d4e96abb",
       "source": "env-launcher",
       "target": "config-loader",
@@ -7546,24 +7254,6 @@
       ]
     },
     {
-      "id": "static-imports-601b2287330f",
-      "source": "simulation-manager",
-      "target": "physics",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "<module>",
-          "start_line": 153,
-          "end_line": 153,
-          "excerpt": "from embodichain.lab.sim.physics import make_physics_backend"
-        }
-      ]
-    },
-    {
       "id": "static-imports-61e77cc6dbeb",
       "source": "scene-generation",
       "target": "scene-expansion",
@@ -7654,6 +7344,24 @@
       ]
     },
     {
+      "id": "static-imports-6663476373c4",
+      "source": "integration-catalog",
+      "target": "semantic-compiler",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/catalog.py",
+          "symbol": "<module>",
+          "start_line": 81,
+          "end_line": 88,
+          "excerpt": "from embodichain.lab.task_program.compiler.lowering import (\n    _ObjectStateFlow,\n    ContainerRelationTargetGrounder,\n    HandOverPoseProvider,\n    RegisteredSemanticLowerer,\n    RelationTargetGrounder,\n    SupportSurfaceRelationTargetGrounder,\n)"
+        }
+      ]
+    },
+    {
       "id": "static-imports-670acba883fb",
       "source": "motion-generator",
       "target": "planner-registry",
@@ -7668,6 +7376,24 @@
           "start_line": 53,
           "end_line": 53,
           "excerpt": "from embodichain.planner_registry import register_planner_type, resolve_planner_type"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-67fd8009699c",
+      "source": "simulation-manager",
+      "target": "configuration",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "<module>",
+          "start_line": 180,
+          "end_line": 180,
+          "excerpt": "from embodichain.utils import configclass, logger"
         }
       ]
     },
@@ -7816,24 +7542,6 @@
       ]
     },
     {
-      "id": "static-imports-70f070643ed7",
-      "source": "simulation-factory",
-      "target": "gym-bridge",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
-          "symbol": "<module>",
-          "start_line": 93,
-          "end_line": 97,
-          "excerpt": "from embodichain.lab.gym.envs.task_program.bridge import (\n    EnvironmentStepClock,\n    TaskProgramDemoBridge,\n    GymPlanningObservationProvider,\n)"
-        }
-      ]
-    },
-    {
       "id": "static-imports-7117cd19afa0",
       "source": "scene-editing",
       "target": "scene-import",
@@ -7848,6 +7556,24 @@
           "start_line": 41,
           "end_line": 43,
           "excerpt": "from embodichain.gen_sim.scene_engine.pipeline.utils.scene_importer import (\n    SceneExportImporter,\n)"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-740f10123c71",
+      "source": "integration-catalog",
+      "target": "task-program-config",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/catalog.py",
+          "symbol": "<module>",
+          "start_line": 99,
+          "end_line": 107,
+          "excerpt": "from embodichain.lab.task_program.language.schema import (\n    ConditionValidatorCfg,\n    TaskProgramCfg,\n    TaskProgramIntegrationCfg,\n    PostPolicyCfg,\n    RegisteredSemanticCallCfg,\n    SemanticCallCfg,\n    ValidatorCfg,\n)"
         }
       ]
     },
@@ -7902,24 +7628,6 @@
           "start_line": 46,
           "end_line": 46,
           "excerpt": "    from embodichain.lab.sim.motion.motion_generator import MotionGenerator"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-7c73568d888b",
-      "source": "integration-catalog",
-      "target": "parallel-execution",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/task_program/integrations/catalog.py",
-          "symbol": "<module>",
-          "start_line": 96,
-          "end_line": 98,
-          "excerpt": "from embodichain.lab.task_program.runtime.parallel_executor import (\n    ParallelCommandSafetyValidator,\n)"
         }
       ]
     },
@@ -8050,9 +7758,9 @@
       ]
     },
     {
-      "id": "static-imports-8d2a034e72fb",
+      "id": "static-imports-8e2a959de003",
       "source": "simulation-factory",
-      "target": "scene-registry",
+      "target": "step-clock",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
       "provenance": "static-extracted",
@@ -8061,9 +7769,9 @@
         {
           "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
           "symbol": "<module>",
-          "start_line": 86,
-          "end_line": 91,
-          "excerpt": "from embodichain.lab.task_program.semantics.scene import (\n    SceneCollisionRole,\n    SceneCollisionWorldMode,\n    RegistrySceneProvider,\n    SceneRegistry,\n)"
+          "start_line": 90,
+          "end_line": 94,
+          "excerpt": "from embodichain.lab.gym.envs.task_program.bridge import (\n    EnvironmentStepClock,\n    TaskProgramDemoBridge,\n    GymPlanningObservationProvider,\n)"
         }
       ]
     },
@@ -8082,24 +7790,6 @@
           "start_line": 328,
           "end_line": 328,
           "excerpt": "    from embodichain.toolkits.acd.cli import main"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-97f39dfb96de",
-      "source": "simulation-factory",
-      "target": "skill-profile",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
-          "symbol": "<module>",
-          "start_line": 82,
-          "end_line": 85,
-          "excerpt": "from embodichain.lab.task_program.semantics.profiles import (\n    ControlPartEndpoint,\n    RobotSkillProfile,\n)"
         }
       ]
     },
@@ -8158,20 +7848,20 @@
       ]
     },
     {
-      "id": "static-imports-a0953c87f08f",
-      "source": "integration-catalog",
-      "target": "task-program-config",
+      "id": "static-imports-9f50db6797b3",
+      "source": "simulation-manager",
+      "target": "sensors",
       "relation": "imports",
       "description": "The selected source module declares an absolute import associated with this target.",
       "provenance": "static-extracted",
       "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
       "evidence": [
         {
-          "path": "embodichain/lab/task_program/integrations/catalog.py",
+          "path": "embodichain/lab/sim/sim_manager.py",
           "symbol": "<module>",
-          "start_line": 100,
-          "end_line": 108,
-          "excerpt": "from embodichain.lab.task_program.language.schema import (\n    ConditionValidatorCfg,\n    TaskProgramCfg,\n    TaskProgramIntegrationCfg,\n    PostPolicyCfg,\n    RegisteredSemanticCallCfg,\n    SemanticCallCfg,\n    ValidatorCfg,\n)"
+          "start_line": 110,
+          "end_line": 110,
+          "excerpt": "from embodichain.lab.sim.sensors import _builtin_sensor_factories"
         }
       ]
     },
@@ -8298,6 +7988,42 @@
           "start_line": 38,
           "end_line": 38,
           "excerpt": "from embodichain.learning.rl.algo import APG"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-a8b71fcc3bd4",
+      "source": "simulation-factory",
+      "target": "gym-bridge",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
+          "symbol": "<module>",
+          "start_line": 90,
+          "end_line": 94,
+          "excerpt": "from embodichain.lab.gym.envs.task_program.bridge import (\n    EnvironmentStepClock,\n    TaskProgramDemoBridge,\n    GymPlanningObservationProvider,\n)"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-ab49544e540c",
+      "source": "simulation-manager",
+      "target": "physics",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/sim/sim_manager.py",
+          "symbol": "<module>",
+          "start_line": 150,
+          "end_line": 150,
+          "excerpt": "from embodichain.lab.sim.physics import make_physics_backend"
         }
       ]
     },
@@ -8464,24 +8190,6 @@
       ]
     },
     {
-      "id": "static-imports-bd80b581bfa2",
-      "source": "simulation-manager",
-      "target": "sensors",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "<module>",
-          "start_line": 113,
-          "end_line": 113,
-          "excerpt": "from embodichain.lab.sim.sensors import _builtin_sensor_factories"
-        }
-      ]
-    },
-    {
       "id": "static-imports-c5106124dfed",
       "source": "semantic-executor",
       "target": "skill-profile",
@@ -8568,24 +8276,6 @@
           "start_line": 100,
           "end_line": 108,
           "excerpt": "from embodichain.lab.task_program.semantics.scene import (\n    ContainerAffordance,\n    PLACEMENT_TARGET_AFFORDANCE_REVISION,\n    PLACE_IN_AFFORDANCE_CAPABILITY,\n    PLACE_ON_AFFORDANCE_CAPABILITY,\n    SceneAffordanceRef,\n    SceneObjectRef,\n    SupportSurfaceAffordance,\n)"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-cbdfd04e0353",
-      "source": "simulation-manager",
-      "target": "gizmo",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "<module>",
-          "start_line": 102,
-          "end_line": 102,
-          "excerpt": "from embodichain.lab.sim.objects.gizmo import Gizmo, GizmoCfg"
         }
       ]
     },
@@ -8698,6 +8388,24 @@
       ]
     },
     {
+      "id": "static-imports-e6a7e8d0dffd",
+      "source": "simulation-factory",
+      "target": "simulation-manager",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration under if TYPE_CHECKING. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
+          "symbol": "<module>",
+          "start_line": 106,
+          "end_line": 106,
+          "excerpt": "    from embodichain.lab.sim.sim_manager import SimulationManager"
+        }
+      ]
+    },
+    {
       "id": "static-imports-e78e1b0a7280",
       "source": "gizmo",
       "target": "robot",
@@ -8730,24 +8438,6 @@
           "start_line": 35,
           "end_line": 35,
           "excerpt": "from embodichain.lab.sim.common import BatchEntity"
-        }
-      ]
-    },
-    {
-      "id": "static-imports-f73b1600e896",
-      "source": "simulation-manager",
-      "target": "sensors",
-      "relation": "imports",
-      "description": "The selected source module declares an absolute import associated with this target.",
-      "provenance": "static-extracted",
-      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
-      "evidence": [
-        {
-          "path": "embodichain/lab/sim/sim_manager.py",
-          "symbol": "<module>",
-          "start_line": 103,
-          "end_line": 112,
-          "excerpt": "from embodichain.lab.sim.sensors import (\n    SensorCfg,\n    BaseSensor,\n    Camera,\n    CameraCfg,\n    StereoCamera,\n    StereoCameraCfg,\n    ContactSensor,\n    SensorContext,\n)"
         }
       ]
     },
@@ -8820,6 +8510,24 @@
           "start_line": 44,
           "end_line": 44,
           "excerpt": "    from embodichain.lab.sim.motion.solvers import BaseSolver"
+        }
+      ]
+    },
+    {
+      "id": "static-imports-fb484fc4845e",
+      "source": "simulation-factory",
+      "target": "skill-profile",
+      "relation": "imports",
+      "description": "The selected source module declares an absolute import associated with this target.",
+      "provenance": "static-extracted",
+      "scope": "Module-level declaration. Not a runtime call or proof that every class in the file uses the imported symbol.",
+      "evidence": [
+        {
+          "path": "embodichain/lab/task_program/integrations/simulation/environment.py",
+          "symbol": "<module>",
+          "start_line": 82,
+          "end_line": 82,
+          "excerpt": "from embodichain.lab.task_program.semantics.profiles import RobotSkillProfile"
         }
       ]
     },
@@ -9144,11 +8852,7 @@
         "planner-registry",
         "pose-fk",
         "robot-asset",
-        "tensor-graph-executor",
-        "scene-catalog",
-        "extensions-scenes",
-        "playground-runtime",
-        "extensions-playground"
+        "tensor-graph-executor"
       ],
       "edge_ids": [
         "adapter-calls-compiler",
@@ -9242,12 +8946,6 @@
         "task-engine-constructs-task-spec",
         "motion-uses-planner-registry",
         "neural-creates-provider",
-        "scene-services-imports-scene-catalog",
-        "extensions-scenes-implements-scene-services",
-        "playground-runtime-reads-scene-catalog",
-        "playground-runtime-uses-scene-services",
-        "extensions-playground-extends-playground-runtime",
-        "components-calls-scene-services-gym-adapter",
         "static-imports-6887f760c2d8",
         "static-imports-42ede9f875a7",
         "static-imports-0c5f841524c0",
@@ -9293,11 +8991,11 @@
         "static-imports-a31378055869",
         "static-imports-a2682243828b",
         "static-imports-819e3ce626d3",
-        "static-imports-cbdfd04e0353",
-        "static-imports-f73b1600e896",
-        "static-imports-bd80b581bfa2",
-        "static-imports-601b2287330f",
-        "static-imports-3aa7877b5043",
+        "static-imports-0d43c42946e5",
+        "static-imports-411117679bab",
+        "static-imports-9f50db6797b3",
+        "static-imports-ab49544e540c",
+        "static-imports-67fd8009699c",
         "static-imports-3d4c7a13ce4e",
         "static-imports-14722eceaa11",
         "static-imports-84f40c9ef00a",
@@ -9340,9 +9038,7 @@
             "configuration",
             "randomization",
             "differentiable-env",
-            "event-manager",
-            "playground-runtime",
-            "extensions-playground"
+            "event-manager"
           ]
         },
         {
@@ -9390,9 +9086,7 @@
             "lights",
             "rigid-constraints",
             "gizmo",
-            "scene-services",
-            "scene-catalog",
-            "extensions-scenes"
+            "scene-services"
           ]
         },
         {
@@ -9557,9 +9251,9 @@
         "static-imports-c6dd97cd134c",
         "static-imports-bd0d7a4a5245",
         "static-imports-c84c203f09f7",
-        "static-imports-1645542b8c47",
-        "static-imports-7c73568d888b",
-        "static-imports-a0953c87f08f",
+        "static-imports-6663476373c4",
+        "static-imports-558eeb1f9c9d",
+        "static-imports-740f10123c71",
         "static-imports-3d4c7a13ce4e",
         "static-imports-62adb31d7b9c",
         "static-imports-14722eceaa11",
@@ -9577,11 +9271,11 @@
         "static-imports-03b38e136e3c",
         "static-imports-89ccc3cff6d5",
         "static-imports-58df8fb26f82",
-        "static-imports-97f39dfb96de",
-        "static-imports-8d2a034e72fb",
-        "static-imports-2d30554fa2b6",
-        "static-imports-70f070643ed7",
-        "static-imports-30fe68ad9500",
+        "static-imports-fb484fc4845e",
+        "static-imports-2d2dbda986d6",
+        "static-imports-8e2a959de003",
+        "static-imports-a8b71fcc3bd4",
+        "static-imports-e6a7e8d0dffd",
         "static-imports-237cf7f458f9",
         "static-imports-5b64c3ad69eb",
         "static-imports-c5106124dfed",
@@ -9702,9 +9396,7 @@
         "neural-planner",
         "planner-registry",
         "pose-fk",
-        "robot-asset",
-        "scene-catalog",
-        "extensions-scenes"
+        "robot-asset"
       ],
       "edge_ids": [
         "engine-holds-motion",
@@ -9744,8 +9436,6 @@
         "motion-benchmarks-constructs-simulation",
         "motion-uses-planner-registry",
         "neural-creates-provider",
-        "scene-services-imports-scene-catalog",
-        "extensions-scenes-implements-scene-services",
         "static-imports-547bae782cdb",
         "static-imports-c6dd97cd134c",
         "static-imports-5529b5ed4bec",
@@ -9772,11 +9462,11 @@
         "static-imports-a31378055869",
         "static-imports-a2682243828b",
         "static-imports-819e3ce626d3",
-        "static-imports-cbdfd04e0353",
-        "static-imports-f73b1600e896",
-        "static-imports-bd80b581bfa2",
-        "static-imports-601b2287330f",
-        "static-imports-3aa7877b5043"
+        "static-imports-0d43c42946e5",
+        "static-imports-411117679bab",
+        "static-imports-9f50db6797b3",
+        "static-imports-ab49544e540c",
+        "static-imports-67fd8009699c"
       ],
       "groups": [
         {
@@ -9787,9 +9477,7 @@
             "physics",
             "sensors",
             "visualization",
-            "scene-services",
-            "scene-catalog",
-            "extensions-scenes"
+            "scene-services"
           ]
         },
         {
@@ -10090,7 +9778,7 @@
         "static-imports-0d9c2b3aafcd",
         "static-imports-663f2537b07b",
         "static-imports-9bc131d4e099",
-        "static-imports-3aa7877b5043"
+        "static-imports-67fd8009699c"
       ],
       "groups": [
         {

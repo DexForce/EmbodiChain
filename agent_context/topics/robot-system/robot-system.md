@@ -28,6 +28,7 @@ identity and calibrated defaults belong to `embodichain.extensions.robots`.
 | Generic robot preview and standalone RobotCfg files | `embodichain/lab/scripts/preview_robot.py` → `embodichain preview-robot` |
 | Bare Franka arm selection and explicit tool assembly | `extensions/src/embodichain/extensions/robots/franka/cfg.py`, `panda.py` → [catalog contracts](catalogs.md) |
 | DexForce H1 motion contacts and G1 retargeting | `extensions/src/embodichain/extensions/robots/dexforce/h1/` → `motion.py` and `retargeting/` → [reference conversion](../../../docs/source/resources/robot/dexforce/h1.md) |
+| G1, H1 and RP1 tracking collisions | `extensions/src/embodichain/extensions/robots/_motion.py` owns `TrackingProfile.collision_asset` and the optional foot pads. DexSim imports the URDF collision shapes. Tracking leaves explicit `link_attrs` intact. |
 | W1 variants and serialization | `extensions/src/embodichain/extensions/robots/dexforce/w1/` → `cfg.py`, `specs.py`, `hand_specs.py` |
 | Independent Revo1 hand or shared hand asset names | `extensions/src/embodichain/extensions/robots/brainco/revo1/` → `cfg.py`, `_specs.py` |
 | AgiBot G1 preset and pinned GenieSim USD | `extensions/src/embodichain/extensions/robots/agibot/g1/` → `cfg.py`, `assets.py` |
@@ -56,6 +57,11 @@ in `embodichain/lab/observations/joints.py`. The host adapter in
 `embodichain/lab/sim/dexsim_session/robot_state.py` resolves current DOF spans
 on each read and reports measured positions and velocities with aligned joint names and units, scene topology
 revision and available simulation clock. Disconnecting leaves the World running.
+`embodichain_solve_ik` uses `dexsim_session/ik.py` to select the same
+control-part joints, invoke native Arena-frame IK, and select the flattened
+solution by DOF offset. `mcp/capabilities.py` owns cancellable policy steps
+and optional motion reports separately from the read-only server. Each
+host request uses the Session timeout and retains completed steps on cancellation.
 
 The same package supplies DexSim `ControlHub` controllers for one session robot
 each: `policies.py` attaches a registered Motion Profile's Spec, `skills.py`
@@ -118,9 +124,11 @@ Keep downloads separate from installed extras, local inputs and cache readiness.
 
 Distinguish `velocity_command` from `reference_clip`.
 The flat velocity adapter supports single-robot command rollouts and session
-attachment. G1 SuperMimic uses a standalone inference checkpoint and the
-packaged G1 recipe through `MotionPolicyProvider` (`native_gym`). DexForce H1
-uses a run manifest through `RLBundleProvider`. Both use the native headless
+attachment. G1 SuperMimic and 28-joint RP1 XMimic v2 use standalone inference
+checkpoints and their packaged recipes through `MotionPolicyProvider`
+(`native_gym`). RP1 keeps PartyMimic as the default for carrying scenarios.
+DexForce H1 uses a run manifest through `RLBundleProvider`. All three
+reference policies use the native headless
 motion workflow with per-clip step caps, a separate prepared motion library
 and per-clip metrics. For published reference policies, `motion_inference`
 in the policy catalog declares the observation mode and any required physics

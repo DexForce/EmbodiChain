@@ -442,6 +442,8 @@ Concrete robot configurations, exposed lazily from the bundled robot package.
    the robot-specific differentiable kinematic chains. Generic runtime
    fields and backend selection follow ``RobotCfg``.
 
+.. autofunction:: embodichain.extensions.robots.franka.panda.create_franka_native_hand_cfg
+
 
 embodichain.extensions.robots.the_robot_studio.so101.cfg
 --------------------------------------------------------

@@ -1,10 +1,6 @@
 program_id: robotwin_blocks_ranking_rgb
-instruction: Use the right arm to pick up the green cube on the right side of the table and place it on the middle
-  of the table. Next, use the left arm to pick up the red cube on the left side and place it on the table directly
-  to the left of the cube that was placed in the first step. Finally, use the right arm to pick up the blue cube
-  farther to the right and place it on the table directly to the right of the cube that was placed in the first
-  step. Release each cube after placing it.
-targets: {}
+instruction: Use the right arm to pick up the green cube on the right side of the table and place it on the middle of the table. Next, use the left arm to pick up the red cube on the left side and place it on the table directly to the left of the cube that was placed in the first step. Finally, use the right arm to pick
+  up the blue cube farther to the right and place it on the table directly to the right of the cube that was placed in the first step. Release each cube after placing it.
 program:
 - segment: pick_green_cube
   steps:
@@ -23,9 +19,7 @@ program:
       'on': table_middle_target
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:
@@ -54,9 +48,7 @@ program:
       'on': left_of_green_cube
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
@@ -85,9 +77,7 @@ program:
       'on': right_of_green_cube
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   post:
