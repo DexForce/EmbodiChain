@@ -168,6 +168,9 @@ held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
 Only ``--skip-eval`` permits an explicitly empty ``--confirm-seeds`` list.
 A successful run in this mode is ``completed_unverified``, never ``verified``.
 
+Staging accepts official short names for embodiments and execution policies,
+as well as deployment-relative files. Inline Task Program declarations are
+staged under the same frozen or editable boundaries as their file equivalents.
 With a standalone ``scene.component``, the agent stages its scene file and
 relative assets for both debugging and independent evaluation. If the
 deployment selects an environment by backend, the agent uses Gym's

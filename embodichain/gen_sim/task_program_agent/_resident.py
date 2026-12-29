@@ -47,7 +47,7 @@ import sys
 import time
 from typing import Any
 
-import yaml
+from embodichain.utils._yaml import safe_load_yaml
 
 from ._isolate import (
     DEFAULT_ADMIT_GIB,
@@ -367,7 +367,7 @@ def _worker_main(argv: list[str] | None = None) -> int:
         discover_task_packages()
         execute_init_hooks()
 
-        raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+        raw_selector = safe_load_yaml(selector_path.read_text(encoding="utf-8")) or {}
         comp_resolution = _resolve_gym_components(
             raw_selector, base_dir=selector_path.parent
         )

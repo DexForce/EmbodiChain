@@ -39,7 +39,7 @@ import sys
 import time
 from typing import Any
 
-import yaml
+from embodichain.utils._yaml import safe_load_yaml
 
 from ._isolate import (
     DEFAULT_ADMIT_GIB,
@@ -51,7 +51,7 @@ from ._isolate import (
     sandbox,
     serial_lock,
 )
-from ._workspace import resolve_sim_renderer
+from ._workspace import _load_component, _select_environment, resolve_sim_renderer
 
 __all__: list[str] = []
 
@@ -1363,6 +1363,26 @@ def _close_env_safely(env: Any) -> None:
         env.close()
 
 
+def _diagnosis_settings(
+    selector_path: Path, renderer: str, disable_sensor: bool, device: str | None
+) -> tuple[str, str, str]:
+    """Match staged environment selection when diagnosing an unstaged deployment."""
+    selector = safe_load_yaml(selector_path.read_bytes())
+    scene = selector
+    for key in ("environment", "scene"):
+        if key in selector:
+            ref = selector[key]
+            if key == "environment":
+                ref = _select_environment(ref)
+            _, scene, _ = _load_component(ref, key=key, base_dir=selector_path.parent)
+            break
+    mode, reason, _ = resolve_sim_renderer(
+        selector, scene, override=renderer, disable_sensor=disable_sensor
+    )
+    physics = selector.get("physics") or scene.get("physics")
+    return mode, reason, device or ("cuda:0" if physics == "newton" else "cpu")
+
+
 def run_diagnosis_in_process(
     selector_path: Path,
     *,
@@ -1390,27 +1410,9 @@ def run_diagnosis_in_process(
     selector_path = selector_path.resolve(strict=True)
     started = time.monotonic()
     try:
-        raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
-        env_ref = raw_selector.get("environment")
-        from embodichain.utils.config_paths import resolve_config_path
-
-        if isinstance(env_ref, Mapping) and isinstance(env_ref.get("component"), str):
-            env_path = resolve_config_path(
-                env_ref["component"], base_dir=selector_path.parent
-            )
-            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
-        elif isinstance(env_ref, str):
-            env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
-            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
-        else:
-            env_raw = raw_selector
-        resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
-            raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
+        resolved_renderer, renderer_reason, effective_device = _diagnosis_settings(
+            selector_path, renderer, disable_sensor, device
         )
-        physics = str(
-            raw_selector.get("physics") or env_raw.get("physics") or "default"
-        )
-        effective_device = device or ("cuda:0" if physics == "newton" else "cpu")
     except Exception as err:
         return {
             "schema": SCHEMA_VERSION,
@@ -1521,27 +1523,9 @@ def run_multi_seed_diagnosis_in_process(
     selector_path = selector_path.resolve(strict=True)
     started = time.monotonic()
     try:
-        raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
-        env_ref = raw_selector.get("environment")
-        from embodichain.utils.config_paths import resolve_config_path
-
-        if isinstance(env_ref, Mapping) and isinstance(env_ref.get("component"), str):
-            env_path = resolve_config_path(
-                env_ref["component"], base_dir=selector_path.parent
-            )
-            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
-        elif isinstance(env_ref, str):
-            env_path = resolve_config_path(env_ref, base_dir=selector_path.parent)
-            env_raw = yaml.safe_load(env_path.read_text(encoding="utf-8")) or {}
-        else:
-            env_raw = raw_selector
-        resolved_renderer, renderer_reason, _ = resolve_sim_renderer(
-            raw_selector, env_raw, override=renderer, disable_sensor=disable_sensor
+        resolved_renderer, renderer_reason, effective_device = _diagnosis_settings(
+            selector_path, renderer, disable_sensor, device
         )
-        physics = str(
-            raw_selector.get("physics") or env_raw.get("physics") or "default"
-        )
-        effective_device = device or ("cuda:0" if physics == "newton" else "cpu")
     except Exception as err:
         per_seed = [
             {

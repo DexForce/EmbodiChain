@@ -33,7 +33,8 @@ from typing import Any
 
 import yaml
 
-from embodichain.utils.config_paths import resolve_config_path
+from embodichain.utils._yaml import safe_load_yaml
+from embodichain.utils.config_paths import resolve_component_path, resolve_config_path
 
 __all__: list[str] = []
 
@@ -124,23 +125,37 @@ def _merge_mapping(
     return merged
 
 
-def _resolve_component(
-    ref: object, *, base_dir: Path
-) -> tuple[Path, dict[str, Any] | None]:
-    """Return ``(resolved_path, optional_overrides)`` from a string or component dict."""
-    if isinstance(ref, str):
-        return resolve_config_path(ref, base_dir=base_dir).resolve(strict=True), None
-    if isinstance(ref, Mapping) and isinstance(ref.get("component"), str):
-        path = resolve_config_path(ref["component"], base_dir=base_dir).resolve(
-            strict=True
-        )
-        overrides = ref.get("overrides")
-        if overrides is not None and not isinstance(overrides, Mapping):
-            raise ValueError("Component overrides must be a mapping")
-        return path, deepcopy(dict(overrides)) if overrides is not None else None
-    raise ValueError(
-        f"Expected a file path or {{component, ...}} mapping, got {type(ref).__name__}"
-    )
+def _load_component(
+    ref: object, *, key: str, base_dir: Path
+) -> tuple[Path | None, dict[str, Any], dict[str, Any] | None]:
+    """Load the same named, file-backed or inline declaration that Gym selects."""
+    if isinstance(ref, Mapping) and "inline" in ref:
+        if (
+            key not in {"program", "integration", "execution_policy"}
+            or set(ref) != {"inline"}
+            or not isinstance(ref["inline"], dict)
+        ):
+            raise ValueError(f"Invalid inline {key} selection")
+        return None, deepcopy(ref["inline"]), None
+    value = ref.get("component") if isinstance(ref, Mapping) else ref
+    overrides = ref.get("overrides") if isinstance(ref, Mapping) else None
+    if not isinstance(value, str) or (
+        overrides is not None and not isinstance(overrides, Mapping)
+    ):
+        raise ValueError(f"Invalid {key} component or overrides")
+    category = {
+        "embodiment": "embodiments",
+        "execution_policy": "execution_policies",
+    }.get(key)
+    if category:
+        path = resolve_component_path(value, category=category, base_dir=base_dir)
+    else:
+        path = resolve_config_path(value, base_dir=base_dir)
+    path = path.resolve(strict=True)
+    data = safe_load_yaml(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected a mapping in {path}")
+    return path, data, deepcopy(dict(overrides)) if overrides is not None else None
 
 
 def _select_environment(ref: object) -> object:
@@ -325,12 +340,13 @@ def count_deployment_segments(selector: Path) -> int:
         Declared segment count for budgeting development checks.
     """
     selector_path = selector.resolve(strict=True)
-    raw = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
+    raw = safe_load_yaml(selector_path.read_bytes()) or {}
     tp = raw.get("task_program")
     if not isinstance(tp, Mapping) or "program" not in tp:
         return 0
-    prog_path, _ = _resolve_component(tp["program"], base_dir=selector_path.parent)
-    prog_doc = yaml.safe_load(prog_path.read_text(encoding="utf-8")) or {}
+    _, prog_doc, _ = _load_component(
+        tp["program"], key="program", base_dir=selector_path.parent
+    )
     return _count_program_segments(prog_doc)
 
 
@@ -844,7 +860,7 @@ def stage_workspace(
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
-    raw_selector = yaml.safe_load(selector_path.read_text(encoding="utf-8"))
+    raw_selector = safe_load_yaml(selector_path.read_bytes())
     if not isinstance(raw_selector, dict) or "task_program" not in raw_selector:
         raise ValueError(f"Deployment does not declare task_program: {selector_path}")
 
@@ -872,22 +888,23 @@ def stage_workspace(
     def stage_frozen_component(
         container: dict[str, Any], key: str, target_name: str
     ) -> dict[str, Any]:
-        comp_path, overrides = _resolve_component(
-            container[key], base_dir=selector_path.parent
+        comp_path, comp_data, overrides = _load_component(
+            container[key], key=key, base_dir=selector_path.parent
         )
-        source_hashes[str(comp_path)] = sha256_file(comp_path)
-        comp_data = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
-        roots = _register_assets_root(comp_path.parent)
+        if comp_path is not None:
+            source_hashes[str(comp_path)] = sha256_file(comp_path)
+        owner = (comp_path or selector_path).parent
+        roots = _register_assets_root(owner)
         localized = _localize_relative_resources(
             comp_data,
-            owner_dir=comp_path.parent,
+            owner_dir=owner,
             resources_dir=frozen_dir / "resources",
             copied=copied_resources,
             preserve_assets_roots=roots,
         )
         dst = frozen_dir / target_name
         _write_yaml(dst, localized)
-        if isinstance(container[key], Mapping):
+        if comp_path is not None and isinstance(container[key], Mapping):
             rebuilt = dict(container[key])
             rebuilt["component"] = f"frozen/{target_name}"
             if overrides is not None:
@@ -933,13 +950,11 @@ def stage_workspace(
         ("integration", "integration.yaml"),
         ("execution_policy", "execution_policy.yaml"),
     ):
-        comp_path, overrides = _resolve_component(
-            tp[key], base_dir=selector_path.parent
+        comp_path, base_doc, overrides = _load_component(
+            tp[key], key=key, base_dir=selector_path.parent
         )
-        source_hashes[str(comp_path)] = sha256_file(comp_path)
-        base_doc = yaml.safe_load(comp_path.read_text(encoding="utf-8"))
-        if not isinstance(base_doc, dict):
-            raise ValueError(f"Expected YAML mapping in {comp_path}")
+        if comp_path is not None:
+            source_hashes[str(comp_path)] = sha256_file(comp_path)
         selector_only_overrides: dict[str, Any] = {}
         merge_overrides = deepcopy(overrides) if overrides is not None else None
         if (
@@ -1262,8 +1277,8 @@ def review_candidate(output_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]
                 )
             )
         try:
-            base_doc = yaml.safe_load(base_text)
-            sub_doc = yaml.safe_load(sub_text)
+            base_doc = safe_load_yaml(base_text)
+            sub_doc = safe_load_yaml(sub_text)
         except yaml.YAMLError as err:
             violations.append(f"Invalid YAML in editable/{filename}: {err}")
             continue

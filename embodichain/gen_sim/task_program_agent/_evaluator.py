@@ -33,7 +33,7 @@ import threading
 import time
 from typing import Any
 
-import yaml
+from embodichain.utils._yaml import safe_load_yaml
 
 from ._diagnose import (
     SCHEMA_VERSION,
@@ -1084,7 +1084,7 @@ def _replay_frozen_evaluation(
     original_selector: Path, trajectory: dict[str, Any]
 ) -> dict[str, Any] | None:
     """Replay frozen ``evaluation.final_acceptance`` rules directly on recorded trajectory state."""
-    payload = yaml.safe_load(original_selector.read_bytes())
+    payload = safe_load_yaml(original_selector.read_bytes())
     if not isinstance(payload, dict) or "evaluation" not in payload:
         return None
 

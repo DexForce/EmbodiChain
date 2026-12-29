@@ -331,11 +331,9 @@ def test_staging_freezes_selected_scene_for_both_gym_loaders(
     from embodichain.lab.gym.utils.composition import resolve_gym_components
 
     task = yaml.safe_load(HANDOVER.read_text())
-    task["embodiment"]["component"] = str(
-        HANDOVER.parent / task["embodiment"]["component"]
-    )
-    for key, value in task["task_program"].items():
-        task["task_program"][key] = str(HANDOVER.parent / value)
+    # Keep named embodiment and policy references; only the task-local files move.
+    for key in ("program", "integration"):
+        task["task_program"][key] = str(HANDOVER.parent / task["task_program"][key])
     task.pop("environment")
     env = yaml.safe_load((HANDOVER.parent / "env.yaml").read_text())
     owner = tmp_path / "library"
@@ -366,6 +364,11 @@ def test_staging_freezes_selected_scene_for_both_gym_loaders(
     job = _stage(source, tmp_path / "trial")
     assert job.physics == original["physics"] == "default"
     assert job.renderer == "hybrid"
+    assert diagnosis._diagnosis_settings(source, "auto", True, None) == (
+        job.renderer,
+        job.renderer_reason,
+        "cpu",
+    )
     assert str(component) in json.loads(job.manifest_path.read_text())["source_hashes"]
     audit = workspace.audit_submission(job.output_dir)
     assert audit["passed"]
@@ -394,6 +397,20 @@ def test_staging_does_not_silently_choose_an_invalid_environment(
     )
     with pytest.raises(ValueError, match="environment"):
         _stage(selector, tmp_path / "trial")
+
+
+def test_staged_inline_integration_matches_original_program(tmp_path: Path) -> None:
+    from embodichain.cli.task_program import _inspect_deployment
+
+    source = TASKS / "repeated_pick_place/task.so101_follower.yaml"
+    original = _inspect_deployment(source, explain=True)
+    job = _stage(source, tmp_path / "trial")
+    audit = workspace.audit_submission(job.output_dir)
+    assert audit["passed"]
+    for root in (job.work_dir, Path(audit["eval_bundle"])):
+        result = _inspect_deployment(root / "task.yaml", explain=True)
+        assert result["program_fingerprint"] == original["program_fingerprint"]
+        assert result["scene_binding"] == original["scene_binding"]
 
 
 def test_staging_resolves_component_overrides(tmp_path: Path) -> None:
