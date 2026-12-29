@@ -1,8 +1,7 @@
 id: FrankaRj45Cycle-v1
 environment:
   component: env.yaml
-embodiment:
-  component: ../../../../components/embodiments/franka_rj45.yaml
+embodiment: franka_rj45
 headless: true
 render_cfg:
   renderer: no-render

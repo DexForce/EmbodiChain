@@ -4,8 +4,7 @@ collection:
   max_attempts: 1
 environment:
   component: envs/default.yaml
-embodiment:
-  component: embodiments/default.yaml
+embodiment: embodiments/default.yaml
 evaluation:
   component: task_program/evaluation.yaml
 task_program:

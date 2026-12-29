@@ -1,8 +1,7 @@
 id: FrankaRopeWrap-v1
 environment:
   component: env.yaml
-embodiment:
-  component: ../../../../components/embodiments/franka_flat_pads.yaml
+embodiment: franka_flat_pads
 headless: true
 render_cfg:
   renderer: no-render

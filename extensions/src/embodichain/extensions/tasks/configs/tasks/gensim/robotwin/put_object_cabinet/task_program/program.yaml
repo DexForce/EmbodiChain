@@ -1,22 +1,14 @@
 program_id: robotwin_put_object_cabinet
-instruction: There is a light wooden cabinet with drawers on the table, in the middle and far from the robot, and
-  a pink toy car on the left side of the table, close to the robot. The arms work one after the other. First the
-  right arm pulls the bottom drawer of the cabinet open by its handle and moves back. Then the left arm picks up
-  the pink toy car, lifts it about 15 cm above the table, places it inside the open bottom drawer, releases it and
-  moves back.
-targets: {}
+instruction: There is a light wooden cabinet with drawers on the table, in the middle and far from the robot, and a pink toy car on the left side of the table, close to the robot. The arms work one after the other. First the right arm pulls the bottom drawer of the cabinet open by its handle and moves back. Then the left
+  arm picks up the pink toy car, lifts it about 15 cm above the table, places it inside the open bottom drawer, releases it and moves back.
 program:
 - segment: pull_bottom_drawer__lift_toy_car
   steps:
-  - registered:
-      call_id: simulation.move_end_effector
-      arguments:
-        target: bottom_drawer_pull
+  - move_end_effector:
+      target: bottom_drawer_pull
       resources:
         primary: right
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: right
   - pick:
@@ -25,8 +17,7 @@ program:
         primary: left
   - registered:
       call_id: simulation.move_held_object
-      arguments:
-        target: pink_toy_car_lift_target
+      arguments: {target: pink_toy_car_lift_target}
       resources:
         primary: left
   validators:
@@ -46,9 +37,7 @@ program:
       inside: inside__bottom_drawer__pink_toy_car
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   post:
