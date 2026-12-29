@@ -221,7 +221,11 @@ def _restore(state: Path, row: dict, paths: dict) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(member) as stream, target.open("xb") as dest_stream:
                     shutil.copyfileobj(stream, dest_stream)
-        if key in row["aliases"]:
+        if key == "Robotiq":
+            # The pinned V2 package and V3 share the 140, but not the 85.
+            hand = "robotiq_arg2f_140"
+            _alias(_path(data, f"{key}/{hand}"), folder / hand)
+        elif key in row["aliases"]:
             _alias(_path(data, key), folder)
 
     with ZipFile(paths["frozen"]) as archive:
@@ -235,6 +239,12 @@ def _restore(state: Path, row: dict, paths: dict) -> None:
                 if Path(name).name != name or not name.endswith(suffix):
                     raise ValueError(f"Unexpected frozen input: {name}")
                 _write(_path(root, name), archive.read(f"blobs/{digest}"), digest)
+    if row["labels"]:
+        # These row selections belong to the original validator and engine.
+        provenance = {"schema": 12, "engine": "0.7.0", "files": row["labels"]}
+        _path(state, "labels/frozen_labels.json").write_text(
+            json.dumps(provenance, sort_keys=True), encoding="utf-8"
+        )
 
 
 def main() -> None:

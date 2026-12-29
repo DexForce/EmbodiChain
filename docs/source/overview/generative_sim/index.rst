@@ -52,6 +52,8 @@ To inspect a complete run without live model calls, follow the
 To compare variations of one demonstration, see
 :doc:`expansion_engine`.
 
+.. _task20-frozen-grasps:
+
 Run a prepared Task20 example
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -64,6 +66,13 @@ assets pinned by ``sources.yaml``. For offline runs, prefetch with
 ``--download-only``, transfer the dataset cache, then prepare the selected task
 and robot with ``--offline``. Use a fresh cache when switching revisions and a
 separate empty ``--state-root`` for each run.
+
+Pass the entire prepared directory with ``--grasp-labels "$state/labels"``.
+For deployments with frozen grasps, preparation writes ``frozen_labels.json``
+beside the label files. On DexSim 0.7.0 and 0.7.1rc1, the Default backend can
+use the original rows from validator revision 12 and DexSim 0.7.0. If you prepared
+the directory before this file was added, stage a fresh state from the same
+dataset cache. Keep each deployment's files together.
 
 See the `Task20 walkthrough <https://github.com/DexForce/EmbodiChain/blob/ec673e59f227400d3c618d9ac774d7a16344c547/examples/gensim/task20/README.md#stage-assets-and-inspect-a-deployment>`_
 for the preparation and launch commands, including how to pass the grasp labels.

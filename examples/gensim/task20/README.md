@@ -85,6 +85,13 @@ Without `--state-root` only the selected model inputs are staged under the
 ignored `assets/` directory. Keep the relative robot tree intact. A fresh
 `--state-root` also restores the registry, frozen collision meshes and exact
 grasp-label subsets. Use a separate empty state directory for every run.
+For deployments with labels, keep the generated `frozen_labels.json` alongside
+the original `.pt` files. If an older state lacks this file, rerun preparation
+with a fresh state directory and the same dataset cache. The Default backend
+checks for a current key first. On DexSim 0.7.0 and 0.7.1rc1, a miss allows
+the loader to read the deployment's original revision 12 labels from DexSim
+0.7.0 after matching the physical inputs and checking the file's SHA-256.
+The labels retain their original keys.
 Do not apply historical subset indices to newly sampled labels. The remaining
 label and URDF recipes are provenance, not runtime dependencies.
 

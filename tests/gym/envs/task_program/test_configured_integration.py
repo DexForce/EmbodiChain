@@ -1009,6 +1009,51 @@ def test_mounted_leader_override_moves_native_mimic_in_validation(
     )
 
 
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [
+        # Robotiq 85 equality settings must work independently of the stabilizer.
+        ("newton_mimic_solref", (0.005, 1.0)),
+        ("newton_mimic_solimp", (0.999, 0.9999, 0.001, 0.5, 2.0)),
+        ("newton_mimic_stabilizer", True),
+    ],
+)
+def test_mounted_mimic_settings_reach_only_newton_label_jobs(
+    handover_label_jobs,
+    setting: str,
+    value: tuple[float, ...] | bool,
+) -> None:
+    from embodichain.lab.sim.affordance.grasp.labeling import _resolve_hand
+    from embodichain.lab.sim.cfg import ArticulationRootPropertiesCfg
+
+    robot, key, jobs = (
+        handover_label_jobs.robot,
+        handover_label_jobs.key,
+        handover_label_jobs.jobs,
+    )
+    default_key = key("left_eef")
+    assert "root_props" not in jobs[-1]["config"]["gripper"]["description"]
+    robot.body_data = SimpleNamespace(is_newton_backend=True)
+    baseline = key("left_eef")
+    assert "root_props" not in jobs[-1]["config"]["gripper"]["description"]
+
+    setattr(robot.cfg.root_props, setting, value)
+    assert key("left_eef") != baseline
+    job = jobs[-1]
+    hand, _ = _resolve_hand(job["config"]["gripper"], Path(job["urdf"]))
+    assert isinstance(hand.root_props, ArticulationRootPropertiesCfg)
+    assert hand.root_props.fixed_base is True
+    actual = getattr(hand.root_props, setting)
+    if isinstance(value, tuple):
+        assert tuple(actual) == value
+        assert hand.root_props.newton_mimic_stabilizer is False
+    else:
+        assert actual is value
+
+    robot.body_data.is_newton_backend = False
+    assert key("left_eef") == default_key
+
+
 def test_validation_worker_compiles_newton_passive_damping(
     handover_label_jobs,
     tmp_path: Path,

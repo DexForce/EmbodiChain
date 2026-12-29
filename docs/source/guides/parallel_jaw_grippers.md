@@ -110,8 +110,13 @@ The grasp-pose-generator benchmark uses the same default. Explicit per-hand
 effective count in the checkpoint key, so a run using the former default of
 four substeps will be recomputed on resume. Offline label caches and labeling
 checkpoints use validation revision 13. Regenerate physical labels from
-earlier revisions before using them for planning. Gym tasks retain their own
-physics settings.
+earlier revisions before using them for planning. The
+{ref}`Task20 reproduction workflow <task20-frozen-grasps>`
+keeps its original label selections. Gym tasks retain their own physics settings.
+
+For mounted hands, Newton labeling uses the robot's `newton_mimic_solref`,
+`newton_mimic_solimp` and `newton_mimic_stabilizer` settings. Changing these
+settings requires new Newton labels. Default ignores them.
 
 ## Python and migration
 

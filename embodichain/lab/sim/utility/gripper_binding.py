@@ -107,11 +107,23 @@ def _validation_backend(robot: Robot | None) -> str:
 
 
 def _mounted_hand_physics(robot: Robot, binding: dict) -> dict:
-    """Project installed travel, drive rules and contact overlays onto the native hand."""
+    """Project installed travel, mimic constraints, drives and contacts onto the hand."""
     from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
 
     cfg = robot.cfg
     physics = {"joint_drive_props": {}}
+    if _validation_backend(robot) == "newton":
+        # Mimic equalities belong to the articulation even in preserve mode.
+        root = cfg.root_props
+        mimic = {}
+        if root.newton_mimic_solref is not None:
+            mimic["newton_mimic_solref"] = list(root.newton_mimic_solref)
+        if root.newton_mimic_solimp is not None:
+            mimic["newton_mimic_solimp"] = list(root.newton_mimic_solimp)
+        if root.newton_mimic_stabilizer:
+            mimic["newton_mimic_stabilizer"] = True
+        if mimic:
+            physics["root_props"] = mimic
     limits = dict(binding.get("qpos_limits", {}))
     runtime = getattr(getattr(robot, "body_data", None), "qpos_limits", None)
     if runtime is not None:

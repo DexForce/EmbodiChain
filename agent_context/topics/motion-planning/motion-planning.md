@@ -183,10 +183,11 @@ representative.
 
 Both deployment labeling commands discover mounted hands and targets from the
 Task Program's sampled-grasp calls. The physical cache key includes mounted
-joint limits, drives, contact settings, the physics backend, closing policy,
-resolved open/grasp commands and final TCP adjustments. Rows with different
-commands use their own labels. `affordance label-grasps --gym-config` writes one object-relative
-pose file per key to `--output-dir` and reuses existing matching files.
+joint limits, drives, contact settings, Newton mimic overrides, the physics
+backend, closing policy, resolved open/grasp commands and final TCP adjustments.
+Rows with different commands use their own labels.
+`affordance label-grasps --gym-config` writes one object-relative pose file
+per key to `--output-dir` and reuses existing matching files.
 With `--record-video`, the NoRender labeling process passes the resolved mesh,
 mounted hand settings and label paths to a fresh FastRT process. The recorder
 filters poses by the calls' approach directions in the replay placement, then
@@ -195,6 +196,11 @@ writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
 `run-task --grasp-labels` finds the matching key in the supplied directories
 or files. `affordance precompute-grasp-cache` prepares full evidence in the
 default cache. Planning reports missing keys before starting a grasp trajectory.
+Task20 stages `frozen_labels.json` alongside per-deployment labels. Only a
+marked external directory allows Default on DexSim 0.7.0 or 0.7.1rc1 to look up
+a missing revision 13 job under its revision 12 and DexSim 0.7.0 key. Keep the
+physical signature, file SHA-256 and original row digest intact. Ordinary
+caches stay revision-specific.
 [Atomic grasp selection](../atomic-actions/affordance-sampling.md) filters the
 final TCP +Z against the live approach direction (default half-angle 20°), then
 checks the calibrated closing axis. It ranks eligible physical labels by

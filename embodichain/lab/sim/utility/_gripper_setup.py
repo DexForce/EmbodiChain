@@ -38,6 +38,7 @@ from embodichain.robot_registry import (
 )
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
+    ArticulationRootPropertiesCfg,
     DefaultPhysicsCfg,
     JointDrivePropertiesCfg,
     MimicComplianceCfg,
@@ -88,6 +89,7 @@ def _resolve_hand(settings: dict, urdf: Path):
         )
         if not data.get("pad_links"):
             raise ValueError("Custom grippers require two pad_links")
+        root = data.pop("root_props", None)
         drives = data.pop("joint_drive_props", None)
         data["attrs"] = RigidBodyPhysicsCfg.from_dict(data.get("attrs", {}))
         data["link_attrs"] = link_attrs_from_dict(data.get("link_attrs", {}))
@@ -98,6 +100,8 @@ def _resolve_hand(settings: dict, urdf: Path):
         )
         if drives is not None:
             model.joint_drive_props = JointDrivePropertiesCfg.from_dict(drives)
+        if root is not None:
+            model.root_props = ArticulationRootPropertiesCfg.from_dict(root)
         model.root_props.fixed_base = True
     return model, options
 

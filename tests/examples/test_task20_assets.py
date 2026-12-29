@@ -22,6 +22,7 @@ import argparse
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -87,6 +88,85 @@ def test_interrupted_shared_asset_write_can_be_retried(
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         prepare._write(target, b"other", sha256(b"other").hexdigest())
     assert target.read_bytes() == payload
+
+
+@pytest.mark.parametrize("aliases", [[], ["Robotiq"]])
+def test_restore_exposes_only_the_pinned_robotiq_140(
+    tmp_path: Path, aliases: list[str]
+) -> None:
+    paths = {"Robotiq": tmp_path / "robot.zip", "frozen": tmp_path / "frozen.zip"}
+    with ZipFile(paths["Robotiq"], "w") as archive:
+        for name in ("robotiq_arg2f_140", "robotiq_arg2f_85"):
+            archive.writestr(f"{name}/{name}.urdf", name)
+    with ZipFile(paths["frozen"], "w"):
+        pass
+    row = {"registry": ["Robotiq"], "aliases": aliases, "collision": {}, "labels": {}}
+    state = tmp_path / "state"
+    prepare._restore(state, row, paths)
+    root = state / "d/Robotiq"
+    assert (root / "robotiq_arg2f_140").samefile(
+        state / "d/extract/Robotiq/robotiq_arg2f_140"
+    )
+    assert not (root / "robotiq_arg2f_85").exists()
+
+
+def test_frozen_grasp_labels_require_matching_task20_inputs(tmp_path: Path) -> None:
+    import torch
+    from embodichain.lab.sim.affordance.grasp import cache
+    from embodichain.lab.sim.affordance.grasp.config import VALIDATION_REVISION
+
+    hand = tmp_path / "hand.urdf"
+    hand.write_bytes(b"hand")
+    mesh = (torch.eye(3), torch.tensor([[0, 1, 2]]))
+    config = {"physics": "default", "closing_mode": "fixed"}
+    signature = {"schema": VALIDATION_REVISION, "engine": "0.7.1rc1", "config": config}
+    frozen = cache._cache_key(
+        hand, *mesh, signature | {"schema": 12, "engine": "0.7.0"}
+    )
+    stream = BytesIO()
+    torch.save({"grasp_pose": torch.eye(4)[None]}, stream)
+    payload = stream.getvalue()
+    digest = sha256(payload).hexdigest()
+    archive = tmp_path / "frozen.zip"
+    with ZipFile(archive, "w") as output:
+        output.writestr(f"blobs/{digest}", payload)
+    row = {"registry": [], "collision": {}, "labels": {f"{frozen}.pt": digest}}
+    state = tmp_path / "state"
+    prepare._restore(state, row, {"frozen": archive})
+    labels = state / "labels"
+
+    def resolve(directory: Path, job: dict) -> tuple[str, Path]:
+        key = cache._cache_key(hand, *mesh, job)
+        return cache._resolve_label_key(
+            key, cache._external_label_resolver([directory]), hand, *mesh, job, None
+        )
+
+    old = labels / f"{frozen}.pt"
+    (tmp_path / old.name).write_bytes(payload)
+    with pytest.raises(cache._MissingLabelKey):
+        resolve(tmp_path, signature)
+    with pytest.raises(cache._MissingLabelKey):
+        resolve(labels, signature | {"engine": "0.8.0"})
+    for change in ({"physics": "newton"}, {"closing_mode": "open_length"}):
+        with pytest.raises(cache._MissingLabelKey):
+            resolve(labels, signature | {"config": config | change})
+    assert resolve(labels, signature) == (frozen, old)
+
+    current = cache._cache_key(hand, *mesh, signature)
+    with cache._external_grasp_label_files([labels]):
+        key, loaded = cache._resolve_label_key(
+            current, cache._EXTERNAL_LABELS.get(), hand, *mesh, signature, None
+        )
+        assert key == frozen
+        torch.testing.assert_close(loaded["grasp_pose"], torch.eye(4)[None])
+
+    exact = labels / f"{current}.pt"
+    exact.write_bytes(b"new labels")
+    assert resolve(labels, signature) == (current, exact)
+    exact.unlink()
+    old.write_bytes(b"damaged")
+    with pytest.raises(ValueError, match="SHA-256"):
+        resolve(labels, signature)
 
 
 def test_check_config_supports_concise_refs_and_migrated_controls(
