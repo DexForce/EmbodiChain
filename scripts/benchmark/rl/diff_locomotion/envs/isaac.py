@@ -21,7 +21,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from .robots import resolve_asset_path
+from .robots import get_task_spec, resolve_asset_path
 
 __all__ = [
     "ISAACLAB_TASK_MAP",
@@ -30,139 +30,47 @@ __all__ = [
     "stratify_rough_terrain",
 ]
 
-# Map benchmark task_id -> official Isaac Lab v3.0.0 task & local cached USD/ActuatorNet
-ISAACLAB_TASK_MAP: dict[str, dict[str, Any]] = {
-    "go2_flat_implicit": {
-        "isaac_id": "Isaac-Velocity-Flat-UnitreeGo2",
-        "usd": "IsaacLab/Robots/Unitree/Go2/go2.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "go2_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-UnitreeGo2",
-        "usd": "IsaacLab/Robots/Unitree/Go2/go2.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "go2_rough_implicit": {
-        "isaac_id": "Isaac-Velocity-Rough-UnitreeGo2",
-        "usd": "IsaacLab/Robots/Unitree/Go2/go2.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "go2_rough": {
-        "isaac_id": "Isaac-Velocity-Rough-UnitreeGo2",
-        "usd": "IsaacLab/Robots/Unitree/Go2/go2.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "go1_flat_actnet": {
-        "isaac_id": "IsaacContrib-Velocity-Flat-UnitreeGo1",
-        "usd": "IsaacLab/Robots/Unitree/Go1/go1.usd",
-        "actnet": "IsaacLab/ActuatorNets/Unitree/unitree_go1.pt",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "a1_flat": {
-        "isaac_id": "IsaacContrib-Velocity-Flat-UnitreeA1",
-        "usd": "IsaacLab/Robots/Unitree/A1/a1.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "anymal_d_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-AnymalD",
-        "usd": "IsaacLab/Robots/ANYbotics/ANYmal-D/anymal_d.usd",
-        "actnet": "IsaacLab/ActuatorNets/ANYbotics/anydrive_3_lstm_jit.pt",
-        "foot_regex": ".*_FOOT",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "anymal_b_flat": {
-        "isaac_id": "IsaacContrib-Velocity-Flat-AnymalB",
-        "usd": "IsaacLab/Robots/ANYbotics/ANYmal-B/anymal_b.usd",
-        "actnet": "IsaacLab/ActuatorNets/ANYbotics/anydrive_3_lstm_jit.pt",
-        "foot_regex": ".*_FOOT",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "spot_flat": {
-        "isaac_id": "IsaacContrib-Velocity-Flat-Spot",
-        "usd": "Robots/BostonDynamics/spot/spot.usd",
-        "foot_regex": ".*_foot",
-        "vel_yaw_th": 0.4,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "cassie_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-Cassie",
-        "usd": "IsaacLab/Robots/Agility/Cassie/cassie.usd",
-        "foot_regex": ".*toe",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": False,
-        "world_w": False,
-    },
-    "h1_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-H1",
-        "usd": "IsaacLab/Robots/Unitree/H1/h1_minimal.usd",
-        "foot_regex": ".*ankle_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
-    "h1_rough": {
-        "isaac_id": "Isaac-Velocity-Rough-H1",
-        "usd": "IsaacLab/Robots/Unitree/H1/h1_minimal.usd",
-        "foot_regex": ".*ankle_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
-    "g1_37dof_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-G1",
-        "usd": "IsaacLab/Robots/Unitree/G1/g1_minimal.usd",
-        "foot_regex": ".*_ankle_roll_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
-    "g1_37dof_rough": {
-        "isaac_id": "Isaac-Velocity-Rough-G1",
-        "usd": "IsaacLab/Robots/Unitree/G1/g1_minimal.usd",
-        "foot_regex": ".*_ankle_roll_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
-    "g1_29dof_flat": {
-        "isaac_id": "Isaac-Velocity-Flat-G1",
-        "usd": "IsaacLab/Robots/Unitree/G1/g1_minimal.usd",
-        "foot_regex": ".*_ankle_roll_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
-    "g1_29dof_rough": {
-        "isaac_id": "Isaac-Velocity-Rough-G1",
-        "usd": "IsaacLab/Robots/Unitree/G1/g1_minimal.usd",
-        "foot_regex": ".*_ankle_roll_link",
-        "vel_yaw_th": 0.8,
-        "yaw_frame": True,
-        "world_w": True,
-    },
+# Native robots can use different link names and USDs from the DexSim assets.
+_GO2 = "IsaacLab/Robots/Unitree/Go2/go2.usd"
+_G1 = "IsaacLab/Robots/Unitree/G1/g1_minimal.usd"
+_H1 = "IsaacLab/Robots/Unitree/H1/h1_minimal.usd"
+
+
+def _native_task(task: str, foot_regex: str, usd: str | None) -> dict[str, Any]:
+    spec = get_task_spec(task)
+    record: dict[str, Any] = {
+        "isaac_id": spec.isaac_env_id,
+        "usd": usd or spec.asset_relpath,
+        "foot_regex": foot_regex,
+        "vel_yaw_th": spec.vel_yaw_success_th,
+        "yaw_frame": spec.rewards.track_lin_vel_yaw_frame,
+        "world_w": spec.rewards.track_ang_vel_world_frame,
+    }
+    if network := (spec.actuator_cfg or {}).get("network_file"):
+        record["actnet"] = network
+    return record
+
+
+ISAACLAB_TASK_MAP = {
+    task: _native_task(task, pattern, usd)
+    for task, pattern, usd in (
+        ("go2_flat_implicit", ".*_foot", _GO2),
+        ("go2_flat", ".*_foot", _GO2),
+        ("go2_rough_implicit", ".*_foot", _GO2),
+        ("go2_rough", ".*_foot", _GO2),
+        ("go1_flat_actnet", ".*_foot", "IsaacLab/Robots/Unitree/Go1/go1.usd"),
+        ("a1_flat", ".*_foot", None),
+        ("anymal_d_flat", ".*_FOOT", None),
+        ("anymal_b_flat", ".*_FOOT", None),
+        ("spot_flat", ".*_foot", None),
+        ("cassie_flat", ".*toe", None),
+        ("h1_flat", ".*ankle_link", _H1),
+        ("h1_rough", ".*ankle_link", _H1),
+        ("g1_37dof_flat", ".*_ankle_roll_link", _G1),
+        ("g1_37dof_rough", ".*_ankle_roll_link", _G1),
+        ("g1_29dof_flat", ".*_ankle_roll_link", _G1),
+        ("g1_29dof_rough", ".*_ankle_roll_link", _G1),
+    )
 }
 
 

@@ -33,10 +33,10 @@ from embodichain.learning.rl.differentiable_trainer import (
 )
 from embodichain.learning.rl.utils import OptimizerCfg
 
+from ..algorithms.networks import build_loco_actor_critic, build_loco_actor_only
 from ..experiments.diagnostics import WindowTrace
 from ..experiments.startup import make_schedule
 from .controls import gradual_normalizer, graph_strategy
-from .networks import build_loco_actor_critic, build_loco_actor_only
 from .progress import RunRecorder
 
 __all__ = ["train_differentiable"]
@@ -192,9 +192,7 @@ def train_differentiable(
         trainer.bptt_strategy._cuda_graph_runner.trace = trace
     trainer.collector.reset(seed=args.seed)
     record.evaluate(trainer.policy, trainer.observation_normalizer, 0, 0, {})
-    env_steps = 0
     next_eval = eval_interval
-    upd = 0
     est_upds = max(1, math.ceil(total_steps / (upd_horizon * env.num_envs)))
     warmup = variant.get("warmup", 0)
     actor_sched = (
@@ -208,17 +206,17 @@ def train_differentiable(
         else None
     )
 
-    while env_steps < total_steps:
-        collected, train_m = trainer.bptt_strategy.run_update(trainer)
+    while trainer.global_step < total_steps:
+        train_m = trainer.update_once()
+        env_steps = trainer.global_step
+        upd = trainer.num_updates
         if trace is not None:
-            trace.record(trainer, upd + 1, train_m)
+            trace.record(trainer, upd, train_m)
         if actor_sched is not None:
             actor_sched.step()
         if critic_sched is not None:
             critic_sched.step()
-        upd += 1
-        env_steps += collected * env.num_envs
-        record.count_update(train_m)
+        record.count_update(train_m, skipped=trainer.num_skipped_updates)
         prefix = upd == args.max_updates and env_steps < total_steps
         if prefix:
             record.stop_reason = "prefix_with_full_schedule"

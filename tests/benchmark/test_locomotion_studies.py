@@ -46,6 +46,27 @@ from scripts.benchmark.rl.diff_locomotion.runners import isaac_ppo
 from scripts.benchmark.rl.diff_locomotion.runners.options import parse_args
 
 
+def test_task_manifest_accepts_existing_custom_files_and_rejects_duplicates(
+    tmp_path: Path,
+) -> None:
+    """Keep complete user-supplied maps intact and resolve task names once."""
+    from scripts.benchmark.rl.diff_locomotion.config import load_task_configs
+
+    config = tmp_path / "custom.yaml"
+    config.write_text("tasks: {demo: {physics_dt: 0.02}}\n")
+    assert load_task_configs(config)["tasks"] == {"demo": {"physics_dt": 0.02}}
+    config.write_text("tasks: [h1_flat, h1_flat]\n")
+    with pytest.raises(ValueError, match="duplicate"):
+        load_task_configs(config)
+    config.write_text("tasks: [no_such_task]\n")
+    with pytest.raises(KeyError, match="no_such_task"):
+        load_task_configs(config)
+    config.write_text("tasks: [h1_flat]\n")
+    first = load_task_configs(config)["tasks"]["h1_flat"]
+    first["policy_hidden"].clear()
+    assert load_task_configs(config)["tasks"]["h1_flat"]["policy_hidden"] == [128] * 3
+
+
 def test_shared_runs_keep_logical_task_labels() -> None:
     """Aliases must reuse the physical run while pairing the logical task."""
     main = plan.comparison("main")

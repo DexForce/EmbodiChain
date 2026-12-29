@@ -19,7 +19,7 @@ Covers:
   1. Spec v1.1 ``diff_smooth_v2`` Charbonnier velocity potential autograd & gradcheck.
   2. CG-NablaPO cosine RMS action-step annealing schedule.
   3. Algorithm & suite YAML configs and 1:1 parity with ``runners/train.py`` CLI args.
-  4. Declarative task YAML configs 1:1 parity with ``envs/robots.py`` ``TASK_REGISTRY``.
+  4. Task selection, evaluation budgets and expanded task settings.
   5. Static AST import resolution across ``scripts/benchmark/rl/diff_locomotion/``.
 """
 
@@ -40,6 +40,7 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.targets import (
     annealed_target_step_rms,
 )
 from scripts.benchmark.rl.diff_locomotion.envs import robots as _robots
+from scripts.benchmark.rl.diff_locomotion.envs.actuators import build_diff_actuator
 from scripts.benchmark.rl.diff_locomotion.envs.rewards import (
     compute_diff_smooth_v2_terms,
     resolve_quad_diagonal_pairs,
@@ -387,7 +388,7 @@ def test_algorithm_and_suite_configs_resolve_faithfully() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Task YAML <-> envs/robots.py 1:1 Parity Test
+# 3. Task batches and their physical control settings
 # ---------------------------------------------------------------------------
 
 
@@ -416,13 +417,68 @@ def _normalize_spec(obj: Any) -> Any:
     return obj
 
 
+def test_composite_actuator_matches_prefixed_joints_in_order() -> None:
+    """Groups follow joint order and the first matching gain takes precedence."""
+    names = ("arena_3_L_hip", "knee", "arena_3_R_hip")
+    gains = {"L_hip": 2.0, ".*_hip": 3.0, ".*": 4.0}
+    groups = [
+        dict(
+            type="ideal_pd",
+            joint_patterns=p,
+            stiffness=gains,
+            damping=0,
+            effort_limit=10,
+        )
+        for p in (["knee"], ["L_hip", "arena_3_R_hip"])
+    ]
+    actuator = build_diff_actuator(
+        {"type": "composite", "groups": groups},
+        joint_names=names,
+        num_envs=1,
+        device=torch.device("cpu"),
+        q_default=torch.zeros(3),
+    )
+    state = torch.zeros(1, 3)
+    torque = actuator.compute(torch.ones_like(state), state, state)
+    torch.testing.assert_close(torque, torch.tensor([[2.0, 4.0, 3.0]]))
+
+
 def test_task_yamls_match_robots_registry_exactly() -> None:
-    """Verify every declarative task YAML matches envs/robots.py TASK_REGISTRY 1:1."""
+    """Check the two protocols independently of the registry export."""
+    suite = _config.load_suite_config("spec_v1_1")["tasks"]
+    controls = ["go2_flat_explicit_pd", "anymal_d_flat_full_bptt"]
+    motors = [
+        "dc_motor",
+        "dc_motor",
+        "actuator_net_mlp",
+        "actuator_net_lstm",
+        "composite",
+        "ideal_pd",
+        "actuator_net_lstm",
+    ]
     for batch_name in ("batch1_implicit_pd", "batch2_explicit_actuators"):
+        explicit = batch_name == "batch2_explicit_actuators"
         doc = _config.load_task_configs(batch_name)
         tasks = doc["tasks"]
+        assert list(tasks) == suite[batch_name] + (controls if explicit else [])
         assert len(tasks) == 7
+        assert [(v["actuator_cfg"] or {}).get("type") for v in tasks.values()] == (
+            motors if explicit else [None] * 7
+        )
         for tid, yaml_spec in tasks.items():
+            assert yaml_spec["task_id"] == tid
+            assert yaml_spec["max_episode_steps"] == 1000
+            assert yaml_spec["physics_dt"] * yaml_spec["decimation"] == 0.02
+            assert yaml_spec["solver_iterations"] == 40
+            assert yaml_spec["vel_xy_success_th"] == 0.5
+            assert yaml_spec["vel_yaw_success_th"] == (
+                0.8 if tid.startswith(("g1_", "h1_", "cassie_")) else 0.4
+            )
+            assert (
+                yaml_spec["strict_xy_success_th"]
+                == yaml_spec["strict_yaw_success_th"]
+                == 0.25
+            )
             py_spec = _normalize_spec(_robots.get_task_spec(tid))
             assert (
                 yaml_spec == py_spec

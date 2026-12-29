@@ -7,6 +7,26 @@ The [experiment index](configs/experiments/README.md) maps each comparison to th
 configurations used by the report. The [protocol](SPEC.md) defines rewards, budgets,
 metrics and limits on comparisons.
 
+## Policy updates
+
+For the SHAC and NablaPO* comparison, start with the
+[CPU example](algorithms/README.md). It runs both updates on the same inputs
+without a simulator. The changes below apply only to this benchmark.
+
+| Method | EmbodiChain implementation | Benchmark code |
+| --- | --- | --- |
+| PPO | Actor-critic policy, collector, rollout buffer and PPO update | [Training budget and evaluation schedule](runners/ppo.py) |
+| Original CG-SHAC | Differentiable trainer and native CUDA Graph strategy | [Baseline selection](runners/controls.py) |
+| Modified CG-SHAC | Same trainer, optimizer checks and critic regression | [One bounded policy update](algorithms/shac.py) |
+| CG-NablaPO* | Same trainer and critic regression | [Action targets](algorithms/targets.py) and [repeated fitting](algorithms/fitting.py) |
+
+The [experimental rollout](runners/rollout.py) follows the SDK's private
+CUDA Graph runner. The SDK computes a scalar loss and calls `backward()`
+inside the rollout. Both experimental methods need intermediate action
+derivatives. NablaPO* also differentiates the sum of returns directly.
+The [parity tests](../../../../tests/benchmark/test_locomotion_runners.py)
+compare the original and modified SHAC before the policy update.
+
 ## Reproduce one comparison
 
 Run from the EmbodiChain repository root. Planning and scoring only need Python 3.11+
@@ -77,7 +97,7 @@ Repeats can disagree on individual scenes even when the initial observations
 and actions match. Run the same snapshot twice before attributing a difference
 to the normalizer. Check that the two snapshots have different statistics and
 give each trace a new path. Use `--deterministic` as a separate diagnostic and
-report the setting.
+report the setting. Each replay records the precision and contact-order setting.
 
 ## Check short-horizon physics derivatives
 
@@ -220,13 +240,17 @@ in a new process. The planner reuses a single reference per official task and se
 
 | Change | Entry point |
 | --- | --- |
-| Register a robot or actuator | [task registry](envs/robots.py), [actuators](envs/actuators.py), [task snapshots](configs/tasks/) |
+| Register a robot or actuator | [task registry](envs/robots.py), [actuators](envs/actuators.py), [batch selections](configs/tasks/) |
 | Adapt a reward | [joint, gait and Spot terms](envs/reward_terms.py), [smooth shaping](envs/rewards.py), [assembly](envs/env.py) |
 | Modify the SuperMimic control | [dynamics and replay](algorithms/world_model.py), [learning loop](runners/supermimic.py) |
 | Try an actor update on another task | [SHAC](algorithms/shac.py), [action metric](algorithms/action_metric.py), [targets](algorithms/targets.py), [regression](algorithms/fitting.py) |
 | Integrate a new rollout or trainer | [rollout adapter](runners/rollout.py), [strategy selection](runners/controls.py), [training](runners/train.py) |
 | Compare a new control with existing runs | [variants](configs/experiments/variants.yaml), [studies](configs/experiments/studies.yaml), [scoring](experiments/compare.py) |
 | Recheck gradients, speed, transfer or deployment | [gradient audit](evaluation/gradient_audit.py), [throughput](evaluation/throughput_vram.py), [perturbations](evaluation/robustness.py), [transfer](evaluation/isaac_fidelity.py), [video](evaluation/record_videos.py) |
+
+The task registry owns the robot parameters. Batch files list task IDs.
+Use `load_task_configs("batch1_implicit_pd")["tasks"]` from the benchmark
+package to inspect the expanded records without importing a simulator.
 
 The [actor update example](algorithms/README.md) runs both updates on CPU using
 PyTorch and a synthetic objective. The action metric currently requires

@@ -101,15 +101,15 @@ class RunRecorder:
             ):
                 self.stop_reason = "early_stop_non_convergent"
 
-    def count_update(self, metrics: dict[str, float]) -> None:
+    def count_update(self, metrics: dict[str, float], *, skipped: int) -> None:
         """Separate policy skips, critic skips and windows affected by either.
 
         Args:
             metrics: Values emitted by one differentiable trainer update.
+            skipped: Cumulative policy skips recorded by the trainer.
         """
-        if metrics.get("skipped_update", 0) > 0.5:
-            self.skipped_updates += 1
-            self.nan_count += 1
+        self.nan_count += skipped - self.skipped_updates
+        self.skipped_updates = skipped
         if self.args.method == "cg_nablapo":
             self.actor_fit_attempts += self.args.nabla_steps
             self.actor_fit_steps += int(metrics["actual_fit_steps"])

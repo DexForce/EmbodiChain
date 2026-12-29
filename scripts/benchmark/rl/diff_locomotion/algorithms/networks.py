@@ -18,11 +18,13 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 import torch
 from torch import nn
 
-from embodichain.learning.rl.policies import ActorCritic, ActorOnly
+if TYPE_CHECKING:
+    from embodichain.learning.rl.policies import ActorCritic, ActorOnly
 
 __all__ = ["build_loco_mlp", "build_loco_actor_critic", "build_loco_actor_only"]
 
@@ -34,6 +36,7 @@ def build_loco_mlp(
     *,
     last_scale: float = 0.05,
     activation: type[nn.Module] = nn.ELU,
+    layer_norm: bool = False,
 ) -> nn.Sequential:
     """Build the mean or value network with orthogonal initialization.
 
@@ -43,10 +46,13 @@ def build_loco_mlp(
         hidden: Width of each hidden layer.
         last_scale: Gain of the linear output layer.
         activation: Activation after each hidden layer.
+        layer_norm: Normalize hidden preactivations in the residual world model.
 
     Returns:
         A network with a linear output.
     """
+    # The original runs initialized each layer before allocating the next.
+    # Initializing a complete MLP afterwards assigns different weights per seed.
     layers: list[nn.Module] = []
     d = in_dim
     for h in hidden:
@@ -54,10 +60,15 @@ def build_loco_mlp(
         nn.init.orthogonal_(lin.weight, gain=math.sqrt(2.0))
         nn.init.zeros_(lin.bias)
         layers.append(lin)
+        if layer_norm:
+            layers.append(nn.LayerNorm(h))
         layers.append(activation())
         d = h
     head = nn.Linear(d, out_dim)
-    nn.init.orthogonal_(head.weight, gain=last_scale)
+    if last_scale == 0.0:
+        nn.init.zeros_(head.weight)
+    else:
+        nn.init.orthogonal_(head.weight, gain=last_scale)
     nn.init.zeros_(head.bias)
     layers.append(head)
     return nn.Sequential(*layers)
@@ -87,6 +98,8 @@ def build_loco_actor_critic(
     Returns:
         An EmbodiChain actor-critic policy.
     """
+    from embodichain.learning.rl.policies import ActorCritic
+
     actor = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=0.05)
     critic = build_loco_mlp(obs_dim, 1, hidden, last_scale=1.0)
     return ActorCritic(
@@ -122,6 +135,8 @@ def build_loco_actor_only(
     Returns:
         An EmbodiChain policy without a value function.
     """
+    from embodichain.learning.rl.policies import ActorOnly
+
     actor = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=0.05)
     pol = ActorOnly(
         obs_dim=obs_dim,

@@ -25,6 +25,9 @@ from embodichain.learning.rl.algo.ppo import clipped_policy_loss
 from embodichain.learning.rl.normalization import RunningObservationNormalizer
 from embodichain.learning.rl.utils import OptimizerCfg
 from scripts.benchmark.rl.diff_locomotion.algorithms.fitting import fit_actions
+from scripts.benchmark.rl.diff_locomotion.algorithms.networks import (
+    build_loco_actor_critic,
+)
 from scripts.benchmark.rl.diff_locomotion.algorithms.targets import make_targets
 from scripts.benchmark.rl.diff_locomotion.config import load_variant
 from scripts.benchmark.rl.diff_locomotion.envs.runtime import build_adjoint
@@ -40,9 +43,6 @@ from scripts.benchmark.rl.diff_locomotion.runners.checkpoints import (
     save_portable_checkpoint,
 )
 from scripts.benchmark.rl.diff_locomotion.runners.controls import graph_strategy
-from scripts.benchmark.rl.diff_locomotion.runners.networks import (
-    build_loco_actor_critic,
-)
 from scripts.benchmark.rl.diff_locomotion.runners.options import parse_args
 from scripts.benchmark.rl.diff_locomotion.runners.progress import RunRecorder
 from scripts.benchmark.rl.diff_locomotion.runners.supermimic import _td_lambda
@@ -400,14 +400,15 @@ def test_recorder_early_stop_and_update_counts(tmp_path: Path) -> None:
     args = parse_args(["--variant", "f6", "--task", "h1_flat"])
     fresh = RunRecorder(args, load_variant("f6"), tmp_path, 0.0)
     fresh.count_update(
-        dict(actual_fit_steps=5, critic_updates=29, critic_skipped_updates=3)
+        dict(actual_fit_steps=5, critic_updates=29, critic_skipped_updates=3), skipped=1
     )
     fresh.count_update(
-        dict(actual_fit_steps=6, critic_updates=32, critic_skipped_updates=0)
+        dict(actual_fit_steps=6, critic_updates=32, critic_skipped_updates=0), skipped=1
     )
     summary = fresh.finish(2.0, None, RuntimeError("interrupted"))
     assert summary["status"] == summary["stop_reason"] == "crash"
     assert summary["actor_fit_attempts"] == 12 and summary["actor_fit_steps"] == 11
+    assert summary["skipped_updates"] == 1
     assert summary["critic_completed_minibatches"] == 61
     assert (
         summary["critic_skipped_minibatches"] == 3

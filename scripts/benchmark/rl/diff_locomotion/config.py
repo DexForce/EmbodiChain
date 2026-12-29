@@ -22,6 +22,8 @@ validated without a GPU or DexSim runtime.
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -175,16 +177,46 @@ def load_suite_config(name_or_path: str | Path) -> dict[str, Any]:
     return load_yaml(_resolve_config_path("suites", name_or_path))
 
 
+def _task_record(task_id: str) -> dict[str, Any]:
+    from .envs.robots import get_task_spec
+
+    record = asdict(get_task_spec(task_id))
+    # Retain the original YAML representation of the Spot linkage table.
+    for group in (record["actuator_cfg"] or {}).get("groups", ()):
+        if (table := group.get("joint_parameter_lookup")) and task_id == "spot_flat":
+            group["joint_parameter_lookup"] = {
+                "table_ref": "envs.robots._SPOT_KNEE_LOOKUP",
+                "num_points": len(table),
+                "first_point": table[0],
+                "last_point": table[-1],
+            }
+    # Map tuple-valued fields to the same lists as a complete YAML file.
+    return json.loads(json.dumps(record, allow_nan=False))
+
+
 def load_task_configs(name_or_path: str | Path) -> dict[str, Any]:
-    """Load a declarative task-batch YAML specification by name or path.
+    """Expand a batch of registry names or read a full task mapping.
 
     Args:
         name_or_path: Batch name (e.g. ``"batch1_implicit_pd"``) or YAML path.
 
     Returns:
-        Parsed task-batch mapping.
+        A fresh mapping containing one expanded record per selected task.
     """
-    return load_yaml(_resolve_config_path("tasks", name_or_path))
+    batch = load_yaml(_resolve_config_path("tasks", name_or_path))
+    tasks = batch.get("tasks")
+    if isinstance(tasks, dict):
+        return batch
+    if (
+        not isinstance(tasks, list)
+        or not tasks
+        or not all(isinstance(k, str) for k in tasks)
+    ):
+        raise ValueError("Expected a list of task IDs or a complete task mapping.")
+    if len(set(tasks)) != len(tasks):
+        raise ValueError("Task selection contains duplicate IDs.")
+    batch["tasks"] = {key: _task_record(key) for key in tasks}
+    return batch
 
 
 def _validate_train_keys(mapping: dict[str, Any], source: str) -> None:

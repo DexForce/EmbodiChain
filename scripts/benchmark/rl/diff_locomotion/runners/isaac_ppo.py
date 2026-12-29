@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from ..envs.isaac import ISAACLAB_TASK_MAP, build_env_and_agent_cfgs
+from ..envs.robots import get_task_spec
 from ..evaluation.isaac_metrics import evaluate_isaac_policy
 from ..evaluation.scoring import summarize_learning_curve
 
@@ -332,7 +333,7 @@ def run_phase_eval(args: argparse.Namespace) -> dict[str, Any]:
     t0_eval_proc = time.perf_counter()
     meta = ISAACLAB_TASK_MAP[args.task]
     isaac_id = meta["isaac_id"]
-    is_rough = "rough" in args.task
+    spec = get_task_spec(args.task)
 
     orig_max_ep_steps = int(manifest.get("orig_max_ep_steps", 1000))
     eval_horizon = int(args.eval_horizon or orig_max_ep_steps)
@@ -381,10 +382,7 @@ def run_phase_eval(args: argparse.Namespace) -> dict[str, Any]:
                     horizon=eval_horizon,
                     eval_seed=args.eval_seed,
                     foot_regex=meta["foot_regex"],
-                    vel_yaw_th=meta["vel_yaw_th"],
-                    yaw_frame=meta["yaw_frame"],
-                    world_w=meta["world_w"],
-                    is_rough=is_rough,
+                    spec=spec,
                 )
                 t_ev = time.perf_counter() - t_ev0
                 eval_cum_sec += t_ev

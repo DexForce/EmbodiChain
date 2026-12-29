@@ -773,6 +773,11 @@ study, task and seed to compute paired scores from the saved curves.
 `configs/experiments/README.md` maps the controls to source files and
 `SPEC.md` defines the rewards and physical success thresholds.
 
+The YAML files under `configs/tasks/` select robot and terrain IDs. Use
+`config.load_task_configs("batch1_implicit_pd")["tasks"]` to inspect the
+expanded parameters. When comparing saved policies, match the precision
+and contact ordering recorded by `evaluation.eval_policy`.
+
 (rl-apg-pointmass)=
 ## Examples and evaluation
 

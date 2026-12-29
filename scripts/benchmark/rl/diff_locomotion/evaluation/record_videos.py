@@ -167,11 +167,11 @@ def _open_ffmpeg(
 
 def rollout_locomotion(args: argparse.Namespace) -> None:
     import torch
-    from tensordict import TensorDict
 
     from ..envs.env import IsaacVelocityDiffEnv
     from ..envs.robots import get_task_spec
     from ..runners.checkpoints import load_portable_policy, replay_reward
+    from .metrics import _policy_action
 
     device = torch.device("cuda:0")
     ckpt_path = Path(args.checkpoint)
@@ -261,17 +261,7 @@ def rollout_locomotion(args: argparse.Namespace) -> None:
             xpos_c, xmat_c = env._run_fk(env._phys_state[:, : env.nq])
             obs = env._compute_obs(env._phys_state, xpos_c, xmat_c, env._prev_action)
 
-            obs_in = ext_norm.normalize(obs) if ext_norm is not None else obs
-            td = TensorDict(
-                {"obs": obs_in}, batch_size=[obs_in.shape[0]], device=device
-            )
-            if hasattr(policy, "get_action"):
-                act = policy.get_action(td, deterministic=True)["action"]
-            elif hasattr(policy, "actor"):
-                act = policy.actor(obs_in)
-            else:
-                act = policy(obs_in)
-            act = torch.clamp(act, -float(spec.action_clip), float(spec.action_clip))
+            act = _policy_action(policy, obs, ext_norm, spec.action_clip)
             obs, _rew, term, trunc, _info = env.step(act)
 
             env._vel_cmd[0, 0] = cvx

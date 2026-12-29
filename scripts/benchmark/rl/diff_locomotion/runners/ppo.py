@@ -26,7 +26,7 @@ from embodichain.learning.rl.buffer import RolloutBuffer
 from embodichain.learning.rl.collector import SyncCollector
 from embodichain.learning.rl.utils import OptimizerCfg
 
-from .networks import build_loco_actor_critic
+from ..algorithms.networks import build_loco_actor_critic
 from .progress import RunRecorder
 
 __all__ = ["train_ppo"]

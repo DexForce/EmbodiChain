@@ -32,7 +32,6 @@ Actuator models adapted from Isaac Lab v3.0.0:
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,7 +39,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .robots import resolve_asset_path
+from .robots import find_matching_indices, match_regex_map, resolve_asset_path
 
 
 def _resolve_joint_param(
@@ -53,15 +52,7 @@ def _resolve_joint_param(
         return torch.full(
             (1, len(joint_names)), float(val), dtype=torch.float32, device=device
         )
-    out: list[float] = []
-    for raw in joint_names:
-        clean = re.sub(r"^arena_\d+_", "", raw)
-        matched = default
-        for pat, v in val.items():
-            if re.fullmatch(pat, clean) or re.fullmatch(pat, raw):
-                matched = float(v)
-                break
-        out.append(matched)
+    out = match_regex_map(joint_names, val, default)
     return torch.tensor(out, dtype=torch.float32, device=device).unsqueeze(0)
 
 
@@ -834,17 +825,6 @@ class CompositeDiffActuator(DiffActuator):
             act.detach_state()
 
 
-def _match_joint_indices(
-    joint_names: Sequence[str], patterns: Sequence[str]
-) -> list[int]:
-    idxs: list[int] = []
-    for idx, raw in enumerate(joint_names):
-        clean = re.sub(r"^arena_\d+_", "", raw)
-        if any(re.fullmatch(p, clean) or re.fullmatch(p, raw) for p in patterns):
-            idxs.append(idx)
-    return idxs
-
-
 def build_diff_actuator(
     cfg: Mapping[str, Any],
     *,
@@ -858,7 +838,7 @@ def build_diff_actuator(
     if kind == "composite":
         groups: list[tuple[list[int], DiffActuator]] = []
         for gcfg in cfg["groups"]:
-            idxs = _match_joint_indices(joint_names, gcfg["joint_patterns"])
+            idxs = find_matching_indices(joint_names, gcfg["joint_patterns"])
             sub_names = [joint_names[i] for i in idxs]
             sub_qdef = q_default[idxs]
             sub_act = build_diff_actuator(

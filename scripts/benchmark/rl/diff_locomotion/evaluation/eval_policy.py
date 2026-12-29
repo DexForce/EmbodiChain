@@ -147,6 +147,8 @@ def evaluate_checkpoint(
         "env_steps": int(ckpt.get("env_steps", 0)),
         "num_scenes": int(num_scenes),
         "eval_seed": int(eval_seed),
+        "precision": precision,
+        "deterministic": bool(deterministic),
         "metrics": metrics,
     }
 

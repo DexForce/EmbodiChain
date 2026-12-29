@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import torch
 import torch.nn as nn
 
+from embodichain.learning.rl.algo.apg_actor_critic import differentiable_lambda_returns
 from embodichain.utils import configclass
 
 from ..algorithms.world_model import (
@@ -65,14 +66,16 @@ def _td_lambda(
     gamma: float,
     lam: float,
 ) -> torch.Tensor:
-    H = rewards.shape[0]
-    ret = values[-1]
-    outs: list[torch.Tensor] = []
-    for t in range(H - 1, -1, -1):
-        ret = rewards[t] + gamma * cont[t] * ((1.0 - lam) * values[t + 1] + lam * ret)
-        outs.append(ret)
-    outs.reverse()
-    return torch.stack(outs, dim=0)
+    # Historical control. Only continuation stopped these returns. Do not infer
+    # truncations from the auto-reset value sequence (see SPEC.md).
+    return differentiable_lambda_returns(
+        rewards,
+        values[1:],
+        cont,
+        torch.zeros_like(cont, dtype=torch.bool),
+        gamma=gamma,
+        gae_lambda=lam,
+    )
 
 
 @configclass

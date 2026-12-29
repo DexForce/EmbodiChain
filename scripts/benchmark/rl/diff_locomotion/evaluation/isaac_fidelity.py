@@ -42,7 +42,7 @@ from .transfer import build_actor, drift_metrics, extract_actor, joint_order
 def run_stage_dexsim(args: argparse.Namespace) -> None:
     from ..envs.env import IsaacVelocityDiffEnv
     from ..runners.checkpoints import load_portable_policy, replay_reward
-    from .metrics import evaluate_velocity_policy
+    from .metrics import _policy_action, evaluate_velocity_policy
 
     dev = torch.device(args.device)
     ckpt_path = Path(args.checkpoint)
@@ -85,14 +85,8 @@ def run_stage_dexsim(args: argparse.Namespace) -> None:
         alive_ol_seq: list[torch.Tensor] = []
         alive_ol = torch.ones(n_open, dtype=torch.bool, device=dev)
         with torch.no_grad():
-            from tensordict import TensorDict
-
             for _ in range(open_steps):
-                obs_in = obs_norm.normalize(obs) if obs_norm is not None else obs
-                td = TensorDict({"obs": obs_in}, batch_size=[env.num_envs], device=dev)
-                act = policy.get_action(td, deterministic=True)["action"].clamp(
-                    -float(env.spec.action_clip), float(env.spec.action_clip)
-                )
+                act = _policy_action(policy, obs, obs_norm, env.spec.action_clip)
                 act_seq.append(act[:n_open].cpu())
                 obs, _, term, trunc, _ = env.step(act)
                 alive_ol = alive_ol & (~(term[:n_open] | trunc[:n_open]))

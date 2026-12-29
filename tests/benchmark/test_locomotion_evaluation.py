@@ -14,6 +14,9 @@ import numpy as np
 import pytest
 import torch
 
+from scripts.benchmark.rl.diff_locomotion.algorithms.networks import (
+    build_loco_actor_critic,
+)
 from scripts.benchmark.rl.diff_locomotion.envs.isaac import (
     prepare_evaluation,
     stratify_rough_terrain,
@@ -38,9 +41,6 @@ from scripts.benchmark.rl.diff_locomotion.evaluation.trajectory import (
 from scripts.benchmark.rl.diff_locomotion.evaluation.transfer import (
     drift_metrics,
     joint_order,
-)
-from scripts.benchmark.rl.diff_locomotion.runners.networks import (
-    build_loco_actor_critic,
 )
 
 
@@ -109,6 +109,69 @@ def test_round_trip_of_eight_outcomes(tmp_path: Path) -> None:
         trace.save(archive, env.spec, scores)
     with pytest.raises(ValueError, match="batch"):
         evaluate_velocity_policy(env, policy, num_scenes=16, trace=Trajectory())
+
+
+def test_native_and_dexsim_apply_the_same_task_thresholds() -> None:
+    """Compare both evaluators at exact thresholds with one early fall."""
+    from scripts.benchmark.rl.diff_locomotion.evaluation.isaac_metrics import (
+        evaluate_isaac_policy,
+    )
+
+    env = _Episode()
+    env.spec = replace(
+        get_task_spec("go2_flat_implicit"),
+        max_episode_steps=2,
+        vel_xy_success_th=0.25,
+        vel_yaw_success_th=0.41,
+        strict_yaw_success_th=0.3,
+    )
+    actor = build_loco_actor_critic(3, 2, env.device, hidden=(8,))
+    reference = evaluate_velocity_policy(env, actor, num_scenes=8)
+    assert reference["eval_success"] == reference["eval_strict_success"] == 2 / 8
+
+    # Native evaluation reads body state after the step and commands before it.
+    data = SimpleNamespace(
+        body_lin_vel_w=torch.zeros(8, 1, 3),
+        root_lin_vel_w=torch.zeros(8, 3),
+        joint_vel=torch.zeros(8, 2),
+    )
+    robot = SimpleNamespace(data=data, find_bodies=lambda name: ([0], ["foot"]))
+    state = SimpleNamespace(terminated=torch.zeros(8, dtype=torch.bool))
+    scene = type("Scene", (dict,), {"sensors": {}})(robot=robot)
+    raw = SimpleNamespace(
+        num_envs=8,
+        device=env.device,
+        step_dt=env.step_dt,
+        scene=scene,
+        termination_manager=state,
+        command_manager=SimpleNamespace(get_command=lambda key: torch.zeros(8, 3)),
+        reset=env.reset,
+    )
+
+    def step(action: torch.Tensor) -> tuple:
+        obs, reward, fall, timeout, info = env.step(action)
+        data.root_lin_vel_b = torch.zeros(8, 3)
+        data.root_ang_vel_b = torch.zeros(8, 3)
+        data.root_lin_vel_b[:, 0] = info["error_vel_xy"]
+        data.root_ang_vel_b[:, 2] = info["error_vel_yaw"]
+        state.terminated = fall
+        return obs, reward, fall | timeout, {}
+
+    vector = SimpleNamespace(
+        unwrapped=raw, step=step, get_observations=lambda: torch.ones(8, 3)
+    )
+    with torch.random.fork_rng(devices=[]):
+        native = evaluate_isaac_policy(
+            vector,
+            lambda x: x,
+            num_scenes=8,
+            horizon=2,
+            eval_seed=9999,
+            foot_regex="foot",
+            spec=env.spec,
+        )
+    assert native.keys() == reference.keys() - {"eval_contact_slip_mps"}
+    assert native == {k: reference[k] for k in native}
 
 
 def test_transfer_requires_unique_correspondence() -> None:

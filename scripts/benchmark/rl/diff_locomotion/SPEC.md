@@ -119,7 +119,10 @@ $$
 ## Interpretation limits
 
 The [Isaac Lab runner](runners/isaac_ppo.py) shares the tracking thresholds
-and evaluation budget. Assets, randomization, command streams and terrain
+and evaluation budget. Both runners reject falls. DexSim includes the final
+pre-reset error of a fall in its diagnostic averages. The native wrapper
+reports an auto-reset state on that step, so its diagnostic averages omit
+the frame. Assets, randomization, command streams and terrain
 layouts differ. Both Go2 actuation views share one Isaac Lab DC-motor reference.
 Spot uses a flat surface in DexSim and a different native terrain in Isaac Lab.
 The [transfer runner](evaluation/isaac_fidelity.py) reorders joints and retains

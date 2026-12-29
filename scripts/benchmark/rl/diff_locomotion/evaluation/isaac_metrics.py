@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..envs.isaac import stratify_rough_terrain
+from ..envs.robots import LocoTaskSpec
 
 __all__ = ["evaluate_isaac_policy"]
 
@@ -32,10 +33,7 @@ def evaluate_isaac_policy(
     horizon: int,
     eval_seed: int,
     foot_regex: str,
-    vel_yaw_th: float,
-    yaw_frame: bool,
-    world_w: bool,
-    is_rough: bool,
+    spec: LocoTaskSpec,
 ) -> dict[str, float]:
     """Evaluate one native policy against the physical tracking thresholds.
 
@@ -46,16 +44,18 @@ def evaluate_isaac_policy(
         horizon: Original episode length in control steps.
         eval_seed: Scenario seed.
         foot_regex: Pattern for resolving foot bodies.
-        vel_yaw_th: Yaw-rate threshold in radians per second.
-        yaw_frame: Express planar velocity in the yaw frame.
-        world_w: Compare yaw rates in the world frame.
-        is_rough: Stratify the initial terrain levels.
+        spec: Shared task thresholds, velocity frames and terrain type.
 
     Returns:
         Aggregated scenario and tracking metrics.
     """
     import torch
 
+    from .metrics import _safe_add, _score_scenes
+
+    is_rough = spec.terrain_mode == "rough_hfield"
+    yaw_frame = spec.rewards.track_lin_vel_yaw_frame
+    world_w = spec.rewards.track_ang_vel_world_frame
     raw_env = vec_env.unwrapped
     device = raw_env.device
     robot = raw_env.scene["robot"]
@@ -95,12 +95,6 @@ def evaluate_isaac_policy(
     sum_work = torch.zeros(N, dtype=torch.float32, device=device)
     sum_dist = torch.zeros(N, dtype=torch.float32, device=device)
     sum_stumble = torch.zeros(N, dtype=torch.float32, device=device)
-
-    def _safe_add(
-        acc: torch.Tensor, val: torch.Tensor, mask: torch.Tensor
-    ) -> torch.Tensor:
-        clean = torch.nan_to_num(val, nan=0.0, posinf=0.0, neginf=0.0)
-        return acc + torch.where(mask, clean, torch.zeros_like(clean))
 
     with torch.no_grad():
         for step_i in range(H):
@@ -203,69 +197,21 @@ def evaluate_isaac_policy(
                 break
 
     denom = vel_steps.clamp_min(1.0)
-    m_xy = (sum_xy / denom).cpu()
-    m_yaw = (sum_yaw / denom).cpu()
-    m_slip = (sum_slip / denom).cpu()
-    m_stumble = (sum_stumble / denom).cpu()
-    ret_c = ep_ret.cpu()
-    surv_c = survived.cpu()
-    steps_c = surv_steps.cpu()
-    work_c = sum_work.cpu()
-    dist_c = sum_dist.cpu()
-
-    full_ep = steps_c >= float(H)
-    primary_succ = surv_c & full_ep & (m_xy < 0.5) & (m_yaw < float(vel_yaw_th))
-    strict_succ = surv_c & full_ep & (m_xy < 0.25) & (m_yaw < 0.25)
-    moving = dist_c > 0.5
-    moving_frac = float(moving.float().mean().item())
-    if bool(moving.any()):
-        jpm = float((work_c[moving] / dist_c[moving]).mean().item())
-    else:
-        jpm = float((work_c.sum() / dist_c.sum().clamp_min(1e-3)).item())
-
-    out: dict[str, float] = {
-        "eval_scenes": float(N),
-        "eval_return": float(ret_c.mean().item()),
-        "eval_return_std": float(ret_c.std().item()),
-        "eval_isaac_raw_return": float(ret_c.mean().item()),
-        "eval_isaac_raw_return_std": float(ret_c.std().item()),
-        "eval_success": float(primary_succ.float().mean().item()),
-        "eval_strict_success": float(strict_succ.float().mean().item()),
-        "eval_survival_rate": float((surv_c & full_ep).float().mean().item()),
-        "eval_survival_time_s": float((steps_c * step_dt).mean().item()),
-        "eval_error_vel_xy": float(m_xy.mean().item()),
-        "eval_error_vel_xy_p90": float(torch.quantile(m_xy, 0.90).item()),
-        "eval_error_vel_yaw": float(m_yaw.mean().item()),
-        "eval_error_vel_yaw_p90": float(torch.quantile(m_yaw, 0.90).item()),
-        "eval_foot_slip_mps": float(m_slip.mean().item()),
-        "eval_mech_work_jpm": jpm,
-        "eval_moving_scene_frac": moving_frac,
-        "eval_mean_dist_m": float(dist_c.mean().item()),
-    }
-    if is_rough:
-        out["eval_stumbling_rate"] = float(m_stumble.mean().item())
-        if t_levels is not None and n_rows > 0:
-            tl_cpu = t_levels.cpu()
-            max_lvl_any = -1
-            max_lvl_contig = -1
-            contig_open = True
-            lvl_succs: list[float] = []
-            for lvl in range(n_rows):
-                m = tl_cpu == lvl
-                if bool(m.any()):
-                    s_l = float(primary_succ[m].float().mean().item())
-                    out[f"eval_level_{lvl}_success"] = s_l
-                    lvl_succs.append(s_l)
-                    if s_l >= 0.80:
-                        max_lvl_any = lvl
-                        if contig_open:
-                            max_lvl_contig = lvl
-                    else:
-                        contig_open = False
-            out["eval_max_terrain_level"] = float(max_lvl_contig)
-            out["eval_max_terrain_level_contiguous"] = float(max_lvl_contig)
-            out["eval_max_terrain_level_any"] = float(max_lvl_any)
-            out["eval_avg_level_success"] = float(
-                sum(lvl_succs) / max(1, len(lvl_succs))
-            )
-    return out
+    ret = ep_ret.cpu()
+    return _score_scenes(
+        spec,
+        horizon=H,
+        step_dt=step_dt,
+        ret=ret,
+        raw_ret=ret,
+        surv=survived.cpu(),
+        steps=surv_steps.cpu(),
+        err_xy=(sum_xy / denom).cpu(),
+        err_yaw=(sum_yaw / denom).cpu(),
+        slip=(sum_slip / denom).cpu(),
+        work=sum_work.cpu(),
+        dist=sum_dist.cpu(),
+        stumble=(sum_stumble / denom).cpu() if is_rough else None,
+        tlevel=t_levels.cpu() if t_levels is not None else None,
+        levels=n_rows,
+    )

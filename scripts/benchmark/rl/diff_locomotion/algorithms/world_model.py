@@ -17,7 +17,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -31,6 +30,7 @@ from ..envs.rotations import (
     quat_normalize,
     quat_wxyz_to_mat,
 )
+from .networks import build_loco_mlp
 
 if TYPE_CHECKING:
     from ..envs.env import IsaacVelocityDiffEnv
@@ -97,39 +97,6 @@ class RunningNorm(nn.Module):
         return (x - self.mean) / self.std()
 
 
-def _build_mlp(
-    in_dim: int,
-    hidden: tuple[int, ...],
-    out_dim: int,
-    *,
-    activation: type[nn.Module] = nn.ELU,
-    layer_norm: bool = False,
-    last_tanh: bool = False,
-    last_scale: float = 0.05,
-) -> nn.Sequential:
-    layers: list[nn.Module] = []
-    d = int(in_dim)
-    for h in hidden:
-        lin = nn.Linear(d, int(h))
-        nn.init.orthogonal_(lin.weight, gain=math.sqrt(2.0))
-        nn.init.zeros_(lin.bias)
-        layers.append(lin)
-        if layer_norm:
-            layers.append(nn.LayerNorm(int(h)))
-        layers.append(activation())
-        d = int(h)
-    head = nn.Linear(d, int(out_dim))
-    if last_scale <= 0.0:
-        nn.init.zeros_(head.weight)
-    else:
-        nn.init.orthogonal_(head.weight, gain=float(last_scale))
-    nn.init.zeros_(head.bias)
-    layers.append(head)
-    if last_tanh:
-        layers.append(nn.Tanh())
-    return nn.Sequential(*layers)
-
-
 class LocomotionActor(nn.Module):
     """Policy MLP matched to PPO/APG/SHAC hidden widths with smooth bounded actions."""
 
@@ -147,15 +114,7 @@ class LocomotionActor(nn.Module):
         self.action_tanh_bound = (
             None if action_tanh_bound is None else float(action_tanh_bound)
         )
-        self.net = _build_mlp(
-            obs_dim,
-            hidden,
-            act_dim,
-            activation=nn.ELU,
-            layer_norm=False,
-            last_tanh=False,
-            last_scale=0.05,
-        )
+        self.net = build_loco_mlp(obs_dim, act_dim, hidden)
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         """Evaluate the deterministic policy.
@@ -196,15 +155,7 @@ class LocomotionCritic(nn.Module):
     def __init__(self, in_dim: int, hidden: tuple[int, ...]) -> None:
         super().__init__()
         self.norm = RunningNorm(in_dim, eps=1e-2)
-        self.net = _build_mlp(
-            in_dim,
-            hidden,
-            1,
-            activation=nn.ELU,
-            layer_norm=False,
-            last_tanh=False,
-            last_scale=1.0,
-        )
+        self.net = build_loco_mlp(in_dim, 1, hidden, last_scale=1.0)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Estimate returns for real or imagined scenes.
@@ -279,10 +230,10 @@ class LocomotionResidualWM(nn.Module):
 
         self.in_norm = RunningNorm(self.in_dim, eps=1e-2)
         self.out_norm = RunningNorm(self.delta_dim, eps=1e-4)
-        self.net = _build_mlp(
+        self.net = build_loco_mlp(
             self.in_dim,
-            hidden,
             self.delta_dim,
+            hidden,
             activation=nn.SiLU,
             layer_norm=True,
             last_scale=0.0,

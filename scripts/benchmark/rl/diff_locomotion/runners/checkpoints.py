@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 from torch import nn
 
-from .networks import build_loco_actor_critic, build_loco_actor_only
+from ..algorithms.networks import build_loco_actor_critic, build_loco_actor_only
 
 if TYPE_CHECKING:
     from ..envs.env import IsaacVelocityDiffEnv

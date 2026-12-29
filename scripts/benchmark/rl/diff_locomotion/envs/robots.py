@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -60,9 +61,9 @@ def resolve_asset_path(rel_or_abs: str) -> str:
 
 
 def match_regex_map(
-    names: list[str], pattern_map: dict[str, float], default: float = 0.0
+    names: Sequence[str], pattern_map: Mapping[str, float], default: float = 0.0
 ) -> list[float]:
-    """Match each name against an ordered dict of regex patterns (last match wins if exact, else first)."""
+    """Use the first pattern that matches the raw or arena-stripped name."""
     out: list[float] = []
     for raw_name in names:
         # Strip DexSim arena prefix (e.g. "arena_0_FL_hip_joint" -> "FL_hip_joint")
@@ -76,7 +77,7 @@ def match_regex_map(
     return out
 
 
-def find_matching_indices(names: list[str], patterns: tuple[str, ...]) -> list[int]:
+def find_matching_indices(names: Sequence[str], patterns: Sequence[str]) -> list[int]:
     """Return indices whose stripped or raw name full-matches any pattern."""
     if not patterns:
         return []
