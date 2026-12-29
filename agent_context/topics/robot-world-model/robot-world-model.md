@@ -143,6 +143,9 @@ the physical evaluator and PPO instantiate the task. The evaluator detects signe
 `evaluation/protocol.py::signed_turn_windows`.
 `learning.dynamics.OnlineModelBasedLoop` binds the tracking callbacks to
 `OnlineModelBasedSchedule`. Only the schedule consumes fractional credit.
+The fixed presets preserve schema 8 schedule keys. For custom schedules use
+the cycle and batch coordinates for refresh timing and supply cumulative
+elapsed seconds when a timed switch is active.
 `_training/learning/online.py` applies the task's normalization cadence,
 calls `RWMFitter`, freezes the world during `DifferentiableTrainer.update_once()`
 and averages successful actor updates. Muon and EMA live in `learning.optim`. For CUDA fitting, `workflow.execution.fit_cuda_graph` selects
@@ -153,8 +156,11 @@ between model updates. The supervised learner
 still owns clipping, finite checks and optimizer steps. Graph buffers are
 process-local and reset on restore. See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 
-`_training/loop.py` and `_storage/checkpoint.py` share logging,
-policy snapshots, trainer state and run manifests across deployments.
+`_training/loop.py` controls durable publication and evaluation order.
+`_storage/metadata.py` owns run metrics. `_storage/checkpoint.py` maps the
+participating learners, sampler, schedule, EMA and named RNG streams to
+schema 8. Ignore corpus path changes only when comparing verified identities.
+Keep both locators on disk for old readers.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. All deployments refill measured replay.
 Keep the synchronization interval fixed on resume. See
@@ -192,11 +198,11 @@ The structured
 model in `dynamics/rwm/_structured.py` fits velocity-driven corrections from
 the root/joint feature prefix. Its loss uses full increment statistics.
 Under `_training/learning/`, `symmetry.py` owns reflection and actor projection,
-`optimizers.py` owns Muon and Adam, and `sampling.py` captures replay sampling.
-Both sampling paths use the same transition validity and gather operations.
+`method.py` binds named optimizers and learning rates, and `sampling.py`
+selects usable windows before reflection with one optional capture path.
 `replay_cuda_graph` and `optimizer_cuda_graph` are independent of fitting.
-`execution.py` owns capture boundaries and fallback reporting.
-`ema.py` updates the running average. The `evaluation_weights` function in
+`execution.py` reports fallback status. RWM and Muon request isolated
+cuBLAS workspaces from `utils.cuda_graph.CUDAGraphCallable`. The `evaluation_weights` function in
 `_storage/checkpoint.py` selects the evaluation actor and buffers. Both evaluators use
 `_storage/checkpoint.py:load_evaluation_state`. EMA follows successful
 projected actor updates. Collection uses live weights. For paired ablations,

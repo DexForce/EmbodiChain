@@ -180,6 +180,12 @@ states. The model extension supplies
 `embodichain.extensions.models.dynamics.rwm.RWMFitter` for the RWM loss,
 normalization and optional CUDA graph fitting.
 
+The shared scheduler reports `model/` and `policy/` metrics by default.
+Tracking selects `wm/` and `apg/` to keep run logs comparable. The method
+binds its optimizers once, including a critic only when present. Both eager
+and captured sampling select the same usable windows before reflection.
+Only committed actor steps update the average.
+
 ### Select a preset or override its settings
 
 Save the following recipe as `run.yaml`. Run it with either
@@ -657,6 +663,11 @@ checks the training purpose, learning settings, deployment, corpus, ordered
 optimizer groups and update counts before loading component state. Existing
 schema 8 runs keep their run ID and support the original HiddenMuon type.
 Keep the method, pairing mode, control settings and learning-rate schedule fixed.
+The three presets write the original schema 8 schedule keys and retain the
+two resolved motion paths for older readers. To resume with a pre-refactor
+reader, keep the corpus at the path used when saving and use the matching
+deployment and recipe. Use a separate output directory for a rollback check.
+Verify the restored policy and model update counts before extending a run.
 
 The trainer restores the networks, normalization, optimizers, sampler, random
 streams, schedule credit and optional EMA. It resets the simulator and refills
@@ -725,7 +736,10 @@ Checkpoints and snapshots retain fitting sources across imports and resumes.
 A frozen run adds no fitting source. The evaluator rejects an exact match
 between a source and the held-out archive. If
 `generalization.wm_provenance_complete` is false, check the unknown sources
-before claiming an independent result.
+before claiming an independent result. This includes older tracking runs
+that omitted source digests, even if their last resume command did not
+specify an initialization checkpoint. An explicit empty list from a fresh
+online run records that no other model was imported.
 
 ## Render the recorded policy with FastRT
 

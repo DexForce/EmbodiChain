@@ -87,6 +87,21 @@ to measured and imagined histories.
 | BlinkMimic | 60,000 | 24,000 | 120,000 | 2,048 |
 | XMimic v2 | 60,000 | 18,000 | 90,000 | 2,048 |
 
+The presets use a constant fitting budget. For a custom Python workflow,
+bind collection, model and policy callbacks to `OnlineModelBasedLoop`.
+The default metric namespaces are `model/` and `policy/`. Tracking sets
+`metric_names=("wm", "apg")` on its scheduler to preserve existing logs.
+
+In `OnlineModelBasedScheduleCfg`, `model_only_cycles` continues collecting
+fresh data while postponing policy updates. Set `later_model_updates`
+with `switch_cycle`, `switch_seconds`, or both to change the number of fits
+per cycle at the first threshold reached. For timed schedules pass cumulative
+training time to `loop.step(elapsed_seconds=...)` and persist that clock across
+resumes. Prefill leaves fractional credit intact. When staging work, publish
+one transition row after its readers finish and return each completed fit
+through the step callback exactly once. These are SDK options for custom
+loops. The tracking preset YAML files retain their original budgets.
+
 The presets use 4,096 physical environments. `workflow.learning_batch`
 counts starts sampled from measured replay. `--num-envs` caps this batch.
 The optional `action_adjoint_max_norm` sets a per-environment bound on

@@ -78,6 +78,9 @@ Checkpoint and model choices
   counts. It restores the sampler, random streams, fractional credit and
   optional actor average. The simulator resets and refills replay without
   earning update credit. Fresh data can change the subsequent trajectory.
+  All three presets preserve the original schedule fields, optimizer type
+  identifiers and resolved motion paths. To resume a new file with an older
+  schema 8 reader, keep the same recipe, deployment and corpus location.
 * Score the policy with ``latest.pt`` or an evaluation snapshot
   (``last.pt``, ``best.pt`` or ``policy-*.pt``). Both paths select the same
   configured actor and normalization buffers at a given step. Only a valid
@@ -233,7 +236,9 @@ and policy exports. Training only the policy with a frozen model adds no
 new source. If a recorded source digest matches the held-out archive,
 scoring stops. Check ``generalization.wm_source_digests`` in the report.
 When ``generalization.wm_provenance_complete`` is false, some sources are
-unknown and independence needs separate verification.
+unknown and independence needs separate verification. Older tracking
+checkpoints without source digests retain an unknown source on resume.
+A fresh online run records an empty source list when it imports no model.
 
 Scoring uses the common full-clip protocol without LAFAN1 contact anchors.
 Inspect ``generalization.by_source`` for completion and coverage alongside
