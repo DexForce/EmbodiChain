@@ -340,3 +340,25 @@ def test_loads_task_program_json_normalizes_oversized_integer() -> None:
 
     assert error.value.code == "invalid_value"
     assert error.value.path == ("targets", "goal", "values", 0)
+
+
+def test_load_task_program_yaml12_preserves_unquoted_on_key(tmp_path: Path) -> None:
+    program_file = tmp_path / "program.yaml"
+    program_file.write_text(
+        "program_id: stack_unquoted_on\n"
+        "program:\n"
+        "  - place:\n"
+        "      object: block_2\n"
+        "      on: block_1_top\n",
+        encoding="utf-8",
+    )
+    loaded = load_task_program(
+        program_file,
+        integration=TaskProgramIntegrationCfg(
+            robot_profile="profile_a",
+            scene_registry="scene_a",
+            runtime_preset="preset_a",
+        ),
+    )
+    assert loaded.targets == {}
+    assert loaded.program.call.on == "block_1_top"

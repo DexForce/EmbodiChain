@@ -1,8 +1,5 @@
 program_id: robotwin_place_dual_shoes
-instruction: The arms work one after the other. First the left arm picks up the white sneaker on the left, puts
-  it into the orange shoe box in the middle of the table, releases it and moves back. Then the right arm picks up
-  the white sneaker on the right, puts it into the same box and releases it.
-targets: {}
+instruction: The arms work one after the other. First the left arm picks up the white sneaker on the left, puts it into the orange shoe box in the middle of the table, releases it and moves back. Then the right arm picks up the white sneaker on the right, puts it into the same box and releases it.
 program:
 - segment: left_place_sneaker_in_box__right_pick_sneaker
   steps:
@@ -15,9 +12,7 @@ program:
       inside: inside__orange_shoe_box__left_white_sneaker
       resources:
         primary: left
-  - registered:
-      call_id: simulation.park
-      arguments: {}
+  - park:
       resources:
         primary: left
   - pick:

@@ -553,18 +553,37 @@ def _deployment(directory, asset, manifest, mixed):
         task_program_fingerprint,
     )
 
+    from embodichain.utils.config_paths import resolve_component_path
+
     directory.mkdir(parents=True, exist_ok=True)
     base = yaml.safe_load((TASK / "task.panda.yaml").read_text())
     base.pop("real2sim", None)
     base.pop("collection", None)
     base["id"] = "DemoSkillCartonMixed-v1" if mixed else "DemoSkillCartonWhole-v1"
-    base["environment"]["component"] = str(TASK / "env.yaml")
-    base["embodiment"]["component"] = str(
-        (TASK / base["embodiment"]["component"]).resolve()
+    if isinstance(base.get("environment"), dict):
+        base["environment"]["component"] = str(TASK / "env.yaml")
+    else:
+        base["environment"] = {"component": str(TASK / "env.yaml")}
+    raw_emb = base["embodiment"]
+    emb_ref = raw_emb["component"] if isinstance(raw_emb, dict) else raw_emb
+    resolved_emb = str(
+        resolve_component_path(emb_ref, category="embodiments", base_dir=TASK).resolve()
     )
-    base["task_program"]["execution_policy"] = str(
-        (TASK / base["task_program"]["execution_policy"]).resolve()
+    if isinstance(raw_emb, dict):
+        raw_emb["component"] = resolved_emb
+    else:
+        base["embodiment"] = {"component": resolved_emb}
+    raw_policy = base["task_program"]["execution_policy"]
+    policy_ref = raw_policy["component"] if isinstance(raw_policy, dict) else raw_policy
+    resolved_policy = str(
+        resolve_component_path(
+            policy_ref, category="execution_policies", base_dir=TASK
+        ).resolve()
     )
+    if isinstance(raw_policy, dict):
+        raw_policy["component"] = resolved_policy
+    else:
+        base["task_program"]["execution_policy"] = resolved_policy
     integration = yaml.safe_load((TASK / "task_program/integration.yaml").read_text())
     from embodichain.lab.task_program.language.authoring import normalize_task_program
 
@@ -577,7 +596,9 @@ def _deployment(directory, asset, manifest, mixed):
     )
     integration["program_id"] = program["program_id"]
     integration["integration_id"] = (
-        "demo_" + integration["integration_id"] + ("_mixed" if mixed else "_whole")
+        "demo_"
+        + integration.get("integration_id", integration["program_id"])
+        + ("_mixed" if mixed else "_whole")
     )
     call = {
         "kind": "demo_skill",
@@ -594,11 +615,14 @@ def _deployment(directory, asset, manifest, mixed):
             "post": [{"kind": "wait_stable", "entity": "carton"}],
             "validators": [{"kind": "object_upright", "object": "carton"}],
         }
-    integration["profile"]["defaults"]["execute_demo_skill"] = {
+    profile = integration.setdefault("profile", {})
+    profile.setdefault("defaults", {})["execute_demo_skill"] = {
         "primary": "primary_manipulator"
     }
-    integration["profile"]["skill_options"].pop("simulation.move_held_object", None)
-    integration["profile"]["skill_options"][callid] = {"kind": "execute_demo_skill"}
+    skill_options = profile.setdefault("skill_options", {})
+    skill_options.pop("simulation.move_held_object", None)
+    skill_options.pop("move_held_object", None)
+    skill_options[callid] = {"kind": "execute_demo_skill"}
     service = integration["runtime_services"]
     sources = service.pop("nominal_motion_sources", [])
     service["demo_skills"] = {

@@ -27,7 +27,6 @@ from typing import Any, Literal, Sequence, TYPE_CHECKING
 import numpy as np
 import torch
 
-from embodichain.lab._mujoco_parameters import _align_mujoco_adjoint_capacity
 from embodichain.utils import configclass, logger
 
 if TYPE_CHECKING:
@@ -431,12 +430,12 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     ``requires_grad=True`` and pass ``adjoint`` as a DexSim
     ``MuJoCoAdjointCfg`` or its field mapping (supporting ``enabled``,
     ``precision``, ``refinement_steps``, ``check_residual``, ``max_contacts``,
-    ``mesh_contact_mode`` [default ``"manifold"``], ``unsupported_pair_policy``
+    ``mesh_contact_mode``, ``hfield_contact_mode``, ``deterministic``, ``unsupported_pair_policy``
     [default ``"warn"``], ``trainable_params``, ``params_batched``,
     ``use_forward_cuda_graph``, ``normal_mode``, and ``allow_*`` guards).
     The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16; size
-    ``njmax`` and ``nconmax`` explicitly for scenes exceeding the default budget
-    of 64 contacts and 128 additional constraint rows per world, and set
+    ``njmax`` and ``nconmax`` explicitly if the topology-based estimate is
+    insufficient for dense contacts. For convex mesh contacts set
     ``mujoco_options["enable_multiccd"] = True`` for non-plane convex mesh pairs.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
@@ -686,6 +685,18 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         )
         cfg.use_cuda_graph = self.use_cuda_graph and not self.requires_grad
         return cfg
+
+
+def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
+    """Align an explicit constraint budget. DexSim sizes omitted budgets at build."""
+    options = solver.mujoco_options
+    rows = options.get("njmax")
+    if rows is None:
+        return solver
+    aligned = (int(rows) + 15) // 16 * 16
+    if options.get("njmax") == aligned:
+        return solver
+    return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
 def _builtin_newton_solver_type(solver_type: str) -> str | None:

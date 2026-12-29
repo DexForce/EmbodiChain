@@ -3503,6 +3503,17 @@ def test_context_camera_uses_manager_attachment_at_the_current_revision(
         camera.attach_to_parent_nodes.assert_called_once_with(nodes)
 
 
+def test_gaussian_camera_rejects_independent_multi_arena_targets_before_allocation():
+    sim = _make_camera_attachment_manager()
+    sim._spawn_scene.has_gaussians = True
+    cfg = CameraCfg(uid="preview", independent_selection=True)
+    with pytest.raises(NotImplementedError, match="independent_selection"):
+        sim.add_sensor(cfg)
+    assert not sim._sensors
+    sim._spawn_scene.commit.assert_not_called()
+    _make_camera_attachment_manager(num_envs=1)._validate_gaussian_camera(cfg)
+
+
 @pytest.mark.parametrize("scene_first", [False, True])
 @pytest.mark.parametrize("typed_stereo", [False, True])
 @pytest.mark.parametrize("callable_factory", [False, True])
@@ -4302,6 +4313,12 @@ def test_newton_reset_clears_all_articulations_in_selected_worlds_together(
     articulation.reset.assert_called_once_with([1], clear_dynamics=False)
     spawn_result.create_articulation_batch.assert_called_once_with(["robot_1", "arm_1"])
     native_batch.clear_dynamics.assert_called_once_with()
+    native_batch.check_state.side_effect = ValueError("incompatible target")
+    with pytest.raises(ValueError, match="incompatible target"):
+        sim.reset_objects_state(env_ids=[0])
+    robot.reset.assert_called_once()
+    articulation.reset.assert_called_once()
+    native_batch.clear_dynamics.assert_called_once()
 
 
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
@@ -5504,3 +5521,23 @@ def test_group_file_batches_reject_before_losing_appearance(explicit):
     cfg = RigidObjectGroupCfg(uid="group", rigid_objects={"piece": member})
     with pytest.raises(NotImplementedError, match="declare individual RigidObjects"):
         SimulationManager.add_rigid_object_group(SimpleNamespace(), cfg)
+
+
+@pytest.mark.parametrize("sampling", ["legacy", "energy", "mixture"])
+def test_split_render_pipeline_and_offline_sampling(sampling: str) -> None:
+    config = RenderCfg.from_dict(
+        {
+            "renderer": "fast-rt",
+            "offscreen_renderer": "rt",
+            "offline_lobe_sampling": sampling,
+        }
+    )
+    world = dexsim.WorldConfig()
+    config.apply_to_dexsim_config(world)
+    assert world.render_pipeline.window == dexsim.types.Renderer.FASTRT
+    assert world.render_pipeline.offscreen == dexsim.types.Renderer.OFFLINERT
+    assert world.raytrace_config.offline_lobe_sampling.name == sampling.upper()
+    with pytest.raises(ValueError, match="fixed"):
+        RenderCfg(
+            renderer="rt", offscreen_renderer="fast-rt", pipeline_residency="fixed"
+        )

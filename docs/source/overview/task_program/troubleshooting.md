@@ -92,14 +92,18 @@ This reproduced error occurred before environment construction and stepping.
 **Reproduced:** adding `speed: 0.5` under the repeat node raises:
 
 ```text
-TaskProgramDecodeError: $.program.speed: Unknown field 'speed'; allowed fields are ['body', 'count', 'kind']. [unknown_field]
+TaskProgramDecodeError: $.program.repeat.speed: Unknown field 'speed'; allowed fields are ['body', 'count', 'kind']. Motion speed/timing belongs in execution_policy.yaml (motion.velocity_limit / motion.sample_count), not in program.yaml. [unknown_field]
 ```
 
-**First check:** indentation and the node named in the error. A field valid in
-one configuration owner is not automatically valid in another.
+**First check:** indentation, the node named in the error, and any misplaced-field
+hint pointing to `execution_policy.yaml`, `integration.yaml`, or
+`task.<embodiment>.yaml`. A field valid in one configuration owner is not
+automatically valid in another.
 
-**Repair:** remove the field. Use the full downloadable programs as structural
-references, and consult [motion timing](recipes.md#change-motion-timing) for
+**Repair:** remove the field or move it to the owning configuration file. Use
+`embodichain task-program schema --kind program` (or map the checked-in schemas
+under `schemas/task_program/` in your local `.vscode/settings.json`) for editor
+autocompletion and consult [motion timing](recipes.md#change-motion-timing) for
 execution-policy changes. This reproduced error also occurred before stepping.
 
 ## The MLLM response fails at a `call` path

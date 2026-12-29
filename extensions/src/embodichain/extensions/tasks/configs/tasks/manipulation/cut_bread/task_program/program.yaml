@@ -1,48 +1,27 @@
 program_id: cut_bread
 instruction: Cut a loaf twice with the wrist-mounted blade.
-targets: {}
 program:
 - segment: approach_loaf
   steps:
-  - kind: invoke
-    call:
-      kind: registered
-      call_id: simulation.move_end_effector
-      arguments:
-        target: approach
+    move_end_effector: {target: approach}
   validators:
-  - kind: condition
-    ref: intact
+  - condition:
+      ref: intact
 - segment: cut_first_slice
   steps:
-  - kind: invoke
-    call:
-      kind: registered
-      call_id: simulation.move_end_effector
-      arguments:
-        target: slice_1
+    move_end_effector: {target: slice_1}
   validators:
-  - kind: condition
-    ref: split_once
+  - condition:
+      ref: split_once
 - segment: cut_second_slice
   steps:
-  - kind: invoke
-    call:
-      kind: registered
-      call_id: simulation.move_end_effector
-      arguments:
-        target: slice_2
+    move_end_effector: {target: slice_2}
   validators:
-  - kind: condition
-    ref: split_twice
+  - condition:
+      ref: split_twice
 - segment: settle_three_pieces
   steps:
-  - kind: invoke
-    call:
-      kind: registered
-      call_id: simulation.move_end_effector
-      arguments:
-        target: settle
+    move_end_effector: {target: settle}
   validators:
-  - kind: condition
-    ref: cutting_complete
+  - condition:
+      ref: cutting_complete

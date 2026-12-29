@@ -144,15 +144,41 @@ class _Store:
         return target
 
 
-def _check_config(task: str, robot: str, expected: dict) -> None:
+def _component_ref(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get("component"), str):
+        return value["component"]
+    raise ValueError(f"Unsupported Task20 component reference: {value!r}")
+
+
+def _check_config(
+    task: str,
+    robot: str,
+    expected: dict,
+    migrated: dict[str, dict[str, str]] | None = None,
+) -> None:
     folder = SUITE / "tasks" / task
     selector = folder / f"task.{robot}.yaml"
-    _check(selector, expected["selector"])
+
+    def _expected_digest(key: str) -> str:
+        base_digest = expected[key]
+        if migrated and key in migrated:
+            entry = migrated[key]
+            if entry["base_sha256"] != base_digest:
+                raise ValueError(
+                    f"Stale migrated control digest for {task}/{robot} {key}: "
+                    f"manifest expects {base_digest}, lock has {entry['base_sha256']}"
+                )
+            return entry["sha256"]
+        return base_digest
+
+    _check(selector, _expected_digest("selector"))
     cfg = yaml.safe_load(selector.read_bytes())
-    paths = {k: cfg[k]["component"] for k in ("environment", "embodiment")}
-    paths.update(cfg["task_program"])
+    paths = {k: _component_ref(cfg[k]) for k in ("environment", "embodiment")}
+    paths.update({k: _component_ref(v) for k, v in cfg["task_program"].items()})
     for key, name in paths.items():
-        _check(_path(folder, name), expected[key])
+        _check(_path(folder, name), _expected_digest(key))
 
 
 def _models(manifest: dict, row: dict, scene: dict, paths: dict) -> None:
@@ -252,6 +278,10 @@ def main() -> None:
         or manifest["repository"] != lock["repository"]
     ):
         raise ValueError("Unexpected Task20 asset manifest")
+    migrated_path = SUITE / "migrated_controls.json"
+    migrated_controls = (
+        json.loads(migrated_path.read_bytes()) if migrated_path.is_file() else {}
+    )
     cached = {}
     for number in ([args.task] if args.task else range(1171, 1191)):
         task = f"task{number}"
@@ -259,7 +289,7 @@ def main() -> None:
         for robot in ([args.robot] if args.robot else ROBOTS):
             key = f"{number}-{robot}"
             row = manifest["deployments"][key]
-            _check_config(task, robot, row["controls"])
+            _check_config(task, robot, row["controls"], migrated_controls.get(key))
             needed = {
                 manifest["robot_files"][digest][0]
                 for uid in row["robots"].values()
