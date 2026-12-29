@@ -54,6 +54,11 @@ Python and Runtime invocation paths.
    read_robot_state
    run
 
+Control-part inverse kinematics
+-------------------------------
+
+.. autofunction:: embodichain.lab.sim.dexsim_session.ik.run
+
 Session robot controllers
 -------------------------
 

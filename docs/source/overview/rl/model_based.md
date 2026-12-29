@@ -439,6 +439,9 @@ Supported physics parameter groups
 
 - **Scalar per entity (1D):** `body_mass`, `dof_damping`, `actuator_kp`,
   `actuator_kv`, `geom_friction`.
+- **Gravity per axis:** use `DiffPhysicsParamSpec("gravity", "z", bounds=(-12.0, -6.0))`
+  for a per-world vertical acceleration in m/s². Select axes by `x`, `y`, `z`
+  or indices 0, 1, 2. Use `batched=False` for a shared scalar.
 - **2-element per entity (2D):** `pair_friction`, `pair_solref`, `geom_solref`.
 
 Key runtime contracts:
@@ -455,9 +458,10 @@ Key runtime contracts:
 - Enabled adjoints automatically align `mujoco_options["njmax"]` up to a
   multiple of 16 so dense constraint arrays share a uniform per-world stride,
   and disable Newton step CUDA Graph capture (`use_cuda_graph=False`) while
-  letting the analytic adjoint own its forward graph. Size `njmax` explicitly
-  for complex scenes exceeding the default budget of 64 contacts and 128
-  additional constraint rows per world.
+  letting the analytic adjoint own its forward graph. Omit `njmax` to let
+  DexSim size the constraint budget from scene topology, contact dimensions
+  and the friction cone. Check for overflow before setting explicit limits.
+  See {ref}`DexUni adjoint capacity settings <dexuni-mujoco-adjoint>`.
 - **Validity diagnostics & zero-seed safety.** `FunctionalSolverState.history`
   exposes substep-aggregated `"adjoint_valid"` (`bool[num_envs]`) and
   `"adjoint_invalid_reason"` (`int32[num_envs]` bitmask, decoded via
@@ -647,16 +651,9 @@ Mode-specific input contracts:
   Scene-hosted NeRD and the native CUDA DexUni `pure_mujoco` analytic adjoint
   (`composed` kernel; DexUniCHA requires gradients disabled). Run
   `python -m scripts.ci.check_mujoco_adjoint` to verify the adjoint locally
-  (skipped cases fail this check). The current adjoint covers dense rigid
-  scenes (`nv <= 60`), native MuJoCo contacts (`update_data_interval=1`),
-  `newton` + `implicitfast` + `pyramidal` cone, `condim` in `{1, 3}`, 11
-  primitive collider pairs plus 6 convex mesh pairs (default
-  `mesh_contact_mode="manifold"`; enable `enable_multiccd=True` for non-plane
-  mesh pairs), and 8 trainable physics parameter groups. It rejects fixed-root
-  articulations lowered to mocap bodies (`nmocap > 0`), equalities (including
-  mimic constraints), tendons, `dof_frictionloss`, passive springs, `gravcomp`,
-  elliptic cones, `condim` in `{4, 6}`, and sparse `nv > 60` models; the
-  free-body `DifferentiableHover` example validates the free-body path only.
+  (skipped cases fail this check). The adjoint supports dense and sparse rigid
+  solves with native MuJoCo contacts and nine named parameter groups.
+  Each task exercises only a subset of native solver capabilities.
   See {ref}`dexuni-mujoco-adjoint` for complete parameter and coverage details.
 
 (rl-diff-mujoco-benchmark)=

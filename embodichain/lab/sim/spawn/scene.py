@@ -278,10 +278,12 @@ class SpawnScene:
             "soft_object",
             "fluid_object",
         }:
-            from dexsim.spawn import MPMDesc
+            from dexsim.spawn import MaterialPointSetDesc
 
             for particle in getattr(self.builder, "particle_sets", ()):
-                if isinstance(particle, MPMDesc) != (kind == "material_points"):
+                if isinstance(particle, MaterialPointSetDesc) != (
+                    kind == "material_points"
+                ):
                     raise ValueError(
                         "Material-point and other particle models cannot share a DexUni scene."
                     )
@@ -437,7 +439,7 @@ class SpawnScene:
                 "visual_object": "add_object",
                 "rigid_object": "add_object",
                 "articulation": "add_articulation",
-                "material_points": "add_mpm",
+                "material_points": "add_material_point_set",
                 "soft_object": "add_soft_object",
                 "cloth_object": "add_cloth_object",
                 "cable_object": "add_cable",

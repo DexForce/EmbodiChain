@@ -25,17 +25,24 @@ owners:
 - `configs/components/embodiments/<embodiment>.yaml` owns the simulation
   robot, sensor suite, and optional `skill_profile` resources, endpoints,
   command presets, and embodiment-specific services;
-- task-local `task_program/integration.yaml` owns semantic defaults, action
-  options, effect-monitor mappings, and task-specific services; and
+- task-local `task_program/integration.yaml` owns task-specific scene bindings,
+  optional semantic defaults/skill options/effect monitors (which receive
+  deterministic defaults when omitted), and task-specific services; and
 - `configs/components/execution_policies/<policy>.yaml` owns motion, tracking,
-  recovery, runner, and effect-assurance settings.
+  recovery, runner, and effect-assurance settings. Contract-agnostic policies
+  (such as `open_loop` and `verified_motion_gen`) omit `requires` or declare
+  `requires: {embodiment_contract: any}` so they work across single-arm and
+  dual-arm embodiments.
 
-The runnable `task.<embodiment>.yaml` selects these components. Composition
-checks their embodiment contracts and produces the exact
-{class}`RobotSkillProfile` and {class}`SkillPolicyPreset` values described
-below. The reusable physical environment variants own none of this Task
-Program metadata, so changing environments does not copy the robot profile and
-changing a compatible embodiment does not rewrite the source program.
+The runnable `task.<embodiment>.yaml` selects these components—typically by
+short official name (for example `embodiment: franka_panda`,
+`execution_policy: verified_motion_gen`, listed via
+`embodichain task-program list-components`). Composition checks embodiment
+contracts when declared and produces the exact {class}`RobotSkillProfile` and
+{class}`SkillPolicyPreset` values described below. The reusable physical
+environment variants own none of this Task Program metadata, so changing
+environments does not copy the robot profile and changing a compatible
+embodiment does not rewrite the source program.
 
 For sampled parallel-jaw grasps, each hand can override `preload_ratio` under
 `runtime_services.grasp_pose_generator_overrides` in the task integration.

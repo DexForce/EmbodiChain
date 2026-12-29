@@ -58,7 +58,7 @@ def test_pinned_description_matches_robot_preset(
     """Check the public path through the real asset cache and config loader."""
     cfg = resolve_robot_cfg(robot_id, variant=variant)
     cfg.validate()
-    urdf = Path(cfg.fpath)
+    urdf = Path(cfg.fpath).resolve(strict=True)
     source = ET.parse(urdf)
     joints = source.findall("joint")
     moving = [joint for joint in joints if joint.attrib["type"] != "fixed"]

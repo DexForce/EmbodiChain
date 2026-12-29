@@ -288,7 +288,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name in ("pick", "place")
     }
     task["integration"] = {"inline": integration}
-    policy = load_config(path.parent / task["execution_policy"])
+    from embodichain.utils.config_paths import resolve_component_path
+
+    raw_policy = task["execution_policy"]
+    policy_ref = raw_policy["component"] if isinstance(raw_policy, dict) else raw_policy
+    policy = load_config(
+        resolve_component_path(
+            policy_ref, category="execution_policies", base_dir=path.parent
+        )
+    )
+    if isinstance(raw_policy, dict):
+        for section, overrides in raw_policy.get("overrides", {}).items():
+            policy[section].update(overrides)
     policy.update(effect_assurance="verified")
     policy["workflow_recovery"]["max_recovery_attempts"] = int(args.mode == "recover")
     task["execution_policy"] = {"inline": policy}

@@ -68,6 +68,8 @@ UV seams and render detail.
    MimicComplianceCfg
    LinkPhysicsOverrideCfg
    VolumeDeformableMeshingCfg
+   ClothPlasticityCfg
+   SoftBodyPlasticityCfg
    VolumeDeformablePhysicsCfg
    SurfaceDeformablePhysicsCfg
    SurfaceElementPropertiesCfg
@@ -81,6 +83,7 @@ UV seams and render detail.
    RigidObjectCfg
    CableObjectCfg
    CablePhysicsCfg
+   CablePlasticityCfg
    CableAttachmentCfg
    RigidObjectGroupCfg
    BodyRefCfg
@@ -321,6 +324,17 @@ For :ref:`cha-cloth-panels`, ``SurfaceDeformablePhysicsCfg.newton_cha``
 supplies panel geometry and stretch and bending coefficients. In a USD
 recipe the cloth override accepts only ``newton_cha`` under ``attrs``.
 
+Declare plasticity on the simulation model's ``attrs`` block. Scalar
+thresholds apply uniformly. Element arrays follow the simulation topology.
+
+.. autoclass:: ClothPlasticityCfg
+   :members:
+   :no-index:
+
+.. autoclass:: SoftBodyPlasticityCfg
+   :members:
+   :no-index:
+
 .. autoclass:: VolumeDeformablePhysicsCfg
    :members:
    :no-index:
@@ -380,8 +394,12 @@ build exposing ``CableBatch.apply_state`` and ``Scene.reset_arenas``.
 .. autosummary::
 
    CablePhysicsCfg
+   CablePlasticityCfg
    CableAttachmentCfg
    CableObjectCfg
+
+.. autoclass:: CablePlasticityCfg
+   :members:
 
 .. autoclass:: CablePhysicsCfg
    :members:

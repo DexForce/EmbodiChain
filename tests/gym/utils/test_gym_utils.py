@@ -696,6 +696,36 @@ class TestInitRolloutBufferFromConfig:
         else:
             assert "sensor" not in buffer["obs"]
 
+    def test_multi_robot_rollout_includes_all_mounted_cameras(self) -> None:
+        robots = [
+            {
+                "uid": uid,
+                "sensors": [
+                    {
+                        "sensor_type": "Camera",
+                        "uid": uid + "_wrist",
+                        "width": width,
+                        "height": 6,
+                        "extrinsics": {"parent": "tool"},
+                    }
+                ],
+            }
+            for uid, width in (("east", 16), ("west", 12))
+        ]
+        config = {"env": {}, "robot": {"robots": robots}}
+        buffer = init_rollout_buffer_from_config(config, 2, 1, 7)
+        for uid, width in (("east", 16), ("west", 12)):
+            assert buffer["obs", "sensor", uid + "_wrist", "color"].shape == (
+                1,
+                2,
+                6,
+                width,
+                4,
+            )
+        robots[1]["sensors"][0]["uid"] = "east_wrist"
+        with pytest.raises(ValueError, match="Duplicate sensor"):
+            init_rollout_buffer_from_config(config, 2, 1, 7)
+
     def test_robot_default_sensors_are_included_in_component_buffer(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2011,14 +2041,21 @@ class TestConfigToCfgFromFile:
         config_path = _TABLEWARE_CONFIG_ROOT / task_name / filename
         config = load_config(config_path)
 
+        from embodichain.utils.config_paths import resolve_component_path
+
+        emb = config["embodiment"]
+        emb_ref = emb if isinstance(emb, str) else emb["component"]
         assert (
-            config["embodiment"]["component"]
-            == "../../../../components/embodiments/cobotmagic.yaml"
+            resolve_component_path(
+                emb_ref, category="embodiments", base_dir=config_path.parent
+            ).name
+            == "cobotmagic.yaml"
         )
         expected_overrides = (
             {"init_pos": [-0.055, 0.3, 0.9]} if task_name == "stack_blocks_two" else {}
         )
-        assert config["embodiment"].get("overrides", {}) == expected_overrides
+        actual_overrides = {} if isinstance(emb, str) else emb.get("overrides", {})
+        assert actual_overrides == expected_overrides
         assert "robot" not in config
         assert "sensor" not in config
 

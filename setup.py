@@ -179,7 +179,12 @@ def get_example_data_files() -> list[tuple[str, list[str]]]:
     for source in sorted(EXAMPLES_DIR.rglob("*")):
         relative = source.relative_to(EXAMPLES_DIR)
         if (
-            not source.is_file()
+            relative.parts[:3]
+            in {
+                ("gensim", "task20", "assets"),
+                ("gensim", "task20", "runs"),
+            }
+            or not source.is_file()
             or any(
                 part.startswith(".") or part == "__pycache__" for part in relative.parts
             )

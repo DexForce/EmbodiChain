@@ -115,14 +115,20 @@ Use the smallest level that proves the requested work:
 5. focused unit/integration tests;
 6. live environment execution with effect assurance and validators.
 
-Run the bundled read-only inspector for complete configured deployments:
+Run the bundled read-only inspector (or scaffold/split/migrate/list/schema commands) for complete configured deployments:
 
 ```bash
-python .agents/skills/add-task-program/scripts/inspect_deployment.py \
-  extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/task.<embodiment>.yaml
+embodichain task-program list-components
+embodichain task-program init ./my_task --embodiment franka_panda --policy open_loop [--single-file]
+embodichain task-program split ./my_task/task.franka_panda.yaml
+embodichain task-program inspect \
+  extensions/src/embodichain/extensions/tasks/configs/tasks/<category_path>/<task_name>/task.<embodiment>.yaml \
+  --explain --graph ascii --check-readiness
+embodichain task-program migrate <task_dir> --write
+embodichain task-program schema --kind all --output schemas/task_program
 ```
 
-This command performs levels 1-4 without constructing a simulator. It does not
+The `inspect` command performs levels 1-4 without constructing a simulator. It does not
 prove physical success.
 
 ## Completion checklist

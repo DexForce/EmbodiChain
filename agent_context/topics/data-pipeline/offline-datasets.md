@@ -56,6 +56,9 @@ Unknown legacy origins are conservatively co-grouped unless the caller
 explicitly assumes independence. Quality filters exclude unknown recovery or
 physical-validation evidence instead of treating it as a successful zero.
 Split manifests reference source episodes without rewriting data or metadata.
+The full group ID tracks lineage. Seeded ties between equally sized groups
+use selected episode UUIDs by default, falling back to indices for missing
+UUIDs. Use `assignment_key="group_id"` to reproduce the earlier ordering.
 
 ## Interrupted recording
 

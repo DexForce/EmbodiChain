@@ -148,6 +148,7 @@ from embodichain.lab.task_program.semantics import (
 
 if TYPE_CHECKING:
     from .environment import TaskProgramEnvironmentAdapter
+    from .extensions import ParallelCommandSafetyValidatorFactory
 
 __all__: list[str] = []
 
@@ -283,39 +284,65 @@ def _pose_matrix(value: object, *, path: str) -> tuple[float, ...]:
     """Decode a legacy flat transform or an explicit position/orientation pair.
 
     Matrix rotations retain the authored numbers without orthogonalization.
-    Compact quaternions use the same XYZW convention as program pose targets.
-    Legacy tuples and explicit matrix coefficients retain the exact numerical
-    values used by registration identity.
+    Compact quaternions, ``yaw_deg``, and ``euler_xyz_deg`` use the same XYZW
+    and XYZ-Euler convention as program pose targets. Legacy tuples and
+    explicit matrix coefficients retain the exact numerical values used by
+    registration identity.
     """
     if not isinstance(value, Mapping):
         return _finite_tuple(value, path=path, expected_length=16)
+    orientation_fields = (
+        "quaternion_xyzw",
+        "rotation_matrix",
+        "yaw_deg",
+        "euler_xyz_deg",
+    )
     config = _mapping(
         value,
         path=path,
         required=frozenset({"position"}),
-        optional=frozenset({"quaternion_xyzw", "rotation_matrix"}),
+        optional=frozenset(orientation_fields),
     )
-    if ("quaternion_xyzw" in config) == ("rotation_matrix" in config):
+    selected_orientations = [k for k in orientation_fields if k in config]
+    if len(selected_orientations) != 1:
         raise ValueError(
-            f"{path} must select exactly one of quaternion_xyzw or rotation_matrix."
+            f"{path} must select exactly one of quaternion_xyzw, rotation_matrix, "
+            "yaw_deg, or euler_xyz_deg."
         )
     position = _finite_tuple(
         config["position"], path=f"{path}.position", expected_length=3
     )
-    if "quaternion_xyzw" in config:
+    selected = selected_orientations[0]
+    if selected in ("quaternion_xyzw", "yaw_deg", "euler_xyz_deg"):
         import torch
 
+        from embodichain.lab.task_program.language.authoring import (
+            _euler_xyz_deg_to_quat_xyzw,
+        )
         from embodichain.utils.math import xyz_quat_to_4x4_matrix
 
-        quaternion = _finite_tuple(
-            config["quaternion_xyzw"],
-            path=f"{path}.quaternion_xyzw",
-            expected_length=4,
-        )
-        norm = math.hypot(*quaternion)
-        if not math.isfinite(norm) or norm == 0.0:
-            raise ValueError(f"{path}.quaternion_xyzw must have a finite nonzero norm.")
-        normalized = tuple(component / norm for component in quaternion)
+        if selected == "quaternion_xyzw":
+            quaternion = _finite_tuple(
+                config["quaternion_xyzw"],
+                path=f"{path}.quaternion_xyzw",
+                expected_length=4,
+            )
+            norm = math.hypot(*quaternion)
+            if not math.isfinite(norm) or norm == 0.0:
+                raise ValueError(
+                    f"{path}.quaternion_xyzw must have a finite nonzero norm."
+                )
+            normalized = tuple(component / norm for component in quaternion)
+        elif selected == "yaw_deg":
+            yaw = _real(config["yaw_deg"], path=f"{path}.yaw_deg")
+            normalized = tuple(_euler_xyz_deg_to_quat_xyzw(0.0, 0.0, yaw))
+        else:
+            rx, ry, rz = _finite_tuple(
+                config["euler_xyz_deg"],
+                path=f"{path}.euler_xyz_deg",
+                expected_length=3,
+            )
+            normalized = tuple(_euler_xyz_deg_to_quat_xyzw(rx, ry, rz))
         matrix = xyz_quat_to_4x4_matrix(
             torch.tensor([position + normalized], dtype=torch.float64, device="cpu")
         )[0].tolist()
@@ -906,12 +933,14 @@ def _decode_scene(value: object) -> SimulationSceneBinding:
         item = _mapping(
             value,
             path=f"{path}.cables[{index}]",
-            required=frozenset({"entity_id", "simulation_uid"}),
+            required=frozenset({"entity_id"}),
+            optional=frozenset({"simulation_uid"}),
         )
+        entity_id = _identifier(item["entity_id"], path=path)
         cables.append(
             _SimulationCableBinding(
-                _identifier(item["entity_id"], path=path),
-                _identifier(item["simulation_uid"], path=path),
+                entity_id,
+                _identifier(item.get("simulation_uid", entity_id), path=path),
             )
         )
     antipodal_grasps: list[AntipodalGraspAffordanceBinding] = []
@@ -3456,6 +3485,7 @@ class _DecodedRuntimeServices:
         | _TrajectoryPhaseFactory,
         ...,
     ] = ()
+    parallel_safety: ParallelCommandSafetyValidatorFactory | None = None
     control_part_evidence: _JointPositionConstraintEvidenceProviderFactory | None = None
     nominal_motion_sources: tuple[_ConfiguredPrototypeSource, ...] = ()
     cable_material: object | None = None
@@ -3573,6 +3603,7 @@ def _decode_runtime_services(
                 "hand_geometries",
                 "handover_pose_providers",
                 "registered_semantic_lowerers",
+                "parallel_safety",
                 "control_part_evidence",
                 "nominal_motion_sources",
                 "cable_material",
@@ -3580,6 +3611,7 @@ def _decode_runtime_services(
             }
         ),
     )
+    safety: ParallelCommandSafetyValidatorFactory | None = None
     generators_value = config.get("grasp_pose_generators", {})
     if not isinstance(generators_value, Mapping):
         raise TypeError(f"{path}.grasp_pose_generators must be a mapping.")
@@ -3680,6 +3712,39 @@ def _decode_runtime_services(
         raise ValueError(
             f"{path}.registered_semantic_lowerers contains duplicate call IDs."
         )
+    if "parallel_safety" in config:
+        from .simulation._calibrated_safety import (
+            _EmptyArenaSafetyFactory,
+            _WorkcellSafetyFactory,
+        )
+
+        spec = config["parallel_safety"]
+        if spec == "calibrated_empty_arena":
+            safety = _EmptyArenaSafetyFactory()
+        else:
+            scope = f"{path}.parallel_safety"
+            service = _mapping(
+                spec,
+                path=scope,
+                required=frozenset({"kind"}),
+                optional=frozenset({"pad_contacts"}),
+            )
+            if service["kind"] != "calibrated_workcell":
+                raise ValueError(f"{scope}: unknown calibrated collision service")
+            contacts = []
+            for item in _sequence(
+                service.get("pad_contacts", ()), path=f"{scope}.pad_contacts"
+            ):
+                row = _mapping(item, path=scope, required=frozenset({"eef", "object"}))
+                contacts.append(
+                    (
+                        _identifier(row["eef"], path=scope),
+                        _identifier(row["object"], path=scope),
+                    )
+                )
+            if len(set(contacts)) != len(contacts):
+                raise ValueError(f"{scope}: duplicate pad contact")
+            safety = _WorkcellSafetyFactory(pad_contacts=tuple(contacts))
     evidence = (
         None
         if "control_part_evidence" not in config
@@ -3832,6 +3897,7 @@ def _decode_runtime_services(
         registered_semantic_lowerers=lowerers,
         cable_material=cable,
         control_part_evidence=evidence,
+        parallel_safety=safety,
         nominal_motion_sources=tuple(nominal),
         settle_presets=(
             None
@@ -4151,6 +4217,7 @@ def _decode_configured_task_program_integration(
         episode_measurement=measurement_plan,
         robot_profile_binding=robot_profile_binding,
         call_catalog=call_catalog,
+        parallel_safety_factory=services.parallel_safety,
         handover_pose_providers=services.handover_pose_providers,
         control_part_evidence_factory=services.control_part_evidence,
         registered_semantic_lowerer_factories=(services.registered_semantic_lowerers),

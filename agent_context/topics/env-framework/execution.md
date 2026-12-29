@@ -346,6 +346,17 @@ not orchestrate multiple experiments or qualify kinematic playback.
   participates in an explicitly committed reset. `close()` discards uncommitted
   data and finalizes writes. Persistence failures propagate through the durability
   barrier. Defaults and paths live in `EmbodiedEnvCfg`/`save_trajectory`.
+- Calibrated episodes save each native physical state under
+  `states["robots", uid]` and store the sample in each
+  `meta["demo_episodes"][i]["calibration"]`. Dynamic replay checks the
+  recording's joint layout, action schema, calibration and initial physical
+  poses. Sparse Newton/MuJoCo replay restores recorded joint positions and
+  velocities for robots and other articulations in one world write after free
+  bodies. The restore preserves the existing drive targets and efforts.
+  A failed initial restore returns physics to its previous setting.
+  A single recorded row can initialize multiple destination rows.
+  The wrapper owns the full reset. Use `calibration_replay` on the unwrapped
+  environment for a selected-row reset.
 - **Replay**: `ReplayWrapper(env, trajectory, mode)` wraps any `EmbodiedEnv`.
   The private `gym/utils/_replay.py` owner supplies command sampling and row-local
   cursors to both recorded replay and authored native-position replay. Authored

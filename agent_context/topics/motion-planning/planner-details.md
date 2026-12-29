@@ -349,7 +349,7 @@ then times the joint path. Joint targets supply their requested joint values;
 Cartesian reference joint solutions never seed the solve. Historical homogeneous
 Joint/FullPose routes retain their existing behavior. Validate component masking,
 mixed order and real Franka adapter calls in
-`tests/benchmark/motion_generation/test_constraint_sequences.py`.
+`tests/benchmark/motion_generation/test_motion_generation_benchmark.py`.
 
 The supported backend is cuRobo V2-Fast (0.9+). `CuroboPlannerCfg` selects
 RRT or PRM initialization and enables/disables fixed-path TimeOpt; direct seeds

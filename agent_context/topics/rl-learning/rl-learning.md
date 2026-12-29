@@ -68,7 +68,7 @@ on [Newton physics](../simulation-system/physics-configuration.md) with
 `requires_grad=True` and bind named physics parameters through
 `env.differentiation.params` (`embodichain.lab.differentiation.DiffPhysicsParamSpec`).
 Named overrides replace only their selected rows in DexSim's live trainable
-groups (8 keys). `GradAdvDRController` in `adversarial_dr.py` uses
+groups (nine keys including per-axis gravity). `GradAdvDRController` in `adversarial_dr.py` uses
 bounded per-world parameters.
 `trainer.bptt_options` is forwarded to the selected strategy. Independent
 model horizons require a compatible complete or checkpointed strategy.

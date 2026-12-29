@@ -100,10 +100,14 @@ def materialize_urdf_subtree(
     # The immutable report describes the complete source, even when an edit
     # outside this subtree leaves the derivative bytes unchanged.
     identity = json.dumps([str(source), source_hash], ensure_ascii=False).encode()
-    digest = hashlib.sha256(b"relative-mesh-paths/v2" + identity + output).hexdigest()
+    # v2 could persist invalid paths when the cache root was a symlink.
+    digest = hashlib.sha256(b"relative-mesh-paths/v3" + identity + output).hexdigest()
     from embodichain.data.constants import EMBODICHAIN_DEFAULT_DATA_ROOT
 
-    folder = Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "urdf" / digest
+    # relpath is lexical. Use the same physical base as the resolved mesh targets.
+    folder = (
+        Path(EMBODICHAIN_DEFAULT_DATA_ROOT) / "derived" / "urdf" / digest
+    ).resolve()
     folder.mkdir(parents=True, exist_ok=True)
     for mesh in result.findall(".//mesh"):
         mesh.set("filename", os.path.relpath(mesh.get("filename"), folder))

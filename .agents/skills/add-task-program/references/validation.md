@@ -3,11 +3,14 @@
 Validate from inert configuration toward live execution. Report the highest
 completed level and do not imply that a lower level proves physical success.
 
-## Read-only static inspector
+## Read-only static inspector, graph, readiness, and migration
 
 ```bash
 embodichain task-program inspect \
-  <task config>/task.<embodiment>.yaml
+  <task config>/task.<embodiment>.yaml \
+  --explain --graph ascii --check-readiness
+embodichain task-program migrate <task config> --check
+embodichain task-program schema --kind all --output schemas/task_program
 ```
 
 Pass multiple deployments to check embodiment variants in one run. Add

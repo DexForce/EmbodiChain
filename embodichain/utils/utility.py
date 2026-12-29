@@ -367,13 +367,19 @@ def load_config(path: str | Path) -> Dict[str, Any]:
     path = _resolve_config_path(path)
     config_format = _config_format_from_path(path)
 
+    from embodichain.utils._yaml import get_config_text_override, safe_load_yaml
+
+    override_text = get_config_text_override(path)
     if config_format == "json":
+        if override_text is not None:
+            return json.loads(override_text)
         return load_json(str(path))
 
-    import yaml
-
-    with path.open("r", encoding="utf-8") as file:
-        config = yaml.safe_load(file) or {}
+    if override_text is not None:
+        config = safe_load_yaml(override_text) or {}
+    else:
+        with path.open("r", encoding="utf-8") as file:
+            config = safe_load_yaml(file) or {}
 
     if not isinstance(config, dict):
         raise TypeError(

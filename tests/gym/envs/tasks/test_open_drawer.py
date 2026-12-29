@@ -34,7 +34,7 @@ def _run_open_drawer_episode(source: Path) -> None:
     """Open the Default drawer once and measure how far its rail moved."""
     from embodichain.lab.gym.envs.demo import execute_demo_episode
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.lab.gym.utils.registration import make
+    from embodichain.lab.gym.utils.registration import REGISTERED_ENVS, make
     from embodichain.utils.utility import load_config
 
     payload = load_config(source)
@@ -44,10 +44,10 @@ def _run_open_drawer_episode(source: Path) -> None:
     cfg = config_to_cfg(payload, source_path=source)
     cfg.dataset = None
     cfg.filter_dataset_saving = True
-    integration = load_config(_TASK / "task_program/integration.yaml")
-    slide = integration["profile"]["skill_options"][
-        "simulation.articulation_link_slide"
-    ]
+    preset = REGISTERED_ENVS[
+        payload["id"]
+    ].task_program_registration.robot_profile_binding.presets[0]
+    slide = preset.skill_option_templates["simulation.articulation_link_slide"]
 
     env = make(payload["id"], cfg=cfg)
     try:
@@ -62,7 +62,7 @@ def _run_open_drawer_episode(source: Path) -> None:
         # completes the skill. Require the configured pull within the skill's
         # 20 mm goal tolerance.
         opened = float(drawer.get_qpos(target=False)[0, rail])
-        assert opened - start == pytest.approx(slide["translation_distance"], abs=0.02)
+        assert opened - start == pytest.approx(slide.translation_distance, abs=0.02)
     finally:
         env.close()
 

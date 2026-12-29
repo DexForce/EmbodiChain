@@ -88,5 +88,6 @@ environments.
 See :doc:`/overview/sim/visualization/viser` for details.
 
 Try increasing ``youngs`` with the meshing parameters unchanged. Compare
-the deformation on impact. For a measured stiffness experiment,
-:doc:`compare two gel cubes with DexUniCHA <advanced/multiphysics>`.
+the deformation on impact. Next, :doc:`press a die into clay <advanced/plasticity>`
+to see what remains after unloading, or
+:doc:`compare two gel stiffnesses with DexUniCHA <advanced/multiphysics>`.

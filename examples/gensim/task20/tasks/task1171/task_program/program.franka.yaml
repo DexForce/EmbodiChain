@@ -1,0 +1,227 @@
+program_id: gensim_task1171_franka_stock_cli
+instruction: Stand the can lying on its side upright and place it in the tray. Then place the plastic bottle in the same tray. Finally, place the paper cup on the coaster beside the tray.
+targets:
+  step_01_aligned_high:
+    position: [-0.19, -0.4, 0.98]
+    quaternion_xyzw: [-0.35355339059327373, 0.6123724356957945, -0.6123724356957946, 0.35355339059327384]
+  step_01_clear_upright_can:
+    position: [0.018, -0.3, 1.055]
+    quaternion_xyzw: [0.6518383447517845, 0.6518383447517845, -0.27405614809971646, -0.27405614809971646]
+  minute_bottle_ready:
+    position: [0.21014170050621034, -0.3985546469688416, 1.0181633820538616]
+    quaternion_xyzw: [-0.5946638541378451, 0.8034707553270078, 0.01720648461646571, 0.022662365351273295]
+program:
+- segment: step_01__call_01
+  instruction: Pick up can_001.
+  steps:
+    pick:
+      object: can_001
+      resources:
+        primary: left
+      grasp: can_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Move the held can_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: can_001
+        target: step_01_aligned_high
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_04
+  instruction: Set the upright can on the table, release it, and wait for three seconds of measured support.
+  steps:
+    place_relative:
+      object: can_001
+      reference: table
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: can_001
+      preset: can_upright_supported_on_table
+- segment: step_01__withdraw_above_can
+  instruction: Move the end effector to step_01_clear_upright_can.
+  steps:
+    move_end_effector:
+      target: step_01_clear_upright_can
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__call_01
+  instruction: Regrasp the upright can from the table and lift it.
+  steps:
+    axis_align:
+      object: can_001
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_02
+  instruction: Place the can in the tray and verify upright support.
+  steps:
+    place:
+      object: can_001
+      inside: inside__tray_001__can_001
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: can_001
+      preset: can_001_inside_tray
+- segment: step_03__over_bottle
+  instruction: Lift clear of the can before moving over the bottle.
+  steps:
+    move_end_effector:
+      target: minute_bottle_ready
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__call_01
+  instruction: Pick up plastic_bottle_001.
+  steps:
+    pick:
+      object: plastic_bottle_001
+      resources:
+        primary: left
+      grasp: plastic_bottle_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_03__call_02
+  instruction: Place the bottle in the tray and verify support for the bottle and can.
+  steps:
+    place_relative:
+      object: plastic_bottle_001
+      reference: tray_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+  post:
+  - wait_stable:
+      entity: plastic_bottle_001
+      preset: plastic_bottle_001_inside_tray
+  - wait_stable:
+      entity: can_001
+      preset: can_001_inside_tray_recheck
+- segment: handoff__left_park
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_04__call_01
+  instruction: Pick up paper_cup_001.
+  steps:
+    pick:
+      object: paper_cup_001
+      resources:
+        primary: right
+      grasp: paper_cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_04__call_02
+  instruction: Place paper_cup_001.
+  steps:
+    place_relative:
+      object: paper_cup_001
+      reference: cup_pad_001
+      relation: 'on'
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_relative_target:
+      object: paper_cup_001
+      reference: cup_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610246]
+      position_tolerance: 0.1
+- segment: finish__right_park
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+    - kind: post_policy
+      ref: 2
+  post:
+  - wait_stable:
+      entity: paper_cup_001
+      preset: gen_sim.step_04__call_02.stable
+  - wait_stable:
+      entity: can_001
+      preset: can_001_inside_tray_recheck
+  - wait_stable:
+      entity: plastic_bottle_001
+      preset: plastic_bottle_001_inside_tray
