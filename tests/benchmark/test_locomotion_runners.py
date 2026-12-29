@@ -13,6 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -653,3 +654,64 @@ def test_teardown_failure_prevents_reuse(
     data = json.loads(result.read_text())
     assert data["status"] == data["stop_reason"] == "crash"
     assert expected in data["crash"]
+
+
+def test_substep_trace_is_optional_and_requires_compatible_physics() -> None:
+    flags = ["--task", "h1_rough", "--variant", "startup"]
+    assert not hasattr(parse_args(flags), "trace_substeps")
+    assert parse_args([*flags, "--trace-substeps"]).trace_substeps
+    for extra in (
+        ["--task", "go2_rough"],
+        ["--variant", "q8"],
+        ["--enable-physics-dr"],
+        ["--precision", "fp32"],
+        ["--deterministic"],
+        ["--enable-multiccd"],
+    ):
+        with pytest.raises(SystemExit):
+            parse_args([*flags, "--trace-substeps", *extra])
+
+
+def test_substep_trace_stops_at_first_excess_and_respects_resets(
+    tmp_path: Path,
+) -> None:
+    from scripts.benchmark.rl.diff_locomotion.experiments.substeps import SubstepTrace
+
+    env = SimpleNamespace(
+        device="cpu",
+        task_id="test",
+        dt=0.005,
+        num_envs=2,
+        control_substeps=2,
+        joint_names=["knee"],
+        nq=8,
+        nv=7,
+        num_joints=1,
+    )
+    probe = SubstepTrace(env, 3, tmp_path)
+    for t in range(3):
+        states, actions = probe.buffers(t)
+        states.zero_()
+        states[:, :, 0] = torch.arange(3).view(-1, 1) + 2 * t
+        actions.fill_(t + 1)
+    states[2, 0, -1] = 123.0
+    probe.record(1)
+    assert not (tmp_path / "extreme.npz").exists()
+    with np.load(tmp_path / "first.npz", allow_pickle=False) as data:
+        assert data["state"].shape == (6, 15)
+        np.testing.assert_array_equal(data["action"][:, 0], [1, 1, 2, 2, 3, 3])
+        assert data["recorded"][-1, -1] == 123
+    # Scene one resets at the start of control step two. Its subsequent states
+    # form a new continuous segment. An even larger later event must be ignored.
+    probe.buffers(0)[0][-1, 1, 0] = -3
+    states[1, 1, -1] = -11000
+    states[2, 0, -1] = 12000
+    probe.record(2)
+    probe.record(3)
+    with np.load(tmp_path / "extreme.npz", allow_pickle=False) as data:
+        assert data["scene"] == 1 and data["update"] == 2
+        np.testing.assert_array_equal(data["state"][:, 0], [2, 3, 4])
+        np.testing.assert_array_equal(data["action"][:, 0], [2, 2, 3])
+        assert data["recorded"][-1, -1] == -11000
+        assert data["task"] == "test" and data["dt"] == 0.005
+        assert data["joints"].tolist() == ["knee"]

@@ -72,6 +72,13 @@ observation statistics from a second snapshot of the same training run for a
 diagnostic replay. For older files without reward metadata, pass the original
 `--reward-mode` explicitly. A replay under a different reward must be labeled.
 
+Standard evaluation uses `fp32` with deterministic contact ordering disabled.
+Repeats can disagree on individual scenes even when the initial observations
+and actions match. Run the same snapshot twice before attributing a difference
+to the normalizer. Check that the two snapshots have different statistics and
+give each trace a new path. Use `--deterministic` as a separate diagnostic and
+report the setting.
+
 ## Check short-horizon physics derivatives
 
 Run the same two-step scalar objective at several action perturbations. This probe
@@ -93,6 +100,47 @@ both perturbations to match the nominal counts. Equal counts can still hide a
 change of contact pair. Compare estimates across perturbations before drawing
 conclusions about the adjoint. Use a separate output for each setting. `--resume`
 checks the stored settings and sample sizes before skipping finished tasks.
+
+### Replay a physics event without backpropagation
+
+Use a separate diagnostic run. The two commands below share the same task, model,
+physics step and joint order. The capture option adds detached buffers to the
+training graph and excludes the run from timed studies.
+
+```bash
+debug="$root/forward"
+python -m "$pkg.runners.train" --task h1_rough --seed 37 --variant startup \
+    --trace-substeps --max-updates 30 --out-dir "$debug"
+run="$debug/h1_rough/startup_seed37"
+python -m "$pkg.evaluation.step_replay" --task h1_rough \
+    --inputs "$run"/*.npz --out "$debug/replay"
+```
+
+[Capture](experiments/substeps.py) saves the first window through its peak joint
+speed (`first.npz`) and the earliest later speed above 10,000 rad/s or nonfinite
+speed (`extreme.npz`). If the first window triggers, it saves only the event.
+The threshold selects a diagnostic event, not a physical safety bound. A reset or
+external push starts a new segment. Only implicit-PD diagnostic variants with the
+default physics settings and `fp32_refined` support this trace.
+
+[Replay](evaluation/step_replay.py) accepts one uninterrupted segment per file.
+Supply scalar `task` and `dt` and matrices `state` and `action`, with one row per
+physics substep. Use MuJoCo positions followed by velocities and the clipped action
+before conversion to a joint target. Captured files also include `joints` and
+`recorded` for order and continuity checks. Use at least one environment per row.
+
+- Compare `original_dex_state` and `original_native_state` with `recorded`.
+  Each row starts independently from the same saved input. Native MuJoCo resets
+  solver history on each independent step.
+- `original_dex_peak[i]` and `original_dex_length[i]` describe the open-loop replay
+  starting at row `i`. Inspect `original_dex_nonfinite` and native warning counts
+  before interpreting a small peak. Sequence replays stop at the speed threshold
+  or a numerical failure. Native results use the `*_sequence_*` keys.
+- Repeat with half, one fifth and zero action. Zero selects the default pose,
+  with PD still active. The `limited` control clamps position targets to the
+  model's enabled joint ranges. Native controls also test two or four shorter
+  steps over the same duration and the implicit integrator. No replay evaluates
+  the policy, differentiates the solver or measures closed-loop training quality.
 
 ### Compare actor gradients within one rollout
 

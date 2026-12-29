@@ -1637,8 +1637,21 @@ class IsaacVelocityDiffEnv:
         ).detach()
 
     def step(
-        self, action: torch.Tensor
+        self,
+        action: torch.Tensor,
+        *,
+        trace_buffers: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        """Apply one action to each environment.
+
+        Args:
+            action: Policy samples in the task's joint order.
+            trace_buffers: Optional implicit-PD diagnostic buffers for the initial
+                state and all substep outputs, and for the clipped action.
+
+        Returns:
+            Next observations, rewards, terminations, truncations and step metadata.
+        """
         action = action.to(device=self.device, dtype=torch.float32)
         action = torch.clamp(
             action, -float(self.spec.action_clip), float(self.spec.action_clip)
@@ -1659,6 +1672,8 @@ class IsaacVelocityDiffEnv:
         valid_all: torch.Tensor | None = None
         applied_tau: torch.Tensor | None = None
         if self._diff_actuator is not None:
+            if trace_buffers is not None:
+                raise ValueError("Substep replay requires implicit PD.")
             q_target = (
                 self._q_default.unsqueeze(0) + float(self.spec.action_scale) * action
             )
@@ -1678,10 +1693,16 @@ class IsaacVelocityDiffEnv:
                 valid_all = v if valid_all is None else (valid_all & v)
         else:
             ctrl = self._action_to_ctrl(action)
-            for _ in range(self.control_substeps):
+            if trace_buffers is not None:
+                states, applied = trace_buffers
+                states[0].copy_(st.detach())
+                applied.copy_(action.detach())
+            for sub in range(self.control_substeps):
                 st, con_view = self.functional_dynamics.step_mujoco(
                     st, ctrl, params=self._physics_params
                 )
+                if trace_buffers is not None:
+                    states[sub + 1].copy_(st.detach())
                 con_last = con_view.raw
                 fn_step = con_view.normal_force.abs().sum(dim=-1)
                 con_fn_sum = fn_step if con_fn_sum is None else (con_fn_sum + fn_step)

@@ -61,6 +61,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Reconstruct two disjoint environment gradients for direct or n6.",
     )
     p.add_argument(
+        "--trace-substeps",
+        action="store_true",
+        default=argparse.SUPPRESS,
+        help="Record an implicit-PD forward replay in a separate diagnostic run.",
+    )
+    p.add_argument(
         "--max-updates",
         type=int,
         default=None,
@@ -236,6 +242,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.error("Actor regression requires positive steps and nonnegative batch size.")
     if args.no_physics_dr:
         args.enable_physics_dr = False
+    if getattr(args, "trace_substeps", False) and (
+        not variant
+        or variant.get("measure_fit")
+        or get_task_spec(args.task).actuator_cfg is not None
+        or args.enable_physics_dr
+        or args.enable_multiccd
+        or args.deterministic
+        or args.precision != "fp32_refined"
+    ):
+        p.error(
+            "--trace-substeps needs a window diagnostic variant, implicit PD, "
+            "fp32_refined and the default physics settings."
+        )
     if args.enable_physics_dr and args.no_dr:
         p.error("--enable-physics-dr conflicts with --no-dr.")
     for key in (

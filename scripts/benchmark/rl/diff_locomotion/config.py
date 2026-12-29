@@ -37,6 +37,7 @@ VALID_TRAIN_ARG_KEYS: frozenset[str] = frozenset(
         "method",
         "variant",
         "split_gradient",
+        "trace_substeps",
         "max_updates",
         "seed",
         "device",

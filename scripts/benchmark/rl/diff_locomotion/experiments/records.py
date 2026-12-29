@@ -38,9 +38,9 @@ def _settings(trial: Trial, root: Path) -> tuple[dict[str, Any], int, dict[str, 
         settings = vars(parse_args(trial.command(root)[3:]))
         path = folder / "effective.json"
         actual = json.loads(path.read_text(encoding="utf-8"))
-        if actual["args"].get("split_gradient"):
+        if any(actual["args"].get(k) for k in ("split_gradient", "trace_substeps")):
             raise ValueError(
-                f"{path}: keep gradient diagnostics separate from timed studies."
+                f"{path}: keep additional diagnostics separate from timed studies."
             )
         _check(actual, {"controls": load_variant(settings["variant"])}, path)
         # Copies of a completed study may live on a different host or GPU.

@@ -187,6 +187,7 @@ def train_differentiable(
             upd_horizon,
             record.folder / "windows.jsonl",
             split_gradient=getattr(args, "split_gradient", False),
+            trace_substeps=getattr(args, "trace_substeps", False),
         )
         trainer.bptt_strategy._cuda_graph_runner.trace = trace
     trainer.collector.reset(seed=args.seed)

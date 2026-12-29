@@ -336,3 +336,97 @@ def test_return_probe_handles_zero_direction() -> None:
         probe_window(
             env, state, policy, lambda x: x, horizon=1, seed=8, epsilons=(0.0,)
         )
+
+
+def test_forward_replay_checks_shapes_and_stops_suffixes() -> None:
+    from scripts.benchmark.rl.diff_locomotion.evaluation.step_replay import (
+        _check,
+        _forward,
+    )
+
+    def step(state, target, *, params):
+        assert params is None and not torch.is_grad_enabled()
+        assert torch.isfinite(state).all() and state[:, -1].abs().max() <= 10000
+        result = state.clone()
+        result[:, -1] += target[:, 0]
+        return result, SimpleNamespace(normal_force=target, adjoint_valid=None)
+
+    env = SimpleNamespace(
+        device="cpu",
+        num_envs=7,
+        nq=8,
+        nv=7,
+        num_joints=1,
+        _diff_actuator=None,
+        spec=SimpleNamespace(action_clip=10),
+        functional_dynamics=SimpleNamespace(step_mujoco=step),
+        _physics_params=None,
+    )
+    start = np.zeros((4, 15), dtype=np.float32)
+    start[:, -1] = [9996, 1, 9999, 3]
+    ctrl = np.array([[3], [2], [-1], [4]], dtype=np.float32)
+    _check(env, start, ctrl)
+    r = _forward(env, start, ctrl)
+    np.testing.assert_array_equal(r["state"][:, -1], [9999, 3, 9998, 7])
+    np.testing.assert_array_equal(r["length"], [2, 3, 2, 1])
+    np.testing.assert_array_equal(r["peak"], [10001, 6, 10002, 7])
+    assert not r["nonfinite"].any() and not r["repeat_spread"].any()
+    for x, a in (
+        (start[:, :-1], ctrl),
+        (start, ctrl[:1]),
+        (start, ctrl * 10),
+        (start, ctrl * np.nan),
+    ):
+        with pytest.raises(ValueError):
+            _check(env, x, a)
+    first_bad = ctrl.copy()
+    first_bad[-1] = float("nan")
+    partial = _forward(env, start, first_bad)
+    np.testing.assert_array_equal(partial["nonfinite"], [False, True, True, True])
+    env.num_envs = 3
+    with pytest.raises(ValueError, match="one environment"):
+        _forward(env, start, ctrl)
+
+
+def test_native_replay_restores_integrator_and_resets_per_row() -> None:
+    from scripts.benchmark.rl.diff_locomotion.evaluation.step_replay import _native
+
+    mujoco = pytest.importorskip("mujoco")
+    model = mujoco.MjModel.from_xml_string(
+        """<mujoco><option gravity="0 0 0" timestep="0.005"/>
+        <worldbody><body><freejoint/><geom type="sphere" size="0.1"/>
+        <body pos="0 0 1"><joint type="hinge"/><geom type="box" size="0.1 0.1 0.1"/>
+        </body></body></worldbody></mujoco>"""
+    )
+    base = np.r_[model.qpos0, np.zeros(model.nv)]
+    base[-1] = 2.0
+    states = np.stack([base, base])
+    ctrl = np.empty((2, 0))
+    before = model.opt.integrator, model.opt.timestep
+    options = dict(divisions=2, integrator=mujoco.mjtIntegrator.mjINT_IMPLICIT)
+    repeated = _native(model, states, ctrl, **options)
+    sequence = _native(model, states, ctrl, sequence=True, **options)
+    assert not sequence["warnings"].any() and not sequence["nonfinite"].any()
+    np.testing.assert_allclose(repeated["state"][:, 7], [0.01, 0.01])
+    np.testing.assert_allclose(sequence["state"][:, 7], [0.01, 0.02])
+    assert (model.opt.integrator, model.opt.timestep) == before
+    with pytest.raises(ValueError):
+        _native(model, states, ctrl[:1], **options)
+    assert (model.opt.integrator, model.opt.timestep) == before
+
+
+def test_joint_target_limit_preserves_velocity_and_unlimited_actuators() -> None:
+    from scripts.benchmark.rl.diff_locomotion.evaluation.step_replay import (
+        _limit_targets,
+    )
+
+    # The two position actuators are out of joint order and interleaved with velocity drives.
+    model = SimpleNamespace(
+        actuator_trnid=np.array([[2, -1], [2, -1], [1, -1], [1, -1]]),
+        jnt_limited=np.array([0, 1, 0]),
+        jnt_range=np.array([[0.0, 0.0], [-1, 2], [0, 0]]),
+    )
+    ctrl = np.array([[-5.0, 6.0, 5.0, 3.0], [1.0, 7.0, -8.0, 0.0]])
+    actual = _limit_targets(model, ctrl, np.array([2, 0]))
+    np.testing.assert_array_equal(actual, [[-5, 6, 2, 3], [1, 7, -1, 0]])
+    assert ctrl[0, 2] == 5.0

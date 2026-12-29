@@ -11,7 +11,14 @@ from typing import Any
 
 
 def observed_regime(counts: list[int]) -> str:
-    """Classify the active normal forces after each simulated substep."""
+    """Classify an observed contact sequence.
+
+    Args:
+        counts: Active normal force count after each physics substep.
+
+    Returns:
+        No contact, persistent contact, a landing or another transition.
+    """
     if not counts or min(counts) < 0:
         raise ValueError("Expected nonnegative contact counts for each substep.")
     if max(counts) == 0:
@@ -35,6 +42,18 @@ def contact_evidence(
 
     Matching counts do not establish that the same contact pairs remained active.
     The historical consistency fraction compares just the two perturbed trajectories.
+
+    Args:
+        regime: Contact sequence requested by the sampler.
+        counts: Observed contact count after each unperturbed substep.
+        objective: Unperturbed scalar loss.
+        analytic: Flattened adjoint at the unperturbed actions.
+        finite_difference: Central differences in the same order.
+        perturbations: Positive and negative contact traces and their two losses
+            for each perturbed action coordinate.
+
+    Returns:
+        Contact classification, matching fractions and per-coordinate evidence.
     """
     actual = observed_regime(counts)
     if not perturbations:
@@ -85,7 +104,17 @@ def validate_resume(
     precisions: list[str],
     check_dr: bool,
 ) -> None:
-    """Reject mixed settings or incomplete evidence before appending another task."""
+    """Reject mixed settings or incomplete evidence before appending another task.
+
+    Args:
+        results: Existing records keyed by task.
+        horizon: Number of control steps per sample.
+        substeps: Optional override of the task's physics steps per action.
+        num_samples: Number of samples per contact regime.
+        eps: Action perturbation size.
+        precisions: Requested solver precision modes.
+        check_dr: Whether to require the per-world randomization check.
+    """
     for task, record in results.items():
         expected = {
             "task": task,

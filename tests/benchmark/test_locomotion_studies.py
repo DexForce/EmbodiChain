@@ -257,6 +257,11 @@ def test_reuse_requires_matching_arguments_and_complete_curves(
         plan.main()
     monkeypatch.setattr(sys, "argv", [*sys.argv, "--reuse"])
     plan.main()
+    args["trace_substeps"] = True
+    (folder / "effective.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="timed studies"):
+        plan.main()
+    del args["trace_substeps"]
     args["actor_lr"] /= 2
     (folder / "effective.json").write_text(json.dumps(config))
     with pytest.raises(ValueError, match="actor_lr"):

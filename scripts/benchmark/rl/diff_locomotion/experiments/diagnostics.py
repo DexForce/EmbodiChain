@@ -19,6 +19,7 @@ from torch import Tensor, nn
 from embodichain.learning.rl.algo.apg_actor_critic import differentiable_lambda_returns
 
 from .gradient_agreement import GradientAgreement
+from .substeps import SubstepTrace
 
 if TYPE_CHECKING:
     from embodichain.learning.rl.differentiable_trainer import DifferentiableTrainer
@@ -81,6 +82,7 @@ class WindowTrace:
         horizon: Number of control steps per rollout.
         path: Window log inside the fresh output directory.
         split_gradient: Compare disjoint environment groups on the same rollout.
+        trace_substeps: Save physical states and controls for forward replay.
     """
 
     def __init__(
@@ -90,10 +92,14 @@ class WindowTrace:
         path: Path,
         *,
         split_gradient: bool = False,
+        trace_substeps: bool = False,
     ) -> None:
         env = trainer.env
         shape = (horizon, env.num_envs)
         self.path = path
+        self.substeps = (
+            SubstepTrace(env, horizon, path.parent) if trace_substeps else None
+        )
         self.split = GradientAgreement(trainer.policy.actor) if split_gradient else None
         self.actor = copy.deepcopy(trainer.policy.actor).eval().requires_grad_(False)
         self.std = trainer.policy.action_std.detach().clone()
@@ -220,6 +226,8 @@ class WindowTrace:
             update: One-based rollout index.
             metrics: Measurements from the actor and critic.
         """
+        if self.substeps is not None:
+            self.substeps.record(update)
         graph = trainer.bptt_strategy._cuda_graph_runner
         policy = trainer.policy
         norm = trainer.observation_normalizer

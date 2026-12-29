@@ -183,7 +183,11 @@ class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
 
             if self.trace is not None:
                 self.trace.observe(t, raw, env)
-            next_obs, rew, term, trunc, info = env.step(action)
+            if self.trace is not None and self.trace.substeps is not None:
+                result = env.step(action, trace_buffers=self.trace.substeps.buffers(t))
+            else:
+                result = env.step(action)
+            next_obs, rew, term, trunc, info = result
             if self.trace is not None:
                 self.trace.candidates(t, info)
             done = term | trunc
