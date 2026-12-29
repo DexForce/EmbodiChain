@@ -51,6 +51,9 @@ trigger reassembly with mounted tools.
 
 The single-arm `ur5_dh_pgi_140_80` and `ur5_dh_pgi_140_80_rgbd` embodiments
 add 0.03 kg·m² of simulated armature to `joint4` for the mounted gripper.
+On Default, these assemblies request at least 32 position iterations and
+8 velocity iterations per physics step to settle the wrist after lifting a
+payload. This keeps the simulation and control rates unchanged.
 Their Newton finger pads use explicit MuJoCo contact parameters to reduce
 slip during a sustained grasp. These settings are local to the two
 embodiments. The bare arm and the dual-arm configuration retain their drive

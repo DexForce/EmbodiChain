@@ -1822,6 +1822,8 @@ def test_ur5_pgi_wrist_and_pad_settings_survive_composition(variant: str) -> Non
     )
     cfg = _robot_cfg_from_dict(assembly.config["robot"])
     prepare_robot_grippers(cfg)
+    assert cfg.root_props.min_position_iters == 32
+    assert cfg.root_props.min_velocity_iters == 8
     assert cfg.joint_drive_props.armature["joint4"] == pytest.approx(0.03)
     pads = cfg.link_attrs["newton_gripper_contacts"].attrs.material_props
     assert isinstance(pads, NewtonRigidBodyMaterialCfg)

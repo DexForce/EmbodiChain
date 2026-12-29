@@ -42,6 +42,7 @@ from examples.sim.atomic_skill.support import (
     create_affordance_sampling_context,
     create_franka_panda_robot_cfg,
 )
+from embodichain.data import get_data_path
 from embodichain.lab.sim.atomic_skills import TimedTrajectory
 from embodichain.lab.sim.cfg import RobotCfg
 from embodichain.extensions.robots.franka.panda import (
@@ -391,10 +392,9 @@ def test_handover_robotiq_assembly_and_signed_hand_commands(robot_type: str) -> 
     arm_dof = len(create_tutorial_robot_cfg(robot_type).control_parts["arm"])
     assert len(cfg.init_qpos) == 2 * arm_dof + 12
     assert cfg.init_qpos[-12:] == [0.0] * 12
+    expected_hand = get_data_path("Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf")
     for side in ("left", "right"):
-        assert cfg.urdf_cfg.components[f"{side}_hand"]["urdf_path"].endswith(
-            "/Robotiq/robotiq_arg2f_140/robotiq_arg2f_140.urdf"
-        )
+        assert cfg.urdf_cfg.components[f"{side}_hand"]["urdf_path"] == expected_hand
         assert cfg.solver_cfg[f"{side}_arm"].tcp == tcp_presets.sample_tool_tcp(
             robot_type, point="handover", gripper="robotiq_2f_140"
         )

@@ -5592,10 +5592,18 @@ def test_unrelated_task_program_identities_keep_pre_cable_program_values():
     declaration["runtime_services"]["grasp_pose_generator_overrides"] = {
         part: {"closing_mode": "fixed"} for part in ("left_eef", "right_eef")
     }
+    # Both grasp generators include the PGI URDF digest in the integration
+    # fingerprint. Keep the pre-cable asset identity with the archived options.
+    profile = deepcopy(physical.embodiment_skill_profile)
+    assert profile is not None
+    generators = profile["runtime_services"]["grasp_pose_generators"]
+    pgi_sha256 = "09997a476916af8a9bca51d2cb110bd044275eec6a0707ab84d4bc67c2476b1f"
+    for part in ("left_eef", "right_eef"):
+        generators[part]["gripper"]["source_sha256"] = pgi_sha256
     config["task_program"]["integration"] = {"inline": declaration}
     deployment = _load_configured_task_program_deployment(
         task_program=config["task_program"],
-        skill_profile=physical.embodiment_skill_profile,
+        skill_profile=profile,
         base_dir=path.parent,
     )
     integration = deployment.integration

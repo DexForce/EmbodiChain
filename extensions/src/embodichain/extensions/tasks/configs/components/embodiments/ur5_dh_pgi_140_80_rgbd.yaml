@@ -5,6 +5,10 @@ simulation:
   robot_type: ur5
   uid: UR5
   urdf_cfg: {}
+  # Resolve wrist tracking under PGI contact loads at Default control boundaries.
+  root_props:
+    min_position_iters: 32
+    min_velocity_iters: 8
   joint_drive_props:
     # Reflected inertia at the first wrist joint for the mounted PGI.
     armature:
