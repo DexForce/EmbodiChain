@@ -1441,6 +1441,15 @@ def test_collector_publishes_setpoints_and_pre_reset_successors():
         None,
         None,
     )
+
+    def failed_reader():
+        assert replay.size == 0
+        raise RuntimeError("model update failed")
+
+    with pytest.raises(RuntimeError, match="model update failed"):
+        collector.collect(before_publish=failed_reader)
+    assert replay.size == collector.invalid_transitions == 0
+    assert not collector.latest_collection
     assert collector.collect() == 2
     data = replay.state_dict()["data"]
     assert data["next_state"][0, :, 18].tolist() == [5.0, 6.0]

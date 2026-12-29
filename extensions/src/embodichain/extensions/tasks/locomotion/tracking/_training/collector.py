@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -47,7 +48,7 @@ class TrackingCollector:
         self.latest_collection: dict[str, torch.Tensor | int] = {}
 
     @torch.no_grad()
-    def collect(self) -> int:
+    def collect(self, *, before_publish: Callable[[], None] | None = None) -> int:
         """Append one vector step and return its physical transition count."""
         # Physical data are copied into replay before the next learning phase.
         if self.compile_mode is not None:
@@ -64,6 +65,7 @@ class TrackingCollector:
             self.policy.actor(obs),
             self.exploration,
             self.generator,
+            before_publish=before_publish,
         )
         self.invalid_transitions += int((~step.extras["usable"]).sum())
         self.latest_collection = {

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import torch
@@ -129,8 +130,25 @@ def measure(
     action: torch.Tensor,
     flow: dict,
     generator: torch.Generator | None,
+    *,
+    before_publish: Callable[[], None] | None = None,
 ) -> MeasuredStep:
-    """Apply the same exploration and record pre-reset successors in both paths."""
+    """Record one pre-reset successor after readers of the old ring finish."""
+    step = sample_transition(env, before, action, flow, generator)
+    if before_publish is not None:
+        before_publish()
+    publish(replay, before, step)
+    return step
+
+
+def sample_transition(
+    env: MotionTrackingEnv,
+    before: dict,
+    action: torch.Tensor,
+    flow: dict,
+    generator: torch.Generator | None,
+) -> MeasuredStep:
+    """Apply the same exploration during online training and prediction scoring."""
     noise = (
         torch.randn(
             action.shape, device=action.device, dtype=action.dtype, generator=generator
@@ -138,7 +156,11 @@ def measure(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
-    step = measure_step(env, before, action + noise)
+    return measure_step(env, before, action + noise)
+
+
+def publish(replay: TransitionReplay, before: dict, step: MeasuredStep) -> None:
+    """Commit the measured controls, context and terminal masks as a single row."""
     if "policy_action" in replay.extra_fields:
         step.extras["policy_action"] = step.policy_action
     replay.append(
@@ -150,4 +172,3 @@ def measure(
         truncated=step.truncated,
         extras=step.extras,
     )
-    return step
