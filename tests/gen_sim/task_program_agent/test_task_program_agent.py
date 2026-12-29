@@ -324,6 +324,78 @@ def test_gym_loads_local_collision_meshes_from_each_staged_bundle(
             assert obj["visual_shape"]["fpath"] == f"PourWaterAssets/{name}.glb"
 
 
+@pytest.mark.parametrize("selection", ["scene", "direct", "variants"])
+def test_staging_freezes_selected_scene_for_both_gym_loaders(
+    tmp_path: Path, selection: str
+) -> None:
+    from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+    task = yaml.safe_load(HANDOVER.read_text())
+    task["embodiment"]["component"] = str(
+        HANDOVER.parent / task["embodiment"]["component"]
+    )
+    for key, value in task["task_program"].items():
+        task["task_program"][key] = str(HANDOVER.parent / value)
+    task.pop("environment")
+    env = yaml.safe_load((HANDOVER.parent / "env.yaml").read_text())
+    owner = tmp_path / "library"
+    owner.mkdir()
+    component = owner / "selected.yaml"
+    mesh = owner / "object.glb"
+    mesh.write_bytes(b"scene-local")
+    env["simulation"]["rigid_object"][0]["shape"]["fpath"] = "./object.glb"
+    ref = "./library/selected.yaml"
+    if selection == "scene":
+        scene = {
+            "scene_id": env.pop("environment_id"),
+            "simulation": env.pop("simulation"),
+        }
+        component.write_text(yaml.safe_dump(scene))
+        task.update(env, scene={"component": ref})
+    else:
+        component.write_text(yaml.safe_dump(env))
+        variants = {"default": ref, "newton": "./unused.yaml"}
+        if selection == "variants":
+            variants["default"] = {"component": ref}
+            task["environment"] = {"variants": variants}
+        else:
+            task["environment"] = variants
+    source = tmp_path / "task.yaml"
+    source.write_text(yaml.safe_dump(task))
+    original = resolve_gym_components(task, base_dir=tmp_path).config
+    job = _stage(source, tmp_path / "trial")
+    assert job.physics == original["physics"] == "default"
+    assert job.renderer == "hybrid"
+    assert str(component) in json.loads(job.manifest_path.read_text())["source_hashes"]
+    audit = workspace.audit_submission(job.output_dir)
+    assert audit["passed"]
+    for root in (job.work_dir, Path(audit["eval_bundle"])):
+        staged = yaml.safe_load((root / "task.yaml").read_text())
+        config = resolve_gym_components(staged, base_dir=root).config
+        local = Path(config["rigid_object"][0]["shape"]["fpath"])
+        assert local.is_relative_to(root) and local.read_bytes() == mesh.read_bytes()
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [
+        {"newton": "env.yaml"},
+        {"component": "env.yaml", "default": "env.yaml"},
+        {"variants": {"default": "env.yaml"}, "default": "env.yaml"},
+        {"default": {"component": "env.yaml", "overrides": {}}},
+    ],
+)
+def test_staging_does_not_silently_choose_an_invalid_environment(
+    tmp_path: Path, environment: dict
+) -> None:
+    selector = tmp_path / "task.yaml"
+    selector.write_text(
+        yaml.safe_dump({"environment": environment, "task_program": {}})
+    )
+    with pytest.raises(ValueError, match="environment"):
+        _stage(selector, tmp_path / "trial")
+
+
 def test_staging_resolves_component_overrides(tmp_path: Path) -> None:
     pour = _stage(
         TASKS / "tableware/pour_water/task.cobotmagic.yaml", tmp_path / "pour"

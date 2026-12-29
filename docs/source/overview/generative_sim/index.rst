@@ -168,6 +168,13 @@ held-out seed with ``--confirm-seeds`` or omit the flag to sample two.
 Only ``--skip-eval`` permits an explicitly empty ``--confirm-seeds`` list.
 A successful run in this mode is ``completed_unverified``, never ``verified``.
 
+With a standalone ``scene.component``, the agent stages its scene file and
+relative assets for both debugging and independent evaluation. If the
+deployment selects an environment by backend, the agent uses Gym's
+``default`` entry (direct or under ``environment.variants``). To use a
+different backend, select its file explicitly with ``environment.component``.
+The selected file still owns the physics backend.
+
 The selector and its components share one staged ``./assets/`` tree. If
 two roots provide different files at the same relative path, staging
 stops before simulation. Give those assets distinct paths and update their

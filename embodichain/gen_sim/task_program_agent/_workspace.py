@@ -136,6 +136,29 @@ def _resolve_component(
     )
 
 
+def _select_environment(ref: object) -> object:
+    """Freeze Gym's default variant when staging without a physics selector."""
+    if not isinstance(ref, Mapping) or not ref.keys() & {
+        "variants",
+        "default",
+        "newton",
+    }:
+        return ref
+    if "variants" in ref and set(ref) != {"variants"}:
+        raise ValueError("environment.variants cannot be combined with other keys")
+    variants = ref.get("variants", ref)
+    if not isinstance(variants, Mapping) or set(variants) - {"default", "newton"}:
+        raise ValueError("Expected only default/newton environment variants")
+    if "default" not in variants:
+        raise ValueError("environment does not define backend 'default'")
+    selected = variants["default"]
+    if isinstance(selected, Mapping):
+        if set(selected) != {"component"}:
+            raise ValueError("environment.default must select exactly one component")
+        selected = selected["component"]
+    return {"component": selected}
+
+
 def _hardlink_tree(src: Path, dst: Path) -> None:
     """Merge assets without changing what a component-relative path resolves to."""
     dst.mkdir(parents=True, exist_ok=True)
@@ -825,7 +848,12 @@ def stage_workspace(
         return localized
 
     if "environment" in staged_selector:
+        staged_selector["environment"] = _select_environment(
+            staged_selector["environment"]
+        )
         env_cfg = stage_frozen_component(staged_selector, "environment", "env.yaml")
+    elif "scene" in staged_selector:
+        env_cfg = stage_frozen_component(staged_selector, "scene", "scene.yaml")
     else:
         env_cfg = staged_selector
     stage_frozen_component(staged_selector, "embodiment", "embodiment.yaml")
