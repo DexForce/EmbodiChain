@@ -2,25 +2,27 @@
 
 Use the requested environment from the checkout. The geometry checks use
 SciPy and Trimesh (available through the `geometry` extra).
-`run_trials.py` prepares the
-unmodified case and each holdout in a separate process **before the first
-baseline**. Warnings allow the remaining cases and trials to run. The first
-scene with a blocking finding stops the entire search. Inspect the report
-even when no tuning candidate was passed. For diagnosis alone use a new
-directory and `--preflight-only`.
+`run_trials.py` prepares the unmodified case and each supplied holdout in a
+separate process **before the first baseline**. Holdouts generated after
+selection get a separate check under `fresh-preflight/` before replay.
+Warnings allow the remaining cases and trials to run. A blocker stops the
+initial search or disqualifies the selected candidate during holdout checks.
+For diagnosis alone use a new directory and `--preflight-only`.
 
 ```bash
 S=.agents/skills/tune-dexuni/scripts
+T=examples/sim/atomic_skill/tuning
 D=$(mktemp -d)
-python "$S/run_trials.py" --preflight-only --adapter "$S/revo1_trial.py" \
+python "$S/run_trials.py" --preflight-only --adapter "$T/revo1_trial.py" \
     --case examples/sim/atomic_skill/assets/grasp134.npz --output "$D/hand"
 ```
 
-For PickUp, use a saved case or `--case pickup:so101`, `pickup:default` or `pickup:ur10`
-with `--preflight-only` before recording. For a Task Program use
-`--adapter "$S/task_trial.py" --case DEPLOYMENT`. A nonzero exit requires
-inspection of `preflight.md`, `preflight-*/collision.json` and `run.log`.
-A blocked run must have no numbered trial, parameter diff or best configuration.
+For PickUp, use `--adapter "$T/pickup_trial.py"` with a saved case. Before
+recording, combine `--preflight-only` with `--case pickup:so101`,
+`--case pickup:default` or `--case pickup:ur10`. For a Task Program use
+`--adapter "$S/task_trial.py" --case DEPLOYMENT`. Inspect `preflight.md`,
+`preflight-*/collision.json` and `run.log`, including any warnings.
+A blocked initial check must have no numbered trial, parameter diff or best configuration.
 Setup can populate normal caches. Do not bypass the check by running the
 adapter directly or exercising a different gripper.
 

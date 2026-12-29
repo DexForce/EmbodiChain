@@ -1,90 +1,95 @@
 ---
 name: tune-dexuni
 description: >
-  Diagnose and tune DexUni rigid-body simulation parameters for EmbodiChain
-  examples and Task Programs. Use for DexUni 调参、抓取滑落、关节抖动、接触稳定性,
-  中空碰撞模型、质心与凸包检查、Revo1 灵巧手搬运、qpos 回放, drive gains,
-  substeps, affordance grasp checks, 固定抓姿调参 and 多抓姿复验.
+  Diagnose and tune rigid DexUni physics for EmbodiChain manipulation tasks,
+  recorded joint trajectories and verified Task Programs. Use for DexUni 调参、
+  关节抖动、接触稳定性、中空碰撞模型、质心与凸包检查、qpos 回放、抓取滑落、
+  固定抓姿调参、多抓姿复验, drive gains and solver substeps.
 ---
 
 # Tune DexUni physics
 
-Give the skill one task file. It resolves the physics settings and grasp source.
-
 ```text
-$tune-dexuni examples/sim/atomic_skill/revo1_qpos.py
+$tune-dexuni <task file, deployment ID or launch command>
 ```
 
-1. Start from the supplied file, task ID or command. [Locate the task's
-   physics settings](references/trials.md#locate-the-physics-settings) yourself.
-   Infer the entry point, inputs and success criterion from the task. A file
-   alone is sufficient when it identifies one runnable DexUni task. Use the
-   requested interpreter for every process. Record the engine version.
-   - For the Atomic `pick_up` invocation, the example selector is `pickup`.
-     Follow [PickUp and other examples](references/examples.md).
-   - For recorded joint positions on UR10 + Revo1, follow
-     [Revo1 cylinder transport](references/examples.md#revo1-cylinder-transport).
-     Check the lift and the entire carry before release.
-   - For a Task Program ID or deployment, follow
-     [Task Programs](references/task-program.md). Honor its file-owned backend.
-2. Check [solver paths and parameter validity](references/physics.md) before
-   proposing changes. Confirm the **prepared** replay uses Newton, composed
-   DexUni and a known rigid solver path. Stop on any other solver or an
-   unknown path. Identify how each grasp is obtained. Inspect the resolved
-   call, the generator and, after collision clearance, the actual selected
-   sample. A name such as `grasp`, a candidate ID or a seed alone is insufficient.
-   - **Sampled grasps** require a separate check of the affordance validator,
-     target, mounted hand, physical labels, pose frame, IK and closure command.
-     Stop if selection failed, was reused or lacks evidence.
-   - **Explicit poses or qpos**, including Revo1 recordings, use the supplied
-     targets and timing directly. Skip grasp generation and resampling.
-     In a mixed task apply sampling checks only to sampled calls.
-3. **Check collisions before tuning.** Follow [collision preflight](references/collision.md)
-   for every scene, including holdouts and custom adapters. Inspect the actual
-   local COM against the union of individual collision solids and the combined
-   hull for each physical link and dynamic object. **Warn and continue** for
-   `gap` and for `outside_hull` offsets below 10% of the local collision
-   bounding box diagonal. **Stop** at 10% or above or on incomplete checks.
-   Report affected bodies, offsets, source model and collision files, repair
-   guidance and, for EmbodiChain assets, the verified repository and upload
-   path. For blocking findings, wait for model review or correction and
-   rerun preflight before measuring a baseline, tuning or writing settings.
-   After clearance, preserve logs for failed setup, missing grasps, IK
-   failures and solver capacity errors. Diagnose these before ranking any
-   execution parameters.
-4. For grasping tasks, freeze the chosen grasp before measuring the baseline.
-   Keep its label, side, object-relative pose, closing targets and timed
-   commands fixed throughout the search. In a closed-loop program verify
-   each selected grasp in sequence. Reject drift or silent replanning to a different grasp. Keep
-   geometry, goals and acceptance checks fixed across trials. Trace
-   errors from the first failing phase. Use measured retention and contacts
-   alongside the host verdict. Inspect missing or invalid quantities explicitly.
-5. Run [isolated trials](references/trials.md). Start with subdivision or
-   convergence, then the relevant drives, contact or coupling settings. Specify
-   a small physically justified candidate list. Combine changes only after
-   single-factor evidence. Treat mass, COM, inertia and material coefficients
-   as calibration inputs with measured uncertainty. Never alter geometry,
-   attach the object, inject states or relax verification to obtain a pass.
-6. **After selection**, lock the settings. For sampled tasks, plan at least
-   two new, distinct grasp poses with the same sampling policy. Exclude all
-   search and previously evaluated poses. Compare the baseline and selected
-   settings on each new grasp with matched commands and repeats. A different
-   seed, row or label alone does not count. Reject incomplete checks or any
-   regression. Never tune on those results. For explicit inputs use a separate
-   recording, object or deployment as available. Report effective values,
-   differences, spread, failures, runtime cost and evidence paths. Distinguish
-   exploratory candidates from validated improvements. If nothing qualifies,
-   keep the baseline and give a minimal reproduction and next diagnostic.
-7. **Make validated settings take effect without `--config`.** Write the
-   parameter changes into the target task's code or a configuration it loads
-   automatically. A saved trial profile alone leaves tuning incomplete.
-   Follow [task-specific writeback](references/trials.md#task-specific-writeback).
-   Skip writeback if the user requests analysis or trials only. Preserve
-   the user's edits. Leave shared defaults and presets unchanged unless
-   explicitly requested.
-8. **Verify without `--config`.** Start a fresh process through the normal
-   entry point with the same task inputs and no trial overrides. Confirm
-   the prepared scene uses the validated values and passes the physical
-   checks. If either check fails or cannot be verified, undo only your
-   writeback and its wiring. Report the files, keys, old and new values,
-   replay command and outcome, or explain why no changes were retained.
+Tune **one rigid DexUni environment per trial**. The supplied adapters cover
+specific manipulation examples, open-loop joint replays and verified expert
+Task Programs with one final world-frame `object_near_target` goal. The Task
+Program adapter currently tunes only `num_substeps`. CHA, MJMPM, fluid or
+deformable coupling and multi-environment batch tuning are out of scope.
+
+## Prepare the scene
+
+1. [Locate the physics settings](references/trials.md#locate-the-physics-settings).
+   Infer the inputs and physical success criterion from the task. Use the
+   requested interpreter throughout. Choose an explicit `--adapter` for
+   [examples and recordings](references/examples.md) or
+   [Task Programs](references/task-program.md). Honor the deployment's
+   file-owned backend. For another rigid scene, follow the
+   [adapter contract](references/trials.md#adapting-a-new-scene).
+2. Verify the [solver path and parameter validity](references/physics.md).
+   Record the engine version. Confirm the prepared scene uses Newton,
+   composed DexUni and a known rigid solver path. Stop on unknown or
+   unsupported solvers.
+3. Run [collision preflight](references/collision.md) on every scene,
+   including holdouts. Check each physical link and dynamic object's local
+   center of mass against the individual solids and their combined convex
+   hull. Warn for gaps and exterior offsets below 10% of the local collision
+   bounding box diagonal. Stop at 10% or above or on incomplete checks.
+   Report affected bodies, offsets, source files and repair guidance. For
+   EmbodiChain assets, identify the verified repository and upload path.
+   Resolve blocking findings and repeat preflight before measuring a baseline,
+   tuning or writing settings.
+
+## Compare and validate settings
+
+Keep geometry, goals, initial conditions, timing and acceptance checks fixed.
+For open-loop replay preserve the supplied commands. For explicit poses use
+the authored targets. If the task samples grasps, follow the
+[additional checks](#when-the-task-samples-grasps) from the baseline onward.
+
+Run [isolated trials](references/trials.md). Preserve failure logs and diagnose
+setup, planning or capacity errors before ranking candidates. Trace the first
+failing phase and check measured physical evidence alongside the host verdict.
+Test subdivision or convergence first, then relevant drives, contact or
+coupling settings. Combine changes only after single-factor evidence. Treat
+mass, inertia, center of mass and material properties as calibration inputs
+with measured uncertainty. Never alter geometry, attach the object, inject
+states or relax verification to obtain a pass.
+
+Verify the selected settings on independent inputs. For fixed inputs use a
+separate recording, object or deployment as available. Reject incomplete
+checks and regressions. Never tune on holdouts. Report effective values,
+differences, spread, failures, runtime cost and evidence paths. If nothing
+qualifies, keep the baseline and give a minimal reproduction and next diagnostic.
+
+### When the task samples grasps
+
+Apply these checks only to calls that select a grasp through sampling.
+Skip them for fixed targets and recorded commands.
+
+- **Before the baseline**, check the resolved generator, affordance validator,
+  object, mounted hand, physical labels, pose frame, IK and closure command.
+  Inspect the actual selection. Stop on missing evidence, failed selection or
+  reuse of an earlier sample.
+- **During search**, freeze the label, side, object-relative pose and closing
+  targets. In a closed-loop program check each selection in sequence and
+  reject drift or replanning to a different grasp.
+- **After selection**, lock the settings and request at least two new poses
+  under the same sampling policy. Exclude all previously evaluated poses.
+  A different seed, label or row alone cannot establish a new pose. Pair
+  baseline and candidate runs on each fresh input with matched repeats.
+
+## Apply and verify the result
+
+Skip writeback for analysis-only requests, trials-only requests and unverified
+candidates. [Apply validated changes](references/trials.md#task-specific-writeback)
+to the task's code or a configuration it loads automatically. Preserve the
+user's edits and leave shared presets unchanged unless explicitly requested.
+
+Start a fresh process through the normal entry point with the same inputs
+**without `--config` or trial overrides**. Confirm the prepared values and
+physical success. If either check fails or cannot be verified, undo only your
+writeback and its wiring. Report the files, keys, old and new values, command
+and outcome, or explain why no changes were retained.

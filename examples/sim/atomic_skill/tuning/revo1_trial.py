@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 from importlib.metadata import version
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -55,7 +56,7 @@ def _trial(directory: Path) -> None:
         _record(directory, path, data, cfg, sim, robot, metrics, trace)
 
 
-def _recording_identity(path: Path, data: dict, carry: int) -> dict[str, str | int]:
+def _recording_identity(path: Path, data: dict, carry: int) -> dict[str, object]:
     """Identify the physical replay independently of NPZ storage and labels."""
     # Newton projects the four passive PIPs from the named active joints.
     ids = data["driven_joint_ids"]
@@ -85,9 +86,11 @@ def _recording_identity(path: Path, data: dict, carry: int) -> dict[str, str | i
     fingerprint = digest.hexdigest()
     label = data.get("candidate_id", 155 if path.resolve() == _DEFAULT else fingerprint)
     # Moving the scoring boundary changes the measurement, not the commands.
-    return dict(
-        fingerprint=fingerprint, grasp=str(label), carry_tick=int(ticks[carry - 1])
-    )
+    return {
+        "fingerprint": fingerprint,
+        "grasp": str(label),
+        "frozen_inputs": {"carry_tick": int(ticks[carry - 1])},
+    }
 
 
 def _record(directory, path, data, cfg, sim, robot, metrics, trace):
@@ -153,6 +156,22 @@ def _record(directory, path, data, cfg, sim, robot, metrics, trace):
             parameters=params,
             solver_diagnostics=diag,
             metrics=metrics,
+            report={
+                "description": (
+                    "The supplied qpos recording fixes the grasp. Success requires "
+                    "lift above 50 mm, a robot–object signed distance at or below "
+                    "zero at the lift boundary and every carry sample, and peak "
+                    "palm-relative drift below 50 mm until release. Loss is peak "
+                    "drift in metres."
+                ),
+                "columns": {
+                    "Lift (mm)": f"{1000 * metrics['lift_m']:.2f}",
+                    "Drift at 0.60 s (mm)": f"{1000 * metrics['drift_060_m']:.2f}",
+                    "Peak drift (mm)": f"{1000 * metrics['loss']:.2f}",
+                    "Rotation (deg)": f"{math.degrees(metrics['peak_rotation_rad']):.1f}",
+                    "Contact frames": f"{metrics['contact_frames']}/{metrics['carry_frames']}",
+                },
+            },
             dexsim=version("dexsim-engine"),
             **_recording_identity(path, data, carry),
             source=str(path.resolve()),

@@ -46,14 +46,18 @@ This adapter supports a single environment, verified expert execution and
 one world-frame `object_near_target` validator in the final segment. It uses the
 deployment seed or 7 if absent and keeps dataset recording off.
 The built-in grasp preparation may populate the label cache on the first run.
-The input fingerprint covers the seed, program, selected component files and
-prepared labels and actual selected grasp identities. The adapter inspects the
-final plan's physical grasp metadata. It rejects a changed label, object-relative
-pose, endpoint, order or closing target. After selection it requests two new
-affordance branches with the deployment seed unchanged. For each object and
-hand, every sampled grasp must differ in label and object-relative pose from
-all grasps used in the search and earlier branches, even across repeated
-calls. Each branch must pass its own paired checks.
+The input fingerprint covers the seed, program, selected component files,
+prepared labels and actual selected grasp identities.
+
+For calls that sample grasps, the adapter uses the endpoint bindings to
+identify the hand and checks the final plan's physical grasp metadata. It
+rejects a changed label, object-relative pose, endpoint, order or closing
+target. After selection it requests two new affordance branches with the
+deployment seed unchanged. Inspect `resample/holdouts.json` and
+`fresh-preflight/preflight.md` before reviewing `regression.csv`. For each
+object and hand, every sampled grasp must differ in label and object-relative
+pose from all grasps used in the search and earlier branches, even across
+repeated calls. Each branch must pass its own paired checks.
 
 For an external Pick, `recorded_picks` keeps the prototype identity fixed.
 The adapter checks joint commands and timing for qpos replay. Fixed recordings

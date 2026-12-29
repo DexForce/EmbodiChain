@@ -18,7 +18,7 @@ needs a different local entry hint.
 | Skill | Canonical path | Purpose |
 | --- | --- | --- |
 | `/add-atomic-skill` | `.agents/skills/add-atomic-skill/SKILL.md` | Scaffold simulation atomic skills. |
-| `/tune-dexuni` | `.agents/skills/tune-dexuni/SKILL.md` | Check collision models and tune DexUni physics for atomic skill examples and Task Programs. |
+| `/tune-dexuni` | `.agents/skills/tune-dexuni/SKILL.md` | Check collisions and tune rigid DexUni physics in one environment for manipulation, open-loop replay or verified single-goal Task Programs. |
 | `/add-task-env` | `.agents/skills/add-task-env/SKILL.md` | Scaffold `EmbodiedEnv` task environments. |
 | `/add-functor` | `.agents/skills/add-functor/SKILL.md` | Add observation, reward, event, action, dataset, or randomization functors. |
 | `/add-test` | `.agents/skills/add-test/SKILL.md` | Write tests following project conventions. |
@@ -27,6 +27,11 @@ needs a different local entry hint.
 | `/pr` | `.agents/skills/pr/SKILL.md` | Draft or create pull requests. |
 | `/benchmark` | `.agents/skills/benchmark/SKILL.md` | Write benchmark scripts for EmbodiChain modules. |
 | Project context routing | `.agents/skills/project-dev-context/SKILL.md` | Resolve project context through `agent_context/MAP.yaml`. |
+
+For direct DexUni trials, `.agents/skills/tune-dexuni/scripts/run_trials.py`
+requires an explicit `--adapter`. Use `task_trial.py` from the same directory
+for a supported Task Program. The PickUp and Revo1 examples own their adapters
+and recording tools in `examples/sim/atomic_skill/tuning/`.
 
 ## Project Context Routing
 

@@ -32,6 +32,7 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 _SCRIPTS = _ROOT / ".agents/skills/tune-dexuni/scripts"
 _ASSETS = _ROOT / "examples/sim/atomic_skill/assets"
+_ADAPTERS = _ASSETS.parent / "tuning"
 _PREFLIGHT = dict(solver="pure_vbd", two_way=False, dexsim="test")
 _DIAG = {
     "solver_type": "dexuni",
@@ -78,9 +79,9 @@ def test_pickup_resampling_checks_the_whole_recorded_batch(tmp_path, monkeypatch
     import torch
 
     monkeypatch.syspath_prepend(str(_SCRIPTS))
-    from pickup_trial import _grasps, _recording
+    monkeypatch.syspath_prepend(str(_ADAPTERS))
+    from pickup_trial import _grasps, _pickup_history, _recording
     from prepare_pickup import _select_fresh
-    from run_trials import _pickup_history
 
     def pose_at(i):
         pose = np.eye(4)
@@ -156,6 +157,38 @@ def test_pickup_resampling_checks_the_whole_recorded_batch(tmp_path, monkeypatch
         _recording(tmp_path, 0)
 
 
+def test_pickup_rejects_ground_overlap_despite_final_lift_and_contact(
+    tmp_path, monkeypatch
+):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    monkeypatch.syspath_prepend(str(_ADAPTERS))
+    from pickup_trial import _measure
+
+    robot = SimpleNamespace(dof=2, get_joint_ids=lambda part: [int(part == "eef")])
+    poses = np.stack([np.eye(4), np.eye(4)])
+    joints = np.zeros((2, 2))
+    for initial_height, expected in [(0.02, True), (0.005, False)]:
+        # A 40 mm cube starts flush with the ground or 15 mm below it.
+        poses[:, 2, 3] = [initial_height, 0.15]
+        result = _measure(
+            tmp_path,
+            0.01,
+            0,
+            initial_height,
+            robot,
+            np.full(3, 0.04),
+            poses,
+            poses,
+            joints,
+            joints,
+            joints,
+            np.array([[1.0, 0, 0, 1, 0]] * 2),
+        )
+        assert result["height_pass"] and result["final_contacts"] == 1
+        assert result["success"] is expected
+        assert result["severe_overlap"] is not expected
+
+
 def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
     monkeypatch,
 ):
@@ -179,10 +212,10 @@ def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
     # A pose seen only on a different object or hand is still eligible.
     fresh = [grasp(8), grasp(12), grasp(0, "cap"), grasp(4, hand="right_eef")]
     first = dict(fingerprint="first", program_grasps=fresh)
-    run_trials._check_distinct(first, previous, search)
+    run_trials._check_distinct(first, previous, resampled=True)
     with pytest.raises(ValueError, match="Recorded Pick inputs changed"):
         run_trials._check_distinct(
-            dict(first, recorded_picks=[{"unit_id": "new"}]), previous, search
+            dict(first, recorded_picks=[{"unit_id": "new"}]), previous, resampled=True
         )
     previous.append(first)
 
@@ -191,7 +224,7 @@ def test_program_holdouts_exclude_each_prior_grasp_on_the_same_object_and_hand(
         poses = [reused, grasp(20), grasp(24, "cap"), grasp(28, hand="right_eef")]
         second = dict(fingerprint="second", program_grasps=poses)
         with pytest.raises(ValueError, match="Repeated Task Program grasp"):
-            run_trials._check_distinct(second, previous, search)
+            run_trials._check_distinct(second, previous, resampled=True)
 
 
 @pytest.mark.parametrize(
@@ -214,7 +247,7 @@ def test_solver_overflow_invalidates_a_clean_subprocess_exit(
 
 
 @pytest.mark.parametrize(
-    "repeat, baseline_overlap",
+    "repeat, failed_baseline",
     [
         (dict(success=False, loss=0.1), False),
         (dict(success=True, loss=0.8), False),
@@ -223,7 +256,7 @@ def test_solver_overflow_invalidates_a_clean_subprocess_exit(
     ],
 )
 def test_trial_selection_checks_repeats_and_qualifies_baselines(
-    tmp_path, monkeypatch, repeat, baseline_overlap
+    tmp_path, monkeypatch, repeat, failed_baseline
 ):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
     import run_trials
@@ -241,9 +274,9 @@ def test_trial_selection_checks_repeats_and_qualifies_baselines(
         params = {"gain": 1, "damping": 0.1} | request["overrides"]
         params["damping"] = float(np.float32(params["damping"]))
         metrics = dict(success=True, loss={1: 1.0, 2: 0.1, 3: 0.2}[params["gain"]])
-        if baseline_overlap and not request["overrides"]:
+        if failed_baseline and not request["overrides"]:
             # Neither the search nor the holdout may use this slip as a bound.
-            metrics.update(loss=0.0, severe_overlap=True)
+            metrics.update(loss=0.0, success=False)
         if "damping" in request["overrides"] and request["case"] == "search":
             if repeat is None:
                 raise ValueError("Failed before parameter readback")
@@ -266,6 +299,8 @@ def test_trial_selection_checks_repeats_and_qualifies_baselines(
     output = tmp_path / "out"
     args = [
         "run_trials.py",
+        "--adapter",
+        __file__,
         "--case",
         "search",
         "--holdout",
@@ -293,6 +328,98 @@ def test_trial_selection_checks_repeats_and_qualifies_baselines(
     report = yaml.safe_load((output / "best_config.yaml").read_text())
     assert report["verdict"] == "Holdout passed"
     assert report["overrides"] == {"gain": 3}
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_adapter_supplies_holdouts_and_report_columns(tmp_path, monkeypatch, mismatch):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    import run_trials
+
+    output = tmp_path / "out"
+    inspected = []
+    fresh = ["smooth", "rough"]
+
+    def adapter(_, directory):
+        request = json.loads((directory / "request.json").read_text())
+        case = request["case"]
+        if request.get("preflight"):
+            inspected.append(case)
+            body = dict(uid="box", status="inside", pieces=1, com_mm=[0, 0, 0])
+            run_trials._write(
+                directory / "collision.json", dict(_PREFLIGHT, bodies=[body])
+            )
+        elif request.get("resample"):
+            assert request["overrides"] == {"gain": 2}
+            assert request["reference"] == request["history"][0]
+            assert [
+                json.loads((Path(path) / "result.json").read_text())["surface"]
+                for path in request["history"]
+            ] == ["search", "manual"]
+            run_trials._write(
+                directory / "holdouts.json",
+                [{"case": name, "expected": {"surface": name}} for name in fresh],
+            )
+        else:
+            if case in fresh:
+                assert inspected == ["search", "manual", *fresh]
+            gain = request["overrides"].get("gain", 1)
+            run_trials._write(
+                directory / "result.json",
+                dict(
+                    dexsim="test",
+                    solver_diagnostics=_DIAG,
+                    parameters={"gain": gain},
+                    fingerprint=case,
+                    surface="wrong" if mismatch and case == "rough" else case,
+                    resample=True,
+                    metrics=dict(success=True, loss=1 / gain, peak_ground_overlap_m=0),
+                    report=dict(
+                        description="Measure settling time.",
+                        columns={"Settling (ms)": f"{1000 / gain:.1f}"},
+                    ),
+                ),
+            )
+
+    monkeypatch.setattr(run_trials, "_run_adapter", adapter)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_trials.py",
+            "--adapter",
+            __file__,
+            "--output",
+            str(output),
+            "--case",
+            "search",
+            "--holdout",
+            "manual",
+            "--repeats",
+            "1",
+            "--candidate",
+            '{"gain":2}',
+        ],
+    )
+    if mismatch:
+        with pytest.raises(SystemExit, match="Holdout failed"):
+            run_trials._main()
+    else:
+        run_trials._main()
+    profile = yaml.safe_load((output / "best_config.yaml").read_text())
+    assert profile["overrides"] == ({} if mismatch else {"gain": 2})
+    report = (output / "report.md").read_text()
+    assert "Measure settling time." in report and "| Settling (ms) |" in report
+    assert "| 500.0 |" in report
+    with (output / "regression.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    if mismatch:
+        assert "planned holdout evidence" in rows[-1]["trial_error"]
+    else:
+        assert [(r["case"], r["name"]) for r in rows] == [
+            (case, name)
+            for case in ("manual", *fresh)
+            for name in ("holdout-baseline", "holdout-candidate")
+        ]
 
 
 def test_custom_metrics_and_solver_clock_validation(monkeypatch):
@@ -345,7 +472,7 @@ def test_malformed_collision_evidence_still_writes_a_report(
 
     monkeypatch.setattr(run_trials, "_run_adapter", adapter)
     with pytest.raises(SystemExit, match="Incomplete collision inspection"):
-        run_trials._preflight(tmp_path, ["case"], _SCRIPTS / "pickup_trial.py")
+        run_trials._preflight(tmp_path, ["case"], _ADAPTERS / "pickup_trial.py")
     assert "Stopped before tuning" in (tmp_path / "preflight.md").read_text()
 
 
@@ -378,7 +505,7 @@ def test_preflight_grades_the_combined_hull_offset_across_cases(tmp_path, monkey
         run_trials._write(directory / "collision.json", dict(_PREFLIGHT, bodies=[row]))
 
     monkeypatch.setattr(run_trials, "_run_adapter", adapter)
-    script = _SCRIPTS / "pickup_trial.py"
+    script = _ADAPTERS / "pickup_trial.py"
     run_trials._preflight(tmp_path, ["gap", "small"], script)
     report = (tmp_path / "preflight.md").read_text()
     assert "gap · warning" in report and "outside_hull · warning" in report
@@ -473,7 +600,7 @@ def test_missing_finger_stops_preflight_but_fixed_frame_is_exempt(
         lambda _, path: collision_check._inspect_scene(sim, path, []),
     )
     with pytest.raises(SystemExit, match="Stopped before tuning"):
-        run_trials._preflight(tmp_path, ["case"], _SCRIPTS / "revo1_trial.py")
+        run_trials._preflight(tmp_path, ["case"], _ADAPTERS / "revo1_trial.py")
     report = (tmp_path / "preflight.md").read_text()
     assert "hand/tip" in report and "hand/pad" in report and str(urdf) in report
     assert "hand/frame" not in report
@@ -524,6 +651,7 @@ def test_revo1_contact_requires_nonpositive_distance_on_a_current_object_pair():
 
 def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
+    monkeypatch.syspath_prepend(str(_ADAPTERS))
     from revo1_trial import _recording_identity
     from run_trials import _check_distinct, _validate
 
@@ -545,14 +673,14 @@ def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch)
         triangles=len(data["vertices"]) - 1 - data["triangles"][::-1],
     )
     alias = _recording_identity(tmp_path / "copy.npz", copy, int(ticks[:288].sum()))
-    assert alias["carry_tick"] == original["carry_tick"]
+    assert alias["frozen_inputs"] == original["frozen_inputs"]
     with pytest.raises(ValueError, match="Repeated holdout"):
-        _check_distinct(alias, [original], None)
+        _check_distinct(alias, [original])
 
     # Shifting the scoring window neither creates a holdout nor preserves a trial.
     shifted = _recording_identity(tmp_path / "copy.npz", data, 289)
     with pytest.raises(ValueError, match="Repeated holdout"):
-        _check_distinct(shifted, [original], None)
+        _check_distinct(shifted, [original])
     baseline = dict(
         original,
         dexsim="test",
@@ -562,7 +690,7 @@ def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch)
     )
     with pytest.raises(ValueError, match="frozen inputs changed"):
         _validate(
-            dict(baseline, carry_tick=shifted["carry_tick"]),
+            dict(baseline, frozen_inputs=shifted["frozen_inputs"]),
             baseline,
             {},
             ("pure_vbd", False, "test"),
@@ -571,7 +699,7 @@ def test_revo1_holdout_identity_follows_executed_commands(tmp_path, monkeypatch)
     # A different timing in an unrelated file named grasp155.npz has no built-in ID.
     ticks[0] += 1
     changed = _recording_identity(tmp_path / path.name, dict(data, steps=ticks), 288)
-    _check_distinct(changed, [original], None)
+    _check_distinct(changed, [original])
 
 
 def test_revo1_trial_is_relative_to_the_recording_but_standalone_yaml_replaces_it(
@@ -733,7 +861,17 @@ def test_preflight_solver_evidence_cannot_be_replaced_by_the_baseline(
     out = tmp_path / "out"
     monkeypatch.setattr(run_trials, "_run_adapter", adapter)
     monkeypatch.setattr(
-        sys, "argv", ["run_trials.py", "--case", "case", "--output", str(out)]
+        sys,
+        "argv",
+        [
+            "run_trials.py",
+            "--adapter",
+            __file__,
+            "--case",
+            "case",
+            "--output",
+            str(out),
+        ],
     )
     with pytest.raises(
         SystemExit,
@@ -748,6 +886,41 @@ def test_preflight_solver_evidence_cannot_be_replaced_by_the_baseline(
     assert not (out / "best_config.yaml").exists()
 
 
+def _grasp_binding(*slots: str):
+    from embodichain.lab.sim.atomic_skills.bindings import (
+        EndpointBinding,
+        JointPositionTarget,
+        SkillBinding,
+    )
+
+    return SkillBinding(
+        owner_id="test",
+        endpoints=tuple(
+            EndpointBinding(
+                slot_id=slot,
+                endpoint_id=kind,
+                resource_id=slot,
+                adapter_id="robot",
+                target=JointPositionTarget(f"{slot}_{kind}", (2 * index + offset,)),
+            )
+            for index, slot in enumerate(slots)
+            for offset, kind in enumerate(("motion", "grasp"))
+        ),
+    )
+
+
+def test_grasp_identity_follows_the_executing_arm_or_named_slot(monkeypatch):
+    monkeypatch.syspath_prepend(str(_SCRIPTS))
+    from task_trial import _grasp_endpoint
+
+    binding = _grasp_binding("left", "right")
+    swapped = _grasp_endpoint(binding, "pickup_grasp", "right_motion")
+    assert swapped.target.target_id == "right_grasp"
+    assert _grasp_endpoint(binding, "left").target.target_id == "left_grasp"
+    with pytest.raises(ValueError, match="unique grasp endpoint"):
+        _grasp_endpoint(binding, "pickup_grasp")
+
+
 def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
     from dataclasses import make_dataclass
     import torch
@@ -756,14 +929,9 @@ def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
     from task_trial import _record_grasps
 
-    def endpoint(_, name):
-        return SimpleNamespace(
-            target=SimpleNamespace(target_id=name, joint_ids=(int(name == "grasp"),))
-        )
-
     request = SimpleNamespace(
         skill_id="pick_up",
-        binding=SimpleNamespace(endpoint=endpoint),
+        binding=_grasp_binding("tool"),
         goal=SimpleNamespace(semantics=SimpleNamespace(entity_id="cube")),
     )
     context = make_dataclass("Context", ["affordance_sampling"])(None)
@@ -783,12 +951,12 @@ def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
     )
     labels = dict(
         grasp=dict(
-            success=True,
-            reused=False,
-            label_keys="cube",
-            label_ids=2,
-            reference_poses=np.eye(4).tolist(),
-            selected_poses=np.eye(4).tolist(),
+            success=[True],
+            reused=[False],
+            label_keys=["cube"],
+            label_ids=[2],
+            reference_poses=[np.eye(4).tolist()],
+            selected_poses=[np.eye(4).tolist()],
             close_qpos=[[0.1]],
         )
     )
@@ -824,6 +992,7 @@ def test_recorded_pick_does_not_consume_a_sampled_branch(monkeypatch):
         assert recorded[0]["command_sha256"] != recorded[1]["command_sha256"]
         AtomicSkillEngine._plan_request(engine, request, context)
         assert len(selected) == 1 and selected[0]["entity_id"] == "cube"
+        assert selected[0]["hand"] == recorded[0]["hand"] == "tool_grasp"
         labels.clear()
         with pytest.raises(ValueError, match="Missing physical grasp selection"):
             AtomicSkillEngine._plan_request(engine, request, context)
@@ -838,12 +1007,9 @@ def test_refined_external_pick_freezes_the_selected_grasp_and_resamples(monkeypa
     from task_trial import _record_grasps
     from run_trials import _validate, _check_distinct
 
-    hand = SimpleNamespace(
-        target=SimpleNamespace(target_id="eef", joint_ids=(1,)), task_state_key="arm"
-    )
     request = SimpleNamespace(
         skill_id="pick_up",
-        binding=SimpleNamespace(endpoint=lambda *_: hand),
+        binding=_grasp_binding("tool"),
         goal=SimpleNamespace(
             semantics=SimpleNamespace(entity_id="cube"), grasp_xpos=None
         ),
@@ -879,7 +1045,7 @@ def test_refined_external_pick_freezes_the_selected_grasp_and_resamples(monkeypa
         return SimpleNamespace(
             diagnostics=SimpleNamespace(backend="external_nominal", metadata=metadata),
             plan_success=torch.tensor([True]),
-            expected_effects=SimpleNamespace(held_object_updates={"arm": held}),
+            expected_effects=SimpleNamespace(held_object_updates={"tool_grasp": held}),
         )
 
     monkeypatch.setattr(AtomicSkillEngine, "_plan_request", plan)
@@ -904,7 +1070,7 @@ def test_refined_external_pick_freezes_the_selected_grasp_and_resamples(monkeypa
             program_grasps=selected,
         )
         if branch:
-            _check_distinct(result, trials, trials[0]["program_grasps"])
+            _check_distinct(result, trials, resampled=True)
         trials.append(result)
 
     baseline = trials[0]

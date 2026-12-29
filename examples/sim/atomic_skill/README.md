@@ -81,9 +81,10 @@ or run the check directly from the repository root.
 
 ```bash
 S=.agents/skills/tune-dexuni/scripts
+T=examples/sim/atomic_skill/tuning
 A=examples/sim/atomic_skill/assets
 D=$(mktemp -d)
-python "$S/run_trials.py" --adapter "$S/revo1_trial.py" \
+python "$S/run_trials.py" --adapter "$T/revo1_trial.py" \
     --case "$A/grasp134.npz" --holdout "$A/grasp155.npz" \
     --preflight-only --output "$D/check"
 ```

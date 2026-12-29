@@ -25,11 +25,19 @@ from importlib.metadata import version
 import json
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
+from _grasp_evidence import _validated_grasp
 from inspect_task import _inspect, _newton_config
-from run_trials import _solver_path, _validated_grasp, _write
+from run_trials import _solver_path, _write
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.atomic_skills.bindings import EndpointBinding, SkillBinding
+
+
+# Branch zero is the nominal plan. The adapter requests two unseen branches.
+_SAMPLING_COUNT = 3
 
 
 def _check_planning(episode: dict[str, Any]) -> None:
@@ -57,7 +65,28 @@ def _check_planning(episode: dict[str, Any]) -> None:
                 )
 
 
-def _recorded_pick(request, plan) -> dict:
+def _grasp_endpoint(
+    binding: SkillBinding, name: str | None = None, control_part: str | None = None
+) -> EndpointBinding:
+    """Match the executing arm, a named slot, or the sole bound hand."""
+    hands = [ep for ep in binding.endpoints if ep.endpoint_id == "grasp"]
+    if control_part is not None:
+        # The planner can swap the arms assigned to a pair of sampling roles.
+        hands = [
+            ep
+            for ep in hands
+            if binding.endpoint(ep.slot_id, "motion").target.target_id == control_part
+        ]
+    elif len(hands) != 1:
+        hands = [ep for ep in hands if ep.slot_id == name]
+    if len(hands) != 1:
+        raise ValueError(
+            f"Cannot identify a unique grasp endpoint for {name!r} on {control_part!r}"
+        )
+    return hands[0]
+
+
+def _recorded_pick(request, plan, endpoint: EndpointBinding) -> dict:
     """Freeze the source and the actual recorded joint commands for this Pick."""
     metadata = plan.diagnostics.metadata
     if plan.diagnostics.backend != "external_nominal" or not metadata.get(
@@ -75,13 +104,13 @@ def _recorded_pick(request, plan) -> dict:
             "prototype_sha256",
         )
     }
-    hand = request.binding.endpoint("primary", "grasp").target
+    hand = endpoint.target
     identity["hand"] = hand.target_id
     identity["entity_id"] = getattr(
         getattr(request.goal, "semantics", None), "entity_id", None
     )
     if identity["authority"] == "qpos":
-        motion = request.binding.endpoint("primary", "motion").target
+        motion = request.binding.endpoint(endpoint.slot_id, "motion").target
         joints = [*motion.joint_ids, *hand.joint_ids]
         trajectory = plan.joint_trajectory
         digest = hashlib.sha256()
@@ -91,12 +120,11 @@ def _recorded_pick(request, plan) -> dict:
     return identity
 
 
-def _refined_grasp(request, plan, report: dict) -> dict:
+def _refined_grasp(request, plan, report: dict, endpoint: EndpointBinding) -> dict:
     """Read the selected anchor and paired closing target from the final Pick."""
     import torch
 
     index = report["candidate_index"]
-    endpoint = request.binding.endpoint("primary", "grasp")
     held = plan.expected_effects.held_object_updates[endpoint.task_state_key]
     if held is None or type(index) is not int or index < 0:
         raise ValueError("Missing refined Pick candidate or held-object transform")
@@ -115,7 +143,7 @@ def _refined_grasp(request, plan, report: dict) -> dict:
         raise ValueError("Invalid refined Pick pose or closing command")
     return {
         "skill": request.skill_id,
-        "endpoint": "grasp",
+        "endpoint": endpoint.endpoint_id,
         "entity_id": request.goal.semantics.entity_id,
         "hand": endpoint.target.target_id,
         "label": f"{report.get('label_key', 'mesh')}:{report.get('label_id', index)}:None",
@@ -127,20 +155,22 @@ def _refined_grasp(request, plan, report: dict) -> dict:
 
 def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed: int):
     """Observe the final label choice, changing only grasp sampling for holdouts."""
-    from embodichain.lab.sim.affordance.sampling import AffordanceSamplingContext
+    from embodichain.lab.sim.affordance.sampling import (
+        AffordanceSamplingContext,
+        _row_sample,
+    )
     from embodichain.lab.sim.atomic_skills.engine import AtomicSkillEngine
     from embodichain.lab.sim.atomic_skills._grasp_selection import (
         SAMPLED_GRASP_SKILLS,
         _grasp_label_inputs,
     )
-    from examples.sim.atomic_skill.host import _row_sample
 
     original = AtomicSkillEngine._plan_request
 
     def plan(engine, request, context=None, **kwargs):
         if request.skill_id not in SAMPLED_GRASP_SKILLS:
             return original(engine, request, context, **kwargs)
-        source = kwargs.get("nominal_source") if request.skill_id == "pick_up" else None
+        source = kwargs.get("nominal_source")
         current = context if context is not None else engine.initial_context()
         if source is not None:
             sampled = (
@@ -165,7 +195,10 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
             current = replace(
                 current,
                 affordance_sampling=replace(
-                    stream, count=3, branch_override=branch, branch_overrides=None
+                    stream,
+                    count=_SAMPLING_COUNT,
+                    branch_override=branch,
+                    branch_overrides=None,
                 ),
             )
         result = original(engine, request, current, **kwargs)
@@ -173,7 +206,8 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
             # Preserve the planner's own failure code in the runtime events.
             return result
         if source is not None:
-            identity = _recorded_pick(request, result)
+            endpoint = _grasp_endpoint(request.binding)
+            identity = _recorded_pick(request, result, endpoint)
             report = result.diagnostics.metadata.get("refinement") or {}
             origin = report.get("anchor_origin")
             if sampled and origin != "affordance_mesh":
@@ -182,7 +216,7 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
                 )
             if report:
                 identity["anchor_origin"] = origin
-                grasp = _refined_grasp(request, result, report)
+                grasp = _refined_grasp(request, result, report, endpoint)
                 if origin == "affordance_mesh":
                     selected.append(grasp)
                 else:
@@ -193,23 +227,17 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
         samples = result.diagnostics.metadata.get("affordance_sample") or {}
         for name, sample in samples.items():
             if isinstance(sample, dict) and "label_keys" in sample:
-                item = _validated_grasp(_row_sample(sample, 0, 1))
-                slot = "primary" if name == "grasp" else name
-                if request.skill_id == "hand_over":
-                    # Either arm can perform the pickup in a handover.
-                    (slot,) = (
-                        ep.slot_id
-                        for ep in request.binding.endpoints
-                        if ep.endpoint_id == "motion"
-                        and ep.target.control_part == sample["control_parts"][0]
-                    )
+                row = _row_sample(sample, 0, 1)
+                endpoint = _grasp_endpoint(
+                    request.binding, name, row.get("control_parts")
+                )
                 selected.append(
                     dict(
                         skill=request.skill_id,
                         endpoint=name,
                         entity_id=request.goal.semantics.entity_id,
-                        hand=request.binding.endpoint(slot, "grasp").target.target_id,
-                        **item,
+                        hand=endpoint.target.target_id,
+                        **_validated_grasp(row),
                     )
                 )
         if len(selected) == before:
@@ -220,6 +248,15 @@ def _record_grasps(selected: list[dict], recorded: list[dict], branch: int, seed
 
 
 def _trial(directory: Path) -> dict[str, Any] | None:
+    request = json.loads((directory / "request.json").read_text())
+    case = request["case"]
+    if request.get("resample"):
+        _write(
+            directory / "holdouts.json",
+            [{"case": f"{case}#branch-{i}"} for i in range(1, _SAMPLING_COUNT)],
+        )
+        return None
+
     import torch
 
     from embodichain.lab.gym.envs.demo import execute_demo_episode
@@ -233,8 +270,9 @@ def _trial(directory: Path) -> dict[str, Any] | None:
     )
     from embodichain.lab.task_program.semantics.calls import SemanticPose
 
-    request = json.loads((directory / "request.json").read_text())
-    info = _inspect(request["case"])
+    deployment, marker, suffix = case.rpartition("#branch-")
+    branch = int(suffix) if marker else 0
+    info = _inspect(deployment if marker else case)
     _write(directory / "task.json", info)
     if info["execution"] != "expert" or info["effect_assurance"] != "verified":
         raise ValueError("This adapter requires verified expert execution.")
@@ -299,7 +337,6 @@ def _trial(directory: Path) -> dict[str, Any] | None:
         start = perf_counter()
         selected = []
         recorded = []
-        branch = request.get("affordance_branch", 0)
         with _record_grasps(selected, recorded, branch, cfg.seed):
             episode = execute_demo_episode(env, step_observer=observe)
         trace = torch.stack(positions).cpu()
@@ -342,6 +379,7 @@ def _trial(directory: Path) -> dict[str, Any] | None:
             "parameters": {"num_substeps": diagnostics["num_substeps"]},
             "fingerprint": digest.hexdigest(),
             "grasp": identity,
+            "resample": bool(selected),
             "program_grasps": selected,
             "recorded_picks": recorded,
             "metrics": {

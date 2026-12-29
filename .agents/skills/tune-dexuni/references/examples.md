@@ -6,6 +6,11 @@ is `pick_up`. The adapter supports UR5 with PGI (`default`) or SO101 and UR10 wi
 Robotiq (`--robot ur10 --gripper default`). Their geometry and drives differ.
 Keep the requested fixture throughout a comparison.
 
+The example adapters and preparation helper live in
+`examples/sim/atomic_skill/tuning/`. Pass the matching adapter to the
+skill's trial driver. For recorded joint targets, go directly to
+[Revo1 cylinder transport](#revo1-cylinder-transport).
+
 ## Check the model first
 
 Follow [collision review](collision.md) before recording or tuning. The
@@ -21,8 +26,9 @@ example with an explicit post-hold lift check.
 
 ```bash
 S=.agents/skills/tune-dexuni/scripts
+T=examples/sim/atomic_skill/tuning
 D=$(mktemp -d)
-python "$S/prepare_pickup.py" --gripper so101 --output "$D/original"
+python "$T/prepare_pickup.py" --gripper so101 --output "$D/original"
 ```
 
 The helper invokes the atomic launcher with `--skill pickup --robot ur5
@@ -42,7 +48,7 @@ and runtime diagnostics. To test the effect of matching solver configuration,
 run in a **fresh process**.
 
 ```bash
-python "$S/prepare_pickup.py" --gripper so101 --match-validator --output "$D/matched"
+python "$T/prepare_pickup.py" --gripper so101 --match-validator --output "$D/matched"
 ```
 
 This option sets the isolated validator's DexUni solver options from the
@@ -62,7 +68,8 @@ in the result. Never silently substitute a fixture or sampling policy.
 ## Freeze the search grasp and resample after selection
 
 ```bash
-python "$S/run_trials.py" --case "$D/matched" --output "$D/tuning" \
+python "$S/run_trials.py" --adapter "$T/pickup_trial.py" \
+    --case "$D/matched" --output "$D/tuning" \
     --repeats 2 --tolerance 0.00015 --candidate '{"num_substeps":24}' \
     --candidate '{"mujoco_options.iterations":32}'
 ```
@@ -70,8 +77,9 @@ python "$S/run_trials.py" --case "$D/matched" --output "$D/tuning" \
 For a separate UR10 + Robotiq diagnostic, run the following in a fresh directory.
 
 ```bash
-python "$S/prepare_pickup.py" --robot ur10 --match-validator --top-only --output "$D/top"
-python "$S/run_trials.py" --case "$D/top" --output "$D/check" \
+python "$T/prepare_pickup.py" --robot ur10 --match-validator --top-only --output "$D/top"
+python "$S/run_trials.py" --adapter "$T/pickup_trial.py" \
+    --case "$D/top" --output "$D/check" \
     --repeats 2 --tolerance 0.00015 --candidate '{"num_substeps":32}'
 ```
 
@@ -86,15 +94,16 @@ the second row with its recorded batch clock. Use a complete executed row only.
 A failed SO101 retention check can provide a diagnostic baseline if the
 trajectory, grasp and terminal holds are complete and the solver did not overflow.
 
-Once a candidate qualifies, the driver starts a new Atomic run with the
-selected settings, a new seed and affordance-only expansion. It preserves the
-robot, validator policy, planner, symmetry and closure options. It excludes
+Once a candidate qualifies and any manual holdouts pass, the PickUp adapter
+starts a new Atomic run with the selected settings, a new seed and
+affordance-only expansion. It preserves the robot, validator policy, planner,
+symmetry and closure options. It excludes
 the labels and object-relative poses of **all** executed rows in the search
 and manual holdout recordings, including rows that were never scored.
-At least two distinct new grasps must remain. Each gets its own paired
-baseline and candidate replays.
-No manual branch preparation is required. Inspect `resample.log`,
-`resampled/fresh_grasps.json` and `regression.csv`. Missing evidence,
+At least two distinct new grasps must remain. Each gets its own collision
+preflight and paired baseline and candidate replays. Inspect `resample/run.log`,
+`resample/recording/fresh_grasps.json`, `resample/holdouts.json`,
+`fresh-preflight/preflight.md` and `regression.csv`. Missing evidence,
 reused grasps, planning failure, failed retention or worse loss beyond the
 declared tolerance block promotion. Keep diagnostic results separate from
 the original task until its normal entry point passes.
@@ -124,11 +133,16 @@ impulse by `last_substep_dt`. Replay timing includes instrumentation.
 `peak_ground_overlap_m` uses the measured cube transform and all eight
 corners relative to the default ground at z=0. The adapter conservatively
 flags overlap exceeding one quarter of the cube edge as `severe_overlap`.
-This excludes a candidate from promotion even when the lift check passes.
+The adapter sets `success=false` and reports the failure even when `height_pass` is true.
 Inspect smaller overlaps, contact timing, import warnings and drift before
 applying any change. This diagnostic cutoff is specific to these examples.
 
 ## Revo1 cylinder transport
+
+For `$tune-dexuni examples/sim/atomic_skill/revo1_qpos.py`, follow the
+example's `_main` and `_configs` for the selected trajectory. Check whether
+the path selects `assets/revo1_cylinder_134_155.yaml` automatically. Confirm
+the adapter's baseline matches a normal launch without `--config`.
 
 Use the saved arm and finger targets directly. Skip affordance validation and
 resampling even when the file contains a grasp ID. The standalone example already
@@ -138,9 +152,10 @@ fixed. Run from the checkout with a fresh output directory.
 
 ```bash
 S=.agents/skills/tune-dexuni/scripts
+T=examples/sim/atomic_skill/tuning
 A=examples/sim/atomic_skill/assets
 D=$(mktemp -d)
-python "$S/run_trials.py" --adapter "$S/revo1_trial.py" \
+python "$S/run_trials.py" --adapter "$T/revo1_trial.py" \
     --case "$A/grasp155.npz" --output "$D/transport" --repeats 5 \
     --holdout "$A/grasp134.npz" --tolerance 0.001 \
     --candidate '{"vbd_options.iterations":20}' \
@@ -162,8 +177,9 @@ and `right_hand_base`. Use `joint_names` for the measured order and the
 source's `joint_names[driven_joint_ids]` for the target order. Skip any
 candidate that repeats the current scene values. Renaming a recording,
 changing its label or storage type, reordering joints or renumbering mesh
-vertices cannot turn the same replay into an independent holdout. Keep the
-transport start tick fixed, since moving it changes how slip is scored.
+vertices cannot turn the same replay into an independent holdout. Keep
+`frozen_inputs.carry_tick` fixed, since moving the transport start changes
+how slip is scored.
 Only the bundled `grasp155.npz` has an implicit grasp ID of 155. If both supplied
 recordings have informed the search, use another independent recording for
 the holdout.

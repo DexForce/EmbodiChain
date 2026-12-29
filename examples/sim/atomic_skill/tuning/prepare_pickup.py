@@ -36,7 +36,6 @@ def _main() -> None:
         action="store_true",
         help="Limit the independent validator to the example's top approach, as a separate diagnostic recording",
     )
-    parser.add_argument("--recheck", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--variants",
@@ -50,28 +49,33 @@ def _main() -> None:
         help="Use the replay solver options and 256 constraint rows for independent grasp validation",
     )
     args = parser.parse_args()
-    sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-    from run_trials import _preflight
-
     args.gripper = args.gripper or ("default" if args.robot == "ur10" else "so101")
-    changes = {}
-    options = []
-    if args.recheck:
-        request = json.loads(args.recheck.read_text())
-        changes = request["overrides"]
-        source = Path(request["recording"])
-        origin = json.loads((source / "expansion_manifest.json").read_text())["config"]
-        args.robot, args.gripper = origin["robot"], origin["gripper"]
-        args.match_validator = (source / "validator.json").is_file()
-        args.top_only = (source / "top_only.json").is_file()
-        args.seed = (origin["seed"] + 1) % 2**32
-        args.variants = len(request["used"]) + 2
-        for name in ("planner", "tcp_symmetry", "closing_mode", "preload_ratio"):
-            options.extend(["--" + name.replace("_", "-"), str(origin[name])])
     if args.robot != "ur5" and args.gripper != "default":
         parser.error("Only UR5 supports the SO101 fixture")
-    fixture = "ur10" if args.robot == "ur10" else args.gripper
-    output = args.output.resolve()
+    # The trial driver supplies these paths when it invokes the adapter.
+    repo = Path(__file__).resolve().parents[4]
+    sys.path[:0] = [str(repo), str(repo / ".agents/skills/tune-dexuni/scripts")]
+    _prepare(**vars(args))
+
+
+def _prepare(
+    output: Path,
+    *,
+    robot: str,
+    gripper: str,
+    seed: int,
+    variants: int,
+    match_validator: bool,
+    top_only: bool,
+    overrides: dict | None = None,
+    options: tuple[str, ...] = (),
+) -> None:
+    """Preflight and record the example once with the requested sampling policy."""
+    from run_trials import _preflight
+
+    changes = overrides or {}
+    fixture = "ur10" if robot == "ur10" else gripper
+    output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     _preflight(
         output,
@@ -85,9 +89,9 @@ def _main() -> None:
     from pickup_trial import _apply_physics, _apply_drives
 
     cfg = support._tutorial_physics_cfg("newton")
-    _apply_physics(cfg, args.gripper == "so101", changes)
+    _apply_physics(cfg, gripper == "so101", changes)
     stack = ExitStack()
-    if args.match_validator or args.top_only:
+    if match_validator or top_only:
         # The SO101 scene sets its own validation config after constructing the
         # generator. Supply physics before the cache key and job are built.
         job = labels.ValidatedGraspCache._label_job
@@ -96,7 +100,7 @@ def _main() -> None:
         def aligned(cache, *values, **kwargs):
             if cache.physics != "newton":
                 raise ValueError("Expected Newton grasp validation")
-            if args.top_only:
+            if top_only:
                 cache.validation_approach_directions = ((0.0, 0.0, -1.0),)
                 cache.validation_support_up_axis = (0.0, 0.0, 1.0)
                 cache.algorithm.update(
@@ -105,7 +109,7 @@ def _main() -> None:
                 (output / "top_only.json").write_text(
                     json.dumps(cache.algorithm, indent=2) + "\n"
                 )
-            if args.match_validator:
+            if match_validator:
                 cache.validation_physics_config = {
                     "num_substeps": cfg.num_substeps,
                     "solver_cfg": cfg.solver_cfg,
@@ -116,20 +120,20 @@ def _main() -> None:
             return job(cache, *values, **kwargs)
 
     with stack:
-        if args.match_validator or args.top_only:
+        if match_validator or top_only:
             stack.enter_context(
                 patch.object(labels, "_LABEL_CACHE_DIR", output / "validated")
             )
             stack.enter_context(
                 patch.object(labels.ValidatedGraspCache, "_label_job", aligned)
             )
-        if args.recheck:
+        if changes:
             # Use the selected settings for the new scene and mounted-hand labels.
             create = support.SimulationManager
             spawn = create.add_robot
 
             def simulation(sim_cfg):
-                _apply_physics(sim_cfg.physics_cfg, args.gripper == "so101", changes)
+                _apply_physics(sim_cfg.physics_cfg, gripper == "so101", changes)
                 return create(sim_cfg)
 
             def add_robot(sim, *, cfg):
@@ -146,16 +150,16 @@ def _main() -> None:
                 "--physics",
                 "newton",
                 "--robot",
-                args.robot,
+                robot,
                 *options,
                 "--variants",
-                str(args.variants),
+                str(variants),
                 "--expansion",
                 "affordance",
                 "--gripper",
-                args.gripper,
+                gripper,
                 "--seed",
-                str(args.seed),
+                str(seed),
                 "--headless",
                 "--renderer",
                 "no-render",
@@ -164,14 +168,12 @@ def _main() -> None:
             ]
         )
 
-    if args.recheck:
-        _select_fresh(output, request["used"])
 
-
-def _select_fresh(output: Path, used: list[dict]) -> None:
+def _select_fresh(output: Path, used: list[dict]) -> dict[str, dict]:
     """Select by validated identity and local geometry, before scoring any row."""
     from pickup_trial import _grasps, _recording
-    from run_trials import _same_poses, _write
+    from _grasp_evidence import _same_poses
+    from run_trials import _write
 
     manifest, _, _ = _recording(output, 0)
     (record,) = manifest["replays"]
@@ -190,6 +192,7 @@ def _select_fresh(output: Path, used: list[dict]) -> None:
     if len(fresh) < 2:
         raise ValueError("Need at least two unseen valid object-relative grasps")
     _write(output / "fresh_grasps.json", fresh)
+    return fresh
 
 
 if __name__ == "__main__":

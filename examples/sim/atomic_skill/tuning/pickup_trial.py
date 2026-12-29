@@ -30,7 +30,8 @@ from unittest.mock import patch
 import numpy as np
 import torch
 
-from run_trials import _solver_path, _validated_grasp, _write
+from _grasp_evidence import _validated_grasp
+from run_trials import _solver_path, _write
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import RenderCfg, RobotCfg
 from embodichain.lab.sim.objects import Robot, RigidObject
@@ -264,6 +265,22 @@ def _capture(
         "parameters": params,
         "solver_diagnostics": scene.get_solver_diagnostics(include_options=True),
         "metrics": metrics,
+        "resample": True,
+        "report": {
+            "description": (
+                "Loss is peak wrist-relative displacement after closure. Success "
+                "requires final lift above 100 mm and robot contact. Ground overlap "
+                "greater than a quarter of the cube edge disqualifies a run even "
+                "when lift succeeds."
+            ),
+            "columns": {
+                "Slip (mm)": f"{1000 * metrics['loss']:.3f}",
+                "Final lift (mm)": f"{1000 * metrics['final_lift_m']:.2f}",
+                "Rotation (rad)": f"{metrics['max_rotation_rad']:.4f}",
+                "Ground overlap (mm)": f"{1000 * metrics['peak_ground_overlap_m']:.2f}",
+                "Replay (s)": f"{metrics['replay_s']:.2f}",
+            },
+        },
     }
 
 
@@ -327,13 +344,14 @@ def _measure(
     # Use the same strict height check as the SO101 scene. Also require
     # physical retention to prevent an airborne object from ranking.
     retained = bool(lift[-1] > 0.1)
-    success = bool(retained and contacts[-1] > 0)
+    severe_overlap = bool(overlap.max() > 0.25 * size.min())
     return {
-        "success": success,
+        "success": bool(retained and contacts[-1] > 0 and not severe_overlap),
+        "failure": "Severe ground overlap" if severe_overlap else None,
         "loss": float(slip[close:].max()),
         "height_pass": retained,
         "peak_ground_overlap_m": float(overlap.max()),
-        "severe_overlap": bool(overlap.max() > 0.25 * size.min()),
+        "severe_overlap": severe_overlap,
         "max_slip_m": float(slip[close:].max()),
         "peak_lift_m": float(lift.max()),
         "final_lift_m": float(lift[-1]),
@@ -409,8 +427,57 @@ def _grasps(record: dict) -> list[dict]:
     ]
 
 
+def _pickup_history(results: list[dict]) -> list[dict]:
+    """Count each executed row once when several cases use the same batch."""
+    used = []
+    for result in results:
+        for grasp in result.get("recording_grasps") or [result["affordance"]]:
+            if grasp not in used:
+                used.append(grasp)
+    return used
+
+
+def _resample(directory: Path, request: dict) -> None:
+    """Record fresh grasps after selection using the search recording's policy."""
+    from prepare_pickup import _prepare, _select_fresh
+
+    history = {
+        path: json.loads((Path(path) / "result.json").read_text())
+        for path in request["history"]
+    }
+    used = _pickup_history(list(history.values()))
+    source = Path(history[request["reference"]]["source"]).parent
+    origin = json.loads((source / "expansion_manifest.json").read_text())["config"]
+    options = []
+    for name in ("planner", "tcp_symmetry", "closing_mode", "preload_ratio"):
+        options.extend(["--" + name.replace("_", "-"), str(origin[name])])
+    output = directory.resolve() / "recording"
+    _prepare(
+        output,
+        robot=origin["robot"],
+        gripper=origin["gripper"],
+        seed=(origin["seed"] + 1) % 2**32,
+        variants=len(used) + 2,
+        match_validator=(source / "validator.json").is_file(),
+        top_only=(source / "top_only.json").is_file(),
+        overrides=request["overrides"],
+        options=tuple(options),
+    )
+    fresh = _select_fresh(output, used)
+    _write(
+        directory / "holdouts.json",
+        [
+            {"case": f"{output}#{row}", "expected": {"affordance": grasp}}
+            for row, grasp in fresh.items()
+        ],
+    )
+
+
 def _trial(directory: Path) -> None:
     request = json.loads((directory / "request.json").read_text())
+    if request.get("resample"):
+        _resample(directory, request)
+        return
     case, _, index = request["case"].partition("#")
     row = int(index or 0)
     root = Path(case).resolve()
