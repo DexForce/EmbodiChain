@@ -232,6 +232,16 @@ for _task, (_program, _scene) in _DUAL_ARM_PROGRAMS.items():
 _DEPLOYMENTS[
     Path("tasks/manipulation/repeated_pick_place/task.dexforce_w1_030_pika.dexuni.yaml")
 ] = (*_DUAL_ARM_PROGRAMS["repeated_pick_place"], "dexforce_w1_030_pika")
+for _suffix in ("", ".dexuni"):
+    _DEPLOYMENTS[
+        Path(
+            "tasks/manipulation/repeated_pick_place/"
+            f"task.dexforce_w1_030_cobotmagic_v100{_suffix}.yaml"
+        )
+    ] = (
+        *_DUAL_ARM_PROGRAMS["repeated_pick_place"],
+        "dexforce_w1_030_cobotmagic_v100_tabletop",
+    )
 _DEPLOYMENTS[Path("tasks/manipulation/hand_over/task.dual_ur5.yaml")] = (
     "tabletop_hand_over",
     "tabletop_handover",

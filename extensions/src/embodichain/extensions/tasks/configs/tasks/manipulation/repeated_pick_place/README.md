@@ -32,6 +32,8 @@ backend.
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
 | dexforce_w1_030_pika_dexuni | dexforce_w1_030_pika_dexuni | newton (DexUni) | `task.dexforce_w1_030_pika.dexuni.yaml` |
+| dexforce_w1_030_cobotmagic_v100 | dexforce_w1_030_cobotmagic_v100_tabletop | default | `task.dexforce_w1_030_cobotmagic_v100.yaml` |
+| dexforce_w1_030_cobotmagic_v100_dexuni | dexforce_w1_030_cobotmagic_v100_tabletop_dexuni | newton (DexUni) | `task.dexforce_w1_030_cobotmagic_v100.dexuni.yaml` |
 | so101_follower | so101_follower | default | `task.so101_follower.yaml` |
 | so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
@@ -269,7 +271,7 @@ D405-equivalent nominal optics and mesh-estimated mounts; these are simulation
 defaults, not hardware calibration. Add `--disable-sensor` to skip acquisition.
 Dataset recording remains controlled separately by `--filter-dataset-saving`.
 
-## Pika and ARG2F-140 workcells
+## W1 and ARG2F-140 workcells
 
 Select a deployment for the complete robot/tool/workcell combination. A matching
 `dual_arm_parallel_gripper` contract identifies capabilities; it does not qualify
@@ -284,6 +286,13 @@ a different robot's base position, grasp offset or workspace.
   follows the first during closure. It adds 0.05 kg·m² of armature to the
   rotary arm joints only. The MuJoCo solver uses 32 substeps per 10 ms step
   and four physics steps per command, preserving the 25 Hz control rate.
+- W1 V030 with CobotMagic V100 uses the same workbench, left-arm IK policy and
+  three-round program as W1/Pika. Each V100 TCP lies at the fingertips,
+  143 mm from the flange. The top grasp places the TCP 5 mm below the live
+  cube center, leaving about 20 mm of table clearance. Each finger has a
+  10 N effort limit. The Newton deployment uses the same armature and mimic
+  settings as W1/Pika on MuJoCo. The separate V100 component for MPM tasks
+  keeps its own control profile.
 - `task.dual_franka_robotiq_arg2f_140.yaml` selects a worktable and fixed arm-base
   supports matching the frozen robot installation.
 - `task.dual_ur10_robotiq_arg2f_140.yaml` places the base on 40 cm supports and

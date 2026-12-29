@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Physical and semantic contracts of the W1/Pika deployments."""
+"""Physical and semantic contracts of the W1 tabletop deployments."""
 
 from __future__ import annotations
 
@@ -58,10 +58,9 @@ _TASKS = (
 )
 
 
-@pytest.mark.parametrize("task,segments", _TASKS)
-def test_w1_pika_deployment_composes_and_preserves_task_route(
-    task: str, segments: int | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+@pytest.fixture
+def w1_assets(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Resolve the W1 body and mounted hands without downloading assets."""
     import embodichain.lab.sim.cfg as sim_cfg
     from embodichain.extensions.robots.dexforce.w1 import utils as w1_utils
 
@@ -73,6 +72,53 @@ def test_w1_pika_deployment_composes_and_preserves_task_route(
 
     monkeypatch.setattr(sim_cfg, "get_data_path", asset)
     monkeypatch.setattr(w1_utils, "get_data_path", asset)
+    monkeypatch.setattr(
+        "embodichain.data.urdf.materialize_urdf_subtree",
+        lambda *args, **kwargs: Path(asset("v100_gripper.urdf")),
+    )
+
+
+@pytest.mark.usefixtures("w1_assets")
+@pytest.mark.parametrize(
+    "variant,hand",
+    [
+        ("dexforce_w1_030_pika", "PikaGripper"),
+        ("dexforce_w1_030_cobotmagic_v100", "CobotMagicV100Gripper"),
+    ],
+)
+def test_w1_repeated_pick_place_backend_pair(variant: str, hand: str) -> None:
+    """Each workbench pair must use its own hand and preserve the verified program."""
+    root = _CONFIGS / "repeated_pick_place"
+    deployments = load_config(root / "catalog.yaml")["deployments"]
+    path = root / deployments[variant]["config"]
+    payload = load_config(path)
+    cfg = config_to_cfg(payload, source_path=path)
+    assert isinstance(cfg.sim_cfg.physics_cfg, DefaultPhysicsCfg)
+    for part in ("left_eef", "right_eef"):
+        assert cfg.robot.gripper_bindings[part]["defaults"]["catalog_id"] == hand
+    dexuni_path = root / deployments[f"{variant}_dexuni"]["config"]
+    dexuni = load_config(dexuni_path)
+    newton = config_to_cfg(dexuni, source_path=dexuni_path)
+    assert dexuni["task_program"] == payload["task_program"]
+    # The two embodiments must stay aligned outside the Newton drive tuning.
+    assert not cfg.robot.root_props.newton_mimic_stabilizer
+    assert cfg.robot.joint_drive_props.armature is None
+    expected = cfg.robot.to_dict()
+    expected["root_props"]["newton_mimic_stabilizer"] = True
+    expected["joint_drive_props"]["armature"] = {"(LEFT|RIGHT)_J[0-9]": 0.05}
+    assert newton.robot.to_dict() == expected
+    physics = newton.sim_cfg.physics_cfg
+    assert isinstance(physics, NewtonPhysicsCfg)
+    assert physics.solver_cfg["solver_type"] == "dexuni"
+    assert physics.num_substeps == 32
+    assert physics.physics_dt * newton.sim_steps_per_control == pytest.approx(0.04)
+
+
+@pytest.mark.usefixtures("w1_assets")
+@pytest.mark.parametrize("task,segments", _TASKS)
+def test_w1_pika_deployment_composes_and_preserves_task_route(
+    task: str, segments: int | None
+) -> None:
     path = _CONFIGS / task / "task.dexforce_w1_030_pika.yaml"
     payload = load_config(path)
     physical = _resolve_gym_components(payload, base_dir=path.parent)
@@ -94,24 +140,6 @@ def test_w1_pika_deployment_composes_and_preserves_task_route(
         "right_hand",
     }
     if task == "repeated_pick_place":
-        deployments = load_config(path.parent / "catalog.yaml")["deployments"]
-        dexuni_path = path.parent / deployments["dexforce_w1_030_pika_dexuni"]["config"]
-        dexuni = load_config(dexuni_path)
-        newton = config_to_cfg(dexuni, source_path=dexuni_path)
-        assert dexuni["task_program"] == payload["task_program"]
-        # The two embodiments must stay aligned outside the Newton drive tuning.
-        assert not cfg.robot.root_props.newton_mimic_stabilizer
-        assert cfg.robot.joint_drive_props.armature is None
-        expected = cfg.robot.to_dict()
-        expected["root_props"]["newton_mimic_stabilizer"] = True
-        expected["joint_drive_props"]["armature"] = {"(LEFT|RIGHT)_J[0-9]": 0.05}
-        assert newton.robot.to_dict() == expected
-        physics = newton.sim_cfg.physics_cfg
-        assert isinstance(physics, NewtonPhysicsCfg)
-        assert physics.solver_cfg["solver_type"] == "dexuni"
-        assert physics.num_substeps == 32
-        assert physics.physics_dt * newton.sim_steps_per_control == pytest.approx(0.04)
-
         restored = DexforceW1Cfg.from_dict(json.loads(json.dumps(cfg.robot.to_dict())))
         assert cfg.robot.urdf_cfg.fname == "DexforceW1V030_pika"
         assert restored.urdf_cfg.fname == cfg.robot.urdf_cfg.fname
