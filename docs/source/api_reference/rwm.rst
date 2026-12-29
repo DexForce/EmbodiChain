@@ -3,7 +3,7 @@ Robot world model
 
 ``embodichain.extensions.models.dynamics.rwm`` predicts action-conditioned robot states
 using frame-local increments and FP32 integration. It owns the model, state
-representation, autoregressive objective, prediction state, replay and offline
+representation, autoregressive objective, prediction state, replay adaptation and offline
 recipe. Shared optimizer updates and recovery use
 :doc:`embodichain/embodichain.learning.sl`.
 
@@ -27,6 +27,7 @@ initialize simulation or import example helpers.
    frozen_world_model
    RobotWorldModelObjective
    replay_supervised_batch
+   RWMFitter
    RWMPredictor
    TransitionReplay
    build_rwm_trainer
@@ -46,6 +47,8 @@ initialize simulation or import example helpers.
 .. autoclass:: RobotWorldModelObjective
 
 .. autofunction:: replay_supervised_batch
+
+.. autoclass:: RWMFitter
 
 .. autoclass:: RWMPredictor
 
@@ -185,6 +188,24 @@ window adaptation excludes episode-crossing windows and optional false
    RWMPredictor
 
 .. autoclass:: RWMPredictor
+   :members:
+
+Online model fitting
+--------------------
+
+The task selects complete windows, applies symmetry and decides when to
+refresh normalization. Pass these windows to ``RWMFitter.update`` with the
+refresh flag. The fitter keeps normalization, the multi-step loss and optional
+CUDA graph capture together. Its supervised learner owns clipping, the optimizer
+step and recovery. A fixed model skips the fit callback altogether.
+
+.. currentmodule:: embodichain.extensions.models.dynamics.rwm.fitting
+
+.. autosummary::
+
+   RWMFitter
+
+.. autoclass:: RWMFitter
    :members:
 
 Owned transition replay
