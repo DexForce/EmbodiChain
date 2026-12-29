@@ -165,6 +165,7 @@ Keep branches and PRs focused on one logical change and use the PR template.
 | `/project-dev-context` | Navigate, read, refresh or add project context |
 | `/add-task-env` | Select environment-only, handwritten expert, Task Program or RL task route |
 | `/add-task-program` | Author, integrate, deploy, validate or repair a program |
+| `/debug-task-program` | Diagnose and tune an existing deployment in an isolated agent job |
 | `/add-embodiment-component` | Reuse a robot, sensors and optional skill profile |
 | `/add-semantic-call` | Expose an Atomic Skill as a Semantic Call |
 | `/add-atomic-skill` | Add typed action planning/execution |

@@ -757,7 +757,24 @@ def stage_workspace(
     renderer: str = "auto",
     disable_sensor: bool = True,
 ) -> StagedJob:
-    """Resolve a Task Program deployment and stage an isolated ``/job`` workspace."""
+    """Resolve a Task Program deployment and stage an isolated ``/job`` workspace.
+
+    Args:
+        selector: Runnable deployment file with a Task Program selection.
+        output_dir: New or empty directory for the job and host-side evidence.
+        repo_root: Checkout supplying the sandbox's read-only source tree.
+        skill_dir: Debugging skill directory to copy into the job.
+        dev_seed: Primary seed available to the agent.
+        dev_verify_seeds: Additional public seeds for development verification.
+        confirm_seeds: Private seeds reserved for independent evaluation.
+        blind_mask: Hide the original deployment and component files in the sandbox.
+        fault_spec: Optional controlled edits to the initial motion configuration.
+        renderer: Requested render mode or ``auto`` for mesh-aware selection.
+        disable_sensor: Whether to select the renderer for sensor-free execution.
+
+    Returns:
+        Staged paths, resolved physics and rendering settings, masks and seed sets.
+    """
     if dev_seed in dev_verify_seeds or len(set(dev_verify_seeds)) != len(
         dev_verify_seeds
     ):

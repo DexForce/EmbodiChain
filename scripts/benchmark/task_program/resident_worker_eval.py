@@ -80,6 +80,7 @@ def _write_markdown_report(
     notes: list[str],
     raw_json: dict[str, Any],
 ) -> tuple[Path, Path]:
+    """Write the three benchmark tables and their underlying JSON evidence."""
     output_dir = REPO_ROOT / "outputs/benchmarks"
     output_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -105,7 +106,13 @@ def _write_markdown_report(
             lines.append("| " + " | ".join(headers) + " |")
             lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
             for row in rows:
-                lines.append("| " + " | ".join(str(row[h]) for h in headers) + " |")
+                lines.append(
+                    "| "
+                    + " | ".join(
+                        "N/A" if row[h] is None else str(row[h]) for h in headers
+                    )
+                    + " |"
+                )
         else:
             lines.append("_No data._")
 
@@ -129,6 +136,7 @@ def _benchmark_one_task(
     data_root: Path,
     repeats: int,
 ) -> dict[str, Any]:
+    """Measure cold and resident runs for one deployment, excluding warmup."""
     task_root = work_root / deployment.parent.name
     if task_root.exists():
         shutil.rmtree(task_root)
@@ -166,16 +174,17 @@ def _benchmark_one_task(
     )
     # Warmup call (populates assembled URDF / DexSim cache)
     t_warm = time.perf_counter()
-    warm_out = cold_bridge([])
+    cold_bridge([])
+    cold_warmup_ok = cold_stats["last_stock_passed"]
     cold_warmup_s = round(time.perf_counter() - t_warm, 3)
 
     cold_stock_times: list[float] = []
-    cold_stock_ok = True
+    cold_passes = 0
     for _ in range(repeats):
         t0 = time.perf_counter()
-        out = cold_bridge([])
+        cold_bridge([])
         cold_stock_times.append(time.perf_counter() - t0)
-        cold_stock_ok = cold_stock_ok and ("exit=0" in out)
+        cold_passes += int(cold_stats["last_stock_passed"])
 
     t0 = time.perf_counter()
     cold_diag_out = cold_bridge(["--diagnose"])
@@ -234,12 +243,12 @@ def _benchmark_one_task(
 
         # Steady-state warm full stock run
         res_stock_times: list[float] = []
-        res_stock_ok = True
+        res_passes = 0
         for _ in range(repeats):
             t0 = time.perf_counter()
-            out = res_bridge([])
+            res_bridge([])
             res_stock_times.append(time.perf_counter() - t0)
-            res_stock_ok = res_stock_ok and ("exit=0" in out)
+            res_passes += int(res_stats["last_stock_passed"])
 
         # Steady-state warm segment-checkpoint resume on the final segment
         res_resume_times: list[float] = []
@@ -280,7 +289,9 @@ def _benchmark_one_task(
         "cold_stock_times_s": [round(x, 3) for x in cold_stock_times],
         "cold_diag_s": cold_diag_s,
         "cold_gate_3seeds_s": cold_gate_s,
-        "cold_stock_ok": cold_stock_ok and ("exit=0" in warm_out),
+        "cold_warmup_ok": cold_warmup_ok,
+        "cold_stock_passes": cold_passes,
+        "cold_stock_ok": cold_passes == repeats,
         "cold_diag_ok": "exit=0" in cold_diag_out,
         "cold_gate_ok": "all_passed=True" in cold_gate_out,
         "cold_min_ram_gib": cold_min_ram,
@@ -294,7 +305,8 @@ def _benchmark_one_task(
         "res_gate_3seeds_s": res_gate_s,
         "res_first_diag_ok": "exit=0" in res_first_diag_out,
         "res_warm_diag_ok": "exit=0" in res_warm_diag_out,
-        "res_stock_ok": res_stock_ok,
+        "res_stock_passes": res_passes,
+        "res_stock_ok": res_passes == repeats,
         "res_resume_ok": res_resume_ok,
         "res_gate_ok": "all_passed=True" in res_gate_out,
         "res_boots": res_stats.get("resident_boots"),
@@ -372,6 +384,8 @@ def main() -> int:
         "--data-root", default=str(Path.home() / ".cache/embodichain_data")
     )
     args = parser.parse_args()
+    if args.repeats < 1:
+        parser.error("--repeats must be positive")
 
     work_root = Path(args.work_root).resolve()
     data_root = Path(args.data_root).expanduser().resolve()
@@ -383,7 +397,7 @@ def main() -> int:
     results: list[dict[str, Any]] = []
     perf_rows: list[dict[str, Any]] = []
     metric_rows: list[dict[str, Any]] = []
-    leaderboard_rows: list[dict[str, Any]] = []
+    modes = {"cold": "Cold Subprocess", "res": "Resident Warm"}
 
     for label, deployment, resume_seg in DEFAULT_DEPLOYMENTS:
         print(f"[benchmark] Running {label} ...", flush=True)
@@ -398,87 +412,86 @@ def main() -> int:
         results.append(res)
         print(json.dumps(res, indent=2, ensure_ascii=False), flush=True)
 
-        perf_rows.extend(
-            [
+        for mode, operation, seconds, speedup in (
+            ("cold", "stock", res["cold_stock_median_s"], 1.0),
+            (
+                "res",
+                "stock",
+                res["res_stock_median_s"],
+                res["speedup_resident_stock_x"],
+            ),
+            ("cold", "diagnose", res["cold_diag_s"], 1.0),
+            ("res", "diagnose", res["res_warm_diag_s"], res["speedup_resident_diag_x"]),
+            (
+                "res",
+                f"resume (seg {resume_seg})",
+                res["res_resume_median_s"],
+                res["speedup_segment_resume_x"],
+            ),
+            ("cold", "dev gate", res["cold_gate_3seeds_s"], 1.0),
+            ("res", "dev gate", res["res_gate_3seeds_s"], res["speedup_dev_gate_x"]),
+        ):
+            perf_rows.append(
                 {
                     "Task": label,
-                    "Mode": "Cold Subprocess (stock)",
-                    "Cost Time (ms)": round(res["cold_stock_median_s"] * 1000.0, 1),
-                    "Speedup vs Cold": "1.00x",
-                    "Min Host RAM (GiB)": res["cold_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_before_mib"],
-                },
+                    "Mode": modes[mode],
+                    "Operation": operation,
+                    "cost_time_ms": round(seconds * 1000.0, 1),
+                    "cpu_delta_mb": None,
+                    "gpu_delta_mb": None,
+                    "peak_gpu_mb": None,
+                    "Speedup vs Cold": f"{speedup:.2f}x",
+                    "Min Host RAM (GiB)": res[f"{mode}_min_ram_gib"],
+                    "VRAM Free (MiB)": res[
+                        "vram_before_mib" if mode == "cold" else "vram_during_mib"
+                    ],
+                }
+            )
+        for mode, name in modes.items():
+            passed = res[f"{mode}_stock_passes"]
+            metric_rows.append(
                 {
                     "Task": label,
-                    "Mode": "Resident Warm (stock)",
-                    "Cost Time (ms)": round(res["res_stock_median_s"] * 1000.0, 1),
-                    "Speedup vs Cold": f"{res['speedup_resident_stock_x']:.2f}x",
-                    "Min Host RAM (GiB)": res["res_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_during_mib"],
-                },
-                {
-                    "Task": label,
-                    "Mode": "Resident Warm (--diagnose)",
-                    "Cost Time (ms)": round(res["res_warm_diag_s"] * 1000.0, 1),
-                    "Speedup vs Cold": f"{res['speedup_resident_diag_x']:.2f}x",
-                    "Min Host RAM (GiB)": res["res_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_during_mib"],
-                },
-                {
-                    "Task": label,
-                    "Mode": f"Resident Resume (seg {resume_seg})",
-                    "Cost Time (ms)": round(res["res_resume_median_s"] * 1000.0, 1),
-                    "Speedup vs Cold": f"{res['speedup_segment_resume_x']:.2f}x (-{res['reduction_segment_resume_pct']:.1f}%)",
-                    "Min Host RAM (GiB)": res["res_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_during_mib"],
-                },
-                {
-                    "Task": label,
-                    "Mode": "Cold Dev Gate (3 seeds, w=2)",
-                    "Cost Time (ms)": round(res["cold_gate_3seeds_s"] * 1000.0, 1),
-                    "Speedup vs Cold": "1.00x (gate)",
-                    "Min Host RAM (GiB)": res["cold_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_before_mib"],
-                },
-                {
-                    "Task": label,
-                    "Mode": "Resident Dev Gate (3 seeds)",
-                    "Cost Time (ms)": round(res["res_gate_3seeds_s"] * 1000.0, 1),
-                    "Speedup vs Cold": f"{res['speedup_dev_gate_x']:.2f}x (gate)",
-                    "Min Host RAM (GiB)": res["res_min_ram_gib"],
-                    "VRAM Free (MiB)": res["vram_during_mib"],
-                },
-            ]
+                    "Mode": name,
+                    "Passed": f"{passed}/{res['repeats']}",
+                    "success_rate": f"{passed/res['repeats']:.1%}",
+                    "Diag Exit OK": res[
+                        "cold_diag_ok" if mode == "cold" else "res_warm_diag_ok"
+                    ],
+                    "Resume Exit OK": res["res_resume_ok"] if mode == "res" else None,
+                    "Gate 3/3 OK": res[f"{mode}_gate_ok"],
+                    "Resident Boots": res["res_boots"] if mode == "res" else None,
+                    "Resident Calls": res["res_calls"] if mode == "res" else None,
+                    "Fallbacks": res["res_fallbacks"] if mode == "res" else None,
+                }
+            )
+
+    # Both strategies have the same denominator: every timed stock call on every task.
+    attempts = sum(row["repeats"] for row in results)
+    ranking = []
+    for mode, name in modes.items():
+        passed = sum(row[f"{mode}_stock_passes"] for row in results)
+        median = statistics.median(
+            t for row in results for t in row[f"{mode}_stock_times_s"]
         )
-        metric_rows.append(
-            {
-                "Task": label,
-                "Cold Stock OK": res["cold_stock_ok"],
-                "Res Stock OK": res["res_stock_ok"],
-                "Res Diag OK": res["res_warm_diag_ok"],
-                "Res Resume OK": res["res_resume_ok"],
-                "Res Gate 3/3 OK": res["res_gate_ok"],
-                "Resident Boots": res["res_boots"],
-                "Resident Calls": res["res_calls"],
-                "Fallbacks": res["res_fallbacks"],
-                "RAM After Close (GiB)": res["ram_after_close_gib"],
-            }
+        ranking.append((passed, median, name))
+    leaderboard_rows = [
+        {
+            "Mode": name,
+            "Passed": f"{passed}/{attempts}",
+            "success_rate": f"{passed/attempts:.1%}",
+            "Median stock (s)": round(median, 3),
+        }
+        for passed, median, name in sorted(
+            ranking, key=lambda item: (-item[0], item[1])
         )
-        leaderboard_rows.append(
-            {
-                "Task": label,
-                "Cold Stock (s)": res["cold_stock_median_s"],
-                "Resident Stock (s)": res["res_stock_median_s"],
-                "Resident Resume (s)": res["res_resume_median_s"],
-                "Stock Speedup": f"{res['speedup_resident_stock_x']:.2f}x",
-                "Resume Speedup": f"{res['speedup_segment_resume_x']:.2f}x (-{res['reduction_segment_resume_pct']:.1f}%)",
-                "3-Seed Gate Speedup": f"{res['speedup_dev_gate_x']:.2f}x",
-            }
-        )
+    ]
 
     notes = [
         f"Host: {platform.node()} ({platform.platform()}), CPU count={psutil.cpu_count(logical=True)}, total RAM={psutil.virtual_memory().total / (1024**3):.1f} GiB.",
         f"Repeats per steady-state mode: {args.repeats}; resident worker boot time amortized once per session.",
+        "Success rate uses full stock verdicts on seed 0 only, including trajectory and frozen acceptance checks. Warmup, diagnostics, resume and the development gate (0, 101, 202) are excluded. This is not independent qualification.",
+        "N/A: sandbox process RSS deltas and GPU allocator deltas/peaks are not instrumented. Minimum available host RAM and free VRAM snapshots are headroom, not process usage.",
         "Resident worker isolates JSON-RPC over a duplicated stdout FD so DexSim C++ logs never corrupt RPC framing.",
         "Segment-checkpoint resume is strictly diagnostic-only (is_full_stock_qualification=False); full segment-0 runs and independent cold bwrap evaluation remain mandatory.",
     ]
@@ -488,7 +501,12 @@ def main() -> int:
         metric_rows,
         leaderboard_rows,
         notes,
-        {"results": results, "notes": notes},
+        {
+            "results": results,
+            "notes": notes,
+            "metrics": metric_rows,
+            "leaderboard": leaderboard_rows,
+        },
     )
     print(f"Saved Markdown report: {md_path}")
     print(f"Saved JSON report: {json_path}")

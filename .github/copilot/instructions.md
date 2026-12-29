@@ -11,6 +11,7 @@ follow the canonical routing rules in `.agents/skills/project-dev-context/`.
 
 - Add task environments: `.github/copilot/add-task-env.md`
 - Add Task Programs: `.github/copilot/add-task-program.md`
+- Debug existing Task Programs: `.github/copilot/debug-task-program.md`
 - Add embodiment components: `.github/copilot/add-embodiment-component.md`
 - Add Semantic Calls: `.github/copilot/add-semantic-call.md`
 - Add functors: `.github/copilot/add-functor.md`

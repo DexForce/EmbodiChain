@@ -2203,6 +2203,8 @@ class SimBridge:
             )
         if is_stock_run:
             assert target_seed is not None
+            # A process can exit cleanly without a valid trajectory or rule replay.
+            self.stats["last_stock_passed"] = False
             if resident_reply.get("candidate_error"):
                 sections.append(
                     "trajectory_summary: "
@@ -2223,6 +2225,7 @@ class SimBridge:
                     summary, passed = self._summarize_stock(
                         run_dir=run_dir, log_path=log_path, rc=rc, seed=target_seed
                     )
+                    self.stats["last_stock_passed"] = passed
                     if passed and summary.get("trajectory_file"):
                         self._passed_stock_cache[
                             (target_seed, self._hashes_key(review["submitted_hashes"]))
@@ -3017,7 +3020,31 @@ def evaluate_independent(
     launch_stagger_s: float = DEFAULT_LAUNCH_STAGGER_S,
     single_boot: bool = False,
 ) -> dict[str, Any]:
-    """Verify the reconstructed clean ``eval_bundle`` across fresh independent CLI runs."""
+    """Evaluate a clean submission independently of the development worker.
+
+    Args:
+        output_dir: Trial directory containing the manifest and audited bundle.
+        repo_root: SDK checkout mounted read-only in the sandbox.
+        data_root: Local asset cache for the simulator.
+        cache_dir: Writable evaluation cache separate from development.
+        seeds: Ordered evaluation seeds, including any primary seed repeat.
+        python_prefix: Python environment to mount, defaulting to the current one.
+        device: Simulator device override, otherwise derived from the backend.
+        renderer: Renderer override, otherwise taken from the staged manifest.
+        disable_sensor: Disable sensors for headless runs.
+        per_seed_timeout_s: Execution timeout for each seed in seconds.
+        lock_paths: Host resource locks for admission.
+        admit_gib: Available host RAM required at admission, in GiB.
+        stop_gib: Available host RAM floor during execution, in GiB.
+        min_gpu_free_mib: Required free GPU memory in MiB.
+        max_workers: Concurrency bound for separate seed processes.
+        per_worker_ram_gib: Host memory allowance per additional worker.
+        launch_stagger_s: Minimum delay between worker starts.
+        single_boot: Reuse one process instead of cold-starting each seed.
+
+    Returns:
+        Per-seed verdicts, aggregate pass counts, timing and diversity evidence.
+    """
     output_dir = output_dir.resolve()
     repo_root = repo_root.resolve()
     data_root = data_root.resolve()

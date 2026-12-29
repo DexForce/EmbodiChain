@@ -736,6 +736,28 @@ def stock(monkeypatch: pytest.MonkeyPatch, resources: dict) -> SimpleNamespace:
     return state
 
 
+def test_stock_benchmark_counts_each_verdict_not_best_or_exit_code(
+    job: workspace.StagedJob,
+    resources: dict,
+    stock: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with evaluator.SimBridge(job, **resources) as bridge:
+        bridge([])
+        assert bridge.stats["last_stock_passed"] is True
+        monkeypatch.setattr(
+            evaluator,
+            "_replay_frozen_evaluation",
+            lambda *args: {
+                "status": "recomputed",
+                "accepted": False,
+                "physical_satisfied": False,
+            },
+        )
+        assert "exit=0" in bridge([])
+        assert bridge.stats["last_stock_passed"] is False
+
+
 @pytest.mark.parametrize(
     ("failed", "expected"), [(0, [0]), (101, [0, 101, 202]), (None, [0, 101, 202])]
 )

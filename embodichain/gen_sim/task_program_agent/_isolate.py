@@ -55,6 +55,19 @@ def sandbox(
     offline GPU access (`--unshare-net`) without credentials or home mounts.
     Optional ``masked_paths`` hide task directories and resolved component
     files inside ``/src`` without masking unrelated SDK files.
+
+    Args:
+        work: Working directory exposed at ``/job``.
+        gpu: Select the offline simulator rather than the model client.
+        python: Simulator Python environment prefix, defaulting to the current one.
+        pythonpath: Module search path inside the sandbox.
+        ro_binds: Read-only host paths and their sandbox destinations.
+        rw_binds: Writable host paths and their sandbox destinations.
+        masked_paths: Source paths to hide after binding the checkout.
+        omp_threads: OpenMP thread limit for the simulator.
+
+    Returns:
+        Bubblewrap argument prefix to prepend to the sandboxed command.
     """
     argv = [
         "bwrap",
