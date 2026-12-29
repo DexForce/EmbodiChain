@@ -232,9 +232,32 @@ def write_run_metadata(
 class TrainingLog:
     """Report invocation-scoped resource peaks and synchronized collection metrics."""
 
+    def __init__(
+        self,
+        output: Path,
+        device: torch.device,
+        schedule: Any,
+        trainer: Any,
+        phase_times: dict[str, float],
+        *,
+        kind: str,
+        log_every: int,
+        started: float,
+        started_at: str,
+    ) -> None:
+        self.output, self.device = output, device
+        self.schedule, self.trainer = schedule, trainer
+        self.phase_times = phase_times
+        self.kind, self.log_every = kind, log_every
+        self.invocation_started, self.invocation_started_at = started, started_at
+        self.sampled_peak_process_gpu_bytes = 0
+        self.sampled_peak_device_used_bytes = 0
+        self.environment_metadata: str | None = None
+        self.stream: Any | None = None
+
     def resource_usage(self) -> dict[str, int | None]:
         """Sample device-wide usage and this process's Torch/native GPU allocation."""
-        free, total = torch.cuda.mem_get_info(self.env.device)
+        free, total = torch.cuda.mem_get_info(self.device)
         process_bytes = None
         try:
             output = subprocess.check_output(
@@ -271,12 +294,11 @@ class TrainingLog:
 
     def record(self, phase: str, metrics: dict[str, Any]) -> None:
         log_resources = (
-            phase != "online"
-            or self.schedule.iterations % self.workflow["log_every"] == 0
+            phase != "online" or self.schedule.iterations % self.log_every == 0
         )
         record = {
             "phase": phase,
-            "kind": self.workflow["kind"],
+            "kind": self.kind,
             "invocation_started_at": self.invocation_started_at,
             "environment_metadata": self.environment_metadata,
             "iteration": self.schedule.iterations,
@@ -289,10 +311,10 @@ class TrainingLog:
         }
         if log_resources:
             record["resources"] = self.resource_usage()
-        if self._stream is None:
+        if self.stream is None:
             with (self.output / "metrics.jsonl").open("a") as stream:
                 print(json.dumps(record, allow_nan=False), file=stream)
         else:
-            print(json.dumps(record, allow_nan=False), file=self._stream, flush=True)
+            print(json.dumps(record, allow_nan=False), file=self.stream, flush=True)
         if log_resources:
             print(json.dumps(record), flush=True)

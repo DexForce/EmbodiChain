@@ -1371,3 +1371,81 @@ def test_grouped_collection_resume_detects_missing_update(tmp_path):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows[::2]))
     with pytest.raises(ValueError, match="iteration prefix"):
         _trim_metrics(path, 10)
+
+
+def test_collector_publishes_setpoints_and_pre_reset_successors():
+    """Collect a terminal row and an unusable continuing row in one vector step."""
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking._training.collector import (
+        TrackingCollector,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._world import build_replay
+
+    def state(q):
+        return dict(
+            pos=torch.zeros(2, 3),
+            rot=torch.eye(3).expand(2, 3, 3),
+            v=torch.zeros(2, 3),
+            w=torch.zeros(2, 3),
+            q=torch.tensor(q).reshape(2, 1),
+            qd=torch.zeros(2, 1),
+        )
+
+    def step(action):
+        transition = dict(
+            state=state([5.0, 6.0]),
+            action=action,
+            setpoint_action=action + 1,
+            usable=torch.tensor([True, False]),
+        )
+        return (
+            state([-1.0, 6.0]),
+            torch.ones(2),
+            torch.tensor([True, False]),
+            torch.zeros(2, dtype=torch.bool),
+            dict(transition=transition),
+        )
+
+    env = SimpleNamespace(
+        num_envs=2,
+        device=torch.device("cpu"),
+        task=SimpleNamespace(dof=1),
+        context_dim=1,
+        step=step,
+        policy_observation=lambda: torch.tensor([[2.0], [3.0]]),
+        capture_transition_start=lambda: dict(
+            state=state([0.0, 1.0]),
+            frame=torch.arange(2),
+            previous_action=torch.zeros(2, 1),
+            context=torch.ones(2, 1),
+        ),
+    )
+    replay = build_replay(
+        env,
+        SimpleNamespace(state_dim=20, cfg=SimpleNamespace(action_dim=1)),
+        capacity=2,
+        seed=0,
+        record_actions=True,
+    )
+    collector = TrackingCollector(
+        env,
+        SimpleNamespace(
+            actor=lambda obs: obs, update_actor_normalization=lambda obs: None
+        ),
+        replay,
+        dict(
+            action_noise=0.0,
+            deterministic_fraction=1.0,
+            execution=dict(compile_mode=None),
+        ),
+        None,
+        None,
+    )
+    assert collector.collect() == 2
+    data = replay.state_dict()["data"]
+    assert data["next_state"][0, :, 18].tolist() == [5.0, 6.0]
+    assert data["action"][0, :, 0].tolist() == [3.0, 4.0]
+    assert data["policy_action"][0, :, 0].tolist() == [2.0, 3.0]
+    assert data["usable"][0].tolist() == [True, False]
+    assert data["terminated"][0].tolist() == [True, False]
+    assert collector.invalid_transitions == 1

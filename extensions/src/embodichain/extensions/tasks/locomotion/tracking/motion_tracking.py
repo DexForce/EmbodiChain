@@ -29,7 +29,6 @@ from tensordict import TensorDict
 from embodichain.compute.kinematics.tree import TreeKinematics
 from embodichain.data import get_data_path
 from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionStartSampler
-from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
 from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
@@ -142,24 +141,9 @@ class MotionTrackingEnv(EmbodiedEnv):
         self, start: dict[str, Any], action: torch.Tensor
     ) -> MeasuredStep:
         """Capture the successor before Gym resets completed rows."""
-        _, reward, terminated, truncated, info = self.step(action)
-        state = pack_robot_state(start["state"])
-        extras = dict(frame=start["frame"], previous_action=start["previous_action"])
-        after = info["transition"]
-        extras["usable"] = after["usable"] & torch.isfinite(state).all(-1)
-        successor = after["state"]
-        action = after["action"]
-        control = after["setpoint_action"]
-        return MeasuredStep(
-            state,
-            control,
-            pack_robot_state(successor),
-            reward,
-            terminated,
-            truncated,
-            extras,
-            action,
-        )
+        from ._world import measure_step
+
+        return measure_step(self, start, action)
 
     @property
     def solver_steps(self) -> int:

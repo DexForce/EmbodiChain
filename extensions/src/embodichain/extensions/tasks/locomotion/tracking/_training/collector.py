@@ -1,0 +1,74 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Measure detached transitions with the live policy and preserve terminal rows."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import torch
+
+from .._world import measure
+
+if TYPE_CHECKING:
+    from embodichain.extensions.models.dynamics.rwm import TransitionReplay
+    from embodichain.extensions.models.policy.motion_tracking import (
+        MotionTrackingPolicy,
+    )
+    from ..motion_tracking import MotionTrackingEnv
+
+__all__: list[str] = []
+
+
+class TrackingCollector:
+    """Own exploration, normalization and physical transition accounting."""
+
+    def __init__(
+        self,
+        env: MotionTrackingEnv,
+        policy: MotionTrackingPolicy,
+        replay: TransitionReplay,
+        workflow: dict,
+        generator: torch.Generator | None,
+        tied: Any | None,
+    ) -> None:
+        self.env = env
+        self.policy = policy
+        self.replay = replay
+        self.exploration = {
+            key: workflow[key] for key in ("action_noise", "deterministic_fraction")
+        }
+        self.compile_mode = workflow["execution"]["compile_mode"]
+        self.generator = generator
+        self.tied = tied
+        self.invalid_transitions = 0
+        self.latest_collection: dict[str, torch.Tensor | int] = {}
+
+    @torch.no_grad()
+    def collect(self) -> int:
+        """Append one vector step and return its physical transition count."""
+        # Physical data are copied into replay before the next learning phase.
+        if self.compile_mode is not None:
+            torch.compiler.cudagraph_mark_step_begin()
+        before = self.env.capture_transition_start()
+        obs = self.env.policy_observation()
+        self.policy.update_actor_normalization(obs)
+        if self.tied is not None:
+            self.tied.normalize(self.policy.actor)
+        step = measure(
+            self.env,
+            self.replay,
+            before,
+            self.policy.actor(obs),
+            self.exploration,
+            self.generator,
+        )
+        self.invalid_transitions += int((~step.extras["usable"]).sum())
+        self.latest_collection = {
+            "step_reward": step.reward.mean(),
+            "terminated_fraction": step.terminated.float().mean(),
+            "invalid_transitions": self.invalid_transitions,
+        }
+        return self.env.num_envs

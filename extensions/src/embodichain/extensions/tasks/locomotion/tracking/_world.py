@@ -95,6 +95,33 @@ def exploration_generator(device: torch.device, seed: int) -> torch.Generator:
     return torch.Generator(device=device).manual_seed(seed + 4)
 
 
+def measure_step(
+    env: MotionTrackingEnv, start: dict, action: torch.Tensor
+) -> MeasuredStep:
+    """Adapt named Gym states to RWM coordinates after one physical action."""
+    from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
+    from .motion_tracking import MeasuredStep
+
+    _, reward, terminated, truncated, info = env.step(action)
+    state = pack_robot_state(start["state"])
+    extras = dict(frame=start["frame"], previous_action=start["previous_action"])
+    after = info["transition"]
+    extras["usable"] = after["usable"] & torch.isfinite(state).all(-1)
+    successor = after["state"]
+    action = after["action"]
+    control = after["setpoint_action"]
+    return MeasuredStep(
+        state,
+        control,
+        pack_robot_state(successor),
+        reward,
+        terminated,
+        truncated,
+        extras,
+        action,
+    )
+
+
 def measure(
     env: MotionTrackingEnv,
     replay: TransitionReplay,
@@ -111,7 +138,7 @@ def measure(
         * flow["action_noise"]
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
-    step = env.measured_step(before, action + noise)
+    step = measure_step(env, before, action + noise)
     if "policy_action" in replay.extra_fields:
         step.extras["policy_action"] = step.policy_action
     replay.append(

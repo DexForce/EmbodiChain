@@ -264,7 +264,7 @@ class TrackingCheckpoints:
                     ).items()
                 },
             ),
-            invalid_transitions=self.invalid_transitions,
+            invalid_transitions=self.collector.invalid_transitions,
         )
         if self.learning.ema is not None:
             state["ema"] = self.learning.ema.state_dict()
@@ -300,7 +300,7 @@ class TrackingCheckpoints:
         self.wm_source_digests = sources
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
-        self.invalid_transitions = state["invalid_transitions"]
+        self.collector.invalid_transitions = state["invalid_transitions"]
         for name, generator in self.paired_generators.items():
             generator.set_state(streams["paired_rng"][name].cpu())
         self.replay.generator.set_state(streams["replay_rng"].cpu())
