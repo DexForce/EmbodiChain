@@ -2005,7 +2005,7 @@ class IsaacVelocityDiffEnv:
         return obs, reward, terminated, truncated, info
 
     def close(self) -> None:
-        if hasattr(self, "sim") and self.sim is not None:
-            self.sim.destroy(exit_process=False)
+        """Release the simulation owned by this environment."""
+        if getattr(self, "sim", None) is not None:
+            self.sim.close()
             self.sim = None
-            SimulationManager.flush_cleanup_queue()

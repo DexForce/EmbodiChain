@@ -609,3 +609,47 @@ def test_aligned_fit_probe_matches_separate_updates(
         assert abs(sample["split_gradient_cosine"]) <= 1
     else:
         assert "split_gradient_cosine" not in sample
+
+
+@pytest.mark.parametrize("fail_training", [False, True])
+def test_teardown_failure_prevents_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_training: bool
+) -> None:
+    """Close both environments and preserve the first failure in the summary."""
+    from scripts.benchmark.rl.diff_locomotion.runners import differentiable, train
+
+    closed = []
+
+    class Env:
+        def __init__(self, task: str, *, eval_mode: bool, **kwargs: Any) -> None:
+            self.evaluation = eval_mode
+
+        def close(self) -> None:
+            closed.append(self.evaluation)
+            if self.evaluation:
+                raise ValueError("evaluation cleanup failed")
+
+    def rollout(*args: Any) -> None:
+        if fail_training:
+            raise RuntimeError("training failed")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "scripts.benchmark.rl.diff_locomotion.envs.env",
+        SimpleNamespace(IsaacVelocityDiffEnv=Env),
+    )
+    monkeypatch.setattr(train, "runtime_versions", dict)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "cpu")
+    monkeypatch.setattr(torch.cuda, "is_initialized", lambda: False)
+    monkeypatch.setattr(differentiable, "train_differentiable", rollout)
+    args = parse_args(
+        ["--task", "h1_flat", "--variant", "robust", "--out-dir", str(tmp_path)]
+    )
+    expected = "training failed" if fail_training else "evaluation cleanup failed"
+    with pytest.raises(RuntimeError if fail_training else ValueError, match=expected):
+        train.run_training(args)
+    assert closed == [True, False]
+    (result,) = tmp_path.glob("*/*/summary.json")
+    data = json.loads(result.read_text())
+    assert data["status"] == data["stop_reason"] == "crash"
+    assert expected in data["crash"]

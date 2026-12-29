@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -77,7 +78,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     out_dir.mkdir(parents=True, exist_ok=False)
 
     record = RunRecorder(args, variant, out_dir, t0_process)
-    env = eval_env = None
+    environments = ExitStack()
     error: BaseException | None = None
     try:
         effective = {
@@ -110,6 +111,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             vel_shaping_weight=args.vel_shaping_weight,
             force_branchless_step=use_branchless_ckpt,
         )
+        environments.callback(env.close)
         eval_env = IsaacVelocityDiffEnv(
             args.task,
             num_envs=eval_envs,
@@ -127,6 +129,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             max_episode_steps=args.max_episode_steps,
         )
 
+        environments.callback(eval_env.close)
         record.bind(env, eval_env)
         run(record, total_steps, eval_interval)
     except torch.cuda.OutOfMemoryError as exc:
@@ -141,15 +144,16 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             if torch.cuda.is_initialized()
             else None
         )
+        # Reuse requires a clean shutdown, but the benchmark clock stops above.
         try:
-            summary = record.finish(elapsed, peak, error)
+            environments.close()
+        except BaseException as cleanup_error:
+            if error is None:
+                error = cleanup_error
+                raise
+            error.add_note(f"Environment cleanup also failed: {cleanup_error!r}")
         finally:
-            try:
-                if eval_env is not None:
-                    eval_env.close()
-            finally:
-                if env is not None:
-                    env.close()
+            summary = record.finish(elapsed, peak, error)
     return summary
 
 
