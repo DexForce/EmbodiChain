@@ -1,10 +1,9 @@
 # embodichain.extensions.scenes
 
 From the repository root, install the SDK and official extensions together with
-`uv sync --locked --all-packages` (which resolves `dexsim_engine` from the
-DexSim package index declared in `pyproject.toml`; if using `pip`, pass
-`--extra-index-url http://pyp.open3dv.site:2345/simple/ --trusted-host pyp.open3dv.site`
-alongside `-e . -e ./extensions`; see [extensions/README.md](../../../../README.md)).
+`uv sync --locked --all-packages` (using the explicit `dexsim-engine` index
+binding and locked package hashes declared in `pyproject.toml` and `uv.lock`;
+see [extensions/README.md](../../../../README.md)).
 Official reusable scenes are registered through the `embodichain.scenes` entry
 point in `extensions/pyproject.toml`.
 

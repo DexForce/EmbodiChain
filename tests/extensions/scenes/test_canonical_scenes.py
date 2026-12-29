@@ -377,14 +377,18 @@ def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
     expected_spawn = slope_build.anchors["robot_spawn_origin"]
     assert reopened_spawn.pos == pytest.approx(expected_spawn.pos, abs=1e-5)
     assert reopened_spawn.pos[:2] != pytest.approx((-6.0, -9.0), abs=0.5)
-    reopened_bounds = reopened_slope.region_map()["terrain_traversable_bounds"]
-    expected_bounds = slope_build.regions["terrain_traversable_bounds"]
+    reopened_bounds = reopened_slope.region_map()["curriculum_grid_bounds"]
+    expected_bounds = slope_build.regions["curriculum_grid_bounds"]
     assert reopened_bounds.bounds_min == pytest.approx(
         expected_bounds.bounds_min, abs=1e-5
     )
     assert reopened_bounds.bounds_max == pytest.approx(
         expected_bounds.bounds_max, abs=1e-5
     )
+    reopened_pad = reopened_slope.region_map()["start_pad"]
+    expected_pad = slope_build.regions["start_pad"]
+    assert reopened_pad.bounds_min == pytest.approx(expected_pad.bounds_min, abs=1e-5)
+    assert reopened_pad.bounds_max == pytest.approx(expected_pad.bounds_max, abs=1e-5)
 
 
 def test_microwave_joint_names_workbench_6_parts_tabletop_children_and_robocasa_bridges(
