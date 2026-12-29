@@ -39,6 +39,7 @@ from embodichain.lab.sim.motion.execution import (
     JointTrajectoryPlaybackCfg,
     play_joint_trajectory,
 )
+from embodichain.lab.visualization import VisualizationCfg
 from embodichain.utils import set_seed
 from examples.sim.atomic_skill import pickup, support
 
@@ -69,6 +70,7 @@ def _simulation(so101: bool, overrides: dict) -> SimulationManager:
             physics_cfg=physics,
             physics_dt=0.01,
             render_cfg=RenderCfg(renderer="no-render"),
+            visualization=VisualizationCfg(backend="none"),
             arena_space=2.5,
         )
     )
