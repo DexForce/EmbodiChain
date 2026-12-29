@@ -65,6 +65,45 @@ def verify_deployment(state: dict, current: dict) -> None:
         raise ValueError("Checkpoint and deployment physics or controls differ")
 
 
+def training_motion(state: dict) -> tuple[str, tuple[str, ...]] | None:
+    """Bind default evaluations to the exact library of a corpus checkpoint."""
+    saved = state.get("identity", {})
+    if saved.get("corpus_digest") is None:
+        return None
+    motion = saved["motion"]
+    return motion["content_digest"], tuple(motion["names"])
+
+
+def verify_motion(motion: Any, expected: tuple[str, tuple[str, ...]] | None) -> None:
+    """Check the loaded library before collecting or scoring physical transitions."""
+    if expected is not None and expected != (motion.content_digest, motion.names):
+        raise ValueError(
+            "Motion corpus split differs from the expected states or clip order"
+        )
+
+
+def wm_source_digests(
+    state: dict, *, importing: bool = False
+) -> tuple[str | None, ...]:
+    """Track motion libraries used to fit imported dynamics, including unknown sources."""
+    flow = state.get("config", {}).get("workflow", {})
+    fixed = flow.get("learning_mode") == "fixed_world_model"
+    sources = state.get("wm_source_digests", ())
+    if not isinstance(sources, (tuple, list)) or any(
+        item is not None and (not isinstance(item, str) or not item) for item in sources
+    ):
+        raise ValueError("Invalid world-model source digests")
+    if not sources and (fixed or flow.get("wm_checkpoint")):
+        # Older checkpoints recorded only an initialization path, which can change.
+        sources = (None,)
+    if not importing or fixed:
+        # Policy-only training does not fit the frozen dynamics on its own motions.
+        return tuple(sources)
+    motion = state.get("identity", {}).get("motion")
+    digest = motion.get("content_digest") if isinstance(motion, dict) else motion
+    return (*sources, digest if isinstance(digest, str) and digest else None)
+
+
 def canonical_recipe(config: dict[str, Any]) -> dict[str, Any]:
     """Exclude paths, reporting and runtime switches from the learning identity."""
     result = deepcopy(config)
@@ -106,6 +145,13 @@ def motion_identity(motion: Any) -> dict:
     )
 
 
+def normalize_corpus_paths(saved: dict) -> None:
+    """Remove locators from owned identity copies, including older schema 8 saves."""
+    if saved.get("corpus_digest") is not None:
+        saved["task"].pop("motion_path", None)
+        saved["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
+
+
 def training_identity(
     env: MotionTrackingEnv,
     gym_config: dict,
@@ -121,7 +167,7 @@ def training_identity(
     gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
     task = env.motion_cfg.to_dict()
     task.pop("compile_mode", None)
-    return {
+    saved = {
         **identity(env),
         "task": task,
         "gym": gym,
@@ -133,6 +179,8 @@ def training_identity(
         "wm": model,
         "policy": policy,
     }
+    normalize_corpus_paths(saved)
+    return saved
 
 
 def training_digest(saved_identity: dict) -> str:

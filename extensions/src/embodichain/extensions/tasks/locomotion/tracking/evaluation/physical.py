@@ -39,7 +39,12 @@ from .._deployment import deployment_options, resolve_options
 from .rollout import load_policy, record_trajectory, rollout
 from embodichain.data_pipeline.datasets.motion import MotionLibrary
 from .metrics import clip_metrics
-from .._storage.identity import identity, motion_identity, verify_deployment
+from .._storage.identity import (
+    identity,
+    motion_identity,
+    verify_deployment,
+    verify_motion,
+)
 from .protocol import (
     contact_protocol,
     contact_reference_task,
@@ -138,13 +143,7 @@ def evaluate(
     try:
         current = identity(env)
         verify_deployment(state, current)
-        if expected_motion is not None and expected_motion != (
-            env.motion.content_digest,
-            env.motion.names,
-        ):
-            raise ValueError(
-                "Motion corpus split differs from the expected states or clip order"
-            )
+        verify_motion(env.motion, expected_motion)
         metadata = write_run_metadata(
             output.parent,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),

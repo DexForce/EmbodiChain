@@ -289,7 +289,11 @@ def main() -> None:
             < initial[f"step_{args.horizon}/normalized_mse"],
         }
         torch.save(
-            {"learner": learner.state_dict(), "recipe": manifest},
+            {
+                "learner": learner.state_dict(),
+                "recipe": manifest,
+                "identity": {"motion": env.motion.content_digest},
+            },
             args.output / "world_model.pt",
         )
         (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")

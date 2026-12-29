@@ -28,7 +28,7 @@ import torch
 
 from .._deployment import deployment_options
 from .._storage.checkpoint import load_evaluation_state
-from .._storage.identity import training_digest
+from .._storage.identity import training_digest, training_motion, wm_source_digests
 
 __all__ = ["evaluate", "main"]
 
@@ -110,6 +110,11 @@ def evaluate(
         training = state["identity"]["motion"]
         corpus.verify_pair(state["identity"].get("corpus_digest"))
         corpus.train.verify(training["content_digest"], training["names"])
+        sources = wm_source_digests(state)
+        if corpus.heldout.content_digest in sources:
+            raise ValueError(
+                "The imported world model was trained on the held-out motion archive"
+            )
         for _, split in corpus.splits():
             split.verify_archive(tuple(state["identity"]["joints"]))
         heldout = corpus.heldout
@@ -117,14 +122,8 @@ def evaluate(
         gym["env"]["extensions"].pop("motion_evaluation", None)
         motion_path = heldout.path
         expected_motion = heldout.content_digest, heldout.names
-    elif (
-        motion_path is None
-        and clips is None
-        and state.get("identity", {}).get("corpus_digest") is not None
-    ):
-        # Default checkpoint selection must score exactly the training clips.
-        training = state["identity"]["motion"]
-        expected_motion = training["content_digest"], tuple(training["names"])
+    elif motion_path is None and clips is None:
+        expected_motion = training_motion(state)
     if motion_path is not None:
         options["motion_path"] = str(motion_path.expanduser().resolve())
     if clips is not None:
@@ -152,6 +151,8 @@ def evaluate(
             train_digest=training["content_digest"],
             heldout_digest=heldout.content_digest,
             corpus_digest=corpus.digest,
+            wm_source_digests=list(sources),
+            wm_provenance_complete=None not in sources,
             by_source=by_source(
                 report["clips"], dict(zip(heldout.names, heldout.sources, strict=True))
             ),

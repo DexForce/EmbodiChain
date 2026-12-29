@@ -543,13 +543,8 @@ def test_generalization_reports_each_source_including_early_terminations():
     assert groups["ground"]["body_pos_rmse_m"] == pytest.approx(0.08)
 
 
-def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
-    tmp_path, monkeypatch
-):
-    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
-        physical,
-        runner,
-    )
+@pytest.fixture
+def paired_motion(tmp_path):
     from embodichain.data_pipeline.datasets.motion import MotionLibrary, build_corpus
     import numpy as np
 
@@ -577,10 +572,13 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
     path.write_text(json.dumps(gym))
     recipe["trainer"]["gym_config"] = str(path)
     recipe["workflow"]["corpus"] = "b"
-    resolved = deployment(compose(recipe, tmp_path))
+    config = compose(recipe, tmp_path)
+    resolved = deployment(config)
     assert "motion_evaluation" not in resolved.gym["env"]["extensions"]
     corpus = resolved.corpus
     state = dict(
+        purpose="training",
+        config=config,
         gym_config=resolved.gym,
         identity=dict(
             joints=("q",),
@@ -590,18 +588,164 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
             ),
         ),
     )
-    monkeypatch.setattr(runner, "load_evaluation_state", lambda _: state)
-    with pytest.raises(ValueError, match="paired training corpus"):
-        runner.evaluate(
-            tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
-        )
+    return corpus, state
 
-    # The default path selects best.pt on the training split. Exercise the
-    # loaded library, independently of the manifest and paired archive checks.
+
+def test_relocated_corpus_preserves_resume_identity(
+    tmp_path, monkeypatch, paired_motion
+):
+    import shutil
     from types import SimpleNamespace
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+        deployment_options,
+        resolve_options,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._storage import identity
 
+    original, state = paired_motion
+    monkeypatch.setattr(identity, "identity", lambda _: {"joints": ("q",)})
+
+    def resolve(root):
+        config = deepcopy(state["config"])
+        config["workflow"]["corpus"] = str(root)
+        gym, corpus = deployment(config)
+        options = deployment_options(gym)
+        profile, task = resolve_options(options)
+        motion = MotionLibrary.from_npz(
+            task.motion_path, ["q"], quaternion_order="xyzw"
+        )
+        corpus.train.verify(motion.content_digest, motion.names)
+        env = SimpleNamespace(profile=profile, motion_cfg=task, motion=motion)
+        result = identity.training_identity(
+            env,
+            gym,
+            config,
+            corpus_digest=corpus.digest,
+            reflection=None,
+            model={},
+            policy={},
+        )
+        assert options["motion_path"] == task.motion_path == str(corpus.train.path)
+        return result
+
+    before = resolve(tmp_path / "b")
+    moved = tmp_path / "moved"
+    shutil.move(tmp_path / "b", moved)
+    after = resolve(moved)
+    assert before == after
+    # Older schema 8 identities include two copies of the original path.
+    before["task"]["motion_path"] = str(original.train.path)
+    deployment_options(before["gym"])["motion_path"] = str(original.train.path)
+    identity.normalize_corpus_paths(before)
+    assert before == after
+    assert (
+        resolve(tmp_path / "c") != after
+    )  # Same training split, different held-out clips.
+
+
+def test_imported_world_model_sources_survive_policy_export(
+    tmp_path, monkeypatch, paired_motion
+):
+    from types import SimpleNamespace
+    import torch
+    from embodichain.extensions.tasks.locomotion.tracking import workflow
+    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
+        TrackingCheckpoints,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training import session
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
+        physical,
+        runner,
+    )
+
+    corpus, state = paired_motion
+    weights = torch.nn.Linear(1, 1).state_dict()
+
+    class Session(TrackingCheckpoints):
+        def __init__(self, config, resolved, directory, *, resume):
+            self.model = torch.nn.Linear(1, 1)
+            self.env = SimpleNamespace(device="cpu")
+            self.config, self.gym_config = config, resolved.gym
+            self.identity = dict(
+                state["identity"], training=canonical_recipe(config), wm={}, policy={}
+            )
+            self.method, self.run_id = "supermimic", "run"
+            self.trainer = SimpleNamespace(num_updates=1)
+            self.schedule = SimpleNamespace(state_dict=lambda: {"iterations": 1})
+            self.execution_report = self.evaluation_weights = dict
+
+        def run(self, **kwargs):
+            torch.testing.assert_close(self.model.state_dict(), weights)
+            return self.snapshot()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(session, "MotionTraining", Session)
+    monkeypatch.setattr(
+        physical, "evaluate", lambda *a, **kw: dict(clips=[], identity={})
+    )
+
+    def evaluate(name, **source):
+        checkpoint = tmp_path / f"{name}.pt"
+        torch.save(source, checkpoint)
+        snapshot = workflow.train(
+            _load_recipe("model_based_fixed_wm.g1"),
+            config_path=tmp_path / "agent.yaml",
+            output=tmp_path / name,
+            corpus=tmp_path / "b",
+            wm_checkpoint=checkpoint,
+        )
+        # Evaluation must not need the source checkpoint again.
+        torch.save(snapshot, checkpoint)
+        return runner.evaluate(
+            checkpoint, tmp_path / "result.json", generalization=tmp_path / "b"
+        )["generalization"]
+
+    heldout = corpus.heldout.content_digest
+    with pytest.raises(ValueError, match="world model.*held-out"):
+        evaluate(
+            "direct",
+            model={"model": weights},
+            identity={"motion": {"content_digest": heldout}},
+        )
+    with pytest.raises(ValueError, match="world model.*held-out"):
+        evaluate(
+            "indirect",
+            model={"model": weights},
+            identity=state["identity"],
+            wm_source_digests=(heldout, None),
+        )
+    unknown = evaluate("legacy", learner={"model": weights})
+    assert not unknown["wm_provenance_complete"]
+    known = evaluate(
+        "standalone",
+        learner={"model": weights},
+        identity={"motion": corpus.train.content_digest},
+    )
+    assert known["wm_provenance_complete"]
+    assert known["wm_source_digests"] == [corpus.train.content_digest]
+
+
+@pytest.mark.parametrize("frozen", [False, True])
+def test_default_evaluation_checks_loaded_training_split(
+    tmp_path, monkeypatch, paired_motion, frozen
+):
+    from itertools import count
+    from types import SimpleNamespace
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
+        physical,
+        prediction,
+        runner,
+    )
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+
+    corpus, state = paired_motion
     library = MotionLibrary.from_npz(corpus.train.path, ["q"], quaternion_order="xyzw")
-    simulated = SimpleNamespace(motion=library, device="cpu", close=lambda: None)
+    simulated = SimpleNamespace(
+        motion=library, device="cpu", close=lambda: None, reset=lambda **kw: None
+    )
 
     class ScoringStarted(Exception):
         pass
@@ -609,30 +753,70 @@ def test_full_clip_bypasses_unused_scoring_and_requires_paired_corpus(
     def start_scoring(*args, **kwargs):
         raise ScoringStarted
 
-    def score_training(**kwargs):
-        runner.evaluate(
-            tmp_path / "checkpoint", tmp_path / "result", num_envs=1, **kwargs
-        )
+    attempts = count()
 
-    with monkeypatch.context() as patch:
-        patch.setattr(runner, "load_evaluation_state", lambda _: deepcopy(state))
-        patch.setattr(physical, "config_to_cfg", lambda _: SimpleNamespace())
-        patch.setattr(physical, "build_env", lambda *a, **kw: simulated)
-        patch.setattr(
-            physical, "identity", lambda env: {"motion": env.motion.content_digest}
+    def score_training(**kwargs):
+        output = tmp_path / f"result-{next(attempts)}"
+        if frozen:
+            prediction.evaluate_world_model(
+                tmp_path / "checkpoint",
+                output=output,
+                control="policy",
+                num_envs=1,
+                collect_steps=64,
+                batch_size=1,
+                horizons=[1],
+                seed=0,
+                **kwargs,
+            )
+        else:
+            runner.evaluate(tmp_path / "checkpoint", output, num_envs=1, **kwargs)
+
+    monkeypatch.setattr(
+        prediction if frozen else runner,
+        "load_evaluation_state",
+        lambda _: deepcopy(state),
+    )
+    monkeypatch.setattr(
+        prediction if frozen else physical,
+        "identity",
+        lambda env: {"motion": env.motion.content_digest},
+    )
+    if frozen:
+        monkeypatch.setattr(prediction, "build_measured_env", lambda *a: simulated)
+        monkeypatch.setattr(prediction, "load_prediction", start_scoring)
+    else:
+        monkeypatch.setattr(physical, "config_to_cfg", lambda _: SimpleNamespace())
+        monkeypatch.setattr(physical, "build_env", lambda *a, **kw: simulated)
+        monkeypatch.setattr(physical, "write_run_metadata", start_scoring)
+    with pytest.raises(ScoringStarted):
+        score_training()
+    monkeypatch.setattr(library, "names", ("renamed",))
+    with pytest.raises(ValueError, match="Motion corpus split"):
+        score_training()
+    monkeypatch.setattr(library, "names", corpus.train.names)
+    monkeypatch.setattr(library, "content_digest", "changed-qvel")
+    with pytest.raises(ValueError, match="Motion corpus split"):
+        score_training()
+    with pytest.raises(ScoringStarted):
+        score_training(motion_path=tmp_path / "c.npz")
+
+
+def test_generalization_requires_both_archives_of_paired_corpus(
+    tmp_path, monkeypatch, paired_motion
+):
+    import numpy as np
+    from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
+        physical,
+        runner,
+    )
+
+    corpus, state = paired_motion
+    monkeypatch.setattr(runner, "load_evaluation_state", lambda _: state)
+    with pytest.raises(ValueError, match="paired training corpus"):
+        runner.evaluate(
+            tmp_path / "checkpoint", tmp_path / "result", generalization=tmp_path / "c"
         )
-        patch.setattr(physical, "write_run_metadata", start_scoring)
-        with pytest.raises(ScoringStarted):
-            score_training()
-        patch.setattr(library, "names", ("renamed",))
-        with pytest.raises(ValueError, match="Motion corpus split"):
-            score_training()
-        patch.setattr(library, "names", corpus.train.names)
-        patch.setattr(library, "content_digest", "changed-qvel")
-        with pytest.raises(ValueError, match="Motion corpus split"):
-            score_training()
-        with pytest.raises(ScoringStarted):
-            score_training(motion_path=tmp_path / "c.npz")
 
     def unexpected_scoring(*args, **kwargs):
         pytest.fail("Changed archives must be rejected before physical scoring")

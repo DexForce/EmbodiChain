@@ -24,7 +24,7 @@ import time
 from typing import TYPE_CHECKING, Any
 import torch
 
-from .identity import canonical_recipe
+from .identity import canonical_recipe, normalize_corpus_paths, wm_source_digests
 
 from embodichain.learning.rl.checkpoint import _atomic_write, _capture_rng, _restore_rng
 
@@ -125,6 +125,7 @@ def capture_training(session: Any, config: dict) -> dict:
         method=session.method,
         run_id=session.run_id,
         identity=session.identity,
+        wm_source_digests=session.wm_source_digests,
         config=config,
         num_updates=t.num_updates,
         policy=t.policy.state_dict(),
@@ -218,6 +219,8 @@ def restore_training(session: Any, state: dict) -> None:
 class TrackingCheckpoints:
     """Restore the learner and random streams, then refill measured replay."""
 
+    wm_source_digests: tuple[str | None, ...] = ()
+
     def snapshot(self) -> dict:
         return dict(
             schema=SCHEMA,
@@ -226,6 +229,7 @@ class TrackingCheckpoints:
             run_id=self.run_id,
             num_updates=self.trainer.num_updates,
             identity=self.identity,
+            wm_source_digests=self.wm_source_digests,
             config=self.config,
             schedule=self.schedule.state_dict(),
             policy=self.evaluation_weights(),
@@ -272,12 +276,14 @@ class TrackingCheckpoints:
         started = time.perf_counter()
         state = torch.load(path, weights_only=True, map_location="cpu")
         check_schema(state)
+        normalize_corpus_paths(state.get("identity", {}))
         if state.get("identity") != self.identity:
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."
             )
         if state.get("purpose") != "training":
             raise ValueError("Resume requires a full training checkpoint")
+        sources = wm_source_digests(state)
         sampler = self.env.start_sampler
         self.schedule.validate_state_dict(state["schedule"])
         sampler.validate_state_dict(state["sampler"])
@@ -291,6 +297,7 @@ class TrackingCheckpoints:
             self.learning.ema.load_state_dict(state["ema"])
         self.learner.load_state_dict(state["model"])
         restore_training(self, state)
+        self.wm_source_digests = sources
         self.schedule.load_state_dict(state["schedule"])
         sampler.load_state_dict(state["sampler"])
         self.invalid_transitions = state["invalid_transitions"]
