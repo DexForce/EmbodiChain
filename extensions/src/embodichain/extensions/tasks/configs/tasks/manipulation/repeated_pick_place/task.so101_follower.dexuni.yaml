@@ -23,7 +23,9 @@ max_episode_steps: 2400
 embodiment:
   component: so101_follower
   overrides:
-    init_pos: [0.0, 0.0, 0.08]
+    # Keep both stations in the five-axis arm's pitch plane.
+    init_pos: [0.239, -0.202, 0.08]
+    init_rot: [0.0, 0.0, 90.0]
     init_qpos: [-0.002, -0.02, 0.099, 1.492, 0.047, 0.65]
 light:
   direct:

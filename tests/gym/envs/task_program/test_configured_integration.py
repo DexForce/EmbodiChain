@@ -1249,7 +1249,8 @@ def test_execution_policy_overrides_are_closed_and_use_existing_value_validation
 def test_configured_workbench_program_overrides(filename: str) -> None:
     """Both SO101 deployments calibrate the workbench's three-round program."""
     path = _CONFIG_DIRECTORY / "repeated_pick_place" / filename
-    config = load_config(path)["task_program"]
+    scene = load_config(path)
+    config = scene["task_program"]
     selector = config["program"]
     assert selector["component"] == "task_program/program.workbench.yaml"
     assert config["execution_policy"] == "task_program/execution_policy.so101.yaml"
@@ -1263,6 +1264,14 @@ def test_configured_workbench_program_overrides(filename: str) -> None:
 
     assert program.program_id == workbench.program_id
     assert program.program.count == workbench.program.count == 3
+    # The hinged jaw tilts the TCP. Both stations must be straight ahead
+    # for the five-axis arm to reach them with that tilt.
+    robot = _physical_components(path, scene).config["robot"]
+    assert tuple(robot["init_rot"]) == (0.0, 0.0, 90.0)
+    base_x, base_y, _ = robot["init_pos"]
+    for pose in program.targets["rest_pose"].values:
+        assert pose.position[0] == base_x
+        assert pose.position[1] > base_y
     for name, z in (("drop_pose", 0.0995), ("rest_pose", 0.0925)):
         assert [pose.position for pose in program.targets[name].values] == [
             (0.239, 0.052, z),

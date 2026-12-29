@@ -123,6 +123,12 @@ Both SO101 deployments share `task_program/program.workbench.yaml` and
 `task_program/execution_policy.so101.yaml`. Each deployment sets its placement
 poses and validator thresholds in `task_program.program.overrides`.
 
+The base faces along world +Y. Both cube stations lie straight ahead, 150 mm
+and 254 mm from the base. This lets the five-axis arm pitch the wrist to
+match the tilted grasp of the hinged jaw at either station. Keep the stations
+on this line when moving the workbench. Default uses a 30 mm pre-grasp
+distance to keep the fixed jaw clear during approach. DexUni uses 40 mm.
+
 The SO101 deployments use the integrated fixed and rotating fingers, with an
 independent contact frame and the source `gripper_frame_link` TCP. GraspKit
 generates antipodal candidates for the task's downward approach. The labeler
@@ -130,9 +136,10 @@ tests closure and retention before `PickUp` ranks the reachable poses. Run
 both stages on CUDA.
 
 ```bash
-task=embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.yaml
 embodichain affordance precompute-grasp-cache --gym-config "$task"
-embodichain run-task --gym_config "$task"
+embodichain run-task --gym-config "$task" --device cuda:0 --headless \
+  --renderer no-render --filter-dataset-saving --disable-sensor --max_episodes 1
 ```
 
 For DexUni, set `task` to `task.so101_follower.dexuni.yaml` in the same directory.

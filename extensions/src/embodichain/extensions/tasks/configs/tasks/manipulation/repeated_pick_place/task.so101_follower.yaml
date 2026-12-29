@@ -11,7 +11,9 @@ max_episode_steps: 2400
 embodiment:
   component: so101_follower
   overrides:
-    init_pos: [0.0, 0.0, 0.08]
+    # Keep both stations in the five-axis arm's pitch plane.
+    init_pos: [0.239, -0.202, 0.08]
+    init_rot: [0.0, 0.0, 90.0]
     init_qpos: [-0.002, -0.02, 0.099, 1.492, 0.047, 0.65]
 light:
   direct:
@@ -104,7 +106,8 @@ task_program:
         skill_options:
           pick:
             prefer_least_joint_motion: true
-            pre_grasp_distance: 0.04
+            # Keep the open fixed jaw clear of the cube during the final approach.
+            pre_grasp_distance: 0.03
             approach_alignment_max_angle: 0.0872664626
             lift_height: 0.044
             hand_interp_steps: 20
