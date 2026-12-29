@@ -30,11 +30,11 @@ from typing import Any
 import torch
 
 from embodichain.data_pipeline.datasets.tensor_shards import (
-    _atomic_write,
     _hash,
     _json,
     _map,
 )
+from embodichain.learning.checkpoint import atomic_write
 from .dataset import DaggerDataset, _cat
 from .types import CollectionRequest, ExpertPolicy, PolicyAdapter
 
@@ -274,7 +274,7 @@ class ODSDaggerCollector:
             )
             for k, v in policy.model.state_dict().items()
         }
-        _atomic_write(weights, lambda f: torch.save(state, f))
+        atomic_write(weights, lambda f: torch.save(state, f))
         if weights not in self._snapshot_files:
             self._snapshot_files.append(weights)
         if self.retain_snapshots is not None:
@@ -295,7 +295,7 @@ class ODSDaggerCollector:
             ),
             session_id=self._session_id,
         )
-        _atomic_write(
+        atomic_write(
             self.directory / "request.json", lambda f: f.write(_json(description))
         )
         if self.telemetry:

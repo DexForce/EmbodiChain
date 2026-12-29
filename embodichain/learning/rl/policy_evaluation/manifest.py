@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from embodichain.learning.rl.checkpoint import _atomic_write
+from embodichain.learning.checkpoint import atomic_write
 
 __all__ = ["RUN_MANIFEST_NAME", "RunManifest", "write_run_manifest"]
 
@@ -142,7 +142,7 @@ def write_run_manifest(
     contents = (
         json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     ).encode("utf-8")
-    _atomic_write(path, lambda stream: stream.write(contents))
+    atomic_write(path, lambda stream: stream.write(contents))
     return path
 
 
@@ -153,7 +153,7 @@ def _snapshot_config(source: str | Path, target: Path, name: str) -> str:
     suffix = path.suffix.lower() if path.suffix else ".yaml"
     destination = target / f"{name}{suffix}"
     if path != destination:
-        _atomic_write(destination, lambda stream: stream.write(path.read_bytes()))
+        atomic_write(destination, lambda stream: stream.write(path.read_bytes()))
     return destination.relative_to(target.parent).as_posix()
 
 

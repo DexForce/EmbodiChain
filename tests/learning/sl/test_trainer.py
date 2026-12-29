@@ -193,6 +193,46 @@ def test_optimizer_incompatibility_rejected_before_model_mutation():
             )
 
 
+@pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
+def test_named_optimizer_migration_preserves_legacy_layout_and_rejects_drift():
+    from embodichain.learning.optim import HiddenMuon, bind_parameters
+
+    def learner():
+        model = torch.nn.Sequential(*(torch.nn.Linear(2, 2) for _ in range(3)))
+        optimizer = HiddenMuon([model], torch.optim.Adam(model.parameters()))
+        bind_parameters(model, optimizer)
+        return SupervisedLearner(model, Regression(), optimizer)
+
+    source = learner()
+    source.update(SupervisedBatch(torch.ones(2, 2), torch.zeros(2, 2)))
+    state = source.state_dict()
+    assert state["optimizer_type"] == (
+        "embodichain.extensions.tasks.locomotion.tracking._training.learning.optimizers.HiddenMuon"
+    )
+    target = learner()
+    before = copy.deepcopy(target.state_dict())
+    target.validate_state_dict(state)
+    for field in ("params", "param_names", "betas"):
+        bad = copy.deepcopy(state)
+        group = bad["optimizer"]["param_groups"][1]
+        group[field] = group[field][::-1]
+        with pytest.raises(ValueError, match="optimizer"):
+            target.load_state_dict(bad)
+    torch.testing.assert_close(target.model.state_dict(), before["model"])
+    assert target.num_updates == 0 and not target.optimizer.state
+    target.load_state_dict(state)
+    torch.testing.assert_close(target.model.state_dict(), state["model"])
+    torch.testing.assert_close(
+        target.optimizer.state_dict()["state"], state["optimizer"]["state"]
+    )
+    assert target.num_updates == 1
+    target.validate_state_dict(
+        dict(state, optimizer_type="embodichain.learning.optim.muon.HiddenMuon")
+    )
+    with pytest.raises(ValueError, match="optimizer type"):
+        target.validate_state_dict(dict(state, optimizer_type="other.HiddenMuon"))
+
+
 def test_source_identity_retains_key_and_container_types():
     value = torch.ones(2, 1)
     trees = [{1: value}, {"1": value}, (value,), [value]]

@@ -28,7 +28,8 @@ import torch
 import yaml
 
 from embodichain.learning.rl.algo import build_algo
-from embodichain.learning.rl.checkpoint import _atomic_write, _resolve_resume
+from embodichain.learning.checkpoint import atomic_write
+from embodichain.learning.rl.checkpoint import _resolve_resume
 from embodichain.learning.rl.policies import ActorCritic
 from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
 from embodichain.learning.rl.train import (
@@ -596,7 +597,7 @@ def test_deleted_run_artifact_fails_before_write_or_final_reuse(
     def unexpected_write(*args, **kwargs):
         pytest.fail("Missing artifacts must be detected before writing a checkpoint")
 
-    monkeypatch.setattr(checkpoints, "_atomic_write", unexpected_write)
+    monkeypatch.setattr(checkpoints, "atomic_write", unexpected_write)
     with pytest.raises(FileNotFoundError) as failure:
         if operation == "periodic":
             trainer.train(64)
@@ -687,7 +688,7 @@ def test_periodic_saves_reuse_frozen_configs_and_final_checkpoint(
     config_path = tmp_path / "train.yaml"
     config_path.write_text(yaml.safe_dump(config))
     collect = Trainer._collect_rollout
-    atomic_write = training._atomic_write
+    atomic_write = training.atomic_write
     snapshot_writes = []
     checkpoint_writes = []
     save = Trainer.save_checkpoint
@@ -705,7 +706,7 @@ def test_periodic_saves_reuse_frozen_configs_and_final_checkpoint(
         checkpoint_writes.append(self.num_updates)
         return save(self, path)
 
-    monkeypatch.setattr(training, "_atomic_write", record_snapshot)
+    monkeypatch.setattr(training, "atomic_write", record_snapshot)
     monkeypatch.setattr(Trainer, "_collect_rollout", remove_source_after_first_update)
     monkeypatch.setattr(Trainer, "save_checkpoint", record_checkpoint)
     result = train_from_config(str(config_path))
@@ -756,7 +757,7 @@ def test_atomic_write_preserves_previous_contents_on_error(tmp_path):
         raise OSError("injected failure")
 
     with pytest.raises(OSError, match="injected"):
-        _atomic_write(path, broken)
+        atomic_write(path, broken)
     assert path.read_bytes() == b"complete"
     assert list(tmp_path.iterdir()) == [path]
 

@@ -28,7 +28,7 @@ from torch import nn
 from embodichain.utils import configclass
 from embodichain.learning.sl import SupervisedLearner
 from embodichain.learning.sl.types import SupervisedTrainingState
-from embodichain.data_pipeline.datasets.tensor_shards import _atomic_write
+from embodichain.learning.checkpoint import atomic_write, capture_rng, restore_rng
 from .types import (
     BetaScheduleCfg,
     CollectionRequest,
@@ -40,8 +40,6 @@ from .phases import DaggerPhaseController
 from .trainer import (
     _collector_lifetime,
     _RecentHistorySampler,
-    _rng_state,
-    _restore_rng,
     _training_states,
     _state_types,
 )
@@ -171,7 +169,7 @@ class StreamingDaggerTrainer:
 
         def publish() -> None:
             nonlocal version, schedule_round, boundary, collecting_phase
-            rng = _rng_state()
+            rng = capture_rng()
             try:
                 policy = snapshot()
                 request = CollectionRequest(
@@ -190,7 +188,7 @@ class StreamingDaggerTrainer:
                     self.phase_controller.record_policy_version(request.policy_version)
                     collecting_phase = self.phase_controller.state_dict()["phase"]
             finally:
-                _restore_rng(rng)
+                restore_rng(rng)
             version += 1
             schedule_round += 1
             boundary = self.learner.num_updates
@@ -271,7 +269,7 @@ class StreamingDaggerTrainer:
                 for name, component in self.training_states.items()
             }
         path = self.output / "streaming.pt"
-        _atomic_write(path, lambda f: torch.save(state, f))
+        atomic_write(path, lambda f: torch.save(state, f))
         return dict(
             updates=self.learner.num_updates - started,
             samples=view.size,
