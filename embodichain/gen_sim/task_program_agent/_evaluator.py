@@ -867,6 +867,19 @@ def run_reset_sanity_probe(
     return report
 
 
+def _execution_completed(episode: Mapping[str, Any]) -> bool:
+    """Count a finished execution before the final gate, never as acceptance."""
+    if episode.get("completed") is True:
+        return True
+    eligible = episode.get("execution_eligible")
+    return (
+        episode.get("terminal_reason") == "task_incomplete"
+        and isinstance(eligible, (list, tuple))
+        and bool(eligible)
+        and all(flag is True for flag in eligible)
+    )
+
+
 def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | None:
     """Parse structured failure metadata from ``Failed demo trace:`` lines in a CLI log."""
     if log_path is None or not log_path.is_file():
@@ -940,6 +953,7 @@ def _extract_failed_trace_summary(log_path: Path | None) -> dict[str, Any] | Non
     out: dict[str, Any] = {
         "has_trajectory": False,
         "completed": bool(trace.get("completed", False)),
+        "execution_completed": _execution_completed(trace),
         "success": False,
         "terminal_reason": trace.get("terminal_reason") or trace.get("failure_reason"),
         "segments_total": len(segments),
@@ -1038,6 +1052,7 @@ def inspect_trajectory(
         "episode_uuid": row.get("episode_uuid"),
         "program_hash": row.get("program_hash"),
         "completed": bool(row.get("completed", False)),
+        "execution_completed": _execution_completed(row),
         "success": bool(row.get("success", False)),
         "terminal_reason": row.get("terminal_reason"),
         "segments_total": len(segments),
@@ -2326,7 +2341,9 @@ class SimBridge:
                     summary, passed = self._summarize_stock(
                         run_dir=run_dir, log_path=log_path, rc=rc, seed=target_seed
                     )
-                    self.stats["last_stock_completed"] = bool(summary.get("completed"))
+                    self.stats["last_stock_completed"] = bool(
+                        summary.get("execution_completed")
+                    )
                     self.stats["last_stock_passed"] = passed
                     if passed and summary.get("trajectory_file"):
                         self._passed_stock_cache[

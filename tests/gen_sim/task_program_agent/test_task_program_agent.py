@@ -674,6 +674,26 @@ def test_stock_success_does_not_override_frozen_rules(
     assert not evaluator._seed_passed(returncode=1, seed=17, traj=traj)
 
 
+@pytest.mark.parametrize(
+    "eligible,finished", [([True], True), ([False], False), ([], False)]
+)
+def test_final_rejection_counts_execution_but_never_qualifies(
+    tmp_path: Path, eligible: list[bool], finished: bool
+) -> None:
+    trace = {
+        "completed": False,
+        "terminal_reason": "task_incomplete",
+        "execution_eligible": eligible,
+        "segments": [{"name": "place", "success": True}],
+    }
+    log = tmp_path / "stock.log"
+    log.write_text("Failed demo trace: " + json.dumps(trace))
+    result = evaluator.inspect_trajectory(tmp_path, log_path=log)
+    assert result["execution_completed"] is finished
+    assert not result["completed"] and not result["success"]
+    assert not evaluator._seed_passed(returncode=0, seed=0, traj=result)
+
+
 def test_failed_trace_retains_first_planning_error(tmp_path: Path) -> None:
     attempt = {
         "planner_diagnostics": {"backend": "toppra", "messages": ["unreachable"]}

@@ -147,7 +147,11 @@ def test_multi_seed_report_includes_all_repeats_and_measured_completions(
                 dict(
                     seed=42,
                     wall_s=1,
-                    trajectory=dict(completed=completed, initial_state_sha256="a"),
+                    trajectory=dict(
+                        completed=passed,
+                        execution_completed=completed,
+                        initial_state_sha256="a",
+                    ),
                 )
             ],
         )

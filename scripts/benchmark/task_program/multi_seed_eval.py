@@ -155,7 +155,8 @@ def _run_one_mode(
         "peak_active_workers": report["peak_active_workers"],
         "passed_count": report["passed_count"],
         "completed_episodes": sum(
-            row["trajectory"].get("completed") is True for row in report["results"]
+            row["trajectory"].get("execution_completed") is True
+            for row in report["results"]
         ),
         "total_count": report["total_count"],
         "success_rate": round(
@@ -454,7 +455,8 @@ def run_all_benchmarks() -> None:
         leaderboard_rows=leaderboard_rows,
         notes=[
             f"Source deployment bundle: {args.source_run}",
-            "Success and completion include all measured repeats. Seed IDs do not guarantee distinct layouts; diversity counts describe the first repeat.",
+            "Completion counts finished executions, including final-gate rejections with pre-gate evidence. Only accepted episodes pass. Both counts cover all measured repeats.",
+            "Seed IDs do not guarantee distinct layouts; diversity counts describe the first repeat.",
             f"Host: {os.cpu_count()} logical CPUs, repeats={args.repeats}, launch_stagger_s={args.launch_stagger}.",
             "cpu_delta_mb is parent-process retained RSS delta. Host RAM readings describe available headroom, not process peak usage. GPU allocation statistics inside child processes are unavailable.",
             "Warm trials share pre-compiled DexSim/CUDA/Warp/URDF caches via O(1) hardlink hydration; cold trials measure first-call compile+eval.",

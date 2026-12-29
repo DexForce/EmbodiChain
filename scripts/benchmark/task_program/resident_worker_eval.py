@@ -502,6 +502,7 @@ def main() -> int:
         f"Host: {platform.node()} ({platform.platform()}), CPU count={psutil.cpu_count(logical=True)}, total RAM={psutil.virtual_memory().total / (1024**3):.1f} GiB.",
         f"Repeats per steady-state mode: {args.repeats}; resident worker boot time amortized once per session.",
         "Success rate uses full stock verdicts on seed 0 only, including trajectory and frozen acceptance checks. Warmup, diagnostics, resume and the development gate (0, 101, 202) are excluded. This is not independent qualification.",
+        "Completed episodes include finished stock executions with a final rejection when the trace explicitly confirms pre-gate eligibility. They do not count as passes.",
         "N/A: sandbox process RSS deltas and GPU allocator deltas/peaks are not instrumented. Minimum available host RAM and free VRAM snapshots are headroom, not process usage.",
         "Resident worker isolates JSON-RPC over a duplicated stdout FD so DexSim C++ logs never corrupt RPC framing.",
         "Segment-checkpoint resume is strictly diagnostic-only (is_full_stock_qualification=False); full segment-0 runs and independent cold bwrap evaluation remain mandatory.",
