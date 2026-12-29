@@ -136,15 +136,30 @@ class OnlineModelBasedSchedule:
             "model_updates",
             "policy_updates",
         ):
-            if not isinstance(state[key], int) or state[key] < 0:
+            if type(state[key]) is not int or state[key] < 0:
                 raise ValueError(
                     "Online schedule counters must be nonnegative integers."
                 )
+        # Prefill spends no credit. Each completed cycle consumes one unit and
+        # commits its entire fit budget, even if the actor skips its step.
+        warmup = state["warmup_updates"]
+        cycles = state["policy_updates"]
+        credit = state["credit"]
         if (
-            not 0 <= state["credit"] < 1
-            or state["warmup_updates"] > self.cfg.warmup_updates
+            type(credit) not in (int, float)
+            or not 0 <= credit < 1
+            or warmup > self.cfg.warmup_updates
+            or (state["iterations"] and warmup != self.cfg.warmup_updates)
+            or state["model_updates"]
+            != warmup + cycles * self.cfg.model_updates_per_cycle
+            or not math.isclose(
+                cycles + credit,
+                state["iterations"] * self.cfg.updates_per_collect,
+                rel_tol=1e-10,
+                abs_tol=1e-9,
+            )
         ):
-            raise ValueError("Invalid online schedule credit or warmup progress.")
+            raise ValueError("Inconsistent online schedule credit or update counts.")
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         """Restore completed update counters and fractional scheduling credit."""

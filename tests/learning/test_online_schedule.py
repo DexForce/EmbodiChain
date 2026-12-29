@@ -54,7 +54,17 @@ def test_prefill_warmup_and_resumed_fractional_update_credit():
     schedule.step(collect, model, policy)
     assert events == ["collect", "model", "model", "collect", "collect"]
     restored = OnlineModelBasedSchedule(schedule.cfg)
-    restored.load_state_dict(schedule.state_dict())
+    saved = schedule.state_dict()
+    before = restored.state_dict()
+    for changes in (
+        {"credit": 0.0},
+        {"model_updates": 3},
+        {"warmup_updates": 1, "model_updates": 1},
+    ):
+        with pytest.raises(ValueError, match="schedule"):
+            restored.load_state_dict({**saved, **changes})
+        assert restored.state_dict() == before
+    restored.load_state_dict(saved)
     events.clear()
     for _ in range(3):
         restored.step(collect, model, policy)

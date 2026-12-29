@@ -193,6 +193,26 @@ def test_optimizer_incompatibility_rejected_before_model_mutation():
             )
 
 
+def test_adam_checkpoint_allows_lazy_parameters_but_requires_initialized_moments():
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.AdamW(model.parameters(), amsgrad=True)
+    learner = SupervisedLearner(model, Regression(), optimizer)
+    model.weight.grad = torch.ones_like(model.weight)
+    optimizer.step()
+    saved = copy.deepcopy(learner.state_dict())
+    # The bias has no gradients yet. Older Adam checkpoints store a numeric step.
+    weight, bias = saved["optimizer"]["param_groups"][0]["params"]
+    slots = saved["optimizer"]["state"][weight]
+    assert bias not in saved["optimizer"]["state"]
+    slots["step"] = 1
+    learner.validate_state_dict(saved)
+    for key in ("step", "exp_avg", "exp_avg_sq", "max_exp_avg_sq"):
+        item = slots.pop(key)
+        with pytest.raises(ValueError, match=key):
+            learner.validate_state_dict(saved)
+        slots[key] = item
+
+
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
 def test_named_optimizer_migration_preserves_legacy_layout_and_rejects_drift():
     from embodichain.learning.optim import HiddenMuon, bind_parameters
@@ -218,6 +238,11 @@ def test_named_optimizer_migration_preserves_legacy_layout_and_rejects_drift():
         group[field] = group[field][::-1]
         with pytest.raises(ValueError, match="optimizer"):
             target.load_state_dict(bad)
+    bad = copy.deepcopy(state)
+    index = bad["optimizer"]["param_groups"][1]["params"][0]
+    del bad["optimizer"]["state"][index]["exp_avg_sq"]
+    with pytest.raises(ValueError, match="exp_avg_sq"):
+        target.load_state_dict(bad)
     torch.testing.assert_close(target.model.state_dict(), before["model"])
     assert target.num_updates == 0 and not target.optimizer.state
     target.load_state_dict(state)

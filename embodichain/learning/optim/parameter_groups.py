@@ -12,6 +12,8 @@ from typing import Any
 import torch
 from torch import nn
 
+from .muon import HiddenMuon
+
 __all__ = ["bind_parameters", "validate_parameter_groups"]
 
 
@@ -50,18 +52,33 @@ def validate_parameter_groups(
     ):
         if any(saved.get(key) != actual.get(key) for key in ("params", "param_names")):
             raise ValueError("Incompatible optimizer parameter layout")
-        if "param_names" not in actual:
+        # HiddenMuon owns one native Muon group and one native Adam group.
+        # Other optimizers can have their own slot layouts, even with betas.
+        adam = type(optimizer) in (torch.optim.Adam, torch.optim.AdamW) or (
+            type(optimizer) is HiddenMuon and "betas" in actual
+        )
+        if not adam and "param_names" not in actual:
             continue
-        if "lr" not in saved:
-            raise ValueError("Missing optimizer parameter lr")
+        required = {"step", "exp_avg", "exp_avg_sq"}
+        if actual.get("amsgrad"):
+            required.add("max_exp_avg_sq")
         for index, parameter in zip(actual["params"], live["params"], strict=True):
             slots = state["state"].get(index, {})
+            if not isinstance(slots, Mapping):
+                raise ValueError("Incompatible optimizer parameter state")
+            # Adam allocates moments lazily when a parameter first gets a gradient.
+            if adam and slots and (missing := required - slots.keys()):
+                raise ValueError(f"Missing Adam optimizer state: {sorted(missing)}")
             for name in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq", "momentum_buffer"):
                 if name in slots and (
                     not isinstance(slots[name], torch.Tensor)
                     or slots[name].shape != parameter.shape
                 ):
                     raise ValueError(f"Incompatible optimizer state shape for {name}")
+        if "param_names" not in actual:
+            continue
+        if "lr" not in saved:
+            raise ValueError("Missing optimizer parameter lr")
         for key in (saved.keys() | actual.keys()) - {
             "params",
             "param_names",
