@@ -244,6 +244,12 @@ class NewtonPhysicsBackend(PhysicsBackend):
             manager, "_has_deformable_runtime_control", False
         )
 
+    def _has_plasticity(self) -> bool:
+        return any(
+            getattr(obj, "has_plasticity", False) is True
+            for obj in getattr(self._manager, "_deformable_objects", {}).values()
+        )
+
     def _prepare_scene_build(self) -> None:
         """Seed declared articulation poses before DexSim resolves attachment anchors."""
         manager = self._manager
@@ -257,6 +263,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
         if (
             not cables
             and not self._has_deformable_connections()
+            and not self._has_plasticity()
             and self.solver_type != "dexunicha"
         ):
             return
@@ -323,7 +330,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
     def _reset_scene_state(
         self, env_ids: Sequence[int] | None, excluded_uids: set[str]
     ) -> list[int] | None:
-        """Restore complete selected physical worlds, including solver history."""
+        """Restore world history or an explicitly isolated set of material objects."""
         from dexsim.engine.newton_physics.backend_registry import get_newton_backend
 
         manager = self._manager
@@ -332,10 +339,62 @@ class NewtonPhysicsBackend(PhysicsBackend):
         cha = (
             getattr(backend, "solver_type", self._configured_solver_type) == "dexunicha"
         )
-        if mjmpm or cha or self._has_deformable_connections():
+        plastic = self._has_plasticity()
+        cables = getattr(manager, "_cable_objects", {})
+        if excluded_uids and not mjmpm and self._has_deformable_connections():
+            connections = set(getattr(manager, "_deformable_controls", {}))
+            connections.update(
+                item.name
+                for item in getattr(
+                    manager._spawn_scene.builder.scene_desc, "attachments", ()
+                )
+            )
+            if excluded_uids.intersection(connections):
+                raise NotImplementedError(
+                    "Deformable attachments and controls cannot be excluded "
+                    "independently of their owners."
+                )
+        if excluded_uids and (plastic or cables):
+            # Replay can keep the robot and background while resetting just
+            # the active material objects. Never widen a partial request.
+            materials = {**manager._deformable_objects, **cables}
+            rigid = (
+                set(manager._robots)
+                | set(manager._articulations)
+                | set(manager._rigid_objects)
+                | set(manager._rigid_object_groups)
+            )
+            selected = materials.keys() - excluded_uids
+            physical_exclusions = excluded_uids.intersection(rigid | materials.keys())
+            if (
+                physical_exclusions
+                and selected
+                and not (rigid - excluded_uids)
+                and not mjmpm
+            ):
+                from ..common import _validated_env_ids
+
+                ids = _validated_env_ids(env_ids, manager.num_envs)
+                if not ids:
+                    return []
+                scene = manager.spawn_result
+                if scene is None:
+                    raise RuntimeError("Object reset requires a prepared Spawn scene.")
+                scene.reset_objects(
+                    [
+                        materials[uid]._entities[i]
+                        for uid in materials
+                        if uid in selected
+                        for i in ids
+                    ]
+                )
+                for uid in selected.intersection(manager._deformable_objects):
+                    materials[uid].restore_visual_material(env_ids=ids)
+                return ids
+        if mjmpm or cha or plastic or self._has_deformable_connections():
             import torch
 
-            owner = "Deformable connection"
+            owner = "Plasticity" if plastic else "Deformable connection"
             if cha:
                 owner = "DexUniCHA"
             elif mjmpm:
@@ -346,19 +405,12 @@ class NewtonPhysicsBackend(PhysicsBackend):
                 raise RuntimeError(f"{owner} reset requires a prepared Spawn scene.")
             physical = (
                 set(manager._deformable_objects)
+                | set(cables)
                 | set(manager._robots)
                 | set(manager._articulations)
                 | set(manager._rigid_objects)
                 | set(manager._rigid_object_groups)
             )
-            if excluded_uids and not mjmpm:
-                physical.update(
-                    item.name
-                    for item in getattr(
-                        manager._spawn_scene.builder.scene_desc, "attachments", ()
-                    )
-                )
-                physical.update(getattr(manager, "_deformable_controls", {}))
             if excluded_uids.intersection(physical):
                 raise NotImplementedError(
                     f"{owner} episode reset owns the complete selected arena."
@@ -383,7 +435,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                     else [manager._spawn_scene.arena_names[i] for i in ids]
                 )
                 result.reset(arenas=names, reset_clock=False)
-                if cha:
+                if cha or plastic:
                     for rigid in manager._rigid_objects.values():
                         rigid._reset_appearance(ids)
                         rigid._restore_default_physical_properties(ids)
@@ -396,7 +448,7 @@ class NewtonPhysicsBackend(PhysicsBackend):
                         controls[env_id].prepare_episode_reset(tuple(ids))()
                 # Explicit state writes can change the Newton model's joint
                 # defaults. Composed mounts retain their model-owned FK pose.
-                restore_joints = mjmpm or cha
+                restore_joints = mjmpm or cha or plastic
                 for articulation in (
                     *manager._robots.values(),
                     *manager._articulations.values(),
@@ -426,7 +478,6 @@ class NewtonPhysicsBackend(PhysicsBackend):
                             qf=zeros,
                         )
             return ids
-        cables = getattr(manager, "_cable_objects", {})
         if not cables:
             return None
         physical_uids = (

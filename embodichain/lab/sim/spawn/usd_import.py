@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
-from dataclasses import dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -29,11 +29,11 @@ import numpy as np
 from dexsim.spawn import (
     ArticulationDesc,
     CableDesc,
-    ClothDesc,
+    TriangleSurfaceBodyDesc,
     LinkDesc,
     MeshObjectDesc,
     SceneDesc,
-    SoftBodyDesc,
+    TetrahedralBodyDesc,
 )
 from dexsim.types import ActorType
 
@@ -70,6 +70,7 @@ from embodichain.lab.sim.sensors import Camera, CameraCfg, StereoCamera, StereoC
 from embodichain.lab.sim.sensors.registry import _resolve_sensor_factory
 from .descriptors import (
     _cable_contact_spec,
+    _cable_physics_desc,
     _compile_newton_collision,
     _pose_from_cfg,
     _required_uid,
@@ -132,19 +133,20 @@ def _usd_cable_cfg(
     attrs = overrides.get("attrs", {})
     if not isinstance(attrs, Mapping):
         raise TypeError("USD cable attrs must be a sparse mapping.")
-    parsed_physics = {
-        item.name: getattr(descriptor.physics, item.name)
-        for item in fields(descriptor.physics)
-    }
+    parsed_physics = asdict(descriptor.physics)
+    if parsed_physics["plasticity"] is not None and isinstance(
+        attrs.get("plasticity"), Mapping
+    ):
+        attrs = {
+            **attrs,
+            "plasticity": {**parsed_physics["plasticity"], **attrs["plasticity"]},
+        }
     physics_cfg = CablePhysicsCfg(**{**parsed_physics, **attrs})
     if overrides:
         if "uid" in overrides:
             descriptor.name = _required_uid(overrides["uid"], "Cable object")
         # Preserve the difference between an omitted coefficient and an explicit zero/None.
-        descriptor.physics = replace(
-            descriptor.physics,
-            **{key: attrs[key] for key in attrs.keys() & parsed_physics.keys()},
-        )
+        descriptor.physics = _cable_physics_desc(physics_cfg)
         contact = _cable_contact_spec(physics_cfg)
         descriptor.collision = _overlay_optional_properties(
             descriptor.collision,
@@ -340,7 +342,7 @@ def _compile_usd_import(
     unsupported_particles = [
         type(item).__name__
         for item in source.particle_sets
-        if not isinstance(item, (SoftBodyDesc, ClothDesc))
+        if not isinstance(item, (TetrahedralBodyDesc, TriangleSurfaceBodyDesc))
     ]
     if unsupported_particles:
         raise NotImplementedError(
@@ -459,8 +461,8 @@ def _compile_usd_import(
         configured = asset_cfgs.get(source_path)
         legacy_robot = robot_cfgs.get(source_path)
         is_articulation = isinstance(descriptor, ArticulationDesc)
-        is_soft = isinstance(descriptor, SoftBodyDesc)
-        is_cloth = isinstance(descriptor, ClothDesc)
+        is_soft = isinstance(descriptor, TetrahedralBodyDesc)
+        is_cloth = isinstance(descriptor, TriangleSurfaceBodyDesc)
         is_deformable = is_soft or is_cloth
         if is_deformable and (physics_backend != "newton" or device_type != "cuda"):
             raise NotImplementedError(
@@ -507,7 +509,13 @@ def _compile_usd_import(
             )
             continue
         if configured is not None and not isinstance(
-            descriptor, (MeshObjectDesc, ArticulationDesc, SoftBodyDesc, ClothDesc)
+            descriptor,
+            (
+                MeshObjectDesc,
+                ArticulationDesc,
+                TetrahedralBodyDesc,
+                TriangleSurfaceBodyDesc,
+            ),
         ):
             raise ValueError(
                 f"USD configuration type does not match source entity {source_path}."
@@ -853,7 +861,7 @@ def _compile_usd_import(
                 rigid_renames.get(name, name) for name in source.newton.body_order
             ]
         for equality in source.newton.equalities:
-            if equality.equality_type == 1:
+            if equality.equality_type in (0, 1):
                 equality.object1 = rigid_renames.get(equality.object1, equality.object1)
                 equality.object2 = rigid_renames.get(equality.object2, equality.object2)
     source.rigid_collision_filter_pairs = [

@@ -17,20 +17,14 @@ task_program:
               - [1.0, 0.0, 0.0]
               - [0.0, 1.0, 0.0]
   execution_policy:
-    component: ../../../../components/execution_policies/trajectory_open_loop_dual_arm_manipulation.yaml
+    component: trajectory_open_loop_dual_arm_manipulation
     overrides:
       motion:
         sample_count: 160
       recovery:
         goal_rotation_threshold: 3.141592653589793
 embodiment:
-  component: ../../../../components/embodiments/dual_ur5_dh_pgi_140_80.yaml
+  component: dual_ur5_dh_pgi_140_80
   overrides:
-    init_pos:
-    - 1.683
-    - 0.0
-    - 0.4525
-    init_rot:
-    - 0.0
-    - 0.0
-    - -90.0
+    init_pos: [1.683, 0.0, 0.4525]
+    init_rot: [0.0, 0.0, -90.0]

@@ -837,7 +837,7 @@ wheels = [
 
 [[package]]
 name = "dexsim-engine"
-version = "0.7.0"
+version = "0.7.1rc1"
 source = { registry = "http://pyp.open3dv.site:2345/simple/" }
 dependencies = [
     { name = "coacd" },
@@ -886,8 +886,8 @@ dependencies = [
     { name = "zstandard" },
 ]
 wheels = [
-    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0-cp311-cp311-manylinux_2_31_x86_64.whl", hash = "sha256:17b1929cb86d3b1595b5c6811896202b4052ee286b778679e4825270f4b9ef45" },
-    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.0-cp312-cp312-manylinux_2_31_x86_64.whl", hash = "sha256:41973b06be73e5ea09ea1a48b6d62b01a3a396f72b151a73be20dbda79bc5956" },
+    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp311-cp311-manylinux_2_31_x86_64.whl", hash = "sha256:a84463f339b347eec20bfc3d1f9089c6c7030d05f7885c3bd4bf41c0e299113b" },
+    { url = "http://pyp.open3dv.site:2345/packages/dexsim_engine-0.7.1rc1-cp312-cp312-manylinux_2_31_x86_64.whl", hash = "sha256:28e40ba044b1f7994dbce1ffac2cdf86760987b8b4f8e859a175b5812c4fe769" },
 ]
 
 [[package]]
@@ -1110,7 +1110,7 @@ requires-dist = [
     { name = "casadi" },
     { name = "colorama", marker = "extra == 'policy-deploy'", specifier = ">=0.4.6" },
     { name = "datasets", marker = "python_full_version >= '3.12' and extra == 'learning'", specifier = ">=5.0.1" },
-    { name = "dexsim-engine", specifier = "==0.7.0", index = "http://pyp.open3dv.site:2345/simple/" },
+    { name = "dexsim-engine", specifier = "==0.7.1rc1", index = "http://pyp.open3dv.site:2345/simple/" },
     { name = "einops", marker = "extra == 'rigidformer'", specifier = ">=0.8.1" },
     { name = "embodichain", extras = ["gensim", "geometry", "learning", "mcp", "policy-deploy", "rigidformer"], marker = "extra == 'all'", editable = "." },
     { name = "fsspec", marker = "python_full_version >= '3.12'", specifier = ">=2026.6.0" },

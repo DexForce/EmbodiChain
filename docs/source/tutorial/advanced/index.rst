@@ -7,9 +7,10 @@ Advanced physics
 ----------------
 
 Start with :doc:`a rigid ball and cloth <../basics/cloth_contact>` for a
-first contact experiment. The cloth and soft-body lessons below use VBD
-particle settings in DexUni's composed kernel. Choose DexUniCHA to study
-directional cloth materials and full surface contact.
+first contact experiment. Build a cloth mesh and a soft volume with
+DexUni's composed kernel, then measure how much of an imprint remains
+after a die lifts away. Choose DexUniCHA to study directional cloth
+materials and full surface contact.
 
 .. toctree::
    :maxdepth: 1
@@ -17,6 +18,7 @@ directional cloth materials and full surface contact.
    Attach and release rigid bodies <../rigid_constraint>
    Build a cloth mesh <../create_cloth>
    Simulate a soft volume <../create_softbody>
+   Measure plastic deformation <plasticity>
    Cloth and gel with DexUniCHA <multiphysics>
    Build a custom Newton solver <../simple_newton_solver>
 

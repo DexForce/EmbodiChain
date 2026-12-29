@@ -1,8 +1,5 @@
 program_id: robotwin_place_a2b_right
-instruction: Use the right arm only. Pick up the orange-brown box with round green logos on the table right of the
-  middle and place it on the table to the right of the Rubik's cube that lies left of the middle, farther from the
-  robot. Then release it.
-targets: {}
+instruction: Use the right arm only. Pick up the orange-brown box with round green logos on the table right of the middle and place it on the table to the right of the Rubik's cube that lies left of the middle, farther from the robot. Then release it.
 program:
 - segment: pick_box
   steps:

@@ -80,10 +80,45 @@ def test_scalar_layout_mapping() -> None:
             _select_dofs(layout, invalid)
 
 
+def test_ik_projects_results_by_dof_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An unselected multi-DOF joint still occupies its full solution span."""
+    from dexsim.kit.mcp import dispatch
+    from dexsim.scene import JointDofLayout
+    from embodichain.lab.sim.dexsim_session import ik
+
+    scene = Mock(topology_revision=4)
+    scene.get_articulation.return_value.joint_dof_layout = [
+        JointDofLayout("base", 0, 6, "translation_rotation_vector"),
+        JointDofLayout("hinge", 6, 1, "angle"),
+        JointDofLayout("slide", 7, 1, "translation"),
+    ]
+    cfg = Mock(control_parts={"arm": ["slide", "hinge"]})
+    monkeypatch.setattr(ik, "resolve_robot_cfg", Mock(return_value=cfg))
+    native = {
+        "joint_names": ["base", "hinge", "slide"],
+        "results": [{"reachable": True, "qpos": [0.0] * 6 + [0.1, 0.2]}],
+    }
+    monkeypatch.setattr(dispatch, "run", Mock(return_value=native))
+    result = ik.run(
+        Mock(scene=scene),
+        object_ref="robot",
+        robot_cfg="test",
+        control_part="arm",
+        end_link="tool",
+        targets=[{"position": [0, 0, 0]}],
+    )
+    assert result["joint_names"] == ["slide", "hinge"]
+    assert result["units"] == ["m", "rad"]
+    assert result["results"] == [{"reachable": True, "qpos": [0.2, 0.1]}]
+
+
 @pytest.mark.gpu
-@pytest.mark.parametrize("backend", ["dexsim", "newton"])
+@pytest.mark.parametrize(
+    "backend,solver",
+    [("dexsim", None), ("newton", "mujoco_warp"), ("newton", "dexuni")],
+)
 def test_attach_two_ur5_and_reconnect(
-    tmp_path: Path, backend: str, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, backend: str, solver: str | None, caplog: pytest.LogCaptureFixture
 ) -> None:
     pytest.importorskip("mcp.server.mcpserver")
     import mcp
@@ -91,10 +126,16 @@ def test_attach_two_ur5_and_reconnect(
     from embodichain.data import get_data_path
 
     urdf = Path(get_data_path("UniversalRobots/UR5/UR5.urdf"))
+    options: dict[str, Any] = {"solver": solver} if solver else {}
+    if solver == "dexuni":
+        options["dexuni_options"] = {
+            "coupling": "two_way",
+            "mujoco_articulation_paths": ["ur5_a", "ur5_b"],
+        }
     session = Session.create(
         directory=tmp_path,
         backend=backend,
-        **({"solver": "mujoco_warp"} if backend == "newton" else {}),
+        **options,
         device="cuda:0",
         headless=True,
         asset_root=str(urdf.parent),
@@ -147,7 +188,11 @@ def test_attach_two_ur5_and_reconnect(
                 assert health.structured_content["session_id"] == session.session_id
                 assert health.structured_content["host_state"] in ("idle", "busy")
             else:
-                assert set(tools) == {"embodichain_get_robot_state"}
+                assert set(tools) == {
+                    "embodichain_get_robot_state",
+                    "embodichain_solve_ik",
+                }
+            assert tools["embodichain_solve_ik"].annotations.read_only_hint
             tool = tools["embodichain_get_robot_state"]
             assert tool.annotations.read_only_hint
             assert "qvel" in tool.output_schema["required"]
@@ -157,6 +202,36 @@ def test_attach_two_ur5_and_reconnect(
                 control_part="arm",
                 object_ref="ur5_b",
             )
+            current_pose = native(
+                "articulation.solve_fk",
+                object_ref="ur5_b",
+                end_link="wrist_3_link",
+                joint_names=arm,
+                qpos=[expected["joint_position"]],
+            )["results"][0]["pose"]
+            ik = await client.call_tool(
+                "embodichain_solve_ik",
+                {
+                    **args,
+                    "end_link": "wrist_3_link",
+                    "restarts": 0,
+                    "targets": [
+                        {"pose": current_pose},
+                        {
+                            "position": [20.0, 20.0, 20.0],
+                            "rotation_euler_deg": [0.0, 0.0, 0.0],
+                        },
+                    ],
+                },
+            )
+            assert not ik.is_error, ik.content
+            assert ik.structured_content["joint_names"] == arm
+            assert ik.structured_content["pose_frame"] == "arena"
+            here, distant = ik.structured_content["results"]
+            assert here["reachable"] is True
+            assert here["position_error"] <= 0.002
+            assert here["rotation_error_deg"] <= 1.0
+            assert distant["reachable"] is False
             error = await client.call_tool(tool.name, {**args, "object_ref": "missing"})
             assert error.is_error
             for _ in range(2):
@@ -227,7 +302,12 @@ def test_attach_two_ur5_and_reconnect(
         assert updated["joint_velocity"] == pytest.approx(vel_b)
         asyncio.run(read_b(updated, catalog=True))
         after = native("articulation.get_state", object_ref="ur5_b", joint_names=arm)
-        for signal in ("joint_position", "joint_velocity"):
+        for signal in (
+            "joint_position",
+            "joint_velocity",
+            "joint_target_position",
+            "joint_target_velocity",
+        ):
             assert after[signal] == pytest.approx(updated[signal])
         final = native("articulation.get_state", object_ref="ur5_a", joint_names=arm)
         assert final["step_index"] == initial["step_index"]

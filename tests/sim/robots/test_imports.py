@@ -145,7 +145,7 @@ if module.startswith("embodichain.extensions.robots") or module == "embodichain.
 """
     root = Path(__file__).resolve().parents[3]
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join((str(root), str(root / "extensions" / "src")))
     result = subprocess.run(
         [sys.executable, "-c", script, first_module],
         cwd=root,

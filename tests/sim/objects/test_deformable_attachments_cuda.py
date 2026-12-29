@@ -32,6 +32,9 @@ import torch
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.cfg import (
     ArticulationCfg,
+    ClothPlasticityCfg,
+    SurfaceDeformablePhysicsCfg,
+    SurfaceElementPropertiesCfg,
     DeformableAttachmentCfg,
     MassPropertiesCfg,
     NewtonCollisionPropertiesCfg,
@@ -200,6 +203,9 @@ def _check_controls(graph: bool) -> None:
                 model=TriangleSurfaceModelCfg(
                     shape=MeshCfg(vertices=points, triangles=[[0, 1, 2], [3, 4, 5]]),
                     particle_masses=0.02,
+                    attrs=SurfaceDeformablePhysicsCfg(
+                        plasticity=ClothPlasticityCfg(tri_yield_strain=0.5)
+                    ),
                     particle_selections={
                         "lip": [1, 2],
                         "opposite": [3, 5],
@@ -260,6 +266,11 @@ def _check_controls(graph: bool) -> None:
         peer = cloth.data.nodal_state_w[1].clone()
         peer_pose = slider.get_local_pose()[1].clone()
         release[1].set_progress(1.0)
+        for excluded in ("open", "pull", "zip"):
+            with pytest.raises(NotImplementedError, match="cannot be excluded"):
+                sim.reset_objects_state([0], excluded_uids=["slider", excluded])
+        assert [c.progress for c in release] == [0.5, 1.0]
+        assert [c.progress for c in drive] == [0.8, 0.3]
         sim.reset_objects_state([0])
         assert [c.progress for c in release] == [0.0, 1.0]
         assert [c.progress for c in drive] == [0.0, 0.3]
@@ -274,6 +285,156 @@ def _check_controls(graph: bool) -> None:
         assert torch.any(cloth.data.nodal_state_w[1] != peer)
         if graph:
             assert sim.physics.cuda_graph_status == "captured"
+    finally:
+        sim.close()
+
+
+def _check_plasticity(graph: bool, joint_file: Path) -> None:
+    """Reset one of two yielded sheets in one replica, leaving the drive intact."""
+    sim = _simulate(
+        graph,
+        {
+            "mujoco_articulation_paths": ("arena_0/carriage", "arena_1/carriage"),
+            "coupling": "two_way",
+        },
+    )
+    try:
+        carriage = sim.add_articulation(
+            ArticulationCfg(
+                uid="carriage",
+                fpath=str(joint_file),
+                init_qpos=[0.0],
+                build_pk_chain=False,
+                asset_physics_mode="overlay",
+                joint_drive_props=NewtonJointDrivePropertiesCfg(
+                    target_mode="position", stiffness=500.0, damping=10.0
+                ),
+            )
+        )
+        sheets = [
+            sim.add_deformable_object(
+                SurfaceDeformableObjectCfg(
+                    uid=name,
+                    init_pos=(0.0, y, 0.5),
+                    particle_radius=0.001,
+                    particle_flags=[0, 0, 0, 1],
+                    model=TriangleSurfaceModelCfg(
+                        shape=MeshCfg(
+                            vertices=[
+                                (0.0, -0.06, 0.0),
+                                (0.0, 0.06, 0.0),
+                                (-0.06, 0.0, 0.0),
+                                (0.06, 0.0, 0.0),
+                            ],
+                            triangles=[[0, 1, 2], [1, 0, 3]],
+                        ),
+                        attrs=SurfaceDeformablePhysicsCfg(
+                            density=0.5,
+                            surface_props=SurfaceElementPropertiesCfg(
+                                tri_ke=3000.0,
+                                tri_ka=3000.0,
+                                tri_kd=0.01,
+                                edge_ke=0.02,
+                                edge_kd=0.001,
+                            ),
+                            plasticity=ClothPlasticityCfg(edge_bend_yield_angle=0.08),
+                        ),
+                    ),
+                )
+            )
+            for name, y in (("first", 0.0), ("second", 0.3))
+        ]
+        sim.prepare()
+        carriage.set_qpos(torch.full((2, 1), 0.05, device=sim.device), target=True)
+        for sheet in sheets:
+            loaded = sheet.data.default_nodal_state_w
+            loaded[:, 3, 0] = loaded[:, 0, 0] + 0.036
+            loaded[:, 3, 2] += 0.048
+            sheet.set_nodal_state(loaded)
+        sim.update(step=20)
+        first, second = sheets
+        links = ["slider", "base"]
+        rows = torch.tensor([1, 0], device=sim.device)
+        friction = torch.tensor([[0.21, 0.32], [0.43, 0.54]], device=sim.device)
+        assert (
+            sim.set_newton_contact_properties(
+                "carriage",
+                link_names=links,
+                env_ids=rows,
+                dynamic_friction=friction,
+                kd=[10.0, 20.0],
+            )
+            == 2
+        )
+        actual_fields = sim.get_newton_contact_properties(
+            "carriage", link_names=links[::-1], fields=["dynamic_friction", "kd"]
+        )
+        torch.testing.assert_close(
+            actual_fields["dynamic_friction"], friction.flip((0, 1))
+        )
+        torch.testing.assert_close(
+            actual_fields["kd"],
+            torch.tensor([[20.0, 20.0], [10.0, 10.0]], device=sim.device),
+        )
+        invalid = friction.clone()
+        invalid[-1, -1] = float("nan")
+        with pytest.raises(ValueError, match="mu"):
+            sim.set_newton_contact_properties(
+                "carriage",
+                link_names=links,
+                env_ids=rows,
+                dynamic_friction=invalid,
+                kd=30.0,
+            )
+        with torch.cuda.stream(torch.cuda.Stream(device=sim.device)):
+            unchanged = sim.get_newton_contact_properties(
+                "carriage", link_names=links[::-1], fields=["dynamic_friction", "kd"]
+            )
+            for name, reference in actual_fields.items():
+                torch.testing.assert_close(unchanged[name], reference)
+        assert (
+            sim.set_newton_contact_properties(
+                "carriage", link_name="slider", env_ids=[0], dynamic_friction=0.72
+            )
+            == 1
+        )
+        sim.update(step=1)
+        assert torch.all(second.data.nodal_pos_w[:, 3, 2] > 0.52)
+        other_env = first.data.nodal_state_w[1].clone()
+        neighbor = second.data.nodal_state_w.clone()
+        actual = carriage.get_qpos().clone()
+        target = carriage.get_qpos(target=True).clone()
+        clock = sim.simulation_time, sim.physics_step_index
+        first.reset([0])
+        torch.testing.assert_close(
+            first.data.nodal_state_w[0], first.data.default_nodal_state_w[0]
+        )
+        torch.testing.assert_close(
+            first.data.nodal_state_w[1], other_env, rtol=0, atol=0
+        )
+        torch.testing.assert_close(second.data.nodal_state_w, neighbor, rtol=0, atol=0)
+        sim.reset_objects_state([1], excluded_uids=["carriage", "first"])
+        torch.testing.assert_close(
+            second.data.nodal_state_w[1], second.data.default_nodal_state_w[1]
+        )
+        torch.testing.assert_close(
+            second.data.nodal_state_w[0], neighbor[0], rtol=0, atol=0
+        )
+        torch.testing.assert_close(carriage.get_qpos(), actual, rtol=0, atol=0)
+        torch.testing.assert_close(
+            carriage.get_qpos(target=True), target, rtol=0, atol=0
+        )
+        assert (sim.simulation_time, sim.physics_step_index) == clock
+        sim.update(step=6)
+        assert first.data.nodal_pos_w[0, 3, 2].item() == pytest.approx(0.5, abs=1.0e-5)
+        assert second.data.nodal_pos_w[0, 3, 2] > 0.52
+        sim.reset_objects_state()
+        torch.testing.assert_close(
+            first.data.nodal_state_w, first.data.default_nodal_state_w
+        )
+        torch.testing.assert_close(
+            second.data.nodal_state_w, second.data.default_nodal_state_w
+        )
     finally:
         sim.close()
 
@@ -302,7 +463,8 @@ def _deformable_reports(
     work_dir = tmp_path_factory.mktemp("deformable-attachments")
     joint_file = work_dir / "carriage.urdf"
     joint_file.write_text(
-        """<robot name="carriage"><link name="base"/>
+        """<robot name="carriage"><link name="base">
+<collision><origin xyz="0 0 -2"/><geometry><sphere radius=".001"/></geometry></collision></link>
 <link name="slider"><inertial><mass value="0.4"/><inertia ixx=".002" iyy=".002" izz=".002" ixy="0" ixz="0" iyz="0"/></inertial>
 <collision><origin xyz="0 0 -1"/><geometry><sphere radius=".001"/></geometry></collision></link>
 <joint name="slide" type="prismatic"><parent link="base"/><child link="slider"/>
@@ -329,7 +491,7 @@ def _deformable_reports(
     return {str(row["key"]): row for row in payload["results"]}
 
 
-@pytest.mark.parametrize("case", ["mount", "controls"])
+@pytest.mark.parametrize("case", ["mount", "controls", "plasticity"])
 @pytest.mark.parametrize("graph", [False, True])
 def test_deformable_connections(
     case: str,
@@ -355,6 +517,8 @@ def _run_deformable_batch(
         try:
             if case == "controls":
                 _check_controls(graph)
+            elif case == "plasticity":
+                _check_plasticity(graph, joint_file)
             else:
                 for feedback in (0.0, 1.0):
                     _check_mount(graph, joint_file, feedback)

@@ -21,6 +21,7 @@ from __future__ import annotations
 import csv
 import json
 from pathlib import Path
+import shutil
 import sys
 from types import SimpleNamespace
 
@@ -44,6 +45,7 @@ _DIAG = {
 
 def test_dexuni_uses_the_authored_newton_variant_without_changing_the_cli_default(
     monkeypatch,
+    tmp_path,
 ):
     monkeypatch.syspath_prepend(str(_SCRIPTS))
     from inspect_task import _inspect, _newton_config
@@ -61,6 +63,15 @@ def test_dexuni_uses_the_authored_newton_variant_without_changing_the_cli_defaul
     assert (
         Path(summary["components"]["environment"]) == path.parent / "envs/newton.yaml"
     )
+
+    nested = shutil.copytree(path.parent, tmp_path / "task") / path.name
+    payload = yaml.safe_load(nested.read_text(encoding="utf-8"))
+    payload["environment"] = {"variants": payload["environment"]}
+    nested.write_text(yaml.safe_dump(payload), encoding="utf-8")
+    report = _inspect_deployment(
+        nested, selected_backend="newton", check_readiness=True
+    )
+    assert "--physics newton" in report["readiness"]["prepare_command"]
 
 
 def test_pickup_resampling_checks_the_whole_recorded_batch(tmp_path, monkeypatch):

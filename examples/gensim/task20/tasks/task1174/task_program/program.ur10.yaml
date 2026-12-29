@@ -1,0 +1,218 @@
+program_id: gensim_task1174_ur10
+instruction: Place the cup on the coffee machine's cup pad. Press the blue button on the black coffee machine once, then move the same cup into the nearby serving tray.
+program:
+- segment: cup_clearance
+  instruction: Align above the cup.
+  steps:
+    move_end_effector:
+      target: cup_clearance
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_01__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: catch_pad_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: catch_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610234]
+      position_tolerance: 0.1
+- segment: step_01__call_03
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: catch_pad_001
+      displacement: [0.0, 0.0, 0.011525667379610234]
+      position_tolerance: 0.1
+- segment: close_hand_for_brew
+  instruction: Close the fingers before pressing.
+  steps:
+    park:
+      resources:
+        primary: brew_closed_hand
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: brew_approach
+  instruction: Approach the blue brew button.
+  steps:
+    move_end_effector:
+      target: brew_approach
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: brew_press
+  instruction: Depress the blue brew button.
+  steps:
+    move_end_effector:
+      target: brew_press
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: coffee_machine_001
+      joint: brew_button_slide
+      minimum_position: 0.00245
+      maximum_position: 0.0042
+- segment: brew_release
+  instruction: Withdraw and let the button rebound.
+  steps:
+    move_end_effector:
+      target: brew_release
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: coffee_machine_001
+      joint: brew_button_slide
+      minimum_position: -0.0008
+      maximum_position: 0.0008
+- segment: step_02__call_03
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: right_cup_open_hand
+  instruction: Open the right hand away from the machine.
+  steps:
+    park:
+      resources:
+        primary: right_cup_open_hand
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: right_cup_prepose
+  instruction: Align over the cup before reaching the pad.
+  steps:
+    move_end_effector:
+      target: right_cup_prepose
+      resources:
+        primary: right_cup
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_03__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: right_cup
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_03__call_02
+  instruction: Place cup_001.
+  steps:
+    place:
+      object: cup_001
+      inside: inside__service_tray_001__cup_001
+      resources:
+        primary: right_cup
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: finish__right_park
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: true
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: task1174.cup_on_service_tray

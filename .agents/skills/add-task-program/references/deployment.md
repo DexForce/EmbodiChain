@@ -5,6 +5,10 @@ execution policy through a thin runnable Gym config.
 
 ## Canonical selector
 
+Prefer short named official component references (listed via
+`embodichain task-program list-components`) for reusable embodiments and
+execution policies instead of `../../../components/...` relative paths:
+
 ```yaml
 id: MyTask-v1
 
@@ -14,26 +18,30 @@ environment:
 task_program:
   program: task_program/program.yaml
   integration: task_program/integration.yaml
-  execution_policy: ../../../components/execution_policies/trajectory_open_loop.yaml
+  execution_policy: open_loop
 
-embodiment:
-  component: ../../../components/embodiments/ur5_dh_pgi_140_80.yaml
+embodiment: ur5_dh_pgi_140_80
 ```
 
-All component paths resolve from the runnable deployment file. Use YAML
-components. Do not add `task.component`; that compatibility boundary has been
-removed.
+Official named components resolve from `components/embodiments/` and
+`components/execution_policies/`; explicit relative paths still resolve from
+the runnable deployment file. Use arm-agnostic `open_loop` (projected) or
+`verified_motion_gen` (verified) for new tasks unless a task-specific policy
+preset is required. Do not add `task.component`; that compatibility boundary
+has been removed.
 
 For deployment-specific policy tuning, retain the shared base policy and use
 the closed selector instead of duplicating its full configuration:
 
 ```yaml
 execution_policy:
-  component: ../../../components/execution_policies/motion_gen_verified.yaml
+  component: verified_motion_gen
   overrides:
     motion:
       velocity_limit: 0.5
 ```
+
+Similarly, when robot overrides are needed, pass `embodiment: {component: ur5_dh_pgi_140_80, overrides: {...}}`.
 
 Only allowlisted motion/recovery scalar fields may be overridden; see the
 task package README and the configured policy resolver. Contracts, planner,

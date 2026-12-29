@@ -13,7 +13,7 @@ collection:
         min: [null, null, null, null, 1.0]
         when: always
       received_volume:
-        min: [0.00005]
+        min: [5.0e-05]
 evaluation:
   component: task_program/evaluation.yaml
 environment:
@@ -21,21 +21,9 @@ environment:
 task_program:
   program: task_program/program.fluid.yaml
   integration: task_program/integration.fluid.yaml
-  execution_policy: ../../../../components/execution_policies/trajectory_open_loop_fluid_pour.yaml
+  execution_policy: trajectory_open_loop_fluid_pour
 embodiment:
-  component: ../../../../components/embodiments/franka_panda_fast_fluid.yaml
+  component: franka_panda_fast_fluid
   overrides:
-    init_rot:
-    - 0.0
-    - 0.0
-    - 180.0
-    init_qpos:
-    - 0.0023885604459792376
-    - -0.09648692607879639
-    - -0.0022385704796761274
-    - -2.388152599334717
-    - 0.00024301925441250205
-    - 3.862462282180786
-    - 0.7850000262260437
-    - 0.04
-    - 0.04
+    init_rot: [0.0, 0.0, 180.0]
+    init_qpos: [0.0023885604459792376, -0.09648692607879639, -0.0022385704796761274, -2.388152599334717, 0.00024301925441250205, 3.862462282180786, 0.7850000262260437, 0.04, 0.04]

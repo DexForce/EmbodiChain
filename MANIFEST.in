@@ -1,5 +1,7 @@
 include VERSION
 recursive-include examples *
+prune examples/gensim/task20/assets
+prune examples/gensim/task20/runs
 prune tests/fixtures/external_task
 prune embodichain/extensions
 prune extensions

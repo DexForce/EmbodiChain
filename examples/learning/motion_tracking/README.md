@@ -163,7 +163,12 @@ or returns a nonfinite active contact. Other environments continue normally.
 
 Prepare G1 first, then run `python examples/learning/motion_tracking/retarget_rp1.py`.
 The converter prepares `LAFAN1RP1/motion.npz` for `RoboPartyRP1/rp1.urdf`.
-Select either RP1 deployment from the table above.
+To evaluate the pretrained 28-joint XMimic v2 policy after retargeting, run
+`embodichain playground run rp1-xmimic-v2 --headless`. Playground fetches
+the inference checkpoint automatically and scores the 40 local clips with
+Newton and MuJoCo Warp. Add `--control-steps 250` for a short check.
+
+To train a policy, select either RP1 deployment from the table above.
 
 ## Shared training and evaluation CLI
 

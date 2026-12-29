@@ -299,9 +299,16 @@ class ModelBundle:
         *,
         device: str | torch.device = "cpu",
         stream: torch.cuda.Stream | None = None,
+        compile: bool = False,
     ) -> TensorGraphExecutor:
         """Open the verified policy. PT2 freezes weights and respects the caller's grad mode."""
-        selected = self.resolve_format(format)
+        if type(compile) is not bool:
+            raise TypeError("compile must be a bool")
+        if compile and format == "onnx":
+            raise ValueError("torch.compile requires format='pt2', not 'onnx'")
+        selected = self.resolve_format(
+            "pt2" if (compile and format is None) else format
+        )
         filename, expected_sha = self.artifacts[selected]
         path = _safe_bundle_file(self.root, filename, must_exist=True)
         return TensorGraphExecutor(
@@ -311,4 +318,5 @@ class ModelBundle:
             device=device,
             stream=stream,
             expected_sha256=expected_sha,
+            compile=compile,
         )
