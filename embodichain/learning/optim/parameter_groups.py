@@ -34,6 +34,51 @@ def bind_parameters(module: nn.Module, optimizer: torch.optim.Optimizer) -> None
         group["param_names"] = [names[p] for p in group["params"]]
 
 
+def _validate_step(step: Any) -> None:
+    # Native optimizers accept legacy numeric steps and current scalar tensors.
+    if isinstance(step, torch.Tensor):
+        if step.ndim != 0 or step.layout != torch.strided or step.is_meta:
+            raise ValueError("Optimizer step must be a scalar")
+        step = step.item()
+    if (
+        type(step) not in (int, float)
+        or step < 0
+        or (isinstance(step, float) and not step.is_integer())
+    ):
+        raise ValueError("Optimizer step must be a finite nonnegative integer")
+
+
+def _validate_options(saved: Mapping[str, Any], actual: Mapping[str, Any]) -> None:
+    if "lr" not in saved:
+        raise ValueError("Missing optimizer parameter lr")
+    # OneCycleLR and CyclicLR install these bounds on the live groups when
+    # cycling momentum. Only beta1 (or SGD momentum) is scheduled.
+    cycling = {"base_momentum", "max_momentum"} <= actual.keys()
+    for key in (saved.keys() | actual.keys()) - {
+        "params",
+        "param_names",
+        "lr",
+        "initial_lr",
+    }:
+        if key not in saved or key not in actual:
+            raise ValueError(f"Incompatible optimizer parameter {key}")
+        value, expected = saved[key], actual[key]
+        if cycling and key == "betas":
+            compatible = (
+                isinstance(value, tuple)
+                and len(value) == 2
+                and isinstance(value[0], (int, float))
+                and 0 <= value[0] < 1
+                and value[1] == expected[1]
+            )
+        elif cycling and key == "momentum":
+            compatible = isinstance(value, (int, float)) and 0 <= value < float("inf")
+        else:
+            compatible = value == expected
+        if not compatible:
+            raise ValueError(f"Incompatible optimizer parameter {key}")
+
+
 def validate_parameter_groups(
     optimizer: torch.optim.Optimizer, state: Mapping[str, Any]
 ) -> None:
@@ -41,8 +86,10 @@ def validate_parameter_groups(
 
     Args:
         optimizer: Live optimizer before applying any saved values.
-        state: Candidate optimizer state. Schedules own the learning rate.
+        state: Candidate optimizer state. Schedules own the learning rate and
+            optionally the cycling momentum.
     """
+    kind = type(optimizer)
     groups = state.get("param_groups", ())
     current = optimizer.state_dict()["param_groups"]
     if len(groups) != len(current) or not isinstance(state.get("state"), Mapping):
@@ -54,12 +101,22 @@ def validate_parameter_groups(
             raise ValueError("Incompatible optimizer parameter layout")
         # HiddenMuon owns one native Muon group and one native Adam group.
         # Other optimizers can have their own slot layouts, even with betas.
-        adam = type(optimizer) in (torch.optim.Adam, torch.optim.AdamW) or (
-            type(optimizer) is HiddenMuon and "betas" in actual
+        adam = kind in (torch.optim.Adam, torch.optim.AdamW) or (
+            kind is HiddenMuon and "betas" in actual
         )
-        if not adam and "param_names" not in actual:
+        if (
+            not adam
+            and "param_names" not in actual
+            and kind not in (HiddenMuon, torch.optim.SGD, torch.optim.RMSprop)
+        ):
             continue
         required = {"step", "exp_avg", "exp_avg_sq"}
+        if type(optimizer) is torch.optim.RMSprop:
+            required = {"step", "square_avg"}
+            if actual["momentum"]:
+                required.add("momentum_buffer")
+            if actual["centered"]:
+                required.add("grad_avg")
         if actual.get("amsgrad"):
             required.add("max_exp_avg_sq")
         for index, parameter in zip(actual["params"], live["params"], strict=True):
@@ -67,23 +124,25 @@ def validate_parameter_groups(
             if not isinstance(slots, Mapping):
                 raise ValueError("Incompatible optimizer parameter state")
             # Adam allocates moments lazily when a parameter first gets a gradient.
-            if adam and slots and (missing := required - slots.keys()):
-                raise ValueError(f"Missing Adam optimizer state: {sorted(missing)}")
-            for name in ("exp_avg", "exp_avg_sq", "max_exp_avg_sq", "momentum_buffer"):
+            if slots and (adam or type(optimizer) is torch.optim.RMSprop):
+                if missing := required - slots.keys():
+                    kind = "Adam" if adam else "RMSprop"
+                    raise ValueError(
+                        f"Missing {kind} optimizer state: {sorted(missing)}"
+                    )
+                _validate_step(slots["step"])
+            for name in (
+                "exp_avg",
+                "exp_avg_sq",
+                "max_exp_avg_sq",
+                "momentum_buffer",
+                "square_avg",
+                "grad_avg",
+            ):
                 if name in slots and (
                     not isinstance(slots[name], torch.Tensor)
                     or slots[name].shape != parameter.shape
                 ):
                     raise ValueError(f"Incompatible optimizer state shape for {name}")
-        if "param_names" not in actual:
-            continue
-        if "lr" not in saved:
-            raise ValueError("Missing optimizer parameter lr")
-        for key in (saved.keys() | actual.keys()) - {
-            "params",
-            "param_names",
-            "lr",
-            "initial_lr",
-        }:
-            if key not in saved or key not in actual or saved[key] != actual[key]:
-                raise ValueError(f"Incompatible optimizer parameter {key}")
+        if "param_names" in actual:
+            _validate_options(saved, actual)

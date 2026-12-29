@@ -24,7 +24,6 @@ import torch
 from torch import nn
 
 from embodichain.utils.cuda_graph import CUDAGraphCallable
-from embodichain.learning._graph import run_graph
 
 __all__ = ["HiddenMuon", "enable_muon_graph"]
 
@@ -50,7 +49,7 @@ class HiddenMuon(torch.optim.Optimizer):
             or adam.state
         ):
             raise ValueError("Hidden Muon requires one fresh Adam parameter group")
-        group = adam.param_groups[0]
+        group = dict(adam.param_groups[0])
         hidden = []
         for net in networks:
             hidden.extend(
@@ -65,10 +64,17 @@ class HiddenMuon(torch.optim.Optimizer):
             raise ValueError(
                 "Muon requires interior matrices in the Adam parameter group"
             )
-        group["params"] = [p for p in group["params"] if p not in matrices]
         muon = torch.optim.Muon(
             hidden, lr=group["lr"], weight_decay=0.0, adjust_lr_fn="match_rms_adamw"
         )
+        # Muon follows network order, which can differ from Adam's input order.
+        params = group["params"]
+        group["params"] = [p for p in params if p not in matrices]
+        if "param_names" in group:
+            names = dict(zip(params, group["param_names"], strict=True))
+            muon.param_groups[0]["param_names"] = [names[p] for p in hidden]
+            group["param_names"] = [names[p] for p in group["params"]]
+        adam = torch.optim.Adam([group])
         super().__init__(muon.param_groups + adam.param_groups, {})
         self._try_graph_step: Callable[[], bool] | None = None
         self._bind(muon, adam)
@@ -76,7 +82,9 @@ class HiddenMuon(torch.optim.Optimizer):
     def _bind(self, muon: torch.optim.Muon, adam: torch.optim.Adam) -> None:
         self._muon = muon
         self._adam = adam
-        self._muon.state = self._adam.state = self.state
+        self._muon.state = self.state
+        # Native Adam migrates legacy numeric step counters to scalar tensors.
+        self._adam.__setstate__({"state": self.state})
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         super().__setstate__(state)
@@ -116,6 +124,7 @@ class _Update:
             self._compute,
             device=self.device,
             use_capture_guards=False,
+            isolated_workspace=True,
             clone_outputs=False,
         )
 
@@ -154,7 +163,7 @@ class _Update:
 
         group, adam = self.owner.param_groups
         self.lr.fill_(adam["lr"])
-        updates = run_graph(self.graph, self.device, tuple(p.grad for p in self.params))
+        updates = self.graph(tuple(p.grad for p in self.params))
         for p, u in zip(group["params"], updates, strict=True):
             p.add_(u, alpha=-_adjust_lr(group["lr"], group["adjust_lr_fn"], p.shape))
 
@@ -167,6 +176,12 @@ def enable_muon_graph(opt: torch.optim.Optimizer) -> None:
     """
 
     if not isinstance(opt, HiddenMuon):
+        return
+    device = opt.param_groups[0]["params"][0].device
+    if device.type != "cuda" or any(
+        p.device != device for group in opt.param_groups for p in group["params"]
+    ):
+        opt.graph_status = "eager (requires one CUDA device)"
         return
     try:
         from torch.optim._muon import _zeropower_via_newtonschulz, _adjust_lr

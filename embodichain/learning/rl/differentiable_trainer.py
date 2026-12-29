@@ -58,7 +58,6 @@ from embodichain.learning.rl.checkpoint import (
     _validate_state_layout,
     _validate_observation_normalizer,
 )
-from embodichain.learning.optim.parameter_groups import validate_parameter_groups
 from embodichain.learning.rl.utils import scheduler_needs_horizon
 from embodichain.utils import configclass
 
@@ -545,14 +544,9 @@ class DifferentiableTrainer:
         )
         if self.adversarial_dr is not None:
             self.adversarial_dr._decode_state(state["adversarial_dr"])
-        algorithm = state["algorithm"]
-        for key in ("optimizer", "critic_optimizer"):
-            optimizer = getattr(self.algorithm, key, None)
-            if optimizer is not None:
-                if key not in algorithm:
-                    raise ValueError(f"Checkpoint is missing {key}")
-                validate_parameter_groups(optimizer, algorithm[key])
-        self.algorithm.validate_state_dict(algorithm, resume_scheduler=resume_scheduler)
+        self.algorithm.validate_state_dict(
+            state["algorithm"], resume_scheduler=resume_scheduler
+        )
 
     def load_state_dict(
         self, state: Mapping[str, Any], *, resume_scheduler: str = "restore"

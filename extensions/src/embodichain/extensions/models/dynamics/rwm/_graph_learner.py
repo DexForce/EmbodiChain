@@ -22,7 +22,6 @@ from collections.abc import Mapping
 from typing import Any
 import torch
 
-from embodichain.learning._graph import run_graph
 from embodichain.learning.sl import LossResult, SupervisedBatch, SupervisedLearner
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 
@@ -81,7 +80,9 @@ class _GraphWorldLearner(SupervisedLearner):
                 torch.autograd.grad(loss, parameters),
             )
 
-        return CUDAGraphCallable(gradients, device=device, use_capture_guards=False)
+        return CUDAGraphCallable(
+            gradients, device=device, use_capture_guards=False, isolated_workspace=True
+        )
 
     def _loss_and_backward(self, batch: SupervisedBatch) -> LossResult:
         state = batch.inputs["initial_state"]
@@ -90,9 +91,7 @@ class _GraphWorldLearner(SupervisedLearner):
             return super()._loss_and_backward(batch)
         if self._graph is None:
             self._graph = self._make_graph(state.device)
-        loss, first, last, position, grads = run_graph(
-            self._graph,
-            state.device,
+        loss, first, last, position, grads = self._graph(
             state,
             batch.inputs["actions"],
             batch.inputs["contexts"],
