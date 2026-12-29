@@ -181,6 +181,8 @@ def test_selected_corpus_is_atomic_bound_to_inputs_and_resumable(
         rig.replace(ik_weights={"chest": (1.0, -1.0)}).check()
     with pytest.raises(ValueError, match="foot constraints"):
         rig.replace(leg_adjustment=-0.01).check()
+    with pytest.raises(ValueError, match="speed limit"):
+        rig.replace(rates=(3.0,), speed_limit=float("nan")).check()
     calls = []
     inspections = []
 

@@ -375,6 +375,7 @@ class TransitionReplay:
             or not 0 <= size <= self.capacity
             or type(cursor) is not int
             or not 0 <= cursor < self.capacity
+            or (size < self.capacity and cursor != size)
         ):
             raise ValueError("Invalid replay snapshot cursor")
         pairs = [(value, state["data"][name]) for name, value in self._data.items()]

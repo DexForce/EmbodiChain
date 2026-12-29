@@ -106,13 +106,19 @@ class RetargetRig:
                 )
         if self.capsule_length not in ("total", "segment"):
             raise ValueError("Invalid capsule length convention")
+        # Validate before clipping, since min(rate, NaN) returns the rate.
+        if self.speed_limit is not None and (
+            not math.isfinite(self.speed_limit) or self.speed_limit <= 0
+        ):
+            raise ValueError("Expected a positive finite global speed limit")
+        limits = self.limits
         if (
             not self.joints
             or len(set(self.joints)) != len(self.joints)
             or len(self.rest) != len(self.joints)
             or not all(map(math.isfinite, self.rest))
-            or len(self.limits) != len(self.joints)
-            or not all(math.isfinite(x) and x > 0 for x in self.limits)
+            or len(limits) != len(self.joints)
+            or not all(math.isfinite(x) and x > 0 for x in limits)
         ):
             raise ValueError("Expected a rest pose and positive speed limit per joint")
 

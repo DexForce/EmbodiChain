@@ -147,12 +147,16 @@ def test_snapshot_restores_content_boundaries_and_rng_before_mutation():
     before = restored.state_dict()
     with pytest.raises(ValueError, match="layout"):
         restored.load_state_dict(invalid)
+    # Before the first wrap, the next write must follow the populated prefix.
+    with pytest.raises(ValueError, match="cursor"):
+        restored.load_state_dict(dict(state, size=1, cursor=0))
     after = restored.state_dict()
     for key in before["data"]:
         torch.testing.assert_close(
             before["data"][key], after["data"][key], atol=0, rtol=0
         )
-    assert before["cursor"] == after["cursor"]
+    assert (before["size"], before["cursor"]) == (after["size"], after["cursor"])
+    assert torch.equal(before["rng"], after["rng"])
 
 
 def test_memory_budget_and_invalid_sampling_fail_without_waits():
