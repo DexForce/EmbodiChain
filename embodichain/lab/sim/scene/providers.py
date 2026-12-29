@@ -963,4 +963,10 @@ class GenSimSceneProvider:
             raise ValueError(
                 f"Scene {spec.scene_id!r} cannot export editable GenSim bundle."
             )
-        return export_fragment_to_gensim(spec, build.fragment, output_dir=output_dir)
+        return export_fragment_to_gensim(
+            spec,
+            build.fragment,
+            output_dir=output_dir,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
+        )

@@ -732,6 +732,8 @@ def test_playground_scene_info_validate_and_export_gensim_cli(
     )
     exported = json.loads(capsys.readouterr().out)
     assert exported["scene_id"] == "locomotion-terrain-course"
+    assert exported["editable"] is False
+    assert exported["export_mode"] == "portable"
     assert (export_dir / "scene_config.json").is_file()
     assert (export_dir / "scene_graph.json").is_file()
     assert (export_dir / "terrain.npz").is_file()
@@ -744,35 +746,21 @@ def test_playground_scene_info_validate_and_export_gensim_cli(
             "locomotion-terrain-course",
             "--check-expansion",
             "--check-gym",
+            "--check-gensim-export",
             "--offline",
             "--json",
         ]
     )
     val_report = json.loads(capsys.readouterr().out)
     assert val_report["passed"] is True
-    names = {c["name"]: c["status"] for c in val_report["checks"]}
-    assert names["contract.gym_adapter"] == "passed"
-    assert names["contract.expansion"] == "passed"
-
-    # Non-table terrain bundle fails --check-gensim-export honestly via SceneExportImporter.
-    with pytest.raises(SystemExit) as exc_info:
-        cli.main(
-            [
-                "playground",
-                "scene",
-                "validate",
-                "locomotion-terrain-course",
-                "--check-gensim-export",
-                "--offline",
-                "--json",
-            ]
-        )
-    assert exc_info.value.code == 1
-    non_editable_report = json.loads(capsys.readouterr().out)
-    assert non_editable_report["passed"] is False
-    ne_checks = {c["name"]: c for c in non_editable_report["checks"]}
-    assert ne_checks["contract.gensim_export_roundtrip"]["status"] == "failed"
-    assert "table" in ne_checks["contract.gensim_export_roundtrip"]["message"]
+    checks_by_name = {c["name"]: c for c in val_report["checks"]}
+    assert checks_by_name["contract.gym_adapter"]["status"] == "passed"
+    assert checks_by_name["contract.expansion"]["status"] == "passed"
+    gs_check = checks_by_name["contract.gensim_export_roundtrip"]
+    assert gs_check["status"] == "passed"
+    assert gs_check["metrics"]["supports_editable_gensim"] == 0.0
+    assert gs_check["metrics"]["editable_editor_verified"] == 0.0
+    assert "portable" in gs_check["message"]
 
 
 def test_playground_local_manifest_quickstarts_demo_filters_viser_and_report_guard(

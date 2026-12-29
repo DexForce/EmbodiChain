@@ -713,6 +713,8 @@ class IndustrialAssemblyWorkbenchSceneProvider:
             support_uid="assembly_workbench",
             parent_by_uid=parents,
             metadata=build.metadata,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
         )
 
 
@@ -868,6 +870,8 @@ class CabinetStorageWorkcellSceneProvider:
             support_uid="pickup_table",
             parent_by_uid={"cube": "pickup_table"},
             metadata=build.metadata,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
         )
 
 

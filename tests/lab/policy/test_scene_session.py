@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -436,6 +437,40 @@ def test_usd_reset_check_detects_articulation_drift_and_missing_snapshot(
     assert checks[0]["metrics"]["max_qpos_diff"] == pytest.approx(1.0)
     assert "env1:door" in checks[0]["message"]
 
+    # Changing ONLY qvel, ONLY target_qpos, or ONLY root velocity in env 1 must also fail.
+    for field_name, changed_value, metric_key in (
+        ("qvel", (1.0,), "max_qvel_diff"),
+        ("target_qpos", (0.7,), "max_target_qpos_diff"),
+        ("velocity", (0.0, 0.0, 0.5, 0.0, 0.0, 0.0), "max_vel_diff"),
+    ):
+        row_env1_drifted = replace(row_env1_first, **{field_name: changed_value})
+        drift_snaps = iter(
+            [
+                SceneState(
+                    env_ids=(0, 1),
+                    batches=((row_env0,), (row_env1_first,)),
+                    physics_backend="newton",
+                    _owner=session._sim,
+                    _topology=(),
+                ),
+                SceneState(
+                    env_ids=(0, 1),
+                    batches=((row_env0,), (row_env1_drifted,)),
+                    physics_backend="newton",
+                    _owner=session._sim,
+                    _topology=(),
+                ),
+            ]
+        )
+        monkeypatch.setattr(
+            session, "_capture_physical_state", lambda: next(drift_snaps)
+        )
+        drift_passed, drift_checks = session.check_deterministic_reset(steps=5)
+        assert drift_passed is False
+        assert drift_checks[0]["status"] == "failed"
+        assert drift_checks[0]["metrics"][metric_key] > 0.1
+        assert "env1:door" in drift_checks[0]["message"]
+
     # Missing snapshot must leave check unverified, not passed.
     monkeypatch.setattr(session, "_capture_physical_state", lambda: None)
     passed_none, checks_none = session.check_deterministic_reset(steps=5)
@@ -549,11 +584,113 @@ def test_validate_scene_spec_preserves_explicit_check_reset_false(
     assert report.runtime_result is not None
     assert report.runtime_result.physics_steps == 3
     assert report.runtime_result.resets == 0
-    assert "physical_stepping" not in report.evidence_observed
+    assert report.evidence_observed.get("physical_stepping") == "verified"
     assert "rl_readiness" not in report.evidence_observed
     by_name = {c["name"]: c["status"] for c in report.checks}
+    assert by_name["runtime.physical_stepping"] == "passed"
     assert by_name["scene.deterministic_reset"] == "unverified"
     assert by_name["runtime.multi_env_rl_readiness"] == "unverified"
+
+
+@pytest.mark.no_sim
+def test_validate_scene_spec_gensim_export_respects_editable_flag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Portable non-editable scenes pass --check-gensim-export while editable scenes require SceneExportImporter."""
+    from embodichain.lab.sim.cfg import RigidObjectCfg
+    from embodichain.lab.sim.scene import SceneFragment
+    from embodichain.lab.sim.scene.provider import export_fragment_to_gensim
+    from embodichain.lab.sim.shapes import CubeCfg
+
+    class _NonTableExportProvider(_StaticFileSceneProvider):
+        def export_editable_gensim(
+            self,
+            spec: SceneSpec,
+            *,
+            artifacts: PreparedSceneArtifacts,
+            options: Any,
+            output_dir: Path,
+        ) -> Path:
+            del artifacts, options
+            frag = SceneFragment(
+                [
+                    RigidObjectCfg(
+                        uid="workbench",
+                        shape=CubeCfg(size=[1.0, 0.8, 0.8]),
+                        body_type="static",
+                        init_pos=(0.0, 0.0, 0.4),
+                    ),
+                    RigidObjectCfg(
+                        uid="peg",
+                        shape=CubeCfg(size=[0.04, 0.04, 0.08]),
+                        body_type="dynamic",
+                        init_pos=(0.0, 0.0, 0.85),
+                    ),
+                ]
+            )
+            return export_fragment_to_gensim(
+                spec,
+                frag,
+                output_dir=output_dir,
+                support_uid="workbench",
+                parent_by_uid={"peg": "workbench"},
+            )
+
+    base_kwargs = dict(
+        title="Workbench Export",
+        description="Non-table portable scene.",
+        kind="fragment",
+        provider_path="tests.lab.policy.test_scene_session:_StaticFileSceneProvider",
+        runtime=SceneRuntimeSpec(
+            physics_backends=("newton",), default_physics_backend="newton"
+        ),
+        anchors=(SceneAnchorSpec(name="robot_mount", pos=(0.0, -0.6, 0.0)),),
+        entities=(
+            SceneEntityDecl(uid="workbench", kind="rigid", body_type="static"),
+            SceneEntityDecl(uid="peg", kind="rigid", body_type="dynamic"),
+        ),
+        artifacts=SceneArtifactSpec(source="unit-test", license="Apache-2.0"),
+    )
+    portable_spec = SceneSpec(
+        scene_id="unit-portable-wb",
+        supports_editable_gensim=False,
+        **base_kwargs,
+    )
+    editable_spec = SceneSpec(
+        scene_id="unit-editable-wb-bad",
+        supports_editable_gensim=True,
+        **base_kwargs,
+    )
+    monkeypatch.setattr(
+        "embodichain.lab.policy.scene_session.resolve_scene_provider",
+        lambda _spec: _NonTableExportProvider({}),
+    )
+
+    portable_report = validate_scene_spec(
+        portable_spec, offline=True, runtime=False, check_gensim_export=True
+    )
+    assert portable_report.passed is True
+    p_check = next(
+        c
+        for c in portable_report.checks
+        if c["name"] == "contract.gensim_export_roundtrip"
+    )
+    assert p_check["status"] == "passed"
+    assert p_check["metrics"]["editable_editor_verified"] == 0.0
+    assert "portable" in p_check["message"]
+
+    editable_report = validate_scene_spec(
+        editable_spec, offline=True, runtime=False, check_gensim_export=True
+    )
+    assert editable_report.passed is False
+    e_check = next(
+        c
+        for c in editable_report.checks
+        if c["name"] == "contract.gensim_export_roundtrip"
+    )
+    assert e_check["status"] == "failed"
+    assert "table" in e_check["message"]
 
 
 @pytest.mark.requires_sim

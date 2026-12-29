@@ -468,6 +468,7 @@ def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
 
     class _FakeSim:
         device = torch.device("cpu")
+        physics_backend = "default"
         num_envs = 1
 
         def __init__(self, uids: list[str]) -> None:
@@ -502,6 +503,166 @@ def test_prepare_scene_expansion_returns_bounded_candidate_source() -> None:
             preset_id="unknown_preset",
             offline=True,
         )
+
+
+def test_apply_joint_scene_candidates_applies_variant_physics_and_joints() -> None:
+    """apply_joint_scene_candidates applies sampled physics_changes and joint_init_changes and preflights swaps."""
+    from types import SimpleNamespace
+    import numpy as np
+    import torch
+
+    from embodichain.lab.expansion.scene import apply_joint_scene_candidates
+    from embodichain.lab.sim.scene import SceneView
+    from embodichain.lab.sim.scene.expansion import (
+        SceneAssetSwapChange,
+        SceneJointInitChange,
+        ScenePhysicsChange,
+        ScenePoseChange,
+        SceneVariant,
+    )
+    from embodichain.lab.sim.scene.feasibility.contracts import (
+        JointSceneCandidate,
+        RobotDeploymentCandidate,
+    )
+
+    class _FakeDynamicRigid:
+        body_type = "dynamic"
+
+        def __init__(self, uid: str) -> None:
+            self.uid = uid
+            self.pose_mat = torch.eye(4, dtype=torch.float32).unsqueeze(0)
+            self.mass = torch.tensor([0.10], dtype=torch.float32)
+            self.inertia = torch.tensor([[0.01, 0.01, 0.01]], dtype=torch.float32)
+            self.friction = torch.tensor([0.50], dtype=torch.float32)
+            self.body_data = SimpleNamespace(
+                mass=self.mass,
+                inertia=self.inertia,
+                body_view=SimpleNamespace(is_ready=True),
+            )
+
+        def set_local_pose(self, value: torch.Tensor, *, env_ids: list[int]) -> None:
+            self.pose_mat[env_ids] = value
+
+        def clear_dynamics(self, *, env_ids: list[int]) -> None:
+            pass
+
+        def get_mass(self, *, env_ids: list[int] | None = None) -> torch.Tensor:
+            return self.mass if env_ids is None else self.mass[env_ids]
+
+        def get_inertia(self, *, env_ids: list[int] | None = None) -> torch.Tensor:
+            return self.inertia if env_ids is None else self.inertia[env_ids]
+
+        def get_friction(self, *, env_ids: list[int] | None = None) -> torch.Tensor:
+            return self.friction if env_ids is None else self.friction[env_ids]
+
+        def set_mass(self, value: torch.Tensor, *, env_ids: list[int]) -> None:
+            self.mass[env_ids] = value.reshape(-1)
+
+        def set_inertia(self, value: torch.Tensor, *, env_ids: list[int]) -> None:
+            self.inertia[env_ids] = value
+
+        def set_friction(self, value: torch.Tensor, *, env_ids: list[int]) -> None:
+            self.friction[env_ids] = value.reshape(-1)
+
+    class _FakeArticulation:
+        def __init__(self, uid: str) -> None:
+            self.uid = uid
+            self.joint_names = ("drawer_slide",)
+            self.qpos = torch.tensor([[0.0]], dtype=torch.float32)
+
+        def set_qpos(
+            self,
+            qpos: torch.Tensor,
+            *,
+            joint_ids: list[int],
+            env_ids: list[int],
+            target: bool = False,
+        ) -> None:
+            del target
+            for row_i, env_id in enumerate(env_ids):
+                for j_i, jid in enumerate(joint_ids):
+                    self.qpos[env_id, jid] = qpos[row_i, j_i]
+
+    class _FakeSim:
+        device = torch.device("cpu")
+        physics_backend = "default"
+        num_envs = 1
+
+        def __init__(self) -> None:
+            self.peg = _FakeDynamicRigid("peg")
+            self.drawer = _FakeArticulation("tool_drawer")
+            self.synced = False
+
+        def get_rigid_object_uid_list(self) -> list[str]:
+            return ["peg"]
+
+        def get_articulation_uid_list(self) -> list[str]:
+            return ["tool_drawer"]
+
+        def get_robot_uid_list(self) -> list[str]:
+            return []
+
+        def get_rigid_object(self, uid: str):
+            return self.peg if uid == "peg" else None
+
+        def get_articulation(self, uid: str):
+            return self.drawer if uid == "tool_drawer" else None
+
+        def sync_render_state(self) -> None:
+            self.synced = True
+
+    sim = _FakeSim()
+    view = SceneView(sim, env_ids=(0,))
+
+    pose = np.eye(4, dtype=np.float64)
+    pose[:3, 3] = [0.12, -0.05, 0.86]
+    variant = SceneVariant(
+        parent_scene_id="industrial-assembly-workbench",
+        seed=5,
+        ordinal=0,
+        pose_changes=(ScenePoseChange("peg", pose),),
+        physics_changes=(
+            ScenePhysicsChange(
+                "peg", mass=0.22, static_friction=0.72, dynamic_friction=0.72
+            ),
+        ),
+        joint_init_changes=(
+            SceneJointInitChange("tool_drawer", {"drawer_slide": 0.14}),
+        ),
+    )
+    cand = JointSceneCandidate(
+        request_id="workbench:peg_insertion_clearance",
+        scene=variant,
+        deployment=RobotDeploymentCandidate(poses={}),
+        mode_id="scene_expansion",
+        parameters=(),
+    )
+    apply_joint_scene_candidates(view, {0: cand})
+    assert sim.synced is True
+    assert float(sim.peg.pose_mat[0, 0, 3]) == pytest.approx(0.12)
+    assert float(sim.peg.mass[0]) == pytest.approx(0.22)
+    assert float(sim.peg.friction[0]) == pytest.approx(0.72)
+    assert float(sim.drawer.qpos[0, 0]) == pytest.approx(0.14)
+
+    # Unsupported asset_swaps must fail closed BEFORE mutating peg pose or physics.
+    pose_other = np.eye(4, dtype=np.float64)
+    pose_other[:3, 3] = [0.99, 0.99, 0.86]
+    bad_cand = JointSceneCandidate(
+        request_id="workbench:bad_swap",
+        scene=SceneVariant(
+            parent_scene_id="industrial-assembly-workbench",
+            seed=5,
+            ordinal=1,
+            pose_changes=(ScenePoseChange("peg", pose_other),),
+            asset_swaps=(SceneAssetSwapChange("peg", "peg_pool", "hex_peg"),),
+        ),
+        deployment=RobotDeploymentCandidate(poses={}),
+        mode_id="scene_expansion",
+        parameters=(),
+    )
+    with pytest.raises(ValueError, match="asset_swaps"):
+        apply_joint_scene_candidates(view, {0: bad_cand})
+    assert float(sim.peg.pose_mat[0, 0, 3]) == pytest.approx(0.12)
 
 
 def test_gensim_export_and_reimport_preserves_zup_extents_and_unverified_evidence(

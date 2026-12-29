@@ -1058,9 +1058,15 @@ def test_host_applies_multimodal_physics_and_joints_restores_baseline_and_reject
     )
     assert float(env.sim.articulations["drawer"].get_qpos()[0, 0]) == pytest.approx(0.1)
 
-    # Restoring the multimodal snapshot re-applies its recorded physics.
+    # Restoring the multimodal snapshot re-applies its recorded physics while
+    # preserving the pose-only row's exact initial_state_id without leaking physics metadata.
     restored = host.restore_initial_states({0: snap_mm, 1: snap_pose})
     assert restored[0].validation.accepted
+    assert restored[1].validation.accepted
+    assert host.initial_states[0].initial_state_id == snap_mm.initial_state_id
+    assert host.initial_states[1].initial_state_id == snap_pose.initial_state_id
+    assert "applied_physics" in host.initial_states[0].to_metadata()
+    assert "applied_physics" not in host.initial_states[1].to_metadata()
     assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(0.25)
     assert float(env.sim.articulations["drawer"].get_qpos()[0, 0]) == pytest.approx(
         0.85

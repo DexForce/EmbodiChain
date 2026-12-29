@@ -456,6 +456,8 @@ def export_fragment_to_gensim(
     parent_by_uid: Mapping[str, str] | None = None,
     metadata: Mapping[str, Any] | None = None,
     enable_ground_plane: bool | None = None,
+    anchors: Mapping[str, SceneAnchorSpec] | Sequence[SceneAnchorSpec] | None = None,
+    regions: Mapping[str, SceneRegionSpec] | Sequence[SceneRegionSpec] | None = None,
 ) -> Path:
     """Export a :class:`SceneFragment` into a portable GenSim ``scene_export/`` directory.
 
@@ -628,6 +630,28 @@ def export_fragment_to_gensim(
     merged_metadata["enable_ground_plane"] = effective_ground_plane
     merged_metadata["extents_zup_by_uid"] = extents_zup_by_uid
 
+    if anchors is None:
+        resolved_anchors = list(spec.anchors)
+    elif isinstance(anchors, Mapping):
+        spec_anchor_names = {anchor.name for anchor in spec.anchors}
+        resolved_anchors = [anchors.get(anchor.name, anchor) for anchor in spec.anchors]
+        resolved_anchors.extend(
+            anchor for name, anchor in anchors.items() if name not in spec_anchor_names
+        )
+    else:
+        resolved_anchors = list(anchors)
+
+    if regions is None:
+        resolved_regions = list(spec.regions)
+    elif isinstance(regions, Mapping):
+        spec_region_names = {region.name for region in spec.regions}
+        resolved_regions = [regions.get(region.name, region) for region in spec.regions]
+        resolved_regions.extend(
+            region for name, region in regions.items() if name not in spec_region_names
+        )
+    else:
+        resolved_regions = list(regions)
+
     scene_config = {
         "schema": "embodichain.gensim-scene-export/v1",
         "source_scene_id": spec.scene_id,
@@ -636,8 +660,8 @@ def export_fragment_to_gensim(
         "background": background_entries,
         "rigid_object": rigid_entries,
         "articulation": articulation_entries,
-        "anchors": [anchor.to_dict() for anchor in spec.anchors],
-        "regions": [region.to_dict() for region in spec.regions],
+        "anchors": [anchor.to_dict() for anchor in resolved_anchors],
+        "regions": [region.to_dict() for region in resolved_regions],
         "metadata": merged_metadata,
     }
     scene_graph = {

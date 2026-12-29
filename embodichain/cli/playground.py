@@ -1443,12 +1443,11 @@ def _handle_scene_export_gensim(
         SceneBuildOptions,
         resolve_scene_provider,
     )
+    from embodichain.lab.sim.scene.providers import _verify_gensim_editor_import
 
     provider = resolve_scene_provider(spec)
     if not isinstance(provider, GenSimEditableSceneProvider):
-        parser.error(
-            f"Scene {spec.scene_id!r} does not support editable GenSim export."
-        )
+        parser.error(f"Scene {spec.scene_id!r} does not support GenSim export.")
     try:
         with _progress_output(args.as_json):
             try:
@@ -1476,19 +1475,32 @@ def _handle_scene_export_gensim(
                 options=build_opts,
                 output_dir=args.output,
             )
+            editor_ok, editor_err = _verify_gensim_editor_import(exported_dir)
     except (ValueError, TypeError, FileNotFoundError) as error:
         parser.error(str(error))
 
-    payload = {
+    payload: dict[str, Any] = {
         "scene_id": spec.scene_id,
         "output_dir": str(exported_dir),
         "scene_config": str(exported_dir / "scene_config.json"),
         "scene_graph": str(exported_dir / "scene_graph.json"),
+        "editable": bool(editor_ok),
+        "export_mode": "editable" if editor_ok else "portable",
     }
+    if not editor_ok and editor_err:
+        payload["editor_note"] = editor_err
     if args.as_json:
         print(json.dumps(payload, indent=2))
         return
-    print(f"Exported editable GenSim bundle for {spec.scene_id}: {exported_dir}")
+    if editor_ok:
+        print(f"Exported editable GenSim bundle for {spec.scene_id}: {exported_dir}")
+    else:
+        print(f"Exported portable GenSim bundle for {spec.scene_id}: {exported_dir}")
+        if editor_err:
+            print(
+                "  note: portable GenSimSceneProvider bundle "
+                f"(not directly editable by SceneExportImporter: {editor_err})"
+            )
     print(f"  scene_config: {payload['scene_config']}")
     print(f"  scene_graph: {payload['scene_graph']}")
 

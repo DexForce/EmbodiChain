@@ -628,9 +628,15 @@ class SimulationSceneExpansionHost:
                 )
                 measured = capture_rigid_physics(self._view, phys_uids)
                 for row_idx, row in enumerate(self._view.env_ids):
+                    row_phys_uids = {
+                        uid for uid, _, _ in snapshots[row]._applied_physics
+                    }
+                    if not row_phys_uids:
+                        continue
                     applied_physics_by_row[row] = tuple(
                         (uid, float(masses[row_idx]), float(frics[row_idx]))
                         for uid, masses, _, frics in measured.bodies
+                        if uid in row_phys_uids
                     )
             self._after_state_write()
             actual = self.capture_initial_states(

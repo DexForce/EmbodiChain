@@ -587,6 +587,8 @@ class LocomotionTerrainCourseSceneProvider:
             parent_by_uid=parents,
             metadata=build.metadata,
             enable_ground_plane=spec.runtime.enable_ground_plane,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
         )
         save_terrain_bundle(terrain, out)
         return out

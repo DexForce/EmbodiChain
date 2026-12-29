@@ -326,7 +326,9 @@ def prepare_robocasa_robot_free_scene(
     if examples_dir is None:
         raise FileNotFoundError(
             "Could not locate examples/sim/robocasa365 pinned source index "
-            f"needed to download RoboCasa365 task {task!r}."
+            f"needed to download RoboCasa365 task {task!r}. The optional "
+            "RoboCasa365 MJCF-to-USD converter requires a repository checkout; "
+            "use task_preset='modular_kitchen' for standard embodichain/data assets."
         )
 
     import mujoco as mj

@@ -933,13 +933,22 @@ class DirectSceneSession(AbstractContextManager):
 
         pose_tol_m = 1e-4
         quat_tol = 1e-3
+        vel_tol = 1e-3
         qpos_tol = 1e-3
+        qvel_tol = 1e-3
+        target_tol = 1e-3
+        qf_tol = 1e-3
         same_topology = len(first_entities) == len(second_entities) and len(
             first_state.batches
         ) == len(second_state.batches)
         max_pose_diff = 0.0
         max_quat_diff = 0.0
+        max_vel_diff = 0.0
         max_qpos_diff = 0.0
+        max_qvel_diff = 0.0
+        max_target_qpos_diff = 0.0
+        max_target_qvel_diff = 0.0
+        max_qf_diff = 0.0
         diverged: list[str] = []
         if same_topology:
             for env_idx, (b1, b2) in enumerate(
@@ -950,9 +959,16 @@ class DirectSceneSession(AbstractContextManager):
                     break
                 for r1, r2 in zip(b1, b2, strict=True):
                     if (
-                        r1.uid != r2.uid
+                        r1.kind != r2.kind
+                        or r1.uid != r2.uid
+                        or (r1.body_type or "") != (r2.body_type or "")
                         or r1.joint_names != r2.joint_names
+                        or len(r1.velocity) != len(r2.velocity)
                         or len(r1.qpos) != len(r2.qpos)
+                        or len(r1.qvel) != len(r2.qvel)
+                        or len(r1.target_qpos) != len(r2.target_qpos)
+                        or len(r1.target_qvel) != len(r2.target_qvel)
+                        or len(r1.qf) != len(r2.qf)
                     ):
                         same_topology = False
                         break
@@ -966,14 +982,57 @@ class DirectSceneSession(AbstractContextManager):
                     q_diff = max(
                         abs(a - b) for a, b in zip(r1.pose[3:], q2, strict=True)
                     )
+                    v_diff = max(
+                        (
+                            abs(a - b)
+                            for a, b in zip(r1.velocity, r2.velocity, strict=True)
+                        ),
+                        default=0.0,
+                    )
                     j_diff = max(
                         (abs(a - b) for a, b in zip(r1.qpos, r2.qpos, strict=True)),
                         default=0.0,
                     )
+                    qv_diff = max(
+                        (abs(a - b) for a, b in zip(r1.qvel, r2.qvel, strict=True)),
+                        default=0.0,
+                    )
+                    tq_diff = max(
+                        (
+                            abs(a - b)
+                            for a, b in zip(r1.target_qpos, r2.target_qpos, strict=True)
+                        ),
+                        default=0.0,
+                    )
+                    tqv_diff = max(
+                        (
+                            abs(a - b)
+                            for a, b in zip(r1.target_qvel, r2.target_qvel, strict=True)
+                        ),
+                        default=0.0,
+                    )
+                    qf_diff = max(
+                        (abs(a - b) for a, b in zip(r1.qf, r2.qf, strict=True)),
+                        default=0.0,
+                    )
                     max_pose_diff = max(max_pose_diff, p_diff)
                     max_quat_diff = max(max_quat_diff, q_diff)
+                    max_vel_diff = max(max_vel_diff, v_diff)
                     max_qpos_diff = max(max_qpos_diff, j_diff)
-                    if p_diff > pose_tol_m or q_diff > quat_tol or j_diff > qpos_tol:
+                    max_qvel_diff = max(max_qvel_diff, qv_diff)
+                    max_target_qpos_diff = max(max_target_qpos_diff, tq_diff)
+                    max_target_qvel_diff = max(max_target_qvel_diff, tqv_diff)
+                    max_qf_diff = max(max_qf_diff, qf_diff)
+                    if (
+                        p_diff > pose_tol_m
+                        or q_diff > quat_tol
+                        or v_diff > vel_tol
+                        or j_diff > qpos_tol
+                        or qv_diff > qvel_tol
+                        or tq_diff > target_tol
+                        or tqv_diff > target_tol
+                        or qf_diff > qf_tol
+                    ):
                         diverged.append(f"env{env_idx}:{r1.uid}")
                 if not same_topology:
                     break
@@ -984,19 +1043,28 @@ class DirectSceneSession(AbstractContextManager):
                 "status": "passed" if passed else "failed",
                 "message": (
                     "USD scene reload reproduced entity topology, poses, orientations, "
-                    "and articulation joints across all environments."
+                    "velocities, articulation joints, and targets across all environments."
                     if passed
                     else (
                         f"USD scene reload diverged on {diverged} "
                         f"(same_topology={same_topology}, max_pose_diff_m={max_pose_diff:.6f}, "
-                        f"max_quat_diff={max_quat_diff:.6f}, max_qpos_diff={max_qpos_diff:.6f})."
+                        f"max_quat_diff={max_quat_diff:.6f}, max_vel_diff={max_vel_diff:.6f}, "
+                        f"max_qpos_diff={max_qpos_diff:.6f}, max_qvel_diff={max_qvel_diff:.6f}, "
+                        f"max_target_qpos_diff={max_target_qpos_diff:.6f}, "
+                        f"max_target_qvel_diff={max_target_qvel_diff:.6f}, "
+                        f"max_qf_diff={max_qf_diff:.6f})."
                     )
                 ),
                 "metrics": {
                     "entity_count": float(len(second_entities)),
                     "max_pose_diff_m": float(max_pose_diff),
                     "max_quat_diff": float(max_quat_diff),
+                    "max_vel_diff": float(max_vel_diff),
                     "max_qpos_diff": float(max_qpos_diff),
+                    "max_qvel_diff": float(max_qvel_diff),
+                    "max_target_qpos_diff": float(max_target_qpos_diff),
+                    "max_target_qvel_diff": float(max_target_qvel_diff),
+                    "max_qf_diff": float(max_qf_diff),
                     "pose_tolerance_m": float(pose_tol_m),
                     "qpos_tolerance": float(qpos_tol),
                 },
@@ -1508,8 +1576,10 @@ def validate_scene_spec(
                     )
 
                     editor_ok, editor_err = _verify_gensim_editor_import(written_dir)
-                    if not editor_ok and editor_err:
-                        export_errs.append(f"GenSim editor import failed: {editor_err}")
+                    if spec.supports_editable_gensim and not editor_ok:
+                        export_errs.append(
+                            f"GenSim editor import failed: {editor_err or 'unknown error'}"
+                        )
                     reloaded_spec = load_gensim_scene_spec(written_dir)
                     gs_provider = GenSimSceneProvider()
                     gs_artifacts = gs_provider.prepare(reloaded_spec, offline=True)
@@ -1521,26 +1591,40 @@ def validate_scene_spec(
                             needs_rendering=False,
                         ),
                     )
+                    editor_required_ok = editor_ok or not spec.supports_editable_gensim
                     roundtrip_ok = (
-                        not export_errs and editor_ok and gs_build.fragment is not None
+                        not export_errs
+                        and editor_required_ok
+                        and gs_build.fragment is not None
                     )
+                    if roundtrip_ok and editor_ok:
+                        rt_msg = (
+                            f"Exported editable GenSim bundle ({len(reloaded_spec.entities)} "
+                            "entities) verified by SceneExportImporter and GenSimSceneProvider."
+                        )
+                    elif roundtrip_ok:
+                        rt_msg = (
+                            f"Exported portable GenSim bundle ({len(reloaded_spec.entities)} "
+                            "entities) verified by GenSimSceneProvider "
+                            f"(non-editable in SceneExportImporter: {editor_err})."
+                        )
+                    else:
+                        rt_msg = "; ".join(
+                            export_errs or ["Re-import returned empty fragment."]
+                        )
                     checks.append(
                         {
                             "name": "contract.gensim_export_roundtrip",
                             "status": "passed" if roundtrip_ok else "failed",
-                            "message": (
-                                f"Exported editable GenSim bundle ({len(reloaded_spec.entities)} "
-                                "entities) verified by SceneExportImporter and GenSimSceneProvider."
-                                if roundtrip_ok
-                                else "; ".join(
-                                    export_errs
-                                    or ["Re-import returned empty fragment."]
-                                )
-                            ),
+                            "message": rt_msg,
                             "metrics": {
                                 "exported_entity_count": float(
                                     len(reloaded_spec.entities)
-                                )
+                                ),
+                                "supports_editable_gensim": (
+                                    1.0 if spec.supports_editable_gensim else 0.0
+                                ),
+                                "editable_editor_verified": (1.0 if editor_ok else 0.0),
                             },
                         }
                     )
@@ -1690,7 +1774,7 @@ def validate_scene_spec(
                     and item.get("status") == "unverified"
                     for item in runtime_result.checks
                 )
-                if stepping_ok and reset_verified:
+                if stepping_ok:
                     evidence_observed["physical_stepping"] = "verified"
                 if effective_num_envs > 1:
                     batches_ok = stepping_ok and batch_count == effective_num_envs

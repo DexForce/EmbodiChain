@@ -725,6 +725,8 @@ class RobocasaKitchenSceneProvider:
             support_uid="main_counter",
             parent_by_uid=parents,
             metadata=build.metadata,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
         )
 
 
@@ -958,4 +960,6 @@ class KitchenWorkcellSceneProvider:
             support_uid="work_counter",
             parent_by_uid=parents,
             metadata=build.metadata,
+            anchors=build.anchors or None,
+            regions=build.regions or None,
         )

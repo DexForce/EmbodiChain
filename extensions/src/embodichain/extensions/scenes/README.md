@@ -1,9 +1,10 @@
 # embodichain.extensions.scenes
 
 From the repository root, install the SDK and official extensions together with
-`uv sync --locked --all-packages` (or with pip using the configured DexSim
-package index: `python -m pip install -e . -e ./extensions`; see
-[extensions/README.md](../../../../README.md)).
+`uv sync --locked --all-packages` (which resolves `dexsim_engine` from the
+DexSim package index declared in `pyproject.toml`; if using `pip`, pass
+`--extra-index-url http://pyp.open3dv.site:2345/simple/ --trusted-host pyp.open3dv.site`
+alongside `-e . -e ./extensions`; see [extensions/README.md](../../../../README.md)).
 Official reusable scenes are registered through the `embodichain.scenes` entry
 point in `extensions/pyproject.toml`.
 
@@ -71,9 +72,10 @@ embodichain playground scene prepare industrial-assembly-workbench
 embodichain playground scene validate industrial-assembly-workbench \
   --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
 
-# Preview directly in Playground or export to editable GenSim scene_export/
+# Preview directly in Playground, export a portable GenSim bundle, or export an editable tabletop GenSim bundle
 embodichain playground run --scene robocasa-kitchen --headless --simulate --steps 40
 embodichain playground scene export-gensim industrial-assembly-workbench --output ./exports/assembly
+embodichain playground scene export-gensim tabletop-four-bases --output ./exports/tabletop
 ```
 
 ## Registering Third-Party Scenes

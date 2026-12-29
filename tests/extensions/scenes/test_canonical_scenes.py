@@ -360,6 +360,32 @@ def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
     assert reopened.runtime.enable_ground_plane is False
     assert reopened.supports_editable_gensim is False
 
+    # Reopened single-tile slope export preserves resolved spawn anchor and bounds
+    # instead of falling back to the default curriculum_grid anchor (-6, -9, 0.85).
+    slope_opts = SceneBuildOptions(
+        seed=0, params={"terrain_type": "slope", "obstacle_density": 0.0}
+    )
+    slope_build = provider.build_scene(spec, artifacts=artifacts, options=slope_opts)
+    slope_dir = provider.export_editable_gensim(
+        spec,
+        artifacts=artifacts,
+        options=slope_opts,
+        output_dir=tmp_path / "slope_export",
+    )
+    reopened_slope = load_gensim_scene_spec(slope_dir)
+    reopened_spawn = reopened_slope.anchor_map()["robot_spawn_origin"]
+    expected_spawn = slope_build.anchors["robot_spawn_origin"]
+    assert reopened_spawn.pos == pytest.approx(expected_spawn.pos, abs=1e-5)
+    assert reopened_spawn.pos[:2] != pytest.approx((-6.0, -9.0), abs=0.5)
+    reopened_bounds = reopened_slope.region_map()["terrain_traversable_bounds"]
+    expected_bounds = slope_build.regions["terrain_traversable_bounds"]
+    assert reopened_bounds.bounds_min == pytest.approx(
+        expected_bounds.bounds_min, abs=1e-5
+    )
+    assert reopened_bounds.bounds_max == pytest.approx(
+        expected_bounds.bounds_max, abs=1e-5
+    )
+
 
 def test_microwave_joint_names_workbench_6_parts_tabletop_children_and_robocasa_bridges(
     tmp_path: Path,
