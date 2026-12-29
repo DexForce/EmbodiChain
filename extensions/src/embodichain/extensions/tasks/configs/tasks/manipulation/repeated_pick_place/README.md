@@ -127,7 +127,9 @@ The base faces along world +Y. Both cube stations lie straight ahead, 150 mm
 and 254 mm from the base. This lets the five-axis arm pitch the wrist to
 match the tilted grasp of the hinged jaw at either station. Keep the stations
 on this line when moving the workbench. Default uses a 30 mm pre-grasp
-distance to keep the fixed jaw clear during approach. DexUni uses 40 mm.
+distance to keep the fixed jaw clear during approach. DexUni uses 40 mm
+and offsets the TCP by 1.5 mm along the grasp frame's +X axis before
+physical validation. This gives the fixed jaw room to pass the cube.
 
 The SO101 deployments use the integrated fixed and rotating fingers, with an
 independent contact frame and the source `gripper_frame_link` TCP. GraspKit
@@ -142,9 +144,16 @@ embodichain run-task --gym-config "$task" --device cuda:0 --headless \
   --renderer no-render --filter-dataset-saving --disable-sensor --max_episodes 1
 ```
 
-For DexUni, set `task` to `task.so101_follower.dexuni.yaml` in the same directory.
-Prepare its labels separately so the validator uses the DexUni contact solver
-and the same 0.5 ms solver step as the task.
+For DexUni, run the following from the repository root. The TCP adjustment
+changes the cache key, so prepare new labels even if you previously generated
+them for this cube. Validation uses the same 0.5 ms MuJoCo step as the task.
+
+```bash
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/repeated_pick_place/task.so101_follower.dexuni.yaml
+embodichain affordance precompute-grasp-cache --gym-config "$task"
+embodichain run-task --gym-config "$task" --device cuda:0 --headless \
+  --renderer no-render --filter-dataset-saving --disable-sensor --max_episodes 1
+```
 
 ## Configured trajectory expansion
 
