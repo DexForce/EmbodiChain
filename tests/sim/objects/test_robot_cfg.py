@@ -1927,15 +1927,16 @@ def test_original_panda_robotiq_tcp_linkage_limits_and_model_isolation(
     torch.testing.assert_close(
         tcp[0, :3, 3], torch.tensor([0.088, 0.0, 0.758]), atol=1e-6, rtol=0
     )
-    # The mounting config must preserve all six native hand drive limits.
-    # A stale assembly override can defeat the force limit or rotor inertia.
+    # Keep the mounted inertia and torque cap on all six joints, independent
+    # of the standalone hand's full-closure calibration.
     from embodichain.robot_registry import resolve_robot_cfg
 
     hand_cfg = resolve_robot_cfg("RobotiqArg2F85")
     drives = restored.joint_drive_props
+    assert hand_cfg.joint_drive_props.armature == 0.0001
     for joint in hand_cfg.control_parts["eef"]:
         assert drives.max_effort[joint] == hand_cfg.joint_drive_props.max_effort == 0.25
-        assert drives.armature[joint] == hand_cfg.joint_drive_props.armature == 0.001
+        assert drives.armature[joint] == 0.001
     assert (
         tuple(restored.root_props.newton_mimic_solref)
         == hand_cfg.root_props.newton_mimic_solref

@@ -74,6 +74,8 @@ def test_g2_native_joint_and_mimic_contract() -> None:
                 assert cfg.joint_drive_props.target_mode[f"{side}_eef"] == "none"
     assert not cfg.root_props.newton_mimic_stabilizer
     pads = cfg.link_attrs["omnipicker_pads"].attrs
+    assert pads.collision_props.rest_offset == 0.0
+    assert pads.collision_props.contact_offset == 0.002
     assert pads.collision_props.condim == 6
     assert pads.collision_props.priority == 1
     assert pads.material_props.solimp[0] == 0.995

@@ -62,7 +62,8 @@ The reusable embodiment components provide concrete qualified assemblies:
   explicitly declared 18 mm adapter, with a 150 mm tool-local offset. It owns
   the signed limits and solver iteration settings. The tool URDF supplies
   all linkage inertials. This component and its RGB-D variant inherit
-  {ref}`the six 2F-85 drives <robotiq-shared>` and specify the matching
+  {ref}`the six 2F-85 drives <robotiq-shared>` with a mounted armature of
+  0.001 kg·m² per finger joint for light loads. They specify the matching
   Newton mimic and pad parameters. Both assemblies set arm damping to
   1000 N·m·s/rad to suppress wrist oscillation with the tool mounted.
   Other Panda and FR3 configurations retain their own settings.

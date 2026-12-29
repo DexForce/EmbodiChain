@@ -271,7 +271,11 @@ class AgibotG2Cfg(RobotCfg):
             "omnipicker_pads": LinkPhysicsOverrideCfg(
                 link_names_expr=["gripper_[lr]_(inner|outer)_link4"],
                 attrs=RigidBodyPhysicsCfg(
-                    collision_props=NewtonCollisionPropertiesCfg(condim=6, priority=1),
+                    # Use the pad surface as the rest plane to keep contact
+                    # under lateral motion on the Default backend.
+                    collision_props=NewtonCollisionPropertiesCfg(
+                        contact_offset=0.002, rest_offset=0.0, condim=6, priority=1
+                    ),
                     material_props=NewtonRigidBodyMaterialCfg(
                         static_friction=1.2,
                         dynamic_friction=1.2,

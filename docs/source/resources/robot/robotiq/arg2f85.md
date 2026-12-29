@@ -9,10 +9,14 @@ from embodichain.extensions.robots import RobotiqArg2F85Cfg
 cfg = RobotiqArg2F85Cfg.from_dict({})
 ```
 
-The six V3 finger joints use a force drive with stiffness 10 N·m/rad,
-damping 0.2 N·m·s/rad, torque limit 0.25 N·m, velocity limit 2 rad/s,
-and reflected inertia (armature) 0.001 kg·m² per joint. The torque limit
+The six V3 finger joints in the standalone preset use a force drive with
+stiffness 10 N·m/rad, damping 0.2 N·m·s/rad, torque limit 0.25 N·m,
+velocity limit 2 rad/s,
+and reflected inertia (armature) 0.0001 kg·m² per joint. The torque limit
 lets a grasp stop at contact even when the controller requests full closure.
+The low reflected inertia helps the pads maintain contact during lateral motion.
+The mounted defaults retain 0.001 kg·m² per finger joint for light loads,
+including both Panda assemblies.
 The V3 link inertias, signed joint limits and mimic multipliers stay in effect.
 
 The standalone preset and both Panda 85 assemblies tune the Newton mimic
@@ -25,7 +29,7 @@ stepping.
 trial_options = dict(
     physics="newton",
     physics_config={
-        "num_substeps": 4,
+        "num_substeps": 32,
         "solver_cfg": {
             "solver_type": "dexuni",
             "coupling": "auto",

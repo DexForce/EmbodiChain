@@ -118,7 +118,28 @@ def test_zh_full_close_drive_and_pad_overrides_are_model_local(tmp_path: Path) -
     assert "armature" not in resolve_gripper_defaults("DH_AG95")["joint_drive_props"]
 
 
-@pytest.mark.parametrize("name", ["RobotiqArg2F85", "ZH_CTM2F110"])
+def test_robotiq_140_full_closure_is_standalone_only(tmp_path: Path) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    hand = resolve_robot_cfg("RobotiqArg2F140", {"fpath": str(path)})
+    drives = hand.joint_drive_props
+    assert (drives.stiffness, drives.damping, drives.max_effort) == (10.0, 0.2, 0.5)
+    assert drives.armature == 0.0002
+    pads = hand.link_attrs["newton_gripper_contacts"].attrs
+    assert pads.collision_props.condim == 6
+    assert pads.material_props.rolling_friction == 0.04
+    mounted = resolve_gripper_defaults("RobotiqArg2F140")["joint_drive_props"]
+    assert mounted == {
+        "drive_type": "force",
+        "stiffness": 1000.0,
+        "damping": 100.0,
+        "max_effort": 40.0,
+    }
+
+
+@pytest.mark.parametrize("name", ["RobotiqArg2F85", "RobotiqArg2F140", "ZH_CTM2F110"])
 def test_joint_only_config_can_omit_pads(tmp_path: Path, name: str) -> None:
     from embodichain.robot_registry import resolve_robot_cfg
 
@@ -137,6 +158,11 @@ def test_joint_only_config_can_omit_pads(tmp_path: Path, name: str) -> None:
     [
         (
             "RobotiqArg2F85",
+            "newton_gripper_contacts",
+            ["left_inner_finger_pad", "right_inner_finger_pad"],
+        ),
+        (
+            "RobotiqArg2F140",
             "newton_gripper_contacts",
             ["left_inner_finger_pad", "right_inner_finger_pad"],
         ),
