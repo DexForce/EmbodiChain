@@ -56,10 +56,24 @@ slip during a sustained grasp. These settings are local to the two
 embodiments. The bare arm and the dual-arm configuration retain their drive
 and contact settings.
 
-Both dual UR10 + Robotiq 2F-140 `repeated_pick_place` deployments use two
-native substeps per 2.5 ms Default simulation step to reduce placement error.
-This gives 32 contact integration steps per 25 Hz control command. Drive gains
-and placement tolerances are unchanged.
+**Pick-and-place deployments**
+
+Select a deployment in the task catalog to choose the physics backend.
+
+| Task | Robot and gripper | Default | Newton with DexUni MuJoCo |
+| --- | --- | --- | --- |
+| `workspace_pose_pick_place` | UR3e + DH PGI-140-80 | `ur3e` | `ur3e_dexuni` |
+| `repeated_pick_place` | Dual UR10 + Robotiq 2F-140 | `dual_ur10_robotiq_arg2f_140` | `dual_ur10_robotiq_arg2f_140_dexuni` |
+| `repeated_pick_place` | Dual UR10 + Robotiq 2F-140 (GenSim) | `dual_ur10_robotiq_arg2f_140_gensim` | `dual_ur10_robotiq_arg2f_140_gensim_dexuni` |
+
+The UR3e deployments place the cube and goal within the shorter arm's reach
+and use an 80 mm vertical approach. The dual UR10 deployments use the left
+arm for three successive pick-and-place cycles.
+
+All six deployments use 25 Hz control. The three Newton deployments run four
+10 ms simulation steps per command with 32 MuJoCo substeps each. The two
+dual UR10 Default deployments retain two native substeps per 2.5 ms simulation
+step, giving 32 contact integration steps per command.
 
 **Key Features**
 

@@ -8,6 +8,14 @@ goal reference is below the support plane; its declared +0.12 m offset identifie
 the intended object centre. The two opposing physical gripper fingers have
 explicit contact permissions, including the mimic finger.
 
+The `ur3e` (Default) and `ur3e_dexuni` (Newton with DexUni MuJoCo, 32 substeps)
+deployments pair the UR3e with the DH PGI-140-80. Both bring the cube and goal
+closer to the base to fit the shorter reach. The planner uses an 80 mm
+pre-grasp distance and a 0.01 rad tolerance for the vertical approach.
+Both deployments use the lift, placement and upright checks in
+`task_program/program.dexuni.yaml`.
+The catalog still selects the UR5 by default.
+
 `expansion.yaml` selects two independent dimensions:
 
 ```yaml

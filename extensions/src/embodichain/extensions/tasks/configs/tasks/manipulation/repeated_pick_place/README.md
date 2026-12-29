@@ -35,7 +35,9 @@ backend.
 | so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
 | dual_ur10_robotiq_arg2f_140 | dual_ur10_robotiq_arg2f_140 | default | `task.dual_ur10_robotiq_arg2f_140.yaml` |
+| dual_ur10_robotiq_arg2f_140_dexuni | dual_ur10_robotiq_arg2f_140 | newton (DexUni) | `task.dual_ur10_robotiq_arg2f_140.dexuni.yaml` |
 | dual_ur10_robotiq_arg2f_140_gensim | dual_ur10_robotiq_arg2f_140_gensim | default | `task.dual_ur10_robotiq_arg2f_140_gensim.yaml` |
+| dual_ur10_robotiq_arg2f_140_gensim_dexuni | dual_ur10_robotiq_arg2f_140_gensim | newton (DexUni) | `task.dual_ur10_robotiq_arg2f_140_gensim.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140_gensim | dual_franka_robotiq_arg2f_140_gensim | default | `task.dual_franka_robotiq_arg2f_140_gensim.yaml` |
 
 Inspect the available deployments:
@@ -281,11 +283,17 @@ a different robot's base position, grasp offset or workspace.
 The ARG2F-140 deployments share a known-cube grasp selection and program,
 with independent physical environments and robot placement. The object-frame
 pose selects a center top grasp with surface clearance; it is not an extra
-hand-frame conversion. They use a 400 Hz Default simulation clock, a 25 Hz
-control clock and position/velocity controller targets. Both UR10 deployments
-split each simulation step into two native steps for 800 Hz contact integration
-(32 per control command). This reduces cube displacement during closure with
-the V5 arm dynamics. The Franka deployments retain 400 Hz contact integration.
+hand-frame conversion. All use a 25 Hz control clock and position/velocity
+controller targets. On Default, the UR10 deployments split each 400 Hz simulation
+step into two native steps for 800 Hz contact integration (32 per command).
+This reduces cube displacement during closure with the V5 arm dynamics.
+The Franka deployments retain 400 Hz contact integration.
+
+For Newton, select `dual_ur10_robotiq_arg2f_140_dexuni` or
+`dual_ur10_robotiq_arg2f_140_gensim_dexuni`. Both use DexUni with MuJoCo and
+the same robot and program as their Default counterparts. The shared
+`envs/dual_ur10_robotiq140.dexuni.yaml` enables torsional friction on the cube
+and runs four 10 ms simulation steps per command with 32 MuJoCo substeps each.
 
 `sequential_ik_verified.yaml` seeds each keyframe from its preceding solution and
 retimes to the existing velocity/acceleration limits. This avoids the large

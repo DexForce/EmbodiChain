@@ -27,9 +27,13 @@ deployments:
     config: task.so101_follower.dexuni.yaml
   dual_ur10_robotiq_arg2f_140:
     config: task.dual_ur10_robotiq_arg2f_140.yaml
+  dual_ur10_robotiq_arg2f_140_dexuni:
+    config: task.dual_ur10_robotiq_arg2f_140.dexuni.yaml
   dual_franka_robotiq_arg2f_140:
     config: task.dual_franka_robotiq_arg2f_140.yaml
   dual_ur10_robotiq_arg2f_140_gensim:
     config: task.dual_ur10_robotiq_arg2f_140_gensim.yaml
+  dual_ur10_robotiq_arg2f_140_gensim_dexuni:
+    config: task.dual_ur10_robotiq_arg2f_140_gensim.dexuni.yaml
   dual_franka_robotiq_arg2f_140_gensim:
     config: task.dual_franka_robotiq_arg2f_140_gensim.yaml

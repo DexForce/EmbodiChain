@@ -268,6 +268,43 @@ def _configure_packaged_environment(relative_path: Path, *, physics: str | None 
     return payload, config_to_cfg(payload, source_path=path)
 
 
+@pytest.mark.parametrize(
+    "task,variant,default_substeps",
+    [
+        ("workspace_pose_pick_place", "ur3e", 1),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140", 2),
+        ("repeated_pick_place", "dual_ur10_robotiq_arg2f_140_gensim", 2),
+    ],
+)
+def test_ur_grasp_deployments_isolate_dexuni_contacts_and_preserve_control_rate(
+    task: str, variant: str, default_substeps: int
+) -> None:
+    """The DexUni contact settings must not change the Default 25 Hz controller."""
+    root = Path("tasks/manipulation") / task
+    deployments = _read_payload(root / "catalog.yaml")["deployments"]
+    _, newton = _configure_packaged_environment(
+        root / deployments[f"{variant}_dexuni"]["config"]
+    )
+    _, default = _configure_packaged_environment(root / deployments[variant]["config"])
+
+    for cfg in (newton, default):
+        assert (
+            cfg.sim_cfg.physics_cfg.physics_dt * cfg.sim_steps_per_control
+            == pytest.approx(0.04)
+        )
+
+    physics = newton.sim_cfg.physics_cfg
+    assert isinstance(physics, NewtonPhysicsCfg)
+    assert physics.num_substeps == 32
+    assert physics.solver_cfg["solver_type"] == "dexuni"
+    assert physics.solver_cfg["mujoco_options"]["cone"] == "elliptic"
+    assert newton.rigid_object[0].attrs.collision_props.condim == 4
+
+    assert isinstance(default.sim_cfg.physics_cfg, DefaultPhysicsCfg)
+    assert default.sim_cfg.physics_cfg.num_substeps == default_substeps
+    assert default.rigid_object[0].attrs.collision_props is None
+
+
 def test_newton_contact_overlays_are_scoped_in_packaged_manipulation_configs() -> None:
     """Default files stay portable while Newton variants own native contacts."""
     default_payload, default_cfg = _configure_packaged_environment(
@@ -320,8 +357,9 @@ def test_newton_contact_overlays_are_scoped_in_packaged_manipulation_configs() -
         "newton_gripper_contacts"
     ].attrs.material_props
     assert isinstance(robot_material, NewtonRigidBodyMaterialCfg)
-    assert robot_material.ke == pytest.approx(4.0e4)
-    assert robot_material.kd == pytest.approx(4.0e2)
+    assert robot_material.solref == pytest.approx((0.005, 2.0))
+    assert robot_material.solimp == pytest.approx((0.99, 0.995, 0.001, 0.5, 2.0))
+    assert robot_material.solmix == pytest.approx(20.0)
     assert robot_material.torsional_friction == pytest.approx(0.1)
     assert robot_material.rolling_friction == pytest.approx(0.01)
 

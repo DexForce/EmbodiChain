@@ -14,3 +14,7 @@ deployments:
     config: acceptance/scene_first/task.yaml
   dexuni:
     config: task.ur5.dexuni.yaml
+  ur3e:
+    config: task.ur3e.yaml
+  ur3e_dexuni:
+    config: task.ur3e.dexuni.yaml
