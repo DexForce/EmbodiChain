@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import fcntl
 import hashlib
-from typing import TYPE_CHECKING, Generic, TypeVar
+from typing import TYPE_CHECKING, TypeVar
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -62,22 +62,7 @@ if TYPE_CHECKING:
 __all__ = ["ValidatedGraspCache"]
 
 _LABEL_CACHE_DIR = Path.home() / ".cache/embodichain/grasp_annotator_cache/validated"
-_FROZEN_VALIDATOR = {"schema": 12, "engine": "0.7.0"}
-_LabelResult = TypeVar("_LabelResult")
-
-
-@dataclass(frozen=True)
-class _ExternalLabels(Generic[_LabelResult]):
-    """Keep explicit frozen inputs scoped to the resolver that verified them."""
-
-    resolve: Callable[[str], _LabelResult]
-    frozen: dict[str, str]
-
-    def __call__(self, key: str) -> _LabelResult:
-        return self.resolve(key)
-
-
-_EXTERNAL_LABELS: ContextVar[_ExternalLabels[dict[str, object]] | None] = ContextVar(
+_EXTERNAL_LABELS: ContextVar[Callable[[str], dict[str, object]] | None] = ContextVar(
     "external_grasp_labels", default=None
 )
 
@@ -463,32 +448,9 @@ def _internal_label_path(key: str) -> Path:
     return path
 
 
-def _frozen_label_digests(directories: set[Path]) -> dict[str, str]:
-    """Accept only explicitly staged files from the supported historical validator."""
-    frozen = {}
-    for directory in directories:
-        manifest = directory / "frozen_labels.json"
-        if not manifest.is_file():
-            continue
-        source = json.loads(manifest.read_bytes())
-        if (
-            not isinstance(source, dict)
-            or not isinstance(source.get("files"), dict)
-            or any(source.get(k) != v for k, v in _FROZEN_VALIDATOR.items())
-        ):
-            raise ValueError(f"Unsupported frozen label provenance: {manifest}")
-        for name, digest in source["files"].items():
-            if not _LABEL_FILENAME.fullmatch(name) or not (directory / name).is_file():
-                raise ValueError(f"Invalid frozen label file in {manifest}: {name}")
-            if frozen.setdefault(Path(name).stem, digest) != digest:
-                raise ValueError(f"Conflicting frozen label digests for {name}")
-    return frozen
-
-
-def _external_label_resolver(paths: Sequence[Path]) -> _ExternalLabels[Path]:
+def _external_label_resolver(paths: Sequence[Path]) -> Callable[[str], Path]:
     """Resolve a physical cache key from the same files and directories as run-task."""
     files, directories = _external_sources(paths)
-    frozen = _frozen_label_digests(directories)
 
     def resolve(key: str) -> Path:
         matches = {
@@ -508,14 +470,9 @@ def _external_label_resolver(paths: Sequence[Path]) -> _ExternalLabels[Path]:
                 f"--grasp-labels found different files for {key}: "
                 f"{', '.join(map(str, sorted(matches)))}"
             )
-        path = matches.pop()
-        if key in frozen:
-            with path.open("rb") as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != frozen[key]:
-                    raise ValueError(f"Frozen grasp label SHA-256 mismatch: {path}")
-        return path
+        return matches.pop()
 
-    return _ExternalLabels(resolve, frozen)
+    return resolve
 
 
 @contextmanager
@@ -537,9 +494,7 @@ def _external_grasp_label_files(
         assert resolve is not None
         return _read_external_labels(resolve(key))
 
-    token = _EXTERNAL_LABELS.set(
-        _ExternalLabels(load, resolve.frozen if resolve is not None else {})
-    )
+    token = _EXTERNAL_LABELS.set(load)
     try:
         yield
     finally:
@@ -653,6 +608,9 @@ def _cache_key(
     return f"{hand}-{mesh.hexdigest()}"
 
 
+_LabelResult = TypeVar("_LabelResult")
+
+
 def _resolve_label_key(
     key: str,
     resolve: Callable[[str], _LabelResult],
@@ -671,19 +629,6 @@ def _resolve_label_key(
     try:
         return key, resolve(key)
     except _MissingLabelKey as missing:
-        # An explicitly frozen deployment selects rows from its original job.
-        # Keep every physical input and the original key bound to those rows.
-        if (
-            isinstance(resolve, _ExternalLabels)
-            and resolve.frozen
-            and signature.get("schema") == 13
-            and signature.get("engine", "").partition("+")[0] in {"0.7.0", "0.7.1rc1"}
-            and signature.get("config", {}).get("physics") == "default"
-        ):
-            original = signature | _FROZEN_VALIDATOR
-            archived = _cache_key(urdf, vertices, triangles, original)
-            if archived in resolve.frozen:
-                return archived, resolve(archived)
         if "closing_mode" in signature.get("config", {}):
             # Width-aware labels and their fixed-mode counterparts must have
             # been tested on the exact configured physical collision shape.
@@ -1429,6 +1374,8 @@ class ValidatedGraspCache:
         external = _EXTERNAL_LABELS.get()
 
         def load(candidate_key: str) -> dict:
+            if external is not None:
+                return external(candidate_key)
             return torch.load(
                 _internal_label_path(candidate_key),
                 weights_only=True,
@@ -1437,15 +1384,15 @@ class ValidatedGraspCache:
             )
 
         resolved_key, labels = _resolve_label_key(
-            key, external or load, urdf, vertices, triangles, signature, pose_adjustment
+            key, load, urdf, vertices, triangles, signature, pose_adjustment
         )
         if (
-            (resolved_key == key or "closing_mode" in signature.get("config", {}))
+            resolved_key == key
             and "tcp_symmetry" in signature
             and "variant_pairs" not in labels
         ):
             raise ValueError(
-                f"{resolved_key}.pt: paired grasp labels must contain variant_pairs."
+                f"{key}.pt: paired grasp labels must contain variant_pairs."
             )
         if self.qualify is not None and "open_length" not in labels:
             raise ValueError(

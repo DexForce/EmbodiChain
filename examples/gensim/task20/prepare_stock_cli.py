@@ -27,11 +27,16 @@ from pathlib import Path
 import re
 import shutil
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
 from zipfile import ZipFile
 
 import yaml
+
+if TYPE_CHECKING:
+    from embodichain.lab.sim.affordance.interactions import AntipodalAffordance
+
 
 __all__ = ["main"]
 
@@ -231,7 +236,7 @@ def _restore(state: Path, row: dict, paths: dict) -> None:
     with ZipFile(paths["frozen"]) as archive:
         for group, folder, suffix in (
             ("collision", "h/.cache/dexsim/convex_decomposition", ".obj"),
-            ("labels", "labels", ".pt"),
+            ("labels", "labels/frozen", ".pt"),
         ):
             root = _path(state, folder)
             root.mkdir(parents=True, exist_ok=True)
@@ -239,12 +244,85 @@ def _restore(state: Path, row: dict, paths: dict) -> None:
                 if Path(name).name != name or not name.endswith(suffix):
                     raise ValueError(f"Unexpected frozen input: {name}")
                 _write(_path(root, name), archive.read(f"blobs/{digest}"), digest)
-    if row["labels"]:
-        # These row selections belong to the original validator and engine.
-        provenance = {"schema": 12, "engine": "0.7.0", "files": row["labels"]}
-        _path(state, "labels/frozen_labels.json").write_text(
-            json.dumps(provenance, sort_keys=True), encoding="utf-8"
-        )
+
+
+def _replay_label(
+    directory: Path,
+    pinned: dict[str, str],
+    job: tuple[str, Path, dict, object],
+    target: AntipodalAffordance,
+    subtree_root: str | None,
+) -> str:
+    """Bind a verified Task20 selection to this deployment without resampling it."""
+    import torch
+    from embodichain.lab.sim.affordance.grasp.cache import (
+        _cache_key,
+        _read_external_labels,
+        _target_digest,
+        _validate_targets,
+    )
+
+    key, urdf, signature, _ = job
+    config = signature["config"]
+    if (
+        signature["schema"] != 13
+        or signature["engine"].partition("+")[0] not in {"0.7.0", "0.7.1rc1"}
+        or config["physics"] != "default"
+    ):
+        raise ValueError("Unsupported Task20 replay engine or validator revision")
+    # Keep the mounted hand, mesh, collision, TCP and command policy in the key.
+    original = _cache_key(
+        urdf,
+        target.mesh_vertices,
+        target.mesh_triangles,
+        signature | {"schema": 12, "engine": "0.7.0"},
+    )
+    path = directory / "frozen" / f"{original}.pt"
+    if path.name not in pinned:
+        raise ValueError(f"No pinned Task20 grasp selection matches {path.name}")
+    labels = _read_external_labels(path, pinned[path.name])
+    _validate_targets(labels, path, config, urdf, subtree_root=subtree_root)
+    if "target_digest" in labels:
+        labels["target_digest"] = _target_digest(key, labels)
+    with (directory / f"{key}.pt").open("xb") as output:
+        torch.save(labels, output)
+    return path.name
+
+
+def _prepare_replay(state: Path, config: Path, pinned: dict[str, str]) -> None:
+    """Resolve grasp jobs in the staged Default environment before run-task."""
+    # --state-root selects exactly one deployment. Set its private roots before
+    # importing the simulator and the asset registry in this CLI process.
+    os.environ.update(
+        HOME=str(state / "h"),
+        XDG_CACHE_HOME=str(state / "h/.cache"),
+        EMBODICHAIN_DATA_ROOT=str(state / "d"),
+    )
+    from embodichain.lab.gym.envs.task_program._grasp_preparation import (
+        _deployment_program,
+        _program_grasp_inputs,
+    )
+
+    with _deployment_program(str(config), "default") as (assembly, program, recorded):
+        prepared = {}
+        for source in _program_grasp_inputs(
+            assembly, program, recorded_refinements=recorded
+        ):
+            target = source.affordance
+            for commands in source.commands:
+                cache = source.cache.with_commands(commands)
+                job = cache._label_job(
+                    target.mesh_vertices,
+                    target.mesh_triangles,
+                    target.validation_attrs,
+                    source.pose_adjustment,
+                )
+                if job[0] not in prepared:
+                    prepared[job[0]] = _replay_label(
+                        state / "labels", pinned, job, target, cache._subtree_root
+                    )
+    if unused := pinned.keys() - set(prepared.values()):
+        raise ValueError(f"Unused Task20 label files: {sorted(unused)}")
 
 
 def main() -> None:
@@ -269,7 +347,9 @@ def main() -> None:
         help="Cache all selected inputs without staging",
     )
     action.add_argument(
-        "--state-root", type=Path, help="Restore one fresh run including frozen inputs"
+        "--state-root",
+        type=Path,
+        help="Restore one fresh run and load the headless Default scene for pinned grasps",
     )
     args = parser.parse_args()
     if not args.task and not args.download_only:
@@ -318,6 +398,11 @@ def main() -> None:
                 _models(manifest, row, scene, paths)
                 if args.state_root:
                     _restore(args.state_root, row, paths)
+                    if row["labels"]:
+                        config = SUITE / "tasks" / task / f"task.{robot}.yaml"
+                        _prepare_replay(
+                            args.state_root.resolve(), config, row["labels"]
+                        )
                 print(
                     f"{key}: verified {len(row['scene'])} scene assets and {len(row['robots'])} robot roots"
                 )

@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import re
@@ -243,6 +244,29 @@ class AgibotG2Cfg(RobotCfg):
             newton_mimic_solimp=(0.999, 0.9999, 0.001, 0.5, 2.0),
         )
         self.attrs = RigidBodyPhysicsCfg()
+        # Keep caller-defined contact groups in charge of their own pads.
+        pads = [
+            f"gripper_{side}_{finger}_link4"
+            for side in ("l", "r")
+            for finger in ("inner", "outer")
+        ]
+        groups = (init_dict or {}).get("link_attrs")
+        if isinstance(groups, Mapping):
+            for name, group in groups.items():
+                if name == "omnipicker_pads":
+                    continue
+                patterns = (
+                    group.get("link_names_expr", ())
+                    if isinstance(group, Mapping)
+                    else getattr(group, "link_names_expr", ())
+                )
+                if isinstance(patterns, str):
+                    patterns = [patterns]
+                pads = [
+                    pad
+                    for pad in pads
+                    if not any(re.fullmatch(pattern, pad) for pattern in patterns)
+                ]
         self.link_attrs = {
             "omnipicker_pads": LinkPhysicsOverrideCfg(
                 link_names_expr=["gripper_[lr]_(inner|outer)_link4"],
@@ -260,6 +284,10 @@ class AgibotG2Cfg(RobotCfg):
                 ),
             )
         }
+        if not pads:
+            self.link_attrs = None
+        elif len(pads) < 4:
+            self.link_attrs["omnipicker_pads"].link_names_expr = pads
         # Source wheel centers are at Z=0.03 m with 0.07 m collision radii.
         # Raise the fixed root 4 cm plus 1 mm clearance above the default ground.
         self.init_pos = [0.0, 0.0, 0.041]

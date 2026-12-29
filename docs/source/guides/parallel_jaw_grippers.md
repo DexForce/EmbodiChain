@@ -47,6 +47,16 @@ embodichain preview-robot --robot CobotMagicV70 --viser
 embodichain preview-robot --robot DH_AG95 --viser
 ```
 
+## Override pad contacts
+
+In the `RobotiqArg2F85`, `ZH_CTM2F110` and `AgibotG2` presets, a custom
+`link_attrs` group takes over every pad matched by its `link_names_expr`.
+Unmatched pads keep their preset settings. To change individual fields
+while retaining the other contact settings, use the preset group name
+(`newton_gripper_contacts`, `zh_pads` or `omnipicker_pads`, respectively).
+Set `link_attrs: null` to clear all groups. Each link may belong to only one
+user-defined group.
+
 ## Embodiment binding
 
 ```yaml

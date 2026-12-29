@@ -18,6 +18,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+import re
+
 from embodichain.utils import configclass
 
 from ..._native_urdf import _NativeJointSpaceGripperCfg
@@ -40,10 +43,33 @@ class ChangingTekCTM2F110Cfg(_NativeJointSpaceGripperCfg):
         from embodichain.lab.sim.cfg import link_attrs_from_dict
 
         super()._build_defaults(init_dict)
+        # Keep the native contact settings only on pads without a user group.
+        if "pad_links" in (init_dict or {}) and self.pad_links is None:
+            return
+        pads = list(self.pad_links or ("left_pad", "right_pad"))
+        groups = (init_dict or {}).get("link_attrs")
+        if isinstance(groups, Mapping):
+            for name, group in groups.items():
+                if name == "zh_pads":
+                    continue
+                patterns = (
+                    group.get("link_names_expr", ())
+                    if isinstance(group, Mapping)
+                    else getattr(group, "link_names_expr", ())
+                )
+                if isinstance(patterns, str):
+                    patterns = [patterns]
+                pads = [
+                    pad
+                    for pad in pads
+                    if not any(re.fullmatch(pattern, pad) for pattern in patterns)
+                ]
+        if not pads:
+            return
         self.link_attrs = link_attrs_from_dict(
             {
                 "zh_pads": {
-                    "link_names_expr": ["left_pad", "right_pad"],
+                    "link_names_expr": pads,
                     "attrs": {
                         "collision_props": {
                             "backend": "newton",

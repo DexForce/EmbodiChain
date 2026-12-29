@@ -18,6 +18,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+import re
+
 # Configclass regenerates inherited constructor annotations in this module.
 # These names are needed by static tooling, without runtime import cycles.
 from typing import TYPE_CHECKING
@@ -65,9 +68,31 @@ class RobotiqArg2F85Cfg(ParallelJawGripperCfg):
         # Keep the parallelogram aligned under load and limit pad compression.
         self.root_props.newton_mimic_solref = (0.005, 1.0)
         self.root_props.newton_mimic_solimp = (0.999, 0.9999, 0.001, 0.5, 2.0)
+        # Existing user groups own their selected links. Same-name overrides
+        # still merge into this preset through merge_robot_cfg.
+        pads = list(self.pad_links or ())
+        groups = (init_dict or {}).get("link_attrs")
+        if isinstance(groups, Mapping):
+            for name, group in groups.items():
+                if name == "newton_gripper_contacts":
+                    continue
+                patterns = (
+                    group.get("link_names_expr", ())
+                    if isinstance(group, Mapping)
+                    else getattr(group, "link_names_expr", ())
+                )
+                if isinstance(patterns, str):
+                    patterns = [patterns]
+                pads = [
+                    pad
+                    for pad in pads
+                    if not any(re.fullmatch(pattern, pad) for pattern in patterns)
+                ]
+        if not pads:
+            return
         self.link_attrs = {
             "newton_gripper_contacts": LinkPhysicsOverrideCfg(
-                link_names_expr=list(self.pad_links),
+                link_names_expr=pads,
                 attrs=RigidBodyPhysicsCfg(
                     collision_props=NewtonCollisionPropertiesCfg(condim=4),
                     material_props=NewtonRigidBodyMaterialCfg(

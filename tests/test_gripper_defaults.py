@@ -118,6 +118,69 @@ def test_zh_full_close_drive_and_pad_overrides_are_model_local(tmp_path: Path) -
     assert "armature" not in resolve_gripper_defaults("DH_AG95")["joint_drive_props"]
 
 
+@pytest.mark.parametrize("name", ["RobotiqArg2F85", "ZH_CTM2F110"])
+def test_joint_only_config_can_omit_pads(tmp_path: Path, name: str) -> None:
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "standalone.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+    hand = resolve_robot_cfg(
+        name,
+        {"fpath": str(path), "pad_links": None, "grasp_generators": []},
+    )
+    assert hand.pad_links is None
+    assert not hand.link_attrs
+
+
+@pytest.mark.parametrize(
+    "name,group,links",
+    [
+        (
+            "RobotiqArg2F85",
+            "newton_gripper_contacts",
+            ["left_inner_finger_pad", "right_inner_finger_pad"],
+        ),
+        ("ZH_CTM2F110", "zh_pads", ["left_pad", "right_pad"]),
+        (
+            "AgibotG2",
+            "omnipicker_pads",
+            [
+                "gripper_l_inner_link4",
+                "gripper_l_outer_link4",
+                "gripper_r_inner_link4",
+                "gripper_r_outer_link4",
+            ],
+        ),
+    ],
+)
+def test_pad_defaults_yield_to_custom_link_groups(
+    tmp_path: Path, name: str, group: str, links: list[str]
+) -> None:
+    from embodichain.lab.sim.cfg import LinkPhysicsOverrideCfg
+    from embodichain.lab.sim.utility.sim_utils import _resolve_link_physics_groups
+    from embodichain.robot_registry import resolve_robot_cfg
+
+    path = tmp_path / "local.urdf"
+    path.write_text('<robot name="test"><link name="base_link"/></robot>')
+
+    def resolve(groups):
+        return resolve_robot_cfg(
+            name, {"fpath": str(path), "link_attrs": groups}
+        ).link_attrs
+
+    assert resolve(None) is None
+    custom = {"attrs": {"material_props": {"dynamic_friction": 0.45}}}
+    groups = resolve({"custom": {**custom, "link_names_expr": [links[0]]}})
+    assigned = _resolve_link_physics_groups(links, groups)
+    assert assigned[links[0]].attrs.material_props.dynamic_friction == 0.45
+    assert all(assigned[pad] is groups[group] for pad in links[1:])
+    groups = resolve({"custom": LinkPhysicsOverrideCfg(link_names_expr=[".*"])})
+    assert set(groups) == {"custom"}
+    groups = resolve({group: custom})
+    assert groups[group].attrs.material_props.dynamic_friction == 0.45
+    assert groups[group].attrs.collision_props.condim is not None
+
+
 def test_gripper_generator_requires_complete_contact_geometry() -> None:
     defaults = resolve_gripper_defaults("AgxGripper")
     with pytest.raises(ValueError, match="max_opening_width"):

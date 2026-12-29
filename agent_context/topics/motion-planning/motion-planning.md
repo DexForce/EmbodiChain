@@ -196,11 +196,10 @@ writes one 8 × 8 MP4 per hand, target and key under `<output-dir>/videos/`.
 `run-task --grasp-labels` finds the matching key in the supplied directories
 or files. `affordance precompute-grasp-cache` prepares full evidence in the
 default cache. Planning reports missing keys before starting a grasp trajectory.
-Task20 stages `frozen_labels.json` alongside per-deployment labels. Only a
-marked external directory allows Default on DexSim 0.7.0 or 0.7.1rc1 to look up
-a missing revision 13 job under its revision 12 and DexSim 0.7.0 key. Keep the
-physical signature, file SHA-256 and original row digest intact. Ordinary
-caches stay revision-specific.
+Only Task20's `prepare_stock_cli.py` adapts its pinned revision 12 grasps.
+The headless Default deployment supplies the matching physical jobs. Preparation
+checks the original files and command digests before writing revision 13 replay
+copies to the private state directory. Keep shared cache lookup revision-specific.
 [Atomic grasp selection](../atomic-actions/affordance-sampling.md) filters the
 final TCP +Z against the live approach direction (default half-angle 20°), then
 checks the calibrated closing axis. It ranks eligible physical labels by

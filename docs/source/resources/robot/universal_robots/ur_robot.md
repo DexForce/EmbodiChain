@@ -74,9 +74,15 @@ and use an 80 mm vertical approach. The dual UR10 deployments use the left
 arm for three successive pick-and-place cycles.
 
 All six deployments use 25 Hz control. The three Newton deployments run four
-10 ms simulation steps per command with 32 MuJoCo substeps each. The two
-dual UR10 Default deployments retain two native substeps per 2.5 ms simulation
-step, giving 32 contact integration steps per command.
+10 ms simulation steps per command with 32 MuJoCo substeps each.
+
+Both existing dual UR10 Default deployments (standard and GenSim) now use
+two native substeps per 2.5 ms simulation step, up from one. This doubles
+the contact integration rate from 400 to 800 Hz (16 to 32 native steps per
+command). In a fixed-seed check with the V5 arm dynamics, the first placement
+error fell from 20.27 to 15.16 mm in both deployments. The 25 Hz controller,
+drive gains and acceptance checks, including the 20 mm placement tolerance,
+are unchanged.
 
 **Key Features**
 

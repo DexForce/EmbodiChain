@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from hashlib import sha256
+import json
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -111,20 +112,44 @@ def test_restore_exposes_only_the_pinned_robotiq_140(
 
 
 def test_frozen_grasp_labels_require_matching_task20_inputs(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
     import torch
     from embodichain.lab.sim.affordance.grasp import cache
     from embodichain.lab.sim.affordance.grasp.config import VALIDATION_REVISION
 
     hand = tmp_path / "hand.urdf"
-    hand.write_bytes(b"hand")
+    hand.write_text(
+        '<robot name="hand"><joint name="finger" type="prismatic"/></robot>'
+    )
     mesh = (torch.eye(3), torch.tensor([[0, 1, 2]]))
-    config = {"physics": "default", "closing_mode": "fixed"}
+    target = SimpleNamespace(mesh_vertices=mesh[0], mesh_triangles=mesh[1])
+    config = {
+        "physics": "default",
+        "closing_mode": "open_length",
+        "preload_ratio": 0.0,
+        "gripper": {"open_qpos": {"finger": 0.04}, "description": {}},
+    }
     signature = {"schema": VALIDATION_REVISION, "engine": "0.7.1rc1", "config": config}
     frozen = cache._cache_key(
         hand, *mesh, signature | {"schema": 12, "engine": "0.7.0"}
     )
+    data = {
+        "grasp_pose": torch.eye(4)[None],
+        "variant_pairs": torch.tensor([[0, -1]]),
+        "open_length": torch.tensor([0.03]),
+        "target_gap": torch.tensor([0.03]),
+        "saturated": torch.tensor([False]),
+        "gap_range": [0.0, 0.08],
+        "joint_names": ["finger"],
+        "close_qpos": torch.tensor([[0.015]]),
+        "calibration_fingerprint": "test",
+        "closing_mode": "open_length",
+        "preload_ratio": 0.0,
+    }
+    data["target_digest"] = cache._target_digest(frozen, data)
     stream = BytesIO()
-    torch.save({"grasp_pose": torch.eye(4)[None]}, stream)
+    torch.save(data, stream)
     payload = stream.getvalue()
     digest = sha256(payload).hexdigest()
     archive = tmp_path / "frozen.zip"
@@ -134,39 +159,52 @@ def test_frozen_grasp_labels_require_matching_task20_inputs(tmp_path: Path) -> N
     state = tmp_path / "state"
     prepare._restore(state, row, {"frozen": archive})
     labels = state / "labels"
-
-    def resolve(directory: Path, job: dict) -> tuple[str, Path]:
-        key = cache._cache_key(hand, *mesh, job)
-        return cache._resolve_label_key(
-            key, cache._external_label_resolver([directory]), hand, *mesh, job, None
-        )
-
-    old = labels / f"{frozen}.pt"
-    (tmp_path / old.name).write_bytes(payload)
-    with pytest.raises(cache._MissingLabelKey):
-        resolve(tmp_path, signature)
-    with pytest.raises(cache._MissingLabelKey):
-        resolve(labels, signature | {"engine": "0.8.0"})
-    for change in ({"physics": "newton"}, {"closing_mode": "open_length"}):
-        with pytest.raises(cache._MissingLabelKey):
-            resolve(labels, signature | {"config": config | change})
-    assert resolve(labels, signature) == (frozen, old)
-
+    old = labels / "frozen" / f"{frozen}.pt"
     current = cache._cache_key(hand, *mesh, signature)
-    with cache._external_grasp_label_files([labels]):
-        key, loaded = cache._resolve_label_key(
-            current, cache._EXTERNAL_LABELS.get(), hand, *mesh, signature, None
-        )
-        assert key == frozen
-        torch.testing.assert_close(loaded["grasp_pose"], torch.eye(4)[None])
 
-    exact = labels / f"{current}.pt"
-    exact.write_bytes(b"new labels")
-    assert resolve(labels, signature) == (current, exact)
-    exact.unlink()
+    def replay(job: dict) -> None:
+        key = cache._cache_key(hand, *mesh, job)
+        prepare._replay_label(
+            labels, row["labels"], (key, hand, job, None), target, None
+        )
+
+    # Even a directory staged by the earlier Task20 script must not change
+    # the shared resolver's policy for width-aware labels.
+    (old.parent / "frozen_labels.json").write_text(
+        json.dumps({"schema": 12, "engine": "0.7.0", "files": row["labels"]})
+    )
+    with pytest.raises(cache._MissingLabelKey):
+        cache._resolve_label_key(
+            current,
+            cache._external_label_resolver([old.parent]),
+            hand,
+            *mesh,
+            signature,
+            None,
+        )
+    with pytest.raises(ValueError, match="Unsupported Task20"):
+        replay(signature | {"engine": "0.8.0"})
+    with pytest.raises(ValueError, match="Unsupported Task20"):
+        replay(signature | {"config": config | {"physics": "newton"}})
+    with pytest.raises(ValueError, match="No pinned"):
+        replay(signature | {"config": config | {"preload_ratio": 0.1}})
+
+    replay(signature)
+    assert old.read_bytes() == payload
+    with cache._external_grasp_label_files([labels]):
+        loaded = cache._EXTERNAL_LABELS.get()(current)
+        cache._validate_targets(loaded, Path(f"{current}.pt"), config, hand)
+        torch.testing.assert_close(loaded["close_qpos"], data["close_qpos"])
+        torch.testing.assert_close(loaded["grasp_pose"], data["grasp_pose"])
+
     old.write_bytes(b"damaged")
-    with pytest.raises(ValueError, match="SHA-256"):
-        resolve(labels, signature)
+    with pytest.raises(ValueError, match="changed after preflight"):
+        replay(signature)
+    data["close_qpos"].zero_()
+    torch.save(data, old)
+    row["labels"][old.name] = sha256(old.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="closing commands do not match"):
+        replay(signature)
 
 
 def test_check_config_supports_concise_refs_and_migrated_controls(
