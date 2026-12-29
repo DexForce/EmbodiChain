@@ -18,6 +18,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+import re
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -26,9 +28,11 @@ from embodichain.data import get_data_path
 from embodichain.lab.sim.cfg import (
     ArticulationRootPropertiesCfg,
     JointDrivePropertiesCfg,
+    ParallelJawGripperCfg,
     RigidBodyPhysicsCfg,
     RobotCfg,
     URDFCfg,
+    link_attrs_from_dict,
 )
 from embodichain.lab.sim.motion.solvers import PytorchSolverCfg
 from embodichain.lab.sim.utility.cfg_utils import merge_robot_cfg
@@ -36,6 +40,7 @@ from embodichain.lab.sim.utility.solver_utils import create_pk_serial_chain
 from embodichain.utils import configclass
 
 from . import _URDF_PATH
+from ._gripper_defaults import get_gripper_defaults
 
 if TYPE_CHECKING:
     import pytorch_kinematics as pk
@@ -78,6 +83,25 @@ class SO101FollowerCfg(RobotCfg):
         cfg._build_defaults(init_dict)
         return merge_robot_cfg(cfg, init_dict)
 
+    @classmethod
+    def standalone_gripper(cls) -> ParallelJawGripperCfg:
+        """Build the native jaw for grasp validation with its pad contacts.
+
+        Returns:
+            An independent hand rooted at the original gripper link, with
+            the calibrated TCP, motor settings and Newton contact parameters.
+        """
+        from embodichain.data.urdf import materialize_urdf_subtree
+
+        hand = ParallelJawGripperCfg()
+        defaults = get_gripper_defaults()
+        source = materialize_urdf_subtree(
+            get_data_path(_URDF_PATH), defaults["root_link"]
+        )
+        hand._load_hand(defaults, {"fpath": str(source)})
+        hand.link_attrs = link_attrs_from_dict(defaults["link_attrs"])
+        return hand
+
     def _build_defaults(self, init_dict: dict[str, Any] | None = None) -> None:
         self.uid = "SO101Follower"
         self.urdf_cfg = URDFCfg(
@@ -110,6 +134,25 @@ class SO101FollowerCfg(RobotCfg):
             max_velocity=10.0,
         )
         self.attrs = RigidBodyPhysicsCfg()
+        # Explicit groups own their links, including the calibrated
+        # finger_friction group in the repeated pick-and-place task.
+        contacts = get_gripper_defaults()["link_attrs"]
+        pads = contacts["jaw_contacts"]["link_names_expr"]
+        for name, group in ((init_dict or {}).get("link_attrs") or {}).items():
+            if name == "jaw_contacts":
+                continue
+            patterns = (
+                group.get("link_names_expr", ())
+                if isinstance(group, Mapping)
+                else getattr(group, "link_names_expr", ())
+            )
+            if isinstance(patterns, str):
+                patterns = [patterns]
+            pads[:] = [
+                pad for pad in pads if not any(re.fullmatch(p, pad) for p in patterns)
+            ]
+        if pads:
+            self.link_attrs = link_attrs_from_dict(contacts)
         self.init_qpos = [0.0] * 6
 
     @property

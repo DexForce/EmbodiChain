@@ -71,6 +71,29 @@ def test_so101_gripper_and_arm_share_the_eight_hull_source(visacd_source: Path) 
     assert len(root.findall("link[@name='moving_jaw_so101_v1_link']/collision")) == 1
 
 
+def test_so101_jaw_contacts_follow_the_hand_and_respect_explicit_pads(
+    visacd_source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "embodichain.data.urdf.materialize_urdf_subtree",
+        lambda *args, **kwargs: visacd_source,
+    )
+    arm = SO101FollowerCfg.from_dict({})
+    hand = SO101FollowerCfg.standalone_gripper()
+    group = hand.link_attrs["jaw_contacts"]
+    assert group.to_dict() == arm.link_attrs["jaw_contacts"].to_dict()
+    assert group.link_names_expr == ["gripper_link", "moving_jaw_so101_v1_link"]
+    assert group.attrs.collision_props.condim == 6
+    assert group.attrs.collision_props.contact_offset is None
+    assert group.attrs.material_props.rolling_friction == 0.005
+    assert group.attrs.material_props.dynamic_friction is None
+
+    custom = SO101FollowerCfg.from_dict(
+        {"link_attrs": {"custom_pad": {"link_names_expr": ["moving_jaw_.*"]}}}
+    )
+    assert custom.link_attrs["jaw_contacts"].link_names_expr == ["gripper_link"]
+
+
 def test_so101_official_dynamics_and_asset_owned_inertials(
     visacd_source: Path,
 ) -> None:
