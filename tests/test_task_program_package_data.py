@@ -229,6 +229,9 @@ for _task, (_program, _scene) in _DUAL_ARM_PROGRAMS.items():
             Path(f"tasks/manipulation/{_task}/task.{_variant}.yaml"),
             (_program, _scene, _variant),
         )
+_DEPLOYMENTS[
+    Path("tasks/manipulation/repeated_pick_place/task.dexforce_w1_030_pika.dexuni.yaml")
+] = (*_DUAL_ARM_PROGRAMS["repeated_pick_place"], "dexforce_w1_030_pika")
 _DEPLOYMENTS[Path("tasks/manipulation/hand_over/task.dual_ur5.yaml")] = (
     "tabletop_hand_over",
     "tabletop_handover",

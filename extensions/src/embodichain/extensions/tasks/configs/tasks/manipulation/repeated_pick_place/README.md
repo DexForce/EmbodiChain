@@ -31,6 +31,7 @@ backend.
 | ur5 | ur5_dh_pgi_140_80 | default or newton | `task.ur5.yaml` |
 | tianji_marvin | tianji_marvin | default | `task.tianji_marvin.yaml` |
 | dexforce_w1_030_pika | dexforce_w1_030_pika | default | `task.dexforce_w1_030_pika.yaml` |
+| dexforce_w1_030_pika_dexuni | dexforce_w1_030_pika_dexuni | newton (DexUni) | `task.dexforce_w1_030_pika.dexuni.yaml` |
 | so101_follower | so101_follower | default | `task.so101_follower.yaml` |
 | so101_follower_dexuni | so101_follower | newton (DexUni) | `task.so101_follower.dexuni.yaml` |
 | dual_franka_robotiq_arg2f_140 | dual_franka_robotiq_arg2f_140 | default | `task.dual_franka_robotiq_arg2f_140.yaml` |
@@ -274,11 +275,15 @@ Select a deployment for the complete robot/tool/workcell combination. A matching
 `dual_arm_parallel_gripper` contract identifies capabilities; it does not qualify
 a different robot's base position, grasp offset or workspace.
 
-- `task.dexforce_w1_030_pika.yaml` uses sequential seeded IK, an object-aligned
-  top grasp, and two reachable positions in the left-arm workbench lane. It
-  retains the native hand commands and 8 N drive limit. Each pickup must lift
-  the cube at least 4 cm; each placement must finish within 2 cm of its target
-  and within 15 degrees of upright.
+- Both W1 V030/Pika deployments use the left arm and solve IK from the cube's
+  current pose on each pickup. The top grasp is defined relative to the cube,
+  so neither deployment needs a grasp cache. Both retain the native hand
+  commands and 8 N drive limit. Each pickup must lift the cube at least 4 cm.
+  Each placement must finish within 2 cm of its target and 15 degrees of upright.
+  The DexUni deployment enables the mimic stabilizer so the second finger
+  follows the first during closure. It adds 0.05 kg·m² of armature to the
+  rotary arm joints only. The MuJoCo solver uses 32 substeps per 10 ms step
+  and four physics steps per command, preserving the 25 Hz control rate.
 - `task.dual_franka_robotiq_arg2f_140.yaml` selects a worktable and fixed arm-base
   supports matching the frozen robot installation.
 - `task.dual_ur10_robotiq_arg2f_140.yaml` places the base on 40 cm supports and

@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Physical and semantic contracts of the nine W1/Pika deployments."""
+"""Physical and semantic contracts of the W1/Pika deployments."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ import pytest
 import torch
 
 from embodichain.lab.gym.envs import EmbodiedEnv
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg
+from embodichain.lab.sim.cfg import DefaultPhysicsCfg, NewtonPhysicsCfg
 from embodichain.extensions.robots.dexforce.w1 import DexforceW1Cfg
 from embodichain.extensions.robots.dexforce.w1.types import DexforceW1Version
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
@@ -94,6 +94,24 @@ def test_w1_pika_deployment_composes_and_preserves_task_route(
         "right_hand",
     }
     if task == "repeated_pick_place":
+        deployments = load_config(path.parent / "catalog.yaml")["deployments"]
+        dexuni_path = path.parent / deployments["dexforce_w1_030_pika_dexuni"]["config"]
+        dexuni = load_config(dexuni_path)
+        newton = config_to_cfg(dexuni, source_path=dexuni_path)
+        assert dexuni["task_program"] == payload["task_program"]
+        # The two embodiments must stay aligned outside the Newton drive tuning.
+        assert not cfg.robot.root_props.newton_mimic_stabilizer
+        assert cfg.robot.joint_drive_props.armature is None
+        expected = cfg.robot.to_dict()
+        expected["root_props"]["newton_mimic_stabilizer"] = True
+        expected["joint_drive_props"]["armature"] = {"(LEFT|RIGHT)_J[0-9]": 0.05}
+        assert newton.robot.to_dict() == expected
+        physics = newton.sim_cfg.physics_cfg
+        assert isinstance(physics, NewtonPhysicsCfg)
+        assert physics.solver_cfg["solver_type"] == "dexuni"
+        assert physics.num_substeps == 32
+        assert physics.physics_dt * newton.sim_steps_per_control == pytest.approx(0.04)
+
         restored = DexforceW1Cfg.from_dict(json.loads(json.dumps(cfg.robot.to_dict())))
         assert cfg.robot.urdf_cfg.fname == "DexforceW1V030_pika"
         assert restored.urdf_cfg.fname == cfg.robot.urdf_cfg.fname
