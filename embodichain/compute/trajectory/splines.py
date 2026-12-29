@@ -65,18 +65,10 @@ def _clamp_bounds(
 ) -> torch.Tensor:
     out = tensor
     if low is not None:
-        low_v = (
-            low.to(device=out.device, dtype=out.dtype)
-            if isinstance(low, torch.Tensor)
-            else low
-        )
+        low_v = low.to(device=out.device) if isinstance(low, torch.Tensor) else low
         out = torch.clamp(out, min=low_v)
     if high is not None:
-        high_v = (
-            high.to(device=out.device, dtype=out.dtype)
-            if isinstance(high, torch.Tensor)
-            else high
-        )
+        high_v = high.to(device=out.device) if isinstance(high, torch.Tensor) else high
         out = torch.clamp(out, max=high_v)
     return out
 
@@ -579,7 +571,8 @@ class BSplineTrajectoryParam:
                 f"Expected params shape (B, {self.spec.num_knots}, D), "
                 f"got {tuple(params.shape)}."
             )
-        t_tensor = torch.as_tensor(t_norm, device=params.device, dtype=params.dtype)
+        clamped = _clamp_bounds(params, low, high)
+        t_tensor = torch.as_tensor(t_norm, device=clamped.device, dtype=clamped.dtype)
         is_scalar = t_tensor.ndim == 0
         if t_tensor.ndim > 1:
             raise ValueError(
@@ -593,7 +586,6 @@ class BSplineTrajectoryParam:
         elif bool(((t_1d < 0.0) | (t_1d > 1.0)).any()):
             raise ValueError("t_norm values must lie in [0, 1] when clamp_time=False.")
 
-        clamped = _clamp_bounds(params, low, high)
         effective = _pin_knot_zero(clamped, self.spec.pin_start_indices, start_values)
         s_min, s_max, _ = _bspline_s_bounds(
             self.spec.num_knots,

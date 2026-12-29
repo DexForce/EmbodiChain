@@ -290,3 +290,41 @@ def test_direct_trajectory_param_shift_and_slice() -> None:
     torch.testing.assert_close(
         lin, torch.tensor([[[2.0], [3.0], [4.0], [5.0]]], dtype=torch.float64)
     )
+
+
+def test_clamp_bounds_preserves_higher_precision_tensor_limits_and_mixed_bounds() -> (
+    None
+):
+    high = torch.tensor([1.0006], dtype=torch.float32)
+    low = torch.tensor([-1.0006], dtype=torch.float32)
+
+    direct = DirectTrajectoryParam()
+    controls = torch.tensor([[[-2.0], [2.0]]], dtype=torch.float16)
+    traj_hi, eff_hi = direct.evaluate(controls, low=0.0, high=high)
+    assert traj_hi.dtype == torch.float32
+    assert eff_hi.dtype == torch.float32
+    assert bool((traj_hi <= high).all())
+    assert bool((traj_hi >= 0.0).all())
+    torch.testing.assert_close(
+        traj_hi,
+        torch.tensor([[[0.0], [1.0006]]], dtype=torch.float32),
+        rtol=0.0,
+        atol=0.0,
+    )
+
+    traj_lo, _ = direct.evaluate(controls, low=low, high=0.0)
+    assert traj_lo.dtype == torch.float32
+    assert bool((traj_lo >= low).all())
+    assert bool((traj_lo <= 0.0).all())
+
+    bspline = BSplineTrajectoryParam(
+        BSplineTrajectorySpec(num_steps=5, num_knots=3, start_repeat=2, end_repeat=2)
+    )
+    knots = torch.full((1, 3, 1), 2.0, dtype=torch.float16)
+    b_traj, b_eff = bspline.evaluate(knots, low=-1.0, high=high)
+    assert b_eff.dtype == torch.float32
+    assert bool((b_eff <= high).all())
+    assert bool((b_traj <= high + 1e-6).all())
+    val_at, _ = bspline.evaluate_at(knots, 0.5, low=-1.0, high=high)
+    assert val_at.dtype == torch.float32
+    assert bool((val_at <= high + 1e-6).all())

@@ -534,6 +534,7 @@ def test_curobo_scene_spec_snapshot_builder_covers_box_sphere_and_cylinder() -> 
     assert "pillar" in world_scene["voxel"]
 
 
+@pytest.mark.requires_sim
 @pytest.mark.gpu
 def test_curobo_offline_planner_avoids_scene_spec_box_obstacle_on_gpu(
     tmp_path: Path,
@@ -1126,6 +1127,7 @@ def test_compare_reports_detects_mismatched_track_subsets_and_configclass_api(
     assert sub_cmp["deltas"][0]["corpus_match"] is False
 
 
+@pytest.mark.requires_sim
 @pytest.mark.gpu
 def test_curobo_multi_env_pure_pose_goal_reaches_all_replicated_arenas() -> None:
     """Verify CuroboOfflinePlanner EEF_MOVE transforms policy-reference poses into each replicated env world."""

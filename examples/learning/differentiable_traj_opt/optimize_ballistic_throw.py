@@ -63,6 +63,7 @@ from embodichain.lab.sim.diff import (
     verify_trajectory_parity,
 )
 from embodichain.lab.sim.shapes import SphereCfg
+from embodichain.lab.visualization import VisualizationCfg
 
 __all__ = [
     "ThrowTarget",
@@ -136,6 +137,7 @@ def _build_ball_sim_cfg(
         arena_space=6.0,
         enable_ground_plane=False,
         render_cfg=RenderCfg(renderer="no-render"),
+        visualization=VisualizationCfg(backend="none"),
         physics_cfg=NewtonPhysicsCfg(
             device="cuda:0",
             physics_dt=PHYSICS_DT_S,
