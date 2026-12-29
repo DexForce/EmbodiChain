@@ -46,12 +46,11 @@ runtime libraries. On Ubuntu, install them with
 `sudo apt install ffmpeg libegl1 libgl1 libglu1-mesa libopengl0 libsm6 libvulkan1`. Conda also provides FFmpeg through
 `conda install -c conda-forge ffmpeg`. FastRT replay uses an NVIDIA GPU.
 
-Create a workspace and select its asset cache:
+Run the examples from the repository root and select a writable asset cache.
 
 ```bash
-mkdir -p g1-workspace
-cd g1-workspace
-export EMBODICHAIN_DATA_ROOT="$PWD/data"
+export EMBODICHAIN_DATA_ROOT="$PWD/g1-workspace/data"
+mkdir -p "$EMBODICHAIN_DATA_ROOT"
 ```
 
 Keep this environment variable set for data preparation, evaluation, training and
@@ -103,15 +102,6 @@ quality checks and adding another robot](../../data_pipeline/motion/README.md#re
 The offline Newton IK step is separate from the training physics choice.
 Training and evaluation load the same `motion.npz` without IK.
 
-### Python entry points
-
-Import `train` and `preset_names` from
-`embodichain.extensions.tasks.locomotion.tracking.workflow`.
-Use `tracking.evaluation.runner.evaluate` for a frozen policy and
-`tracking.evaluation.prediction.evaluate_world_model` for fresh prediction
-windows. `MotionTrackingEnv.reference_action` and `measured_step` expose the
-same control convention and pre-reset transition used by online collection.
-
 ## Environment and physical state
 
 All robots use `MotionTrackingRL-v1`, a single Gym environment with a floating
@@ -132,8 +122,9 @@ or returns a nonfinite active contact. Other environments continue normally.
 
 ## Shared training and evaluation CLI
 
-Run from the source checkout. A small smoke test on any prepared robot checks
-physical collection, model fitting, policy updates, snapshot loading and replay.
+After [preparing RP1](#retarget-motion), train XMimic v2 for ten collections,
+resume to twenty, then score the exported actor. To use G1 or H1 instead,
+change the deployment passed to `train.py --env`.
 
 ```bash
 export CUDA_VISIBLE_DEVICES=0
@@ -142,14 +133,20 @@ ex=examples/learning/motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 CONFIGS="$task/agents"
 embodichain show-task motion_tracking
+out=outputs/check
 python "$ex/train.py" --env "$task/env.rp1.mujoco_warp.yaml" --agent xmimic_v2 \
-  --num-envs 64 --iterations 10 --no-evaluate-final --output outputs/check
-python "$ex/evaluate.py" outputs/check/last.pt --max-steps 32 \
-  --output outputs/check/evaluation.json --trajectories outputs/check/trajectory.npz
+  --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
+python "$ex/train.py" --config "$out/configs/train.json" --resume "$out/latest.pt" \
+  --iterations 20 --output "$out"
+python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 \
+  --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
 ```
 
-`train.py --iterations` counts physical collections. `embodichain train-rl --updates`
-counts policy updates. Both targets are absolute. Bind `--gym-config` to a template
+Check `result.json` after resuming. XMimic v2 should report `iteration: 20`,
+`update: 6` and `wm_updates: 30`. The 32-step score only checks execution.
+`train.py --iterations` counts online vector collections, excluding replay
+prefill. `embodichain train-rl --updates` counts policy updates. Both targets
+are absolute. Bind `--gym-config` to a template
 whose `trainer.gym_config` is null. Use `--config` alone for a bound recipe.
 Set `--num-envs` to override physical parallelism and cap the learning batch.
 Use a fresh output folder per run. Parallel jobs need separate devices.
@@ -166,6 +163,22 @@ embodichain train-rl --config "$CONFIGS/ppo.yaml" --gym-config "$task/env.h1.muj
 run=$(ls -dt outputs/motion_tracking_ppo_* | head -1)
 python "$ex/evaluate_ppo.py" "$run" --max-steps 32
 ```
+
+### Python entry points
+
+Use `train` and `preset_names` from
+`embodichain.extensions.tasks.locomotion.tracking.workflow`. The workflow
+creates a `TrackingSession` that collects pre-reset transitions with the live
+actor, selects replay windows and applies the preset's symmetry and evaluation
+rules. Call `tracking.evaluation.runner.evaluate` or
+`tracking.evaluation.prediction.evaluate_world_model` independently of training.
+
+For another task, reuse `TransitionReplay` and `OnlineModelBasedLoop` from
+`embodichain.learning.dynamics`. The SDK schedules model fitting before each
+policy update. Its supervised learner and RL trainer own their optimizer
+states. The model extension supplies
+`embodichain.extensions.models.dynamics.rwm.RWMFitter` for the RWM loss,
+normalization and optional CUDA graph fitting.
 
 ### Select a preset or override its settings
 
@@ -485,15 +498,17 @@ execution and throughput. Use the full schedule to compare convergence.
 
 #### Checkpoint requirements
 
-Use `last.pt` for the final actor and `latest.pt` to resume. An evaluation with
-`metrics.invalid > 0` keeps its JSON report and the latest checkpoint. Only
-valid evaluations can publish or replace `best.pt`. Both compact methods
-save numbered policies every 500 collections. SuperMimic leaves periodic saving
-disabled by default. For a SuperMimic curve, use a bound recipe with
-`workflow.preset: supermimic` and `workflow.snapshot_every: 500`.
-Schema 8 records the resolved components and optimizer parameter names.
-Execution settings may change on resume. Use the producing revision to
-evaluate or resume schema 7 artifacts. They lack the explicit component settings.
+| Schema 8 artifact | Use |
+| --- | --- |
+| `latest.pt` | [Resume training](#resume-training), score the policy or [test frozen predictions](#check-world-model-predictions) |
+| `last.pt`, `policy-*.pt`, `best.pt` | Score or replay the selected actor and its normalization buffers |
+
+Training saves `latest.pt` and the run manifest before evaluating an update.
+A report with `metrics.invalid > 0` remains available for diagnosis.
+Only a valid improvement replaces `best.pt`. Both compact presets export a
+policy every 500 collections. For a SuperMimic curve, set
+`workflow.snapshot_every: 500` in a bound SuperMimic recipe. Use the producing
+revision for schema 7 artifacts, which lack explicit component settings.
 
 #### Add a tracking deployment
 
@@ -623,8 +638,12 @@ state errors, reward errors and termination disagreement at each horizon, alongs
 a state-hold predictor using the same windows. `--control reference` samples
 reference-PD transitions. The output records the selected motion data, hardware,
 software, sample counts and checks that model weights and normalization statistics
-remain unchanged. These measurements cover fresh trajectories from the training
-motion library.
+remain unchanged.
+
+For corpus runs, default policy and frozen prediction checks verify the
+loaded training states and clip order. Passing `--motion-path` requests a
+separate diagnostic. Use `evaluate.py --generalization` for the paired
+held-out split.
 
 ## Resume training
 
@@ -633,14 +652,23 @@ embodichain train-rl --config "$CONFIGS/model_based.yaml" --gym-config "$task/en
 embodichain train-rl --config outputs/recovery/configs/train.json --run outputs/recovery --resume latest --updates 80
 ```
 
-The trainer restores the networks, optimizers, schedule, normalization,
-sampler and random streams, then refills measured replay. An interrupted
-run can therefore diverge from an uninterrupted trajectory.
-Keep the learning settings and pairing mode fixed. Resume preserves the
-original run label. The recipe digest treats Adam betas written as `0` and
-`0.0` alike and ignores the start and length of a constant actor multiplier
-with `final_fraction: 1`. Resume and evaluation reject a checkpoint whose
-learning settings disagree with its recorded identity.
+Set a target above the saved count and within the recipe budget. Schema 8
+checks the training purpose, learning settings, deployment, corpus, ordered
+optimizer groups and update counts before loading component state. Existing
+schema 8 runs keep their run ID and support the original HiddenMuon type.
+Keep the method, pairing mode, control settings and learning-rate schedule fixed.
+
+The trainer restores the networks, normalization, optimizers, sampler, random
+streams, schedule credit and optional EMA. It resets the simulator and refills
+measured replay without earning update credit or repeating completed warmup.
+Replay contents and CUDA graphs stay local to the process. A resumed trajectory
+may diverge from an uninterrupted run.
+
+If a prepared corpus moves, add `--corpus /new/path/to/g1` to the
+`train.py --config ... --resume ...` command. The manifest, candidate pool,
+selected clips and any held-out split must retain the same identity. This
+path override applies to a corpus. An explicit `--motion-path` is a separate
+archive selection.
 
 Execution settings under `workflow.execution` may change. Check `result.json`
 for per-stage graph capture and fallback reasons. `torch.compile requested`
@@ -679,15 +707,25 @@ For policy evaluation and replay, use a self-contained snapshot from
 Use the downloaded bundle as the world-model checkpoint.
 
 ```bash
-CONFIGS=embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/agents
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+CONFIGS="$task/agents"
 CUDA_VISIBLE_DEVICES=0 embodichain train-rl \
   --config "$CONFIGS/model_based_fixed_wm.yaml" --gym-config "$task/env.g1.mujoco_warp.yaml" --wm-checkpoint "$MODEL" \
   --output outputs/fixed-world-model
 ```
 
-This configuration updates the actor and critic while holding the world-model
-weights and statistics fixed. The model architecture and robot must match the
-selected checkpoint.
+`--wm-checkpoint` initializes dynamics for a new run. Match the robot and
+model architecture. The fixed recipe skips model warmup and fitting. Model
+weights and statistics stay fixed while actor gradients pass through predicted
+states and actions. To continue training, pass the full checkpoint to
+`--resume` and omit `--wm-checkpoint`.
+
+Check `generalization.wm_source_digests` when scoring a held-out split.
+Checkpoints and snapshots retain fitting sources across imports and resumes.
+A frozen run adds no fitting source. The evaluator rejects an exact match
+between a source and the held-out archive. If
+`generalization.wm_provenance_complete` is false, check the unknown sources
+before claiming an independent result.
 
 ## Render the recorded policy with FastRT
 

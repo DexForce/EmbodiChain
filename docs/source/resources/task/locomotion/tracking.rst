@@ -22,9 +22,13 @@ history, physical stepping, reset and transition recording for both solvers.
      - ``env.rp1.mujoco_warp.yaml``
      - ``env.rp1.dexuni.yaml``
 
-Prepare the G1 archive under ``EMBODICHAIN_DATA_ROOT``. Use
-``retarget.py`` for the other robots as shown below. From the repository
-root, run a short training and evaluation check on one CUDA device.
+Train, resume and evaluate
+--------------------------
+
+Run from the checkout root on one CUDA device. Set ``EMBODICHAIN_DATA_ROOT``
+to a writable directory. Prepare G1 once, then use a fresh output directory
+for each run. The example continues BlinkMimic from seven to eight online
+collections and checks the resulting policy and world model.
 
 .. code-block:: bash
 
@@ -33,13 +37,56 @@ root, run a short training and evaluation check on one CUDA device.
    embodichain data download --name UnitreeG1Motion
    embodichain run-example data_pipeline/motion/prepare_lafan1.py
    out=outputs/g1-check
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v2 --num-envs 64 --iterations 10 --no-evaluate-final --output "$out"
-   python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic \
+     --num-envs 64 --iterations 7 --no-evaluate-final --output "$out"
+   python "$ex/train.py" --config "$out/configs/train.json" --resume "$out/latest.pt" \
+     --iterations 8 --output "$out"
+   python "$ex/evaluate.py" "$out/last.pt" --max-steps 32 \
+     --output "$out/evaluation.json" --trajectories "$out/trajectory.npz"
+   python "$ex/evaluate_world_model.py" "$out/latest.pt" --control reference \
+     --num-envs 40 --collect-steps 128 --batch-size 32 --horizons 1 8 \
+     --output "$out/prediction"
 
-Use ``--agent supermimic``, ``--agent blinkmimic`` or ``--agent xmimic_v2``
-with any deployment. The full presets use 60,000 physical collections.
-For the packaged templates, pair ``train-rl --config`` with ``--gym-config``.
-The PPO smoke test uses ``agents/ppo.yaml``.
+Inspect ``counters`` in ``result.json``. BlinkMimic earns 0.4 policy updates
+per collection. After seven collections, two updates are complete and 0.8
+credit remains. The eighth collection triggers five model updates followed
+by one policy update, bringing the totals to 15 and 3 with 0.2 credit left.
+Remove ``--max-steps`` to score full clips.
+
+The three presets ``supermimic``, ``blinkmimic`` and ``xmimic_v2`` work
+with any prepared deployment. Each defaults to 60,000 online collections.
+Use ``train.py --iterations`` for a collection target or
+``embodichain train-rl --updates`` for a policy update target. Both count
+from the beginning of the run. Pair a packaged
+``--config`` template with ``--gym-config``. Use the saved, bound
+``configs/train.json`` on resume. The separate PPO example uses
+``agents/ppo.yaml``.
+
+For Python callers, ``embodichain.extensions.tasks.locomotion.tracking.workflow.train``
+creates a ``TrackingSession`` to connect the physical collector, motion
+sampling, robot symmetry and evaluation. The reusable SDK in
+``embodichain.learning.dynamics`` provides replay and schedules the updates.
+The Robot World Model (RWM) extension fits dynamics to measured windows.
+The supervised learner and RL trainer each manage their own optimizer
+and recovery state.
+
+Checkpoint and model choices
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+* Resume with the full schema 8 ``latest.pt``. Before restoring state, tracking
+  checks the recipe, deployment, corpus, ordered optimizer groups and update
+  counts. It restores the sampler, random streams, fractional credit and
+  optional actor average. The simulator resets and refills replay without
+  earning update credit. Fresh data can change the subsequent trajectory.
+* Score the policy with ``latest.pt`` or an evaluation snapshot
+  (``last.pt``, ``best.pt`` or ``policy-*.pt``). Both paths select the same
+  configured actor and normalization buffers at a given step. Only a valid
+  improvement updates ``best.pt``. Use the producing revision for schema 7.
+* Test frozen predictions with ``evaluate_world_model.py`` and ``latest.pt``.
+  It collects fresh physical windows without updating weights or statistics.
+  To train a new actor with fixed dynamics, pair ``agents/model_based_fixed_wm.yaml``
+  with ``--wm-checkpoint`` and a matching deployment. For later resumes,
+  supply only the full training checkpoint, omitting ``--wm-checkpoint``.
 
 .. _tracking-mixed-corpus:
 
@@ -167,17 +214,26 @@ Omit ``heldout`` for a training-only library. In that case, omit
 ``--generalization`` to score the training clips. Evaluation batches
 the full set with up to 512 parallel environments by default.
 
-Keep the held-out split out of checkpoint selection. The default physical
-evaluator verifies the loaded state digest and clip order against the
-training checkpoint before scoring. An explicit motion path or clip
-selection permits a separate diagnostic. ``--generalization``
-checks candidate pools, split identities, source labels and recording groups
-against the checkpoint. Before starting the simulator, it reads both
-``train/motion.npz`` and ``heldout/motion.npz`` and verifies their 50 Hz layout,
-clip order and state digests. Keep both archives available. The check stages
-one split at a time in the system temporary directory. Set ``TMPDIR`` to a
-writable location with room for the larger split's uncompressed ``qpos`` and
-``qvel`` arrays.
+If the corpus moves, pass its new root to ``train.py --corpus`` on resume.
+The checkpoint binds the candidate pool, recording groups and split
+identities. Changing only the held-out split also requires a new run.
+Default policy and frozen prediction evaluations check the training
+state digest and clip order. An explicit ``--motion-path`` selects a
+diagnostic archive.
+
+Keep the held-out split out of checkpoint selection. Use
+``evaluate.py --generalization`` with the complete paired corpus. Before
+simulation it validates both ``train/motion.npz`` and ``heldout/motion.npz``
+against their recorded 50 Hz layout, clip order and states. Set ``TMPDIR``
+to a writable location with room for the larger split's uncompressed
+``qpos`` and ``qvel`` arrays.
+
+Imported world models carry their fitting sources through checkpoints
+and policy exports. Training only the policy with a frozen model adds no
+new source. If a recorded source digest matches the held-out archive,
+scoring stops. Check ``generalization.wm_source_digests`` in the report.
+When ``generalization.wm_provenance_complete`` is false, some sources are
+unknown and independence needs separate verification.
 
 Scoring uses the common full-clip protocol without LAFAN1 contact anchors.
 Inspect ``generalization.by_source`` for completion and coverage alongside
