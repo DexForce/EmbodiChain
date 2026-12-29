@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ArtifactStatus",
     "LocalRunResolver",
+    "PlaygroundArtifactProvider",
     "PlaygroundRunOptions",
     "PolicyProvider",
     "PreparedArtifacts",
@@ -227,6 +228,26 @@ class PolicyProvider(Protocol):
         options: PlaygroundRunOptions,
     ) -> PlaygroundSession:
         """Construct a runnable Playground session for this composed robot+policy."""
+
+
+@runtime_checkable
+class PlaygroundArtifactProvider(Protocol):
+    """Optional resource contract for providers with standalone scenes.
+
+    Ordinary controller attachment continues to use :class:`PolicyProvider`.
+    A Playground launch can additionally require scene assets, a specific
+    reset seed or a local checkpoint in place of a downloaded actor.
+    """
+
+    def playground_artifact_status(
+        self, spec: PolicySpec, *, cache_dir: Path
+    ) -> ArtifactStatus:
+        """Report offline readiness for the default headless scenario."""
+
+    def prepare_playground(
+        self, spec: PolicySpec, *, cache_dir: Path, options: PlaygroundRunOptions
+    ) -> PreparedArtifacts:
+        """Resolve the selected run's inputs, respecting offline and auto-prepare."""
 
 
 @runtime_checkable

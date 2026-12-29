@@ -56,7 +56,7 @@ def test_final_command_is_emitted_once_then_terminates() -> None:
     assert adapter.infer(frame).termination_reason == "reference complete"
     assert adapter.busy() is False
     assert adapter.report() == {
-        "state": "done",
+        "state": "completed",
         "commands": 400,
         "total_commands": 400,
         "outcome": {"commands": 400.0},
@@ -156,7 +156,7 @@ def test_rp1_control_hub_completion_and_step_limit(
     assert status["reason"] == "reference complete"
     assert status["control_step"] == 400
     assert status["busy"] is False
-    assert status["adapter_report"]["state"] == "done"
+    assert status["adapter_report"]["state"] == "completed"
     assert adapter_full.busy() is False
 
     # Tight step budget stops early without bypassing the caller's upper bound.

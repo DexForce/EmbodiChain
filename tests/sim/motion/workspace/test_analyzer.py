@@ -83,11 +83,10 @@ def _workspace_scene() -> Iterator[SimpleNamespace]:
 
         yield scene
     finally:
-        if scene.sim is not None:
-            scene.sim.destroy(exit_process=False)
         scene.robot = None
+        if scene.sim is not None:
+            scene.sim.close()
         scene.sim = None
-        SimulationManager.flush_cleanup_queue()
 
 
 class BaseWorkspaceAnalyzeTest:

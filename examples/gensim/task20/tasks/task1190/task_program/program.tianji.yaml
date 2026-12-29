@@ -1,0 +1,340 @@
+program_id: gensim_task1190_tianji
+instruction: Put the wooden block from the countertop into the loose-parts tray and open the drawer on the right. Use the left arm to hand the bottle to the right arm, and use the right arm to place it inside that drawer. Finally, close the same drawer.
+program:
+- segment: step_01__call_01
+  instruction: Pick up wooden_block_001.
+  steps:
+    pick:
+      object: wooden_block_001
+      resources:
+        primary: left
+      grasp: wooden_block_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Place wooden_block_001.
+  steps:
+    place:
+      object: wooden_block_001
+      inside: inside__tray_001__wooden_block_001
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_03
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: wooden_block_001
+      preset: wood_before_switch
+- segment: step_02__preshape_and_stage
+  instruction: Preshape the right fingers and approach the handle from clear space.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_pull_stage
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__reach_handle
+  instruction: Reach the right drawer handle.
+  steps:
+    move_end_effector:
+      target: drawer_pull_reach
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__grip_handle
+  instruction: Physically grasp the right drawer handle.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_grip
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__call_01
+  instruction: Pull the same drawer open along its actual rails.
+  steps:
+    move_end_effector:
+      target: drawer_pull
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.1618959841602836
+      maximum_position: -0.1378959841602836
+- segment: step_02__release_handle
+  instruction: Release the drawer handle without contacting its front rail.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_preshape
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__withdraw_handle
+  instruction: Withdraw and lift the right hand.
+  steps:
+    move_end_effector:
+      target: drawer_pull_withdraw
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__call_03
+  instruction: Open the right gripper and return to its original park.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_home
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cabinet_001
+      preset: right_drawer_open
+- segment: step_03__call_01
+  instruction: Pick up bottle_001.
+  steps:
+    pick:
+      object: bottle_001
+      resources:
+        primary: left
+      grasp: bottle_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_03__call_02__staging
+  instruction: Move the held bottle_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: bottle_001
+        target: step_03__call_02__staging_target
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_03__call_02
+  instruction: Hand over bottle_001.
+  steps:
+    hand_over:
+      object: bottle_001
+      resources:
+        source: left
+        destination: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.1618959841602836
+      maximum_position: -0.1378959841602836
+- segment: step_03__call_03__transport
+  instruction: Move the held bottle_001.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: bottle_001
+        target: bottle_above_right_drawer
+        reference: cabinet_001__right_drawer
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.1618959841602836
+      maximum_position: -0.1378959841602836
+- segment: step_03__call_03
+  instruction: Place bottle_001.
+  steps:
+    place:
+      object: bottle_001
+      inside: inside__cabinet_001__bottle_001__part_c5bce0a4604e2464
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: bottle_001
+      preset: bottle_in_drawer_video
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.1618959841602836
+      maximum_position: -0.1378959841602836
+- segment: step_03__call_04
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.1618959841602836
+      maximum_position: -0.1378959841602836
+- segment: step_04__form_pusher_and_stage
+  instruction: Position the closed right fingers in front of the same drawer.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_push_stage
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_04__call_01
+  instruction: Physically push the same drawer shut along its rails.
+  steps:
+    move_end_effector:
+      target: drawer_push
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.012
+      maximum_position: 0.012
+- segment: step_04__withdraw_handle
+  instruction: Withdraw from the closed handle.
+  steps:
+    move_end_effector:
+      target: drawer_push_withdraw
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_04__call_03
+  instruction: Open the right gripper and return to its original park.
+  steps:
+    park:
+      resources:
+        primary: right_drawer_home
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: false
+    - kind: post_policy
+      ref: 1
+    - kind: post_policy
+      ref: 2
+  post:
+  - wait_stable:
+      entity: wooden_block_001
+      preset: wood_on_tray
+  - wait_stable:
+      entity: cabinet_001
+      preset: right_drawer_closed
+  - wait_stable:
+      entity: bottle_001
+      preset: bottle_in_drawer_video
+  validators:
+  - articulation_joint_position:
+      articulation: cabinet_001
+      joint: right_slide
+      minimum_position: -0.012
+      maximum_position: 0.012

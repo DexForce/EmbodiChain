@@ -20,9 +20,9 @@ A capability YAML names one controller a project enables, with an adapter
 ``entrypoint`` (``module:Class``) or an existing Policy ``spec`` file, the scene
 ``roles`` it works on, ``timing``, ``models`` and ``resources`` (paths relative to
 the YAML), the adapter ``config`` and named ``commands``. ``"$role"`` strings are
-replaced with the Scene paths bound to those roles. A caller's
-``overrides`` replace fields of the configuration (attach) or of a skill
-command's ``goal``, ``options`` and ``motion_policy``; the adapter checks them. Loading and binding happen
+replaced with the Scene paths bound to those roles. A caller's ``overrides`` replace
+fields of a skill command's ``goal``, ``options`` and ``motion_policy``.
+The adapter checks these fields. Loading and binding happen
 before anything is written to the World; the result is an ordinary
 ``ControlHub.attach`` or ``ControlHub.command`` call.
 """
@@ -47,6 +47,7 @@ __all__ = [
     "attach_capability",
     "capability_controls",
     "describe_command",
+    "ground_skill",
     "load_capability",
     "run",
 ]
@@ -74,6 +75,13 @@ def load_capability(path: str | Path) -> dict[str, Any]:
         )
     if ("entrypoint" in cap) == ("spec" in cap):
         raise ValueError(f"{path}: set exactly one of entrypoint and spec")
+    for command, template in cap.get("commands", {}).items():
+        if "skills" in template or (
+            "fields" not in template and not isinstance(template.get("skill"), str)
+        ):
+            raise ValueError(
+                f"{path}: {command} must name a single skill or declare numeric fields"
+            )
     for group in ("models", "resources"):
         cap[group] = {k: str(path.parent / v) for k, v in cap.get(group, {}).items()}
     if "spec" in cap:
@@ -137,17 +145,8 @@ def capability_controls(
         raise KeyError(
             f"{cap['id']}.{command} takes no values; set options through overrides"
         )
-    controls = _bind(template, _check_roles(cap, bindings))
-    return _merge(controls, overrides or {})
-
-
-def _has_null(value: Any) -> bool:
-    """Whether ``value`` holds ``None`` at any depth of its mappings and lists."""
-    if isinstance(value, Mapping):
-        return any(map(_has_null, value.values()))
-    if isinstance(value, list):
-        return any(map(_has_null, value))
-    return value is None
+    controls = _merge(template, overrides or {})
+    return _bind(controls, _check_roles(cap, bindings))
 
 
 def _merge(base: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
@@ -161,11 +160,7 @@ def _merge(base: Mapping[str, Any], changes: Mapping[str, Any]) -> dict[str, Any
 
 
 def attach_capability(
-    hub: ControlHub,
-    robot: str,
-    cap: Mapping[str, Any],
-    bindings: Mapping[str, str],
-    overrides: Mapping[str, Any] | None = None,
+    hub: ControlHub, robot: str, cap: Mapping[str, Any], bindings: Mapping[str, str]
 ) -> dict[str, Any]:
     """Attach the capability's adapter to ``robot``.
 
@@ -177,13 +172,10 @@ def attach_capability(
         robot: Articulation path in the hub's Scene.
         cap: Loaded capability.
         bindings: Scene path for each role the configuration uses.
-        overrides: Configuration fields to replace, e.g. ``{"gripper": {"grasp": [...]}}``.
 
     Returns:
         The controller description returned by ``ControlHub.attach``.
     """
-    if _has_null(overrides or {}):
-        raise ValueError(f"overrides must not contain null: {overrides}")
     if "spec" in cap:
         return hub.attach(
             robot,
@@ -193,9 +185,7 @@ def attach_capability(
     return hub.attach(
         robot,
         entrypoint=cap["entrypoint"],
-        config=_merge(
-            _bind(cap.get("config", {}), _check_roles(cap, bindings)), overrides or {}
-        ),
+        config=_bind(cap.get("config", {}), _check_roles(cap, bindings)),
         physics_dt=cap["timing"]["physics_dt"],
         sim_steps_per_control=cap["timing"]["sim_steps_per_control"],
         models=cap["models"],
@@ -213,7 +203,6 @@ def run(
     bindings: Mapping[str, str] | None = None,
     values: Mapping[str, float] | None = None,
     overrides: Mapping[str, Any] | None = None,
-    sequence: list[Mapping[str, Any]] | None = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """``Session.invoke`` entry: ``action`` ``"attach"``, ``"command"`` or ``"describe"``.
@@ -227,10 +216,8 @@ def run(
         command: Command name, for ``action="command"`` or ``"describe"``.
         bindings: Scene path for each role used.
         values: Named numbers for a ``fields`` command.
-        overrides: Configuration fields (attach) or skill command fields (command).
-        sequence: ``{command, bindings, values, overrides}`` steps planned as one
-            command in place of ``command``.
-        dry_run: Plan the command or sequence without moving.
+        overrides: Skill command fields to replace for this call.
+        dry_run: Plan the command without moving.
 
     Returns:
         The controller description from the hub, the command description, or
@@ -249,7 +236,7 @@ def run(
     hub = control_hub(context)
     attached = context.extensions.setdefault(_ATTACHED_KEY, {})
     if action == "attach":
-        info = attach_capability(hub, robot, cap, bindings, overrides)
+        info = attach_capability(hub, robot, cap, bindings)
         attached[robot] = (info["controller_id"], cap["id"])
         return info
     controller_id = hub.status(robot)["controller_id"]
@@ -257,33 +244,10 @@ def run(
         raise ValueError(
             f"{robot!r} runs {controller_id} attached without capability {cap['id']!r}"
         )
-    steps = sequence or [
-        {
-            "command": command,
-            "bindings": bindings,
-            "values": values,
-            "overrides": overrides,
-        }
-    ]
-    skills = [
-        _tilt_grasp(
-            context.scene,
-            _ground_support(
-                context.scene,
-                capability_controls(
-                    cap,
-                    s["command"],
-                    s.get("bindings") or {},
-                    s.get("values"),
-                    s.get("overrides"),
-                ),
-            ),
-        )
-        for s in steps
-    ]
+    controls = capability_controls(cap, command, bindings, values, overrides)
     if dry_run:
-        return hub.adapter(robot).plan(skills)
-    return hub.command(robot, skills[0] if len(skills) == 1 else {"skills": skills})
+        return hub.adapter(robot).plan(controls)
+    return hub.command(robot, controls)
 
 
 def describe_command(cap: Mapping[str, Any], command: str) -> dict[str, Any]:
@@ -362,7 +326,21 @@ def _drop_other_modes(
     }
 
 
-def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
+def ground_skill(scene: Scene, controls: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Resolve a support placement or grasp rotation against the current scene.
+
+    Args:
+        scene: Host scene containing the bound object and support paths.
+        controls: One skill command with bound roles and merged overrides.
+
+    Returns:
+        Controls with a concrete object pose or grasp offset where requested.
+        Other goals pass through unchanged.
+    """
+    return _tilt_grasp(scene, _ground_support(scene, controls))
+
+
+def _ground_support(scene: Scene, controls: Mapping[str, Any]) -> Mapping[str, Any]:
     """Turn a ``goal.support`` into the held object's pose on the support's top.
 
     The object goes to the top face's centre, moved by ``support_offset``
@@ -382,13 +360,16 @@ def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
             "set the position with support_offset ([dx, dy] from the top face's centre)"
         )
     from dexsim.models import AABBPolicy
+    from dexsim.scene import SpawnedArticulation
 
-    def bounds(path: str) -> np.ndarray:
-        aabb = scene.get(path).get_aabb_attr(AABBPolicy.USE_PHYSIC_BODY)
-        return np.asarray(aabb, dtype=np.float64).reshape(2, 3)
+    from embodichain.compute.geometry.placement_dimensions import (
+        vertical_placement_bounds,
+    )
 
-    pose = np.asarray(scene.get(goal["object"]).get_world_pose(), dtype=np.float64)
-    low, high = bounds(goal["support"])
+    obj = scene.get(goal["object"])
+    pose = np.asarray(obj.get_world_pose(), dtype=np.float64)
+    aabb = scene.get(goal["support"]).get_aabb_attr(AABBPolicy.USE_PHYSIC_BODY)
+    low, high = np.asarray(aabb, dtype=np.float64).reshape(2, 3)
     target = pose.copy()
     c, s = np.cos(goal.get("yaw", 0.0)), np.sin(goal.get("yaw", 0.0))
     rotation = pose[:3, :3]
@@ -402,8 +383,12 @@ def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
     target[:2, 3] = (low[:2] + high[:2]) / 2 + np.asarray(
         goal.get("support_offset", (0, 0))
     )
-    target[2, 3] = high[2] + pose[2, 3] - bounds(goal["object"])[0, 2]
-    target[2, 3] += goal.get("clearance", 0.005)
+    if isinstance(obj, SpawnedArticulation):
+        vertices, _ = obj.get_link_mesh(obj.get_root_link_name(), "collision")
+    else:
+        vertices, _ = obj.get_mesh("collision")
+    bottom, _ = vertical_placement_bounds(vertices, target[:3, :3], axis_aligned=False)
+    target[2, 3] = high[2] + goal.get("clearance", 0.005) - bottom
     return {
         **controls,
         "goal": {
@@ -414,7 +399,7 @@ def _ground_support(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tilt_grasp(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
+def _tilt_grasp(scene: Scene, controls: Mapping[str, Any]) -> Mapping[str, Any]:
     """Apply a pick's ``goal.grasp_yaw`` and ``goal.tilt`` ``[tx, ty]`` to its ``grasp_offset``.
 
     The configured grasp turns ``grasp_yaw`` radians about the object's up
@@ -434,10 +419,10 @@ def _tilt_grasp(scene: Scene, controls: dict[str, Any]) -> dict[str, Any]:
     yaw = np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
     eef = frame @ yaw @ np.asarray(goal["grasp_offset"], dtype=np.float64)
     (cx, sx), (cy, sy) = [(np.cos(a), np.sin(a)) for a in goal.get("tilt", (0.0, 0.0))]
+    rx = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]])
+    ry = np.array([[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]])
     turn = np.eye(4)
-    turn[:3, :3] = np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array(
-        [[cy, 0, sy], [0, 1, 0], [-sy, 0, cy]]
-    )
+    turn[:3, :3] = ry @ rx
     turn[:3, 3] = obj[:3, 3] - turn[:3, :3] @ obj[:3, 3]
     tilted = turn @ eef
     goal = {k: v for k, v in goal.items() if k not in _GRASP_TURN}

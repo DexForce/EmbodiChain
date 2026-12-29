@@ -634,8 +634,7 @@ def main(args: argparse.Namespace) -> None:
     source = args.robot or f"asset {args.asset}"
     log_info(f"Loading robot ({source}) ...", color="green")
 
-    sim = SimulationManager(build_sim_cfg(args))
-    try:
+    with SimulationManager(build_sim_cfg(args)) as sim:
         robot = sim.add_robot(cfg=robot_cfg)
         if robot is None:
             log_error("Failed to load robot into the simulation.")
@@ -711,17 +710,6 @@ def main(args: argparse.Namespace) -> None:
                     time.sleep(0.01)
             except KeyboardInterrupt:
                 pass
-    finally:
-        try:
-            sim.destroy()
-        except Exception as e:  # noqa: BLE001
-            log_warning(f"Failed to destroy simulation: {e}")
-        try:
-            from embodichain.lab.sim.sim_manager import SimulationManager
-
-            SimulationManager.flush_cleanup_queue()
-        except Exception as e:  # noqa: BLE001
-            log_warning(f"Failed to flush simulation cleanup queue: {e}")
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:

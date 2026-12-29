@@ -70,7 +70,7 @@ def test_preset_matches_published_urdf(
     """Keep the catalog, articulated joint limits, PK chains and config in sync."""
     cfg = resolve_robot_cfg(robot_id)
     cfg.validate()
-    path = Path(cfg.fpath)
+    path = Path(cfg.fpath).resolve(strict=True)
     model = ET.parse(path)
     limits = {
         joint.attrib["name"]: joint.find("limit").attrib

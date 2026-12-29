@@ -21,8 +21,8 @@ Usage examples::
     embodichain benchmark rl --tasks push_cube --algorithms ppo --suite default
     embodichain benchmark rl --rebuild-report-only
     embodichain benchmark robotics-kinematic-solver -s pytorch
-    embodichain benchmark motion-generation --suite motion_panda_free_space_smoke
-    embodichain benchmark motion-generation --suite atomic_franka_robotiq_smoke
+    embodichain benchmark motion-generation --suite franka_smoke
+    embodichain benchmark motion-generation --suite franka_standard
     embodichain benchmark atomic-skill-profile --smoke
     embodichain benchmark grasp-pose-generator --device cuda
     embodichain benchmark workspace-analyzer
@@ -201,7 +201,8 @@ def _run_grasp_pose_generator_cli(_: argparse.Namespace) -> None:
             if error.name != "embodichain.extensions":
                 raise
             raise SystemExit(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             ) from None
     else:
         from scripts.benchmark.grasp_pose_generator.run_benchmark import main
@@ -253,9 +254,9 @@ def main(argv: Sequence[str] | None = None) -> None:
     # -- motion-generation ---------------------------------------------------
     motion_generation_parser = subparsers.add_parser(
         "motion-generation",
-        help="Compare planners with Motion Planning or Atomic Skills suites.",
+        help="Compare Offline Planners and Online Reactive Controllers on Motion Generation suites.",
         description=(
-            "Compare planners with Motion Planning or Atomic Skills suites. "
+            "Compare Offline Planners and Online Reactive Controllers on Motion Generation suites. "
             "Use --suite to select the cases and robot."
         ),
     )
@@ -268,7 +269,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             if error.name != "embodichain.extensions":
                 raise
             motion_generation_parser.error(
-                "Install the official extensions with pip install 'embodichain[extensions]'."
+                "Install the official extensions with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
 
         add_parser_arguments(motion_generation_parser)

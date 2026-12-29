@@ -147,5 +147,4 @@ def test_live_inertia_frames_and_partial_reset(tmp_path: Path, backend: str) -> 
         assert torch.isfinite(art.root_state).all()
     finally:
         art = None
-        sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

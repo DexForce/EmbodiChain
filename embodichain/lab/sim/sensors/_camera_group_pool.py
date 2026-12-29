@@ -48,6 +48,7 @@ class _GroupKey:
     height: int
     view_flags: int
     include_visual_overlays: bool
+    selection_owner: str | None
     enable_color: bool
     enable_depth: bool
     enable_mask: bool
@@ -61,6 +62,7 @@ class _CameraGroupLease:
     bucket_id: int
     uid: str
     slices: tuple[_CameraGroupSlice, ...]
+    owns_targets: bool = True
 
     @property
     def groups(self) -> tuple[SpawnedCameraGroup, ...]:
@@ -104,6 +106,7 @@ class _CameraGroupPool:
             height=cfg.height,
             view_flags=int(cfg.get_view_attrib()),
             include_visual_overlays=cfg.include_visual_overlays,
+            selection_owner=cfg.uid if cfg.independent_selection else None,
             enable_color=cfg.enable_color,
             enable_depth=cfg.enable_depth,
             enable_mask=cfg.enable_mask,
@@ -185,7 +188,12 @@ class _CameraGroupPool:
         bucket.active_uids.add(cfg.uid)
         if planned is not None:
             self._consumed_planned.add(cfg.uid)
-        return _CameraGroupLease(bucket_id, cfg.uid, tuple(slices))
+        return _CameraGroupLease(
+            bucket_id,
+            cfg.uid,
+            tuple(slices),
+            owns_targets=view_count == bucket.total_views,
+        )
 
     def _create_groups(
         self, bucket: _GroupBucket, scene: Scene, cfg: CameraCfg
@@ -195,6 +203,8 @@ class _CameraGroupPool:
             if dexsim.get_world_config().renderer == Renderer.HYBRID
             else bucket.total_views
         )
+        if cfg.independent_selection:
+            capacity = 1
         groups: list[SpawnedCameraGroup] = []
         try:
             for start in range(0, bucket.total_views, capacity):

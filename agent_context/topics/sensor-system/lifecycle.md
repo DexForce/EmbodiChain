@@ -42,7 +42,7 @@ Spawn handles and creates one query.
 the query, raw reports, capture resources and observer registrations before the
 owning Scene closes. Repeated destruction is safe; previously returned tensors
 retain their owned storage. Callers also release borrowed solver/report views
-before draining deferred manager cleanup.
+before closing the owning simulation.
 
 Sampling reads completed solver contacts through DexSim's
 `fetch_solver_report()` or `fetch_solver_report_async()`. `detect()` and

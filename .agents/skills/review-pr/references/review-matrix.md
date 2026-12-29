@@ -52,7 +52,7 @@ and current source code when this matrix and the repository diverge.
 
 Check:
 
-- Simulator creation, update, reset, destruction, and cleanup-queue ordering;
+- Simulator creation, update, reset, and child-before-owner shutdown order.
   ensure exception paths release scenes, GPU resources, and renderer state.
 - Vectorized state shape and `env_ids` semantics, including non-contiguous,
   empty, singleton, and partial-reset selections.

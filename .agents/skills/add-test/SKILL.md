@@ -65,12 +65,8 @@ Rules:
 Use when: testing functors, utility functions, pure math, config validation — anything that doesn't need a `SimulationManager`.
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# ...
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -90,12 +86,8 @@ def test_expected_output():
 Use when: tests need `SimulationManager`, GPU setup, or must run in a specific order. Share state via `setup_method`/`teardown_method`.
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# ...
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
@@ -112,8 +104,7 @@ class TestMySimComponent:
         # ... setup ...
 
     def teardown_method(self):
-        self.sim.destroy()
-        SimulationManager.flush_cleanup_queue()
+        self.sim.close()
 
     def test_basic_behavior(self):
         result = self.sim.do_something()
@@ -144,8 +135,7 @@ The CI runner discovers serial GPU/simulation selections in a separate
 collection-only process, then executes their exact ordered node IDs. Execution
 checks that node order and markers match discovery before setup. Keep imports
 and parametrization independent of unrelated test modules; discovery and
-execution startup both count toward lane time. Retain native destruction,
-cleanup-queue flushes and garbage collection in every test lifecycle.
+execution startup both count toward lane time. Close native resources in their owning test or fixture before returning.
 
 GPU tests are skipped by default to keep normal test runs within the shared VRAM budget. Run them explicitly and serially:
 
@@ -159,8 +149,7 @@ pytest tests/ --run-gpu -m gpu
 
 For backend/device matrices, run the complete contract on one representative
 configuration and use small (one environment, low-resolution) smoke tests for
-the remaining configurations. Always destroy a real `SimulationManager` and
-flush its cleanup queue in teardown.
+the remaining configurations. Use `with SimulationManager(cfg) as sim:` or call `sim.close()` in the owning fixture.
 
 ## Task Program and task-configuration tests
 
@@ -266,7 +255,7 @@ digraph test_style {
 Use the appropriate template (pytest or class style above).
 
 Rules:
-- **Apache 2.0 header** — required on every test file
+- Use the [default Apache-2.0 header](../../../CONTRIBUTING.md#licensing-contributions) with the creation year for new tests. Preserve existing headers.
 - **`from __future__ import annotations`** — after header, before imports
 - **No magic numbers** — define expected values as named constants or comment their origin
 - **Test function names** — `test_<scenario>` (descriptive, not just `test_foo`)
@@ -313,7 +302,7 @@ black tests/<subpath>/test_<module>.py
 
 | Convention | Rule |
 |-----------|------|
-| File header | Apache 2.0 copyright block (same 15 lines as source) |
+| File header | New tests use the same Apache-2.0 header as new source files |
 | File naming | `test_<module>.py` |
 | Function naming | `test_<scenario>` |
 | `from __future__` | Required after header |
@@ -330,11 +319,11 @@ black tests/<subpath>/test_<module>.py
 
 | Mistake | Fix |
 |---------|-----|
-| Missing Apache header on test file | Copy the 15-line copyright block |
+| Missing Apache header on a new test file | Use the header from the test templates above |
 | Using real `SimulationManager` for functor tests | Use `MockEnv`/`MockSim` — much faster, no GPU needed |
 | Hardcoded numbers without explanation | Define as `EXPECTED_DISTANCE = 0.5  # cube at origin, target at (0.5, 0, 0)` |
 | Testing multiple concepts in one function | Split into separate `test_<scenario>` functions |
-| Forgetting cleanup | Call `self.sim.destroy()` and `SimulationManager.flush_cleanup_queue()` in teardown |
+| Forgetting cleanup | Close the owning manager or Gym environment in teardown |
 | Using full matrices | Use one full representative case and low-resource smoke coverage elsewhere |
 | Not running `black` on test file | CI checks all files including tests |
 

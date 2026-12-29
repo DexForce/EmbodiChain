@@ -24,7 +24,7 @@ Physical next states must be captured before environment auto-reset.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import torch
@@ -214,6 +214,94 @@ class TransitionReplay:
             generator=self.generator if generator is None else generator,
         )
 
+    def _intact_windows(
+        self, rows: torch.Tensor, envs: torch.Tensor, *, consecutive_frames: bool
+    ) -> torch.Tensor:
+        """Filter candidate indices before gathering the larger state tensors."""
+        episodes = self._data["episode_id"][rows, envs[:, None]]
+        intact = (episodes == episodes[:, :1]).all(1)
+        if "usable" in self._data:
+            intact &= self._data["usable"][rows, envs[:, None]].all(1)
+        if consecutive_frames:
+            frames = self._data["frame"][rows, envs[:, None]]
+            intact &= (frames.diff(dim=1) == 1).all(1)
+        return intact
+
+    def _gather_complete(
+        self, rows: torch.Tensor, envs: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Gather the supervised payload of already selected complete windows."""
+        result = {
+            key: self._data[key][rows, envs[:, None]]
+            for key in ("state", "next_state", "action", "context")
+        }
+        result["valid"] = torch.ones_like(rows, dtype=torch.bool)
+        return result
+
+    def sample_complete_windows(
+        self,
+        batch_size: int,
+        horizon: int,
+        *,
+        preferred_frames: torch.Tensor | None = None,
+        preferred_count: int = 0,
+        consecutive_frames: bool = False,
+    ) -> dict[str, torch.Tensor]:
+        """Gather only intact supervised windows, respecting ring and reset boundaries.
+
+        Args:
+            batch_size: Number of complete windows required.
+            horizon: Number of consecutive transitions.
+            preferred_frames: Optional Boolean lookup by recorded frame index.
+            preferred_count: Slots reserved for preferred starts when available.
+            consecutive_frames: Reject jumps in the recorded reference frame.
+                Frame lookup requires a scalar int64 field. Optional usable flags
+                must be scalar booleans.
+
+        Returns:
+            Owned state, successor, action, context and validity tensors. The
+            uniform path uses the same draws and order as filtering fourfold
+            oversampled windows. A terminal transition may end a window.
+        """
+        sampler = self.window_sampler(
+            batch_size,
+            horizon,
+            preferred_frames=preferred_frames,
+            preferred_count=preferred_count,
+            consecutive_frames=consecutive_frames,
+        )
+        return sampler.sample(sampler.select, sampler.fetch)
+
+    def window_sampler(
+        self,
+        batch_size: int,
+        horizon: int,
+        *,
+        preferred_frames: torch.Tensor | None = None,
+        preferred_count: int = 0,
+        consecutive_frames: bool = False,
+    ) -> _CompleteWindows:
+        """Bind fixed window dimensions and lookup tables for repeated sampling.
+
+        Args:
+            batch_size: Number of intact windows to gather.
+            horizon: Number of transitions per window.
+            preferred_frames: Boolean preference lookup indexed by frame.
+            preferred_count: Maximum number of priority slots.
+            consecutive_frames: Reject discontinuities in reference indices.
+
+        Returns:
+            A reusable sampler whose selection and gather can be captured independently.
+        """
+        return _CompleteWindows(
+            self,
+            batch_size,
+            horizon,
+            preferred_frames,
+            preferred_count,
+            consecutive_frames,
+        )
+
     def sample_windows(
         self,
         batch_size: int,
@@ -395,3 +483,93 @@ class TransitionReplay:
             current.copy_(saved)
         self.generator.set_state(candidate_rng.get_state())
         self.size, self.cursor = size, cursor
+
+
+class _CompleteWindows:
+    """Separate dynamic RNG and retry boundaries from fixed-shape replay reads."""
+
+    def __init__(
+        self,
+        replay: TransitionReplay,
+        batch_size: int,
+        horizon: int,
+        preferred_frames: torch.Tensor | None,
+        preferred_count: int,
+        consecutive_frames: bool,
+    ) -> None:
+        if not 1 <= horizon <= replay.capacity or batch_size < 1:
+            raise ValueError("Expected positive batch and retained window length")
+        # Reject ambiguous shapes before advancing the replay-owned RNG.
+        if (consecutive_frames or preferred_count) and replay.extra_fields.get(
+            "frame"
+        ) != (None, torch.int64):
+            raise ValueError(
+                "Window selection requires recorded frames as scalar int64 indices"
+            )
+        if "usable" in replay.extra_fields and replay.extra_fields["usable"] != (
+            None,
+            torch.bool,
+        ):
+            raise ValueError("Window selection requires a scalar boolean usable flag")
+        if not 0 <= preferred_count <= batch_size or (
+            preferred_count
+            and (
+                preferred_frames is None
+                or preferred_frames.dtype != torch.bool
+                or preferred_frames.ndim != 1
+            )
+        ):
+            raise ValueError("Invalid preferred window count or frame lookup")
+        self.replay = replay
+        self.batch = batch_size
+        self.horizon = horizon
+        self.steps = torch.arange(horizon, device=replay.device)
+        self.priority = preferred_frames
+        self.hard = preferred_count
+        self.consecutive = consecutive_frames
+        self.count = batch_size * (8 if preferred_count else 4)
+
+    def select(
+        self, starts: torch.Tensor, envs: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Preserve the uniform prefix, then prefer valid hard starts in draw order."""
+        r = self.replay
+        rows = (starts[:, None] + self.steps) % r.capacity
+        good = r._intact_windows(rows, envs, consecutive_frames=self.consecutive)
+        if self.hard:
+            first = good.cumsum(0, dtype=torch.int32) <= self.batch - self.hard
+            frames = r._data["frame"][rows[:, 0], envs]
+            preferred = self.priority[torch.where(good, frames, 0)]
+            rank = torch.where(good, (~first).int() * (2 - preferred.int()), 3)
+            index = rank.argsort(stable=True)[: self.batch]
+            enough = good[index[-1:]].all()
+        else:
+            index = torch.nonzero_static(good, size=self.batch).flatten()
+            enough = index[-1] >= 0
+        return rows[index], envs[index], enough
+
+    def fetch(
+        self, rows: torch.Tensor, envs: torch.Tensor, order: torch.Tensor
+    ) -> dict[str, torch.Tensor]:
+        """Shuffle before any caller-side augmentation."""
+        if self.hard:
+            rows, envs = rows[order], envs[order]
+        return self.replay._gather_complete(rows, envs)
+
+    def sample(self, select: Callable, fetch: Callable) -> dict[str, torch.Tensor]:
+        """Draw with the replay's generator, outside either captured region."""
+        r = self.replay
+        if r.size < self.horizon:
+            raise ValueError("Expected positive batch and retained window length")
+        for _ in range(4):
+            starts = r._draw(self.count, r.size - self.horizon + 1, None)
+            envs = r._draw(self.count, r.num_envs, None)
+            rows, columns, ok = select(starts.add_(r.cursor - r.size), envs)
+            if bool(ok):
+                order = (
+                    torch.randperm(self.batch, generator=r.generator, device=r.device)
+                    if self.hard
+                    else self.steps
+                )
+                return fetch(rows, columns, order)
+        raise RuntimeError("Insufficient intact model replay windows")

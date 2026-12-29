@@ -1,20 +1,58 @@
-# Event Functors
+(event-functors)=
+# Events & Randomization
 
 ```{currentmodule} embodichain.lab.gym.envs.managers
 ```
 
-This page lists all available event functors that can be used with the Event Manager. Event functors are configured using {class}`~cfg.EventCfg` and can be triggered at different stages: ``startup``, ``reset``, or ``interval``.
+`EventManager` runs named operations at three points in the environment
+lifecycle. Each `EventCfg` chooses a mode. Use `SceneEntityCfg` to identify
+the bodies, links or joints an operation can change.
 
-Set the task's top-level ``seed`` (or pass ``--seed`` to the common environment
-launcher) to make all standard-RNG event functors reproducible. The Event
-Manager isolates each named functor's Python, NumPy, and Torch random stream, so
-unrelated event or policy random draws do not change its sequence. Passing a
-seed again through ``env.reset(seed=...)`` rewinds that sequence. See
-{doc}`env` for the complete contract and limitations.
+| Mode | When it runs | Example |
+| --- | --- | --- |
+| `startup` | Once during scene initialization | Configure the initial scene. |
+| `reset` | When the selected rows begin an episode | Move a cube or sample a goal. |
+| `interval` | After physics on scheduled control steps, before observation capture | Change a material every 25 control steps. |
 
-````{tip}
-**Using an AI coding agent?** Use the **`/add-functor`** skill to scaffold a new event or randomization functor with the correct signature (`env, env_ids, ...`), function or class style, and module placement. Use **`/add-test`** to generate mock-based tests.
-````
+## Give the cube a goal
+
+This reset term in `env.events` stores a virtual target on the environment.
+The {doc}`observation <observation_functors>`, {doc}`reward <reward_functors>`
+and {doc}`success condition <termination_functors>` all use `goal_pose`.
+Changing the store key requires updating all three consumers.
+
+```{literalinclude} ../../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/env.configured_rl.yaml
+:language: yaml
+:start-at: randomize_goal:
+:end-before: observations:
+:dedent: 4
+```
+
+## Reproduce a reset
+
+Set the top-level `seed` or use `--seed`. With a seed, the manager isolates
+standard Python, NumPy and Torch random draws by term name, mode and call.
+Renaming a term changes its stream. Custom generators need their own seeding.
+
+- `env.reset(seed=7)` rewinds event streams and interval counters.
+- `env.reset()` continues the random sequence. A selected reset restarts
+  per-row interval counters for those rows. Use `is_global=True` for a
+  shared schedule.
+- `interval_step` counts control steps. The default is 10. For a 0.04 s
+  control interval, an interval of 25 represents one simulated second.
+
+Reproducing a sequence also requires the same event and reset schedule.
+Physics and rendering can vary across devices and software versions.
+See {doc}`/guides/custom_functors` for the `env, env_ids` interface.
+
+## Fixed constraints
+
+Use `create_rigid_constraint` with `params: {name: cube_weld}` to activate a
+declared pair in selected arenas. It captures the current offset when frame B
+is omitted and uses the configured target otherwise. The legacy form accepts
+both `obj_a_cfg` and `obj_b_cfg` for on-demand connections between rigid objects.
+`remove_rigid_constraint` releases the selected rows while retaining the pair.
+See the {doc}`fixed constraint example </tutorial/rigid_constraint>`.
 
 ## Physics Randomization
 
@@ -378,7 +416,7 @@ seed again through ``env.reset(seed=...)`` rewinds that sequence. See
                 "save_path": "./outputs/videos"}}
     ```
 * - {class}`~record.record_camera_data_async`
-  - Record RGB frames for several environments independently, then merge them into a single tiled MP4 once each tracked environment finishes an episode. This variant is useful when you want side-by-side qualitative comparison across vectorized environments.
+  - Submit separate per-arena video jobs to a background writer. A completed row can be saved while other rows continue.
 
     ```json
     {"func": "record_camera_data_async", "mode": "interval", "interval_step": 1,
@@ -427,48 +465,41 @@ This is separate from {doc}`dataset_functors`. Use dataset functors when you nee
 * - ``intrinsics``
   - Camera intrinsics as ``[fx, fy, cx, cy]``. Defaults to values derived from the configured resolution.
 * - ``max_env_num``
-  - Maximum number of environments to tile into one frame when recording vectorized environments.
+  - Upper bound on captured row indices. With the default of 16, only rows 0 through 15 can be captured.
+* - ``fps``
+  - Playback frame rate. The default is 20. Use `None` in Python to use the control frequency.
 * - ``save_path``
   - Output directory for generated MP4 files. Default: ``./outputs/videos``.
 ```
 
 #### Behavior Notes
 
-- In vectorized environments, frames from multiple environments are tiled into a single composite image before video encoding.
-- Videos are flushed during episode initialization for environments that are resetting, not by the Dataset Manager.
-- If the process exits without another reset, the final episode may not be flushed to disk.
-- This functor captures RGB imagery for visualization. It does not record actions, rewards, or structured training data.
+The event collects frames at the configured interval. Each arena owns its
+frames and episode identity. On commit the recorder writes a separate MP4
+and context sidecar per selected row. Closing discards uncommitted frames.
+Camera capture requires a native renderer and episode outcome reporting.
+See {doc}`recording` for the selection rules.
 
 ### record_camera_data_async
 
-The ``record_camera_data_async`` functor is the multi-environment variant of ``record_camera_data``. It tracks a small set of environments independently, waits until each one has completed an episode, and then writes a single tiled video that combines them.
-
 #### Typical Usage
 
-- Use this variant when you want one comparison video spanning multiple vectorized environments.
-- Configure it with ``mode="interval"`` just like ``record_camera_data``.
-- Keep the number of tracked environments modest; the current implementation records up to four environments.
-- Use the same camera pose parameters as the single-environment recorder.
+Choose this variant to overlap encoding with simulation. Configure it as
+an interval event and pass the same camera, row and output settings as
+`record_camera_data`.
 
 #### Parameters
 
-The async recorder accepts the same parameters as ``record_camera_data``:
-
-- ``name``
-- ``resolution``
-- ``eye``
-- ``target``
-- ``up``
-- ``intrinsics``
-- ``max_env_num``
-- ``save_path``
+`max_env_num` limits the row indices to capture. For example, set it to 2
+to capture rows 0 and 1 in an eight-arena run. `interval_step` controls
+the sampling schedule and `fps` controls playback speed.
 
 #### Behavior Notes
 
-- Frames are buffered separately for each tracked environment and merged later into one tiled video.
-- The current implementation tracks at most four environments, even if ``num_envs`` is larger.
-- Output is written only after all tracked environments have completed an episode, so video generation may lag behind individual resets.
-- This variant is meant for qualitative inspection and comparison, not structured dataset export.
+One background writer processes independent row snapshots. Each selected
+episode can be submitted as soon as it commits. Call
+`env.unwrapped.flush_recordings()` when the next operation needs the
+completed files, or let the environment finish pending writes at close.
 
 ## Usage Example
 

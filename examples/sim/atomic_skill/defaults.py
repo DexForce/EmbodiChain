@@ -70,7 +70,7 @@ class AtomicSkillRunCfg:
     """Resolved sample selectors, fixed-scene factors and output settings."""
 
     skill: str = "pickup"
-    physics: str = "default"
+    physics: str = "newton"
     robot: str = "ur5"
     gripper: str = "default"
     planner: str = "trapezoidal"
@@ -111,7 +111,7 @@ class AtomicSkillRunCfg:
 def _sample_defaults(
     skill: str,
     *,
-    physics: str = "default",
+    physics: str = "newton",
     robot: str = "ur5",
     planner: str = "trapezoidal",
 ) -> AtomicSkillRunCfg:

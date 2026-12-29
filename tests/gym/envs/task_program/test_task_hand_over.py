@@ -153,6 +153,8 @@ def test_hand_over_registers_plain_embodied_env_from_config() -> None:
 
 def test_hand_over_gym_config_selects_packaged_program_without_contact_sensor() -> None:
     """Normal startup selects the semantic program and needs no contact sensor."""
+    from embodichain.utils.config_paths import resolve_component_path
+
     payload = _gym_payload()
     environment = load_config(_gym_config_path().parent / "env.yaml")
 
@@ -160,20 +162,20 @@ def test_hand_over_gym_config_selects_packaged_program_without_contact_sensor() 
     assert payload["task_program"] == {
         "program": "task_program/program.yaml",
         "integration": "task_program/integration.yaml",
-        "execution_policy": (
-            "../../../components/execution_policies/sequential_ik_verified.yaml"
-        ),
+        "execution_policy": "sequential_ik_verified",
     }
     assert payload["environment"] == {"component": "env.yaml"}
-    assert payload["embodiment"]["component"] == (
-        "../../../components/embodiments/dual_ur5_dh_pgi_140_80.yaml"
-    )
+    assert payload["embodiment"]["component"] == "dual_ur5_dh_pgi_140_80"
     assert set(payload["embodiment"]["overrides"]) == {"init_qpos"}
     assert list(_configured_env_cfg().robot.init_qpos) == (
         payload["embodiment"]["overrides"]["init_qpos"]
     )
     embodiment = load_config(
-        _gym_config_path().parent / payload["embodiment"]["component"]
+        resolve_component_path(
+            payload["embodiment"]["component"],
+            category="embodiments",
+            base_dir=_gym_config_path().parent,
+        )
     )
     evidence = embodiment["skill_profile"]["runtime_services"]["control_part_evidence"]
     assert embodiment["embodiment_id"] == _PROFILE_ID
@@ -555,7 +557,7 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
     This helper is intentionally invoked by the child process below. DexSim can
     abort during interpreter teardown after a successful in-process episode.
     """
-    from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+    from embodichain.lab.sim import SimulationManagerCfg
     from embodichain.lab.sim.affordance.grasp.cache import ValidatedGraspCache
 
     _initialize_child_sim_engine()
@@ -589,8 +591,7 @@ def _run_real_sim_expert_episode() -> dict[str, object]:
             return execute_demo_episode(env).to_metadata()
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _assert_transfer_constraint_evidence(

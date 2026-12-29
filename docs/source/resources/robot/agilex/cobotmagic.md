@@ -47,15 +47,18 @@ camera, lighting and joint settings are recorded in the
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import CobotMagicCfg
 
-config = SimulationManagerCfg(headless=False, device="cpu", num_envs=2)
-sim = SimulationManager(config)
+sim_cfg = SimulationManagerCfg(
+    headless=False, num_envs=2, physics_cfg=NewtonPhysicsCfg(device="cpu")
+)
+with SimulationManager(sim_cfg) as sim:
+    robot = sim.add_robot(cfg=CobotMagicCfg().from_dict({}))
+    sim.prepare()
 
-robot = sim.add_robot(cfg=CobotMagicCfg().from_dict({}))
-
-# Explicitly advance physics when the application is ready.
-sim.update(step=1)
+    # Explicitly advance physics when the application is ready.
+    sim.update(step=1)
 ```
 
 ---

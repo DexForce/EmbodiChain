@@ -54,11 +54,12 @@ finally:
 
 The official extensions register `provider="nmg"` through the
 `embodichain.neural_providers` entry point group. Install
-`embodichain[extensions]` for the `NeuralMotionGenerator` implementation.
+the local `extensions/` project for the `NeuralMotionGenerator` implementation.
 It uses ONNX Runtime for `format="onnx"` and PyTorch for `format="pt2"`.
 The external `nmg` package is unnecessary. Select a pinned `pretrained` bundle
-(`"franka"` or `"piper"`) or provide a local `bundle_path`. Missing providers
-and invalid bundles raise errors.
+(`franka`, `piper`, `ur5` or `tianji_left` for v3, `franka_v2` or `piper_v2` for
+v2) or provide a local `bundle_path`. Missing providers and invalid bundles
+raise errors.
 
 The planner uses `rollout()` for fixed sequences. To refresh a target every
 control tick, use the same loaded model via `planner.provider.step()` in
@@ -77,6 +78,14 @@ The live scene supplies world-frame transforms. A position-only target cannot
 specify a translated model TCP without the missing orientation; ambiguous
 mappings reject at the request boundary.
 
+When a part has a different physical mount, set its binding's
+`reference_offset` to a local pose `(x, y, z, qx, qy, qz, qw)` in metres
+with a unit quaternion. The planner composes
+`world_T_link @ binding_offset @ model_reference_offset` and uses the
+inverse for both world targets and FK feedback. Omitting the binding
+offset preserves the model offset. This adjustment leaves the robot's
+physical frames, joint coordinates and TCP calibration unchanged.
+
 `planner.scene_transforms("arm")` returns owned policy-from-world transforms
 for the selected scene rows and a runtime-TCP-from-policy-TCP transform. This
 uses the same name, limit and frame validation as planning. A solver TCP and
@@ -85,12 +94,19 @@ fixed joints in the assembled robot URDF; a moving relative link is rejected.
 
 ## Timing and synchronized parts
 
-The official `nmg` provider defaults to arrival-preserving retiming. The model
-rolls out with its published physical limits. The planner uses the bundle
+The official `nmg` provider defaults to arrival-preserving retiming. By default
+the model rolls out with its published physical limits. The planner uses the bundle
 limits as timing defaults, reordered to match the scene joints. Set
 `NeuralPlanOptions.constraints` or `provider_config["trajectory"]["constraints"]`
 to override velocity or acceleration. If both specify the same quantity, the
 stricter bounds apply. Robot speed caps remain authoritative.
+
+Set `NeuralPlanOptions(apply_limits_to_policy=True, constraints=...)` to
+also pass the resolved limits to the policy and integrator for that part.
+Providers opt in with `NeuralModelSpec.supports_policy_limits`. The planner
+packs `NeuralPlanRequest.velocity_limit` and `acceleration_limit` in model
+joint order, following `row_map`. See the [NMG limit examples](../../../../resources/models/policy/nmg.md#retiming-and-joint-limits)
+for supported bounds and separate live `step()` overrides.
 
 For nominal policy timing, set `provider_config["trajectory"] = {"constraints": None}`
 and omit request constraints. The benchmark uses this explicitly for its raw

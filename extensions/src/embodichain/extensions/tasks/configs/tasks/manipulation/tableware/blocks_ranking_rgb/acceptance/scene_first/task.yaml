@@ -4,15 +4,9 @@ environment:
 task_program:
   program: program.yaml
   integration: integration.yaml
-  execution_policy: ../../../../../../components/execution_policies/trajectory_open_loop_dual_arm_manipulation.yaml
+  execution_policy: trajectory_open_loop_dual_arm_manipulation
 embodiment:
-  component: ../../../../../../components/embodiments/dual_ur5_dh_pgi_140_80.yaml
+  component: dual_ur5_dh_pgi_140_80
   overrides:
-    init_pos:
-    - 1.683
-    - 0.0
-    - 0.5275
-    init_rot:
-    - 0.0
-    - 0.0
-    - -90.0
+    init_pos: [1.683, 0.0, 0.5275]
+    init_rot: [0.0, 0.0, -90.0]

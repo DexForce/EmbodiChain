@@ -28,10 +28,17 @@ import time
 import torch
 
 from embodichain.data import get_data_path
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
+    identity,
+    verify_deployment,
+)
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
-from run_metadata import write_run_metadata
-from train import MotionTraining
-from _configuration import normalize_recipe
+from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
+    write_run_metadata,
+)
+from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+    MotionTraining,
+)
 
 
 @torch.no_grad()
@@ -55,33 +62,29 @@ def main() -> None:
         )
     if min(args.num_envs, args.batch_size) < 1:
         parser.error("Environment and batch sizes must be positive.")
-    args.output.mkdir(parents=True, exist_ok=False)
     saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    recipe = normalize_recipe(saved["config"])
+    recipe = deepcopy(saved["config"])
     config = recipe["workflow"]
     gym = deepcopy(saved["gym_config"])
     options = gym["env"]["extensions"]["motion_tracking"]
+    args.output.mkdir(parents=True, exist_ok=False)
     if args.motion_path:
         options["motion_path"] = str(args.motion_path.resolve())
     if args.quaternion_order:
         options["quaternion_order"] = args.quaternion_order
     options["compile_mode"] = None
-    (args.output / "gym.json").write_text(json.dumps(gym, indent=2) + "\n")
     config.update(
         kind="test",
         seed=args.seed,
-        num_envs=args.num_envs,
         buffer_steps=args.collect_steps,
         compile_mode=None,
-        collection_env=str((args.output / "gym.json").resolve()),
-        evaluation_env=str((args.output / "gym.json").resolve()),
     )
     recipe["trainer"]["num_envs"] = args.num_envs
-    recipe["trainer"]["learning_env"].get("cfg", {}).pop("compile_mode", None)
-    config.setdefault("task_options", {}).update(options)
-    workflow = MotionTraining(recipe, args.output)
+    gym["num_envs"] = args.num_envs
+    workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
     try:
         model, policy, env = workflow.model, workflow.policy, workflow.env
+        verify_deployment(saved, identity(env))
         model.load_state_dict(saved["model"]["model"])
         policy.load_state_dict(saved["policy"])
         model.eval()
@@ -89,7 +92,7 @@ def main() -> None:
         metadata = write_run_metadata(
             args.output,
             invocation_started_at=datetime.now(timezone.utc).isoformat(),
-            config=config,
+            config=dict(config, amp=model.cfg.amp_bfloat16),
             gym_config=gym,
             motion=workflow.identity["motion"],
             motion_path=Path(get_data_path(env.motion_cfg.motion_path)),
@@ -115,7 +118,7 @@ def main() -> None:
             )
         # Preserve the actual measured controls and contexts for every horizon.
         predicted = windows["state"][:, 0]
-        identity = predicted.clone()
+        state_hold = predicted.clone()
         metrics = {}
         prediction_started = time.perf_counter()
         for step in range(horizons[-1]):
@@ -139,7 +142,7 @@ def main() -> None:
                 actual_state, reference
             )
             row = {}
-            for label, state in (("model", predicted), ("state_hold", identity)):
+            for label, state in (("model", predicted), ("state_hold", state_hold)):
                 error = model.state_error(state, target)
                 joints = env.task.dof
                 measured = unpack_robot_state(state)

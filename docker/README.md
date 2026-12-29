@@ -16,6 +16,14 @@ dependencies for this checkout. The published tags and image digests in
 [VALIDATION.md](VALIDATION.md) describe an earlier runtime. Build and qualify
 both current profiles before publishing replacement images.
 
+## Runtime licensing
+
+Both targets include the separately licensed DexSim runtime. Review the
+[image licensing guide](LICENSING.md) before installation or redistribution.
+Images built from this checkout include the guide at
+`/opt/embodichain/LICENSING.md` and report installed license metadata during
+[qualification](verify.py).
+
 ## Install and run
 
 Use a Linux amd64 host with an NVIDIA driver **≥ 580.00**, Docker and NVIDIA

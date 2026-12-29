@@ -50,7 +50,7 @@ def _demo_parser(description: str) -> argparse.ArgumentParser:
         nargs="+",
         default=[0.6],
         metavar="RAD/S",
-        help="Planned joint speed limit, one value or one per arm joint (default 0.6).",
+        help="Joint speed limit, one value or one per arm joint (default 0.6).",
     )
     parser.add_argument(
         "--acceleration-limit",
@@ -58,7 +58,7 @@ def _demo_parser(description: str) -> argparse.ArgumentParser:
         nargs="+",
         default=[1.5],
         metavar="RAD/S²",
-        help="Planned joint acceleration limit, one value or one per arm joint (default 1.5).",
+        help="Joint acceleration limit, one value or one per arm joint (default 1.5).",
     )
     parser.add_argument(
         "--bundle-path",
@@ -557,7 +557,7 @@ def run(
                     targets,
                     modalities,
                     joints,
-                    control_dt,
+                    constraints,
                     markers,
                 )
             else:

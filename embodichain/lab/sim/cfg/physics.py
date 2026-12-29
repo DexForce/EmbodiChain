@@ -27,7 +27,6 @@ from typing import Any, Literal, Sequence, TYPE_CHECKING
 import numpy as np
 import torch
 
-from embodichain.lab._mujoco_parameters import _align_mujoco_adjoint_capacity
 from embodichain.utils import configclass, logger
 
 if TYPE_CHECKING:
@@ -343,10 +342,13 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     requires_grad: bool = False
     """Whether to finalize the Newton model with differentiable state enabled.
 
-    Requires Semi-implicit, DexUni with an enabled MuJoCo adjoint, or a
-    direct/named provider supporting gradients. The native solver validates
-    scene support during model creation. Newton step capture is disabled in
-    gradient mode. The analytic adjoint controls its own forward CUDA graph.
+    Supports functional kinematics (``mode="kinematics"``) and legacy Warp
+    callbacks with the default or any non-CHA Newton solver, rigid-body
+    dynamics (``mode="dynamics"``) with CUDA DexUni and an enabled MuJoCo
+    adjoint, or a direct/named provider supporting gradients (``mode="ndm"``).
+    The native solver validates scene support during model creation. Newton
+    step capture is disabled in gradient mode. The analytic adjoint controls
+    its own forward CUDA graph.
     """
 
     enable_joint_wrenches: bool = False
@@ -428,12 +430,12 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
     ``requires_grad=True`` and pass ``adjoint`` as a DexSim
     ``MuJoCoAdjointCfg`` or its field mapping (supporting ``enabled``,
     ``precision``, ``refinement_steps``, ``check_residual``, ``max_contacts``,
-    ``mesh_contact_mode`` [default ``"manifold"``], ``unsupported_pair_policy``
+    ``mesh_contact_mode``, ``hfield_contact_mode``, ``deterministic``, ``unsupported_pair_policy``
     [default ``"warn"``], ``trainable_params``, ``params_batched``,
     ``use_forward_cuda_graph``, ``normal_mode``, and ``allow_*`` guards).
     The adjoint rounds ``mujoco_options["njmax"]`` up to a multiple of 16; size
-    ``njmax`` and ``nconmax`` explicitly for scenes exceeding the default budget
-    of 64 contacts and 128 additional constraint rows per world, and set
+    ``njmax`` and ``nconmax`` explicitly if the topology-based estimate is
+    insufficient for dense contacts. For convex mesh contacts set
     ``mujoco_options["enable_multiccd"] = True`` for non-plane convex mesh pairs.
     ``coupling='two_way'`` enables contact reactions
     on dynamically integrated articulations. Optional ``coupling_options``
@@ -628,17 +630,6 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
             if torch_device.type != "cuda":
                 raise ValueError("DexUni MuJoCo adjoint requires a CUDA device.")
             solver_cfg = _align_mujoco_adjoint_capacity(solver_cfg)
-        elif (
-            self.requires_grad
-            and solver_name in builtin_types
-            and solver_name != "semi_implicit"
-        ):
-            logger.log_error(
-                "Newton gradient mode requires an explicit "
-                "solver_type='semi_implicit', DexUni with an enabled MuJoCo "
-                "adjoint, or a provider supporting gradients; "
-                "the default does not select a differentiable solver."
-            )
 
         collision_pipeline_cfg = None
         if self.collision_cfg is not None:
@@ -694,6 +685,18 @@ class NewtonPhysicsCfg(PhysicsBackendCfg):
         )
         cfg.use_cuda_graph = self.use_cuda_graph and not self.requires_grad
         return cfg
+
+
+def _align_mujoco_adjoint_capacity(solver: Any) -> Any:
+    """Align an explicit constraint budget. DexSim sizes omitted budgets at build."""
+    options = solver.mujoco_options
+    rows = options.get("njmax")
+    if rows is None:
+        return solver
+    aligned = (int(rows) + 15) // 16 * 16
+    if options.get("njmax") == aligned:
+        return solver
+    return replace(solver, mujoco_options={**options, "njmax": aligned})
 
 
 def _builtin_newton_solver_type(solver_type: str) -> str | None:

@@ -538,7 +538,7 @@ def test_list_robot_reports_invalid_catalog_as_cli_error(
 def test_core_only_dual_arm_needs_a_base(catalogs, capsys) -> None:
     list_robot.main([])
     output = capsys.readouterr().out
-    assert "base_robot" in output and "embodichain[extensions]" in output
+    assert "base_robot" in output and "-e ./extensions" in output
     assert "12" not in output
     with pytest.raises(ValueError, match="base_robot"):
         registry.resolve_robot_cfg("DualArmRobot")
@@ -586,7 +586,7 @@ def test_list_robot_with_policies_filters_to_policy_enabled_robots(
         assert "UnitreeG1" in output
         assert "ANYmalC" in output
         assert "RoboPartyRP1" in output
-        assert "MicroDuck" not in output
+        assert "MicroDuck" in output
         assert "SharpaWave" not in output
         assert "1*" in _column_text(output, 7)
     finally:

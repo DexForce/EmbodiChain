@@ -1,82 +1,16 @@
 (policy-playground)=
-# Robot–Policy Composition & Playground
+# Compose & Register Playground Policies
 
 EmbodiChain pairs integrated robots from {doc}`robot_catalog` with runnable
 policies through a lightweight metadata catalog (`embodichain.policy_registry`),
 a reusable composition & controller runtime (`embodichain.lab.policy`), a
 unified CLI (`embodichain playground`), and automatic discovery in DexPilot MCP.
 
-## Discover Policies for a Robot
-
-Start from the robot catalog to see which robots have registered runnable
-policies, without importing PyTorch, ONNX Runtime, or DexSim:
-
-```bash
-# Show all robots together with their registered policy counts (* marks a default)
-embodichain list-robot
-
-# Show only robots that have runnable policies
-embodichain list-robot --with-policies
-
-# List all registered runnable policies (alias: embodichain list-policy)
-embodichain playground list
-
-# Filter policies for a specific robot, physics backend, or DexPilot support
-embodichain playground list --robot UnitreeG1
-embodichain playground list --robot ANYmalC --session-ready
-embodichain playground list --family rl_bundle --json
-
-# Inspect full binding, timing, DexPilot capability schema, and local cache status
-embodichain playground info g1-flat-ppo-newton
-```
-
-### Official Built-in Policies
-
-Installing `embodichain[extensions]` registers official policies via the
-`embodichain.policies` entry point:
-
-| Policy ID | Robot ID | Family | Execution Mode | Physics | Control Hz | Playground | DexPilot Session |
-|---|---|---|---|---|---|---|---|
-| `g1-flat-ppo-newton`* | `UnitreeG1` | `rl_bundle` | `continuous` | `newton` | 50 Hz | Viewer / Web / Headless | Yes |
-| `anymal-c-newton-velocity`* | `ANYmalC` | `motion_profile` | `continuous` | `default` | 50 Hz | Viewer / Headless | Yes |
-| `rp1-partymimic-sparse5`* | `RoboPartyRP1` (`28dof`) | `onnx_controller` | `episodic` | `newton` | 50 Hz | Custom scene (`run-example learning/partymimic`) | Via `rp1_loaded_step_up` |
-
-`*` marks the default policy registered for its robot. Policies marked
-`custom_scene` (such as `rp1-partymimic-sparse5`, which requires a crate, step
-platform, wrist welds, and exported reference clip) reject bare standalone
-Playground launches and direct users to their dedicated example or DexPilot
-capability.
-
-## Prepare Artifacts and Launch in Playground
-
-`embodichain playground run` opens the interactive desktop viewer by default and
-automatically downloads missing weights into the shared policy cache
-(`EMBODICHAIN_POLICY_CACHE` or `~/.cache/embodichain/policies`).
-
-```bash
-# Pre-download and verify artifacts ahead of time (or offline-verify with --offline)
-embodichain playground prepare g1-flat-ppo-newton
-embodichain playground prepare --robot ANYmalC
-
-# Run directly by policy ID (auto-selects its bound robot)
-embodichain playground run g1-flat-ppo-newton
-
-# Run by robot ID (auto-selects the robot's default policy)
-embodichain playground run --robot ANYmalC
-
-# Headless smoke rollout with a fixed velocity command
-embodichain playground run anymal-c-newton-velocity \
-  --headless --command 0.8 0.0 0.0 --control-steps 200 --json
-
-# WebRTC viewport (for supported policies)
-embodichain playground run g1-flat-ppo-newton --web
-
-# Run a local train-rl checkpoint directory directly
-embodichain playground run --run outputs/my_rl_run --headless --episodes 1
-```
-
-Use `--no-auto-prepare` or `--offline` to require locally cached artifacts
-without network access.
+To discover official built-in robot–policy pairs, inspect launch requirements,
+and launch an existing policy from the CLI, start with
+{doc}`/features/policy_playground`. Use this guide to compose policies in
+Python or YAML, connect them to DexPilot MCP, or register new policies and
+custom providers.
 
 ## Compose Robots and Policies in Python
 
@@ -111,6 +45,12 @@ Playground session, call `composed.attach(robot, sim=sim, device="cpu")` or
 `attach_policy_to_robot(sim, robot, policy_id)` to obtain a bound and reset
 `RobotPolicyController` (`reset`, `set_command`, `step`, `close`).
 
+For policies with dedicated scenes, `composed.prepare_playground(options)`
+resolves resources for the selected run. `composed.prepare()`
+resolves policy artifacts. When attaching RP1 to an existing scene, supply
+`reference_clip` and `reference_mjcf` in `policy_overrides`. This path uses
+the model pair and the supplied resources without invoking the USD converter.
+
 ## Declarative YAML Composition
 
 Standalone `RobotPolicyCfg` YAML files (`schema_version: 1`) capture a
@@ -144,6 +84,24 @@ from embodichain.lab.policy import compose_from_yaml
 composed, cfg = compose_from_yaml("my_g1_playground.yaml")
 ```
 
+A scenario can select a unique policy for a robot. Save the following as
+`basketball.yaml` and run `embodichain playground run --config basketball.yaml`.
+An explicit `policy.id` restricts the choice to that policy's scenarios.
+For RP1, use `policy.id: rp1-partymimic-sparse5` with `policy.scenario: step-up`
+or `walk`. Place scene-specific parameters such as `unloaded` under
+`policy.overrides`.
+
+```yaml
+schema_version: 1
+robot:
+  class_type: MicroDuck
+policy:
+  scenario: basketball
+runtime:
+  headless: true
+  seed: 101
+```
+
 ## DexPilot MCP Integration
 
 The DexPilot capability MCP server (`embodichain.mcp.capabilities`) reads from
@@ -163,8 +121,8 @@ YAMLs:
   while `continuous` locomotion policies step for a bounded `duration_s` /
   `steps` horizon (defaulting to `default_duration_s` or `5.0` seconds).
 
-See {doc}`dexsim_session_controllers` for low-level `ControlHub` session
-attachment details.
+See {doc}`DexSim Runtime <dexsim_session_controllers>` to attach a controller
+to an existing session through `ControlHub`.
 
 (register-robot-policy)=
 ## Register a Policy for a Robot
@@ -301,7 +259,7 @@ reusing one of the two generic built-in providers:
   `embodichain playground run --run <dir>` even without registration.
 * **`MotionPolicyProvider`**
   (`embodichain.extensions.models.policy._providers.motion_policy:MotionPolicyProvider`):
-  Data-driven provider for TorchScript, ONNX, and custom
+  Data-driven provider for standalone motion checkpoints, TorchScript, ONNX, and custom
   `dexsim.kit.motion_policy` Python adapters (`setup` / `reset` / `infer` /
   `close`). Configure three blocks in `provider_config`:
   * `artifact_source.kind`: `"hf_hub"` (`repo_id`, `revision`, `subpath`,
@@ -309,8 +267,10 @@ reusing one of the two generic built-in providers:
     `includes`, `verify`, `paths`), or `"none"` (local model supplied via
     `adapter_config.checkpoint` or CLI `--checkpoint`).
   * `session_backend`: `"simulation"` (uses `adapter_entrypoint` inside
-    `SimulationPlaygroundSession`) or `"motion_policy"` (renders
-    `policy_spec_template` for `MotionPolicyPlaygroundSession`).
+    `SimulationPlaygroundSession`), `"motion_policy"` (renders
+    `policy_spec_template` for `MotionPolicyPlaygroundSession`), or
+    `"native_gym"` (pairs a standalone checkpoint with a packaged
+    `train_config` to select the registered motion evaluation workflow).
   * Optional `adapter_config`, `required_resources`, and `session_capability`
     (`model_keys`, `config`) for DexPilot / `ControlHub` export.
 
@@ -334,6 +294,14 @@ reusing one of the two generic built-in providers:
       },
   },
   ```
+
+* **Standalone scenarios** can implement `PlaygroundArtifactProvider` alongside
+  `PolicyProvider`. The official providers in `embodichain.extensions.playground`
+  share the existing policy registry and use `ScenePlaygroundSession` for
+  bounded rollouts. Keep the physical setup in `scenarios/` and optional camera
+  and lighting presets in `presentations/`. For example, MicroDuck declares the
+  Motion Lab court as a `SceneFragment` before preparing its World. The ball
+  stays in the physical scene even when the viewer is disabled.
 
 * **Custom `PolicyProvider` (and optional `LocalRunResolver`)**: Implement
   `embodichain.lab.policy.PolicyProvider` only when introducing a new policy

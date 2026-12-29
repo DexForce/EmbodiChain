@@ -34,6 +34,7 @@ from embodichain.lab.policy.controller import (
 )
 from embodichain.lab.policy.playground import (
     MotionPolicyPlaygroundSession,
+    NativeGymPlaygroundSession,
     PlaygroundSession,
     SimulationPlaygroundSession,
 )
@@ -54,11 +55,13 @@ __all__ = ["MotionPolicyProvider"]
 _EXTRA_DEPENDENCY_MAP: dict[str, tuple[str, str]] = {
     "policy-deploy": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "onnxruntime": (
         "onnxruntime",
-        "Missing onnxruntime; install with: pip install 'embodichain[policy-deploy]'",
+        "Missing onnxruntime. From the repository root, run "
+        "python -m pip install -e '.[policy-deploy]' -e ./extensions",
     ),
     "huggingface-hub": (
         "huggingface_hub",
@@ -168,7 +171,7 @@ def _render_template(value: Any, variables: Mapping[str, Any]) -> Any:
 
 
 class MotionPolicyProvider:
-    """Data-driven provider for Motion Policy Kit, TorchScript, and ONNX adapters.
+    """Data-driven provider for motion adapters and standalone inference exports.
 
     All robot- and policy-specific details (download sources, checksums, adapter
     entrypoint, session backend, capability metadata, and optional Motion Profile
@@ -489,6 +492,10 @@ class MotionPolicyProvider:
         device: str = "cpu",
         config_overrides: Mapping[str, Any] | None = None,
     ) -> RobotPolicyController:
+        if composed.policy_spec.provider_config.get("session_backend") == "native_gym":
+            raise ValueError(
+                "Reference clips require a headless Playground evaluation."
+            )
         from dexsim.kit.motion_policy import AdapterRequest
 
         spec = composed.policy_spec
@@ -573,6 +580,29 @@ class MotionPolicyProvider:
                 )
             )
             raise ValueError(hint)
+
+        if session_backend == "native_gym":
+            if not options.headless:
+                raise ValueError("Motion tracking requires --headless.")
+            override = options.checkpoint_override or composed.policy_overrides.get(
+                "checkpoint"
+            )
+            return NativeGymPlaygroundSession(
+                policy_id=spec.policy_id,
+                robot_id=composed.robot_id,
+                variant=composed.variant,
+                physics_backend=composed.physics_backend,
+                options=options,
+                reference_clip=spec.interface.kind == "reference_clip",
+                train_config=cfg["train_config"],
+                checkpoint=override or artifacts.paths["checkpoint"],
+                pretrained_source=(
+                    {"model_id": spec.policy_id} if override is None else None
+                ),
+                robot_overrides=composed.robot_overrides,
+                has_custom_robot_cfg=composed.has_custom_robot_cfg,
+                physics_config=composed.policy_overrides.get("physics_config"),
+            )
 
         if session_backend == "motion_policy":
             if composed.robot_overrides or composed.has_custom_robot_cfg:

@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from ._kinodynamics import _substep_count
+
 if TYPE_CHECKING:
     from ._model import TaskConfig
 
@@ -217,12 +219,7 @@ def _upsample_positions(
     control_dt_s: float,
     sample_dt: float,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    ratio = control_dt_s / sample_dt
-    substeps = int(round(ratio))
-    if substeps < 1 or abs(ratio - substeps) > 1e-6:
-        raise ValueError(
-            f"control_dt_s ({control_dt_s}) must be an integer multiple of sample_dt ({sample_dt})"
-        )
+    substeps = _substep_count(control_dt_s, sample_dt)
     if substeps == 1 or positions.shape[1] <= 1:
         return positions, lengths, arrivals, completions
     batch, num_knots, dof = positions.shape

@@ -248,10 +248,8 @@ class ContactTest:
         ):
             self.sim.remove_asset(self.contact_sensor.uid)
         if hasattr(self, "sim"):
-            self.sim.destroy()
-        import embodichain.lab.sim as om
+            self.sim.close()
 
-        om.SimulationManager.flush_cleanup_queue()
         import gc
 
         gc.collect()

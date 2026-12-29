@@ -1,12 +1,27 @@
-Learning
-========
+Robot Learning
+==============
 
-Use EmbodiChain environments and collected data in robot-learning workflows.
-The tutorial below uses native reinforcement learning. For imitation learning,
-supervised model training, and external trainers, see
-:doc:`/guides/training_frameworks`.
+Choose by the signal available to you. PPO uses rewards from interacting
+with the environment. Behavior cloning uses expert actions. ACT adds
+images and predicts action sequences.
+
+Reinforcement learning
+----------------------
 
 .. toctree::
    :maxdepth: 1
 
-   ../rl
+   Train a policy with PPO <../rl>
+
+Imitation learning
+------------------
+
+.. toctree::
+   :maxdepth: 1
+
+   Behavior cloning on CPU <supervised>
+   Visual imitation with ACT <act>
+
+To collect corrections on the learner's own trajectories, continue to
+:doc:`../advanced/index`. See :doc:`/guides/training_frameworks` for
+framework and installation choices.

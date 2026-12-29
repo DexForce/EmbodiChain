@@ -39,7 +39,9 @@ _FAULT_PHASE = "receive_approach"
 _FAULT_CONTROL = 3
 _MAX_FAULT_CONTROLS = 18
 _MIN_DROP_M = 0.035
-_GRASP_SAMPLES = 2048
+# Bound first-run labeling for this fixed can without changing the motion,
+# loss monitor, recovery budget, or delivery predicate.
+_GRASP_SAMPLES = 256
 _GRASP_CANDIDATES = 64
 
 
@@ -496,7 +498,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             sample_count=_GRASP_SAMPLES, max_candidates=_GRASP_CANDIDATES
         )
     task_program["integration"] = {"inline": integration}
-    policy = load_config(deployment.parent / task_program["execution_policy"])
+    from embodichain.utils.config_paths import resolve_component_path
+
+    raw_policy = task_program["execution_policy"]
+    policy_ref = raw_policy["component"] if isinstance(raw_policy, dict) else raw_policy
+    policy = load_config(
+        resolve_component_path(
+            policy_ref, category="execution_policies", base_dir=deployment.parent
+        )
+    )
+    if isinstance(raw_policy, dict):
+        for section, overrides in raw_policy.get("overrides", {}).items():
+            policy[section].update(overrides)
     policy["motion"].update(velocity_limit=0.8, acceleration_limit=2.0)
     if args.mode in ("once", "disabled"):
         policy["workflow_recovery"]["max_recovery_attempts"] = int(args.mode == "once")

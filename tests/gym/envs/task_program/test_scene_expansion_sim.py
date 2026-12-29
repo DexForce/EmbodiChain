@@ -41,7 +41,6 @@ def _run_scene_expansion_smoke(output: Path) -> None:
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.expansion import ValidationCheck, ValidationResult
     from embodichain.lab.sim.motion.workspace.cfg import RobotWorkspaceCfg
     from embodichain.lab.sim.scene.expansion import ScenePoseChange, SceneVariant
@@ -189,8 +188,7 @@ def _run_scene_expansion_smoke(output: Path) -> None:
         assert restored.validation.accepted, report
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 def _run_batch_scene_expansion_smoke(
@@ -201,7 +199,6 @@ def _run_batch_scene_expansion_smoke(
 
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
     from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
-    from embodichain.lab.sim import SimulationManager
     from embodichain.lab.sim.motion.expansion import ValidationCheck, ValidationResult
     from embodichain.lab.sim.scene.expansion import SceneVariant
     from embodichain.lab.task_program.integrations.scene_expansion import (
@@ -274,8 +271,7 @@ def _run_batch_scene_expansion_smoke(
         assert env.episode_context.filter_recordable(env_ids).tolist() == [env_ids[-1]]
     finally:
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 @pytest.mark.requires_sim
@@ -304,7 +300,6 @@ def test_native_batch_scene_expansion_prepares_restores_and_isolates_rows(
             str(capacity),
         ),
         cwd=_REPOSITORY_ROOT,
-        env={**os.environ, "EMBODICHAIN_SIM_EXIT_PROCESS": "0"},
         capture_output=True,
         text=True,
         timeout=180,
@@ -326,7 +321,6 @@ def test_native_scene_expansion_records_and_restores_measured_task(
     child_env["PYTHONPATH"] = os.pathsep.join(
         (str(_REPOSITORY_ROOT), child_env.get("PYTHONPATH", ""))
     )
-    child_env["EMBODICHAIN_SIM_EXIT_PROCESS"] = "0"
     completed = subprocess.run(
         native_grasp_probe("workloads", "-c", _RUN_CHILD, __file__, str(report_path)),
         cwd=_REPOSITORY_ROOT,

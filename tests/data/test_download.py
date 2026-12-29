@@ -412,7 +412,12 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
         cls(data_root=str(tmp_path))
     filename, md5 = EEF_ARCHIVES[name]
     hub = "https://huggingface.co/datasets/DexForceAI/embodichain_data/resolve/main/"
-    expected_urls = [f"{EMBODICHAIN_DOWNLOAD_PREFIX}eef_assets/{filename}"]
+    source = EMBODICHAIN_DOWNLOAD_PREFIX
+    if name == "BrainCoHandRevo1" and source.endswith("/resolve/main/"):
+        source = (
+            source.removesuffix("main/") + "c7e300a4ae81feeb4fd789b51db0a07893fe831b/"
+        )
+    expected_urls = [f"{source}eef_assets/{filename}"]
     if (
         name in {"PikaGripper", "SharpaWave", "WujiHand"}
         and EMBODICHAIN_DOWNLOAD_PREFIX != hub

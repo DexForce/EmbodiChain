@@ -24,13 +24,15 @@ import json
 import os
 import shutil
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 from typing import Any
 
 from prettytable import PrettyTable, TableStyle
 
 from embodichain.cli._visualization import add_viewer_args_to_parser
+from embodichain.cli.playground_export import playground_launch
 from embodichain.policy_registry import (
     VALID_POLICY_FAMILIES,
     PolicySpec,
@@ -79,13 +81,18 @@ def _probe_artifact_status(
     """Lazily query the policy provider for local cache readiness."""
     try:
         from embodichain.lab.policy.provider import (
+            PlaygroundArtifactProvider,
             default_policy_cache_dir,
             resolve_policy_provider,
         )
 
         provider = resolve_policy_provider(spec)
         root = default_policy_cache_dir(cache_dir)
-        status = provider.artifact_status(spec, cache_dir=root)
+        status = (
+            provider.playground_artifact_status(spec, cache_dir=root)
+            if isinstance(provider, PlaygroundArtifactProvider)
+            else provider.artifact_status(spec, cache_dir=root)
+        )
         return status.to_dict()
     except Exception as exc:  # pragma: no cover - defensive fallback
         return {
@@ -99,7 +106,7 @@ def _probe_artifact_status(
 
 def _collect_filtered_specs(
     args: argparse.Namespace,
-) -> list[PolicySpec]:
+) -> tuple[list[PolicySpec], dict[str, Path]]:
     """Collect policies from the registry and optional local manifest files."""
     specs = list(
         list_policy_specs(
@@ -112,6 +119,7 @@ def _collect_filtered_specs(
             tags=args.tag or None,
         )
     )
+    manifests: dict[str, Path] = {}
     existing_ids = {spec.policy_id for spec in specs}
     for manifest_path in args.manifest or ():
         manifest_spec = load_policy_manifest(manifest_path)
@@ -139,6 +147,7 @@ def _collect_filtered_specs(
             continue
         if args.tag and not set(args.tag).issubset(manifest_spec.tags):
             continue
+        manifests[manifest_spec.policy_id] = manifest_path
         specs.append(manifest_spec)
         existing_ids.add(manifest_spec.policy_id)
 
@@ -149,7 +158,7 @@ def _collect_filtered_specs(
             item.policy_id.casefold(),
         )
     )
-    return specs
+    return specs, manifests
 
 
 def _format_policy_table(
@@ -320,6 +329,7 @@ def _format_policy_info(
     variant: str | None,
     physics_backend: str | None,
     artifact_status: Mapping[str, Any] | None = None,
+    manifest: Path | None = None,
 ) -> str:
     """Format detailed inspection output for one policy."""
     compat = check_robot_policy_compatibility(
@@ -434,14 +444,21 @@ def _format_policy_info(
 
     lines.append("")
     lines.append("Quickstart:")
-    if (
-        spec.runtime.supports_viewer
-        or spec.runtime.supports_web
-        or spec.runtime.supports_headless
-    ):
-        if spec.artifacts.requires_prepare:
-            lines.append(f"  embodichain playground prepare {spec.policy_id}")
-        lines.append(f"  embodichain playground run {spec.policy_id}")
+    launch = playground_launch(spec, manifest=manifest)
+    if launch["launches"]:
+        default = next(
+            (
+                item
+                for item in launch["launches"]
+                if item["scenario"] == spec.interface.default_scenario
+            ),
+            launch["launches"][0],
+        )
+        lines.append(f"  {default['run']}")
+        if launch["auto_prepare"]:
+            lines.append("  Missing artifacts are prepared on first run.")
+        for cmd in default["prepare"]:
+            lines.append(f"  Preload: {cmd}")
     else:
         hint = spec.provider_config.get("standalone_playground_hint")
         lines.append(
@@ -520,7 +537,7 @@ def _add_list_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _handle_list(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     try:
-        specs = _collect_filtered_specs(args)
+        specs, manifests = _collect_filtered_specs(args)
     except (ValueError, TypeError, OSError) as error:
         parser.error(str(error))
 
@@ -535,6 +552,9 @@ def _handle_list(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
         payload: list[dict[str, Any]] = []
         for spec in specs:
             entry = spec.to_dict()
+            entry["playground"] = playground_launch(
+                spec, manifest=manifests.get(spec.policy_id)
+            )
             if readiness is not None:
                 entry["artifact_status"] = readiness[spec.policy_id]
             payload.append(entry)
@@ -584,6 +604,7 @@ def _handle_info(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
     if args.as_json:
         payload = {
             "policy": spec.to_dict(),
+            "playground": playground_launch(spec, manifest=args.manifest),
             "compatibility": compat.to_dict(),
             "optional_extras": {
                 name: _check_extra_installed(name)
@@ -601,8 +622,30 @@ def _handle_info(args: argparse.Namespace, parser: argparse.ArgumentParser) -> N
             variant=args.variant,
             physics_backend=args.physics,
             artifact_status=artifact_status,
+            manifest=args.manifest,
         )
     )
+
+
+@contextmanager
+def _progress_output(as_json: bool) -> Iterator[None]:
+    """Keep Python and native simulation progress off the CLI's JSON stream."""
+    if not as_json:
+        yield
+        return
+    stdout = sys.stdout
+    with redirect_stdout(sys.stderr):
+        if stdout is not sys.__stdout__:
+            yield
+            return
+        stdout.flush()
+        saved = os.dup(1)
+        try:
+            os.dup2(2, 1)
+            yield
+        finally:
+            os.dup2(saved, 1)
+            os.close(saved)
 
 
 def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
@@ -640,6 +683,7 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         return
 
     from embodichain.lab.policy.composition import compose_robot_policy
+    from embodichain.lab.policy.provider import PlaygroundRunOptions
 
     results: list[dict[str, Any]] = []
     for spec in specs:
@@ -659,11 +703,15 @@ def _handle_prepare(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             variant=target_variant,
             cache_dir=args.cache_dir,
         )
-        prepared = composed.prepare(
-            cache_dir=args.cache_dir,
-            revision=args.revision,
-            offline=args.offline,
-        )
+        with _progress_output(args.as_json):
+            prepared = composed.prepare_playground(
+                PlaygroundRunOptions(
+                    headless=True,
+                    cache_dir=args.cache_dir,
+                    revision=args.revision,
+                    offline=args.offline,
+                )
+            )
         results.append(
             {
                 "policy_id": spec.policy_id,
@@ -800,17 +848,18 @@ def _handle_run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> No
     )
 
     try:
-        result = run_playground(
-            robot=args.robot,
-            policy=selected_policy,
-            variant=args.variant,
-            manifest=args.manifest,
-            config=args.config,
-            run_dir=args.run,
-            robot_overrides=robot_overrides,
-            policy_overrides=policy_overrides,
-            options=options,
-        )
+        with _progress_output(args.as_json):
+            result = run_playground(
+                robot=args.robot,
+                policy=selected_policy,
+                variant=args.variant,
+                manifest=args.manifest,
+                config=args.config,
+                run_dir=args.run,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                options=options,
+            )
     except (ValueError, TypeError, FileNotFoundError) as error:
         parser.error(str(error))
 
@@ -1017,7 +1066,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--checkpoint",
         type=Path,
         default=None,
-        help="Override checkpoint file path for RL bundles or local runs.",
+        help="Override a checkpoint or supply a required local policy model.",
     )
     run_parser.add_argument(
         "--physics",

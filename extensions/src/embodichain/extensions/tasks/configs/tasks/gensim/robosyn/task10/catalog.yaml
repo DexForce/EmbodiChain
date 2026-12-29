@@ -1,0 +1,11 @@
+task_key: robosyn_sample_loading
+title: RoboSyn Rack Loading
+summary: Transfer an empty model tube between hands and seat it in the rack.
+tags: [manipulation, gensim, robosyn, dual_arm, task_program]
+default_deployment: franka
+deployments:
+  franka:
+    config: task.franka.yaml
+    note: Uses a 5.1-degree post-release tilt limit for this demonstration.
+  tianji:
+    config: task.tianji.yaml

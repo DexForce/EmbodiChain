@@ -32,9 +32,9 @@ robot = sim.add_robot(cfg=restored)
 
 ```bash
 embodichain list-robot
-embodichain preview-robot --robot BrainCoRevo1 --variant left --viser
-embodichain preview-robot --robot BrainCoRevo1 --variant right --viser
-embodichain preview-robot --robot BrainCoRevo1 --headless --device cpu --renderer no-render --physics default --max-steps 100
+embodichain preview-robot --robot BrainCoRevo1 --variant left --viser --physics newton
+embodichain preview-robot --robot BrainCoRevo1 --variant right --viser --physics newton
+embodichain preview-robot --robot BrainCoRevo1 --headless --device cpu --renderer no-render --physics newton --max-steps 100
 ```
 
 Only `left` and `right` are supported sides. `from_dict()` builds defaults before

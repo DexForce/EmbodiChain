@@ -400,6 +400,10 @@ class RLBundleProvider:
         device: str = "cpu",
         config_overrides: Mapping[str, Any] | None = None,
     ) -> RobotPolicyController:
+        if composed.policy_spec.interface.kind == "reference_clip":
+            raise ValueError(
+                "Reference clips require a headless Playground evaluation."
+            )
         from dexsim.kit.motion_policy import AdapterRequest
 
         from embodichain.extensions.models.policy.flat_velocity_rl import (
@@ -449,8 +453,12 @@ class RLBundleProvider:
         options: PlaygroundRunOptions,
     ) -> PlaygroundSession:
         explicit_physics = composed.policy_overrides.get("physics_config")
+        reference_clip = composed.policy_spec.interface.kind == "reference_clip"
+        if reference_clip and not options.headless:
+            raise ValueError("Motion tracking requires --headless.")
         if (
-            options.headless
+            not reference_clip
+            and options.headless
             and options.episodes is None
             and options.num_envs in (None, 1)
             and any(
@@ -487,18 +495,26 @@ class RLBundleProvider:
             if isinstance(explicit_physics, Mapping)
             else composed.policy_spec.provider_config.get("physics_config")
         )
+        spec = composed.policy_spec
+        source = None
+        if checkpoint is None:
+            source = {k: v for k, v in artifacts.metadata.items() if isinstance(v, str)}
+            if reference_clip and self._local_run_override(spec) is None:
+                # A cached bundle may only carry its resolved paths.
+                source["model_id"] = (
+                    spec.artifacts.pretrained_model_id
+                    or spec.provider_config["pretrained_model_id"]
+                )
         return NativeGymPlaygroundSession(
-            policy_id=composed.policy_spec.policy_id,
+            policy_id=spec.policy_id,
+            reference_clip=reference_clip,
             robot_id=composed.robot_id,
             variant=composed.variant,
             physics_backend=composed.physics_backend,
             run_dir=artifacts.paths["run_dir"],
             options=options,
             checkpoint=checkpoint,
-            pretrained_source={
-                k: str(v) for k, v in artifacts.metadata.items() if isinstance(v, str)
-            }
-            or None,
+            pretrained_source=source,
             robot_overrides=composed.robot_overrides,
             has_custom_robot_cfg=composed.has_custom_robot_cfg,
             physics_config=(

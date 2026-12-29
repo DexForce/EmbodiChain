@@ -93,8 +93,7 @@ stage with `object_dropped`. The minimum over the replay is used, not the final
 height, because an object dropped mid-motion can still roll to rest near the
 target.
 
-Failure stage and reason are stored per case. Reasons are the task-level subset
-of the taxonomy in `motion_generation/BENCHMARK_DESIGN.md` section 7:
+Failure stage and reason are stored per case. Reasons belong to the task-level failure taxonomy:
 `invalid_case`, `unsupported_capability`, `planner_exception`,
 `planner_reported_failure`, `timeout`, `object_not_grasped`, `object_dropped`,
 `release_failure`, `task_goal_miss`.
@@ -154,8 +153,7 @@ adaptability_retention     = adaptability_worst / nominal_success_rate
 
 A domain declares which skills it applies to; for a skill it does not apply to
 it is `N/A` and enters none of the above. Within an applicable domain every
-case is mandatory, and `required_capabilities` is handled as in
-`motion_generation/BENCHMARK_DESIGN.md` section 5: an `unsupported` case is
+case is mandatory, and `required_capabilities` follows explicit capability accounting: an `unsupported` case is
 recorded with its reason and left out of that domain's denominator, but it
 lowers `adaptability_coverage_rate`; a case that passed the capability check
 and then failed counts as a failure instead. Selective execution therefore

@@ -40,11 +40,17 @@ in the [render manifest](../../_static/robots/ur/render_manifest.json).
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import URRobotCfg
 
-sim = SimulationManager(SimulationManagerCfg(headless=True, num_envs=4))
-cfg = URRobotCfg.from_dict({"robot_type": "ur5"})
-robot = sim.add_robot(cfg=cfg)
+sim_cfg = SimulationManagerCfg(
+    headless=True, num_envs=4, physics_cfg=NewtonPhysicsCfg(device="cpu")
+)
+with SimulationManager(sim_cfg) as sim:
+    cfg = URRobotCfg.from_dict({"robot_type": "ur5"})
+    robot = sim.add_robot(cfg=cfg)
+    sim.prepare()
+    print(robot.joint_names)
 ```
 
 **Robot Parameters**

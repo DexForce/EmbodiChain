@@ -43,7 +43,7 @@ def run(config: str) -> None:
     parser.add_argument(
         "--newton-solver",
         choices=["mujoco_warp", "dexuni"],
-        help="Newton solver family; omission preserves mujoco_warp.",
+        help="Newton solver family (default: dexuni).",
     )
     parser.add_argument("--solver", choices=["pgs", "cg", "newton"])
     parser.add_argument("--use-mujoco-cpu", action="store_true")
@@ -55,6 +55,8 @@ def run(config: str) -> None:
     args = parser.parse_args()
     if args.newton_solver is not None and args.backend != "newton":
         parser.error("--newton-solver requires --backend newton.")
+    if args.backend == "newton" and args.newton_solver is None:
+        args.newton_solver = "dexuni"
     asset = (
         AssemblyAsset.load(args.config)
         if args.config.endswith(".json")
@@ -69,7 +71,14 @@ def run(config: str) -> None:
             duration=args.duration,
             timestep=args.timestep,
             newton_solver=args.newton_solver,
-            solver=args.solver,
+            solver=(
+                "cg"
+                if args.backend == "newton"
+                and not args.use_mujoco_cpu
+                and asset.config["kind"] == "gear"
+                and args.solver is None
+                else args.solver
+            ),
             use_mujoco_cpu=args.use_mujoco_cpu,
             solver_tolerance=args.solver_tolerance,
             enable_multiccd=args.multiccd,

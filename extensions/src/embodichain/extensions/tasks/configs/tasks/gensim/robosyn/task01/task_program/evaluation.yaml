@@ -1,0 +1,31 @@
+graph:
+  roots:
+  - bell_released
+  - left_home
+  - right_home
+  rules:
+    bell_released:
+      kind: joint_range
+      bindings:
+        position: articulations/bell/qpos/press
+      params:
+        lower: -0.0015
+        upper: 0.0015
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.035
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.035
+final_acceptance:
+- bell_released
+- left_home
+- right_home

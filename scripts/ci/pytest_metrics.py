@@ -205,7 +205,6 @@ def _native_resources() -> dict[str, Any] | None:
         return {
             "worlds": int(native.get_world_num()),
             "managers": len(manager._instances),
-            "cleanup_queue": manager._cleanup_queue.qsize(),
         }
     except Exception as error:
         return {"observation_error": repr(error)}

@@ -21,8 +21,8 @@ import torch
 
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
 from embodichain.lab.sim.objects import Robot
-from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
-    _create_franka_native_hand_cfg,
+from embodichain.extensions.robots.franka.panda import (
+    create_franka_native_hand_cfg as _create_franka_native_hand_cfg,
 )
 from embodichain.lab.sim.motion.solvers import NeuralIKSolverCfg
 from embodichain.lab.sim.motion.solvers.neural_ik_solver import _build_mlp
@@ -82,8 +82,7 @@ class TestNeuralIKSolver:
 
     def teardown_method(self):
         if self.sim is not None:
-            self.sim.destroy()
-            SimulationManager.flush_cleanup_queue()
+            self.sim.close()
         self.sim = None
         self.robot = None
 

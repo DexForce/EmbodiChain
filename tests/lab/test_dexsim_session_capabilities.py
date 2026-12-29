@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 from importlib import import_module
+from itertools import product
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -71,6 +72,16 @@ def test_load_resolves_files_next_to_the_yaml(tmp_path):
     [
         ({"schema_version": 2}, ValueError, "schema_version"),
         ({"spec": "policy.yaml"}, ValueError, "exactly one"),
+        (
+            {"commands": {"twice": {"skills": [{"skill": "move_joints"}] * 2}}},
+            ValueError,
+            "twice.*single skill",
+        ),
+        (
+            {"commands": {"twice": {"skill": ["pick_up", "place"]}}},
+            ValueError,
+            "twice.*single skill",
+        ),
         ({"models": {"actor": "missing.onnx"}}, FileNotFoundError, "missing.onnx"),
     ],
 )
@@ -135,19 +146,43 @@ class _Body:
     def __init__(self, center, size):
         self.pose = np.eye(4)
         self.pose[:3, 3] = center
-        self.bounds = [
-            np.subtract(center, np.divide(size, 2)),
-            np.add(center, np.divide(size, 2)),
-        ]
+        half = np.divide(size, 2)
+        self.vertices = np.array(list(product(*zip(-half, half))))
 
     def get_world_pose(self):
         return self.pose
 
     def get_aabb_attr(self, policy):
-        return np.concatenate(self.bounds)
+        world = self.vertices @ self.pose[:3, :3].T + self.pose[:3, 3]
+        return np.concatenate((world.min(axis=0), world.max(axis=0)))
+
+    def get_mesh(self, mesh_type):
+        assert mesh_type == "collision"
+        return self.vertices, None
 
 
-def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypatch):
+def test_grasp_tilts_about_world_x_then_y_around_the_object_centre():
+    cube = _Body((0.4, 0.2, 0.3), (0.05, 0.05, 0.05))
+    cube.pose[:3, :3] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+    scene = SimpleNamespace(get={"/cube": cube}.__getitem__)
+    offset = np.eye(4)
+    offset[2, 3] = 0.1
+    goal = {
+        "object": "/cube",
+        "grasp_offset": offset.tolist(),
+        "tilt": [np.pi / 6, np.pi / 6],
+    }
+    controls = capabilities.ground_skill(scene, {"skill": "pick_up", "goal": goal})
+    grasp = cube.pose @ np.asarray(controls["goal"]["grasp_offset"])
+    direction = np.array([np.sqrt(3) / 4, -0.5, 0.75])
+    np.testing.assert_allclose(grasp[:3, 2], direction)
+    np.testing.assert_allclose(grasp[:3, 3], cube.pose[:3, 3] + 0.1 * direction)
+
+
+@pytest.mark.parametrize("tilt_deg, clearance", [(0, 0.01), (30, 0.005)])
+def test_a_support_becomes_the_object_pose_on_its_top_centre(
+    tmp_path, monkeypatch, tilt_deg, clearance
+):
     from dexsim.kit.motion_policy import session_control
 
     cap = {
@@ -159,7 +194,7 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
                 "goal": {
                     "object": "$object",
                     "support": "$destination",
-                    "clearance": 0.01,
+                    "clearance": clearance,
                 },
             }
         },
@@ -169,6 +204,9 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
         "/cube": _Body((0.4, 0.0, 0.3), (0.05, 0.05, 0.05)),
         "/platform": _Body((0.0, 0.5, 0.05), (0.2, 0.2, 0.1)),
     }
+    angle = np.deg2rad(tilt_deg)
+    c, s = np.cos(angle), np.sin(angle)
+    bodies["/cube"].pose[:3, :3] = [[1, 0, 0], [0, c, -s], [0, s, c]]
     hub = Mock()
     hub.status.return_value = {"controller_id": "ctl_1"}
     monkeypatch.setattr(session_control, "control_hub", lambda context: hub)
@@ -186,10 +224,13 @@ def test_a_support_becomes_the_object_pose_on_its_top_centre(tmp_path, monkeypat
     robot, controls = hub.command.call_args.args
     assert robot == "arm" and controls["skill"] == "place"
     assert controls["goal"]["object"] == "/cube"
+    assert controls["goal"]["support"] == "/platform"
+    scene = SimpleNamespace(get=bodies.__getitem__)
+    controls = capabilities.ground_skill(scene, controls)
     target = np.asarray(controls["goal"]["object_pose"])
     # Top face at 0.1 m, half the cube's height above it, plus the clearance.
-    np.testing.assert_allclose(target[:3, 3], [0.0, 0.5, 0.1 + 0.025 + 0.01])
-    np.testing.assert_allclose(target[:3, :3], np.eye(3))
+    np.testing.assert_allclose(target[:3, 3], [0.0, 0.5, 0.1 + 0.025 + clearance])
+    np.testing.assert_allclose(target[:3, :3], np.eye(3), atol=1e-12)
 
 
 def test_commands_reach_only_the_capability_that_attached(tmp_path, monkeypatch):
@@ -271,6 +312,20 @@ _PLACE = {
 _ROLES = {"object": "/cube", "destination": "/platform"}
 
 
+def test_overridden_support_needs_only_the_remaining_object_binding():
+    controls = capability_controls(
+        _PLACE,
+        "place",
+        {"object": "/cube"},
+        overrides={"goal": {"support": "/new_table"}},
+    )
+    assert controls["goal"] == {
+        "object": "/cube",
+        "support": "/new_table",
+        "clearance": 0.01,
+    }
+
+
 def test_overrides_merge_into_the_template_and_replace_other_goal_modes():
     merged = capability_controls(
         _PLACE,
@@ -311,13 +366,6 @@ def test_commands_reject_values_and_overrides_they_would_ignore(
         capability_controls(_PLACE, command, _ROLES, values, overrides)
 
 
-def test_attach_rejects_null_overrides():
-    with pytest.raises(ValueError, match="null"):
-        attach_capability(
-            Mock(), "arm", _PICK, {"object": "/cube"}, {"config": {"gain": None}}
-        )
-
-
 def test_a_dry_run_plans_through_the_adapter_without_commanding(tmp_path, monkeypatch):
     from dexsim.kit.motion_policy import session_control
 
@@ -329,21 +377,26 @@ def test_a_dry_run_plans_through_the_adapter_without_commanding(tmp_path, monkey
     context = SimpleNamespace(
         scene=None, extensions={capabilities._ATTACHED_KEY: {"arm": ("ctl_1", "pick")}}
     )
-    result = capabilities.run(
-        context,
+    args = dict(
         action="command",
         capability=str(path),
         robot="arm",
         command="pick",
         bindings={"object": "/cube"},
-        dry_run=True,
+        overrides={"options": {"lift_height": 0.15}},
     )
+    controls = {
+        "skill": "pick_up",
+        "goal": {"object": "/cube"},
+        "options": {"lift_height": 0.15},
+    }
+    result = capabilities.run(context, dry_run=True, **args)
     assert result == {"planned": False, "error": "far"}
     hub.adapter.assert_called_once_with("arm")
-    hub.adapter.return_value.plan.assert_called_once_with(
-        [{"skill": "pick_up", "goal": {"object": "/cube"}}]
-    )
+    hub.adapter.return_value.plan.assert_called_once_with(controls)
     hub.command.assert_not_called()
+    capabilities.run(context, **args)
+    hub.command.assert_called_once_with("arm", controls)
 
 
 def test_describe_lists_the_goal_modes_the_code_uses():
@@ -355,6 +408,11 @@ def test_describe_lists_the_goal_modes_the_code_uses():
                 "skill": "pick_up",
                 "goal": {"object": "$object", "grasp_offset": np.eye(4).tolist()},
             },
+            "upright": {
+                "skill": "axis_align",
+                "goal": {"object": "$object", "axis": [0, 0, 1]},
+                "options": {"target_axis": [0, 0, 1]},
+            },
         },
     }
     place = capabilities.describe_command(cap, "place")["overridable"]
@@ -363,6 +421,10 @@ def test_describe_lists_the_goal_modes_the_code_uses():
     assert ["object_pose"] in place["goal_modes"]
     pick = capabilities.describe_command(cap, "pick")["overridable"]
     assert ["grasp_offset", "grasp_yaw", "tilt"] in pick["goal_modes"]
+    upright = capabilities.describe_command(cap, "upright")["overridable"]
+    assert "fixed_object_to_eef" not in upright["options"]
+    assert "default" not in upright["options"]["target_axis"]
+    assert "axis" in upright["goal"]
     assert "options" in place and "lift_height" in place["options"]
     with pytest.raises(KeyError, match="unknown command"):
         capabilities.describe_command(cap, "lift")

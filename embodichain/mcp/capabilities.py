@@ -213,42 +213,37 @@ def create_server(
 
     @server.tool()
     def attach_capability(
-        capability: str,
-        robot: str,
-        bindings: dict[str, str] | None = None,
-        overrides: dict[str, Any] | None = None,
+        capability: str, robot: str, bindings: dict[str, str] | None = None
     ) -> dict[str, Any]:
         """Attach a capability's controller to the robot at Scene path ``robot``.
 
-        ``bindings`` maps role names to Scene paths. ``overrides`` replaces
-        fields of the capability's controller configuration, e.g.
-        ``{"gripper": {"grasp": [0.01, 0.01]}}``; attach again to change them.
+        ``bindings`` maps role names to Scene paths.
         """
-        return invoke(
-            capability,
-            action="attach",
-            robot=robot,
-            bindings=bindings or {},
-            overrides=overrides,
-        )
+        return invoke(capability, action="attach", robot=robot, bindings=bindings or {})
 
     @server.tool()
     def command_capability(
         capability: str,
         robot: str,
-        command: str | None = None,
+        command: str,
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
         overrides: dict[str, Any] | None = None,
-        sequence: list[dict[str, Any]] | None = None,
         dry_run: bool = False,
     ) -> dict[str, Any]:
         """Send one of the capability's commands to its attached controller.
 
-        Use bindings for Scene paths and values for numeric fields. A sequence
-        contains ordered {command, bindings, values, overrides} steps planned
-        together. describe_command lists the available skill overrides.
-        dry_run returns {planned, error} without replacing the current motion.
+        Give the roles the command uses in ``bindings`` and its numeric fields
+        in ``values``. For a skill command, ``overrides`` replaces fields of
+        ``goal``, ``options`` and ``motion_policy`` for this call.
+        ``describe_command`` lists the fields you can change.
+
+        ``dry_run`` checks reachability without moving or replacing the current
+        motion. It returns ``{planned, error}`` directly.
+
+        Sending a command does not advance the simulation. For atomic skills,
+        advance with ``dexsim_step_simulation`` until ``controllers_idle``, read
+        ``controller_status`` and check the objects' state.
         """
         return invoke(
             capability,
@@ -258,9 +253,10 @@ def create_server(
             bindings=bindings or {},
             values=values,
             overrides=overrides,
-            sequence=sequence,
             dry_run=dry_run,
         )
+
+    execution_lock = threading.Lock()
 
     @server.tool()
     async def execute_capability(
@@ -270,124 +266,191 @@ def create_server(
         bindings: dict[str, str] | None = None,
         values: dict[str, float] | None = None,
         overrides: dict[str, Any] | None = None,
-        sequence: list[dict[str, Any]] | None = None,
         duration_s: float | None = None,
         steps: int | None = None,
         max_steps: int = 20000,
+        watch: bool = True,
     ) -> dict[str, Any]:
-        """Optionally send a command or sequence and advance simulation.
+        """Send a command as in ``command_capability``, advance the simulation and
+        check the result. Omit ``command`` to advance the current motion.
 
-        Episodic controllers with a busy signal stop at controllers_idle.
-        Continuous controllers run for steps or duration_s, defaulting to the
-        declared duration or five seconds. max_steps caps both modes.
-        A failed final grasp sets state to failed. outcome reports measured
-        errors. disturbed lists other bodies that moved over 5 mm or 3 degrees.
+        Episodic controllers with a busy signal stop at ``controllers_idle``.
+        Continuous controllers run for ``steps`` or ``duration_s``, defaulting to
+        the declared duration or five seconds. ``max_steps`` caps both modes.
+        Other robots' controllers keep running during the call. To move two
+        arms at once, send both commands with ``command_capability`` before
+        advancing the simulation.
+
+        Each host request has the Session's wall-clock request timeout.
+        Completed steps are retained after cancellation or timeout.
+
+        Returns ``state``, ``steps``, ``error`` and ``outcome``.
+        For atomic skills, ``running`` means the step budget ran out before
+        completion. A failed grasp sets ``state`` to ``failed``. A motion
+        can finish with ``completed`` and still miss its target.
+
+        For completed atomic skills, ``outcome`` reports ``joint_error`` (rad,
+        arm vs the plan's end), each commanded object's ``pose``, ``rotation_deg``
+        and ``risen`` (m, since the command), ``position_error`` (m) and
+        ``angle_error_deg`` to an ``object_pose`` goal, and after a pick
+        whether the object was ``grasped``.
+        By default, ``moved`` lists bodies that moved over 5 mm or 3 degrees,
+        their initial and final world poses (4x4), rotation and the time
+        interval in which they first moved. ``disturbed`` excludes target objects
+        once the controller starts the command. Set ``watch=False`` to skip both
+        movement reports.
         """
 
-        def run(cancel: threading.Event) -> dict[str, Any]:
-            path, cap, spec = prepared(capability)
-            if command is not None or sequence is not None:
-                call(
-                    _LOADER,
-                    capability=str(path),
-                    action="command",
-                    robot=robot,
-                    command=command,
-                    bindings=bindings or {},
-                    values=values,
-                    overrides=overrides,
-                    sequence=sequence,
-                )
-
-            summary = _summary(cap, registry_spec=spec)
-            execution_mode = summary["execution_mode"]
-            status = call(_CONTROL, action="status")
-            dt = float(status["physics_dt"])
-            controller = next(
-                (c for c in status.get("controllers", []) if c["robot"] == robot),
-                None,
-            )
-            wait_for_idle = execution_mode == "episodic" and (
-                controller is None or controller.get("busy") is not None
-            )
-            duration = duration_s
-            if duration is None and not wait_for_idle:
-                duration = summary.get("default_duration_s")
-                if duration is None and execution_mode == "continuous":
-                    duration = 5.0
-            budget = steps
-            if budget is None and duration is not None:
-                budget = math.ceil(duration / dt)
-            step_budget = (
-                max_steps if budget is None else min(max(1, budget), max_steps)
-            )
-            stepped = call(
-                _CONTROL,
-                cancel,
-                action="step",
-                dt=dt,
-                steps=step_budget,
-                watch=True,
-                **({"until": "controllers_idle"} if wait_for_idle else {}),
-            )
-            robot_status = call(_CONTROL, action="status", robot=robot)
-            hub_state = robot_status.get("state")
-            hub_reason = robot_status.get("reason")
-            report = robot_status.get("adapter_report") or {}
-            outcome = report.get("outcome") or robot_status.get("metrics") or {}
-            error = report.get("error")
-            report_state = report.get("state")
-
-            if hub_state == "failed":
-                state = "failed"
-                error = error or hub_reason or "controller failed"
-            elif hub_state == "paused" and execution_mode == "continuous":
-                state = "paused"
-                error = error or hub_reason
-            elif report_state == "failed":
-                state = "failed"
-                error = error or hub_reason
-            elif execution_mode == "continuous":
-                state = "done"
-            elif report_state:
-                state = str(report_state)
-            elif hub_state == "paused":
-                state = "done"
-            else:
-                state = "running"
-
-            if (
-                state == "done"
-                and isinstance(outcome, Mapping)
-                and outcome.get("grasped") is False
-            ):
-                state = "failed"
-            named = outcome.get("objects", {})
-            result: dict[str, Any] = {
-                "state": state,
-                "execution_mode": execution_mode,
-                "steps": stepped.get("steps", step_budget),
-                "error": error,
-                "outcome": outcome,
-                "disturbed": [m for m in stepped["moved"] if m["object"] not in named],
-            }
-            if hub_reason is not None:
-                result["reason"] = hub_reason
-            if "control_step" in robot_status:
-                result["control_steps"] = robot_status["control_step"]
-            return result
-
         cancel = threading.Event()
+        request_scope = anyio.CancelScope()
+
+        def execute() -> dict[str, Any]:
+            if not execution_lock.acquire(blocking=False):
+                raise ToolError("WORLD_BUSY: a capability is still executing")
+            try:
+                return _execute(
+                    capability,
+                    robot,
+                    command,
+                    bindings,
+                    values,
+                    overrides,
+                    duration_s,
+                    steps,
+                    max_steps,
+                    watch,
+                    cancel,
+                    request_scope,
+                )
+            finally:
+                execution_lock.release()
+
         try:
-            return await anyio.to_thread.run_sync(run, cancel, abandon_on_cancel=True)
+            with request_scope:
+                return await anyio.to_thread.run_sync(execute, abandon_on_cancel=True)
+            raise ToolError(
+                "Capability request timed out. Check controller status before retrying."
+            )
         finally:
             cancel.set()
+
+    def _execute(
+        capability: str,
+        robot: str,
+        command: str | None,
+        bindings: dict[str, str] | None,
+        values: dict[str, float] | None,
+        overrides: dict[str, Any] | None,
+        duration_s: float | None,
+        steps: int | None,
+        max_steps: int,
+        watch: bool,
+        cancel: threading.Event,
+        request_scope: anyio.CancelScope,
+    ) -> dict[str, Any]:
+        path, cap, reg_spec = prepared(capability)
+        timeout = session.info["request_timeout"]
+
+        def set_deadline(seconds: float) -> None:
+            # Only the event loop may reschedule the scope. The worker retains
+            # the execution lock until the SDK observes cancellation and exits.
+            request_scope.deadline = anyio.current_time() + seconds
+
+        def request(module: str, **arguments: Any) -> dict[str, Any]:
+            # The client can disconnect while resolving the capability or
+            # while a request is still waiting for the World owner.
+            anyio.from_thread.run_sync(set_deadline, timeout)
+            if cancel.is_set():
+                raise ToolError("Execution cancelled")
+            try:
+                return call(module, cancel, **arguments)
+            finally:
+                if not cancel.is_set():
+                    anyio.from_thread.run_sync(set_deadline, math.inf)
+
+        if command is not None:
+            target = request(
+                _LOADER,
+                capability=str(path),
+                action="command",
+                robot=robot,
+                command=command,
+                bindings=bindings or {},
+                values=values,
+                overrides=overrides,
+            )
+        else:
+            target = request(_CONTROL, action="status", robot=robot)
+
+        summary = _summary(cap, registry_spec=reg_spec)
+        execution_mode = summary["execution_mode"]
+        default_dur = summary.get("default_duration_s")
+        dt = float(target["physics_dt"])
+
+        def _horizon_budget(fallback_s: float | None) -> int:
+            if steps is not None:
+                return min(max(1, int(steps)), max_steps)
+            target_s = duration_s if duration_s is not None else default_dur
+            if target_s is None:
+                target_s = fallback_s
+            if target_s is None:
+                return max_steps
+            return min(max(1, math.ceil(float(target_s) / dt)), max_steps)
+
+        until_idle = execution_mode != "continuous" and target["busy"] is not None
+        if until_idle and steps is None and duration_s is None:
+            step_budget = max_steps
+        else:
+            step_budget = _horizon_budget(
+                fallback_s=5.0 if execution_mode == "continuous" else None
+            )
+        options: dict[str, Any] = dict(action="step", dt=dt, steps=step_budget)
+        if until_idle:
+            options["until"] = "controllers_idle"
+        if watch:
+            options["watch"] = True
+        stepped = request(_CONTROL, **options)
+        if cancel.is_set():
+            raise ToolError(f"Execution cancelled after {stepped['steps']} steps")
+
+        robot_status = request(_CONTROL, action="status", robot=robot)
+        state = robot_status["command_state"]
+        hub_reason = robot_status.get("reason")
+        report = robot_status.get("adapter_report") or {}
+        outcome = report.get("outcome") or robot_status.get("metrics") or {}
+        error = report.get("error")
+        if state in ("failed", "paused"):
+            error = hub_reason or error
+
+        if (
+            state == "completed"
+            and isinstance(outcome, Mapping)
+            and outcome.get("grasped") is False
+        ):
+            state = "failed"
+        result: dict[str, Any] = {
+            "state": state,
+            "execution_mode": execution_mode,
+            "steps": stepped.get("steps", step_budget),
+            "error": error,
+            "outcome": outcome,
+        }
+        if watch:
+            moved = stepped["moved"]
+            named = report.get("object_paths", [])
+            result["moved"] = moved
+            result["disturbed"] = [m for m in moved if m["object"] not in named]
+        if hub_reason is not None:
+            result["reason"] = hub_reason
+        if "control_step" in robot_status:
+            result["control_steps"] = robot_status["control_step"]
+        return result
 
     @server.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False))
     def controller_status(robot: str | None = None) -> dict[str, Any]:
         """State of the controller on ``robot``, or of every controller with the
         physics step they need. ``adapter_report`` is the controller's own
-        progress: ``done`` means the motion finished playing, not that the task
+        progress: ``completed`` means the motion finished playing, not that the task
         succeeded."""
         return call(_CONTROL, action="status", robot=robot)
 

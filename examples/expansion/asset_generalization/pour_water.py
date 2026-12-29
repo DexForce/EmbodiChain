@@ -171,19 +171,35 @@ def _template(output: Path) -> Path:
     program = _yaml(
         resolve_config_path(task["task_program"]["program"], base_dir=source.parent)
     )
+    from embodichain.utils.config_paths import resolve_component_path
+
     task["environment"] = {"component": "env.yaml"}
-    task["embodiment"]["component"] = str(
-        resolve_config_path(
-            task["embodiment"]["component"], base_dir=source.parent
+    raw_emb = task["embodiment"]
+    emb_ref = raw_emb["component"] if isinstance(raw_emb, dict) else raw_emb
+    resolved_emb = str(
+        resolve_component_path(
+            emb_ref, category="embodiments", base_dir=source.parent
         ).resolve()
     )
+    if isinstance(raw_emb, dict):
+        raw_emb["component"] = resolved_emb
+    else:
+        task["embodiment"] = {"component": resolved_emb}
     policy = task["task_program"]["execution_policy"]
     if isinstance(policy, dict):
         policy["component"] = str(
-            resolve_config_path(policy["component"], base_dir=source.parent).resolve()
+            resolve_component_path(
+                policy["component"],
+                category="execution_policies",
+                base_dir=source.parent,
+            ).resolve()
         )
     else:
-        policy = str(resolve_config_path(policy, base_dir=source.parent).resolve())
+        policy = str(
+            resolve_component_path(
+                policy, category="execution_policies", base_dir=source.parent
+            ).resolve()
+        )
     task["task_program"] = {
         "program": "program.yaml",
         "integration": "integration.yaml",

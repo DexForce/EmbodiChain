@@ -215,7 +215,6 @@ def main() -> None:
         discover_task_packages,
         execute_init_hooks,
     )
-    from embodichain.lab.sim import SimulationManager
     from embodichain.utils.config_paths import resolve_config_path
     from embodichain.utils.utility import load_config
     from embodichain.lab.expansion.program import collect_program_batch
@@ -441,8 +440,7 @@ def main() -> None:
         for adapter in adapters.values():
             adapter.close()
         if env is not None:
-            env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            env.close()
 
 
 if __name__ == "__main__":

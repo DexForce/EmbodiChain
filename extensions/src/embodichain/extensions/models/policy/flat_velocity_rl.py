@@ -52,6 +52,8 @@ from tensordict import TensorDict
 
 __all__ = ["ENV_ID_TO_TASK_KEY", "FlatVelocityRLSessionAdapter"]
 
+#: Map flat-velocity Gym environments to their training contracts. The MicroDuck
+#: ONNX scenes in Playground have separate policy IDs and reset configurations.
 ENV_ID_TO_TASK_KEY: dict[str, str] = {
     "UnitreeG1FlatRL-v1": "g1_flat",
     "UnitreeGo1FlatRL-v1": "go1_flat",
@@ -130,7 +132,8 @@ def _action_clip_from_env_cfg(env_cfg_dict: Mapping[str, Any] | None) -> float |
         return None
     params = jp.get("params", {})
     if not isinstance(params, Mapping) or "clip" not in params:
-        return 1.0
+        # Match the Gym loader for published snapshots of the removed term.
+        return None if jp.get("func") == "DefaultJointPositionTerm" else 1.0
     clip = params["clip"]
     return None if clip is None else float(clip)
 
@@ -375,6 +378,9 @@ class FlatVelocityRLSessionAdapter:
             action=self.joints.command(position=targets.astype(np.float32)),
             termination_reason=termination,
         )
+
+    def plan(self, controls: Mapping[str, Any]) -> dict[str, Any]:
+        return {"planned": False, "error": "dry_run not supported"}
 
     def metrics(self) -> dict[str, float]:
         """Return latest root height, tilt, and body velocity metrics."""

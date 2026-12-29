@@ -575,16 +575,12 @@ def isolated_managers(monkeypatch: pytest.MonkeyPatch) -> list[MagicMock]:
         worlds.append(world)
         return world
 
-    monkeypatch.setenv("EMBODICHAIN_SIM_EXIT_PROCESS", "1")
     monkeypatch.setattr(
         sim_manager_module.os,
         "_exit",
         lambda code: pytest.fail(f"Unexpected process exit {code}"),
     )
     monkeypatch.setattr(SimulationManager, "_instances", {})
-    monkeypatch.setattr(
-        SimulationManager, "_cleanup_queue", sim_manager_module._CleanupQueue()
-    )
     monkeypatch.setattr(SimulationManager, "_initialized_process_renderer", False)
     monkeypatch.setattr(
         SimulationManager,
@@ -611,31 +607,26 @@ def test_close_is_scoped_to_owner_and_safe_after_id_reuse(isolated_managers):
     cfg = SimulationManagerCfg(
         startup_summary="off", headless=True, render_cfg=RenderCfg(renderer="no-render")
     )
-    queued = SimulationManager(cfg)
-    queued.destroy(exit_process=False)
-    queued.destroy(exit_process=False)
-    with SimulationManager(cfg) as first:
-        with SimulationManager(cfg) as second:
-            assert SimulationManager.get_instance(first.instance_id) is first
-            # Legacy Gym owners call destroy() during __exit__.
-            second.destroy()
-            assert SimulationManager._cleanup_queue.qsize() == 1
-        isolated_managers[2].quit.assert_called_once_with()
-        isolated_managers[1].quit.assert_not_called()
-        with SimulationManager(cfg) as replacement:
-            assert replacement.instance_id == second.instance_id
-            second.close()
-            second.destroy()
-            assert SimulationManager.get_instance(second.instance_id) is replacement
-        with pytest.raises(RuntimeError, match="closed"):
-            second.update()
+    first = SimulationManager(cfg)
+    with SimulationManager(cfg) as second:
+        assert SimulationManager.get_instance(first.instance_id) is first
+        with pytest.raises(RuntimeError, match="already in a context"):
+            with second:
+                pytest.fail("Re-entered a live manager")
+    isolated_managers[1].quit.assert_called_once_with()
     isolated_managers[0].quit.assert_not_called()
+    with SimulationManager(cfg) as replacement:
+        assert replacement.instance_id == second.instance_id
+        second.close()
+        assert SimulationManager.get_instance(second.instance_id) is replacement
+    with pytest.raises(RuntimeError, match="closed"):
+        second.update()
     SimulationManager.wait_scene_destruction.assert_not_called()
-    assert SimulationManager._cleanup_queue.qsize() == 1
-    queued.close()
-    assert SimulationManager._cleanup_queue.empty()
-    SimulationManager.flush_cleanup_queue()
-    SimulationManager.wait_scene_destruction.assert_called_once()
+    first.close()
+    first.close()
+    SimulationManager.wait_scene_destruction.assert_called_once_with(
+        raise_on_timeout=True
+    )
     for world in isolated_managers:
         world.quit.assert_called_once_with()
     assert SimulationManager.get_instance_num() == 0
@@ -667,7 +658,6 @@ def test_constructor_rolls_back_before_returning_to_caller(
             with SimulationManager(cfg):
                 pytest.fail("A failed constructor cannot enter the context")
         assert caught.value is failure
-        assert SimulationManager._cleanup_queue.empty()
         assert SimulationManager.get_instance_num() == 1
         assert SimulationManager.get_instance(live.instance_id) is live
         isolated_managers[0].quit.assert_not_called()
@@ -738,16 +728,18 @@ def test_cleanup_failure_is_reported_once_without_replacing_body_error(
     assert SimulationManager.get_instance_num() == 0
 
 
-def test_failed_deferred_owner_does_not_strand_the_next_manager(isolated_managers):
+def test_viewer_failure_releases_only_the_failed_owner(isolated_managers):
     cfg = SimulationManagerCfg(
         startup_summary="off", headless=True, render_cfg=RenderCfg(renderer="no-render")
     )
     first, second = SimulationManager(cfg), SimulationManager(cfg)
     first.stop_visualization = MagicMock(side_effect=RuntimeError("viewer failed"))
-    first.destroy(exit_process=False)
-    second.destroy(exit_process=False)
     with pytest.raises(RuntimeError, match="viewer failed"):
-        SimulationManager.flush_cleanup_queue()
+        first.close()
+    isolated_managers[0].quit.assert_called_once_with()
+    isolated_managers[1].quit.assert_not_called()
+    assert SimulationManager.get_instance(second.instance_id) is second
+    second.close()
     for world in isolated_managers:
         world.quit.assert_called_once_with()
     assert SimulationManager.get_instance_num() == 0
@@ -757,46 +749,6 @@ def test_scene_timeout_is_observable_for_synchronous_owners(monkeypatch):
     monkeypatch.setattr(dexsim, "get_world_num", lambda: 1)
     with pytest.raises(TimeoutError, match="still alive"):
         SimulationManager.wait_scene_destruction(timeout_ms=0, raise_on_timeout=True)
-
-
-def test_flush_cleanup_queue_returns_immediately_when_no_destroy_is_pending(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cleanup_queue: queue.Queue = queue.Queue()
-    collect = MagicMock()
-    wait_scene_destruction = MagicMock()
-    monkeypatch.setattr(SimulationManager, "_cleanup_queue", cleanup_queue)
-    monkeypatch.setattr(gc, "collect", collect)
-    monkeypatch.setattr(
-        SimulationManager, "wait_scene_destruction", wait_scene_destruction
-    )
-
-    SimulationManager.flush_cleanup_queue()
-
-    collect.assert_not_called()
-    wait_scene_destruction.assert_not_called()
-
-
-def test_flush_cleanup_queue_waits_after_running_pending_destroy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    cleanup_queue: queue.Queue = queue.Queue()
-    destroy = MagicMock()
-    cleanup_queue.put(destroy)
-    collect = MagicMock()
-    wait_scene_destruction = MagicMock()
-    monkeypatch.setattr(SimulationManager, "_cleanup_queue", cleanup_queue)
-    monkeypatch.setattr(SimulationManager, "_instances", {})
-    monkeypatch.setattr(gc, "collect", collect)
-    monkeypatch.setattr(
-        SimulationManager, "wait_scene_destruction", wait_scene_destruction
-    )
-
-    SimulationManager.flush_cleanup_queue()
-
-    destroy.assert_called_once_with()
-    collect.assert_called_once_with()
-    wait_scene_destruction.assert_called_once_with()
 
 
 @pytest.mark.parametrize("worlds", [0, 1])
@@ -812,19 +764,8 @@ def test_wait_scene_destruction_collects_only_when_worlds_remain(
     assert collect.call_count == worlds
 
 
-def test_flush_cleanup_queue_preserves_other_live_managers(monkeypatch):
-    cleanup_queue = queue.Queue()
-    cleanup_queue.put(MagicMock())
-    wait = MagicMock()
-    monkeypatch.setattr(SimulationManager, "_cleanup_queue", cleanup_queue)
-    monkeypatch.setattr(SimulationManager, "_instances", {1: object()})
-    monkeypatch.setattr(SimulationManager, "wait_scene_destruction", wait)
-    SimulationManager.flush_cleanup_queue()
-    wait.assert_not_called()
-
-
 @pytest.mark.parametrize("owns_registry_entry", [False, True])
-def test_deferred_destroy_prepares_backend_before_releasing_world(
+def test_close_prepares_backend_before_releasing_world(
     monkeypatch: pytest.MonkeyPatch,
     owns_registry_entry: bool,
 ) -> None:
@@ -890,7 +831,11 @@ def test_deferred_destroy_prepares_backend_before_releasing_world(
 
     monkeypatch.setattr(gc, "collect", collect_views)
 
-    sim._deferred_destroy()
+    sim._close_lock = threading.RLock()
+    sim._close_error = None
+    sim.stop_visualization = MagicMock()
+    monkeypatch.setattr(SimulationManager, "wait_scene_destruction", MagicMock())
+    sim.close()
 
     # Clearing a facade can make its cyclic native views collectible. Their
     # finalizers must run before the owning native Scene/World are closed.
@@ -3325,25 +3270,29 @@ def _make_camera_with_fake_views(
     camera.device = torch.device("cpu")
     camera._num_instances = num_envs
     camera._is_attached = False
-    native_views = []
-
-    def make_view() -> MagicMock:
-        view = MagicMock()
+    camera._is_destroyed = False
+    native_views = [MagicMock() for _ in range(num_envs * (2 if stereo else 1))]
+    for view in native_views:
         view.get_local_pose.return_value = np.eye(4, dtype=np.float32)
-        view.set_local_pose.side_effect = lambda pose: setattr(
-            view.get_local_pose, "return_value", pose.copy()
-        )
-        native_views.append(view)
-        return view
 
-    camera._entities = [
-        (
-            PairCameraView(make_view(), make_view(), cfg.left_to_right.numpy())
-            if stereo
-            else make_view()
-        )
-        for _ in range(num_envs)
-    ]
+    def apply_pose(poses: torch.Tensor, *, rows: list[int] | None, frame: str) -> None:
+        assert rows is None and frame == "local"
+        for view, pose in zip(native_views, poses, strict=True):
+            view.get_local_pose.return_value = pose.numpy().copy()
+
+    camera._scene = SimpleNamespace(topology_revision=1)
+    camera._batch_revision = 1
+    camera._camera_batch = SimpleNamespace(apply_pose=apply_pose)
+    if stereo:
+        camera._half_baseline = cfg.left_to_right[:3, 3] * 0.5
+        camera._entities = [
+            PairCameraView(
+                native_views[i], native_views[i + num_envs], cfg.left_to_right.numpy()
+            )
+            for i in range(num_envs)
+        ]
+    else:
+        camera._entities = native_views
     return camera, native_views
 
 
@@ -3552,6 +3501,17 @@ def test_context_camera_uses_manager_attachment_at_the_current_revision(
         sim.prepare()
         assert sim._camera_attachment_topology_revision == revision
         camera.attach_to_parent_nodes.assert_called_once_with(nodes)
+
+
+def test_gaussian_camera_rejects_independent_multi_arena_targets_before_allocation():
+    sim = _make_camera_attachment_manager()
+    sim._spawn_scene.has_gaussians = True
+    cfg = CameraCfg(uid="preview", independent_selection=True)
+    with pytest.raises(NotImplementedError, match="independent_selection"):
+        sim.add_sensor(cfg)
+    assert not sim._sensors
+    sim._spawn_scene.commit.assert_not_called()
+    _make_camera_attachment_manager(num_envs=1)._validate_gaussian_camera(cfg)
 
 
 @pytest.mark.parametrize("scene_first", [False, True])
@@ -4313,7 +4273,7 @@ def test_mjmpm_scene_restores_only_selected_arena(tmp_path: Path) -> None:
         assert cloud.overlay_id == "material_points/sand/1"
         np.testing.assert_allclose(cloud.points, initial_points[1, [0, -1], :3].cpu())
     finally:
-        sim.destroy(exit_process=False)
+        sim.close()
 
 
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
@@ -4353,6 +4313,12 @@ def test_newton_reset_clears_all_articulations_in_selected_worlds_together(
     articulation.reset.assert_called_once_with([1], clear_dynamics=False)
     spawn_result.create_articulation_batch.assert_called_once_with(["robot_1", "arm_1"])
     native_batch.clear_dynamics.assert_called_once_with()
+    native_batch.check_state.side_effect = ValueError("incompatible target")
+    with pytest.raises(ValueError, match="incompatible target"):
+        sim.reset_objects_state(env_ids=[0])
+    robot.reset.assert_called_once()
+    articulation.reset.assert_called_once()
+    native_batch.clear_dynamics.assert_called_once()
 
 
 @pytest.mark.parametrize("solver_type", ["mujoco_warp", "dexuni"])
@@ -5555,3 +5521,23 @@ def test_group_file_batches_reject_before_losing_appearance(explicit):
     cfg = RigidObjectGroupCfg(uid="group", rigid_objects={"piece": member})
     with pytest.raises(NotImplementedError, match="declare individual RigidObjects"):
         SimulationManager.add_rigid_object_group(SimpleNamespace(), cfg)
+
+
+@pytest.mark.parametrize("sampling", ["legacy", "energy", "mixture"])
+def test_split_render_pipeline_and_offline_sampling(sampling: str) -> None:
+    config = RenderCfg.from_dict(
+        {
+            "renderer": "fast-rt",
+            "offscreen_renderer": "rt",
+            "offline_lobe_sampling": sampling,
+        }
+    )
+    world = dexsim.WorldConfig()
+    config.apply_to_dexsim_config(world)
+    assert world.render_pipeline.window == dexsim.types.Renderer.FASTRT
+    assert world.render_pipeline.offscreen == dexsim.types.Renderer.OFFLINERT
+    assert world.raytrace_config.offline_lobe_sampling.name == sampling.upper()
+    with pytest.raises(ValueError, match="fixed"):
+        RenderCfg(
+            renderer="rt", offscreen_renderer="fast-rt", pipeline_residency="fixed"
+        )

@@ -62,7 +62,18 @@ for the public interfaces.
 
 ## Command-Line Examples
 
-Select DexUni with `--backend newton --newton-solver dexuni`:
+The assembly examples start with Newton and DexUni. They select CG for
+gears on GPU and use a 1.5 s default gear duration so the driver can turn
+more than half a revolution. Use `--newton-solver mujoco_warp` to compare
+the same motion on the other Newton solver family.
+
+The passive GPU probe checks the physical result and accumulates overflow
+flags across all integration steps. A nonzero `overflow_count` fails the run.
+When the active solver cannot report overflow, a successful physical result
+remains `unverified`. A successful passive run only verifies the requested
+motion. Use the constrained probes for clearance and precision claims.
+
+The following commands select the solver explicitly.
 
 ```bash
 # Insert a peg into a circular hole with 100 μm clearance.

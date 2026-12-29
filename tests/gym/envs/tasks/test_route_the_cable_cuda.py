@@ -28,7 +28,6 @@ import yaml
 
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg
 from embodichain.lab.gym.envs.demo import execute_demo_episode
-from embodichain.lab.sim import SimulationManager
 import gymnasium as gym
 import embodichain.extensions.tasks
 
@@ -65,8 +64,7 @@ class _SpoolReleaseCUDAScenario:
 
     def teardown_method(self) -> None:
         if hasattr(self, "env"):
-            self.env.close(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+            self.env.close()
 
     def test_first_spool_release_preserves_seating_without_gripper_penetration(
         self,

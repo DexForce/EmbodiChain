@@ -19,6 +19,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 import torch
@@ -100,6 +102,9 @@ class AnymalCVelocityAdapter:
             ),
             termination_reason=_fall_reason(frame.robot_state.root_pose),
         )
+
+    def plan(self, controls: Mapping[str, Any]) -> dict[str, Any]:
+        return {"planned": False, "error": "dry_run not supported"}
 
     def metrics(self) -> dict[str, float]:
         """Return the metrics produced by this velocity example."""

@@ -65,7 +65,10 @@ full_pr_if = [
   "embodichain/compute/geometry/*grasp*",
   "embodichain/lab/scripts/label_grasps.py",
 ]
-"tests/benchmark/motion_generation/test_placement_geometry.py" = [
+"tests/benchmark/motion_generation/test_motion_generation_benchmark.py" = [
+  "embodichain/lab/sim/motion/**",
+  "embodichain/compute/trajectory/**",
+  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
   "embodichain/lab/sim/scene/**",
   "embodichain/lab/sim/spawn/**",
   "embodichain/lab/sim/objects/rigid*",
@@ -98,12 +101,6 @@ full_pr_if = [
   "embodichain/lab/sim/material.py",
   "embodichain/lab/sim/objects/light.py",
   "embodichain/compute/image/**",
-]
-"tests/benchmark/motion_generation/test_constraint_sequences.py" = [
-  "embodichain/lab/sim/motion/**",
-  "embodichain/compute/trajectory/**",
-  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
-  "scripts/benchmark/motion_generation/**",
 ]
 "tests/benchmark/assembly/test_probes.py" = [
   "embodichain/toolkits/assembly/**",
@@ -163,13 +160,6 @@ full_pr_if = [
   "embodichain/lab/sim/objects/articulation.py",
   "embodichain/lab/sim/sensors/contact/**",
   "embodichain/lab/sim/cfg/*physics*",
-]
-"tests/benchmark/motion_generation/test_grasp_contacts.py" = [
-  "embodichain/lab/sim/sensors/contact/**",
-  "embodichain/lab/sim/affordance/**",
-  "embodichain/lab/sim/atomic_skills/**",
-  "extensions/src/embodichain/extensions/benchmarks/motion_generation/**",
-  "scripts/benchmark/motion_generation/**",
 ]
 "tests/sim/scene/expansion/test_layout_sim.py" = [
   "embodichain/lab/sim/scene/**",
@@ -1039,12 +1029,15 @@ risk = "medium"
 [[rules]]
 id = "tutorials-general"
 paths = [
+  "scripts/tutorials/basics/*.py",
+  "scripts/tutorials/robotics/*.py",
   "scripts/tutorials/gym/*.py",
   "scripts/tutorials/sim/*.py",
   "scripts/tutorials/scene/*.py",
   "scripts/tutorials/learning/*.py",
   "scripts/tutorials/rl/*.py",
   "scripts/tutorials/data/*.py",
+  "scripts/tutorials/advanced/*.py",
 ]
 tests = ["tests/visualization/test_example_tutorial_coverage.py"]
 risk = "low"

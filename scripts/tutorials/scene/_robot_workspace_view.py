@@ -26,7 +26,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DefaultPhysicsCfg, LightCfg, RenderCfg
+from embodichain.lab.sim.cfg import LightCfg, NewtonPhysicsCfg, RenderCfg
 from embodichain.lab.sim.sensors import CameraCfg
 from embodichain.lab.visualization import (
     FrameOverlay,
@@ -60,14 +60,16 @@ class _Display:
         self.keyframes: list[str] = []
         self.stage = "setup"
 
-    def config(self) -> SimulationManagerCfg:
+    def config(
+        self, physics_cfg: NewtonPhysicsCfg | None = None
+    ) -> SimulationManagerCfg:
         return SimulationManagerCfg(
             num_envs=1,
             web=self.view == "web",
             device="cpu",
             headless=self.view != "window",
             physics_dt=0.01,
-            physics_cfg=DefaultPhysicsCfg(),
+            physics_cfg=physics_cfg if physics_cfg is not None else NewtonPhysicsCfg(),
             # Hybrid supports visible pixel-sized points in window/camera RGB.
             render_cfg=RenderCfg(
                 renderer="no-render" if self.view in ("viser", "none") else "hybrid"

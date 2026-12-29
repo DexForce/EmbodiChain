@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Create and simulate a robot in SimulationManager"
     )
     add_sim_args_to_parser(parser)
+    parser.set_defaults(physics="newton")
     return parser
 
 

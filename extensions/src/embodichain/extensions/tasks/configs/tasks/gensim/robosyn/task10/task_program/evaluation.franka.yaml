@@ -1,0 +1,97 @@
+graph:
+  roots:
+  - rack_stationary
+  - tube_at_exchange
+  - tube_seated
+  - tube_aligned_for_release
+  - tube_upright
+  - tube_upright_demo
+  - rack_upright
+  - left_home
+  - right_home
+  rules:
+    rack_stationary:
+      kind: inside_region
+      bindings:
+        position: rigid_objects/rack/pose
+      params:
+        lower:
+        - 0.648
+        - 0.083
+        - 0.86214555
+        upper:
+        - 0.652
+        - 0.08700000000000001
+        - 0.86614555
+    tube_at_exchange:
+      kind: inside_region
+      bindings:
+        position: rigid_objects/test_tube/pose
+      params:
+        lower:
+        - 0.575
+        - -0.025
+        - 1.03
+        upper:
+        - 0.625
+        - 0.025
+        - 1.0799999999999998
+    tube_seated:
+      kind: near_frame_target
+      bindings:
+        position: rigid_objects/test_tube/pose
+        reference: rigid_objects/rack/frame
+      params:
+        displacement:
+        - 0.009121212121212113
+        - 0.009121212121212113
+        - 0.03987564937938657
+        tolerance: 0.008
+    tube_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/test_tube/frame
+      params:
+        maximum_tilt_degrees: 5
+    tube_upright_demo:
+      kind: upright
+      bindings:
+        pose: rigid_objects/test_tube/frame
+      params:
+        maximum_tilt_degrees: 5.1
+    tube_aligned_for_release:
+      kind: relative_position
+      bindings:
+        pose: rigid_objects/test_tube/frame
+        reference: rigid_objects/rack/frame
+      params:
+        offset: [0.009121212121212113, 0.009121212121212113, 0.03987564937938657]
+        tolerances: [0.005, 0.005, 0.015]
+        parent_axes: true
+    rack_upright:
+      kind: upright
+      bindings:
+        pose: rigid_objects/rack/frame
+      params:
+        maximum_tilt_degrees: 10
+    left_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/left/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+    right_home:
+      kind: command_preset_match
+      bindings:
+        position: robot/right/motion/qpos
+      params:
+        preset: park
+        tolerance: 0.04
+final_acceptance:
+- tube_seated
+- tube_upright_demo
+- rack_stationary
+- rack_upright
+- left_home
+- right_home

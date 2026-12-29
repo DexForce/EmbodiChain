@@ -38,6 +38,11 @@ class Command:
 
 COMMANDS = (
     Command(
+        name="calibration",
+        target="embodichain.cli.calibration:main",
+        help="Fit, import, select poses or check drift for multi-arm profiles.",
+    ),
+    Command(
         name="doctor",
         target="embodichain.cli.doctor:main",
         help="Check SDK and official extension versions and import paths.",
@@ -299,7 +304,8 @@ def main(argv: Sequence[str] | None = None) -> None:
             )
         if error.name == "embodichain.extensions":
             parser.error(
-                "Install official providers with pip install 'embodichain[extensions]'."
+                "Install official providers with "
+                "'python -m pip install -e . -e ./extensions' from the repository root."
             )
         raise
 

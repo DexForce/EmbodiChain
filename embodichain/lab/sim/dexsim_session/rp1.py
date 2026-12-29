@@ -184,10 +184,10 @@ class RP1ClipAdapter:
 
     def report(self) -> dict[str, Any]:
         """Report clip playback state and emitted command progress."""
-        done = bool(getattr(self, "_terminated", False))
+        completed = bool(getattr(self, "_terminated", False))
         total = max(0, len(self.poses) - 1) if hasattr(self, "poses") else 0
         return {
-            "state": "done" if done else "running",
+            "state": "completed" if completed else "running",
             "commands": int(self.index),
             "total_commands": int(total),
             "outcome": self.metrics(),

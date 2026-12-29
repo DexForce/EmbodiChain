@@ -1006,12 +1006,9 @@ def test_gym_setup_or_resume_error_closes_runtime_without_process_exit(
     runtime.close.assert_called_once_with()
 
 
-def test_cli_propagates_resume_error_without_draining_other_owners(monkeypatch):
+def test_cli_propagates_resume_error(monkeypatch):
     import embodichain.learning.rl.train as training
     from embodichain.lab.gym.utils import registration
-    from embodichain.lab.sim.sim_manager import SimulationManager
-
-    calls = []
 
     def incompatible(*args, **kwargs):
         raise ValueError("incompatible resume configuration")
@@ -1019,12 +1016,8 @@ def test_cli_propagates_resume_error_without_draining_other_owners(monkeypatch):
     monkeypatch.setattr(registration, "discover_task_packages", lambda: None)
     monkeypatch.setattr(registration, "execute_init_hooks", lambda: None)
     monkeypatch.setattr(training, "train_from_config", incompatible)
-    monkeypatch.setattr(
-        SimulationManager, "flush_cleanup_queue", lambda: calls.append("cleanup")
-    )
     with pytest.raises(ValueError, match="incompatible resume"):
         training.cli(["--config", "train.json", "--resume", "source.pt"])
-    assert calls == []
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -1222,18 +1215,22 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
 ):
     from types import SimpleNamespace
     from embodichain.lab.gym.utils.gym_utils import config_to_cfg
-    from embodichain.utils.config_paths import resolve_config_path
+    from embodichain.utils._yaml import safe_load_yaml
+    from embodichain.utils.config_paths import (
+        resolve_component_path,
+        resolve_config_path,
+    )
 
     source = (
         Path(__file__).resolve().parents[2]
         / "extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/tableware/stack_blocks_two/task.policy.cobotmagic.yaml"
     )
-    raw = yaml.safe_load(source.read_text())
+    raw = safe_load_yaml(source.read_text())
     if export_resources:
         environment_file = resolve_config_path(
             raw["environment"]["component"], base_dir=source.parent
         )
-        component = yaml.safe_load(environment_file.read_text())
+        component = safe_load_yaml(environment_file.read_text())
         component.setdefault("env", {})["resource_export"] = {
             "func": f"{__name__}:_export_prepared_policy_resource"
         }
@@ -1244,8 +1241,14 @@ def test_saved_policy_task_program_reloads_from_unrelated_directory(
         for field in ("program", "integration", "execution_policy"):
             selected = raw["task_program"][field]
             selected = selected["component"] if isinstance(selected, dict) else selected
-            path = resolve_config_path(selected, base_dir=source.parent)
-            raw["task_program"][field] = {"inline": yaml.safe_load(path.read_text())}
+            path = (
+                resolve_component_path(
+                    selected, category="execution_policies", base_dir=source.parent
+                )
+                if field == "execution_policy"
+                else resolve_config_path(selected, base_dir=source.parent)
+            )
+            raw["task_program"][field] = {"inline": safe_load_yaml(path.read_text())}
     original = deepcopy(raw)
     expected = config_to_cfg(raw, source_path=source, _register_env=False)
     run = tmp_path / "run"

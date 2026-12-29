@@ -110,15 +110,12 @@ def _native_resources_released() -> bool:
         state = (
             int(native.get_world_num()) if native else 0,
             len(manager._instances) if manager else 0,
-            manager._cleanup_queue.qsize() if manager else 0,
         )
     except Exception as error:
         print(f"[CI] cannot verify final native resources: {error!r}", file=sys.stderr)
         return False
-    if state != (0, 0, 0):
-        print(
-            f"[CI] native World/manager/cleanup queue remain: {state}", file=sys.stderr
-        )
+    if state != (0, 0):
+        print(f"[CI] native World/manager remain: {state}", file=sys.stderr)
         return False
     return True
 

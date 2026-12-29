@@ -65,7 +65,13 @@ pytestmark = pytest.mark.no_sim
 
 
 def _write_synthetic_bundle(
-    root: Path, *, env_id: str, actor_dim: int, critic_dim: int, action_dim: int
+    root: Path,
+    *,
+    env_id: str,
+    actor_dim: int,
+    critic_dim: int,
+    action_dim: int,
+    legacy_action: bool = False,
 ) -> tuple[Path, Path, Path]:
     policy_block = {
         "name": "actor_critic",
@@ -95,11 +101,16 @@ def _write_synthetic_bundle(
         yaml.safe_dump({"trainer": {}, "policy": policy_block}), encoding="utf-8"
     )
     env_yaml = root / "env.yaml"
+    joint_position = (
+        {"func": "DefaultJointPositionTerm", "params": {}}
+        if legacy_action
+        else {"params": {"clip": None}}
+    )
     env_yaml.write_text(
         yaml.safe_dump(
             {
                 "id": env_id,
-                "env": {"actions": {"joint_position": {"params": {"clip": None}}}},
+                "env": {"actions": {"joint_position": joint_position}},
             }
         ),
         encoding="utf-8",
@@ -156,6 +167,7 @@ def test_g1_flat_session_adapter_matches_contract_observations_and_infers(
         actor_dim=cfg.actor_observation_dim,
         critic_dim=cfg.critic_observation_dim,
         action_dim=cfg.action_dim,
+        legacy_action=True,
     )
     adapter = FlatVelocityRLSessionAdapter(
         AdapterRequest(
@@ -165,6 +177,8 @@ def test_g1_flat_session_adapter_matches_contract_observations_and_infers(
             config={"device": "cpu"},
         )
     )
+    # Released PPO snapshots predate the default +/-1 action bounds.
+    assert adapter.action_clip is None
     # Reverse joint order in the simulated robot to exercise JointMap remapping.
     sim_joints = tuple(reversed(cfg.joint_names))
     adapter.setup(

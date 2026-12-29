@@ -1,0 +1,346 @@
+program_id: gensim_task1188_franka
+instruction: Place the blue cup on the preparation mat. Use the bottle to perform one pouring motion toward that cup, then return the bottle upright and put it back in its original position. Place the bottle on the wooden serving tray. Then use the left arm to hand the same cup to the right arm, and place the cup on the
+  serving mat on the right.
+targets:
+  handover_horizontal_exchange:
+    position: [0.08, 0.0, 0.8]
+    quaternion_xyzw: [0.7071067812, 0.0, 0.0, 0.7071067812]
+  handover_right_receive_ready:
+    position: [0.13745308939245324, -0.09094391896757353, 0.9660337279036096]
+    quaternion_xyzw: [0.025204354783080748, 0.9753833631181675, 0.08906911668129464, -0.2001467659141042]
+  right_hold_lift:
+    position: [0.08947840332984924, 0.004251956939697266, 0.9581073474884033]
+    quaternion_xyzw: [0.7422282076788654, 0.06507380286612657, -0.07597199058898911, 0.6626393774537594]
+  right_transport_horizontal_high:
+    position: [0.2, 0.28, 0.9581073474884033]
+    quaternion_xyzw: [0.7422282076788654, 0.06507380286612657, -0.07597199058898911, 0.6626393774537594]
+  right_upright_rotate_one:
+    position: [0.2, 0.28, 0.9581073474884033]
+    quaternion_xyzw: [0.5300374582035744, 0.046470280582121735, -0.054252856964816576, 0.8449600188380915]
+  right_upright_rotate_two:
+    position: [0.2, 0.28, 0.9581073474884033]
+    quaternion_xyzw: [0.27592946901130755, 0.024191723900589882, -0.028243215234985658, 0.9604582288777819]
+  right_upright_center:
+    position: [0.2, 0.28, 0.9581073474884033]
+    quaternion_xyzw: [-1.6740081543176188e-16, -1.3877787807814457e-17, 0.0, 1.0]
+  right_service_high:
+    position: [0.36, 0.56, 0.85]
+program:
+- segment: step_01__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: mat_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: cup_on_mat
+- segment: step_02__call_01
+  instruction: Pick up bottle_001.
+  steps:
+    pick:
+      object: bottle_001
+      resources:
+        primary: left
+      grasp: bottle_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_03
+  instruction: Tilt bottle_001.
+  steps:
+    pour:
+      object: bottle_001
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__call_05
+  instruction: Place bottle_001.
+  steps:
+    place_relative:
+      object: bottle_001
+      reference: table
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: bottle_001
+      preset: bottle_at_start
+- segment: step_03__call_01
+  instruction: Pick up bottle_001.
+  steps:
+    pick:
+      object: bottle_001
+      resources:
+        primary: left
+      grasp: bottle_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_03__call_02
+  instruction: Place bottle_001.
+  steps:
+    place_relative:
+      object: bottle_001
+      reference: dish_rack_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: bottle_001
+      preset: bottle_in_tray_early
+- segment: step_04__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_original_ready
+  instruction: Bring the free right arm back to its original ready position.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: handoff__cup_horizontal_stage
+  instruction: Present the held cup sideways for the actual handover.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: handover_horizontal_exchange
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_receive_staging
+  instruction: Bring the open receiving hand above the calibrated low-side grasp before approaching the held cup.
+  steps:
+    move_end_effector:
+      target: handover_right_receive_ready
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_04__call_02
+  instruction: Hand over cup_001.
+  steps:
+    hand_over:
+      object: cup_001
+      resources:
+        source: left
+        destination: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_05__call_03
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: handoff__right_hold_lift
+  instruction: Lift the held cup while preserving the sideways presentation.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_hold_lift
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_transport_horizontal_high
+  instruction: Carry the held cup clear of the rack before reorienting.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_transport_horizontal_high
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_upright_rotate_one
+  instruction: Begin returning the held cup upright.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_upright_rotate_one
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_upright_rotate_two
+  instruction: Continue the controlled cup rotation.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_upright_rotate_two
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_upright_center
+  instruction: Complete the upright orientation while still high.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_upright_center
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: handoff__right_service_high
+  instruction: Move the upright held cup above the service pad.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: cup_001
+        target: right_service_high
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_05__call_01
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: service_pad_001
+      relation: 'on'
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_05__call_02
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+    - kind: unsupported
+      ref: shared_native_support_window
+      required: false
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: false
+  post:
+  - wait_stable:
+      entity: bottle_001
+      preset: bottle_in_tray
+  - wait_stable:
+      entity: cup_001
+      preset: cup_on_service_pad

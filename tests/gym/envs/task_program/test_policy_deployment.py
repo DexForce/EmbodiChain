@@ -182,16 +182,53 @@ def test_strict_inspector_checks_policy_authority_without_registering(tmp_path):
     assert before == (set(REGISTERED_ENVS), set(gymnasium.envs.registry))
     config = _load("InvalidPolicyInspector-v1")
     config.pop("rl_task")
-    for key in ("environment", "embodiment", "evaluation"):
-        config[key]["component"] = str(
-            (_TASK.parent / config[key]["component"]).resolve()
-        )
+    from embodichain.utils.config_paths import resolve_component_path
+
+    for key, category in (
+        ("environment", None),
+        ("embodiment", "embodiments"),
+        ("evaluation", None),
+    ):
+        selector = config[key]
+        if isinstance(selector, str):
+            config[key] = str(
+                (
+                    resolve_component_path(
+                        selector, category=category, base_dir=_TASK.parent
+                    )
+                    if category is not None
+                    else (_TASK.parent / selector)
+                ).resolve()
+            )
+        else:
+            selector["component"] = str(
+                (
+                    resolve_component_path(
+                        selector["component"], category=category, base_dir=_TASK.parent
+                    )
+                    if category is not None
+                    else (_TASK.parent / selector["component"])
+                ).resolve()
+            )
     for key in ("program", "integration"):
         config["task_program"][key] = str(
             (_TASK.parent / config["task_program"][key]).resolve()
         )
     policy = config["task_program"]["execution_policy"]
-    policy["component"] = str((_TASK.parent / policy["component"]).resolve())
+    if isinstance(policy, str):
+        config["task_program"]["execution_policy"] = str(
+            resolve_component_path(
+                policy, category="execution_policies", base_dir=_TASK.parent
+            ).resolve()
+        )
+    else:
+        policy["component"] = str(
+            resolve_component_path(
+                policy["component"],
+                category="execution_policies",
+                base_dir=_TASK.parent,
+            ).resolve()
+        )
     invalid = tmp_path / "invalid_policy.yaml"
     invalid.write_text(yaml.safe_dump(config))
     with pytest.raises(ValueError, match="require rl_task"):

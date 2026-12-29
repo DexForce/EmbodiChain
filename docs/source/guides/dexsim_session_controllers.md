@@ -1,15 +1,48 @@
-# DexSim session controllers
+(dexsim-session-controllers)=
+# DexSim Runtime
 
-A DexSim Runtime session keeps one World alive for SDK, CLI and MCP clients.
-DexSim's `ControlHub` lets one Policy Adapter own one articulation of that World
-while every other articulation stays under manual control, and runs each
-controller before the physics steps it is due. The hub, its rules and its SDK/MCP
-calls are documented in DexSim's *Session robot controllers* tutorial.
+Use a running DexSim World to control a robot with an EmbodiChain policy or
+Atomic Skill. The Runtime host owns the World and runs the controller.
+For read-only access to joint positions and velocities from an MCP client,
+follow the {doc}`MCP connection guide <mcp>`.
 
-EmbodiChain supplies four controllers in `embodichain.lab.sim.dexsim_session`.
-They run inside the session host, so the host environment needs EmbodiChain
-installed; ACT additionally needs the Python 3.12 profile with
-`lerobot[training]==0.6.1`.
+## Connect to a session
+
+Run `dexsim session list` to find a local host. Set `SESSION_ID` to its ID
+and check the scene paths before choosing a robot.
+
+```bash
+export SESSION_ID=dsws_example
+dexsim session status "$SESSION_ID"
+dexsim session exec "$SESSION_ID" 'scene.get_paths()'
+```
+
+Use the same ID in Python. Run the controller calls below inside the
+`with` block. Leaving the block closes the client connection and keeps
+the host running.
+
+```python
+import os
+from dexsim.runtime import Session
+
+CONTROL = "dexsim.kit.motion_policy.session_control"
+CAPABILITIES = "embodichain.lab.sim.dexsim_session.capabilities"
+
+with Session.connect(os.environ["SESSION_ID"]) as session:
+    print(session.session_id)
+    # Attach and command a controller here.
+```
+
+## Choose a controller
+
+DexSim's `ControlHub` lets one adapter own one articulation. Other robots
+can remain under manual control. The hub calls the adapter before each
+scheduled control step. Install EmbodiChain in the host environment.
+For Visual ACT, use the Python 3.12 training profile in the
+{doc}`LeRobot guide <lerobot>`.
+
+Short module names in the table are relative to
+`embodichain.lab.sim.dexsim_session`.
 
 | Controller | Module | Input | Output |
 |---|---|---|---|
@@ -19,18 +52,10 @@ installed; ACT additionally needs the Python 3.12 profile with
 | Visual ACT | `act:ACTAdapter` | session camera RGB + measured joints | arm joint targets + parallel-gripper opening |
 | RP1 reference carry | `rp1:RP1ClipAdapter` | sparse5 reference clip + measured state | named whole-body joint targets |
 
-EmbodiChain registers none of them with DexSim: the host imports an adapter by
-its full `module:Class` path, or from a Policy Spec file, when it is attached.
-`dexsim_list_controllers` therefore does not list them; the deployment tells
-clients which controllers it offers through capability YAMLs and the shared
-`embodichain.policy_registry` catalog (below).
-
-All examples below assume `session` is a connected `dexsim.runtime.Session` and
-
-```python
-CONTROL = "dexsim.kit.motion_policy.session_control"
-CAPABILITIES = "embodichain.lab.sim.dexsim_session.capabilities"
-```
+The host imports an adapter by its full `module:Class` path or from a
+Policy Spec when you attach it. The built-in `dexsim_list_controllers`
+listing omits these project adapters. Use the deployment's capability
+YAMLs and the shared `embodichain.policy_registry` catalog to discover them.
 
 ## Capability YAMLs
 
@@ -76,9 +101,9 @@ is checked before anything is written: its schema version, exactly one of
 every role used. A command whose template declares `fields` and `control_key`
 takes named numbers, e.g. `values={"vx_mps": 0.4, "vy_mps": 0.0,
 "yaw_rate_radps": 0.0}`, and sends them in the declared order. A `place` goal
-with `support` is resolved when the command is sent: the held object's pose is
-moved onto the centre of the support's top face, keeping the object's current
-orientation, with its bottom `clearance` metres above the face.
+with `support` is resolved at planning time. The target is centred on the
+support's top face with the object's bottom `clearance` metres above it.
+By default, the object is levelled before applying any requested yaw.
 
 The example above uses a local checkout of `dexpilot-plugins` in the user's
 home directory. Pass a path readable by the World host. The EC repository
@@ -90,10 +115,12 @@ Install `plugins/embodichain` from the separate `dexpilot-plugins` repository
 with DexPilot 0.2.0. The plugin supplies the manifest, preparation scripts,
 capability YAMLs and agent skill. The Agent Python environment runs
 `python -m embodichain.mcp.capabilities` and needs `embodichain[mcp]`.
-The World host needs the matching SDK and controllers. Both Python environments
-need a DexSim build with `Session.invoke_cancellable`, `ControlHub.adapter` and
-`session_control.step_session(watch=True)`. The original DexSim 0.7.0 wheel
-does not provide these interfaces.
+The World host needs the matching SDK and controllers. Execution requires
+`Session.invoke_cancellable`, `ControlHub.adapter` and
+`session_control.step_session(watch=True)`. The host's `ControlHub` must also
+call the adapter's `after_step()` after each physics update and expose
+`command_state` in controller status. DexSim 0.7.1rc1 lacks these last two
+features.
 
 `embodichain.mcp.capabilities` exposes both directory capability YAMLs and
 session-attachable policies registered in `embodichain.policy_registry` through
@@ -107,7 +134,7 @@ the same MCP tools:
   `python -m embodichain.lab.policy._prepare_capability` and writes a ready
   capability YAML under `--data-directory`.
 * `describe_command` lists the accepted overrides. Pass `dry_run=True` to
-  `command_capability` to plan a skill or sequence without starting it.
+  `command_capability` to plan one skill without starting it.
 * `execute_capability(...)` steps `episodic` skills with
   `until="controllers_idle"` and advances `continuous` locomotion policies over
   a finite `duration_s` / `steps` horizon (falling back to `default_duration_s`
@@ -118,6 +145,30 @@ the same MCP tools:
 Pass `--no-registry` to `python -m embodichain.mcp.capabilities` to expose only
 explicit directory YAMLs. See {doc}`policy_playground` for the unified policy
 catalog and Playground CLI.
+
+## Cancellation, motion reports and replay
+
+Inside a host adapter, `hub.adapter(robot)` returns the currently attached
+policy adapter for an articulation path. Keep that object on the host. For
+a remote client use `controller_status` to read its report.
+
+`execute_capability` reports `moved` and `disturbed` by default. Pass
+`watch=False` to skip both. The returned `steps` is the actual step count. Cancelling the
+call signals the host between updates. Each command, status query and step
+request uses the Session's `request_timeout` in wall-clock seconds, independently
+of the simulated duration. A timeout signals cancellation and returns a tool
+error. Completed steps are retained. Check controller status and wait for the
+active request to finish before retrying.
+
+Use DexSim's native batch queries with `object_refs` and its own
+`dexsim_save_snapshot` and `dexsim_restore_snapshot` tools. Newton posture
+snapshots cover rigid and articulation poses. Restoration clears velocities,
+restarts affected controllers and preserves time. Plastic history is outside
+the snapshot. Use the object reset API for a fresh specimen.
+
+`dexsim session export-script SESSION_ID --output replay.py` exports recorded
+operations. Keep the original adapters, model files and initial scene available.
+Replaying a journal cannot recover unrecorded solver state.
 
 ## Motion Profile policies
 
@@ -184,24 +235,24 @@ Over MCP the same calls are `dexsim_attach_controller`,
 
 At bind the adapter binds an EmbodiChain `Robot` to the existing articulation
 with `Articulation.bind_existing` (no spawn-time configuration is applied) and
-passes it to the planner through `MotionGenerator(robot=...)`. Each command is
-planned on the control grid, skill by skill from the state the previous skill
-projects, and played back sample by sample; the adapter then holds the pose and
-accepts the next command. `busy` is true while a trajectory plays;
-`adapter_report` gives `idle`, `running`, `done` (the last target was sent) or
-`failed` with the planning error, plus progress. When a command finishes,
+passes it to the planner through `MotionGenerator(robot=...)`. Each command
+plans one skill from the current scene and plays its trajectory on the control
+grid. The adapter then holds the pose. `busy` is true while the trajectory plays.
+The controller's `command_state` is `pending` until the next inference.
+The adapter report identifies the current `skill`, its progress and its state
+(`idle`, `running`, `completed` or `failed`). When a command finishes,
 `adapter_report.outcome` measures it: `joint_error` (rad, arm vs the plan's
 end), and for each object the command named its world `pose`, `rotation_deg`,
 `risen` (m) and, for an `object_pose` goal, `position_error` and
-`angle_error_deg`. After a final `pick_up` it adds `grasped` (the object rose
+`angle_error_deg`. After `pick_up` it adds `grasped` (the object rose
 at least 1 cm and the fingers stopped short of closed) and
-`gripper_short_of_closed`. These are measurements without thresholds; judge
-them against the task. A failure never detaches the controller.
+`gripper_short_of_closed`. The adapter applies the planned task state after
+the last physics update. A failed grasp or an interrupted motion leaves the
+previous task state in place. A failure never detaches the controller.
 
-`AtomicSkillAdapter.plan(skills)` plans the same skills from the current Scene
-without playing them and returns `{planned, error}`; the error names the
-failing step and, for `pick_up`, `place` and `push_object`, the phase pose that
-has no IK solution. DexSim's `ControlHub.adapter(robot)` returns the attached
+`AtomicSkillAdapter.plan(controls)` accepts the same single command as
+`ControlHub.command`. It returns `{planned, error}` without replacing the
+current motion. DexSim's `ControlHub.adapter(robot)` returns the attached
 adapter, so a session module can call it.
 
 A robot loaded from its own URDF needs no registry entry: leave out `robot_cfg`
@@ -228,9 +279,12 @@ With a `robot_cfg` or a factory, `gripper.joints` may be left out: the robot's
 | `pick_up` | `object` (session rigid-body path) and optionally `grasp_pose` (4x4 world), `grasp_offset` (4x4 object-to-end-effector) or `offset` (world shift of the default grasp) |
 | `place` | end-effector release `pose`, `poses` or `offset`, like `move_end_effector`; or `object` with `object_pose` (4x4 world pose of the held object), carried with the grasp `pick_up` recorded for it |
 | `move_held_object` | `object` with `object_pose`: carry the held object there, keeping the grasp |
-| `push_object` | `object` and `offset` (world shift on the table plane): the closed fingers push it along a straight line |
+| `push_object` | `object` and either `offset` (world shift on the table plane) or `object_pose`. The default motion strategy is `ik_interp`. |
+| `axis_align` | `object`, a required object-local `axis`, and a required world-frame `options.target_axis`. The gripper holds the object after alignment. |
 
-`{"skills": [...]}` plans several skills as one sequence. Each skill may carry
+Send separate commands for successive skills. For example, finish `pick` and
+check `outcome.grasped` before issuing `place`. A single move can still use
+multiple waypoints in `goal.poses` or `goal.targets`. Each skill may carry
 `options` (e.g. `lift_height`, `pre_grasp_distance`, `hand_interp_steps`) and
 `motion_policy` fields.
 

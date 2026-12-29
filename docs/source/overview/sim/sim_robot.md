@@ -49,7 +49,7 @@ solver, and its joint position target is initialized from measured state.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
-from embodichain.lab.sim.cfg import RenderCfg, RobotCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, RenderCfg, RobotCfg
 from embodichain.lab.sim.motion.solvers import PytorchSolverCfg
 
 urdf = "examples/sim/sensors/state/hinge.urdf"
@@ -70,7 +70,7 @@ cfg = RobotCfg(
 with SimulationManager(
     SimulationManagerCfg(
         headless=True,
-        device="cpu",
+        physics_cfg=NewtonPhysicsCfg(device="cpu"),
         render_cfg=RenderCfg(renderer="no-render"),
     )
 ) as sim:

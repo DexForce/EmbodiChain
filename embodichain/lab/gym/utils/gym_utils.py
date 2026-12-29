@@ -502,6 +502,21 @@ def _robot_cfg_from_dict(config: dict) -> RobotCfg:
     return RobotCfg.from_dict(robot_config)
 
 
+def _robot_declarations(declaration: dict) -> list[RobotCfg]:
+    """Use the same robots and mounted sensors for live and shared rollouts."""
+    if "robots" in declaration:
+        if (
+            set(declaration) != {"robots"}
+            or not isinstance(declaration["robots"], list)
+            or not declaration["robots"]
+        ):
+            raise ValueError(
+                "simulation.robots must be a nonempty list without inline robot fields"
+            )
+        return [_robot_cfg_from_dict(row) for row in declaration["robots"]]
+    return [_robot_cfg_from_dict(declaration)]
+
+
 def _collect_sensor_cfgs(
     robot_cfg: RobotCfg | None, sensors: Sequence[SensorCfg]
 ) -> list[SensorCfg]:
@@ -641,6 +656,7 @@ def _register_configured_rl(
             "visual_object",
             "rigid_object",
             "rigid_object_group",
+            "rigid_constraint",
             "articulation",
             "physics_config",
         )
@@ -686,6 +702,7 @@ def config_to_cfg(
     task_program_path_override: str | os.PathLike[str] | None = None,
     component_sources: Mapping[str, Mapping[str, object]] | None = None,
     evaluation_registry: PredicateRegistry | None = None,
+    default_headless: bool = False,
     _register_env: bool = True,
 ) -> "EmbodiedEnvCfg":
     """Parser configuration file into cfgs for env initialization.
@@ -715,6 +732,7 @@ def config_to_cfg(
         config (dict): The configuration dictionary containing an optional
             environment component plus an embodiment component or inline robot.
         evaluation_registry: Optional trusted registry for the selected rule library.
+        default_headless: Fallback when neither deployment nor component sets headless.
         _register_env: Internal preflight switch; False validates without registering.
         manager_modules (list): List of module paths for dataset, event, observation, and reward managers.
             If not provided, uses default module paths.
@@ -740,6 +758,7 @@ def config_to_cfg(
         ArticulationCfg,
         CableObjectCfg,
         DeformableAttachmentCfg,
+        RigidConstraintCfg,
         ParticleCurveDriveCfg,
         ParticleSeamReleaseCfg,
         LightCfg,
@@ -985,6 +1004,9 @@ def config_to_cfg(
     env_cfg.usd_scene = (
         UsdImportCfg.from_dict(config["usd_scene"]) if "usd_scene" in config else None
     )
+    # Resource exporters need the owner of relative references after component
+    # expansion. Keep this runtime metadata out of the saved deployment.
+    env_cfg.__env_owner_dir__ = component_resolution.env_owner_dir
     env_cfg._usd_scene_inventory = component_resolution.usd_scene_inventory
     env_cfg.enable_ground_plane = config.get("enable_ground_plane")
     if (
@@ -1022,7 +1044,7 @@ def config_to_cfg(
         startup_summary=config.get("startup_summary", "compact"),
         dexsim_startup_info=config.get("dexsim_startup_info", False),
         scene_node_capacity=config.get("scene_node_capacity"),
-        headless=config.get("headless", False),
+        headless=config.get("headless", default_headless),
         web=config.get("web", False),
         enable_entity_gizmo=config.get("enable_entity_gizmo", True),
         robot_ik_gizmo=config.get("robot_ik_gizmo", {}),
@@ -1037,10 +1059,12 @@ def config_to_cfg(
         ),
     )
 
-    env_cfg.robot = _robot_cfg_from_dict(config["robot"])
-    env_cfg.robot.enable_sensor = env_cfg.enable_sensor
-    if env_cfg.robot.source is not None:
-        resolve_asset_paths(env_cfg.robot)
+    robots = _robot_declarations(config["robot"])
+    for robot in robots:
+        robot.enable_sensor = env_cfg.enable_sensor
+        if getattr(robot, "source", None) is not None:
+            resolve_asset_paths(robot)
+    env_cfg.robot, *env_cfg.additional_robots = robots
 
     # Parse source-neutral expert trajectory settings owned by the environment.
     # Keep this under ``env`` so deployment configs do not duplicate runtime
@@ -1054,7 +1078,9 @@ def config_to_cfg(
 
     # parser sensor config
     env_cfg.sensor = [SensorCfg.from_dict(s) for s in config.get("sensor", [])]
-    _collect_sensor_cfgs(env_cfg.robot, env_cfg.sensor)
+    _collect_sensor_cfgs(
+        None, [*env_cfg.sensor, *(s for r in robots for s in getattr(r, "sensors", ()))]
+    )
 
     # parser light config
     if "light" in config:
@@ -1089,6 +1115,11 @@ def config_to_cfg(
         resolve_shape_paths(getattr(model, "shape", None))
         resolve_shape_paths(getattr(model, "visual_shape", None))
         env_cfg.deformable_object.append(deformable)
+    env_cfg.rigid_constraint = [
+        RigidConstraintCfg(**item) for item in config.get("rigid_constraint", ())
+    ]
+    for constraint in env_cfg.rigid_constraint:
+        constraint.validate()
     env_cfg.deformable_attachment = [
         DeformableAttachmentCfg(**item)
         for item in config.get("deformable_attachment", ())
@@ -2045,12 +2076,13 @@ def build_env_cfg_from_args(
                 ).resolve()
             )
         }
+    env_owner_dir = gym_config_source_path.parent
     if "environment" in gym_config:
         from embodichain.lab.gym.utils._component_composition import (
             _resolve_environment_component,
         )
 
-        gym_config = _resolve_environment_component(
+        gym_config, env_owner_dir = _resolve_environment_component(
             gym_config,
             base_dir=gym_config_source_path.parent,
             selected_backend=getattr(args, "physics", None),
@@ -2095,6 +2127,7 @@ def build_env_cfg_from_args(
             gym_config["collection"] = collection_config
         if real2sim_config is not None:
             gym_config["real2sim"] = real2sim_config
+    cfg.__env_owner_dir__ = env_owner_dir
     cfg.filter_visual_rand = args.filter_visual_rand
     cfg.filter_dataset_saving = args.filter_dataset_saving
     if getattr(args, "disable_sensor", False):
@@ -2369,12 +2402,16 @@ def init_rollout_buffer_from_config(
     # Parse sensor
     sensor_desc = {}
     if config.get("enable_sensor", True):
-        robot_cfg = _robot_cfg_from_dict(config["robot"]) if "robot" in config else None
+        robots = _robot_declarations(config["robot"]) if "robot" in config else []
+        independent = [
+            SensorCfg.from_dict({"sensor_type": "Camera", **s})
+            for s in config.get("sensor", [])
+        ]
         sensor_cfgs = _collect_sensor_cfgs(
-            robot_cfg,
+            None,
             [
-                SensorCfg.from_dict({"sensor_type": "Camera", **s})
-                for s in config.get("sensor", [])
+                *independent,
+                *(s for robot in robots for s in getattr(robot, "sensors", ())),
             ],
         )
         for sensor_cfg in sensor_cfgs:
@@ -2591,15 +2628,27 @@ def build_trajectory_buffer(
         return torch.zeros(*shape, dtype=torch.float32, device=device)
 
     states: dict = {}
-    states["robot"] = TensorDict(
-        {
-            "root_pose": _zeros(num_envs, max_steps, 7),
-            "qpos": _zeros(num_envs, max_steps, env.robot.dof),
-            "qvel": _zeros(num_envs, max_steps, env.robot.dof),
-        },
-        batch_size=[num_envs, max_steps],
-        device=device,
-    )
+
+    def robot_state(dof: int) -> TensorDict:
+        return TensorDict(
+            {
+                "root_pose": _zeros(num_envs, max_steps, 7),
+                "qpos": _zeros(num_envs, max_steps, dof),
+                "qvel": _zeros(num_envs, max_steps, dof),
+            },
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
+
+    session = getattr(env, "calibration", None)
+    if session is None:
+        states["robot"] = robot_state(env.robot.dof)
+    else:
+        states["robots"] = TensorDict(
+            {uid: robot_state(r.dof) for uid, r in session.robots.items()},
+            batch_size=[num_envs, max_steps],
+            device=device,
+        )
 
     art_items = {
         uid: art

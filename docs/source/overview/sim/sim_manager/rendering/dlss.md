@@ -61,9 +61,10 @@ Configure DLSS quality in a headless simulation:
 
 ```python
 from embodichain.lab.sim import SimulationManagerCfg
-from embodichain.lab.sim.cfg import DenoisingCfg, DLSSCfg, RenderCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg, DenoisingCfg, DLSSCfg, RenderCfg
 
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     headless=True,
     render_cfg=RenderCfg(
         renderer="hybrid",
@@ -79,6 +80,7 @@ Configure an OfflineRT window with an explicit internal resolution:
 
 ```python
 sim_config = SimulationManagerCfg(
+    physics_cfg=NewtonPhysicsCfg(),
     width=1920,
     height=1080,
     render_cfg=RenderCfg(

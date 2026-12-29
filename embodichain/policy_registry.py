@@ -882,7 +882,8 @@ def get_policy_spec(policy_id: str) -> PolicySpec:
         available = tuple(sorted(specs))
         raise ValueError(
             f"Unknown policy {policy_id!r}. Available policy IDs: {available}. "
-            "Install official policies with pip install 'embodichain[extensions]' "
+            "Install official policies with "
+            "'python -m pip install -e . -e ./extensions' from the repository root "
             "or register a custom policy spec."
         )
     return specs[policy_id]

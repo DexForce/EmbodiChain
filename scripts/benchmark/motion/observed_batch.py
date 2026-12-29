@@ -296,13 +296,15 @@ def main() -> None:
     finally:
         if was_gc:
             gc.enable()
-        save()
-        if serial_sim is not None:
-            serial_sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
-        if sim is not None:
-            sim.destroy(exit_process=False)
-            SimulationManager.flush_cleanup_queue()
+        try:
+            save()
+        finally:
+            try:
+                if serial_sim is not None:
+                    serial_sim.close()
+            finally:
+                if sim is not None:
+                    sim.close()
 
 
 if __name__ == "__main__":

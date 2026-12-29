@@ -111,6 +111,41 @@ def _measure_upright(pose, maximum_tilt):
     return tilt < maximum_tilt, torch.isfinite(pose).all(dim=(1, 2)), tilt
 
 
+def _measure_planar_parallel(pose, reference):
+    """Measure the undirected angle between local X axes projected onto world XY."""
+    import torch
+
+    a, b = pose[:, :2, 0], reference[:, :2, 0]
+    cross = a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]
+    dot = (a * b).sum(dim=-1)
+    angle = torch.rad2deg(torch.atan2(cross.abs(), dot.abs()))
+    valid = (
+        torch.isfinite(pose).all(dim=(1, 2))
+        & torch.isfinite(reference).all(dim=(1, 2))
+        & (torch.linalg.vector_norm(a, dim=-1) > 1e-6)
+        & (torch.linalg.vector_norm(b, dim=-1) > 1e-6)
+    )
+    return valid, angle
+
+
+def _measure_axial_insertion(pose, reference, tip, mouth):
+    """Measure tip engagement along the socket's negative X axis in its own frame."""
+    import torch
+
+    rotation = pose[:, :3, :3]
+    socket = reference[:, :3, :3]
+    offset = pose[:, :3, 3] - reference[:, :3, 3] + rotation @ pose.new_tensor(tip)
+    tip_in_socket = torch.bmm(socket.transpose(1, 2), offset.unsqueeze(-1)).squeeze(-1)
+    delta = pose.new_tensor(mouth) - tip_in_socket
+    radial = torch.linalg.vector_norm(delta[:, 1:], dim=-1)
+    cosine = (rotation[:, :, 0] * socket[:, :, 0]).sum(dim=-1)
+    angle = torch.rad2deg(torch.acos(cosine.clamp(-1, 1)))
+    valid = torch.isfinite(pose).all(dim=(1, 2)) & torch.isfinite(reference).all(
+        dim=(1, 2)
+    )
+    return valid, delta[:, 0], radial, angle
+
+
 def _speeds_within(linear, angular, linear_limit, angular_limit):
     return (linear <= linear_limit) & (angular <= angular_limit)
 

@@ -1,9 +1,6 @@
 program_id: robotwin_place_phone_stand
-instruction: There is a dark grey phone lying flat on the table slightly left of the middle, and a light orange
-  phone stand on the left side of the table, far from the robot, behind the phone and a little to its left. Use
-  the left arm only. Pick up the phone and put it on the phone stand so that the phone leans on the stand. Then
-  release it.
-targets: {}
+instruction: There is a dark grey phone lying flat on the table slightly left of the middle, and a light orange phone stand on the left side of the table, far from the robot, behind the phone and a little to its left. Use the left arm only. Pick up the phone and put it on the phone stand so that the phone leans on the stand.
+  Then release it.
 program:
 - segment: pick_phone
   steps:

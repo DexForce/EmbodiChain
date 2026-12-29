@@ -62,8 +62,7 @@ def test_registered_terrain_scanner_samples_headless_ground_and_static_cube() ->
         assert sensor.get_data()["shape_id"].tolist() == [[1], [1]]
         assert sensor.get_sample_metadata()["valid"].tolist() == [True, True]
     finally:
-        manager.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        manager.close()
 
 
 @pytest.mark.parametrize(
@@ -154,5 +153,4 @@ def test_dynamic_rays_observe_live_pose_and_separate_axial_depth(device: str) ->
             scene.cast(rays, rays, 3.0)
         assert not sensor.get_sample_metadata()["valid"].any()
     finally:
-        manager.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        manager.close()

@@ -100,6 +100,7 @@ from embodichain.lab.visualization.cli import (
 from embodichain.utils import set_seed
 from examples.sim.atomic_skill.dynamic_obstacle_recovery import _command_eef_positions
 from examples.sim.atomic_skill.support import (
+    _tutorial_physics_cfg,
     add_ur5_gripper_robot,
     create_toppra_motion_generator,
     create_tutorial_rigid_body_physics,
@@ -156,6 +157,7 @@ def _push_case(sim: SimulationManager) -> _PushScene:
                 mass=0.05,
                 dynamic_friction=0.97,
                 static_friction=0.99,
+                newton_contact=sim.is_newton_backend,
             ),
         )
     )
@@ -210,8 +212,10 @@ def _push_case(sim: SimulationManager) -> _PushScene:
         {"object": "cube", "target": "push_goal"},
         PushObjectOptions(
             hand_interp_steps=10,
-            contact_distance=0.033,
-            push_overshoot=0.008,
+            # Clear the near face while lowering the fingers, then close the
+            # gap during the planar part of the push.
+            contact_distance=0.050,
+            push_overshoot=0.010,
         ),
         {
             "push_goal": {
@@ -507,6 +511,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     set_seed(_SEED)
     sim = SimulationManager(
         SimulationManagerCfg(
+            physics_cfg=_tutorial_physics_cfg("newton"),
             headless=True,
             num_envs=1,
             device="cuda:0",

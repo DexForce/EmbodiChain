@@ -58,6 +58,8 @@ class _TorchExportGraph:
         source: Path | io.BytesIO,
         signature: TensorSignature,
         device: torch.device,
+        *,
+        compile: bool = False,
     ) -> None:
         # Only run decompositions when mutable ATen ops are present; forcing
         # run_decompositions({}) on already-functional symbolic-stride PT2
@@ -182,7 +184,14 @@ class _TorchExportGraph:
                             f"artifact range [{lower}, {upper}] for {stored!r}"
                         )
         self._output_names = output_names
-        self._module = module
+        if compile:
+            try:
+                import dexsim.utility  # noqa: F401
+            except ImportError:
+                pass
+            self._module = torch.compile(module, dynamic=True)
+        else:
+            self._module = module
 
     def __call__(
         self, inputs: Mapping[str, torch.Tensor], symbols: dict[str, int]

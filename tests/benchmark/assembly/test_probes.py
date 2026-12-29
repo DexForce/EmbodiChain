@@ -301,7 +301,6 @@ for task in tasks:
         results[task["key"]] = {"status": "failed", "error": traceback.format_exc()}
     finally:
         gc.collect()
-        SimulationManager.flush_cleanup_queue()
         teardown_newton_physics()
 Path(sys.argv[2]).write_text(json.dumps(results, allow_nan=False))
 """
@@ -326,7 +325,8 @@ def test_native_solver_family_retains_colliders_and_seats_a_peg(
     entry = _native_probe_batch[f"passive:{family}"]
     assert entry["status"] == "passed", entry.get("error", entry)
     result = entry["result"]
-    assert result["status"] == "unverified", result
+    assert result["status"] == "passed", result
+    assert result["metrics"]["overflow_count"] == 0
     assert result["newton_solver"] == family
     assert result["solver_diagnostics"]["solver_type"] == family
     assert result["metrics"]["finite"] is True

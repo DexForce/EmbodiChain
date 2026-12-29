@@ -7,11 +7,17 @@ including its floating base, standing pose and simulation PD drive defaults.
 
 ```python
 from embodichain.lab.sim import SimulationManager, SimulationManagerCfg
+from embodichain.lab.sim.cfg import NewtonPhysicsCfg
 from embodichain.extensions.robots import MicroDuckCfg
 
-sim = SimulationManager(SimulationManagerCfg(headless=True, num_envs=1))
-cfg = MicroDuckCfg.from_dict({})
-robot = sim.add_robot(cfg=cfg)
+sim_cfg = SimulationManagerCfg(
+    headless=True, physics_cfg=NewtonPhysicsCfg(device="cpu")
+)
+with SimulationManager(sim_cfg) as sim:
+    cfg = MicroDuckCfg.from_dict({})
+    robot = sim.add_robot(cfg=cfg)
+    sim.prepare()
+    print(robot.joint_names)
 ```
 
 The catalog ID is also accepted by the shared preview command:

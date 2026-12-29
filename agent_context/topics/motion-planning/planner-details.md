@@ -227,33 +227,46 @@ External providers use the public imports `embodichain.planner_registry` and
 Missing providers fail explicitly. The old flat observation and policy loader
 are removed; no v1 artifact compatibility is promised.
 
-The official `embodichain-extensions` wheel registers `nmg` through the
+The local `extensions/` project registers `nmg` through the
 `embodichain.neural_providers` entry point group in `extensions/pyproject.toml`.
 Explicit `register_neural_provider()` registrations take precedence. Discovery
 reads metadata and only loads the requested factory. Install both editable
 projects after changing entry points. The core SDK keeps the protocol and
 generic graph executor. `embodichain.extensions.models.policy.nmg` owns the
 model, bundle and factory. It accepts `pretrained` identifiers
-(`franka`, `piper`) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+(`franka`, `piper`, `ur5`, `tianji_left` for v3, `franka_v2` and `piper_v2`
+for the earlier exports) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
 Its `PRETRAINED_BUNDLES` and read-only `get_cached_bundle_path()` avoid loading
 Torch or starting downloads. The extension owns the repository ID, revisions,
 checksums and `download_pretrained_bundle()`. Preparation and model loading
-share the same verified cache. The NMG provider is `NeuralMotionGenerator`.
+share the same verified cache. The v2 names retain their original cache
+directories under the unversioned robot name and pinned revision.
+The NMG provider is `NeuralMotionGenerator`.
 Dynamic `step()` accepts one target per row at each tick and carries explicit
-`NMGState` across calls.
+`NMGState` across calls. With `sample_dt` dividing the control period it
+also returns paired position and velocity samples for (0, control_dt].
+The state carries the last drive target across observations. Measured
+velocity feeds the policy and integration while consecutive velocity
+references remain acceleration-limited from the last command. The host sends
+one pair per physics step and resets the reference on a drive reset.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
-progress, paired waits and deadlines locally. Both paths reuse the graph and
+progress, paired waits and deadlines locally. An early arm resumes tracking
+if it leaves tolerance. Release requires current readiness across the group,
+independent of first-arrival bookkeeping. Both paths reuse the graph and
 second-order integration. A standalone PT2 executor follows PyTorch grad mode
 with frozen weights. The model and planner require `enable_grad=True` for input
 gradients and still respect `torch.no_grad()`. Goal switches, active constraints
 and sample counts remain discrete. See the [NMG guide](../../../docs/source/resources/models/policy/nmg.md).
 
 EC's facade owns world/reference transforms, TCP transforms and joint/scene-row
-mapping. A position-only target cannot imply orientation for a translated TCP;
+mapping. `NeuralSceneBinding.reference_offset` inserts a fixed local mount
+between the scene link and model reference offset for both goals and FK.
+Robot presets own mount geometry, e.g. `TianjiMarvinCfg.left_arm_policy_bindings()`.
+A position-only target cannot imply orientation for a translated TCP;
 the scene boundary rejects that ambiguity.
 
 `scene_transforms(control_part)` returns owned policy-from-world matrices for
@@ -278,8 +291,14 @@ The official NMG provider defaults to retiming. It uses an empty trajectory
 constraints mapping to select per-joint model defaults for unspecified limits.
 The planner reorders those defaults into scene order. Request and provider
 limits already use scene order and intersect valid Robot speed caps. These
-bounds apply after rollout. Explicit `trajectory.constraints=None` without
-request constraints selects nominal timing, including raw benchmark rows.
+bounds apply to retiming alone by default. On providers advertising
+`supports_policy_limits`, `NeuralPlanOptions.apply_limits_to_policy=True`
+also packs the resolved positive symmetric limits into model joint order
+for the selected part's rollout. NMG uses the same limits in the graph and
+integrator. Direct `step()` and `rollout()` accept per-call `velocity_limit`
+and `acceleration_limit` in model order and fall back to bundle defaults.
+Explicit `trajectory.constraints=None` without request constraints or policy
+opt-in selects nominal timing, including raw benchmark rows.
 Other providers retain their own defaults.
 `policy_rollout_positions`/`policy_rollout_lengths` retain initial point and
 valid raw prefixes. `policy_waypoint_indices` identifies individual first
@@ -330,7 +349,7 @@ then times the joint path. Joint targets supply their requested joint values;
 Cartesian reference joint solutions never seed the solve. Historical homogeneous
 Joint/FullPose routes retain their existing behavior. Validate component masking,
 mixed order and real Franka adapter calls in
-`tests/benchmark/motion_generation/test_constraint_sequences.py`.
+`tests/benchmark/motion_generation/test_motion_generation_benchmark.py`.
 
 The supported backend is cuRobo V2-Fast (0.9+). `CuroboPlannerCfg` selects
 RRT or PRM initialization and enables/disables fixed-path TimeOpt; direct seeds

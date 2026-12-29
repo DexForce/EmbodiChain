@@ -55,6 +55,8 @@ class NeuralModelSpec:
     batch_size_range: tuple[int, int | None] | None = None
     velocity_limit_rad_s: tuple[float, ...] | None = None
     acceleration_limit_rad_s2: tuple[float, ...] | None = None
+    supports_policy_limits: bool = False
+    """Whether the provider accepts joint limits during the rollout."""
 
     def __post_init__(self) -> None:
         import math
@@ -94,11 +96,17 @@ class NeuralModelSpec:
 
 @dataclass(frozen=True)
 class NeuralSceneBinding:
-    """Explicit scene names in model order; omitted fields use model names exactly."""
+    """Map one control part to the model's joint order and reference frame.
+
+    Omitted names use the model names. The optional fixed reference offset
+    follows the scene link pose and precedes the model's reference offset.
+    """
 
     joint_names: tuple[str, ...] | None = None
     reference_link: str | None = None
     tcp_link: str | None = None
+    reference_offset: tuple[float, ...] | None = None
+    """Local translation in metres and unit quaternion (xyz, xyzw). None means identity."""
 
     def __post_init__(self) -> None:
         if self.joint_names is not None:
@@ -114,6 +122,24 @@ class NeuralSceneBinding:
             value = getattr(self, field_name)
             if value is not None and (not isinstance(value, str) or not value):
                 raise ValueError(f"binding {field_name} must be a nonempty name")
+        if self.reference_offset is not None:
+            import math
+            from numbers import Real
+
+            offset = self.reference_offset
+            if (
+                not isinstance(offset, (tuple, list))
+                or len(offset) != 7
+                or not all(
+                    isinstance(v, Real) and not isinstance(v, bool) and math.isfinite(v)
+                    for v in offset
+                )
+                or not math.isclose(math.hypot(*offset[3:]), 1.0, abs_tol=1e-5)
+            ):
+                raise ValueError(
+                    "binding reference_offset must contain finite xyz and a unit xyzw quaternion"
+                )
+            object.__setattr__(self, "reference_offset", tuple(map(float, offset)))
 
 
 @dataclass(frozen=True)
@@ -148,6 +174,8 @@ class NeuralPlanRequest:
     Groups partition packed rows for synchronized goal boundaries. The FK
     callable returns [B,4,4] TCP transforms in each row's policy reference frame.
     Goal masks have [B,K,3] columns position, orientation, controlled joints.
+    Optional policy limits are positive magnitudes in model joint order,
+    shaped [B,J] in rad/s and rad/s², with the same row map as initial_q.
     """
 
     initial_q: torch.Tensor
@@ -159,6 +187,8 @@ class NeuralPlanRequest:
     row_map: tuple[tuple[str, int], ...]
     groups: tuple[tuple[int, ...], ...]
     forward_kinematics: Callable[[torch.Tensor], torch.Tensor]
+    velocity_limit: torch.Tensor | None = None
+    acceleration_limit: torch.Tensor | None = None
 
 
 @dataclass(frozen=True)

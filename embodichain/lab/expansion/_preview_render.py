@@ -437,5 +437,4 @@ def native_renderer(
     finally:
         if publisher is not None:
             publisher.close()
-        sim.destroy(exit_process=False)
-        SimulationManager.flush_cleanup_queue()
+        sim.close()

@@ -32,24 +32,12 @@ Examples:
 
 ### File Header
 
-Every benchmark file **must** begin with the Apache 2.0 copyright header followed by a module-level docstring:
+Start new benchmarks with the [default Apache-2.0 header](../../../CONTRIBUTING.md#licensing-contributions)
+using the creation year, followed by a module-level docstring. Preserve existing headers.
 
 ```python
-# ----------------------------------------------------------------------------
-# Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-# ----------------------------------------------------------------------------
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 
 """One-line summary of what this benchmark measures.
 

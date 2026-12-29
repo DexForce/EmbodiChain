@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
+import json
 import threading
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
@@ -38,6 +40,7 @@ try:
         LEROBOT_AVAILABLE,
     )
 
+    from embodichain.lab.gym.envs.managers.datasets import LeRobotRecorder
     from embodichain.data.enum import LeRobotKey
 
 except ImportError:
@@ -583,3 +586,71 @@ class TestAsyncLeRobotRecorder:
 
         with pytest.raises(RuntimeError, match="already finalized"):
             recorder(env, env_ids=torch.tensor([0]))
+
+
+@pytest.mark.skipif(not LEROBOT_AVAILABLE, reason="LeRobot not installed")
+@pytest.mark.parametrize("synchronous", [True, False])
+def test_calibration_follows_interleaved_episode_snapshots(
+    tmp_path: Path, synchronous: bool
+) -> None:
+    """The sidecar must match the frozen actions even after buffer and sample reuse."""
+    import pyarrow.parquet as pq
+    from embodichain.lab.gym.envs.managers.cfg import DatasetFunctorCfg
+
+    env = _MockEnv(num_envs=2, steps=2)
+    recorder_type = LeRobotRecorder if synchronous else AsyncLeRobotRecorder
+    cfg = DatasetFunctorCfg(
+        func=recorder_type,
+        params={
+            "save_path": str(tmp_path),
+            "instruction": {"lang": "reach"},
+            "robot_meta": {"robot_type": "multi"},
+            "extra": {"calibration": {"sample_id": "stale"}},
+            "image_writer_threads": 0,
+        },
+    )
+    recorder = recorder_type(cfg, env)
+    release = threading.Event()
+    persist = recorder._persist_episode_payload
+
+    def delayed_save(*args, **kwargs) -> bool:
+        assert release.wait(timeout=10)
+        return persist(*args, **kwargs)
+
+    if not synchronous:
+        recorder._persist_episode_payload = delayed_save
+    env.episode_metadata["calibration"] = {}
+    try:
+        for sample, row in enumerate((1, 0, 1), start=1):
+            length = 1 if sample == 1 else 2
+            env.rollout_buffer["valid"][row, 1] = length == 2
+            env.episode_metadata["segments"][0]["end_step"] = length
+            env.rollout_buffer["actions"][row].fill_(sample)
+            live = env.episode_metadata["calibration"]
+            live.update(sample_id=str(sample), env_id=row, draw=[float(sample)])
+            recorder(env, env_ids=torch.tensor([row]))
+            live["draw"][0] = -1.0
+            env.rollout_buffer["actions"][row].zero_()
+    finally:
+        release.set()
+        recorder.finalize()
+    path = recorder.dataset_full_path / "meta/embodichain_episodes.jsonl"
+    episodes = [
+        json.loads(line)["calibration"] for line in path.read_text().splitlines()
+    ]
+    assert episodes == [
+        {"sample_id": str(i), "env_id": row, "draw": [float(i)]}
+        for i, row in enumerate((1, 0, 1), start=1)
+    ]
+    frames = pq.read_table(
+        recorder.dataset_full_path / "data",
+        columns=["episode_index", LeRobotKey.ACTION.value],
+    ).sort_by("episode_index")
+    assert frames["episode_index"].to_pylist() == [0, 1, 1, 2, 2]
+    assert [a[0] for a in frames[LeRobotKey.ACTION.value].to_pylist()] == [
+        1.0,
+        2.0,
+        2.0,
+        3.0,
+        3.0,
+    ]

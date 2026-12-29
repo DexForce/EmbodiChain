@@ -11,8 +11,11 @@ behavior. The original Python-owned task route remains available.
 
 Use an ordinary inline Gym configuration, or select existing physical environment
 and embodiment components. Keep exactly one file-owned physics backend. Add a
-root `rl_task` mapping; it cannot coexist with `task_program` in one deployment.
-Task Program adapters and acceptance remain separate from RL outcomes.
+root `rl_task` mapping. Expert Task Program execution excludes `rl_task`.
+A deployment with `task_program.execution: policy` instead requires `rl_task`
+and policy ownership of the declared resources. See
+{doc}`/overview/task_program/deployment` for the stage contract and
+{doc}`/overview/gym/termination_functors` for the outcome masks.
 Existing `env.actions`, `env.observations`, `env.rewards` and `env.events` retain
 their current manager contracts and ownership rules.
 
@@ -54,10 +57,11 @@ Declare virtual target poses with the existing `randomize_target_pose` event in
 episode are outside this initial replay contract. Missing or malformed targets
 fail after reset events, before returning the initial observation.
 
-`TerminationManager.compute()` runs once after physics and interval events,
-with the host's time-limit mask for that transition. Observations, rewards,
-Gym termination flags and episode metadata consume the same cache; recording
-does not alter acceptance. The environment owns step timing, reset targets and
+`TerminationManager.compute()` runs once per control step with the host's
+time-limit mask. Ordinary configured RL evaluates conditions after interval
+events. Policy Task Programs and composed rewards first acquire the
+observation frame. Info, rewards, Gym flags and episode metadata use the same
+outcome cache. Recording does not alter acceptance. The environment owns step timing, reset targets and
 replay context. The manager owns condition execution, aggregation and selected
 row reset. Queries of info, evaluation and final task success return owned values.
 `ignore_terminations` suppresses Gym termination flags while preserving measured

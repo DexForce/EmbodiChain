@@ -22,7 +22,6 @@ from copy import deepcopy
 import gc
 import json
 from pathlib import Path
-import queue
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -407,7 +406,9 @@ def fake_simulation(monkeypatch, robot_asset):
     )
     controller = SimpleNamespace(update=lambda: events.append("joint"))
 
-    class Manager:
+    monkeypatch.setattr(sim_manager.SimulationManager, "_instances", {})
+
+    class Manager(sim_manager.SimulationManager):
         def __init__(self, cfg):
             events.append("create")
             captured["sim_cfg"] = cfg
@@ -441,13 +442,9 @@ def fake_simulation(monkeypatch, robot_asset):
             assert step == 1
             events.append("physics")
 
-        def destroy(self, *, exit_process):
-            assert exit_process is False
-            events.append("destroy")
-
-        @staticmethod
-        def flush_cleanup_queue():
-            events.append("flush")
+        def close(self):
+            self._unregister()
+            events.append("close")
 
     def setup(sim, assets, args, *, follow_external_targets=False):
         captured["follow"] = follow_external_targets
@@ -487,7 +484,7 @@ def test_viewer_setup_steps_and_cleanup_are_ordered(fake_simulation, mode) -> No
         assert captured["follow"] is True
         assert events.count("joint") == 2
     assert events.count("physics") == 2
-    assert events[-2:] == ["destroy", "flush"]
+    assert events[-1] == "close"
 
 
 def test_headless_check_does_not_step_and_gizmo_can_be_disabled(
@@ -498,11 +495,11 @@ def test_headless_check_does_not_step_and_gizmo_can_be_disabled(
     assert captured["sim_cfg"].robot_ik_gizmo is None
     assert captured["follow"] is False
     assert "physics" not in events and "window" not in events
-    assert events[-2:] == ["destroy", "flush"]
+    assert events[-1] == "close"
 
 
 @pytest.mark.parametrize("stage", ["add_robot", "prepare", "update", "open_window"])
-def test_loading_or_update_failure_still_destroys_and_flushes(
+def test_loading_or_update_failure_still_closes(
     fake_simulation, monkeypatch, stage
 ) -> None:
     events, _captured, manager = fake_simulation
@@ -515,10 +512,10 @@ def test_loading_or_update_failure_still_destroys_and_flushes(
     with pytest.raises(RuntimeError) as error:
         preview_robot.main(_args("--robot", "ur5", "--max-steps", "1"))
     assert error.value is original
-    assert events[-2:] == ["destroy", "flush"]
+    assert events[-1] == "close"
 
 
-def test_unwound_native_views_are_released_before_deferred_cleanup(
+def test_unwound_native_views_are_released_before_close(
     fake_simulation, monkeypatch
 ) -> None:
     _events, _captured, manager = fake_simulation
@@ -538,12 +535,12 @@ def test_unwound_native_views_are_released_before_deferred_cleanup(
         except ValueError as cause:
             raise RuntimeError("native failure") from cause
 
-    def flush():
+    def close(self):
         gc.collect()
         assert views[0]() is None
 
     monkeypatch.setattr(preview_robot, "_run_simulation", fail)
-    monkeypatch.setattr(manager, "flush_cleanup_queue", flush)
+    monkeypatch.setattr(manager, "close", close)
     with pytest.raises(RuntimeError, match="native failure"):
         preview_robot.main(_args("--robot", "ur5"))
 
@@ -555,7 +552,7 @@ def test_unwound_native_views_are_released_before_deferred_cleanup(
 def test_constructor_failure_releases_only_the_preview_world(
     monkeypatch: pytest.MonkeyPatch, robot_asset: Path, stage: str
 ) -> None:
-    """The real constructor queues its partial state before unwinding."""
+    """The real constructor rolls back its own partial state before unwinding."""
     from dexsim.types import Renderer
     from embodichain.lab.sim import sim_manager
     from embodichain.lab.sim.cfg import RobotCfg
@@ -565,9 +562,7 @@ def test_constructor_failure_releases_only_the_preview_world(
     live = SimpleNamespace(_world=MagicMock())
     replacement = SimpleNamespace(_world=MagicMock())
     instances = {0: live}
-    cleanup_queue = queue.Queue()
     monkeypatch.setattr(manager, "_instances", instances)
-    monkeypatch.setattr(manager, "_cleanup_queue", cleanup_queue)
     monkeypatch.setattr(manager, "_initialized_process_renderer", False)
     monkeypatch.setattr(manager, "has_native_renderer", property(lambda self: False))
     monkeypatch.setattr(sim_manager.os, "makedirs", lambda *args, **kwargs: None)
@@ -639,7 +634,6 @@ def test_constructor_failure_releases_only_the_preview_world(
     assert instances == (
         {0: live, 1: replacement} if stage == "registry_reassignment" else {0: live}
     )
-    assert cleanup_queue.empty()
     live._world.quit.assert_not_called()
     replacement._world.quit.assert_not_called()
     manager.wait_scene_destruction.assert_not_called()
@@ -665,16 +659,17 @@ def test_cleanup_error_does_not_replace_original_runtime_error(
     def fail_loading(self):
         raise original
 
-    def fail_destroy(self, *, exit_process):
-        events.append("destroy-failed")
+    def fail_close(self):
+        events.append("close-failed")
         raise RuntimeError("cleanup failed")
 
     monkeypatch.setattr(manager, "prepare", fail_loading)
-    monkeypatch.setattr(manager, "destroy", fail_destroy)
+    monkeypatch.setattr(manager, "close", fail_close)
     with pytest.raises(RuntimeError) as error:
         preview_robot.main(_args("--robot", "ur5"))
     assert error.value is original
-    assert events[-2:] == ["destroy-failed", "flush"]
+    assert events[-1] == "close-failed"
+    assert "cleanup failed" in original.__notes__[0]
 
 
 def test_interrupted_preview_still_releases_its_world(
@@ -687,7 +682,7 @@ def test_interrupted_preview_still_releases_its_world(
 
     monkeypatch.setattr(manager, "update", interrupt)
     preview_robot.main(_args("--robot", "ur5"))
-    assert events[-2:] == ["destroy", "flush"]
+    assert events[-1] == "close"
 
 
 @pytest.mark.parametrize(
