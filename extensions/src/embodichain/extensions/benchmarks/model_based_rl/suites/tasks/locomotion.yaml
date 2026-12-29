@@ -1,0 +1,22 @@
+# Locomotion tasks for the Model-Based RL benchmark (`dynamics` track).
+tasks:
+  diff_quadruped:
+    env_id: DiffQuadrupedTrack-v1
+    family: locomotion
+    track: dynamics
+    ownership: official_task
+    config_dir: embodichain/extensions/tasks/configs/tasks/locomotion/velocity/diff_quadruped
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: forward_velocity_tracking
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Quadruped stays upright without falling and tracks the 1.2 m/s forward velocity command.
+    specialist_metrics: [vx, ep_mean_vx, height]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only]
+    grad_tags: [early_termination, multi_point_contact]
+    isaac_reference_id: Isaac-Velocity-Flat-UnitreeGo2
+    notes: Official 18-DOF articulated quadruped velocity-tracking demonstration task referenced from embodichain.extensions.tasks.

@@ -7893,81 +7893,223 @@ dragging a free box to randomized 2D goals.
 .. autoclass:: ForceSlideEnv
    :members:
 
-Differentiable peg-in-hole insertion task
------------------------------------------
+Model-Based RL benchmark suite
+==============================
 
-.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_peg_insert
+Standardized Model-Based RL benchmark package covering the differentiable
+physics solver (``dynamics``), learned neural dynamics (``ndm``), and
+kinematics transition tracks against model-free baselines across five task
+families and seven metric categories.
 
-A 6-DOF compliant impedance wrist peg-in-hole insertion task on DexUni MuJoCo
-analytic adjoints with tight 4 mm wall clearance and per-world static mocap
-root and socket wall geometry.
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl
+
+.. autosummary::
+
+   BenchmarkReport
+   CriterionSpec
+   EfficiencySummary
+   FidelityRecord
+   GradientAuditRecord
+   METHOD_REGISTRY
+   MethodSpec
+   RobustnessRecord
+   RunProvenance
+   RunRecord
+   SCHEMA_VERSION
+   StabilitySummary
+   SuiteSpec
+   TaskSpec
+   ThroughputRecord
+   ValidationIssue
+   aggregate_records
+   format_markdown_report
+   list_suites
+   load_suite
+   load_task_registry
+   resolve_agent_config
+   resolve_method
+   resolve_task_config_dir
+   run_benchmark_suite
+   validate_suite
+   validate_task_contract
+   write_report_bundle
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.contracts
+
+.. autosummary::
+
+   BenchmarkReport
+   ContactStratum
+   CriterionKind
+   CriterionSpec
+   EfficiencySummary
+   FidelityRecord
+   GradientAuditRecord
+   GradientStratumSummary
+   MethodFamily
+   MethodRole
+   MethodSpec
+   RobustnessRecord
+   RunProvenance
+   RunRecord
+   RunStatus
+   RuntimeBackend
+   SCHEMA_VERSION
+   SelectionProtocol
+   StabilitySummary
+   SuiteSpec
+   SuiteTier
+   TaskFamily
+   TaskOwnership
+   TaskSpec
+   ThroughputRecord
+   TransitionTrack
+   VALID_METHOD_FAMILIES
+   VALID_RUN_STATUSES
+   VALID_RUNTIME_BACKENDS
+   VALID_SELECTION_PROTOCOLS
+   VALID_TASK_FAMILIES
+   VALID_TRANSITION_TRACKS
+   json_safe
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.registry
+
+.. autosummary::
+
+   METHOD_REGISTRY
+   list_suites
+   load_suite
+   load_task_registry
+   resolve_agent_config
+   resolve_method
+   resolve_task_config_dir
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators
+
+.. autosummary::
+
+   audit_task_gradients
+   bootstrap_paired_difference
+   build_mass_friction_perturbation_grid
+   build_physics_corner_grid
+   build_unrun_fidelity_record
+   classify_contact_stratum
+   compute_efficiency_summary
+   compute_stability_summary
+   evaluate_policy_checkpoint
+   measure_task_throughput
+   rescore_episode_traces
+   summarize_ood_regimes
+   summarize_robustness_regimes
+   trapezoidal_auc
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency
+
+.. autosummary::
+
+   bootstrap_paired_difference
+   compute_efficiency_summary
+   compute_stability_summary
+   trapezoidal_auc
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.fidelity
+
+.. autosummary::
+
+   build_unrun_fidelity_record
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.gradient
+
+.. autosummary::
+
+   audit_task_gradients
+   classify_contact_stratum
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.robustness
+
+.. autosummary::
+
+   build_mass_friction_perturbation_grid
+   build_physics_corner_grid
+   summarize_ood_regimes
+   summarize_robustness_regimes
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.task_eval
+
+.. autosummary::
+
+   evaluate_policy_checkpoint
+   rescore_episode_traces
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.throughput
+
+.. autosummary::
+
+   measure_task_throughput
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.reporting
+
+.. autosummary::
+
+   aggregate_records
+   format_markdown_report
+   write_report_bundle
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.runner
+
+.. autosummary::
+
+   collect_environment_metadata
+   compute_run_fingerprint
+   run_benchmark_suite
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.validation
+
+.. autosummary::
+
+   ValidationIssue
+   validate_suite
+   validate_task_contract
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.cli
+
+.. autosummary::
+
+   build_parser
+   main
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks
+
+.. autosummary::
+
+   register_tasks
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert
 
 .. autosummary::
 
    DiffPegInsertEnv
 
-.. autoclass:: DiffPegInsertEnv
-   :members:
-
-Differentiable in-hand dexterous cube rotation task
----------------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.dexterous.diff_inhand_cube
-
-A 16-DOF palm-up four-finger dexterous hand continuous +Z cube reorientation
-task differentiated through multi-finger rigid contact dynamics on DexUni
-MuJoCo analytic adjoints.
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
 
 .. autosummary::
 
    DiffDexInHandCubeEnv
 
-.. autoclass:: DiffDexInHandCubeEnv
-   :members:
-
-Differentiable bimanual parcel flip task
-----------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_bimanual_flip
-
-A 14-DOF dual-arm Piper bimanual manipulation task that flips a flat parcel
-by 180 degrees and transports it to a +y outfeed target on DexUni MuJoCo
-analytic adjoints.
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
 
 .. autosummary::
 
    DiffBimanualFlipEnv
 
-.. autoclass:: DiffBimanualFlipEnv
-   :members:
-
-Differentiable CartPole balance task
-------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.classic_control.diff_cartpole
-
-A force-controlled CartPole balancing task ported from the Isaac Lab v3
-formulation onto managed DexUni MuJoCo analytic adjoints.
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole
 
 .. autosummary::
 
    DiffCartPoleEnv
 
-.. autoclass:: DiffCartPoleEnv
-   :members:
-
-Differentiable OpenArm drawer-opening task
-------------------------------------------
-
-.. currentmodule:: embodichain.extensions.tasks.manipulation.diff_openarm_drawer
-
-A 7-DOF OpenArm and parallel-gripper drawer-opening task against a 4-DOF
-Sektion cabinet differentiated through contact dynamics on DexUni MuJoCo
-analytic adjoints.
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
 
 .. autosummary::
 
    DiffOpenArmDrawerEnv
-
-.. autoclass:: DiffOpenArmDrawerEnv
-   :members:

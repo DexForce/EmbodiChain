@@ -591,6 +591,7 @@ topics:
   - embodichain/lab/gym/envs/differentiable_env.py
   - embodichain/lab/differentiation.py
   - extensions/src/embodichain/extensions/tasks/classic_control/differentiable_hover.py
+  - extensions/src/embodichain/extensions/benchmarks/model_based_rl/
   - embodichain/lab/sim/cfg/simulation.py
   - embodichain/lab/sim/cfg/physics.py
   - embodichain/lab/sim/diff/

@@ -28,6 +28,7 @@ import pytest
 import torch
 import yaml
 
+from embodichain.extensions.benchmarks.model_based_rl.tasks import register_tasks
 from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
 from embodichain.lab.gym.utils.registration import (
     build_env,
@@ -57,62 +58,90 @@ TASKS_ROOT = (
     / "configs"
     / "tasks"
 )
+BENCHMARK_TASKS_ROOT = (
+    Path(__file__).resolve().parents[4]
+    / "extensions"
+    / "src"
+    / "embodichain"
+    / "extensions"
+    / "benchmarks"
+    / "model_based_rl"
+    / "tasks"
+    / "configs"
+)
 
 TASK_CONFIGS = (
     (
         "ForceSlide-v1",
         TASKS_ROOT / "manipulation" / "force_slide",
         ("shac", "ahac", "ppo", "grad_advdr"),
+        True,
     ),
     (
         "DiffQuadrupedTrack-v1",
         TASKS_ROOT / "locomotion" / "velocity" / "diff_quadruped",
         ("shac", "ahac", "ppo"),
+        True,
     ),
     (
         "DiffPegInsert-v1",
-        TASKS_ROOT / "manipulation" / "diff_peg_insert",
+        BENCHMARK_TASKS_ROOT / "assembly" / "diff_peg_insert",
         ("shac", "ahac", "ppo"),
+        False,
     ),
     (
         "DiffDexInHandCube-v1",
-        TASKS_ROOT / "manipulation" / "dexterous" / "diff_inhand_cube",
+        BENCHMARK_TASKS_ROOT / "free_object_manipulation" / "diff_inhand_cube",
         ("shac", "ahac", "ppo"),
+        False,
     ),
     (
         "DiffBimanualFlip-v1",
-        TASKS_ROOT / "manipulation" / "diff_bimanual_flip",
+        BENCHMARK_TASKS_ROOT / "free_object_manipulation" / "diff_bimanual_flip",
         ("shac", "ahac", "ppo"),
+        False,
     ),
     (
         "DiffCartPole-v1",
-        TASKS_ROOT / "classic_control" / "diff_cartpole",
+        BENCHMARK_TASKS_ROOT / "balance_flight" / "diff_cartpole",
         ("shac", "ahac", "ppo"),
+        False,
     ),
     (
         "DiffOpenArmDrawer-v1",
-        TASKS_ROOT / "manipulation" / "diff_openarm_drawer",
+        BENCHMARK_TASKS_ROOT / "articulated_manipulation" / "diff_openarm_drawer",
         ("shac", "ahac", "ppo"),
+        False,
     ),
 )
 
 
-@pytest.mark.parametrize(("env_id", "task_dir", "expected_agents"), TASK_CONFIGS)
+@pytest.mark.parametrize(
+    ("env_id", "task_dir", "expected_agents", "has_catalog"), TASK_CONFIGS
+)
 def test_standard_diff_mujoco_task_configs_and_agents_validate(
     env_id: str,
     task_dir: Path,
     expected_agents: tuple[str, ...],
+    has_catalog: bool,
 ) -> None:
-    """Verify registration, catalog, strict Gym decoding, and paired train-rl agent configs."""
+    """Verify registration, strict Gym decoding, and paired train-rl agent configs."""
     discover_task_packages()
     execute_init_hooks()
+    register_tasks()
 
     spec = get_env_spec(env_id)
     assert spec.supports_rl is True
 
     env_yaml = task_dir / "env.yaml"
-    catalog = yaml.safe_load((task_dir / "catalog.yaml").read_text())
-    assert catalog["deployments"][catalog["default_deployment"]]["config"] == "env.yaml"
+    if has_catalog:
+        catalog = yaml.safe_load((task_dir / "catalog.yaml").read_text())
+        assert (
+            catalog["deployments"][catalog["default_deployment"]]["config"]
+            == "env.yaml"
+        )
+    else:
+        assert not (task_dir / "catalog.yaml").exists()
 
     raw_env = yaml.safe_load(env_yaml.read_text())
     env_cfg = config_to_cfg(
@@ -160,14 +189,18 @@ def test_standard_diff_mujoco_task_configs_and_agents_validate(
 @pytest.mark.gpu
 @pytest.mark.subprocess_sim
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable.")
-@pytest.mark.parametrize(("env_id", "task_dir", "_agents"), TASK_CONFIGS)
+@pytest.mark.parametrize(
+    ("env_id", "task_dir", "_agents", "_has_catalog"), TASK_CONFIGS
+)
 def test_standard_diff_mujoco_task_fd_parity_and_ppo_gpu(
     env_id: str,
     task_dir: Path,
     _agents: tuple[str, ...],
+    _has_catalog: bool,
     tmp_path: Path,
 ) -> None:
     """Run GPU FD/CG-SHAC/PPO checks in a fresh process so NoRender never clashes with a shard's native renderer."""
+    del _agents, _has_catalog
     result = subprocess.run(
         [
             sys.executable,
@@ -196,6 +229,7 @@ def _exercise_standard_diff_mujoco_task_gpu(
 
     discover_task_packages()
     execute_init_hooks()
+    register_tasks()
 
     env_yaml = task_dir / "env.yaml"
     raw_env = yaml.safe_load(env_yaml.read_text())
@@ -240,6 +274,36 @@ def _exercise_standard_diff_mujoco_task_gpu(
         fd = (_eval_at(eps) - _eval_at(-eps)) / (2.0 * eps)
         ana = float((grad_ana * direction).sum().item())
         assert abs(ana - fd) / max(abs(fd), 1.0e-6) < 1.0e-2
+
+        # 1b. Action-bound clamping invariance: out-of-range PPO samples (+/-2.0)
+        # must map identically to the declared [-1, 1] box boundary.
+        with torch.no_grad():
+            env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+            obs_one, rew_one, _, _, _ = env.step(
+                torch.ones((8, act_dim), device=device)
+            )
+            env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+            obs_two, rew_two, _, _, _ = env.step(
+                torch.full((8, act_dim), 2.0, device=device)
+            )
+            torch.testing.assert_close(obs_two, obs_one, atol=1.0e-5, rtol=1.0e-5)
+            torch.testing.assert_close(rew_two, rew_one, atol=1.0e-5, rtol=1.0e-5)
+
+        # 1c. DiffOpenArmDrawer-v1 must score a drawer held at its 0.30 m stop as success.
+        if env_id == "DiffOpenArmDrawer-v1":
+            with torch.no_grad():
+                view = env.dynamics_view
+                st_open = view.empty_mujoco_state()
+                st_open[:, env._arm_qadr] = env._home
+                st_open[:, env._drawer_qadr] = env.DRAWER_TRAVEL
+                func_open = env._functional_state_from_mujoco(st_open)
+                _, _, _, _, open_info = env._evaluate_transition(
+                    func_open,
+                    torch.zeros((8, act_dim), device=device),
+                    func_open,
+                    {"prev_action": torch.zeros((8, act_dim), device=device)},
+                )
+                assert bool(open_info["success"].all().item())
 
         # 2. Exact CG-SHAC vs eager SHAC parity from identical reset state.
         torch.manual_seed(123)
