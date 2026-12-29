@@ -233,17 +233,9 @@ def create_server(
     ) -> dict[str, Any]:
         """Send one of the capability's commands to its attached controller.
 
-        Give the roles the command uses in ``bindings`` and its numeric fields
-        in ``values``. For a skill command, ``overrides`` replaces fields of
-        ``goal``, ``options`` and ``motion_policy`` for this call.
-        ``describe_command`` lists the fields you can change.
-
-        ``dry_run`` checks reachability without moving or replacing the current
-        motion. It returns ``{planned, error}`` directly.
-
-        Sending a command does not advance the simulation. For atomic skills,
-        advance with ``dexsim_step_simulation`` until ``controllers_idle``, read
-        ``controller_status`` and check the objects' state.
+        Use bindings for Scene paths and values for numeric fields.
+        describe_command lists the available skill overrides.
+        dry_run returns {planned, error} without replacing the current motion.
         """
         return invoke(
             capability,
@@ -271,34 +263,14 @@ def create_server(
         max_steps: int = 20000,
         watch: bool = True,
     ) -> dict[str, Any]:
-        """Send a command as in ``command_capability``, advance the simulation and
-        check the result. Omit ``command`` to advance the current motion.
+        """Optionally send a command and advance simulation.
 
-        Episodic controllers with a busy signal stop at ``controllers_idle``.
-        Continuous controllers run for ``steps`` or ``duration_s``, defaulting to
-        the declared duration or five seconds. ``max_steps`` caps both modes.
-        Other robots' controllers keep running during the call. To move two
-        arms at once, send both commands with ``command_capability`` before
-        advancing the simulation.
-
-        Each host request has the Session's wall-clock request timeout.
-        Completed steps are retained after cancellation or timeout.
-
-        Returns ``state``, ``steps``, ``error`` and ``outcome``.
-        For atomic skills, ``running`` means the step budget ran out before
-        completion. A failed grasp sets ``state`` to ``failed``. A motion
-        can finish with ``completed`` and still miss its target.
-
-        For completed atomic skills, ``outcome`` reports ``joint_error`` (rad,
-        arm vs the plan's end), each commanded object's ``pose``, ``rotation_deg``
-        and ``risen`` (m, since the command), ``position_error`` (m) and
-        ``angle_error_deg`` to an ``object_pose`` goal, and after a pick
-        whether the object was ``grasped``.
-        By default, ``moved`` lists bodies that moved over 5 mm or 3 degrees,
-        their initial and final world poses (4x4), rotation and the time
-        interval in which they first moved. ``disturbed`` excludes target objects
-        once the controller starts the command. Set ``watch=False`` to skip both
-        movement reports.
+        Episodic controllers with a busy signal stop at controllers_idle.
+        Continuous controllers run for steps or duration_s, defaulting to the
+        declared duration or five seconds. max_steps caps both modes.
+        A failed grasp sets state to failed. outcome reports measured
+        errors. With watch enabled, disturbed lists other bodies that moved
+        over 5 mm or 3 degrees.
         """
 
         cancel = threading.Event()
