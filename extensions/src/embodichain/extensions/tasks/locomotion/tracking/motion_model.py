@@ -227,8 +227,8 @@ class MotionModelEnv:
         )
         self._reference_length = max(offsets) + self.cfg.horizon + 1
         self._steps = 0
-        self._generator = torch.Generator(device=self.device)
-        self._generator.manual_seed(torch.initial_seed())
+        self.generator = torch.Generator(device=self.device)
+        self.generator.manual_seed(torch.initial_seed())
         policy_dim = task.observation_dim * task.cfg.history_steps + task.goal_dim
         critic_dim = model.feature_dim + task.goal_dim + model.cfg.context_dim + 1
         self.single_observation_space = gym.spaces.Dict(
@@ -276,7 +276,7 @@ class MotionModelEnv:
     ) -> tuple[TensorDict, dict[str, Any]]:
         """Start from a replay sample, adding fresh noise to its clean history."""
         if seed is not None:
-            self._generator.manual_seed(seed)
+            self.generator.manual_seed(seed)
         if options and "starts" in options:
             self.set_starts(options["starts"])
         elif self.start_provider is not None:
@@ -320,7 +320,7 @@ class MotionModelEnv:
         if not self.cfg.observation_noise:
             return torch.zeros(shape, device=self.device)
         return (
-            torch.rand(shape, device=self.device, generator=self._generator) * 2 - 1
+            torch.rand(shape, device=self.device, generator=self.generator) * 2 - 1
         ) * self.task.noise_scale
 
     def _refresh(self, *, noise_goal: bool = True) -> TensorDict:
@@ -338,7 +338,7 @@ class MotionModelEnv:
             split = goal.reshape(*goal.shape[:-1], offsets, goal.shape[-1] // offsets)
             noise = (
                 torch.rand(
-                    split[..., :3].shape, device=self.device, generator=self._generator
+                    split[..., :3].shape, device=self.device, generator=self.generator
                 )
                 * 2
                 - 1
@@ -376,7 +376,7 @@ class MotionModelEnv:
             executed = (
                 action
                 + torch.randn(
-                    action.shape, device=self.device, generator=self._generator
+                    action.shape, device=self.device, generator=self.generator
                 )
                 * self.cfg.action_noise
             )
@@ -398,7 +398,7 @@ class MotionModelEnv:
                 torch.rand(
                     (self.num_envs, len(self.task.cfg.future_offsets), 3),
                     device=self.device,
-                    generator=self._generator,
+                    generator=self.generator,
                 )
                 * 2
                 - 1
@@ -521,7 +521,7 @@ class MotionModelEnv:
         ), {
             "window": (id(self), self._rollout_generation),
             "steps": self._steps,
-            "rng": self._generator.get_state(),
+            "rng": self.generator.get_state(),
         }
 
     def restore_checkpoint_state(
@@ -547,7 +547,7 @@ class MotionModelEnv:
             critic,
         ) = state_tensors
         self._steps = metadata["steps"]
-        self._generator.set_state(metadata["rng"].cpu())
+        self.generator.set_state(metadata["rng"].cpu())
         self._observation = TensorDict(
             {"policy": policy, "critic": critic},
             batch_size=[self.num_envs],

@@ -736,7 +736,7 @@ def _train_and_resume(directory: str) -> None:
             if fixed:
                 assert full["simulation"]["environment_rng"] == {}
             assert ("ema" in full) == (name != "supermimic")
-            run.checkpoints.save_policy(root / "policy.pt")
+            run.save_policy(root / "policy.pt")
             exported = load_evaluation_state(root / "policy.pt")
             torch.testing.assert_close(
                 full["policy"], exported["policy"], rtol=0, atol=0
@@ -779,10 +779,10 @@ def _train_and_resume(directory: str) -> None:
             resumed.initialize_world()
             assert resumed.schedule.credit == credit
             assert resumed.replay.size == 16
-            assert resumed.learner.num_updates == boundary * 4
+            assert resumed.fitter.learner.num_updates == boundary * 4
             while resumed.schedule.policy_updates <= boundary:
                 second = resumed.update()
-            assert resumed.learner.num_updates == (boundary + 1) * 4
+            assert resumed.fitter.learner.num_updates == (boundary + 1) * 4
             observed = resumed.execution_report()
             for stage in ("fit", "replay"):
                 assert (observed[stage] == "cuda_graph") == execution[
@@ -796,7 +796,7 @@ def _train_and_resume(directory: str) -> None:
             )
             assert all(np.isfinite(v) for v in second.values())
             resumed.checkpoint(root / "after.pt")
-            resumed.checkpoints.save_policy(root / "policy.pt")
+            resumed.save_policy(root / "policy.pt")
             after = load_evaluation_state(root / "after.pt")
             snapshot = load_evaluation_state(root / "policy.pt")
             torch.testing.assert_close(
@@ -835,7 +835,7 @@ def _train_and_resume(directory: str) -> None:
             group["param_names"].reverse()
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="optimizer parameter layout"):
-                resumed.checkpoints.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
             assert torch.equal(current, resumed.policy.actor.decoder[-1].weight)
             assert resumed.schedule.policy_updates == boundary + 1
             group["param_names"].reverse()
@@ -844,11 +844,11 @@ def _train_and_resume(directory: str) -> None:
             adam["betas"] = (0.5, 0.8)
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="betas"):
-                resumed.checkpoints.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
             adam["betas"] = original
             state["identity"]["solver_steps"] += 1
             torch.save(state, root / "mismatch.pt")
             with pytest.raises(ValueError, match="identity"):
-                resumed.checkpoints.restore(root / "mismatch.pt")
+                resumed.checkpoints.restore(root / "mismatch.pt", resumed.identity)
         finally:
             e.close()

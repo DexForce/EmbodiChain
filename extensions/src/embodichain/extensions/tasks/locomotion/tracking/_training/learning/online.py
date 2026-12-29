@@ -78,13 +78,12 @@ def build_fitter(
 def policy_step(
     trainer: DifferentiableTrainer,
     freeze: AbstractContextManager,
-    average: Callable[[], None],
+    after_step: Callable[[bool], None],
 ) -> dict[str, float]:
     """Keep gradients through states and average only committed actor steps."""
     with freeze:
         metrics = trainer.update_once()
-    if not metrics.get("skipped_update", 0):
-        average()
+    after_step(bool(metrics.get("skipped_update", 0)))
     return metrics
 
 
@@ -110,25 +109,12 @@ class TrackingUpdates:
         self.first_call_seconds = first_call_seconds
         self.compile_mode = learning.execution["compile_mode"]
         self._actor_stepped = False
-        self._rates = [
-            (opt, [group["lr"] for group in opt.param_groups])
-            for opt in (
-                fitter.learner.optimizer,
-                trainer.algorithm.optimizer,
-                trainer.algorithm.critic_optimizer,
-            )
-        ]
 
-    def update_rates(self) -> None:
-        self.learning.update_rates(
-            self.schedule, self._rates, self.trainer.algorithm.optimizer
-        )
+    def after_step(self, skipped: bool) -> None:
+        self._actor_stepped |= not skipped
+        update_ema(self.learning.ema, self.trainer.policy.actor, skipped=skipped)
 
-    def average(self) -> None:
-        self._actor_stepped = True
-        update_ema(self.learning.ema, self.trainer.policy.actor, skipped=False)
-
-    def update_model(self) -> dict[str, float]:
+    def update_model(self, *, batch_index: int | None = None) -> dict[str, float]:
         """Fit only intact replay windows. Never cross a clip or a reset."""
         start = time.perf_counter()
         if self.compile_mode is not None:
@@ -138,12 +124,9 @@ class TrackingUpdates:
         if self.schedule.warmup_updates < warmup:
             refresh = self.fitter.learner.num_updates % self.norm_update_every == 0
         else:
-            refresh = (
-                self.schedule.policy_updates % self.norm_update_every == 0
-                and (self.schedule.model_updates - warmup)
-                % self.schedule.cfg.model_updates_per_cycle
-                == 0
-            )
+            # Staged batches can finish before their cycle is committed.
+            index = self.schedule.batch_index if batch_index is None else batch_index
+            refresh = index == 0 and self.schedule.cycles % self.norm_update_every == 0
         metrics = self.fitter.update(windows, update_normalization=refresh)
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("wm", elapsed)
@@ -156,13 +139,14 @@ class TrackingUpdates:
         if self.compile_mode is not None:
             torch.compiler.cudagraph_mark_step_begin()
         metrics = policy_step(
-            self.trainer, frozen_world_model(self.fitter.learner.model), self.average
+            self.trainer, frozen_world_model(self.fitter.learner.model), self.after_step
         )
         elapsed = time.perf_counter() - start
         self.first_call_seconds.setdefault("apg", elapsed)
         self.phase_times["apg"] += elapsed
-        self.phase_times["critic"] += metrics["critic_seconds"]
-        self.phase_times["policy_rollout_actor"] += elapsed - metrics["critic_seconds"]
+        critic = metrics.get("critic_seconds", 0.0)
+        self.phase_times["critic"] += critic
+        self.phase_times["policy_rollout_actor"] += elapsed - critic
         return metrics
 
     def execution_report(
@@ -203,7 +187,7 @@ class TrackingUpdates:
                 else "not_run"
             ),
             actor_optimizer=optimizer_path(
-                self.trainer.algorithm.optimizer, self._actor_stepped
+                self.learning.optimizers["actor"], self._actor_stepped
             ),
             world_model_optimizer=optimizer_path(self.fitter.learner.optimizer, fitted),
         )

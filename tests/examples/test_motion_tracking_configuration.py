@@ -257,39 +257,23 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
 def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
     tmp_path, saved_digest
 ):
-    from types import SimpleNamespace
     from unittest.mock import Mock
     import torch
     from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
         TrackingCheckpoints,
     )
 
-    config = {
-        "trainer": {},
-        "policy": {"name": "motion_tracking", "cfg": {}},
-        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
-        "workflow": {},
+    participants = {
+        key: Mock() for key in ("trainer", "learner", "schedule", "sampler", "streams")
     }
-    workflow = SimpleNamespace()
-    workflow.env = SimpleNamespace(device=torch.device("cpu"), start_sampler=Mock())
-    workflow.config = config
-    workflow.identity = {"motion": {"content_digest": "motion-v1:current"}}
-    workflow.schedule = Mock()
-    workflow.policy, workflow.learner, workflow.algorithm = Mock(), Mock(), Mock()
+    checkpoints = TrackingCheckpoints(ema=None, **participants)
+    current = {"motion": {"content_digest": "motion-v1:current"}}
     saved_motion = {} if saved_digest is None else {"content_digest": saved_digest}
     path = tmp_path / "checkpoint.pt"
-    torch.save(
-        {"schema": SCHEMA, "config": config, "identity": {"motion": saved_motion}}, path
-    )
+    torch.save({"schema": SCHEMA, "identity": {"motion": saved_motion}}, path)
     with pytest.raises(ValueError, match="task identity differs"):
-        TrackingCheckpoints(workflow).restore(path)
-    for owner in (
-        workflow.policy,
-        workflow.learner,
-        workflow.algorithm,
-        workflow.schedule,
-        workflow.env.start_sampler,
-    ):
+        checkpoints.restore(path, current)
+    for owner in participants.values():
         assert owner.mock_calls == []
 
 
@@ -633,15 +617,19 @@ def test_relocated_corpus_preserves_resume_identity(
     moved = tmp_path / "moved"
     shutil.move(tmp_path / "b", moved)
     after = resolve(moved)
-    assert before == after
-    # Older schema 8 identities include two copies of the original path.
-    before["task"]["motion_path"] = str(original.train.path)
-    deployment_options(before["gym"])["motion_path"] = str(original.train.path)
-    identity.normalize_corpus_paths(before)
-    assert before == after
-    assert (
-        resolve(tmp_path / "c") != after
-    )  # Same training split, different held-out clips.
+    # Both locators are mandatory for pre-refactor schema 8 readers.
+    assert identity.resume_identity(before) == identity.resume_identity(after)
+    assert before["task"]["motion_path"] == str(original.train.path)
+    assert deployment_options(before["gym"])["motion_path"] == str(original.train.path)
+    assert after["task"]["motion_path"] == str(moved / "train" / "motion.npz")
+    # Also read interim schema 8 checkpoints that omitted these locators.
+    stripped = identity.resume_identity(before)
+    assert "motion_path" not in stripped["task"]
+    assert "motion_path" not in deployment_options(stripped["gym"])
+    assert identity.resume_identity(stripped) == identity.resume_identity(after)
+    # Same training split, different held-out clips.
+    different = resolve(tmp_path / "c")
+    assert identity.resume_identity(different) != identity.resume_identity(after)
 
 
 def test_imported_world_model_sources_survive_policy_export(
@@ -650,9 +638,6 @@ def test_imported_world_model_sources_survive_policy_export(
     from types import SimpleNamespace
     import torch
     from embodichain.extensions.tasks.locomotion.tracking import workflow
-    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
-        TrackingCheckpoints,
-    )
     from embodichain.extensions.tasks.locomotion.tracking._training import session
     from embodichain.extensions.tasks.locomotion.tracking.evaluation import (
         physical,
@@ -662,7 +647,7 @@ def test_imported_world_model_sources_survive_policy_export(
     corpus, state = paired_motion
     weights = torch.nn.Linear(1, 1).state_dict()
 
-    class Session:
+    class Session(session.TrackingSession):
         def __init__(self, config, resolved, directory, *, resume):
             self.model = torch.nn.Linear(1, 1)
             self.env = SimpleNamespace(device="cpu")
@@ -677,7 +662,7 @@ def test_imported_world_model_sources_survive_policy_export(
 
         def run(self, **kwargs):
             torch.testing.assert_close(self.model.state_dict(), weights)
-            return TrackingCheckpoints(self).snapshot()
+            return self.snapshot()
 
         def close(self):
             pass
@@ -686,6 +671,12 @@ def test_imported_world_model_sources_survive_policy_export(
     monkeypatch.setattr(
         physical, "evaluate", lambda *a, **kw: dict(clips=[], identity={})
     )
+
+    def generalization(checkpoint, snapshot):
+        torch.save(snapshot, checkpoint)
+        return runner.evaluate(
+            checkpoint, tmp_path / "result.json", generalization=tmp_path / "b"
+        )["generalization"]
 
     def evaluate(name, **source):
         checkpoint = tmp_path / f"{name}.pt"
@@ -698,10 +689,7 @@ def test_imported_world_model_sources_survive_policy_export(
             wm_checkpoint=checkpoint,
         )
         # Evaluation must not need the source checkpoint again.
-        torch.save(snapshot, checkpoint)
-        return runner.evaluate(
-            checkpoint, tmp_path / "result.json", generalization=tmp_path / "b"
-        )["generalization"]
+        return generalization(checkpoint, snapshot)
 
     heldout = corpus.heldout.content_digest
     with pytest.raises(ValueError, match="world model.*held-out"):
@@ -717,6 +705,24 @@ def test_imported_world_model_sources_survive_policy_export(
             identity=state["identity"],
             wm_source_digests=(heldout, None),
         )
+    # Legacy online runs lost their initialization path after --resume.
+    resumed = dict(state, model={"model": weights})
+    assert not resumed["config"]["workflow"].get("wm_checkpoint")
+    legacy = Session(
+        state["config"], deployment(state["config"]), tmp_path, resume=None
+    )
+    legacy.wm_source_digests = ()
+    export = legacy.snapshot()
+    del export["wm_source_digests"]
+    direct = generalization(tmp_path / "legacy-policy.pt", export)
+    assert direct["wm_source_digests"] == [None]
+    assert not direct["wm_provenance_complete"]
+    report = evaluate("resumed", **resumed)
+    assert report["wm_source_digests"] == [None, corpus.train.content_digest]
+    assert not report["wm_provenance_complete"]
+    fresh = evaluate("fresh", **resumed, wm_source_digests=())
+    assert fresh["wm_provenance_complete"]
+    assert fresh["wm_source_digests"] == [corpus.train.content_digest]
     unknown = evaluate("legacy", learner={"model": weights})
     assert not unknown["wm_provenance_complete"]
     known = evaluate(

@@ -75,6 +75,17 @@ class MotionTrackingEnv(EmbodiedEnv):
         configure_scene(cfg, self.profile, self.motion_cfg)
         super().__init__(cfg, **kwargs)
 
+    def generator_states(self) -> dict[str, torch.Tensor]:
+        """Capture initialized component streams without creating lazy generators.
+
+        Returns:
+            Torch RNG states keyed by the names accepted by :meth:`get_generator`.
+        """
+        return {
+            name: generator.get_state()
+            for name, generator in getattr(self, "_component_generators", {}).items()
+        }
+
     def _setup_scene(self, **kwargs: Any) -> None:
         from embodichain.lab.sim.physics._mujoco_validity import _MuJoCoValidity
 

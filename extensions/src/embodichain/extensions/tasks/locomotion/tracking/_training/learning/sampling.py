@@ -8,6 +8,7 @@ from typing import Any
 import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
+from embodichain.learning.dynamics import ReplayWindowSampler
 from embodichain.utils.cuda_graph import CUDAGraphCallable
 from .symmetry import Mirror
 
@@ -34,7 +35,7 @@ def tilted_frames(motion: Any, lookahead: int, threshold: float) -> torch.Tensor
 
 
 class WindowGraph:
-    """Capture fixed-size filtering and reflection without changing the replay draws."""
+    """Select and reflect tracking windows with optional fixed-shape capture."""
 
     def __init__(
         self,
@@ -46,31 +47,33 @@ class WindowGraph:
         priority: torch.Tensor | None,
         hard: int,
         flip: int,
+        capture: bool = True,
     ) -> None:
-        self.sampler = replay.window_sampler(
+        self.sampler = ReplayWindowSampler(
+            replay,
             batch,
             horizon,
-            preferred_frames=priority,
+            valid_field="usable",
+            index_field="frame",
+            preferred_mask=priority,
             preferred_count=hard,
+            fields=TransitionReplay.model_fields,
         )
         self.flip = flip
         self.mirror = mirror
-        self.filter = CUDAGraphCallable(
-            self.sampler.select,
-            device=replay.device,
-            use_capture_guards=False,
-            clone_outputs=False,
-        )
-        self.fetch = CUDAGraphCallable(
-            self._fetch,
-            device=replay.device,
-            use_capture_guards=False,
-            clone_outputs=False,
-        )
+        self.filter = self.fetch = None
+        if capture and replay.device.type == "cuda":
+            options = dict(
+                device=replay.device, use_capture_guards=False, clone_outputs=False
+            )
+            self.filter = CUDAGraphCallable(self.sampler.select, **options)
+            self.fetch = CUDAGraphCallable(self._fetch, **options)
 
     @property
     def graph_status(self) -> str:
         """Require capture of both selection and data gathering."""
+        if self.filter is None:
+            return "eager"
         if self.filter.is_captured and self.fetch.is_captured:
             return "cuda_graph"
         return "eager (warming up)"
@@ -84,4 +87,4 @@ class WindowGraph:
         return data
 
     def __call__(self) -> dict[str, torch.Tensor]:
-        return self.sampler.sample(self.filter, self.fetch)
+        return self.sampler.sample(self.filter, self.fetch or self._fetch)

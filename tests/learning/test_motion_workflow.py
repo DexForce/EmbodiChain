@@ -445,6 +445,53 @@ def test_positive_fraction_needs_at_least_one_window(tmp_path, component, field)
     workflow.validate_recipe(cfg, workflow.deployment(cfg).gym)
 
 
+def test_staged_batches_refresh_statistics_once_and_policy_needs_no_critic():
+    """Speculative fits share the future cycle, before the scheduler commits it."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        TrackingUpdates,
+    )
+    from embodichain.learning.dynamics import (
+        OnlineModelBasedSchedule,
+        OnlineModelBasedScheduleCfg,
+    )
+
+    schedule = OnlineModelBasedSchedule(
+        OnlineModelBasedScheduleCfg(
+            warmup_updates=0, updates_per_collect=1.0, model_updates_per_cycle=3
+        )
+    )
+    refresh = []
+
+    def fit(windows, *, update_normalization):
+        refresh.append(update_normalization)
+        return {"loss": 1.0}
+
+    model = torch.nn.Linear(1, 1)
+    model._statistics_frozen = False
+
+    def policy():
+        assert not model.weight.requires_grad
+        return {"reward": 2.0}
+
+    updates = TrackingUpdates(
+        SimpleNamespace(
+            update_once=policy, policy=SimpleNamespace(actor=torch.nn.Linear(1, 1))
+        ),
+        SimpleNamespace(learner=SimpleNamespace(model=model), update=fit),
+        SimpleNamespace(execution={"compile_mode": None}, windows=dict, ema=None),
+        schedule,
+        2,
+        dict.fromkeys(("wm", "apg", "critic", "policy_rollout_actor"), 0.0),
+        {},
+    )
+    staged = iter([updates.update_model(batch_index=i) for i in range(3)])
+    for fn in (lambda: next(staged), updates.update_model, updates.update_model):
+        schedule.step(lambda: 1, fn, updates.update_policy)
+    assert refresh == [True, False, False, False, False, False, True, False, False]
+    assert model.weight.requires_grad
+    assert schedule.model_updates == 9 and schedule.policy_updates == 3
+
+
 def test_execution_reports_disabled_compiler():
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
         TrackingUpdates,
@@ -460,8 +507,9 @@ def test_execution_reports_disabled_compiler():
         first_call_seconds={"wm": 1.0},
         compile_mode="reduce-overhead",
         fitter=SimpleNamespace(learner=SimpleNamespace(optimizer=None)),
-        learning=SimpleNamespace(replay_status="eager", execution=cfg),
-        trainer=SimpleNamespace(algorithm=SimpleNamespace(optimizer=None)),
+        learning=SimpleNamespace(
+            replay_status="eager", execution=cfg, optimizers={"actor": None}
+        ),
         _actor_stepped=False,
     )
     with torch._dynamo.config.patch(disable=True):
@@ -536,7 +584,9 @@ def test_tilt_priority_stops_at_clip_boundary():
 
 
 @pytest.mark.skipif(not hasattr(torch.optim, "Muon"), reason="Requires Muon")
-def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
+@pytest.mark.parametrize("with_critic", [True, False])
+def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path, with_critic):
+    from embodichain.extensions.models.dynamics.rwm import TransitionReplay
     from embodichain.extensions.tasks.locomotion.tracking._config import (
         compose,
     )
@@ -569,7 +619,15 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
         model=model, optimizer=torch.optim.Adam(model.parameters())
     )
     method = TrackingMethod(cfg["workflow"])
-    method.bind(SimpleNamespace(device=torch.device("cpu")), actor, algo, learner, None)
+    if not with_critic:
+        del algo.critic_optimizer, algo.policy.critic
+    replay = TransitionReplay(
+        method.horizon, 1, 1, 1, extra_fields={"usable": (None, torch.bool)}
+    )
+    method.bind(
+        SimpleNamespace(device=torch.device("cpu")), actor, algo, learner, replay
+    )
+    assert ("critic" in method.optimizers) == with_critic
     mu, adam = algo.optimizer.param_groups
     assert mu["params"] == [actor.encoder[1].weight]
     assert set(adam["params"]) == set(actor.parameters()) - {actor.encoder[1].weight}
@@ -577,8 +635,6 @@ def test_encoder_only_muon_needs_no_reflection_and_keeps_adam(tmp_path):
     assert isinstance(learner.optimizer, torch.optim.Adam) and method.ema is None
     method.update_rates(
         SimpleNamespace(iterations=125000, policy_updates=0),
-        [(algo.optimizer, [0.01, 0.01])],
-        algo.optimizer,
     )
     assert mu["lr"] == adam["lr"] == pytest.approx(0.00515)
 
@@ -1230,6 +1286,7 @@ def test_mimic_windows_keep_replay_order_and_generator(fraction: float) -> None:
 def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffers):
     """Only successful actor updates advance EMA, including its buffer policy."""
     from contextlib import nullcontext
+    from embodichain.learning.optim import update_ema
     from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
         policy_step,
     )
@@ -1270,7 +1327,11 @@ def test_evaluation_uses_averaged_actor_and_buffers_only_after_update(use_buffer
     initial = policy.actor.weight.detach().clone()
     for i in range(4):
         policy.actor.scale.add_(1)
-        policy_step(trainer, nullcontext(), lambda: ema.update_parameters(policy.actor))
+        policy_step(
+            trainer,
+            nullcontext(),
+            lambda skipped: update_ema(ema, policy.actor, skipped=skipped),
+        )
         assert int(ema.n_averaged) == (i + 1) // 2
         if i == 0:
             torch.testing.assert_close(exported(), policy.state_dict())
@@ -1446,8 +1507,15 @@ def test_collector_publishes_setpoints_and_pre_reset_successors():
         assert replay.size == 0
         raise RuntimeError("model update failed")
 
+    from embodichain.extensions.tasks.locomotion.tracking._training.session import (
+        TrackingSession,
+    )
+
+    session = SimpleNamespace(
+        collector=collector, first_call_seconds={}, phase_times={"collect": 0.0}
+    )
     with pytest.raises(RuntimeError, match="model update failed"):
-        collector.collect(before_publish=failed_reader)
+        TrackingSession.collect(session, before_publish=failed_reader)
     assert replay.size == collector.invalid_transitions == 0
     assert not collector.latest_collection
     assert collector.collect() == 2

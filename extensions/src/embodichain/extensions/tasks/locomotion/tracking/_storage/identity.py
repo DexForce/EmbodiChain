@@ -93,8 +93,13 @@ def wm_source_digests(
         item is not None and (not isinstance(item, str) or not item) for item in sources
     ):
         raise ValueError("Invalid world-model source digests")
-    if not sources and (fixed or flow.get("wm_checkpoint")):
-        # Older checkpoints recorded only an initialization path, which can change.
+    # A legacy tracking run could lose its initialization path on resume.
+    # Only standalone fits (learner) and explicit fresh runs have no ancestors.
+    if not sources and (
+        fixed
+        or flow.get("wm_checkpoint")
+        or ("wm_source_digests" not in state and "learner" not in state)
+    ):
         sources = (None,)
     if not importing or fixed:
         # Policy-only training does not fit the frozen dynamics on its own motions.
@@ -145,11 +150,14 @@ def motion_identity(motion: Any) -> dict:
     )
 
 
-def normalize_corpus_paths(saved: dict) -> None:
-    """Remove locators from owned identity copies, including older schema 8 saves."""
-    if saved.get("corpus_digest") is not None:
-        saved["task"].pop("motion_path", None)
-        saved["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
+def resume_identity(identity: dict) -> dict:
+    """Compare a paired corpus by content while preserving schema 8 locators."""
+    if identity.get("corpus_digest") is None:
+        return identity
+    result = deepcopy(identity)
+    result["task"].pop("motion_path", None)
+    result["gym"]["env"]["extensions"]["motion_tracking"].pop("motion_path", None)
+    return result
 
 
 def training_identity(
@@ -167,7 +175,7 @@ def training_identity(
     gym["env"]["extensions"]["motion_tracking"].pop("compile_mode", None)
     task = env.motion_cfg.to_dict()
     task.pop("compile_mode", None)
-    saved = {
+    return {
         **identity(env),
         "task": task,
         "gym": gym,
@@ -179,8 +187,6 @@ def training_identity(
         "wm": model,
         "policy": policy,
     }
-    normalize_corpus_paths(saved)
-    return saved
 
 
 def training_digest(saved_identity: dict) -> str:

@@ -84,12 +84,14 @@ class OnlineModelBasedLoop:
         *,
         collect: Callable[[], int] | None = None,
         update_model: _Update | None = None,
+        elapsed_seconds: float | None = None,
     ) -> dict[str, float]:
         """Commit one collection and the updates earned by that collection.
 
         Args:
             collect: Optional one-step publisher for prefetched transitions.
             update_model: Optional one-step consumer of already staged model batches.
+            elapsed_seconds: Cumulative training time for a timed update budget.
 
         Returns:
             Merged learning metrics for this collection.
@@ -98,4 +100,5 @@ class OnlineModelBasedLoop:
             self.collect if collect is None else collect,
             self.update_model if update_model is None else update_model,
             self.update_policy,
+            elapsed_seconds=elapsed_seconds,
         )

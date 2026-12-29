@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""RWM projection and backward-compatible window options for transition replay."""
+"""Project shared replay windows onto the RWM supervision fields."""
 
 from __future__ import annotations
 
@@ -32,9 +32,11 @@ class TransitionReplay(_TransitionReplay):
     """Keep the RWM sampling API on the shared physical transition ring.
 
     See :class:`embodichain.learning.dynamics.replay.TransitionReplay` for the
-    constructor, storage budget, history and snapshot contracts. Tasks declare
-    their auxiliary fields and provide any preferred-start lookup.
+    constructor, storage budget, history and snapshot contracts. Tasks bind
+    their own selection fields on the shared sampler and gather ``model_fields``.
     """
+
+    model_fields = ("state", "next_state", "action", "context")
 
     def sample_complete_windows(
         self,
@@ -61,14 +63,13 @@ class TransitionReplay(_TransitionReplay):
             uniform path uses the same draws and order as filtering fourfold
             oversampled windows. A terminal transition may end a window.
         """
-        sampler = self.window_sampler(
+        return self.window_sampler(
             batch_size,
             horizon,
             preferred_frames=preferred_frames,
             preferred_count=preferred_count,
             consecutive_frames=consecutive_frames,
-        )
-        return sampler.sample()
+        ).sample()
 
     def window_sampler(
         self,
@@ -79,7 +80,7 @@ class TransitionReplay(_TransitionReplay):
         preferred_count: int = 0,
         consecutive_frames: bool = False,
     ) -> ReplayWindowSampler:
-        """Bind fixed window dimensions and lookup tables for repeated sampling.
+        """Bind fixed windows using the original RWM metadata conventions.
 
         Args:
             batch_size: Number of intact windows to gather.
@@ -102,5 +103,5 @@ class TransitionReplay(_TransitionReplay):
             consecutive=consecutive_frames,
             preferred_mask=preferred_frames,
             preferred_count=preferred_count,
-            fields=("state", "next_state", "action", "context"),
+            fields=self.model_fields,
         )
