@@ -426,7 +426,14 @@ def _dir_size_bytes(path: Path) -> int:
 
 
 def prune_scratch_caches(*cache_dirs: Path) -> dict[str, Any]:
-    """Remove ephemeral sandbox scratch caches and report reclaimed space."""
+    """Remove ephemeral sandbox scratch caches and report reclaimed space.
+
+    Args:
+        *cache_dirs: Scratch paths owned by this run, never shared source caches.
+
+    Returns:
+        Removed paths, estimated freed bytes and any removal errors.
+    """
     removed: list[str] = []
     errors: list[str] = []
     freed_bytes = 0
@@ -457,7 +464,15 @@ def prune_scratch_caches(*cache_dirs: Path) -> dict[str, Any]:
 def seed_dexsim_mesh_cache(
     cache_dir: Path, *, host_cache_root: Path | None = None
 ) -> int:
-    """Hydrate precomputed CoACD convex-decomposition meshes into a sandbox cache via hardlinks."""
+    """Hydrate precomputed CoACD convex-decomposition meshes into a sandbox cache via hardlinks.
+
+    Args:
+        cache_dir: Writable sandbox cache root.
+        host_cache_root: Precomputed mesh directory, defaulting to the user cache.
+
+    Returns:
+        Number of mesh files added to the cache.
+    """
     src_root = (
         host_cache_root.expanduser().resolve()
         if host_cache_root is not None
@@ -484,7 +499,15 @@ def seed_dexsim_mesh_cache(
 
 
 def seed_validated_grasp_cache(seed_dir: Path | None, cache_dir: Path) -> int:
-    """Copy precomputed validated grasp ``*.pt`` files into an isolated sandbox cache."""
+    """Copy precomputed validated grasp ``*.pt`` files into an isolated sandbox cache.
+
+    Args:
+        seed_dir: Directory of validated labels or their cache root; None skips seeding.
+        cache_dir: Writable sandbox cache root.
+
+    Returns:
+        Number of new grasp files copied.
+    """
     if seed_dir is None:
         return 0
     src_root = seed_dir.resolve()
@@ -721,6 +744,26 @@ def run_reset_sanity_probe(
 
     Catches catastrophic scene collapses (such as GLB Y-up/Z-up axis mismatches,
     missing assets, or settling timeouts) before spending Codex tokens.
+
+    Args:
+        job: Staged deployment and workspace paths.
+        repo_root: SDK checkout to expose read-only inside the sandbox.
+        data_root: Local simulation asset root.
+        cache_dir: Writable sandbox cache root.
+        python_prefix: Python environment prefix mounted for the simulator.
+        device: Simulation device, such as cpu or cuda:0.
+        renderer: Rendering mode for the simulated scene.
+        settle_steps: Physics steps to observe after reset.
+        max_z_drop_m: Largest allowed downward displacement in meters.
+        floor_z_m: Minimum allowed object height in meters.
+        timeout_s: Time limit in seconds.
+        lock_paths: Host resource locks, acquired in stable path order.
+        admit_gib: Minimum available host RAM for admission, in GiB.
+        stop_gib: Available host RAM floor during execution, in GiB.
+        min_gpu_free_mib: Required free device memory in MiB.
+
+    Returns:
+        Reset and settling checks, including any detected anomalies.
     """
     repo_root = repo_root.resolve()
     data_root = data_root.resolve()
@@ -940,7 +983,16 @@ def inspect_trajectory(
     original_selector: Path | None = None,
     log_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Read a stock CLI ``traj_env*.pt`` receipt and optionally replay frozen evaluation rules."""
+    """Read a stock CLI ``traj_env*.pt`` receipt and optionally replay frozen evaluation rules.
+
+    Args:
+        trajectory_dir: Directory containing the recorded episode tensors.
+        original_selector: Frozen deployment used for hashing and terminal rule replay.
+        log_path: Simulation log path.
+
+    Returns:
+        Episode evidence or a failure summary when no trajectory exists.
+    """
     traces = sorted(trajectory_dir.glob("traj_env*.pt"))
     if not traces:
         failed = _extract_failed_trace_summary(log_path)
@@ -1112,6 +1164,34 @@ class SimBridge:
         stats: dict[str, Any] | None = None,
         deadline: float | None = None,
     ) -> None:
+        """Configure the staged job, simulation workers and budget guards.
+
+        Args:
+            job: Staged deployment and workspace paths.
+            repo_root: SDK checkout to expose read-only inside the sandbox.
+            data_root: Local simulation asset root.
+            cache_dir: Writable sandbox cache root.
+            python_prefix: Python environment prefix mounted for the simulator.
+            dev_seed: Primary seed available during development.
+            dev_verify_seeds: Extra public seeds required by the development gate.
+            device: Simulation device, such as cpu or cuda:0.
+            renderer: Rendering mode for the simulated scene.
+            disable_sensor: Whether to disable simulation sensors.
+            per_call_timeout_s: Wall-clock limit in seconds for one simulator invocation.
+            lock_paths: Host resource locks, acquired in stable path order.
+            admit_gib: Minimum available host RAM for admission, in GiB.
+            stop_gib: Available host RAM floor during execution, in GiB.
+            min_gpu_free_mib: Required free device memory in MiB.
+            eval_workers: Maximum worker count for development verification.
+            per_worker_ram_gib: Host RAM reservation per additional worker in GiB.
+            launch_stagger_s: Delay in seconds between worker launches.
+            use_resident_worker: Reuse a simulator process across development calls.
+            resident_boot_timeout_s: Time allowed for the worker handshake in seconds.
+            resident_cmd_builder: Optional factory for a custom worker command.
+            cold_parity_check: Recheck warm passes in a fresh process when enabled.
+            stats: Mutable execution counters and resource telemetry.
+            deadline: Absolute monotonic deadline in seconds, if set.
+        """
         _resolve_worker_count(eval_workers, 1)
         self.job = job
         self.repo_root = repo_root.resolve()
@@ -1246,7 +1326,16 @@ class SimBridge:
         max_z_drop_m: float = 0.25,
         floor_z_m: float = -0.10,
     ) -> dict[str, Any]:
-        """Run reset physics sanity check on the warm resident worker (eliminates extra cold boot)."""
+        """Run reset physics sanity check on the warm resident worker (eliminates extra cold boot).
+
+        Args:
+            settle_steps: Physics steps to observe after reset.
+            max_z_drop_m: Largest allowed downward displacement in meters.
+            floor_z_m: Minimum allowed object height in meters.
+
+        Returns:
+            The reset verdict and detected anomalies.
+        """
         if not self.use_resident_worker:
             return run_reset_sanity_probe(
                 self.job,
@@ -1337,6 +1426,9 @@ class SimBridge:
         If the warm resident baseline passes while ``cold_parity_check`` is enabled,
         cross-checks once in a fresh cold sandbox so solver warm-start false positives
         are caught before Turn 1 and the diverged resident worker is retired immediately.
+
+        Returns:
+            The full report and its digest, or None if not available.
         """
         if not self._resident_enabled():
             return None
@@ -2099,6 +2191,14 @@ class SimBridge:
         return "\n".join(sections)
 
     def __call__(self, args: list[str]) -> str:
+        """Validate the current candidate and dispatch one simulator request.
+
+        Args:
+            args: Arguments of a single sim_python request.
+
+        Returns:
+            A compact tool response with paths to the detailed receipts.
+        """
         mode, target_seed, mode_opts = self._parse_call_mode(args)
         review, files = review_candidate(self.job.output_dir)
         if not review["passed"]:
@@ -2204,6 +2304,7 @@ class SimBridge:
         if is_stock_run:
             assert target_seed is not None
             # A process can exit cleanly without a valid trajectory or rule replay.
+            self.stats["last_stock_completed"] = False
             self.stats["last_stock_passed"] = False
             if resident_reply.get("candidate_error"):
                 sections.append(
@@ -2225,6 +2326,7 @@ class SimBridge:
                     summary, passed = self._summarize_stock(
                         run_dir=run_dir, log_path=log_path, rc=rc, seed=target_seed
                     )
+                    self.stats["last_stock_completed"] = bool(summary.get("completed"))
                     self.stats["last_stock_passed"] = passed
                     if passed and summary.get("trajectory_file"):
                         self._passed_stock_cache[

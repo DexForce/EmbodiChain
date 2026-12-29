@@ -28,6 +28,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any
 
 __all__: list[str] = []
 
@@ -190,7 +191,11 @@ def sandbox(
 
 
 def available() -> int:
-    """Return host ``MemAvailable`` in KiB."""
+    """Return host ``MemAvailable`` in KiB.
+
+    Returns:
+        Available system memory in KiB.
+    """
     with open("/proc/meminfo", encoding="utf-8") as stream:
         return int(
             next(row.split()[1] for row in stream if row.startswith("MemAvailable:"))
@@ -198,7 +203,11 @@ def available() -> int:
 
 
 def gpu_free_mib() -> int | None:
-    """Return free VRAM in MiB on GPU 0, or ``None`` if unavailable."""
+    """Return free VRAM in MiB on GPU 0, or ``None`` if unavailable.
+
+    Returns:
+        Free device memory in MiB, or None if it cannot be queried.
+    """
     try:
         output = subprocess.check_output(
             [
@@ -220,7 +229,15 @@ def gpu_free_mib() -> int | None:
 def serial_lock(
     lock_paths: Sequence[Path], *, timeout_seconds: float = 3600.0
 ) -> Iterator[float]:
-    """Acquire exclusive file locks in stable order and yield wait duration."""
+    """Acquire exclusive file locks in stable order and yield wait duration.
+
+    Args:
+        lock_paths: Host resource locks, acquired in stable path order.
+        timeout_seconds: Maximum wait in seconds to acquire the locks.
+
+    Yields:
+        Elapsed lock acquisition time in seconds.
+    """
     start = time.monotonic()
     handles = []
     try:
@@ -251,9 +268,19 @@ def child(
     log: Path,
     *,
     admit_gib: float = DEFAULT_ADMIT_GIB,
-    **kwargs,
+    **kwargs: Any,
 ) -> Iterator[subprocess.Popen]:
-    """Spawn an owned process group and guarantee full group teardown."""
+    """Spawn an owned process group and guarantee full group teardown.
+
+    Args:
+        command: Argument vector for the child process.
+        log: Fresh log file for stderr and, by default, stdout.
+        admit_gib: Minimum available host RAM for admission, in GiB.
+        **kwargs: Additional subprocess.Popen options, including a stdout override.
+
+    Yields:
+        The running process, owned until the context exits.
+    """
     if admit_gib < HARD_MIN_STOP_GIB:
         raise ValueError(f"admit_gib must be >= {HARD_MIN_STOP_GIB}")
     free_kib = available()
@@ -293,7 +320,15 @@ def check(
     stop_gib: float = DEFAULT_STOP_GIB,
     stats_lock: threading.Lock | None = None,
 ) -> None:
-    """Enforce wall-clock deadline and host memory floor strictly above 2 GiB."""
+    """Enforce wall-clock deadline and host memory floor strictly above 2 GiB.
+
+    Args:
+        start: Monotonic start time in seconds.
+        seconds: Wall-clock budget in seconds.
+        stats: Mutable execution counters and resource telemetry.
+        stop_gib: Available host RAM floor during execution, in GiB.
+        stats_lock: Optional lock guarding shared memory samples.
+    """
     if stop_gib < HARD_MIN_STOP_GIB:
         raise ValueError(f"stop_gib must be >= {HARD_MIN_STOP_GIB}")
     free = available()

@@ -51,6 +51,7 @@ from embodichain.gen_sim.task_program_agent._isolate import (
     gpu_free_mib,
 )
 from embodichain.gen_sim.task_program_agent._workspace import stage_workspace
+from scripts.benchmark.task_program.multi_seed_eval import _deployment_context
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SKILL_DIR = REPO_ROOT / ".agents" / "skills" / SKILL
@@ -180,11 +181,13 @@ def _benchmark_one_task(
 
     cold_stock_times: list[float] = []
     cold_passes = 0
+    cold_completed = 0
     for _ in range(repeats):
         t0 = time.perf_counter()
         cold_bridge([])
         cold_stock_times.append(time.perf_counter() - t0)
         cold_passes += int(cold_stats["last_stock_passed"])
+        cold_completed += int(cold_stats["last_stock_completed"])
 
     t0 = time.perf_counter()
     cold_diag_out = cold_bridge(["--diagnose"])
@@ -244,11 +247,13 @@ def _benchmark_one_task(
         # Steady-state warm full stock run
         res_stock_times: list[float] = []
         res_passes = 0
+        res_completed = 0
         for _ in range(repeats):
             t0 = time.perf_counter()
             res_bridge([])
             res_stock_times.append(time.perf_counter() - t0)
             res_passes += int(res_stats["last_stock_passed"])
+            res_completed += int(res_stats["last_stock_completed"])
 
         # Steady-state warm segment-checkpoint resume on the final segment
         res_resume_times: list[float] = []
@@ -281,6 +286,7 @@ def _benchmark_one_task(
 
     return {
         "task_label": task_label,
+        "context": _deployment_context(cold_job.work_dir, (0,)),
         "deployment": str(deployment.relative_to(REPO_ROOT)),
         "resume_seg": resume_seg,
         "repeats": repeats,
@@ -291,6 +297,7 @@ def _benchmark_one_task(
         "cold_gate_3seeds_s": cold_gate_s,
         "cold_warmup_ok": cold_warmup_ok,
         "cold_stock_passes": cold_passes,
+        "cold_completed": cold_completed,
         "cold_stock_ok": cold_passes == repeats,
         "cold_diag_ok": "exit=0" in cold_diag_out,
         "cold_gate_ok": "all_passed=True" in cold_gate_out,
@@ -306,6 +313,7 @@ def _benchmark_one_task(
         "res_first_diag_ok": "exit=0" in res_first_diag_out,
         "res_warm_diag_ok": "exit=0" in res_warm_diag_out,
         "res_stock_passes": res_passes,
+        "res_completed": res_completed,
         "res_stock_ok": res_passes == repeats,
         "res_resume_ok": res_resume_ok,
         "res_gate_ok": "all_passed=True" in res_gate_out,
@@ -453,6 +461,9 @@ def main() -> int:
                 {
                     "Task": label,
                     "Mode": name,
+                    **res["context"],
+                    "attempts": res["repeats"],
+                    "completed_episodes": res[f"{mode}_completed"],
                     "Passed": f"{passed}/{res['repeats']}",
                     "success_rate": f"{passed/res['repeats']:.1%}",
                     "Diag Exit OK": res[

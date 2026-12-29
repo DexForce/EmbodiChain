@@ -109,7 +109,14 @@ _STAGE_CHECKPOINTS: dict[str, str] = {
 
 
 def find_codex_binary(explicit: Path | None = None) -> Path:
-    """Locate the standalone native Codex binary suitable for bubblewrap mounting."""
+    """Locate the standalone native Codex binary suitable for bubblewrap mounting.
+
+    Args:
+        explicit: Optional path to an already resolved native executable.
+
+    Returns:
+        Resolved path to the executable to mount.
+    """
     if explicit is not None:
         resolved = explicit.expanduser().resolve(strict=True)
         return resolved
@@ -148,7 +155,14 @@ def find_codex_binary(explicit: Path | None = None) -> Path:
 
 
 def normalize_service_tier(service_tier: str | None) -> str | None:
-    """Normalize friendly tier aliases ('fast' -> 'priority') and validate."""
+    """Normalize friendly tier aliases ('fast' -> 'priority') and validate.
+
+    Args:
+        service_tier: Requested service tier or supported alias.
+
+    Returns:
+        Canonical tier name, or None to leave selection to the client.
+    """
     if service_tier is None:
         return None
     normalized = service_tier.strip().lower()
@@ -163,7 +177,15 @@ def normalize_service_tier(service_tier: str | None) -> str | None:
 
 
 def classify_debug_stage(sim_calls: int, total_tokens: int | None) -> str:
-    """Classify current session spend into staged debugging budget phases."""
+    """Classify current session spend into staged debugging budget phases.
+
+    Args:
+        sim_calls: Number of simulator calls already used.
+        total_tokens: Cumulative token count, when available.
+
+    Returns:
+        Budget stage for the next debugging action.
+    """
     toks = int(total_tokens or 0)
     if sim_calls <= STAGE_FAST_FIX_CALLS and toks <= STAGE_FAST_FIX_TOKENS:
         return STAGE_FAST_FIX
@@ -183,6 +205,14 @@ def estimate_micro_usd(
     When ``discount_cached_input`` is True (default), ``cachedInputTokens`` is
     split out of ``inputTokens`` and priced at the model's ``cache_read`` rate
     rather than the full uncached input rate.
+
+    Args:
+        usage: Cumulative token counters from the Codex client.
+        model: Codex model identifier.
+        discount_cached_input: Price cached reads separately from uncached input.
+
+    Returns:
+        Estimated cost in millionths of a dollar, or None if unavailable.
     """
     rates = _TELEMETRY_RATES.get(model)
     if rates is None:
@@ -208,7 +238,15 @@ def estimate_micro_usd(
 
 
 def summarize_token_usage(usage: dict, *, model: str) -> dict[str, object]:
-    """Return a transparent breakdown of cached, uncached, and output token usage."""
+    """Return a transparent breakdown of cached, uncached, and output token usage.
+
+    Args:
+        usage: Cumulative token counters from the Codex client.
+        model: Codex model identifier.
+
+    Returns:
+        Token counts, cache share and advisory cost estimates.
+    """
     total_in = usage.get("inputTokens", 0)
     cached_raw = usage.get("cachedInputTokens", 0)
     out_tok = usage.get("outputTokens", 0)
@@ -366,6 +404,27 @@ def run_native(
     When ``stop_usd`` is ``None`` (the default), no artificial spend cap is
     applied; token usage is still fully recorded in ``events.jsonl`` and
     ``stats``. Pass ``service_tier="priority"`` (or ``"fast"``) for Fast mode.
+
+    Args:
+        work: Staged job directory.
+        source: Read-only SDK checkout.
+        output: Host directory for logs and receipts.
+        binary: Native Codex executable.
+        auth: Local credential file for the model client only.
+        prompt: Initial task and constraints for the model.
+        simulate: Handler for the isolated simulator tool.
+        tick: Budget and resource guard called during the turn.
+        stats: Mutable execution counters and resource telemetry.
+        model: Codex model identifier.
+        effort: Requested model reasoning effort.
+        service_tier: Requested service tier or supported alias.
+        stop_usd: Optional limit on estimated API-equivalent spend.
+        stop_tokens: Optional cumulative token ceiling.
+        max_sim_calls: Maximum admitted simulation calls.
+        deadline: Absolute monotonic deadline in seconds, if set.
+        masked_paths: Sandbox source paths hidden from the model.
+        model_context_window: Optional context window override in tokens.
+        skill_name: Name of the skill staged for this turn.
     """
     if effort not in VALID_EFFORTS:
         raise ValueError(

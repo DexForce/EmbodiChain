@@ -92,7 +92,14 @@ class StagedJob:
 
 
 def sha256_file(path: Path) -> str:
-    """Compute hex SHA-256 of a file."""
+    """Compute hex SHA-256 of a file.
+
+    Args:
+        path: File whose contents are read in binary mode.
+
+    Returns:
+        Lowercase hexadecimal digest of the file contents.
+    """
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -309,7 +316,14 @@ def _count_program_segments(node: Any) -> int:
 
 
 def count_deployment_segments(selector: Path) -> int:
-    """Return the static segment count declared by a Task Program deployment."""
+    """Return the static segment count declared by a Task Program deployment.
+
+    Args:
+        selector: Runnable deployment that references the program.
+
+    Returns:
+        Declared segment count for budgeting development checks.
+    """
     selector_path = selector.resolve(strict=True)
     raw = yaml.safe_load(selector_path.read_text(encoding="utf-8")) or {}
     tp = raw.get("task_program")
@@ -403,6 +417,15 @@ def resolve_sim_renderer(
     DexSim routes ``.glb`` meshes through Assimp (no Y-up -> Z-up rotation) under
     ``no-render``, and through its native Vulkan glTF importer (unconditional
     ``R_x(+90 deg)`` Y-up -> Z-up rotation) under ``hybrid`` / ``fast-rt`` / ``rt``.
+
+    Args:
+        selector_cfg: Deployment mapping containing the component selections.
+        env_cfg: Resolved environment or standalone scene configuration.
+        override: Explicit renderer or auto for collision-aware selection.
+        disable_sensor: Whether to disable simulation sensors.
+
+    Returns:
+        Renderer name, reason for selection and collision mesh audit.
     """
     req = "auto" if override is None else str(override).strip().lower()
     if req not in VALID_RENDERERS:
@@ -643,7 +666,17 @@ def attach_preflight_diagnosis(
     *,
     max_brief_chars: int = 4500,
 ) -> Path:
-    """Persist baseline dev-seed preflight diagnosis inside ``/job/frozen`` and lock its hash."""
+    """Persist baseline dev-seed preflight diagnosis inside ``/job/frozen`` and lock its hash.
+
+    Args:
+        job: Staged deployment and workspace paths.
+        diag_report: Full public baseline diagnosis.
+        summary_text: Compact text to append to the task brief.
+        max_brief_chars: Character limit for the embedded digest.
+
+    Returns:
+        Path to the frozen diagnosis JSON file.
+    """
     diag_path = job.work_dir / "frozen" / "preflight_diagnosis.json"
     diag_path.write_text(
         json.dumps(dict(diag_report), indent=2, ensure_ascii=False) + "\n",
@@ -1179,7 +1212,14 @@ def _check_policy_integrity(
 
 
 def review_candidate(output_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """Check and capture the same YAML bytes for both simulation and submission."""
+    """Check and capture the same YAML bytes for both simulation and submission.
+
+    Args:
+        output_dir: Trial directory containing the job and host-side manifest.
+
+    Returns:
+        Integrity verdict and the submitted file contents checked by it.
+    """
     output_dir = output_dir.resolve()
     work_dir = output_dir / "job"
     host_meta = output_dir / "host_meta"
@@ -1245,7 +1285,14 @@ def review_candidate(output_dir: Path) -> tuple[dict[str, Any], dict[str, bytes]
 
 
 def audit_submission(output_dir: Path) -> dict[str, Any]:
-    """Build a clean bundle only for a compliant submission."""
+    """Build a clean bundle only for a compliant submission.
+
+    Args:
+        output_dir: Trial directory containing the job and host-side manifest.
+
+    Returns:
+        Audit details and the bundle path, or no path for rejected edits.
+    """
     report, files = review_candidate(output_dir)
     host_meta = output_dir / "host_meta"
     eval_bundle = output_dir.resolve() / "eval_bundle"

@@ -159,6 +159,18 @@ def classify_first_failure(
       4. ``dynamic_execution_or_disturbance``
       5. ``post_policy_validator_or_final_acceptance``
       6. ``none`` (all passed)
+
+    Args:
+        static_error: Configuration error observed before execution, if any.
+        grasp_coverage: Grasp-cache and approach-cone evidence by target.
+        segments: Segment results in execution order.
+        episode_completed: Whether the episode reached completion.
+        episode_success: Whether the simulator marked the episode successful.
+        terminal_reason: Simulator termination reason, if available.
+        final_acceptance: Outcome of the declared terminal conditions.
+
+    Returns:
+        First supported failure layer and its evidence, or a no-failure result.
     """
     if static_error:
         return {
@@ -613,6 +625,14 @@ def inspect_grasp_coverage(
 
     Uses ``_program_grasp_inputs(..., for_visualization=True)`` and
     ``ValidatedGraspCache._lookup`` without ever writing or precomputing caches.
+
+    Args:
+        env: Live environment owned by the caller.
+        program: Task Program whose grasp inputs are being inspected.
+        adapter: Active simulation adapter with registered scene bindings.
+
+    Returns:
+        Per-target cache and directional coverage records.
     """
     import torch
     from embodichain.lab.gym.envs.task_program._grasp_preparation import (
@@ -826,7 +846,15 @@ _TERMINAL_EVENT_TOKENS = (
 def extract_terminal_events(
     runtime: Mapping[str, Any], *, max_events: int = 4
 ) -> list[dict[str, Any]]:
-    """Extract compact diagnostic terminal/failure events from a Task Program runtime trace."""
+    """Extract compact diagnostic terminal/failure events from a Task Program runtime trace.
+
+    Args:
+        runtime: Recorded runtime metadata for a segment.
+        max_events: Maximum number of events to include.
+
+    Returns:
+        Bounded event records relevant to termination or recovery.
+    """
     raw_events: list[Mapping[str, Any]] = []
 
     def _collect(node: Mapping[str, Any]) -> None:
@@ -999,6 +1027,24 @@ def diagnose_live_env(
     segment-checkpoint resume), executes only the resumed segment suffix while
     still reporting joint continuity, displacements, final acceptance, and
     first-failure classification.
+
+    Args:
+        env: Live environment owned by the caller.
+        seed: Episode seed.
+        selector_path: Path to the runnable Task Program deployment.
+        renderer: Rendering mode for the simulated scene.
+        renderer_reason: Explanation for the selected rendering mode.
+        disturbance_pos_m: Translation threshold for flagging disturbance, in meters.
+        disturbance_rot_deg: Rotation threshold for flagging disturbance, in degrees.
+        skip_reset: Continue from the caller's restored state instead of resetting.
+        custom_segments: Segment sequence to execute in place of the full program.
+        start_segment_index: Index of the first segment in the original program.
+        initial_reset_rigid: Original reset poses keyed by rigid object ID.
+        initial_seg_poses: Reference poses at the start of the resumed segment.
+        on_segment_state: Optional callback for capturing segment boundary states.
+
+    Returns:
+        Segment traces, measurements and first-failure evidence.
     """
     import torch
     from embodichain.lab.gym.envs.demo import execute_demo_episode
@@ -1327,7 +1373,20 @@ def run_diagnosis_in_process(
     disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
     disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
 ) -> dict[str, Any]:
-    """Build a fresh environment in-process, run read-only physical diagnosis, and close cleanly."""
+    """Build a fresh environment in-process, run read-only physical diagnosis, and close cleanly.
+
+    Args:
+        selector_path: Path to the runnable Task Program deployment.
+        seed: Episode seed.
+        device: Simulation device, such as cpu or cuda:0.
+        renderer: Rendering mode for the simulated scene.
+        disable_sensor: Whether to disable simulation sensors.
+        disturbance_pos_m: Translation threshold for flagging disturbance, in meters.
+        disturbance_rot_deg: Rotation threshold for flagging disturbance, in degrees.
+
+    Returns:
+        Diagnostic observations and outcome for the requested seed.
+    """
     selector_path = selector_path.resolve(strict=True)
     started = time.monotonic()
     try:
@@ -1442,7 +1501,20 @@ def run_multi_seed_diagnosis_in_process(
     disturbance_pos_m: float = DEFAULT_DISTURBANCE_POS_M,
     disturbance_rot_deg: float = DEFAULT_DISTURBANCE_ROT_DEG,
 ) -> dict[str, Any]:
-    """Build one live environment in-process and aggregate diagnosis across multiple seeds."""
+    """Build one live environment in-process and aggregate diagnosis across multiple seeds.
+
+    Args:
+        selector_path: Path to the runnable Task Program deployment.
+        seeds: Episode seeds in evaluation order.
+        device: Simulation device, such as cpu or cuda:0.
+        renderer: Rendering mode for the simulated scene.
+        disable_sensor: Whether to disable simulation sensors.
+        disturbance_pos_m: Translation threshold for flagging disturbance, in meters.
+        disturbance_rot_deg: Rotation threshold for flagging disturbance, in degrees.
+
+    Returns:
+        Aggregated evidence for the requested seeds.
+    """
     seed_list = [int(s) for s in seeds]
     if not seed_list:
         raise ValueError("seeds must be non-empty")
@@ -1572,7 +1644,14 @@ def run_multi_seed_diagnosis_in_process(
 def aggregate_multi_seed_diagnosis(
     reports: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """Aggregate per-seed diagnosis reports into cross-seed fragile-segment telemetry."""
+    """Aggregate per-seed diagnosis reports into cross-seed fragile-segment telemetry.
+
+    Args:
+        reports: Individual seed reports for the same deployment.
+
+    Returns:
+        Cross-seed outcomes and a summary of fragile segments.
+    """
     if not reports:
         raise ValueError("reports must be non-empty")
 
@@ -1734,7 +1813,14 @@ def aggregate_multi_seed_diagnosis(
 
 
 def format_multi_seed_diagnosis_summary(report: Mapping[str, Any]) -> str:
-    """Format a compact cross-seed diagnosis digest highlighting fragile segments."""
+    """Format a compact cross-seed diagnosis digest highlighting fragile segments.
+
+    Args:
+        report: Structured diagnosis to summarize.
+
+    Returns:
+        Compact JSON text with seed outcomes and failure patterns.
+    """
     compact: dict[str, Any] = {
         "schema": report.get("schema"),
         "renderer": report.get("renderer"),
@@ -1856,7 +1942,15 @@ def _compact_final_acceptance(fa: Mapping[str, Any]) -> dict[str, Any]:
 def format_diagnosis_summary(
     report: Mapping[str, Any], *, include_scene_geometry: bool = True
 ) -> str:
-    """Format a compact high-signal JSON digest for CLI or Codex consumption."""
+    """Format a compact high-signal JSON digest for CLI or Codex consumption.
+
+    Args:
+        report: Structured diagnosis to summarize.
+        include_scene_geometry: Include geometry not already delivered to the client.
+
+    Returns:
+        Compact JSON text with the main observations and failure evidence.
+    """
     ff_raw = report.get("first_failure") or {}
     ff = {k: v for k, v in ff_raw.items() if v is not None and v != {} and v != []}
     if isinstance(ff.get("evidence"), Mapping):
@@ -2003,7 +2097,35 @@ def run_diagnosis_sandboxed(
     min_gpu_free_mib: int = 2048,
     stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int, float]:
-    """Run read-only physical diagnosis (single- or multi-seed) inside one offline GPU sandbox."""
+    """Run read-only physical diagnosis (single- or multi-seed) inside one offline GPU sandbox.
+
+    Args:
+        selector_in_sandbox: Deployment path visible inside the sandbox.
+        work_dir: Host workspace bound to the simulator job.
+        repo_root: SDK checkout to expose read-only inside the sandbox.
+        data_root: Local simulation asset root.
+        cache_dir: Writable sandbox cache root.
+        out_json_host: Host path for the structured diagnosis result.
+        log_path: Simulation log path.
+        seed: Episode seed.
+        seeds: Episode seeds in evaluation order.
+        device: Simulation device, such as cpu or cuda:0.
+        renderer: Rendering mode for the simulated scene.
+        disable_sensor: Whether to disable simulation sensors.
+        python_prefix: Python environment prefix mounted for the simulator.
+        extra_ro_binds: Additional read-only host and sandbox path pairs.
+        extra_rw_binds: Additional writable host and sandbox path pairs.
+        masked_paths: Sandbox source paths hidden from the model.
+        timeout_s: Time limit in seconds.
+        lock_paths: Host resource locks, acquired in stable path order.
+        admit_gib: Minimum available host RAM for admission, in GiB.
+        stop_gib: Available host RAM floor during execution, in GiB.
+        min_gpu_free_mib: Required free device memory in MiB.
+        stats: Mutable execution counters and resource telemetry.
+
+    Returns:
+        Diagnosis report, child exit code and elapsed seconds.
+    """
     from ._evaluator import _sim_data_overlay_args, _sim_rw_binds
     from ._workspace import HARNESS_REPO_RELPATH
 

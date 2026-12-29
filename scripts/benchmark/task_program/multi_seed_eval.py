@@ -36,6 +36,7 @@ import statistics
 import time
 
 import psutil
+import yaml
 
 from embodichain.gen_sim.task_program_agent._evaluator import (
     _omp_threads_for_workers,
@@ -55,6 +56,29 @@ DEFAULT_SOURCE_RUN = (
     / "outputs/codex_eval/modern_f06027b8b_verify_20261223/stack_blocks_two_run"
 )
 DEFAULT_SEEDS = (0, 1043571207, 975072591)
+
+
+def _deployment_context(bundle: Path, seeds: tuple[int, ...]) -> dict[str, str]:
+    """Identify the actual staged inputs rather than inferring them from task names."""
+    robot = yaml.safe_load((bundle / "frozen/embodiment.yaml").read_bytes())
+    policy = yaml.safe_load((bundle / "editable/execution_policy.yaml").read_bytes())
+    selector = yaml.safe_load((bundle / "task.yaml").read_bytes())
+    env = selector.get("env")
+    if env is None and "environment" in selector:
+        env = yaml.safe_load((bundle / "frozen/env.yaml").read_bytes()).get("env")
+    events = (env or {}).get("events") or {}
+    reset = [
+        name
+        for name, term in events.items()
+        if isinstance(term, dict) and term.get("mode") == "reset"
+    ]
+    return {
+        "embodiment": robot["embodiment_id"],
+        "execution_policy": policy["policy_id"],
+        "effect_assurance": policy.get("effect_assurance", "N/A"),
+        "seeds": ", ".join(map(str, seeds)),
+        "reset_events": ", ".join(reset) or "none declared",
+    }
 
 
 def _copy_eval_inputs(source_run: Path, trial_dir: Path) -> None:
@@ -130,6 +154,9 @@ def _run_one_mode(
         "per_seed_wall_s": [row["wall_s"] for row in report["results"]],
         "peak_active_workers": report["peak_active_workers"],
         "passed_count": report["passed_count"],
+        "completed_episodes": sum(
+            row["trajectory"].get("completed") is True for row in report["results"]
+        ),
         "total_count": report["total_count"],
         "success_rate": round(
             100.0 * report["passed_count"] / max(1, report["total_count"]), 1
@@ -156,7 +183,18 @@ def write_markdown_report(
     leaderboard_rows: list[dict[str, object]],
     notes: list[str] | None = None,
 ) -> Path:
-    """Write benchmark results into a single markdown report file with three tables."""
+    """Write benchmark results into a single markdown report file with three tables.
+
+    Args:
+        benchmark_name: Name used for the heading and output filename.
+        perf_rows: Timing and memory measurements by implementation.
+        metric_rows: Episode outcomes and execution context by implementation.
+        leaderboard_rows: Strategies ranked by measured success rate.
+        notes: Optional measurement details and limitations.
+
+    Returns:
+        Path to the generated Markdown report.
+    """
     output_dir = REPO_ROOT / "outputs/benchmarks"
     output_dir.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -202,12 +240,28 @@ def benchmark_multi_seed_eval(
     data_root: Path,
     launch_stagger_s: float,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
-    """Compare serial and parallel ``evaluate_independent`` across worker counts."""
+    """Compare serial and parallel ``evaluate_independent`` across worker counts.
+
+    Args:
+        source_run: Staged trial with an evaluation bundle and host metadata.
+        seeds: Episode seeds in evaluation order.
+        worker_counts: Concurrency settings to benchmark.
+        include_cold: Measure cold caches in addition to warm caches.
+        repeats: Measured batches per cache regime and worker count.
+        data_root: Local simulation asset root.
+        launch_stagger_s: Delay in seconds between worker launches.
+
+    Returns:
+        Timing, outcome and ranked strategy rows, or empty lists if skipped.
+    """
     print("\n=== Multi-Seed Independent Evaluation Benchmark ===")
     if shutil.which("bwrap") is None or not (source_run / "eval_bundle").is_dir():
         print(f"  Skipped -- requires bwrap and staged eval_bundle at {source_run}")
         return [], [], []
 
+    if not seeds or repeats < 1 or not worker_counts:
+        raise ValueError("Expected seeds, worker counts and positive repeats")
+    context = _deployment_context(source_run / "eval_bundle", seeds)
     work_root = REPO_ROOT / "outputs/benchmarks/_multi_seed_eval_work"
     if work_root.exists():
         shutil.rmtree(work_root)
@@ -271,25 +325,35 @@ def benchmark_multi_seed_eval(
                 else 1.0
             )
             min_ram = min(
-                float(s["min_host_ram_gib"])
-                for s in samples
-                if s["min_host_ram_gib"] is not None
+                (
+                    round(float(s["min_host_ram_gib"]), 3)
+                    for s in samples
+                    if s["min_host_ram_gib"] is not None
+                ),
+                default="N/A",
             )
             max_drop = max(
-                float(s["host_ram_drop_mb"])
-                for s in samples
-                if s["host_ram_drop_mb"] is not None
+                (
+                    round(float(s["host_ram_drop_mb"]), 1)
+                    for s in samples
+                    if s["host_ram_drop_mb"] is not None
+                ),
+                default="N/A",
             )
             rep0 = samples[0]
+            passed = sum(int(s["passed_count"]) for s in samples)
+            attempts = sum(int(s["total_count"]) for s in samples)
+            completed = sum(int(s["completed_episodes"]) for s in samples)
+            peak_workers = max(int(s["peak_active_workers"]) for s in samples)
             impl_name = f"{regime_name}_workers_{workers}"
             print(
                 f"=== {impl_name} time: {med_s * 1000:.1f} ms ({med_s:.2f}s, "
-                f"speedup={speedup:.2f}x, peak_workers={rep0['peak_active_workers']}) ==="
+                f"speedup={speedup:.2f}x, peak_workers={peak_workers}) ==="
             )
             print(
-                f"   pass={rep0['passed_count']}/{rep0['total_count']} "
-                f"init_state_hash_exact={exact_matches} min_host_ram={min_ram:.2f} GiB "
-                f"(drop={max_drop:.1f} MB)"
+                f"   pass={passed}/{attempts} completed={completed} "
+                f"init_state_hash_exact={exact_matches} min_host_ram={min_ram} GiB "
+                f"(drop={max_drop} MB)"
             )
             perf_rows.append(
                 {
@@ -300,23 +364,29 @@ def benchmark_multi_seed_eval(
                     "cpu_delta_mb": round(
                         statistics.median(float(s["cpu_delta_mb"]) for s in samples), 1
                     ),
-                    "host_ram_drop_mb": round(max_drop, 1),
-                    "min_host_ram_gib": round(min_ram, 3),
-                    "gpu_delta_mb": "N/A (no-render CPU sim)",
-                    "peak_gpu_mb": "N/A (no-render CPU sim)",
+                    "host_ram_drop_mb": max_drop,
+                    "min_host_ram_gib": min_ram,
+                    "gpu_delta_mb": "N/A",
+                    "peak_gpu_mb": "N/A",
                 }
             )
             metric_rows.append(
                 {
                     "sample_size": f"{len(seeds)}_seeds_{regime_name}",
                     "impl": impl_name,
-                    "success_rate": f"{rep0['success_rate']:.1f}%",
+                    **context,
+                    "attempts": attempts,
+                    "completed_episodes": completed,
+                    "passed_count": passed,
+                    "success_rate": f"{passed / attempts:.1%}",
                     "init_state_hash_exact": exact_matches,
                     "distinct_initial_states": rep0["distinct_initial_states"],
                     "distinct_trajectories": rep0["distinct_trajectories"],
-                    "peak_active_workers": rep0["peak_active_workers"],
+                    "peak_active_workers": peak_workers,
                     "omp_threads": rep0["omp_threads"],
-                    "eval_replayed_all_passed": rep0["eval_replayed_all_passed"],
+                    "eval_replayed_all_passed": all(
+                        s["eval_replayed_all_passed"] for s in samples
+                    ),
                 }
             )
 
@@ -384,9 +454,9 @@ def run_all_benchmarks() -> None:
         leaderboard_rows=leaderboard_rows,
         notes=[
             f"Source deployment bundle: {args.source_run}",
-            f"Seeds: {list(DEFAULT_SEEDS)} (3 distinct randomized initial states + evaluation.yaml replay).",
+            "Success and completion include all measured repeats. Seed IDs do not guarantee distinct layouts; diversity counts describe the first repeat.",
             f"Host: {os.cpu_count()} logical CPUs, repeats={args.repeats}, launch_stagger_s={args.launch_stagger}.",
-            "cpu_delta_mb is parent-process retained RSS delta; transient multi-process peak is captured by min_host_ram_gib and host_ram_drop_mb.",
+            "cpu_delta_mb is parent-process retained RSS delta. Host RAM readings describe available headroom, not process peak usage. GPU allocation statistics inside child processes are unavailable.",
             "Warm trials share pre-compiled DexSim/CUDA/Warp/URDF caches via O(1) hardlink hydration; cold trials measure first-call compile+eval.",
         ],
     )

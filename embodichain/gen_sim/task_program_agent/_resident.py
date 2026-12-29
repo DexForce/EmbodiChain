@@ -86,6 +86,11 @@ class SegmentCheckpointCache:
     """Bounded LRU store of post-segment ``(SceneState, TaskState)`` checkpoints."""
 
     def __init__(self, max_entries: int = DEFAULT_MAX_CHECKPOINTS) -> None:
+        """Create a bounded cache of segment boundary states.
+
+        Args:
+            max_entries: Maximum number of cached snapshots.
+        """
         if max_entries < 1:
             raise ValueError(f"max_entries must be >= 1, got {max_entries}")
         self.max_entries = int(max_entries)
@@ -136,7 +141,15 @@ class SegmentCheckpointCache:
     def resolve_resume_target(
         self, seed: int, requested: str | int
     ) -> tuple[int | None, SegmentCheckpoint | None]:
-        """Resolve requested segment index (or ``'auto'``) to ``(target_k, prev_ckpt)``."""
+        """Resolve requested segment index (or ``'auto'``) to ``(target_k, prev_ckpt)``.
+
+        Args:
+            seed: Episode seed.
+            requested: Positive segment index or 'auto' for the last failed segment.
+
+        Returns:
+            Target index and preceding checkpoint. Either may be unavailable.
+        """
         seed_i = int(seed)
         if isinstance(requested, str) and requested.strip().lower() == "auto":
             target = self.last_failure_by_seed.get(seed_i)
@@ -156,7 +169,14 @@ class SegmentCheckpointCache:
         self.last_failure_by_seed.clear()
 
     def available_segments(self, seed: int) -> list[int]:
-        """Return sorted target segment indices ``k`` resumable from cached ``k-1``."""
+        """Return sorted target segment indices ``k`` resumable from cached ``k-1``.
+
+        Args:
+            seed: Episode seed.
+
+        Returns:
+            Sorted target indices with an available preceding checkpoint.
+        """
         return sorted(
             seg_idx + 1 for (s, seg_idx) in self._entries.keys() if s == int(seed)
         )
@@ -942,6 +962,28 @@ class ResidentSimWorker:
         deadline: float | None = None,
         cmd_builder: Callable[[], list[str]] | None = None,
     ) -> None:
+        """Configure a persistent worker without starting it.
+
+        Args:
+            job: Staged deployment and workspace paths.
+            repo_root: SDK checkout to expose read-only inside the sandbox.
+            data_root: Local simulation asset root.
+            cache_dir: Writable sandbox cache root.
+            python_prefix: Python environment prefix mounted for the simulator.
+            dev_seed: Primary seed available during development.
+            device: Simulation device, such as cpu or cuda:0.
+            renderer: Rendering mode for the simulated scene.
+            disable_sensor: Whether to disable simulation sensors.
+            lock_paths: Host resource locks, acquired in stable path order.
+            admit_gib: Minimum available host RAM for admission, in GiB.
+            stop_gib: Available host RAM floor during execution, in GiB.
+            min_gpu_free_mib: Required free device memory in MiB.
+            boot_timeout_s: Worker startup timeout in seconds.
+            max_checkpoints: Maximum number of retained segment snapshots.
+            stats: Mutable execution counters and resource telemetry.
+            deadline: Absolute monotonic deadline in seconds, if set.
+            cmd_builder: Optional factory replacing the default sandbox command.
+        """
         self.job = job
         self.repo_root = repo_root.resolve()
         self.data_root = data_root.resolve()
@@ -1076,7 +1118,11 @@ class ResidentSimWorker:
                 self._read_buf.extend(chunk)
 
     def ensure_started(self) -> dict[str, Any]:
-        """Start the persistent sandboxed worker if not already running."""
+        """Start the persistent sandboxed worker if not already running.
+
+        Returns:
+            Readiness information for the active worker.
+        """
         if self.is_alive:
             return self.ready_info
 
@@ -1124,7 +1170,15 @@ class ResidentSimWorker:
     def request(
         self, payload: Mapping[str, Any], *, timeout_s: float = 360.0
     ) -> dict[str, Any]:
-        """Send one serialized RPC request to the resident worker."""
+        """Send one serialized RPC request to the resident worker.
+
+        Args:
+            payload: Request fields for the worker.
+            timeout_s: Time limit in seconds.
+
+        Returns:
+            Decoded response corresponding to this request.
+        """
         lock_timeout = (
             3600.0
             if self.deadline is None
