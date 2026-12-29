@@ -85,15 +85,24 @@ def test_report_ranks_only_measured_stock_trials(
     monkeypatch.setattr(benchmark, "stage_workspace", lambda *a, **kw: job)
     monkeypatch.setattr(benchmark, "_prepare_worker_cache", lambda *a: None)
     monkeypatch.setattr(benchmark, "gpu_free_mib", lambda: None)
+    diagnoses = {False: [], True: []}
 
     class Bridge:
         def __init__(self, job, *, use_resident_worker, stats, **kwargs):
             self.stats = stats
+            self.resident = use_resident_worker
             self.passes = iter(
                 [True, True] if use_resident_worker else [True, True, False]
             )
 
         def __call__(self, args):
+            if args[:1] == ["--diagnose"]:
+                seed = int(args[-1]) if "--seed" in args else 0
+                if seed not in diagnoses[self.resident]:
+                    diagnoses[self.resident].append(seed)
+                    if self.resident:
+                        self.stats["resident_boots"] = 1
+                        self.stats["resident_calls"] = len(diagnoses[True])
             if not args:
                 self.stats["last_stock_passed"] = next(self.passes)
                 self.stats["last_stock_completed"] = True
@@ -104,6 +113,9 @@ def test_report_ranks_only_measured_stock_trials(
 
     monkeypatch.setattr(benchmark, "SimBridge", Bridge)
     assert benchmark.main() == 0
+    # The measured diagnosis must run, on the same seed as cold, after boot.
+    assert len(diagnoses[True]) == 2
+    assert diagnoses[True][-1] == diagnoses[False][-1] == 0
     report = next((tmp_path / "outputs/benchmarks").glob("*.md")).read_text()
     for name in (
         "cost_time_ms",

@@ -234,15 +234,26 @@ def _benchmark_one_task(
         stats=res_stats,
     )
     try:
-        # First call boots the resident worker + diagnoses + populates segment checkpoints.
+        # Boot on another public seed so the timed seed-0 diagnosis cannot hit
+        # the report cache keyed by (seed, candidate hashes).
         t0 = time.perf_counter()
-        res_first_diag_out = res_bridge(["--diagnose"])
+        res_first_diag_out = res_bridge(["--diagnose", "--seed", "101"])
         res_boot_plus_diag_s = round(time.perf_counter() - t0, 3)
 
-        # Steady-state warm diagnose
+        calls_before = res_stats.get("resident_calls", 0)
         t0 = time.perf_counter()
         res_warm_diag_out = res_bridge(["--diagnose"])
         res_warm_diag_s = round(time.perf_counter() - t0, 3)
+        if (
+            not calls_before
+            or res_stats.get("resident_calls") != calls_before + 1
+            or res_stats.get("resident_boots") != 1
+            or res_stats.get("resident_fallbacks")
+            or res_stats.get("diagnose_cache_hits")
+        ):
+            raise RuntimeError(
+                "Warm diagnosis did not execute on the original resident worker"
+            )
 
         # Steady-state warm full stock run
         res_stock_times: list[float] = []
@@ -501,6 +512,7 @@ def main() -> int:
     notes = [
         f"Host: {platform.node()} ({platform.platform()}), CPU count={psutil.cpu_count(logical=True)}, total RAM={psutil.virtual_memory().total / (1024**3):.1f} GiB.",
         f"Repeats per steady-state mode: {args.repeats}; resident worker boot time amortized once per session.",
+        "Resident diagnosis warms up on seed 101. Cold and resident diagnosis timings both use seed 0; cached results and cold fallbacks are not timed as resident runs.",
         "Success rate uses full stock verdicts on seed 0 only, including trajectory and frozen acceptance checks. Warmup, diagnostics, resume and the development gate (0, 101, 202) are excluded. This is not independent qualification.",
         "Completed episodes include finished stock executions with a final rejection when the trace explicitly confirms pre-gate eligibility. They do not count as passes.",
         "N/A: sandbox process RSS deltas and GPU allocator deltas/peaks are not instrumented. Minimum available host RAM and free VRAM snapshots are headroom, not process usage.",
