@@ -33,6 +33,8 @@ __all__: list[str] = []
 
 # Keep whole clips together for travel, interpolation and stance intervals.
 _BATCH_FRAMES = 16384
+_SUMMARY_COLUMNS = "Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm | Stance mm/s | Near % | Slip mm/s | Absolute XY mm | Z > 100 mm (frames)"
+_CLIP_COLUMNS = "Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame | Stance mm/s | Near % | Slip mm/s | Absolute XY mm | P95 mm | Floor mm | Self mm"
 
 
 def _landmarks(
@@ -110,10 +112,17 @@ def _sole(
 class _Archive:
     """Stage a packed archive once, reading only paired, whole-clip batches."""
 
-    def __init__(self, rig: RetargetRig, path: Path, work: Path) -> None:
+    def __init__(
+        self,
+        rig: RetargetRig,
+        path: Path,
+        work: Path,
+        *,
+        clips: list[str] | None = None,
+    ) -> None:
         work.mkdir()
         self.pos, self.vel, self.lengths, self.names, fps = read_archive(
-            path, rig.joints, quaternion_order="xyzw", work=work
+            path, rig.joints, quaternion_order="xyzw", work=work, clips=clips
         )
         if fps != 50:
             raise ValueError("Expected 50 Hz references")
@@ -162,6 +171,7 @@ def _measure(
     pos = np.empty((len(states), len(links), 3))
     chest = np.empty((len(states), 4))
     floor = penetration = 0.0
+    peaks = []
     ends = set(library.ends.tolist())
     if check:
         # Reconstruct deployment geometry from MuJoCo. Do not consume the
@@ -191,6 +201,9 @@ def _measure(
                     floor = max(floor, -contact.dist)
                 else:
                     penetration = max(penetration, -contact.dist)
+        if i + 1 in ends:
+            peaks.append((floor, penetration))
+            floor = penetration = 0.0
     metrics = _landmarks(
         library.names,
         library.lengths.tolist(),
@@ -207,7 +220,8 @@ def _measure(
         )
         metrics["clearance"] = np.column_stack(heights)
         metrics["slip"] = np.column_stack(slip)
-    return dict(metrics, floor=floor, self_depth=penetration)
+    floor, penetration = np.max(peaks, axis=0)
+    return dict(metrics, floor=floor, self_depth=penetration, peaks=peaks)
 
 
 def _stance(source: dict, candidate: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -304,7 +318,9 @@ def _compare(
         slip_sum += candidate["slip"][stance].sum()
         if per_clip:
             start = 0
-            for name, length in zip(source["names"], source["lengths"], strict=True):
+            for name, length, (clip_floor, clip_self) in zip(
+                source["names"], source["lengths"], candidate["peaks"], strict=True
+            ):
                 span = slice(start, start + length)
                 mask = stance[span]
                 contact = _contact(
@@ -315,7 +331,8 @@ def _compare(
                 )
                 details.append(
                     f"{name} | {length} | {error[span].mean():.2f} | {travel[span].mean()*1000:.2f} | "
-                    f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()} | {contact} | {absolute[span].mean():.2f}"
+                    f"{angle[span].mean():.2f} | {z[span].mean():.2f} | {z[span].max():.2f} | {z[span].argmax()} | {contact} | {absolute[span].mean():.2f} | "
+                    f"{np.percentile(error[span], 95):.2f} | {clip_floor*1000:.3f} | {clip_self*1000:.3f}"
                 )
                 start += length
     p95 = np.percentile(errors, 95, overwrite_input=True)
@@ -441,15 +458,15 @@ def main() -> None:
             "",
             "Stance intervals start with the source ankle below 120 mm and move less than 2 mm in 20 ms. Report target ankle horizontal speed in mm/s and the percentage with the sole within 10 mm of ground at both ends. Slip follows the same sole material point over each of these intervals. Absolute XY keeps the initial world offset. No contact forces are inferred.",
             "",
-            "| Archive | Mean mm | P95 mm | XY mm | Chest deg | Z mean mm | Z P95 mm | Z peak mm | Floor mm | Self mm | Stance mm/s | Near % | Slip mm/s | Absolute XY mm | Z > 100 mm (frames) |",
+            f"| Archive | {_SUMMARY_COLUMNS} |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         lines.extend(summaries)
         if details:
             lines += [
                 "",
-                "| Archive | Clip | Frames | Mean mm | XY mm | Chest deg | Z mean mm | Z peak mm | Peak frame | Stance mm/s | Near % | Slip mm/s | Absolute XY mm |",
-                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                f"| Archive | {_CLIP_COLUMNS} |",
+                "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                 *details,
             ]
     args.output.write_text("\n".join(lines) + "\n")
