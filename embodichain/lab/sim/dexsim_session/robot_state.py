@@ -83,11 +83,16 @@ def read_robot_state(
     if scene is None:
         raise ValueError("The attached World has no finalized scene")
     handle = scene.get_articulation(object_ref)
-    if (
-        scene.backend == "newton"
-        and (scene.get_solver_diagnostics() or {}).get("solver_type") != "mujoco_warp"
-    ):
-        raise ValueError("Reading Newton joint state requires the mujoco_warp solver")
+    if scene.backend == "newton":
+        diagnostics = scene.get_solver_diagnostics() or {}
+        solver = diagnostics.get("solver_type")
+        features = diagnostics.get("features") or {}
+        if solver != "mujoco_warp" and not (
+            solver == "dexuni" and features.get("mujoco_solve_enabled") is True
+        ):
+            raise ValueError(
+                "Reading Newton joint state requires mujoco_warp or DexUni with MuJoCo enabled"
+            )
     parts = robot_cfg.control_parts or {}
     if control_part not in parts:
         raise ValueError(

@@ -1,0 +1,304 @@
+program_id: robosyn_items_handover
+instruction: Grasp the pen with the right hand, transfer it to the left hand, place it in the holder, and return both arms.
+targets:
+  pen_exchange_ready:
+    position: [0.6, 0, 0.965]
+  place_high_pen:
+    position: [0.5224406831524069, 0.07573780286416472, 1.0776963331123584]
+    quaternion_xyzw: [0.18064410131025319, 0.686800450428461, 0.1845994007792133, -0.6794085009661194]
+  place_turn_pen:
+    position: [0.5224406831524069, 0.07573780286416472, 1.0026963331123584]
+    quaternion_xyzw: [0.18064410131025319, 0.686800450428461, 0.1845994007792133, -0.6794085009661194]
+  place_above_pen:
+    position: [0.500053942459807, 0.09974941362031538, 0.9893234685532668]
+    quaternion_xyzw: [0.18064410131025319, 0.686800450428461, 0.1845994007792133, -0.6794085009661194]
+  place_lower_pen:
+    position: [0.500053942459807, 0.09974941362031538, 0.9473234685532668]
+    quaternion_xyzw: [0.18064410131025319, 0.686800450428461, 0.1845994007792133, -0.6794085009661194]
+program:
+- segment: receiver_approach
+  instruction: Move the empty receiving hand to the archived pregrasp.
+  steps:
+    move_end_effector:
+      target: receiver_pregrasp_world
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: pick_pen
+  instruction: Grasp and lift the original pen with the right hand.
+  steps:
+    pick:
+      object: pen
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_lifted:
+      object: pen
+      minimum_lift: 0.02
+- segment: bring_to_exchange
+  instruction: Bring the held pen to the archived horizontal exchange pose.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments: {target: pen_exchange_ready}
+      resources:
+        primary: right
+  contract:
+    prerequisites:
+    - kind: held
+      ref: pen
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: pen_exchange_ready
+      position_tolerance: 0.025
+- segment: receiver_reach
+  instruction: Reach the screened receiver grip while the donor retains the pen.
+  steps:
+    park:
+      resources:
+        primary: receiver_reach
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: receiver_clamp
+  instruction: Close the receiving fingers while both hands hold the pen.
+  steps:
+    park:
+      resources:
+        primary: receiver_clamp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: hand_over_pen
+  instruction: Open the donor fingers while the receiver maintains the grasp.
+  steps:
+    park:
+      resources:
+        primary: hand_over_pen
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: pen_exchange_ready
+      position_tolerance: 0.04
+- segment: donor_withdraw
+  instruction: Withdraw the open donor hand from the exchange.
+  steps:
+    park:
+      resources:
+        primary: donor_withdraw
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: pen_exchange_ready
+      position_tolerance: 0.04
+- segment: receiver_lift
+  instruction: Lift the pen with the receiver alone to measure the completed transfer.
+  steps:
+    park:
+      resources:
+        primary: receiver_lift
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_lifted:
+      object: pen
+      minimum_lift: 0.015
+- segment: place_high
+  instruction: Carry the receiver-held pen above the holder.
+  steps:
+    park:
+      resources:
+        primary: place_high
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: place_high_pen
+      position_tolerance: 0.035
+- segment: place_turn
+  instruction: Turn the pen through the archived insertion clearance.
+  steps:
+    park:
+      resources:
+        primary: place_turn
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: place_turn_pen
+      position_tolerance: 0.035
+- segment: place_above
+  instruction: Align the pen above the holder.
+  steps:
+    park:
+      resources:
+        primary: place_above
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: place_above_pen
+      position_tolerance: 0.035
+- segment: place_lower
+  instruction: Lower the pen into the holder.
+  steps:
+    park:
+      resources:
+        primary: place_lower
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: pen
+      target: place_lower_pen
+      position_tolerance: 0.035
+- segment: place_pen
+  instruction: Open the receiver fingers and let the pen settle inside.
+  steps:
+    park:
+      resources:
+        primary: place_pen
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: pen
+      preset: pen_still
+  validators:
+  - condition:
+      ref: pen_inserted
+  - condition:
+      ref: holder_stable
+- segment: withdraw_left
+  instruction: Withdraw the open receiver from the holder.
+  steps:
+    park:
+      resources:
+        primary: withdraw_left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+  validators:
+  - condition:
+      ref: pen_inserted
+  - condition:
+      ref: holder_stable
+- segment: return_right
+  instruction: Return the donor arm to its initial posture.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+  validators:
+  - condition:
+      ref: pen_inserted
+  - condition:
+      ref: holder_stable
+- segment: return_left
+  instruction: Return the receiver arm and confirm the pen remains seated.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+    - kind: validator
+      ref: 1
+  validators:
+  - condition:
+      ref: pen_inserted
+  - condition:
+      ref: holder_stable

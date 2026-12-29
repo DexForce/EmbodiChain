@@ -1,0 +1,53 @@
+franka:
+  d60f5ca05d82ea02208b339b2c6461c7-10e8903e8d17eaec1370bf8bd199344d.pt:
+    source_pose_count: 3672
+    selected_float32_sha256: bb5928a01c4cc29e0acd7231a67d48a404ae66a80cb1a84485b0991ba0a66f97
+    source_file_sha256: aa54c3fac4df9148008923ce28153d04bc53db4fc3838fb3973f88c5b5da45b2
+    selected_file_sha256: aa54c3fac4df9148008923ce28153d04bc53db4fc3838fb3973f88c5b5da45b2
+  d60f5ca05d82ea02208b339b2c6461c7-aebcda122899341bf7241c0e721ec9f0.pt:
+    source_pose_count: 3753
+    selected_float32_sha256: 36f0a10795c9aea127bc08b0c29d298f0af37c9cfae7231413c2932ca2f4f3ce
+    source_file_sha256: 0b02c8379262085d89c345a5499cf2af7d2e47b8ab4743a19f14e366fb6cd0fe
+    selected_file_sha256: 0b02c8379262085d89c345a5499cf2af7d2e47b8ab4743a19f14e366fb6cd0fe
+ur10:
+  d60f5ca05d82ea02208b339b2c6461c7-42b6972af6b4ef3377c8ff16681a46eb.pt:
+    source_pose_count: 25633
+    selected_float32_sha256: 9dad65a56408d5c5bf286591ed424bc74ff5fc0c45104c5611fe5c5371fa4106
+    source_file_sha256: ac421299b280f09ec6872781f59de566a3f938f1822b17719f0d3ab9d3b5da71
+    selected_file_sha256: ac421299b280f09ec6872781f59de566a3f938f1822b17719f0d3ab9d3b5da71
+  d60f5ca05d82ea02208b339b2c6461c7-d870e7ac5241d4db3f30e48fe02b7ec3.pt:
+    source_pose_count: 24276
+    selected_float32_sha256: 2a7649a552da353fcca20c8b042a9d683ceafd7adb4239346e1860a70c4ccbbd
+    source_file_sha256: beda0a18bc29270779dc92958e393ce1ef404cf1e8a1cab3ab3564c25f61c683
+    selected_file_sha256: a4669c55922030fd8953191739c1edde34e2f0bfd864894e294465a20bac83fc
+    indices:
+    - 6167
+tianji:
+  86c55e364a62503bb596091649a96627-24e0d0366ccb5feeab3dc066b1eba930.pt:
+    source_pose_count: 5922
+    selected_float32_sha256: 19d712da27b54a2acd4cf6eb4034d5ec86ded8fd9f7694fb197979f8aa7725a9
+    source_file_sha256: b189a73d4bc15c8fcf32e2d4c05e348a17c4d26b97733b477a0b83e85cc3a25f
+    selected_file_sha256: 2a1ea68e618c0e4c06c274962ac5b93cdab9d0542fcee7e23a038173d9787843
+    indices:
+    - 442
+  86c55e364a62503bb596091649a96627-48461b3f788c43eda15453fc1afa0b9d.pt:
+    source_pose_count: 5929
+    selected_float32_sha256: 19d712da27b54a2acd4cf6eb4034d5ec86ded8fd9f7694fb197979f8aa7725a9
+    source_file_sha256: ae9244f038b392571c25209f8c3f4442bb27c0846d7adb935a4b5e5fe39f2794
+    selected_file_sha256: 2a1ea68e618c0e4c06c274962ac5b93cdab9d0542fcee7e23a038173d9787843
+    indices:
+    - 439
+  86c55e364a62503bb596091649a96627-946cf6dc8dcfb33ad90271c0909ab3b3.pt:
+    source_pose_count: 2729
+    selected_float32_sha256: bc067feaec73428a6ea43a9bafd4c69beb4c04f2e49daca5bf680d5bedc8886b
+    source_file_sha256: 3a0a46561f22e6672df3055acb9d3048fc90780c5959253007e1ca35db8f2845
+    selected_file_sha256: 0000a80a81a4ec156749adb52e1e8a42bed84c1b47b71b7f9ffb599cce438d43
+    indices:
+    - 1137
+  86c55e364a62503bb596091649a96627-ab2d78afc043d9606e75cf36f7093c64.pt:
+    source_pose_count: 2726
+    selected_float32_sha256: 9ff06a91c7f19249e2b931609bcde6b13b4991ede7e14d1d49acd47db3c49675
+    source_file_sha256: 5c9b4080f43677c4ae87c4384ebe931787c5c556555a147f7f5b444645fa120a
+    selected_file_sha256: ada9229289edd8dd3ac84f2804ea81cb495eac9013fe389d5d84a0951bc25f20
+    indices:
+    - 1048

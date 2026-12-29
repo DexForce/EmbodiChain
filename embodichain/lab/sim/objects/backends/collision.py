@@ -405,6 +405,30 @@ def _from_newton_shapes(
         ):
             continue
         kind = newton.GeoType(int(kinds[shape_id]))
+        if kind == newton.GeoType.HFIELD:
+            from dexsim.engine.newton_physics.interaction.collision_mesh import (
+                build_collision_mesh,
+            )
+
+            # Newton bakes transform and scale into the sampled terrain.
+            # Use the contact surface, including the native cell diagonals.
+            vertices, faces = build_collision_mesh(
+                model,
+                [shape_id],
+                parent_world_inverse=(
+                    None if parent_inverse is None else parent_inverse.numpy()
+                ),
+            )
+            result.append(
+                CollisionShapeDesc(
+                    name=f"shape_{index}",
+                    shape_type=RigidBodyShape.MESH,
+                    local_pose=torch.eye(4),
+                    vertices=tensor(vertices),
+                    triangles=tensor(faces, torch.int32),
+                )
+            )
+            continue
         if kind not in mapping:
             raise RuntimeError(
                 f"Unsupported Newton physical collision kind {kind.name}"
@@ -547,6 +571,11 @@ def _from_descriptor(entity: object) -> list[CollisionShapeDesc] | None:
     object_desc = getattr(entity, "object_desc", None)
     collisions = getattr(object_desc, "collisions", None)
     if not collisions:
+        return None
+    if any(
+        getattr(getattr(item, "newton", None), "convert_to_heightfield", False)
+        for item in collisions
+    ):
         return None
 
     body_scale = torch.as_tensor(

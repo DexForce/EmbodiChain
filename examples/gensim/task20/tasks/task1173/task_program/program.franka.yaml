@@ -1,0 +1,253 @@
+program_id: gensim_task1173_franka
+instruction: Place the blue plastic cup on the light blue mouse pad. Pick up the glass coffee pot and perform one pouring motion toward that cup, then return the pot upright and put it back in its original position. Finally, press the service bell once.
+targets:
+  step_02_return_target:
+    position: [0.26, 0.2, 0.7296614646911621]
+    quaternion_xyzw: [0.0, 0.0, -0.7071067811865475, 0.7071067811865476]
+program:
+- segment: cup_high_prepose
+  instruction: Align above the cup.
+  steps:
+    move_end_effector:
+      target: cup_high_prepose
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_01__call_01
+  instruction: Pick up cup_001.
+  steps:
+    pick:
+      object: cup_001
+      resources:
+        primary: left
+      grasp: cup_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_01__call_02
+  instruction: Place cup_001.
+  steps:
+    place_relative:
+      object: cup_001
+      reference: mousepad_001
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+    - kind: post_policy
+      ref: 0
+  post:
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable
+  validators:
+  - object_near_relative_target:
+      object: cup_001
+      reference: mousepad_001
+      displacement: [0.0, 0.0, 0.01171891134232282]
+      position_tolerance: 0.1
+- segment: pot_high_prepose
+  instruction: Lift clear of the cup before aligning above the coffee pot.
+  steps:
+    move_end_effector:
+      target: pot_high_prepose
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: step_02__call_01
+  instruction: Pick up coffee_pot_001.
+  steps:
+    pick:
+      object: coffee_pot_001
+      resources:
+        primary: left
+      grasp: coffee_pot_001_grasp
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: pour_stage
+  instruction: Bring the upright pot toward the placed cup.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: coffee_pot_001
+        target: pour_stage
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: pour_tilt
+  instruction: Tilt the spout over the center of the cup.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: coffee_pot_001
+        target: pour_tilt
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: pour_upright_retreat
+  instruction: Return the pot upright and clear the cup.
+  steps:
+    registered:
+      call_id: simulation.move_held_object
+      arguments:
+        object: coffee_pot_001
+        target: pour_upright_retreat
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+- segment: step_02__call_05
+  instruction: Place coffee_pot_001.
+  steps:
+    place_relative:
+      object: coffee_pot_001
+      reference: table
+      relation: 'on'
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: verified
+    - kind: validator
+      ref: 0
+  validators:
+  - object_near_target:
+      object: coffee_pot_001
+      target: step_02_return_target
+      position_tolerance: 0.06
+- segment: close_hand_for_bell
+  instruction: Close fingers before pressing.
+  steps:
+    park:
+      resources:
+        primary: bell_closed_hand
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: bell_approach
+  instruction: Move above the service bell.
+  steps:
+    move_end_effector:
+      target: bell_approach
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: bell_press
+  instruction: Physically depress the service bell button.
+  steps:
+    move_end_effector:
+      target: bell_press
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: bell_001
+      joint: button_slide
+      minimum_position: -0.007
+      maximum_position: -0.003
+- segment: bell_release
+  instruction: Withdraw so the service bell button returns.
+  steps:
+    move_end_effector:
+      target: bell_release
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: validator
+      ref: 0
+  validators:
+  - articulation_joint_position:
+      articulation: bell_001
+      joint: button_slide
+      minimum_position: -0.002
+      maximum_position: 0.002
+- segment: finish__right_park
+  instruction: Park right.
+  steps:
+    park:
+      resources:
+        primary: right
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+- segment: finish__left_park
+  instruction: Park left.
+  steps:
+    park:
+      resources:
+        primary: left
+  contract:
+    outcomes:
+    - kind: call_effect
+      ref: 0
+      assurance: projected
+    - kind: post_policy
+      ref: 0
+    - kind: post_policy
+      ref: 1
+    - kind: unsupported
+      ref: shared_native_support_window
+      required: true
+    - kind: unsupported
+      ref: original_full_task_native_acceptance
+      required: true
+  post:
+  - wait_stable:
+      entity: coffee_pot_001
+      preset: coffee_pot_001_returned_to_table
+  - wait_stable:
+      entity: cup_001
+      preset: gen_sim.step_01__call_02.stable

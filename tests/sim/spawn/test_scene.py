@@ -310,6 +310,7 @@ def test_declare_initializes_facade_with_spawn_instance_count(
 def test_visual_owner_add_failure_preserves_existing_companion(failure):
     companion = MeshObjectDesc(name="room__visual_0_mesh")
     builder = object.__new__(SceneBuilder)
+    builder.world = SimpleNamespace()
     builder.backend = "dexsim"
     builder.scene_desc = SceneDesc(mesh_objects=[companion])
     builder._finalized = False

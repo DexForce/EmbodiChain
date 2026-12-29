@@ -287,7 +287,7 @@ def test_configured_geometry_honors_corrected_limits_for_nonzero_opening(tmp_pat
         name: value * 0.25
         for name, value in defaults["joint_commands"]["grasp"].items()
     }
-    source = Path(get_data_path(defaults["fpath"]))
+    source = Path(get_data_path(defaults["fpath"])).resolve(strict=True)
     original_hash = hashlib.sha256(source.read_bytes()).hexdigest()
     physical = _compose(
         tmp_path,

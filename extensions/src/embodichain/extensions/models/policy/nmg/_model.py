@@ -123,12 +123,18 @@ def _model_grad(
     return call
 
 
-def _select_format(format: str | None, enable_grad: bool) -> str | None:
+def _select_format(
+    format: str | None, enable_grad: bool, compile: bool = False
+) -> str | None:
     if type(enable_grad) is not bool:
         raise TypeError("enable_grad must be a bool")
-    if enable_grad:
-        if format not in (None, "pt2"):
-            raise ValueError("NMG input gradients require format='pt2'")
+    if type(compile) is not bool:
+        raise TypeError("compile must be a bool")
+    if enable_grad and format not in (None, "pt2"):
+        raise ValueError("NMG input gradients require format='pt2'")
+    if compile and format not in (None, "pt2"):
+        raise ValueError("torch.compile requires format='pt2'")
+    if enable_grad or compile:
         return "pt2"
     return format
 
@@ -159,6 +165,7 @@ class NeuralMotionGenerator(nn.Module):
         device: str | torch.device = "cpu",
         task_config: TaskConfig | None = None,
         enable_grad: bool = False,
+        compile: bool = False,
         stream: torch.cuda.Stream | None = None,
         scene_bindings: Mapping[str, NeuralSceneBinding] | None = None,
         trajectory: NeuralTrajectoryOptions | None = None,
@@ -179,7 +186,10 @@ class NeuralMotionGenerator(nn.Module):
         )
         self.enable_grad = enable_grad
         self.executor = bundle.load_executor(
-            _select_format(format, enable_grad), device=device, stream=stream
+            _select_format(format, enable_grad, compile),
+            device=device,
+            stream=stream,
+            compile=compile,
         )
         self._closed = False
         # Reuse the model-order limits across streams and waypoint requests.
@@ -202,12 +212,13 @@ class NeuralMotionGenerator(nn.Module):
         format: str | None = None,
         device: str | torch.device = "cpu",
         enable_grad: bool = False,
+        compile: bool = False,
         task_config: TaskConfig | None = None,
         cache_dir: str | Path | None = None,
         local_files_only: bool = False,
     ) -> NeuralMotionGenerator:
-        """Open the matching pinned Franka or PiPER export, selecting PT2 for gradients."""
-        selected = _select_format(format, enable_grad) or "onnx"
+        """Open the matching pinned Franka or PiPER export, selecting PT2 for gradients or compile."""
+        selected = _select_format(format, enable_grad, compile) or "onnx"
         bundle = ModelBundle.from_pretrained(
             name,
             format=selected,
@@ -219,6 +230,7 @@ class NeuralMotionGenerator(nn.Module):
             format=selected,
             device=device,
             enable_grad=enable_grad,
+            compile=compile,
             task_config=task_config,
         )
 
@@ -230,6 +242,7 @@ class NeuralMotionGenerator(nn.Module):
         format: str | None = None,
         device: str | torch.device = "cpu",
         enable_grad: bool = False,
+        compile: bool = False,
         task_config: TaskConfig | None = None,
     ) -> NeuralMotionGenerator:
         """Open an already verified bundle or load a local manifest or directory."""
@@ -241,6 +254,7 @@ class NeuralMotionGenerator(nn.Module):
             format=format,
             device=device,
             enable_grad=enable_grad,
+            compile=compile,
             task_config=task_config,
         )
 

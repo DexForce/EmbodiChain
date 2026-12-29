@@ -744,6 +744,31 @@ def test_rigid_full_fetch_uses_original_batch() -> None:
     assert batch.selections == []
 
 
+def test_newton_reset_ignores_only_roundoff_in_inertia() -> None:
+    """A float32 COM-frame round trip must not wake an unedited replica."""
+    batch = _RigidBatch()
+    selected = Mock(spec=RigidBodyBatch)
+    batch.select = Mock(return_value=selected)
+    view = SceneRigidBodyView(
+        SimpleNamespace(backend="newton"), batch, torch.device("cpu")
+    )
+    defaults = torch.tensor([[0.002, 0.003, 0.004], [1e-8, 2e-8, 3e-8]])
+    current = defaults.clone()
+    current[0, 0] += 4.66e-10  # Two float32 ULPs at 0.002.
+    current[1, 0] *= 1.1  # A real edit smaller than the default isclose atol.
+    selected.fetch_inertia_diagonal.side_effect = lambda out: out.copy_(current)
+    selected.fetch_mass.side_effect = lambda out: out.fill_(1)
+    selected.fetch_com_local_pose.side_effect = lambda out: out.zero_()
+    view._restore_newton_properties(
+        torch.tensor([0, 1]), torch.ones(2), defaults, torch.zeros(2, 7)
+    )
+    selected.select.assert_called_once()
+    assert selected.select.call_args.args[0].tolist() == [1]
+    write = selected.select.return_value.apply_inertia_diagonal
+    write.assert_called_once()
+    assert torch.equal(write.call_args.args[0], defaults[1:])
+
+
 def test_rigid_batch_failure_status_is_not_silently_ignored() -> None:
     batch = _RigidBatch()
     view = SceneRigidBodyView(

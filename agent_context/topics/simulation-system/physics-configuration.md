@@ -61,15 +61,20 @@ there is no separate DFSPH solver family. Composed robot presets select
 `newton_dexunicha` before the portable Newton and default presets. Gradient mode
 requires an explicit `semi_implicit` solver, composed DexUni with an enabled MuJoCo
 adjoint, or a direct/named provider supporting the requested gradient mode.
+Sleeping remains opt-in. Forward DexUni accepts `mujoco_options.enable_sleeping`
+and optional `nvmax_buckets`. Articulation `root_props.newton_sleep_policy`
+sets per-tree eligibility without enabling the solver feature. Preserve the
+source policy when omitted. Pure MuJoCo contact and inertia writes wake
+affected worlds when their ownership is known.
 For CUDA `pure_mujoco`, pair `requires_grad=True` with a
 native `MuJoCoAdjointCfg` or its field mapping under `solver_cfg.adjoint`
 (defaulting to `mesh_contact_mode="manifold"` and
 `unsupported_pair_policy="warn"`; set `mujoco_options.enable_multiccd=True`
 for non-plane convex mesh pairs, and keep native MuJoCo contacts,
-`update_data_interval=1`, and dense `nv <= 60`).
-`NewtonPhysicsCfg` aligns `mujoco_options.njmax` to 16 rows so the dense
-constraint arrays share a stride across worlds. Size it explicitly for large
-scenes. The analytic path keeps Warp model gradients off and owns its forward
+`update_data_interval=1`, and dense or CSR sparse constraints).
+DexSim sizes omitted `njmax` from topology, contact dimensions, cone and
+adjoint contact slots. Explicit budgets retain 16-row alignment.
+The analytic path keeps Warp model gradients off and owns its forward
 CUDA graph independently of Newton step capture.
 
 Functional Scene calls additionally require the provider's
@@ -191,6 +196,11 @@ capture must preserve replication collision filters while filling mass/COM.
 COM adapters follow the [quaternion boundary](simulation-system.md#quaternion-and-pose-convention).
 
 ## Geometry and contact policy
+
+Static Newton terrain uses `MeshCollisionCfg(approximation="heightfield",
+heightfield_resolution=...)`. The collision adapter must fetch the cooked
+height grid and native cell diagonals. Source triangles and render geometry
+cannot stand in for that surface.
 
 `MeshCfg.collision` owns collision approximation and cooking, including Newton
 SDF/hydroelastic settings. The strategy is explicit, not inferred from numeric

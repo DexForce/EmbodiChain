@@ -1,0 +1,17 @@
+base: task20-minute-park-20261128/cohort60/1190-tianji-finger-caps-b6e99af10/robot_with_ee_acd.urdf
+output: robot_with_ee_acd.shoulder-roots-a04.urdf
+serialization: elementtree
+sha256: 55eaa1ab7eadaf9f003f4a429d12202fbe4d914f1ba7533afb111d5f55550c36
+joint_origins:
+- joint: TORSO_TO_LEFT_ARM_CONNECTOR
+  before: 2.9142E-05 0 -1.121
+  after: 4.9182121049373695e-17 0.2215 0
+- joint: SHOULDER_PITCH_L_J1
+  before: 0.2215 2.9142E-05 1.121
+  after: 0 0 0
+- joint: TORSO_TO_RIGHT_ARM_CONNECTOR
+  before: 2.9142E-05 0 -1.121
+  after: -4.9182121049373695e-17 -0.2215 0
+- joint: SHOULDER_PITCH_R_J1
+  before: -0.2215 2.9142E-05 1.121
+  after: 0 0 0

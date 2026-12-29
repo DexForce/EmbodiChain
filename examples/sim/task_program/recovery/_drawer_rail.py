@@ -252,10 +252,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         validation_approach_directions=[[0.0, 0.0, -1.0]],
     )
     task["integration"] = {"inline": integration}
+    from embodichain.utils.config_paths import resolve_component_path
+
     selection = task["execution_policy"]
-    policy = load_config(path.parent / selection["component"])
-    for section, overrides in selection.get("overrides", {}).items():
-        policy[section].update(overrides)
+    policy_ref = selection["component"] if isinstance(selection, dict) else selection
+    policy = load_config(
+        resolve_component_path(
+            policy_ref, category="execution_policies", base_dir=path.parent
+        )
+    )
+    if isinstance(selection, dict):
+        for section, overrides in selection.get("overrides", {}).items():
+            policy[section].update(overrides)
     policy["motion"]["ik_seed_mode"] = "sequential"
     policy["recovery"].update(
         max_replans=int(args.mode == "recover"),

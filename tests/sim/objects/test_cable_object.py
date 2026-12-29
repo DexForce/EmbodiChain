@@ -93,6 +93,11 @@ class _CableBatch:
         self.pose[self.selection] = pose
         self.velocity[self.selection] = velocity
 
+    def reset(self, *, rows=None):
+        ids = slice(None) if rows is None else rows
+        self.pose[ids] = self.default_pose[ids]
+        self.velocity[ids] = self.default_velocity[ids]
+
 
 def _handles() -> list[Mock]:
     handles = [Mock(spec=SpawnedCable), Mock(spec=SpawnedCable)]
@@ -326,6 +331,7 @@ def _usd_import_manager() -> SimulationManager:
     # Keep the SDK's descriptor inventory and add_scene traversal without
     # allocating a native World or particle solver.
     builder = object.__new__(SceneBuilder)
+    builder.world = SimpleNamespace()
     builder.backend = "newton"
     builder.scene_desc = SceneDesc(name="usd_particle_regression")
     builder.result = None
@@ -518,9 +524,11 @@ def test_writes_convert_once_and_preserve_unselected_environment() -> None:
     torch.testing.assert_close(cable.data.segment_state_w[0], before[0])
     assert batch.writes == 1
     cable.reset(env_ids=[1])
-    torch.testing.assert_close(cable.data.segment_state_w, before)
-    cable._entities[1].clear_wrenches.assert_called_once()
-    cable._entities[0].clear_wrenches.assert_not_called()
+    torch.testing.assert_close(batch.pose[1], batch.default_pose[1])
+    torch.testing.assert_close(batch.velocity[1], batch.default_velocity[1])
+    torch.testing.assert_close(cable.data.segment_state_w[0], before[0])
+    # A segment teleport would clear history for other cables as well.
+    assert batch.writes == 1
 
 
 @pytest.mark.parametrize("invalid", ["shape", "dtype", "grad", "stride", "ids"])
@@ -541,6 +549,16 @@ def test_invalid_state_write_is_rejected_before_engine_mutation(invalid) -> None
     with pytest.raises((ValueError, TypeError)):
         cable.write_segment_state_to_sim(state, ids)
     assert batch.writes == 0
+
+
+def test_cable_reset_rejects_invalid_rows_before_native_reset() -> None:
+    cable, batch = _bound_cable()
+    batch.reset = Mock(wraps=batch.reset)
+    with pytest.raises(TypeError, match="integer"):
+        cable.reset([True, 0])
+    with pytest.raises(ValueError, match="one-dimensional"):
+        cable.reset(torch.tensor([[1]]))
+    batch.reset.assert_not_called()
 
 
 def test_defaults_are_engine_creation_state_even_after_prior_motion() -> None:

@@ -26,10 +26,7 @@ from embodichain.lab.sim.cfg import (
     JointDrivePropertiesCfg,
     RigidBodyPhysicsCfg,
 )
-from embodichain.extensions.robots._motion import (
-    TrackingProfile,
-    source_collision_overrides,
-)
+from embodichain.extensions.robots._motion import TrackingProfile
 from ..managers.actions import ReferenceJointPositionAction
 from ..managers.events import randomize_motion_context
 
@@ -40,7 +37,7 @@ __all__: list[str] = []
 
 
 def configure_scene(
-    cfg: EmbodiedEnvCfg, profile: TrackingProfile, options: TrackingOptions, urdf: str
+    cfg: EmbodiedEnvCfg, profile: TrackingProfile, options: TrackingOptions
 ) -> None:
     """Install task controls while preserving the deployment's material and root properties."""
     if options.domain_randomization:
@@ -64,7 +61,6 @@ def configure_scene(
     robot.init_qpos_joint_names = list(profile.joint_names)
     if robot.root_props.fixed_base:
         raise ValueError("Motion tracking requires a floating base")
-    robot.link_attrs = {**source_collision_overrides(urdf), **(robot.link_attrs or {})}
     robot.joint_drive_props = JointDrivePropertiesCfg(
         target_mode="position",
         friction=0.0,

@@ -44,9 +44,12 @@ from examples.sim.atomic_skill.support import (
 )
 from embodichain.lab.sim.atomic_skills import TimedTrajectory
 from embodichain.lab.sim.cfg import RobotCfg
-from embodichain.extensions.benchmarks.motion_generation import _atomic_fixtures
-from embodichain.extensions.benchmarks.motion_generation._atomic_fixtures import (
-    _create_franka_native_hand_cfg,
+from embodichain.extensions.robots.franka.panda import (
+    create_franka_native_hand_cfg as _create_franka_native_hand_cfg,
+)
+from embodichain.extensions.robots._manipulation import (
+    arms as _manip_arms,
+    dual as _manip_dual,
 )
 from embodichain.utils.string import resolve_matching_names
 
@@ -72,7 +75,8 @@ NATIVE_FRANKA_FINGER_LINKS = ("fr3_leftfinger", "fr3_rightfinger")
 @pytest.fixture
 def sample_franka_cfg(monkeypatch: pytest.MonkeyPatch) -> RobotCfg:
     # Configuration tests do not need to download or load the URDF assets.
-    monkeypatch.setattr(_atomic_fixtures, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_arms, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_dual, "get_data_path", lambda path: path)
     return create_franka_panda_robot_cfg()
 
 
@@ -200,7 +204,8 @@ def test_franka_tcp_calibration_does_not_change_other_fixtures(
         (0.0, 0.0, 1.0, 0.19),
         (0.0, 0.0, 0.0, 1.0),
     )
-    monkeypatch.setattr(_atomic_fixtures, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_arms, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_dual, "get_data_path", lambda path: path)
     monkeypatch.setattr(tcp_presets, "FRANKA_PGI_TCP", calibrated)
     cfg = create_tutorial_robot_cfg("franka", tcp_point="grasp")
     assert torch.equal(
@@ -221,7 +226,8 @@ def test_franka_tcp_calibration_does_not_change_other_fixtures(
 def test_franka_explicit_tcp_z_is_applied_instead_of_ignored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(_atomic_fixtures, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_arms, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_dual, "get_data_path", lambda path: path)
     original = tcp_presets.FRANKA_PGI_TCP
     cfg = create_franka_panda_robot_cfg(tcp_z=0.19)
     assert torch.as_tensor(cfg.solver_cfg["arm"].tcp)[2, 3] == pytest.approx(0.19)
@@ -237,7 +243,8 @@ def test_dual_franka_uses_fixture_pose_with_mounting_rotation(
         (0.0, 0.0, 1.0, 0.19),
         (0.0, 0.0, 0.0, 1.0),
     )
-    monkeypatch.setattr(_atomic_fixtures, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_arms, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_dual, "get_data_path", lambda path: path)
     monkeypatch.setattr(tcp_presets, "FRANKA_PGI_HANDOVER_TCP", calibrated)
     cfg = create_dual_tutorial_robot_cfg(
         robot_type="franka", uid="calibration_test", urdf_name="calibration_test"
@@ -257,7 +264,8 @@ def test_legacy_dual_pgi_z_override_preserves_fixture_rotation(
         (0.0, 0.0, 1.0, 0.19),
         (0.0, 0.0, 0.0, 1.0),
     )
-    monkeypatch.setattr(_atomic_fixtures, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_arms, "get_data_path", lambda path: path)
+    monkeypatch.setattr(_manip_dual, "get_data_path", lambda path: path)
     monkeypatch.setattr(tcp_presets, "FRANKA_PGI_HANDOVER_TCP", calibrated)
     cfg = create_dual_tutorial_robot_cfg(
         robot_type="franka",

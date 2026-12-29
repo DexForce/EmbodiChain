@@ -31,8 +31,10 @@ Changing only the description will not change the sequence.
 
 **Need:** move a Place destination within the existing scene.
 
-**Edit:** a pose entry in `targets.drop_pose.values`. Positions are in **meters**;
-orientations are quaternions in **XYZW** order, so `[0, 0, 0, 1]` is identity.
+**Edit:** a pose entry in `targets.drop_pose.values`. Positions are in **meters**.
+Omitting orientation defaults to identity `[0, 0, 0, 1]`; when rotating an
+object, specify either `yaw_deg` (Z-axis degrees), `euler_xyz_deg: [rx, ry, rz]`
+(intrinsic XYZ degrees), or an explicit `quaternion_xyzw` in **XYZW** order.
 The absolute target is an **object pose in the environment's world frame**,
 not a joint command or a TCP/end-effector pose. The integration uses the grasp
 relationship to determine robot motion. Do not add a TCP offset to the object
@@ -99,10 +101,11 @@ provide separate resting targets. Use the complete
 :start-at:     post:
 ```
 
-`preset: rigid_object` selects the integration's existing stability preset; it
-is not a new tuning field. Post-policies run after the motion and before the
-validators. The position tolerance is a 3D distance, not a separate tolerance
-per axis. A settling timeout or failed validator rejects the affected row.
+`wait_stable` defaults `preset` to `rigid_object`, selecting the integration's
+existing stability preset; it is not a new tuning field. Post-policies run
+after the motion and before the validators. The position tolerance is a 3D
+distance, not a separate tolerance per axis. A settling timeout or failed
+validator rejects the affected row.
 
 **Verify:** inspect `metadata.post_policies` and `metadata.validation` on each
 saved Place segment. The Quickstart's observed errors are below `0.03 m`.

@@ -1,10 +1,6 @@
 program_id: robotwin_stack_bowls_two
-instruction: There are two blue bowls on the right side of the table, one closer to the robot, near the right edge
-  of the picture, and one farther away and a little more to the left. Use the right arm only. First, pick up the
-  closer bowl and place it on the table in the middle, with its opening facing up. Then pick up the farther bowl
-  and place it inside the closer bowl, with both openings facing up. Release it, so that the two bowls are stacked
-  in the middle of the table at the end.
-targets: {}
+instruction: There are two blue bowls on the right side of the table, one closer to the robot, near the right edge of the picture, and one farther away and a little more to the left. Use the right arm only. First, pick up the closer bowl and place it on the table in the middle, with its opening facing up. Then pick up the
+  farther bowl and place it inside the closer bowl, with both openings facing up. Release it, so that the two bowls are stacked in the middle of the table at the end.
 program:
 - segment: pick_closer_bowl
   steps:

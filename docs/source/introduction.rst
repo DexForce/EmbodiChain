@@ -181,12 +181,13 @@ guide <https://github.com/DexForce/EmbodiChain/blob/main/extensions/README.md>`_
 |                                       | the nominal VLP-16    |                                                                                                                                           |
 |                                       | lidar.                |                                                                                                                                           |
 +---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
-| ``embodichain.extensions.benchmarks`` | Motion planning and   | `Benchmark suites and                                                                                                                     |
-|                                       | Atomic Skill          | usage <https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md>`__ |
-|                                       | evaluation suites     |                                                                                                                                           |
-|                                       | with scenarios,       |                                                                                                                                           |
-|                                       | planner adapters,     |                                                                                                                                           |
-|                                       | scoring, and reports. |                                                                                                                                           |
+| ``embodichain.extensions.benchmarks`` | Motion-generation     | `Benchmark suites and                                                                                                                     |
+|                                       | evaluation suites for | usage <https://github.com/DexForce/EmbodiChain/blob/main/extensions/src/embodichain/extensions/benchmarks/motion_generation/README.md>`__ |
+|                                       | offline planners and  |                                                                                                                                           |
+|                                       | online controllers,   |                                                                                                                                           |
+|                                       | with workloads,       |                                                                                                                                           |
+|                                       | adapters, scoring,    |                                                                                                                                           |
+|                                       | and reports.          |                                                                                                                                           |
 +---------------------------------------+-----------------------+-------------------------------------------------------------------------------------------------------------------------------------------+
 
 The core provides shared simulation, data, and learning infrastructure.

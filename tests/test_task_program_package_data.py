@@ -764,7 +764,14 @@ for scene, expected_id in gaussian_ids.items():
     assert path.is_relative_to(installed)
     raw = load_config(path)
     assert raw["id"] == expected_id
-    component = resolve_config_path(raw["embodiment"]["component"], base_dir=path.parent)
+    raw_emb = raw["embodiment"]
+    emb_ref = raw_emb["component"] if isinstance(raw_emb, dict) else raw_emb
+    from embodichain.utils.config_paths import resolve_component_path
+
+    component = resolve_component_path(
+        emb_ref, category="embodiments", base_dir=path.parent
+    )
+    assert component.is_file()
     assert component.is_relative_to(installed)
     shared_embodiments.add(component)
     cfg = config_to_cfg(raw, source_path=path)

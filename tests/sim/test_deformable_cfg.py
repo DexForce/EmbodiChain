@@ -116,6 +116,57 @@ def test_new_schema_preserves_defaults_and_round_trips(topology):
     assert pickle.loads(pickle.dumps(cfg)).attrs.to_dict() == cfg.attrs.to_dict()
 
 
+@pytest.mark.parametrize(
+    "cfg_type,compile_desc,fields,config_cls",
+    [
+        (
+            SurfaceDeformableObjectCfg,
+            surface_deformable_desc_from_cfg,
+            {"tri_yield_strain": [0.0, -1.0], "edge_bend_yield_angle": 0.12},
+            sim_cfg.ClothPlasticityCfg,
+        ),
+        (
+            VolumeDeformableObjectCfg,
+            volume_deformable_desc_from_cfg,
+            {"tet_yield_strain": [0.0, 0.025], "tet_hardening": 0.3},
+            sim_cfg.SoftBodyPlasticityCfg,
+        ),
+    ],
+)
+def test_plasticity_preserves_element_values(
+    cfg_type, compile_desc, fields, config_cls
+):
+    cfg = cfg_type.from_dict(
+        {
+            "uid": "sample",
+            "model": {"shape": {"fpath": "mesh.obj"}, "attrs": {"plasticity": fields}},
+        }
+    )
+    restored = cfg_type.from_dict(cfg.to_dict())
+    assert isinstance(restored.model.attrs.plasticity, config_cls)
+    desc, _ = compile_desc(restored)
+    for key, value in fields.items():
+        assert getattr(desc.physics.plasticity, key) == pytest.approx(value)
+
+
+def test_plastic_bending_rejects_conflicting_yield_modes():
+    cfg = SurfaceDeformableObjectCfg.from_dict(
+        {
+            "uid": "sample",
+            "shape": {"fpath": "paper.obj"},
+            "attrs": {
+                "plasticity": {
+                    "edge_bend_yield_angle": 0.0,
+                    "edge_bend_yield_strain": 0.1,
+                    "edge_thickness": 0.01,
+                }
+            },
+        }
+    )
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        surface_deformable_desc_from_cfg(cfg)
+
+
 def test_volume_partial_surface_group_keeps_zero_descriptor_defaults():
     cfg = VolumeDeformableObjectCfg.from_dict(
         {
