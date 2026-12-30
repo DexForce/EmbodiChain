@@ -44,7 +44,7 @@ from .plans import (
     PlanningFailure,
 )
 from .policies import MotionPolicy, RecoveryPolicy
-from .runtime import SkillPlanningServices
+from .runtime import SkillPlanningServices, _TrajectoryMonitor
 from .scene import SceneProvider
 from .state import PlanningContext, RobotObservation, SceneSnapshot, TaskState
 from .tracking import TrackingPolicy, TrackingRuntime
@@ -512,6 +512,9 @@ class AtomicSkillEngine:
                 f"No atomic skill registered for skill {request.skill_id!r}."
             )
         current = self.initial_context() if context is None else context
+
+        if isinstance(self.motion_generator, _TrajectoryMonitor):
+            self.motion_generator._prepare_planning_context(current, request)
 
         def validate_identity(selected: ResolvedSkillRequest) -> None:
             if (

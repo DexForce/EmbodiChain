@@ -1,0 +1,18 @@
+id: GroupBeam3-Wrench-Franka-v0
+environment:
+  component: env.newton.yaml
+embodiment:
+  component: embodiment.newton.yaml
+task_program:
+  program: task_program/program.yaml
+  integration: task_program/integration.wrench.yaml
+  execution_policy: policy.yaml
+num_envs: 1
+device: cpu
+headless: true
+renderer: no-render
+enable_sensor: false
+max_episodes: 1
+max_episode_steps: 1800
+seed: 42
+startup_summary: 'off'

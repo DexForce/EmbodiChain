@@ -1440,7 +1440,11 @@ class MotionGenerator:
                 [start_qpos.unsqueeze(1), torch.stack(qpos_targets, dim=1)],
                 dim=1,
             )
-            positions = self._interpolate_ik_keyframes(keyframes, options)
+            success, positions = self._plan_joint_keyframes(
+                keyframes,
+                torch.ones(batch_size, dtype=torch.bool, device=device),
+                options,
+            )
             dt = self._uniform_dt(
                 batch_size=batch_size,
                 waypoint_count=positions.shape[1],
@@ -1448,7 +1452,7 @@ class MotionGenerator:
                 device=device,
             )
             return PlanResult(
-                success=torch.ones(batch_size, dtype=torch.bool, device=device),
+                success=success,
                 positions=positions,
                 dt=dt,
             )
@@ -1512,7 +1516,7 @@ class MotionGenerator:
                 )
                 success &= limited_success
         else:
-            positions = self._interpolate_ik_keyframes(keyframes, options)
+            success, positions = self._plan_joint_keyframes(keyframes, success, options)
         dt = self._uniform_dt(
             batch_size=batch_size,
             waypoint_count=positions.shape[1],
@@ -1779,6 +1783,12 @@ class MotionGenerator:
         return configured_tolerance(
             "pos_eps", "position_tolerance"
         ), configured_tolerance("rot_eps", "rotation_tolerance")
+
+    def _plan_joint_keyframes(
+        self, keyframes: torch.Tensor, success: torch.Tensor, options: MotionGenOptions
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Plan free joint transitions after resolving all required waypoints."""
+        return success, self._interpolate_ik_keyframes(keyframes, options)
 
     def _interpolate_ik_keyframes(
         self,

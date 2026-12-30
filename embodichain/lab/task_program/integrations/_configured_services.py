@@ -111,6 +111,11 @@ from embodichain.lab.task_program.compiler.lowering import (
     SemanticObjectTarget,
 )
 
+from embodichain.lab.sim.atomic_skills.primitives._team_transport import (
+    _LoadSharing,
+    _team_skill,
+)
+
 if TYPE_CHECKING:
     from embodichain.lab.sim.objects import Robot
     from embodichain.toolkits.graspkit import GraspPoseGenerator
@@ -1276,7 +1281,9 @@ def _coordinated_transport_route(
 
 
 class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
-    """Lower one configured dual-arm object transport and release route."""
+    """Lower a configured transport and release route for all bound carriers."""
+
+    slots: ClassVar[tuple[str, ...]] = ("left", "right")
 
     call_id: ClassVar[str] = _COORDINATED_TRANSPORT_CALL_ID
     target_descriptor: ClassVar[SkillDescriptor] = CoordinatedPickment.descriptor()
@@ -1382,6 +1389,14 @@ class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
                     dtype=torch.float32,
                 ).reshape(4, 4),
             )
+            # A transform relative to the transported object is a one-shot
+            # displacement. Freeze it before the object itself starts moving.
+            if route_cfg.reference_entity_id == route_cfg.object_id:
+                from embodichain.lab.sim.atomic_skills.goals import resolve_pose_goal
+
+                object_target_pose = resolve_pose_goal(
+                    object_target_pose, context, name="object_target_pose"
+                ).clone()
         return SemanticLowering(
             goal=CoordinatedPickGoal(
                 semantics=semantics,
@@ -1397,7 +1412,7 @@ class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
                         slot_id=slot_id,
                         allow_missing_detached_baseline=True,
                     )
-                    for slot_id in ("left", "right")
+                    for slot_id in self.slots
                 ),
             ),
         )
@@ -1405,16 +1420,26 @@ class _CoordinatedTransportLowerer(RegisteredSemanticLowerer):
 
 @dataclass(frozen=True, slots=True)
 class _CoordinatedTransportLowererFactory(RegisteredSemanticLowererFactory):
-    """Create configured dual-arm transport routes from canonical scene refs."""
+    """Create configured group transport routes from canonical scene refs."""
 
     call_id: ClassVar[str] = _COORDINATED_TRANSPORT_CALL_ID
-    revision: ClassVar[str] = "1"
-    target_descriptor: ClassVar[SkillDescriptor] = CoordinatedPickment.descriptor()
+    revision: ClassVar[str] = "2"
+
+    @property
+    def skill_type(self) -> type[CoordinatedPickment]:
+        return (
+            CoordinatedPickment if self.sharing is None else _team_skill(self.sharing)
+        )
+
+    @property
+    def target_descriptor(self) -> SkillDescriptor:
+        return self.skill_type.descriptor()
 
     routes: tuple[
         _CoordinatedTransportRoute | tuple[str, str, str, tuple[float, ...]],
         ...,
     ]
+    sharing: _LoadSharing | None = None
 
     def __post_init__(self) -> None:
         if type(self.routes) is not tuple or not self.routes:
@@ -1481,6 +1506,13 @@ class _CoordinatedTransportLowererFactory(RegisteredSemanticLowererFactory):
                     affordance=grasp_ref,
                 )
             )
+        if self.sharing is not None:
+
+            class _TeamLowerer(_CoordinatedTransportLowerer):
+                target_descriptor = self.target_descriptor
+                slots = self.sharing.slots
+
+            return _TeamLowerer(tuple(canonical_routes), tuple(semantics))
         return _CoordinatedTransportLowerer(
             tuple(canonical_routes),
             tuple(semantics),

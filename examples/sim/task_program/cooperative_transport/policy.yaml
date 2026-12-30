@@ -1,0 +1,22 @@
+policy_id: carry_timed
+preset_id: cooperative
+requires:
+  embodiment_contract: paired_fr3
+motion:
+  strategy: ik_interp
+  sample_count: 240
+  acceleration_limit: 4.0
+  ik_seed_mode: sequential
+  dynamic_collision_mode: 'off'
+tracking:
+  kind: timed
+recovery:
+  max_replans: 3
+  max_skill_retries: 0
+workflow_recovery:
+  max_recovery_attempts: 0
+runner:
+  minimum_cycle_time: 0.0
+  hold_on_completion: false
+  hold_during_effect_verification: false
+effect_assurance: projected

@@ -197,6 +197,53 @@ checkpoint capture, state restore, and suffix resume are deferred. Recorder
 commit, deduplication and partial-failure behavior are owned by
 [data persistence](../data-pipeline/persistence.md).
 
+## Automatic obstacle avoidance
+
+The [multi-arm deployment](../../../examples/sim/task_program/multi_arm_avoidance/README.md)
+opts into task-owned `runtime_services.obstacle_avoidance`. The closed
+`rrt_connect` declaration supplies both a motion generator and the registered
+parallel validator. The generator routes adaptive `ik_interp` free-space
+joint keyframes after IK, retaining the physical row order and all required
+goals. `simulation/_avoidance_world.py` owns unit-scale URDF and rigid-body geometry,
+including idle robots. Resolve packed joints from the active session binding
+and refresh each selected row's native bounds with its measured positions
+for planning and dispatch. Each held resource binds a physical carrier
+frame and a semantic object. The world groups carriers by physical body,
+measures their attachments and checks every shape once per pose. Contact
+permissions name specific pads and supports. During single-arm placement
+only exclusive holders receive contact exemptions. Empty hands may execute
+explicit TCP goals with full checks. Shared holders remain attached and are
+ineligible for that placement, independently of their peers. Preserve physical
+row IDs when a failed approach narrows the retreat batch. Shared loads
+require agreement across carriers. `simulation/_shared_path.py` projects all carriers onto a
+single object path for [coordinated pickup and delivery](../../../examples/sim/task_program/cooperative_transport/README.md)
+or a single combined joint target for an existing shared grasp. Partial
+groups and inconsistent endpoints fail. A configured `coordinated_transport`
+lowerer with `load_sharing` specializes the registered descriptor and engine
+to the same numbered slots. See [group transport](../../../examples/sim/task_program/group_transport/README.md).
+`simulation/_grip_control.py` allocates support, checks pad capacity and
+uses contact impulses to trim jaw and wrist commands. Stroke and pressure
+limits apply per row throughout motion. Track the adjusted wrist targets. When every carrier
+declares `patch_half_extents_m`, `simulation/_wrench_control.py` uses the
+physical mass frame and the six-axis allocator in
+`compute/geometry/_grasp_wrench.py`. Require measured normal and shear
+impulses. A self-relative group target is resolved once, before motion,
+so a replan cannot compound the requested translation or rotation.
+Check the physical transition after feedback and on ordinary waits and
+post-policy holds. A rejected row brakes at its measured joints if its hold
+becomes unsafe. Recovery can only resume rows that successfully planned
+the original grasp. An empty initial plan may retry within the skill budget.
+Track contact commands across replans. An empty carry replan must not
+restart pickup. During cooperative transfer, permit shallow settling
+only near the original pickup or placement. Release restores the free body.
+The same scene forecasts dynamic twists and consistent kinematic movement
+through `prediction_horizon_s`, including delayed starts. Each live tick
+checks up to `lookahead_steps` upcoming commands before dispatch. The
+parallel coordinator scopes reservations to one synchronous planning pass,
+in branch order. Later branches may delay departure. Keep the merged-frame
+validator and the Gym encoder's final physical transition check before
+buffering. Neither sampled check certifies continuous clearance.
+
 ## Parallel and registered calls
 
 Parallel execution requires disjoint resource claims and runtime targets,

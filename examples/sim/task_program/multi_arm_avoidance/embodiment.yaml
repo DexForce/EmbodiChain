@@ -1,0 +1,74 @@
+embodiment_id: paired_ur5
+simulation:
+  uid: DualUR5
+  urdf_cfg:
+    fname: task_program_avoidance_ur5_pair
+    name_case:
+      joint: lower
+      link: lower
+    components:
+      - component_type: left_arm
+        urdf_path: UniversalRobots/UR5/UR5.urdf
+        transform:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [0.0, 1.0, 0.0, -0.85]
+          - [0.0, 0.0, 1.0, 0.5]
+          - [0.0, 0.0, 0.0, 1.0]
+      - component_type: right_arm
+        urdf_path: UniversalRobots/UR5/UR5.urdf
+        transform:
+          - [1.0, 0.0, 0.0, 0.0]
+          - [0.0, 1.0, 0.0, 0.85]
+          - [0.0, 0.0, 1.0, 0.5]
+          - [0.0, 0.0, 0.0, 1.0]
+  control_parts:
+    left_arm: ['left_joint[0-9]']
+    right_arm: ['right_joint[0-9]']
+    dual_arm: ['left_joint[0-9]', 'right_joint[0-9]']
+  root_props:
+    fixed_base: true
+    min_position_iters: 32
+    min_velocity_iters: 8
+  joint_drive_props:
+    stiffness:
+      left_joint[0-9]: 10000.0
+      right_joint[0-9]: 10000.0
+    damping:
+      left_joint[0-9]: 1000.0
+      right_joint[0-9]: 1000.0
+    max_effort:
+      left_joint[0-9]: 100000.0
+      right_joint[0-9]: 100000.0
+    drive_type: force
+  solver_cfg:
+    left_arm:
+      class_type: URSolver
+      ur_type: ur5
+      root_link_name: left_base_link
+      end_link_name: left_ee_link
+      ik_nearest_weight: [1.0, 4.0, 1.0, 1.0, 1.0, 1.0]
+    right_arm:
+      class_type: URSolver
+      ur_type: ur5
+      root_link_name: right_base_link
+      end_link_name: right_ee_link
+      ik_nearest_weight: [1.0, 4.0, 1.0, 1.0, 1.0, 1.0]
+  init_pos: [0.0, 0.0, 0.0]
+  init_rot: [0.0, 0.0, 0.0]
+  init_qpos: [-0.65, -0.65, -1.2, -1.2, 1.5, 1.5, -1.8, -1.8, -1.57, -1.57, 0.0, 0.0]
+sensor: []
+skill_profile:
+  contract_id: pair
+  profile_id: independent_endpoints
+  command_presets: []
+  resources:
+    - resource_id: west
+      endpoints:
+        - endpoint_id: motion
+          control_part: left_arm
+          capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]
+    - resource_id: east
+      endpoints:
+        - endpoint_id: motion
+          control_part: right_arm
+          capabilities: [motion.cartesian_pose, kinematics.forward, kinematics.batch_inverse, motion.joint_position]

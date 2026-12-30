@@ -47,6 +47,11 @@ for candidate frames and shapes. Atomic Skills select execution/recovery policy.
 Native convex queries use the isolated Newton pipeline and preserve unavailable
 threshold intervals; they do not switch silently to another backend.
 
+The [Task Program avoidance service](../task-programs/execution.md#automatic-obstacle-avoidance)
+specializes the joint keyframe planning hook for adaptive free-space transits.
+`motion/_rrt_connect.py` owns bounded edge sampling and search. Simulation
+geometry and same-tick peer coordination belong to the integration.
+
 ## Timing and batch boundary
 
 Planning preserves an environment axis: qpos `(B, dof)`, TCP `(B, 4, 4)`, output
