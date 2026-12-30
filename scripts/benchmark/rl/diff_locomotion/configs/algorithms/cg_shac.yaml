@@ -16,7 +16,7 @@ architecture:
     warmup_steps: 2
     capture_critic_update: true
   optimizer: Adam with cosine LR decay (actor eta_min=0.08*lr, critic eta_min=0.10*lr)
-  critic_return_normalization: true
+  normalize_return: true  # Divide the actor objective by the rollout length. Critic targets retain reward units.
 
 # Exact CLI arguments mapped 1:1 to runners/train.py
 train_args:

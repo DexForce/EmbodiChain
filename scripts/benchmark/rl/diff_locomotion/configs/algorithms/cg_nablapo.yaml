@@ -18,7 +18,7 @@ architecture:
     warmup_steps: 2
     capture_critic_update: true
   optimizer: Adam with cosine LR decay (actor eta_min=0.08*lr, critic eta_min=0.10*lr)
-  critic_return_normalization: true
+  normalize_return: true  # Critic targets retain reward units.
 
 # Baseline defaults match Spec v1.1 (diff_smooth_v2 + cosine step-radius annealing).
 # Spec v1.0 overrides actor_lr=0.001 and nabla_step_rms_final=null (see suites/spec_v1_0.yaml).

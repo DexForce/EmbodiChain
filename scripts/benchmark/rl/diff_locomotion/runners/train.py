@@ -24,7 +24,7 @@ from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
-from ..config import load_variant
+from ..config import load_variant, require_sdk_support
 from ..envs.robots import get_task_spec
 from ..envs.runtime import runtime_versions
 from .options import build_parser as build_parser
@@ -55,6 +55,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     else:
         from .differentiable import train_differentiable as run
     variant = load_variant(args.variant)
+    require_sdk_support(variant)
     if args.method == "supermimic" and not args.sm_no_fit_real_values:
         print(
             "Historical SuperMimic control: real-value targets can cross a timeout. See SPEC.md.",

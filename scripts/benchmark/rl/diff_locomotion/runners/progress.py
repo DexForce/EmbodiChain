@@ -233,7 +233,7 @@ class RunRecorder:
             provenance={
                 "cg_shac": (
                     "benchmark_shac_extension"
-                    if args.variant
+                    if args.variant and "sdk_shac" not in self.controls
                     else "embodichain_upstream"
                 ),
                 "cg_nablapo": "benchmark_nablapo_extension",

@@ -8,6 +8,7 @@ and overrides. A study can refer to runs shared with another study.
 | Study | Comparison |
 | --- | --- |
 | `main` | Original CG-SHAC, modified SHAC (`robust`), PPO, CG-NablaPO*. Batch 1, seeds 11, 23, 37, 47, 59 |
+| `shac_sdk` | Native CG-SHAC with two output initialization scales and an optional target critic |
 | `ref`, `explicit` | Spec v1.1, batches 1 and 2 including APG and the shared Isaac Lab reference |
 | `old`, `old2`, `model` | Spec v1.0, both batches and a separate Batch 1 comparison with SuperMimic |
 | `scaling` | Go2, seed 11, 256 to 4,096 environments. Reuses the 4,096-environment runs from `old` |
@@ -24,6 +25,51 @@ Unless overridden, the suite supplies seeds 11, 23 and 37. The standard
 `cg_shac` entry calls the SDK directly. `startup` uses the same update with
 extra diagnostics. Keep short runs separate from full-budget comparisons.
 The [historical cases](../suites/ablations.yaml) use `runners.train --case`.
+
+## SDK comparison
+
+The `shac_sdk` study keeps the same tasks, rewards, learning rates, observation
+normalizer and one Adam policy update per batch. Each run uses the SDK's own
+CUDA Graph strategy. All four names have separate output directories.
+
+| Variant | Initial actor and critic output gains | Bootstrap values |
+| --- | --- | --- |
+| `sdk_reference` | 0.05 and 1.0 | Current critic |
+| `small_heads` | 0.01 and 0.01 | Current critic |
+| `target_critic` | 0.05 and 1.0 | Target critic |
+| `small_heads_target` | 0.01 and 0.01 | Target critic |
+
+The benchmark already uses orthogonal initialization. Only the last layer
+of each network changes. With `target_critic_alpha=0.2`, the SDK retains 20%
+of the previous target weights and takes 80% from the newly fitted critic
+after each round. Both the actor bootstrap and critic targets use this copy.
+
+The [original SDK](https://github.com/DexForce/EmbodiChain/pull/1392)
+supports the two current-critic runs. The full comparison uses the learner
+from [#1466](https://github.com/DexForce/EmbodiChain/pull/1466).
+To reproduce that combination, run the following from the benchmark checkout
+with the dependencies and assets in the [setup guide](../../README.md).
+Choose an unused sibling directory. Only the new worktree receives the SDK
+files. The task registry and viewer stay at the benchmark revision.
+
+```bash
+sdk=6d0440d36a858e34c916f4a9d892aea17c7a52f1
+git fetch --no-tags https://github.com/DexForce/EmbodiChain.git "$sdk"
+git worktree add --detach ../walking-sdk HEAD
+cd ../walking-sdk
+git restore --source="$sdk" --worktree --overlay -- \
+  embodichain/learning/rl embodichain/learning/models/mlp.py embodichain/utils/cuda_graph.py
+git restore --source=HEAD --worktree -- \
+  embodichain/learning/rl/_workflows.py embodichain/learning/rl/policy_evaluation/viewer.py
+export PYTHONPATH="$PWD/extensions/src:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+pkg=scripts.benchmark.rl.diff_locomotion
+python -m "$pkg.experiments.plan" shac_sdk --task g1_37dof_rough --seed 37
+```
+
+Append `--execute` to train. Use an independent `--root` for each SDK
+revision. To compare versions with the parameters unchanged, run only
+`--arms sdk_reference` on both checkouts. The local `robust` control belongs
+to the original checkout and uses a different policy update.
 
 ## SHAC controls
 

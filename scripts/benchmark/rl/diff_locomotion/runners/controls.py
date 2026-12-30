@@ -30,7 +30,7 @@ def graph_strategy(
         One strategy instance that owns its graph state.
     """
     if args.method == "cg_shac":
-        if not variant:
+        if not variant or "sdk_shac" in variant:
             return TruncatedBPTTStrategy(
                 use_cuda_graph=True, warmup_steps=2, capture_critic_update=True
             )

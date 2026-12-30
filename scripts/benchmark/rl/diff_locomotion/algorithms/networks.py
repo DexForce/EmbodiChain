@@ -83,6 +83,7 @@ def build_loco_actor_critic(
     initial_std: float = 1.0,
     actor_obs_norm: bool = True,
     critic_obs_norm: bool = True,
+    output_gain: float | None = None,
 ) -> ActorCritic:
     """Build independent Gaussian actor and scalar critic networks.
 
@@ -94,14 +95,19 @@ def build_loco_actor_critic(
         initial_std: Initial standard deviation of action sampling.
         actor_obs_norm: Normalize observations inside the actor.
         critic_obs_norm: Normalize observations inside the critic.
+        output_gain: Optional common gain for the actor and critic output layers.
+            The historical gains are 0.05 for the actor and 1.0 for the critic.
 
     Returns:
         An EmbodiChain actor-critic policy.
     """
     from embodichain.learning.rl.policies import ActorCritic
 
-    actor = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=0.05)
-    critic = build_loco_mlp(obs_dim, 1, hidden, last_scale=1.0)
+    actor_gain, critic_gain = (
+        (0.05, 1.0) if output_gain is None else (output_gain, output_gain)
+    )
+    actor = build_loco_mlp(obs_dim, act_dim, hidden, last_scale=actor_gain)
+    critic = build_loco_mlp(obs_dim, 1, hidden, last_scale=critic_gain)
     return ActorCritic(
         obs_dim=obs_dim,
         action_dim=act_dim,

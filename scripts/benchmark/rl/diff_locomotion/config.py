@@ -23,6 +23,7 @@ validated without a GPU or DexSim runtime.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -228,6 +229,41 @@ def _validate_train_keys(mapping: dict[str, Any], source: str) -> None:
         )
 
 
+def uses_window_trace(controls: dict[str, Any]) -> bool:
+    """Identify benchmark strategies that record diagnostic windows.
+
+    Args:
+        controls: Resolved settings for a training run.
+
+    Returns:
+        True for instrumented local updates. SDK runs use the native runner.
+    """
+    return (
+        bool(controls)
+        and "sdk_shac" not in controls
+        and not controls.get("measure_fit")
+    )
+
+
+def require_sdk_support(controls: dict[str, Any]) -> None:
+    """Check optional learner features before starting any requested runs.
+
+    Args:
+        controls: Resolved settings for a training run.
+    """
+    if "target_critic_alpha" not in controls.get("sdk_shac", {}):
+        return
+    from dataclasses import fields
+
+    from embodichain.learning.rl.algo import APGActorCriticCfg
+
+    if "target_critic_alpha" not in {f.name for f in fields(APGActorCriticCfg)}:
+        raise RuntimeError(
+            "This study needs CG-SHAC target critic support. See the SDK comparison "
+            "in configs/experiments/README.md for the tested EmbodiChain revision."
+        )
+
+
 def load_variant(name: str | None) -> dict[str, Any]:
     """Resolve a benchmark experiment without loading the simulator.
 
@@ -252,10 +288,25 @@ def load_variant(name: str | None) -> dict[str, Any]:
         "measure_fit",
         "clip_during_bptt",
         "shac",
+        "sdk_shac",
         "train_args",
     }
     if extra or row["method"] not in ("cg_shac", "cg_nablapo"):
         raise ValueError(f"Invalid variant {name!r} ({extra}).")
+    if "sdk_shac" in row:
+        native = row["sdk_shac"]
+        if (
+            row["method"] != "cg_shac"
+            or set(row) != {"method", "sdk_shac"}
+            or not isinstance(native, dict)
+            or set(native) - {"output_gain", "target_critic_alpha"}
+            or not all(
+                type(v) in (float, int) and math.isfinite(v) for v in native.values()
+            )
+            or native.get("output_gain", 1) <= 0
+            or not 0 <= native.get("target_critic_alpha", 0) < 1
+        ):
+            raise ValueError(f"Invalid native SHAC settings for {name!r}.")
     if row.get("shac") and row["method"] != "cg_shac":
         raise ValueError("SHAC controls require cg_shac.")
     if row.get("clip_during_bptt") and row["method"] != "cg_nablapo":
@@ -381,5 +432,7 @@ __all__ = [
     "load_task_configs",
     "load_variant",
     "load_yaml",
+    "require_sdk_support",
     "resolve_train_defaults",
+    "uses_window_trace",
 ]

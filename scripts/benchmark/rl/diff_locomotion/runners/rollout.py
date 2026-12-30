@@ -162,13 +162,14 @@ class _LocomotionGraph(_TruncatedBPTTCUDAGraphRunner):
             self._g_actor_obs_buf[t].copy_(obs_norm.detach())
             self._g_critic_in_buf[t].copy_(critic_in_t.detach())
 
+            # Newer SDKs append optional PPO statistics to these two values.
             action, step_ent = _actor_action_and_entropy(
                 policy,
                 obs_norm,
                 critic_obs=critic_in_t,
                 deterministic=deterministic,
                 compute_entropy=True,
-            )
+            )[:2]
             raw = action
             if clip_actions:
                 assert (

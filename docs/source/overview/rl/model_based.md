@@ -778,6 +778,14 @@ study, task and seed to compute paired scores from the saved curves.
 `configs/experiments/README.md` maps the controls to source files and
 `SPEC.md` defines the rewards and physical success thresholds.
 
+The `shac_sdk` study varies the output-layer initialization and the critic
+used to estimate the return after a short rollout. It keeps the native
+CG-SHAC policy update. Run `python -m "$pkg.experiments.plan" shac_sdk
+--task g1_37dof_rough --seed 37` to inspect the four commands. The target
+critic runs require an SDK with CUDA Graph support for `target_critic_alpha`.
+See the SDK comparison in `configs/experiments/README.md` for the tested
+revision and isolated setup. Existing studies keep their original settings.
+
 The YAML files under `configs/tasks/` select robot and terrain IDs. Use
 `config.load_task_configs("batch1_implicit_pd")["tasks"]` to inspect the
 expanded parameters. The DexSim evaluator uses balanced episode allocation

@@ -86,6 +86,25 @@ def test_shared_runs_keep_logical_task_labels() -> None:
         plan.comparison("main", arms=["unknown"])
 
 
+def test_sdk_comparison_preserves_training_settings(tmp_path: Path) -> None:
+    """The SDK controls use independent folders and the original training budget."""
+    main = plan.comparison("main")
+    cells = plan.comparison("shac_sdk")
+    assert len(cells) == 7 * 3 * 4
+    assert len({r.folder(tmp_path) for r in cells.values()}) == len(cells)
+    assert set(cells.values()).isdisjoint(main.values())
+    reference = main["g1_37dof_rough", 37, "cg_shac"]
+    for arm in ("sdk_reference", "small_heads", "target_critic", "small_heads_target"):
+        trial = cells[reference.task, reference.seed, arm]
+        before, after = [
+            vars(parse_args(r.command(tmp_path)[3:])) for r in (reference, trial)
+        ]
+        for key in ("algo_config", "run_name", "variant"):
+            before.pop(key)
+            after.pop(key)
+        assert after == before
+
+
 def test_step_limit_changes_only_backward_clipping(tmp_path: Path) -> None:
     trials = list(plan.comparison("step_limit").values())
     assert len(trials) == 42

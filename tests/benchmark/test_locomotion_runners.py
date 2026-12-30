@@ -29,7 +29,10 @@ from scripts.benchmark.rl.diff_locomotion.algorithms.networks import (
     build_loco_actor_critic,
 )
 from scripts.benchmark.rl.diff_locomotion.algorithms.targets import make_targets
-from scripts.benchmark.rl.diff_locomotion.config import load_variant
+from scripts.benchmark.rl.diff_locomotion.config import (
+    load_variant,
+    require_sdk_support,
+)
 from scripts.benchmark.rl.diff_locomotion.envs.runtime import build_adjoint, is_cuda_oom
 from scripts.benchmark.rl.diff_locomotion.evaluation import eval_policy, transfer
 from scripts.benchmark.rl.diff_locomotion.experiments.diagnostics import WindowTrace
@@ -159,6 +162,49 @@ def _rollout(
     with algo.rollout_context():
         graph._rollout_and_backward(trainer, horizon, zero_grads_inplace=False)
     return trainer, graph
+
+
+@pytest.mark.parametrize(
+    "arm,gains,alpha",
+    [
+        ("sdk_reference", (0.05, 1.0), None),
+        ("small_heads", (0.01, 0.01), None),
+        ("target_critic", (0.05, 1.0), 0.2),
+        ("small_heads_target", (0.01, 0.01), 0.2),
+    ],
+)
+def test_sdk_shac_controls(
+    arm: str,
+    gains: tuple[float, float],
+    alpha: float | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the SDK graph with the requested output scales and bootstrap network."""
+    from scripts.benchmark.rl.diff_locomotion.runners import differentiable as runner
+
+    controls = load_variant(arm)
+    if alpha is not None and not hasattr(APGActorCriticCfg(), "target_critic_alpha"):
+        with pytest.raises(RuntimeError, match="target critic support"):
+            require_sdk_support(controls)
+        return
+    require_sdk_support(controls)
+    args = parse_args(["--variant", arm, "--task", "h1_flat"])
+    env = SimpleNamespace(
+        device=torch.device("cpu"),
+        obs_dim=5,
+        action_dim=3,
+        num_envs=4,
+        spec=SimpleNamespace(policy_hidden=(8, 8)),
+    )
+    record = SimpleNamespace(env=env, args=args, controls=controls, folder=tmp_path)
+    monkeypatch.setattr(runner, "DifferentiableTrainer", SimpleNamespace)
+    trainer = runner._trainer(record, args.total_steps)
+    assert type(trainer.bptt_strategy) is runner.TruncatedBPTTStrategy
+    assert getattr(trainer.algorithm.cfg, "target_critic_alpha", None) == alpha
+    for net, gain in zip((trainer.policy.actor, trainer.policy.critic), gains):
+        weight = net[-1].weight.detach()
+        torch.testing.assert_close(weight @ weight.T, torch.eye(len(weight)) * gain**2)
 
 
 def test_rollout_matches_native_shac_before_actor_update(tmp_path: Path) -> None:

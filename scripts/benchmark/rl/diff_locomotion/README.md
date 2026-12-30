@@ -27,6 +27,9 @@ derivatives. NablaPO* also differentiates the sum of returns directly.
 The [parity tests](../../../../tests/benchmark/test_locomotion_runners.py)
 compare the original and modified SHAC before the policy update.
 
+For the four native CG-SHAC runs, see the [SDK comparison](configs/experiments/README.md#sdk-comparison).
+It covers smaller initial output weights and an optional target critic.
+
 ## Reproduce one comparison
 
 Run from the EmbodiChain repository root. Planning and scoring only need Python 3.11+

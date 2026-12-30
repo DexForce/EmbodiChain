@@ -34,6 +34,7 @@ from embodichain.learning.rl.differentiable_trainer import (
 from embodichain.learning.rl.utils import OptimizerCfg
 
 from ..algorithms.networks import build_loco_actor_critic, build_loco_actor_only
+from ..config import uses_window_trace
 from ..experiments.diagnostics import WindowTrace
 from ..experiments.startup import make_schedule
 from .controls import gradual_normalizer, graph_strategy
@@ -88,6 +89,7 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             det_actions = False
     else:
         det_actions = False
+        sdk_settings = dict(variant.get("sdk_shac", {}))
         policy = build_loco_actor_critic(
             env.obs_dim,
             env.action_dim,
@@ -96,6 +98,7 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
             initial_std=args.shac_init_std,
             actor_obs_norm=False,
             critic_obs_norm=False,
+            output_gain=sdk_settings.pop("output_gain", None),
         )
         algo = APGActorCritic(
             APGActorCriticCfg(
@@ -114,6 +117,7 @@ def _trainer(record: RunRecorder, total_steps: int) -> DifferentiableTrainer:
                 normalize_return=True,
                 update_critic_normalization=False,
                 skip_nonfinite_updates=True,
+                **sdk_settings,
             ),
             policy,
         )
@@ -181,7 +185,7 @@ def train_differentiable(
     algo = trainer.algorithm
     upd_horizon = trainer.cfg.update_horizon
     trace = None
-    if variant and not variant.get("measure_fit"):
+    if uses_window_trace(variant):
         trace = WindowTrace(
             trainer,
             upd_horizon,

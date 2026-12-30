@@ -13,7 +13,13 @@ import sys
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from ..config import CONFIGS_ROOT, load_suite_config, load_yaml
+from ..config import (
+    CONFIGS_ROOT,
+    load_suite_config,
+    load_variant,
+    load_yaml,
+    require_sdk_support,
+)
 
 __all__ = ["Trial", "comparison", "study_settings", "study_parser", "main"]
 
@@ -237,6 +243,8 @@ def main() -> None:
                 pending.append(trial)
         trials = pending
     if args.execute:
+        for arm in sorted({trial.arm for trial in trials} - _BASELINES):
+            require_sdk_support(load_variant(arm))
         if any(x.arm == "isaac_lab" for x in trials) and not args.isaac_python:
             parser.error("Choose --isaac-python or restrict --arms to DexSim methods.")
         for trial in trials:

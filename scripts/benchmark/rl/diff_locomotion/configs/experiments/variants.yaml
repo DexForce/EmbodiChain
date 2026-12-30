@@ -1,5 +1,12 @@
 # Names are the arm identifiers in the report's exported curves.
 # The benchmark suite supplies the environment and optimization defaults.
+# Use the installed SDK's rollout and update. Distinct names keep the runs
+# separate from historical baselines even when the output root is shared.
+sdk_reference: {method: cg_shac, sdk_shac: {}}
+small_heads: {method: cg_shac, sdk_shac: {output_gain: 0.01}}
+target_critic: {method: cg_shac, sdk_shac: {target_critic_alpha: 0.2}}
+small_heads_target: {method: cg_shac, sdk_shac: {output_gain: 0.01, target_critic_alpha: 0.2}}
+
 warmonly: {method: cg_shac, warmup: 20}
 direct: &direct {method: cg_shac, warmup: 20, advance_rng: true}
 std: {<<: *direct, shac: {fixed_std: true}}

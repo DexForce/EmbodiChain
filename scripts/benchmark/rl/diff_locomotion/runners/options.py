@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import math
 
-from ..config import load_variant, resolve_train_defaults
+from ..config import load_variant, resolve_train_defaults, uses_window_trace
 from ..envs.robots import get_task_spec, list_tasks
 
 __all__ = ["build_parser", "parse_args"]
@@ -243,8 +243,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.no_physics_dr:
         args.enable_physics_dr = False
     if getattr(args, "trace_substeps", False) and (
-        not variant
-        or variant.get("measure_fit")
+        not uses_window_trace(variant)
         or get_task_spec(args.task).actuator_cfg is not None
         or args.enable_physics_dr
         or args.enable_multiccd
