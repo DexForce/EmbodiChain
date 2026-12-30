@@ -116,6 +116,8 @@ def _fixed_recipe(config: dict) -> bool:
     for key in (
         "bound_critic",
         "adjoint_clip",
+        "adjoint_clip_mode",
+        "action_adjoint_rms_clip",
         "soap",
         "archive",
         "starts",
@@ -282,6 +284,10 @@ def resume_identity(saved: dict) -> dict:
             cfg.pop("actor_spike_window", None)
         flow = recipe["workflow"]
         method = flow["method"]
+        if method.get("adjoint_clip_mode") == "median" or not method.get(
+            "adjoint_clip"
+        ):
+            method.pop("adjoint_clip_mode", None)
         wm = method.get("world_model", {})
         if wm.get("loss_decay") == 1.0:
             del wm["loss_decay"]
@@ -318,6 +324,7 @@ def resume_identity(saved: dict) -> dict:
             (flow, "wm_staged_batches"),
             (flow, "lagged_actor"),
             (method, "adjoint_clip"),
+            (method, "action_adjoint_rms_clip"),
             (method["ema"], "start_seconds"),
             (method["ema"], "half_life_seconds"),
         ):

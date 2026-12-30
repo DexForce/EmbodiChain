@@ -218,6 +218,8 @@ class TrackingSession:
             observation_noise=e.motion_cfg.observation_noise,
             actor_geometry=flow["execution"]["actor_geometry"],
             adjoint_clip=flow["method"]["adjoint_clip"],
+            adjoint_clip_mode=flow["method"]["adjoint_clip_mode"],
+            action_adjoint_rms_clip=flow["method"]["action_adjoint_rms_clip"],
         )
         replay, starts = self.replay, self.paired_generators.get("starts")
         bank, schedule = self.practice.starts, self.schedule

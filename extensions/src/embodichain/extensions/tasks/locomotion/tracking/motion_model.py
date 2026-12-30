@@ -20,7 +20,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-import math
 from typing import Any
 
 import gymnasium as gym
@@ -42,6 +41,7 @@ from embodichain.extensions.models.dynamics.rwm import (
 from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
 from embodichain.extensions.robots.motion import TrackingProfile
 from ._clearance import ActorCostCfg, SelfClearance
+from ._components import validate_adjoint_clipping
 from ._task import LocalLinks, MotionTrackingTask
 
 __all__ = [
@@ -139,7 +139,13 @@ def replay_motion_starts(
 
 @configclass
 class MotionModelCfg:
-    """Short-horizon prediction and training-time perturbations."""
+    """Short-horizon prediction and training-time perturbations.
+
+    ``adjoint_clip`` caps each recurrent row's gradient norm relative to the
+    batch median or RMS selected by ``adjoint_clip_mode``. Independently,
+    ``action_adjoint_rms_clip`` caps the total per-action gradient relative
+    to its batch RMS. A factor of zero disables the corresponding clip.
+    """
 
     horizon: int = 32
     horizon_switch: int = 0
@@ -152,16 +158,19 @@ class MotionModelCfg:
     compile_mode: str | None = None
     actor_geometry: str = "step"
     adjoint_clip: float = 0.0
+    adjoint_clip_mode: str = "median"
+    action_adjoint_rms_clip: float = 0.0
 
 
 class _ClipAdjoint(torch.autograd.Function):
-    """Bound each row's joint recurrent gradient relative to the batch median."""
+    """Bound a joint carry or a single action cotangent, leaving values intact."""
 
     @staticmethod
     def forward(
-        ctx: Any, factor: float, *values: torch.Tensor
+        ctx: Any, factor: float, mode: str, *values: torch.Tensor
     ) -> tuple[torch.Tensor, ...]:
         ctx.factor = factor
+        ctx.mode = mode
         # AOTAutograd reconstructs aliased outputs as views of a common base.
         # Keep recurrent and current-reward VJPs distinct at the graph boundary.
         if torch.compiler.is_compiling():
@@ -172,11 +181,27 @@ class _ClipAdjoint(torch.autograd.Function):
     def backward(ctx: Any, *gradients: torch.Tensor) -> tuple:
         # State, observation history and previous action form one adjoint.
         # A single scale per row preserves their relative contributions.
-        squared = sum(g.flatten(1).square().sum(1) for g in gradients)
-        norm = squared.sqrt()
-        limit = ctx.factor * norm.median()
-        scale = torch.where(norm > limit, limit / norm.clamp_min(1e-30), 1.0)
-        return None, *(g * scale.reshape(-1, *([1] * (g.ndim - 1))) for g in gradients)
+        if ctx.mode == "rms":
+            squared = sum(g.float().flatten(1).square().sum(1) for g in gradients)
+            norm = squared.sqrt()
+            limit = ctx.factor * (squared.mean() + 1e-30).sqrt()
+            scale = (limit / (norm + 1e-30)).clamp_max(1.0)
+            if len(gradients) == 1:
+                # Do not spread a nonfinite action row into unrelated rows.
+                scale = torch.where(torch.isfinite(norm).all(), scale, 1.0)
+        else:
+            squared = sum(g.flatten(1).square().sum(1) for g in gradients)
+            norm = squared.sqrt()
+            limit = ctx.factor * norm.median()
+            scale = torch.where(norm > limit, limit / norm.clamp_min(1e-30), 1.0)
+        return (
+            None,
+            None,
+            *(
+                g * scale.to(g.dtype).reshape(-1, *([1] * (g.ndim - 1)))
+                for g in gradients
+            ),
+        )
 
 
 class MotionModelEnv:
@@ -257,8 +282,11 @@ class MotionModelEnv:
             raise ValueError(
                 "Task FK features must use the model geometry and resting pose."
             )
-        if not math.isfinite(self.cfg.adjoint_clip) or self.cfg.adjoint_clip < 0:
-            raise ValueError("adjoint_clip must be finite and nonnegative.")
+        validate_adjoint_clipping(
+            self.cfg.adjoint_clip,
+            self.cfg.adjoint_clip_mode,
+            self.cfg.action_adjoint_rms_clip,
+        )
         self._pair_body_fk = (
             self.cfg.actor_geometry == "batched"
             and task.cfg.actor_body_errors
@@ -544,6 +572,11 @@ class MotionModelEnv:
         reference: Mapping[str, torch.Tensor],
         action_noise: torch.Tensor | None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        if self.cfg.action_adjoint_rms_clip:
+            # One boundary before the fork sums the model, history and cost VJPs.
+            (action,) = _ClipAdjoint.apply(
+                self.cfg.action_adjoint_rms_clip, "rms", action
+            )
         executed = action if action_noise is None else action + action_noise
         previous_action = self.task.history_action(
             action if self.cfg.clean_previous_action else executed, reference
@@ -720,7 +753,7 @@ class MotionModelEnv:
         state = predicted
         if clip:
             state, history, action = _ClipAdjoint.apply(
-                clip, predicted, history, action
+                clip, self.cfg.adjoint_clip_mode, predicted, history, action
             )
             state_dict = unpack_robot_state(state)
         goal, critic_goal = self.task.goals(state_dict, reference, future)

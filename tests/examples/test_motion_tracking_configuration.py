@@ -621,6 +621,8 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
         method["actor_cost"]["progress_steps"],
         method["actor_cost"]["progress_speed_scale"],
         method["adjoint_clip"],
+        method["adjoint_clip_mode"],
+        method["action_adjoint_rms_clip"],
         method["ema"]["start_seconds"],
         method["ema"]["half_life_seconds"],
     )
@@ -631,12 +633,51 @@ def test_resume_compares_effective_learning_and_control_settings(tmp_path, monke
         (current["training"]["workflow"], "wm_staged_batches"),
         (current["training"]["workflow"]["method"]["ema"], "start_seconds"),
         (current["training"]["workflow"]["method"]["actor_cost"], "progress_weight"),
+        (current["training"]["workflow"]["method"], "action_adjoint_rms_clip"),
         (current["training"]["algorithm"]["cfg"], "critic_target_tau"),
         (current["training"]["algorithm"]["cfg"], "actor_spike_scale"),
     ):
         with monkeypatch.context() as patch:
             patch.setitem(block, key, 1)
             assert resume_identity(current) != resume_identity(saved)
+
+
+def test_adjoint_clipping_identity_preserves_legacy_median_and_separates_rms():
+    recipe = _load_recipe("supermimic.g1")
+    recipe["workflow"]["method"] = dict(adjoint_clip=2.0)
+    config = compose(recipe, Path.cwd())
+    current = dict(training=canonical_recipe(config))
+    old = deepcopy(current)
+    legacy = old["training"]["workflow"]["method"]
+    assert legacy.pop("adjoint_clip_mode") == "median"
+    assert legacy.pop("action_adjoint_rms_clip") == 0
+    assert resume_identity(old) == resume_identity(current)
+    config["workflow"]["method"]["adjoint_clip_mode"] = "rms"
+    assert resume_identity(old) != resume_identity(
+        dict(training=canonical_recipe(config))
+    )
+
+
+def test_adjoint_clipping_rejects_ambiguous_or_invalid_rules():
+    recipe = _load_recipe("xmimic_v6.g1")
+    recipe["workflow"]["method"] = dict(
+        adjoint_clip_mode="rms", adjoint_clip=2, action_adjoint_rms_clip=3
+    )
+    config = compose(recipe, Path.cwd())
+    gym = deployment(config).gym
+    validate_recipe(config, gym)
+    for key, value in (
+        ("adjoint_clip", -1),
+        ("adjoint_clip_mode", "mean"),
+        ("action_adjoint_rms_clip", -1),
+    ):
+        invalid = deepcopy(config)
+        invalid["workflow"]["method"][key] = value
+        with pytest.raises(ValueError, match=key):
+            validate_recipe(invalid, gym)
+    config["workflow"]["action_adjoint_max_norm"] = 1.0
+    with pytest.raises(ValueError, match="action_adjoint_max_norm"):
+        validate_recipe(config, gym)
 
 
 def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_path):

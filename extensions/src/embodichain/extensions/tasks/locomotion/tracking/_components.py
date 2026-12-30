@@ -350,10 +350,24 @@ class SOAPCfg:
             raise ValueError("Invalid SOAP refresh or encoder rate")
 
 
+def validate_adjoint_clipping(factor: float, mode: str, action_rms: float) -> None:
+    """Check the same clipping options for recipes and direct model rollouts."""
+    if mode not in ("median", "rms"):
+        raise ValueError("adjoint_clip_mode must be median or rms")
+    for key, value in (
+        ("adjoint_clip", factor),
+        ("action_adjoint_rms_clip", action_rms),
+    ):
+        if type(value) not in (float, int) or not 0 <= value < float("inf"):
+            raise ValueError(f"{key} must be finite and nonnegative")
+
+
 @configclass
 class MethodCfg:
     bound_critic: bool = False
     adjoint_clip: float = 0.0
+    adjoint_clip_mode: str = "median"
+    action_adjoint_rms_clip: float = 0.0
     soap: SOAPCfg = SOAPCfg()
     archive: ArchiveCfg = ArchiveCfg()
     starts: StartCfg = StartCfg()

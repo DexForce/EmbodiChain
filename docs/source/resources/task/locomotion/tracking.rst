@@ -300,6 +300,12 @@ updates and switches after 650. Risk events and rare postures use the
 training split. Delayed physical rechecks start after 850 updates.
 Report completion alongside the root and body errors. Use the same
 clip order, seed, contact and initial clearance settings across methods.
+Under ``workflow.method``, ``adjoint_clip_mode`` selects the median or RMS
+of the batch's recurrent gradient norms. Use ``rms`` with ``adjoint_clip: 2.0``
+to avoid a zero threshold when only a minority of rows remain active.
+``action_adjoint_rms_clip: 3.0`` separately caps each action gradient at
+three times the batch RMS. Disable the absolute action limit when using it.
+
 For v2 weights, select their saved recipe. The v6 architecture requires a
 fresh training run.
 

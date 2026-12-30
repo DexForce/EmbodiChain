@@ -30,7 +30,13 @@ from embodichain.lab.gym.utils.composition import resolve_gym_components
 from embodichain.utils.config_paths import resolve_config_path
 from embodichain.utils.utility import load_config
 from ._deployment import TrackingOptions, deployment_options
-from ._components import ExecutionCfg, MethodCfg, sampling_defaults, window_counts
+from ._components import (
+    ExecutionCfg,
+    MethodCfg,
+    sampling_defaults,
+    validate_adjoint_clipping,
+    window_counts,
+)
 from .evaluation.protocol import resolve_evaluation
 
 __all__: list[str] = []
@@ -301,8 +307,15 @@ def _validate_components(config: dict, opts: dict) -> None:
         raise ValueError("critic_target_tau must lie in [0, 1]")
     if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":
         raise ValueError("Batched actor_geometry requires a structured world model")
-    if not 0 <= method["adjoint_clip"] < math.inf:
-        raise ValueError("adjoint_clip must be finite and nonnegative")
+    validate_adjoint_clipping(
+        method["adjoint_clip"],
+        method["adjoint_clip_mode"],
+        method["action_adjoint_rms_clip"],
+    )
+    if method["action_adjoint_rms_clip"] and flow.get("action_adjoint_max_norm"):
+        raise ValueError(
+            "Choose either action_adjoint_rms_clip or action_adjoint_max_norm"
+        )
     from ._curriculum import CurriculumCfg
 
     curriculum = CurriculumCfg(**opts.get("curriculum", {}))

@@ -61,6 +61,8 @@ def make_env(
     horizon=3,
     profile=None,
     adjoint_clip=0.0,
+    adjoint_clip_mode="median",
+    action_adjoint_rms_clip=0.0,
     task_options=None,
     reference_delta=(0.0, 0.0),
     contact=False,
@@ -123,6 +125,8 @@ def make_env(
         cfg=MotionModelCfg(
             actor_geometry=actor_geometry,
             adjoint_clip=adjoint_clip,
+            adjoint_clip_mode=adjoint_clip_mode,
+            action_adjoint_rms_clip=action_adjoint_rms_clip,
             horizon=horizon,
             observation_noise=noise,
             goal_position_noise=0.05 if noise else 0.0,
@@ -524,6 +528,8 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
             contact=paired,
             horizon=3 if hooks else 5,
             adjoint_clip=clip,
+            adjoint_clip_mode="median" if hooks else "rms",
+            action_adjoint_rms_clip=0.0 if hooks else 0.8,
             task_options=(
                 dict(
                     critic_root_error=True,
@@ -656,29 +662,60 @@ def test_setpoint_history_keeps_control_and_action_noise_conventions(clean):
     )
 
 
-def test_adjoint_clip_scales_only_the_joint_carry_between_steps():
+@pytest.mark.parametrize(
+    "mode,first,factor,outlier_scale",
+    [
+        ("median", 1.0, 2.0, 0.25),
+        ("rms", 1.0, 1.0, (65 / 2) ** 0.5 / 8),
+        ("rms", 0.0, 2.0, 1.0),  # An expired row cannot erase the remaining gradient.
+    ],
+)
+def test_adjoint_clip_scales_only_the_joint_carry_between_steps(
+    mode, first, factor, outlier_scale
+):
     def run(factor):
         torch.manual_seed(7)
-        env, wm = make_env(structured=True, adjoint_clip=factor)
+        env, wm = make_env(structured=True, adjoint_clip=factor, adjoint_clip_mode=mode)
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
         env.reset(seed=42)
         action = torch.full((2, 1), 0.2, requires_grad=True)
         with frozen_world_model(wm):
             _, reward, _, _, _ = env.step(action)
-            # All components see the same 1:8 outlier ratio. For two rows
-            # the lower median makes a 2x cap scale only row 2 by 1/4.
+            # Every component sees the same row ratio. Only their joint
+            # recurrent gradient is clipped, never the immediate reward.
             carry = torch.cat(
                 (env.state, env.history.flatten(1), env.previous_action), 1
             )
-            loss = carry[0].sum() + 8 * carry[1].sum()
+            loss = first * carry[0].sum() + 8 * carry[1].sum()
             immediate = torch.autograd.grad(reward.sum(), action, retain_graph=True)[0]
             recurrent = torch.autograd.grad(loss, action)[0]
         return carry.detach(), immediate, recurrent
 
-    plain, clipped = run(0.0), run(2.0)
+    plain, clipped = run(0.0), run(factor)
     torch.testing.assert_close(clipped[:2], plain[:2])
     assert plain[2][1].abs().sum() > 0
-    torch.testing.assert_close(clipped[2], plain[2] * torch.tensor([[1.0], [0.25]]))
+    torch.testing.assert_close(
+        clipped[2], plain[2] * torch.tensor([[1.0], [outlier_scale]])
+    )
+
+
+def test_action_adjoint_rms_clips_the_combined_action_gradient_only():
+    def run(factor):
+        torch.manual_seed(7)
+        env, wm = make_env(structured=True, action_adjoint_rms_clip=factor)
+        env.reset(seed=42)
+        action = torch.full((2, 1), 0.2, requires_grad=True)
+        with frozen_world_model(wm):
+            _, reward, _, _, _ = env.step(action)
+            loss = env.previous_action[0].sum() + 10000 * reward[1]
+            grad = torch.autograd.grad(loss, action)[0]
+        return env.state, reward, grad
+
+    plain, clipped = run(0), run(1)
+    torch.testing.assert_close(clipped[:2], plain[:2])
+    rms = plain[2].square().mean().sqrt()
+    assert plain[2][0].abs() < rms < plain[2][1].abs()
+    torch.testing.assert_close(clipped[2], plain[2].clamp(-rms, rms))
 
 
 def test_imagined_failure_cost_excludes_natural_clip_end() -> None:

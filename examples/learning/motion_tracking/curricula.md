@@ -119,6 +119,27 @@ dividing by the horizon set `algorithm.cfg.normalize_return: false`. Compare
 these changes separately. Tracking uses complete rollouts. Checkpointed
 reverse segments cannot infer an independent reward discount from their prefix.
 
+Two optional gradient limits apply at separate points in each imagined
+transition. The recurrent limit rescales the state, history and previous
+action together. The action limit sees the combined gradient from the model,
+history and costs. To test the upstream RMS settings use
+
+```yaml
+workflow:
+  method:
+    adjoint_clip: 2.0
+    adjoint_clip_mode: rms
+    action_adjoint_rms_clip: 3.0
+```
+
+Each factor multiplies the batch RMS of per-row gradient norms. This keeps
+active rows trainable when over half of a batch has reached the end of its
+motion. Use `median` to reproduce the original recurrent rule. Set either
+factor to zero to disable that limit. The relative action limit and
+`workflow.action_adjoint_max_norm` are mutually exclusive. A separate ablation
+with `workflow.task_options.task.critic_tracking_errors: true` supplies relative
+orientation, joint and tracked-link errors to the critic alone.
+
 The 32-bin critic integrates a truncated Gaussian in each value bin and
 optimizes cross entropy. Policy updates use the expectation of the resulting
 distribution. The discount and the task reward bound set its support.
@@ -136,7 +157,14 @@ computed once per window. CUDA graphs are rebuilt at a horizon change. Check
 `result.json` for actual capture status and `metrics.jsonl` for cumulative
 phase times. For steady-state timing subtract two records after warmup on
 the same side of a shape change and divide by the difference in `update`.
-Report cold time to policy export separately.
+Report time to policy export separately and record the cache state.
+
+For comparisons across policies, check full clip completion first. An early
+fall shortens the interval used for position RMSE. Also report errors on
+clips all policies completed. A policy that stores residual actions and one
+that stores normalized joint targets incur different action-rate costs. Use
+the same target deltas for reward comparisons or compare physical errors and
+completion directly.
 
 ### Physical starts and rechecks
 
