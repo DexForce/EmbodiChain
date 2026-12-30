@@ -71,11 +71,22 @@ See `extensions/src/embodichain/extensions/tasks/classic_control/differentiable_
 as official demonstration tasks, and
 `extensions/src/embodichain/extensions/benchmarks/model_based_rl/` (CLI:
 `embodichain benchmark model-based-rl`) for the standardized Model-Based RL
-benchmark suite and its benchmark-owned `dynamics` tasks
-(`diff_cartpole.py`, `diff_peg_insert.py`, `diff_inhand_cube.py`,
-`diff_bimanual_flip.py`, `diff_openarm_drawer.py`, registered via
-`embodichain.init` so `embodichain train-rl` works without cluttering
-`portfolio.yaml`). CUDA DexUni's `pure_mujoco` adjoint uses
+benchmark suite and its 23 benchmark-owned `dynamics` tasks across all five
+families (`balance_flight`: `diff_cartpole`, `diff_cartpole_camera`,
+`diff_cartpole_showcase`, `diff_double_pendulum`, `diff_fourbar_pole`,
+`diff_arl_hover`, `diff_arl_nav`; `locomotion`: `diff_ant`, `diff_humanoid`;
+`articulated_manipulation`: `diff_openarm_drawer`, `diff_franka_drawer`,
+`diff_so101_keyboard`; `free_object_manipulation`: `diff_inhand_cube`,
+`diff_bimanual_flip`, `diff_allegro_reorient`, `diff_shadow_reorient`,
+`diff_shadow_reorient_camera`, `diff_shadow_handover`, `diff_kuka_allegro_lift`,
+`diff_kuka_allegro_lift_camera`, `diff_kuka_allegro_reorient`,
+`diff_kuka_allegro_reorient_camera`; `assembly`: `diff_peg_insert`), registered
+via `embodichain.init` so `embodichain train-rl` works without cluttering
+`portfolio.yaml`. Pure-FO `agents/shac.yaml` recipes (`algorithm.name: apg_actor_critic`)
+are kept strictly separate from Hybrid FO+ZO `agents/hybrid.yaml`
+(`algorithm.name: hybrid_apg`, `METHOD_REGISTRY["hybrid"]`), and dense reward
+shaping variants (`env.dense.yaml` + `*.dense.yaml`) remain
+opt-in alongside stock `env.yaml` and `env.isaaclab_reward.yaml`. CUDA DexUni's `pure_mujoco` adjoint uses
 native MuJoCo contacts with dense or CSR sparse Jacobians, Newton and
 implicitfast. Both friction cones support condim 1/3/4/6. Named gravity
 axes are scalars. Preserve per-world validity flags and mask invalid

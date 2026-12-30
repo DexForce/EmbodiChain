@@ -6,7 +6,7 @@ tasks:
     track: dynamics
     ownership: benchmark
     config_dir: tasks/configs/balance_flight/diff_cartpole
-    algorithms: [shac, ahac, ppo]
+    algorithms: [shac, ahac, apg, ppo]
     primary_criterion:
       name: upright_balance
       kind: final_step
@@ -20,3 +20,127 @@ tasks:
     grad_tags: [300_steps, early_termination]
     isaac_reference_id: Isaac-Cartpole-Direct
     notes: 2-DOF force-controlled CartPole balancing ported from Isaac Lab v3 onto managed DifferentiableEnv.
+
+  diff_cartpole_camera:
+    env_id: DiffCartPoleCamera-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_cartpole_camera
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: upright_balance
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Vision-controlled CartPole stays upright within rail limits for the full 5 s episode.
+    specialist_metrics: [angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [300_steps, early_termination, asymmetric_vision]
+    isaac_reference_id: Isaac-Cartpole-RGB-Camera-Direct
+    notes: Asymmetric image-actor / state-critic CartPole balancing task (analytic renderer + optional native camera deployment).
+
+  diff_cartpole_showcase:
+    env_id: DiffCartPoleShowcase-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_cartpole_showcase
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: upright_balance_position_drive
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Position-driven CartPole stays within rail limits with pole upright across the episode.
+    specialist_metrics: [angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [300_steps, early_termination, position_drive]
+    isaac_reference_id: Isaac-Cartpole-Showcase-Direct
+    notes: Position-driven CartPole showcase variant ported from Isaac Lab v3.
+
+  diff_double_pendulum:
+    env_id: DiffCartDoublePendulum-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_double_pendulum
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: double_pole_balance
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Double inverted pendulum stays within rail and angle bounds through the episode.
+    specialist_metrics: [cart_angle, pole_angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [300_steps, early_termination, chaotic_dynamics]
+    isaac_reference_id: Isaac-Cart-Double-Pendulum-Direct
+    notes: 3-DOF underactuated cart-double-pendulum balancing ported from Isaac Lab v3.
+
+  diff_fourbar_pole:
+    env_id: DiffFourbarPole-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_fourbar_pole
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: fourbar_swingup_balance
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Closed-loop four-bar linkage swings up and balances the pole upright.
+    specialist_metrics: [angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap, equality_constraints]
+    grad_tags: [closed_loop_equality, swingup]
+    notes: Closed-loop four-bar linkage pole swing-up using MuJoCo equality constraints and analytic adjoint.
+
+  diff_arl_hover:
+    env_id: DiffArlHover-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_arl_hover
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: multirotor_hover
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Quadrotor hovers close to the randomized 3D waypoint without crashing.
+    specialist_metrics: [distance]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only]
+    grad_tags: [interval_control, body_wrench]
+    isaac_reference_id: Isaac-Quadcopter-Direct
+    notes: 6-DOF ARL Robot 1 quadrotor hover with per-interval rotor thrust/torque allocation.
+
+  diff_arl_nav:
+    env_id: DiffArlNav-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_arl_nav
+    algorithms: [shac, hybrid, apg, ppo]
+    primary_criterion:
+      name: obstacle_navigation
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Quadrotor navigates through obstacles to the target region without collision.
+    specialist_metrics: [distance]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only]
+    grad_tags: [interval_control, body_wrench, obstacle_avoidance]
+    notes: 6-DOF ARL Robot 1 obstacle-avoidance navigation task with pure-FO SHAC and Hybrid FO+ZO recipes.
