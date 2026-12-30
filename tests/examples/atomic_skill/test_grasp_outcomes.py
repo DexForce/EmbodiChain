@@ -378,15 +378,32 @@ def _run_scene(skill: str, output: Path) -> None:
 
     # Each scene starts cold. The two hands may share identical labels.
     cache._LABEL_CACHE_DIR = output.parent / "labels"
-    # Bound routine PR coverage. The slow handoff cases use full defaults.
-    if skill in ("pickup", "handover_small"):
-        if skill == "handover_small":
-            skill = "handover"
-            sampling = dict(stable_poses=2, directions=8)
-        else:
-            sampling = dict(directions=16, candidates_per_direction=10)
-        config.GraspSamplingCfg = partial(config.GraspSamplingCfg, **sampling)
-        config.DEFAULT_NUM_ENVS = 1600
+    if skill == "pickup":
+        # Qualify the upright cube's top approach, as in AxisAlign. A small
+        # hemisphere sample can leave no physical labels in the live TCP cone.
+        support.create_parallel_jaw_grasp_pose_generator = partial(
+            support.create_parallel_jaw_grasp_pose_generator,
+            validation_support_up_axis=(0.0, 0.0, 1.0),
+        )
+        # One batch for five placements, 100 candidates and both jaw rolls.
+        config.DEFAULT_NUM_ENVS = 5 * 100 * 2
+    elif skill == "handover_small":
+        skill = "handover"
+        # Use four diagonal headings for the fixed scene. The slow case
+        # covers the complete ring and all five stable placements.
+        make_generator = support.create_parallel_jaw_grasp_pose_generator
+
+        def reduced_handover_generator(*, validation_approach_directions, **kwargs):
+            return make_generator(
+                validation_approach_directions=validation_approach_directions[1::2],
+                **kwargs,
+            )
+
+        support.create_parallel_jaw_grasp_pose_generator = reduced_handover_generator
+        config.GraspSamplingCfg = partial(
+            config.GraspSamplingCfg, stable_poses=1, max_drops=16
+        )
+        config.DEFAULT_NUM_ENVS = 4 * 100 * 2
 
     runs = []
     compile_demo = support._compile_demo

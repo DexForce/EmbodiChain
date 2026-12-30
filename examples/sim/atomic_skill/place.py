@@ -223,6 +223,12 @@ def _simulate(sim: SimulationManager, args: argparse.Namespace) -> None:
                 force_refresh=args.force_reannotate,
                 tcp_symmetry=getattr(args, "tcp_symmetry", "z_roll_180"),
                 approach_direction_samples=getattr(args, "grasp_approach_samples", 4),
+                # The PGI precondition picks the upright cube from above.
+                validation_support_up_axis=(
+                    (0.0, 0.0, 1.0)
+                    if args.robot in ("ur5", "franka") and not sim.is_newton_backend
+                    else None
+                ),
             )
         },
     )
