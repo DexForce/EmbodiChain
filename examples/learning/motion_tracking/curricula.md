@@ -6,12 +6,10 @@ the comparison. [Build a corpus](../../data_pipeline/motion/README.md) before ti
 The learning process may read only the training split. Reserve the 536 Mixed
 holdouts for a final generalization check after selecting the recipe.
 
-## Run MimicNow or BlinkMimic 2
+## Run BlinkMimic 2
 
-These are EmbodiChain adaptations of [MimicNow](https://github.com/wangyenjen/MimicNow/tree/5b88138e0ceebb16f29b692da0d216090c216c86)
-and [BlinkMimic 2](https://github.com/jyl681/blinkmimic2/tree/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d).
-They share the same environment, controls, observation layout and measured-data
-learner with the existing workflows. They add no runtime dependencies.
+The [BlinkMimic 2](https://github.com/jyl681/blinkmimic2/tree/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d)
+adaptation uses the shared tracking environment and measured-data learner.
 Choose `g1`, `h1` or `rp1` and supply a prepared corpus for that robot.
 
 ```bash
@@ -19,24 +17,21 @@ ex=examples/learning/motion_tracking
 task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 robot=g1
 bank=outputs/mixed/$robot
-method=mimicnow
+method=blinkmimic_v2
 out=outputs/$robot-$method
-python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method"  --corpus "$bank" --output "$out" --seed 0
+python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent "$method" --corpus "$bank" --output "$out" --seed 0
 python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
 python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
 ```
 
-This runs the full recipe with 4,096 physical worlds. For a comparison at
-equal interaction counts, set `workflow.checkpoint_every: 1250` in both
-recipes and preserve a copy of each full checkpoint at 16,250 collections.
-MimicNow then continues to 60,000. The 64 prefill steps count toward
-physical transitions in both runs. For BONES-SEED timed runs add
-`--max-wall-seconds 900` to the training command.
+The full recipe runs 16,250 collections across 4,096 physical worlds, giving
+6,500 actor updates. Count the additional 64 prefill steps when comparing
+physical transitions.
 
 Use a fresh output directory for each run. For a smoke test use a small
 archive and add `--num-envs 32 --iterations 8 --no-evaluate-final`.
-The first screen in the default recipes comes much later. Use `--segment 0`
-to measure full-length model drift. Otherwise, each window scores 500 steps
+The first training screen runs at 2,000 actor updates. For offline screening,
+use `--segment 0` to measure full-length model drift. Otherwise, each window scores 500 steps
 with up to 100 steps of preceding context. A failure during that context
 also counts. Compare the **same full checkpoint** in both commands.
 A policy-only export lacks the dynamics needed by the screen. Use
@@ -259,7 +254,7 @@ recipe and full training checkpoint. For example, continue a run stopped
 at 100 physical collections to a total of 200.
 
 ```bash
-run=outputs/g1-mimicnow
+run=outputs/g1-blinkmimic_v2
 python examples/learning/motion_tracking/train.py --config "$run/configs/train.json" \
   --resume "$run/latest.pt" --iterations 200 --output "$run"
 ```
@@ -286,90 +281,39 @@ checkpoint rankings.
 
 ## Timed BONES-SEED comparison
 
-Use [the G1 configuration](mimicnow_bones_seed.yaml) for a matched workload.
-The controls below assume a complete G1 training corpus with the same clip
-order, boundaries and mirror pairs as the baseline. Check the content digest
-and total frames too. A matching number of motions alone is insufficient.
-The upstream 50 Hz store at `5b88138` has 129,514 motions and 47,333,530
-frames. The independently resampled EC manifest has 1,062 extra frames.
-For a direct comparison convert the same upstream states to EC's XYZW archive,
-retain the upstream lengths and names, and use that frame count in a copy of
-the manifest before building the corpus. Record the conversion error. Compare
-in-library completion and the mean fraction survived per clip from frame zero.
-Keep each implementation's rewards separate because the action priors differ.
+Use the same G1 motion frames, clip boundaries, order and mirror pairs for
+each implementation. Check the content digest and frame count. The
+[prepared corpus](../../data_pipeline/motion/README.md#bones-seed-sources)
+has 129,514 clips and 47,334,592 frames at 50 Hz. Separate the timed run from
+profiling. The profiler starts a fresh run from the saved configuration.
 
 ```bash
 ex=examples/learning/motion_tracking
-cfg=$ex/mimicnow_bones_seed.yaml
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
 bank=outputs/bones_seed/g1
-out=outputs/bones-seed-900
-python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" \
-  --warmup 70 --repeats 100 --fixed-fit-schedule --output "$out-profile"
-python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 \
-  --max-wall-seconds 900 --no-evaluate-final --output "$out"
+out=outputs/g1-xmimic-v6-timed
+python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v6 \
+  --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
 python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
-
-# Independent equal-work run for an upstream hand-in at cycle 2,533.
-python - "$cfg" "$out-equal.yaml" <<'PYTHON'
-import sys
-from pathlib import Path
-import yaml
-cfg = yaml.safe_load(Path(sys.argv[1]).read_text())
-flow = cfg["workflow"]
-flow["collections"] = 6333
-flow["wm_switch_seconds"] = 0
-flow["method"]["ema"]["start_seconds"] = 0
-Path(sys.argv[2]).write_text(yaml.safe_dump(cfg))
-PYTHON
-python "$ex/train.py" --config "$out-equal.yaml" --corpus "$bank" --seed 0 \
-  --no-evaluate-final --output "$out-equal"
-python "$ex/evaluate.py" "$out-equal/last.pt" --num-envs 4096 --output "$out-equal/physical.json"
+python -m scripts.benchmark.learning.motion_tracking --config "$out/configs/train.json" \
+  --corpus "$bank" --warmup 70 --repeats 100 --output "$out-profile"
 ```
 
-The training process starts from fresh weights with warm kernel caches.
-Use separate output directories and report the cold run independently.
-The profiling command records CUDA events only in the measurement window.
-Read `profile.json` for synchronized wall time, stage samples in milliseconds
-and actual execution paths. Each collection advances 4,096 worlds. Every
-five collections fund two learning cycles. The first 250 cycles fit the model
-alone while collection continues. The fit budget changes from ten batches
-to four after 1,500 cycles. The timed example and upstream use the same
-cycle trigger. Adding `workflow.wm_switch_seconds: 540` restores the earlier
-time cap, which changes the amount of training on slower devices.
-`--fixed-fit-schedule` removes the time trigger for profiling.
-The profile skips 70 actor updates after model warmup and
-measures the next 100, with 250 collections, 1,000 fits of 2,048 eight-step
-windows and 100 actor updates of 1,024 starts over 32 steps. The policy time
-includes imagination, backward, optimizer, critic and bookkeeping. Its
-components overlap with that total. Use the synchronized window for throughput.
+Use `profile.json` for synchronized wall time, CUDA event samples in
+milliseconds and the actual execution paths. The window above measures
+100 policy updates after 70 warmup updates. Each actor update uses 2,048
+starts of 32 steps and four model fits of 1,024 eight-step windows each.
+For the 64-step phase, repeat with `--warmup 700` and a fresh output
+directory. This phase uses 1,024 starts per actor update. Avoid windows
+that span the graph rebuild at update 650 or the start of rechecks at 850.
+The policy total includes imagination, backward, optimizer and critic.
+Use synchronized wall time for throughput. Report cold startup separately.
 
-For an upstream log with `C` completed cycles above 1,500, use
-`ceil(C / 0.4)` physical collections. Check `result.json` before comparing.
-At 6,333 collections expect 2,283 actor steps, 19,132 model steps and
-18,264 critic steps. Check both ends of each `optimizer_steps` range,
-`invalid_transitions`, the exported actor and the time to export. A wall
-budget can terminate a run early and also sets the adaptive schedule's
-fallback time. For equal work set the collection count in the recipe.
-A CLI limit alone leaves the original schedule horizon in place. Use the same
-update-based EMA clock and check `practice.t0`, `t1`, `fallback` and
-`last_screen` in both runs. The two frameworks round physical collection credit in
-different orders and can differ by one vector step. Record that difference.
-Use fresh seeds in separate directories for repeated trials.
-
-This recipe selects structured root and joint inputs, layer normalization
-and SiLU. It keeps the three 2,048-wide hidden layers, the integration
-coefficient and body-position loss. For a pure execution ablation, keep the
-model and schedule fixed. Toggle `workflow.execution.policy_cuda_graph` for
-the complete rollout, actor backward and critic minibatches. Set
-`compile_mode: null` with that flag. The other independent controls are
-`fit_cuda_graph`, `replay_cuda_graph` and `optimizer_cuda_graph`. Actor
-starts, gradient checks and SOAP basis refresh remain outside replay.
-The critic normalizer uses measured active rows before shuffling. For
-row-independent heads, the last short batches use zero-weight padding for
-replay. Empty batches never advance Adam.
-The standard recipe uses BF16 network operations and FP32 state arithmetic.
-FP8 is excluded. On devices without native FP8 GEMM, operand rounding can
-measure local errors only. It cannot establish FP8 speed or training quality.
+For equal work, omit the wall limit. Check `result.json` for 3,796 online
+collections, 1,150 actor updates, 4,600 model fits and any invalid transitions
+or skipped steps. Include the 32 physical prefill steps in interaction counts.
+Report in-library completion and the mean fraction survived per clip from
+frame zero. Compare policies with different action priors using physical errors.
 
 ### Isolating speed and tracking quality
 
@@ -380,7 +324,8 @@ Upstream uses its own simulator stack.
 * Under `workflow.execution`, `compile_fit: true` compiles the prediction and
   loss separately. It needs `fit_cuda_graph: true`. The outer graph owns
   backward and storage. The integration horizon stays intact.
-  `device_fit_gate` requires fused Adam and graph fitting. After the first
+  `device_fit_gate` requires structured dynamics, fused Adam and graph fitting.
+  It cannot be combined with world-model Muon or staged fits. After the first
   cycle it checks full windows, loss and clipped-gradient inputs on device.
   An invalid batch blocks itself and all later steps in that cycle. The host
   checks the result before policy learning. `workflow.task_options.masked_reset`
@@ -408,6 +353,7 @@ Upstream uses its own simulator stack.
   with the same policy lag. Compare live collection separately by disabling
   both switches. The lagged mode requires an online non-exam deployment,
   `compile_mode: null`, zero staged batches and 0.125–1 update per collection.
+  Disable EMA rechecks before using it with XMimic v6.
   The profiler counts publication as `collection` and physical lookahead as
   `prefetch`. A final drain cycle runs outside the measured window.
   `collection_fit_overlap_ms` and `collection_policy_overlap_ms` include waits.
@@ -423,12 +369,10 @@ Upstream uses its own simulator stack.
   zero. Both select `wm_batches_after_switch`. The training screen checks
   every configured window and retains failure frames. Offline screening
   additionally reports body errors. Record screen counts and time separately.
-* The timed recipe copies live weights for 300 seconds, then applies EMA
-  with a half-life of about 150 successful updates. Use
-  `workflow.method.ema.start_seconds: 0` for immediate averaging or a positive
-  `half_life_seconds` to replace update-based decay with elapsed time.
-  Both clocks count startup and resume from stored elapsed time,
-  excluding downtime. The per-invocation export budget is separate.
+* A time-based EMA can delay averaging with `workflow.method.ema.start_seconds`
+  or use `half_life_seconds`. Set `ramp_updates`, `final_decay` and `warmup`
+  to zero before switching from the XMimic v6 update schedule. Elapsed time
+  includes startup and excludes downtime between invocations.
 
 Fix the selection rule before training. `last.pt` contains one exported policy.
 To compare alternatives from one unchanged `latest.pt`, run
@@ -448,35 +392,12 @@ coverage. Pair the same frame prefixes if survival differs.
 
 ### Algorithm ablations
 
-The standalone preset leaves these controls off. The timed example combines
-the five earlier controls below with the optional changes described next.
-To isolate the new learning components retain the following settings,
-remove the additional options and re-enable one at a time from fresh weights.
-
-```yaml
-workflow:
-  task_options:
-    task:
-      velocity_feedforward: 0.25
-      setpoint_history: true
-      critic_root_error: true
-  method:
-    adjoint_clip: 3.0
-algorithm:
-  cfg:
-    actor_spike_scale: 2.0
-    actor_spike_window: 200
-```
-
-The feedforward term adds `rho * Kd / Kp * qd_ref` in joint position units
-to the next reference using the selected robot's drives. Setpoint history
-uses the normalized total command for history and rate cost, including in
-model rollouts and restored curriculum starts. The critic can receive the
-current root displacement in the robot frame. Actor observability is unchanged.
-Adjoint clipping bounds the combined per-sample norm of incoming state,
-history and previous-action gradients relative to the batch median.
-The optimizer scales unusually large actor updates after ordinary clipping
-using the median of the preceding window of unclipped norms.
+Change one setting at a time from fresh weights. In XMimic v6 the feedforward
+term adds `rho * Kd / Kp * qd_ref` in joint position units to the next
+reference using the selected robot's drives. Setpoint history uses the
+normalized total command for history and rate cost, including in model
+rollouts. The critic receives root displacement. The actor has no measured
+horizontal position input.
 
 * `workflow.task_options.task.reference_heading_preview` expresses future
   positions and orientations in the current reference yaw frame. It requires
@@ -498,8 +419,7 @@ using the median of the preceding window of unclipped norms.
   A missing direction keeps the original draw. Each substitution copies the
   whole measured row including history, previous action and context. It does
   not change the world-model training distribution by inserting predictions.
-  The timed example requests 5% backward and 2.5% lateral starts. These
-  are quotas for substitutions. The initial sample can already include both
+  These are quotas for substitutions. The initial sample can already include both
   directions and matching candidates can be drawn more than once.
   Use `workflow.paired_ablation: true` in both arms to keep independent
   direction draws from shifting memory and priority draws.
@@ -508,8 +428,7 @@ using the median of the preceding window of unclipped norms.
   project the predicted displacement error on the reference travel axis.
   Divide by the duration and `progress_speed_scale` in m/s, square, then
   apply `1 - exp(-x)`. Very short reference chords attenuate the axis.
-  Static targets incur zero cost. A zero weight removes this term. The
-  example uses a 0.03 weight over 16 steps with a 0.25 m/s scale.
+  Static targets incur zero cost. A zero weight removes this term.
 
 For a directional test, fix the clip list before training. In BONES-SEED
 use the first five seconds of neutral and stylized walks. Keep the same
@@ -522,14 +441,14 @@ Use a separate held-out split to measure generalization.
 
 ## What changes during training
 
-| Setting | `mimicnow` | `blinkmimic_v2` |
+| Setting | `xmimic_v6` (large library) | `blinkmimic_v2` |
 | --- | --- | --- |
-| Default budget | 60,000 collections, 24,000 actor updates | 16,250 collections, 6,500 actor updates |
-| Physical starts | 60% difficult review, 20% reverse practice and 20% base when candidates exist. Ordinary episodes have a 1,000-step limit | Start exams after 2,000 policy updates. At each screen, 50 or more predicted failures set the target to 50% and zero sets it to 90%. Intermediate targets round to 10 percentage points |
-| Model fitting | Kinematic model, 0.625 integration coefficient, normalized body loss, 15% older windows | Structured dynamics, mirrored windows and hidden-layer Muon |
-| Imagined starts | 25% memory balanced by training source when labels exist and 10% risk-weighted memory | 90% exam and 10% practice among real starts after 2,000 updates. From 3,000, reserve 25% of all starts for clean predictions |
-| Actor | 1,024 starts, reflection averaging, SOAP, differentiable capsule gaps, twin critics with two epochs | 2,048 starts, base rate 0.00064 and predicted failure cost of 3 after 2,000 updates. One critic epoch from 3,000 |
-| Evaluation actor | EMA with approximately 150-update half-life and current normalization | Mean of the last five EMA snapshots at 500-update intervals. Keep the last normalization statistics. Use EMA until the first snapshot |
+| Default budget | 3,796 collections, 1,150 actor updates | 16,250 collections, 6,500 actor updates |
+| Physical starts | Risk events and rare postures, then rolling rechecks from 850 updates | Exams from 2,000 updates. The target share ranges from 50% for at least 50 predicted failures to 90% for none |
+| Model fitting | Structured local dynamics, contact features and NorMuon | Structured dynamics, mirrored windows and hidden-layer Muon |
+| Imagined starts | Measured transitions, 2,048 starts for 32 steps then 1,024 starts for 64 steps | From 2,000 updates, 90% exams and 10% practice among real starts. From 3,000, reserve 25% of starts for clean predictions |
+| Actor and critic | Reflection-tied networks, capsule clearance costs and a 32-bin critic | 2,048 starts and a predicted failure cost of 3 from 2,000 updates. One critic epoch from 3,000 |
+| Evaluation actor | EMA with update-based decay | Mean of up to five recent EMA snapshots at 500-update intervals with the latest normalization. Use EMA until the first snapshot |
 
 Both recipes enable physical self-collision, a 1 cm initial leg clearance
 target and compact training references. Joint limits can prevent the full
@@ -539,44 +458,18 @@ loads FP32 references. The actor has no measured horizontal root position
 input. Costs apply to the actor alone. The critic and physical report use
 the underlying tracking reward. Body and leg clearances use profile-specific
 capsules. Calibrate them against physical geometry before using a new robot.
-The upstream G1 distance network, hardware-specific kernels and reference
-repository training stack are outside this adaptation.
-
-MimicNow counts motions with real falls or near misses. At 95% and 82% of
-the peak count, the state clock starts screening and tapers the learning-rate
-boost, respectively. It samples this count every 50 policy updates and uses
-an 80% fallback on the configured training budget or the invocation wall limit.
-An early collection checkpoint leaves the configured schedule intact. Screens repeat every 500 policy updates.
-EmbodiChain measures phases in actor updates so a paused run can resume on
-another GPU. Resume restores the original update fallback even if a new
-absolute collection target is used. The wall limit belongs to each invocation.
-To disable screening in the MimicNow preset set `screen.every: 0` and
-`starts.priority_share: 0`. The adaptive learning rate can still use real
-practice. Set `world_model.semi_implicit: null` to remove the integration term.
-For periodic screening independent of physical milestones set
-`screen.trigger: periodic`. The physical sampler
-uses the corpus cluster prior when present. Empty banks retain fresh replay
-starts. One predicted start per clip is sampled uniformly among candidates
-with a full rollout remaining, falling back to shorter candidates when needed.
-Memory and measured exam banks also prefer starts with a full horizon.
-Only occupied rows are serialized. The bank allocates its payload at
-first use. Stochastic rounding preserves small-batch shares in expectation.
-Only physical paths descended from frame zero can certify passage of
-a segment. Screen evidence expires separately and cannot count as a pass.
-Local success promotes a target to practice from the beginning. A clean
-frame-zero crossing retires it. A later fall or a fresh warning reopens it.
-Only verified same-source, same-group, equal-length `_M` pairs share evidence.
 
 ### Critic targets
 
-MimicNow and BlinkMimic 2 enable `workflow.method.bound_critic`.
+XMimic v6 and BlinkMimic 2 enable `workflow.method.bound_critic`.
 It caps the actor bootstrap, the successor values used in lambda returns and
 the final critic targets at the maximum step reward divided by `1 - gamma`.
-For the default weights this gives `0.1 / (1 - 0.99) = 10`. The critic
-regression uses raw predictions so overestimates still receive a gradient.
-The bound is independent of exam sampling and the actor failure cost. Set
-`bound_critic: false` to ablate it. Custom tasks using this bound require
-nonnegative tracking weights and nonpositive action and joint penalties.
+For the default weights this gives `0.1 / (1 - 0.99) = 10`. BlinkMimic 2
+fits raw scalar predictions so overestimates still receive a gradient.
+XMimic v6 fits a histogram on a fixed support. Setting `bound_critic: false`
+disables the explicit target limit, leaving that support unchanged. Custom
+tasks using either bound require nonnegative tracking weights and
+nonpositive action and joint penalties.
 
 ### Full-clip exams
 
@@ -598,18 +491,10 @@ a restored state inherits the destination world's fixed COM when
 `randomize_com_once` is enabled. Friction, encoder bias, previous action and
 observation history come from the recorded state.
 
-### Scope of the adaptations
-
-The presets retain EC controls, replay, critic and update schedule. MimicNow
-uses the shared residual action without reference velocity feed-forward.
-The standard `--agent mimicnow` configuration uses five dynamics fits per
-policy update throughout. Both training recipes omit dedicated local-search
-worlds. The policy optimizer transports diagonal variances when
-its basis rotates. BlinkMimic 2 obtains nominal starts from periodic full-clip
-predictions. Its training exams disable action noise and change assignments
-at reset without refilling the entire replay buffer. Both use the same
-physical evaluation protocol. Measure these recipes separately from any
-upstream reproduction.
+BlinkMimic 2 obtains nominal starts from periodic full-clip predictions.
+Its training exams disable action noise and change assignments at reset
+without refilling the entire replay buffer. Both methods use the same
+physical evaluation protocol.
 
 ## Isolate a change
 
@@ -652,7 +537,7 @@ in results. Neither new preset has an established paper-level coverage score.
 | Transfer | 536 unseen Mixed clips | Macro return, coverage, failures by source and worst-percentile return |
 | Coverage | 129,514 BONES-SEED clips including mirrors | Full-clip failures after 900 seconds and at equal measured transition counts |
 
-The BONES-SEED selection follows [MimicNow](https://github.com/wangyenjen/MimicNow).
+The [BONES-SEED selection](../../data_pipeline/motion/README.md#bones-seed-sources) includes mirrors.
 [BlinkMimic 2](https://github.com/jyl681/blinkmimic2) reports on a different
 129,491-clip selection. Compare policies on one fixed manifest and record
 results on the original selections separately.

@@ -160,43 +160,6 @@ methods:
           counter: policy_updates
           actor_multiplier: {start: 700, length: 200, final_fraction: 0.25}
 
-  mimicnow:
-    policy:
-      cfg:
-        twin_critic: true
-    algorithm:
-      cfg:
-        critic_epochs: 2
-        optimizer: {learning_rate: 0.0006}
-        critic_optimizer: {learning_rate: 0.0006}
-    workflow:
-      <<: *compact_schedule
-      learning_batch: 1024
-      deterministic_fraction: 0.5
-      execution:
-        compile_mode: null
-        fit_cuda_graph: true
-        replay_cuda_graph: true
-        optimizer_cuda_graph: true
-        policy_cuda_graph: true
-      task_options:
-        <<: *residual_task
-        compact_motion: true
-        enable_self_collision: true
-        start_gap: 0.01
-        curriculum: {kind: review, train_steps: 1000}
-      method:
-        bound_critic: true
-        screen: {first: 500, every: 500, actor: ema, trigger: physical}
-        archive: {share: 0.15}
-        starts: {memory_share: 0.25, priority_share: 0.1, balance_sources: true}
-        actor_cost: {leg_weight: 1.0, body_weight: 0.1, body_floor: 0.01}
-        symmetry: {average_actor: true}
-        world_model: {semi_implicit: 0.625, body_loss: 1.0}
-        soap: {enabled: true}
-        ema: {enabled: true, decay: 0.99538968, use_buffers: false}
-        lr_schedule: {counter: policy_updates, adaptive: true}
-
   blinkmimic_v2:
     policy:
       cfg: *compact_policy

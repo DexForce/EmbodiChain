@@ -271,8 +271,8 @@ and concurrent runs. The simulator publishes the transition after the
 worker finishes. Compare the same replay order when measuring speed.
 The execution report records `overlapped_collections`.
 Replay graphs cover selection, gather and any reflection. Optimizer graphs
-can replay hidden Muon with fused Adam and complete gradients. For MimicNow
-they also cover ordinary SOAP steps between basis refreshes. The actor
+can replay hidden Muon with fused Adam and complete gradients. Recipes
+using SOAP can replay ordinary steps between basis refreshes. The actor
 projection hooks, finite checks and EMA update stay outside the captured
 optimizer work. With `compile_mode: null`, `policy_cuda_graph` enables
 complete motion-model rollouts, actor backward and critic minibatch

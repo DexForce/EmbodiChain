@@ -134,7 +134,6 @@ def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tm
 @pytest.mark.parametrize(
     ("preset", "options"),
     [
-        ("mimicnow", {}),
         ("xmimic_v6", {}),
         ("blinkmimic_v2", {}),
         ("supermimic", dict(method=dict(archive=dict(share=0.15)))),

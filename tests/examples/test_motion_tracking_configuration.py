@@ -53,7 +53,7 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 
 
 @pytest.mark.parametrize(
-    "method", ["supermimic", "blinkmimic", "xmimic_v2", "xmimic_v6"]
+    "method", ["supermimic", "blinkmimic", "blinkmimic_v2", "xmimic_v2", "xmimic_v6"]
 )
 def test_solver_selection_is_independent_of_profile_and_method(method):
     """Each robot keeps its controls and protocol when the solver changes."""
@@ -602,7 +602,7 @@ def test_prefill_tracks_deployed_history_and_world_model_horizon() -> None:
 
 
 def test_resume_compares_effective_learning_and_control_settings(tmp_path, monkeypatch):
-    config = compose(_load_recipe("mimicnow.g1"), tmp_path)
+    config = compose(_load_recipe("blinkmimic_v2.g1"), tmp_path)
     controls = dict(
         velocity_feedforward=0.0, setpoint_history=False, critic_root_error=False
     )
@@ -1132,13 +1132,14 @@ def test_curriculum_ablation_validates_effective_sources() -> None:
         return recipe["workflow"]["method"]
 
     settings = resolve(
-        "mimicnow",
+        "xmimic_v6",
         world_model={"semi_implicit": None},
-        screen={"every": 0},
-        starts={"priority_share": 0.0},
+        lr_schedule={"adaptive": True},
     )
     assert settings["world_model"]["semi_implicit"] is None
     assert settings["lr_schedule"]["adaptive"]
+    with pytest.raises(ValueError, match="Physical progress"):
+        resolve("supermimic", lr_schedule={"adaptive": True})
     with pytest.raises(ValueError, match="priority starts"):
         resolve("blinkmimic", starts={"priority_share": 0.1})
     with pytest.raises(ValueError, match="requires enabled EMA"):

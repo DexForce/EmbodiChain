@@ -246,17 +246,17 @@ time. Reset friction and bias independently of the per-world torso offset.
 Full checkpoints include EMA state when enabled. `evaluate.py` and `screen.py`
 can select `--actor live|ema` from a full checkpoint. Match the reported
 source as well as the file digest. Timed EMA and model-budget switches
-restore elapsed time independently of the export deadline. For the MimicNow and
-BlinkMimic 2 presets, keep physical evidence in `tracking/_curriculum.py`,
+restore elapsed time independently of the export deadline. For XMimic v6
+and BlinkMimic 2, keep physical evidence in `tracking/_curriculum.py`,
 review and exam sampling in `_review.py` and `_exam.py`, and sparse
 state storage in `_start_cache.py`. Keep model windows and actor starts
 in separate `_training/learning/` stores. `_training/practice.py` owns
 collection roles and the measured progress clock. Only measured transitions can
 train the world model. `evaluation/screening.py` audits a frozen model
 on the training split. Never use held-out outcomes as practice signals.
-MimicNow and BlinkMimic 2 opt into `method.bound_critic`. The training session derives
+XMimic v6 and BlinkMimic 2 opt into `method.bound_critic`. The training session derives
 the discounted value ceiling from the task reward and APG discount.
-Keep bootstrap and target bounds separate from the unclipped critic fit.
+Keep the target bounds separate from scalar regression and histogram support.
 Use the [curriculum guide](../../../examples/learning/motion_tracking/curricula.md)
 for the comparison protocol.
 See the [G1 preset guide](../../../examples/learning/motion_tracking/README.md#compact-tracking).
@@ -308,10 +308,9 @@ a local ten-frame window. See `h1_onnx.py` for joint order and memory handling.
 `RobotMarkers` and `SimulationManager.sync_render_state()` for FastRT playback
 without physics steps. The visualization interfaces are supplied by #833.
 
-The model-based schedule owns learning order and update credit; device replay
-owns measured episode sequences. The optional `mimicnow_bones_seed.yaml`
-recipe counts model-only cycles separately from policy updates. Its
-`wm_switch_cycle` changes the number of fits without changing collection
+The model-based schedule owns learning order and update credit. Device replay
+owns measured episode sequences. Track `wm_only_cycles` separately from policy
+updates. `wm_switch_cycle` changes the number of fits without changing collection
 credit. Profile with `scripts/benchmark/learning/motion_tracking.py` in a
 separate invocation from the time-limited run. The
 [G1 workflow guide](../../../examples/learning/motion_tracking/README.md#train-from-scratch)

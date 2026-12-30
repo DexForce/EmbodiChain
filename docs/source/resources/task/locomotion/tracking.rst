@@ -53,7 +53,7 @@ credit remains. The eighth collection triggers five model updates followed
 by one policy update, bringing the totals to 15 and 3 with 0.2 credit left.
 Remove ``--max-steps`` to score full clips.
 
-The three presets ``supermimic``, ``blinkmimic`` and ``xmimic_v2`` work
+The baseline presets ``supermimic``, ``blinkmimic`` and ``xmimic_v2`` work
 with any prepared deployment. Each defaults to 60,000 online collections.
 Use ``train.py --iterations`` for a collection target or
 ``embodichain train-rl --updates`` for a policy update target. Both count
@@ -263,7 +263,7 @@ measured frames. A short prefix can have low error despite failing the clip.
 Train and audit a motion curriculum
 -----------------------------------
 
-Choose ``--agent xmimic_v6``, ``--agent mimicnow`` or ``--agent blinkmimic_v2`` on any of the
+Choose ``--agent xmimic_v6`` or ``--agent blinkmimic_v2`` on any of the
 three deployments. ``blinkmimic`` retains the first-generation recipe.
 The new presets enable self-collision and a 1 cm initial leg gap target.
 Use the same physics and pose rule on every arm of a comparison.
@@ -277,10 +277,10 @@ From the checkout root, set ``bank`` to the prepared G1 corpus directory.
    ex=examples/learning/motion_tracking
    task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
    bank=outputs/mixed/g1
-   out=outputs/g1-mimicnow
-   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent mimicnow  --corpus "$bank" --seed 0 --output "$out"
+   out=outputs/g1-blinkmimic_v2
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent blinkmimic_v2 --corpus "$bank" --seed 0 --output "$out"
    python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
-   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"  --fraction 0.15 --output "$out/screen.json"
+   python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json" --fraction 0.15 --output "$out/screen.json"
 
 For XMimic v6 on LAFAN1, use the short recipe. Set its
 ``trainer.gym_config`` to switch robots. The three-frame shortcut reuses
@@ -316,53 +316,38 @@ refill and intermediate saves count toward this time. The clock stops at
 the committed policy in ``last.pt``. Full resume state and final evaluation
 can finish later. Periodic evaluation filenames count physical collections.
 
-The optional G1 BONES-SEED recipe selects structured dynamics and fits ten
-model batches per cycle through cycle 1,500, then four.
-The first 250 cycles collect and fit without actor updates. Averaging starts
-after 300 seconds and uses an update-based half-life. The elapsed-time
-triggers include startup and exclude downtime on resume. The regular MimicNow preset retains
-its kinematic inputs and constant rate. For a full comparison, prepare the
-same motion frames and ordering in both implementations. Set ``bank`` to that
-training corpus. Keep the held-out split separate.
+For XMimic v6 on BONES-SEED, prepare the same training frames, clip
+boundaries and ordering in both implementations. The example below times
+a fresh run, evaluates its exported policy and then starts an independent
+profile from the saved settings. Use a fresh output directory for each run.
 
 .. code-block:: bash
 
-   cfg=$ex/mimicnow_bones_seed.yaml
-   out=outputs/g1-bones-seed
-   python -m scripts.benchmark.learning.motion_tracking --config "$cfg" --corpus "$bank" --warmup 70 --repeats 100 --fixed-fit-schedule --output "$out-profile"
-   python "$ex/train.py" --config "$cfg" --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
+   bank=outputs/bones_seed/g1
+   out=outputs/g1-xmimic-v6-timed
+   python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent xmimic_v6 \
+     --corpus "$bank" --seed 0 --max-wall-seconds 900 --no-evaluate-final --output "$out"
    python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
+   python -m scripts.benchmark.learning.motion_tracking --config "$out/configs/train.json" \
+     --corpus "$bank" --warmup 70 --repeats 100 --output "$out-profile"
 
 Use the full training checkpoint ``latest.pt`` with ``--actor live`` or
 ``--actor ema`` to compare actors without retraining. The exported
 ``last.pt`` already binds one choice. Compare the mean of per-clip
 ``root_xy_rmse_m`` alongside completion and coverage on the same motions.
 
-The profile records CUDA events over 100 actor updates after warmup.
-``--fixed-fit-schedule`` retains the cycle threshold and disables the timed
-fit switch for that measurement. The timed example freezes an FP32 collector
-snapshot before learning, keeps pending rows outside the replay ring and
-publishes them after the learner finishes. Disable
-``workflow.execution.overlap_collection`` while keeping ``workflow.lagged_actor``
-to compare the same lag in serial. Stage intervals can overlap. Use the
-synchronized wall time for throughput.
+The profile measures 100 actor updates after 70 warmup updates at the
+32-step horizon. Use ``--warmup 700`` and a new output directory to measure
+the 64-step horizon after the graph rebuild. Compare synchronized wall
+time and actual execution paths in ``profile.json``. Policy time includes
+the optimizer and critic stages. Report startup, graph capture and final
+evaluation separately from steady-state throughput.
 
-The optional reference heading preview uses only reference poses.
-Joint, aligned link and root errors are privileged critic inputs. Directional
-actor starts and the short-window progress penalty do not add measured XY
-to the deployed policy. For a comparison at 2,283 policy updates, use a
-fresh directory and set ``workflow.collections: 6333`` in both recipes.
-Set ``workflow.wm_switch_seconds`` and ``workflow.method.ema.start_seconds`` to
-zero and omit the wall limit. A CLI iteration limit alone does not change
-the adaptive schedule horizon. Check the practice milestones, 19,132 model
-steps and 18,264 critic steps in ``result.json`` before comparing.
-Use ``profile.json`` to check measured execution paths and elapsed wall time.
-The policy total includes its optimizer and critic stages. Keep profiling
-separate from timed training. To measure graph replay alone, keep the model
-and schedule fixed and toggle ``workflow.execution.policy_cuda_graph`` with
-``compile_mode: null``. This covers complete rollouts, actor backpropagation
-and critic minibatches. SOAP replay uses ``optimizer_cuda_graph`` independently.
-Neither run enables FP8.
+For an equal-work comparison, omit the wall limit. The large-corpus
+configuration runs 3,796 online collections, 1,150 actor updates and 4,600
+model fits. Check the counters, invalid transitions and skipped updates in
+``result.json``. Each collection advances 4,096 worlds. Count the 32 prefill
+steps separately from online collections.
 
 Screening and physical evaluation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -380,15 +365,15 @@ are relative to the start of each clip. Localization errors use only selected
 clips that failed in physics.
 Use ``--generalization`` only for a separate physical holdout evaluation.
 
-MimicNow uses physical crossing evidence, reverse practice, restored states,
-historical model windows and per-motion actor starts. A differentiable
-clearance cost affects the actor objective. BlinkMimic 2 begins physical
-full-clip attempts at 2,000 policy updates and adds predicted starts at
-3,000. Its default 6,500 policy updates correspond to 16,250 collections.
-Both presets enable ``workflow.method.bound_critic``. It limits the actor
-bootstrap, successor values and critic targets to the maximum step reward
-divided by ``1 - gamma``. The default upper bound is 10. Regression
-still uses the raw critic predictions.
+XMimic v6 uses measured failures and near misses for review. Its
+differentiable clearance cost affects the actor objective. BlinkMimic 2
+begins physical full-clip attempts at 2,000 policy updates and adds
+predicted starts at 3,000. Its default 6,500 policy updates correspond to
+16,250 collections. Both presets enable ``workflow.method.bound_critic``.
+It limits the actor bootstrap, successor values and critic targets to the
+maximum step reward divided by ``1 - gamma``. The default upper bound is 10.
+BlinkMimic 2 fits raw scalar predictions. XMimic v6 fits a 32-bin histogram.
+
 Exam selection mixes boundary uncertainty, real failures and uniform draws.
 The full-clip share changes with predicted failures. Both exam and screening
 actors can be configured independently of the evaluation actor. The default

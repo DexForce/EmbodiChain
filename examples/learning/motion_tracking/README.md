@@ -385,10 +385,12 @@ orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. BlinkMimic, XMimic v2, XMimic v6 and MimicNow
-select the EMA actor from `latest.pt` after the first successful
-policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
-Numbered snapshots and `last.pt` store that actor directly. The published
+The evaluator reads the observation mode saved during training. BlinkMimic,
+XMimic v2 and XMimic v6 select the EMA actor from `latest.pt` after the first
+successful policy update. BlinkMimic 2 averages up to five recent EMA snapshots
+once available. To compare individual actors, pass `--actor live` or `--actor ema`
+when scoring a full checkpoint. Numbered snapshots and `last.pt` store the
+selected actor directly. The published
 G1 SuperMimic and H1 policies require robot position. Matching tensor sizes alone cannot
 identify the mode.
 
@@ -501,7 +503,7 @@ and [XMimic license](xmimic-v2.LICENSE).
 ### Train with a motion curriculum
 
 The original `blinkmimic` preset still selects first-generation BlinkMimic.
-Use `xmimic_v6`, `mimicnow` or `blinkmimic_v2` for the experimental curricula. The
+Use `xmimic_v6` or `blinkmimic_v2` for the experimental curricula. The
 [setup, ablations and comparison protocol](curricula.md) cover training
 budgets, scoring the frozen world model against physical failures, the
 actor selected for export and restrictions on resuming a run.
@@ -739,9 +741,9 @@ the same corpus location, deployment and recipe. Use a separate output
 directory and verify the restored policy and model update counts before
 extending a run. Readers from #1468 predate corpus support.
 
-Checkpoint format follows the active components. XMimic v6, MimicNow and BlinkMimic 2
-use schema 9 for training evidence, actor starts, archived replay windows or
-policy history. A timed schedule and lagged collection also require schema 9.
+Checkpoint format follows the active components. XMimic v6 and BlinkMimic 2
+use schema 9 for training evidence, actor starts or policy history. A timed
+schedule, archived replay windows or lagged collection also require schema 9.
 An existing schema 9 run can resume with its original bound recipe. A fixed
 run that uses none of these extensions writes schema 8 on its next save.
 Never edit the schema number to transfer a run. See

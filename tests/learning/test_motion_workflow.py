@@ -454,7 +454,8 @@ def test_model_only_cycles_shift_update_targets_and_require_a_complete_phase(tmp
     )
 
     flow = dict(
-        preset="mimicnow",
+        preset="supermimic",
+        execution=dict(compile_mode=None, policy_cuda_graph=True),
         wm_only_cycles=250,
         wm_batches=10,
         wm_switch_cycle=1500,
@@ -486,7 +487,13 @@ def test_model_only_cycles_shift_update_targets_and_require_a_complete_phase(tmp
         compose(
             {
                 **recipe,
-                "workflow": {**flow, "execution": {"compile_mode": "reduce-overhead"}},
+                "workflow": {
+                    **flow,
+                    "execution": {
+                        **flow["execution"],
+                        "compile_mode": "reduce-overhead",
+                    },
+                },
             },
             tmp_path,
         )
@@ -519,12 +526,11 @@ def test_split_execution_rejects_invalid_combinations(tmp_path, changes, match) 
         validate_recipe,
     )
 
+    flow = dict(preset="supermimic", **changes)
+    flow["execution"] = dict(compile_mode=None, **flow.get("execution", {}))
     with pytest.raises(ValueError, match=match):
         cfg = compose(
-            dict(
-                trainer=dict(gym_config=_deployment("g1")),
-                workflow=dict(preset="mimicnow", **changes),
-            ),
+            dict(trainer=dict(gym_config=_deployment("g1")), workflow=flow),
             tmp_path,
         )
         validate_recipe(cfg, deployment(cfg).gym)
@@ -1865,7 +1871,7 @@ def test_tracking_value_bound_uses_task_reward_and_algorithm_discount():
     for preset, method, expected in [
         ("blinkmimic", {}, None),
         ("blinkmimic_v2", {}, 2.5),
-        ("mimicnow", {}, 2.5),
+        ("xmimic_v6", {}, 2.5),
         ("supermimic", {}, None),
         ("xmimic_v2", {}, None),
         ("blinkmimic_v2", {"bound_critic": False}, None),
@@ -1996,7 +2002,7 @@ def test_blink_second_generation_phases_and_checkpoint_average(tmp_path):
         load_evaluation_state(path, actor="ema")
 
 
-def test_mimicnow_clock_triggers_only_on_measured_evidence():
+def test_physical_progress_clock_triggers_only_on_measured_evidence():
     from embodichain.extensions.tasks.locomotion.tracking._training.practice import (
         Practice,
     )
@@ -2005,11 +2011,17 @@ def test_mimicnow_clock_triggers_only_on_measured_evidence():
     flow = compose(
         dict(
             trainer=dict(gym_config=_deployment("rp1")),
-            workflow=dict(preset="mimicnow"),
+            workflow=dict(
+                preset="supermimic",
+                task_options=dict(curriculum=dict(kind="review")),
+                method=dict(
+                    screen=dict(first=500, every=500, trigger="physical"),
+                    lr_schedule=dict(adaptive=True, counter="policy_updates"),
+                ),
+            ),
         ),
         Path.cwd(),
     )["workflow"]
-    flow["method"]["starts"].update(memory_share=0.0, priority_share=0.0)
     evidence = iter([100, 94, 81])
     course = SimpleNamespace(
         active_clips=lambda: next(evidence),
