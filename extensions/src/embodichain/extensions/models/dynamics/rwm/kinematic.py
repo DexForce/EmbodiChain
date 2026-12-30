@@ -23,8 +23,8 @@ Geometry and feature evaluation use EmbodiChain's differentiable tree kinematics
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import MISSING
-from typing import Any
+from dataclasses import MISSING, asdict
+from typing import Any, Literal
 
 import torch
 from torch import nn
@@ -42,6 +42,7 @@ from embodichain.utils import configclass
 from .robot_state import _parts, _body, rotation_exp, rotation_log
 
 __all__ = [
+    "build_transition_model",
     "KinematicWorldModelCfg",
     "KinematicWorldModel",
     "heading_state_increment",
@@ -336,3 +337,36 @@ class KinematicWorldModel(nn.Module):
         """Require the same geometry, state layout and control semantics on load."""
         if state != self.get_extra_state():
             raise ValueError("Kinematic world model checkpoint contract differs")
+
+
+def build_transition_model(
+    urdf: str,
+    cfg: KinematicWorldModelCfg,
+    *,
+    device: torch.device,
+    kind: Literal["kinematic", "structured"],
+    substeps: int,
+    hidden_norm: str | None = None,
+) -> KinematicWorldModel:
+    """Construct dynamics on the target device before graph capture.
+
+    Both variants share the robot layout and control period in the config.
+    Structured dynamics also integrate substeps within each control period.
+    """
+    if kind == "structured":
+        from ._structured import StructuredCfg, StructuredModel
+
+        if hidden_norm not in ("layer", "rms") or substeps < 1:
+            raise ValueError(
+                "Structured dynamics need a hidden norm and positive substeps"
+            )
+        settings = StructuredCfg(
+            **asdict(cfg), hidden_norm=hidden_norm, substeps=substeps
+        )
+        return StructuredModel(urdf, settings).to(device)
+    if kind != "kinematic" or hidden_norm is not None:
+        raise ValueError("Expected kinematic dynamics without hidden normalization")
+    model = KinematicWorldModel(urdf, cfg).to(device)
+    # A resumed fit may enter a full graph before its first normalization update.
+    model._geometry(model.resting_position.device)
+    return model

@@ -1,7 +1,7 @@
 embodiment_id: motion_tracking_g1
 simulation:
   uid: robot
-  fpath: LAFAN1G1/robot/g1_29dof_rev_1_0.urdf
+  fpath: UnitreeG1Motion/g1_29dof_rev_1_0.urdf
   build_pk_chain: false
   root_props:
     fixed_base: false

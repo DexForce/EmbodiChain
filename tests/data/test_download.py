@@ -76,6 +76,7 @@ def test_migrated_robot_assets_keep_legacy_class_identity() -> None:
             "AgilexPiperX",
             "DexforceH1",
             "FlexivRizon4SMenagerie",
+            "UnitreeG1Motion",
             "FrankaRj45",
             "FrankaRopePads",
             "RoboPartyRP1",
@@ -236,6 +237,47 @@ def test_pour_water_assets_are_visible_to_configs_and_download_cli(
 
 
 @pytest.mark.no_sim
+def test_unitree_motion_geometry_is_checked_without_a_motion_archive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from io import BytesIO
+    from hashlib import sha256
+    from embodichain.extensions.robots.unitree.g1 import assets
+
+    model = get_data_class("UnitreeG1Motion")
+    directory = tmp_path / "extract" / model.__name__
+    files = {"LICENSE": b"notice", "g1.urdf": b"model", "meshes/link.STL": b"mesh"}
+    sources = {name: sha256(data).hexdigest() for name, data in files.items()}
+    responses = iter([b"notice", b"model", b"bad", b"mesh", b"bad", b"mesh"])
+    monkeypatch.setattr(model, "_sources", staticmethod(lambda: sources))
+    monkeypatch.setattr(download, "EMBODICHAIN_DEFAULT_DATA_ROOT", str(tmp_path))
+    monkeypatch.setattr(
+        assets, "urlopen", lambda url, timeout: BytesIO(next(responses))
+    )
+
+    def listed() -> bool:
+        download.cmd_list(Namespace(category="robot"))
+        return "[✓] UnitreeG1Motion" in capsys.readouterr().out
+
+    with pytest.raises(RuntimeError, match="integrity mismatch"):
+        model._install_files(directory, sources)
+    assert (directory / "g1.urdf").read_bytes() == b"model"
+    assert not listed()  # The URDF alone cannot be used without its mesh.
+    model._install_files(directory, sources)
+    assert listed()
+    model._install_files(directory, sources)  # Cache hit consumes no response.
+    mesh = directory / "meshes/link.STL"
+    mesh.write_bytes(b"corrupt")
+    assert not listed()
+    with pytest.raises(RuntimeError, match="integrity mismatch"):
+        model._install_files(directory, sources)
+    assert mesh.read_bytes() == b"corrupt"
+    model._install_files(directory, sources)
+    assert listed()
+    (directory / "LICENSE").unlink()
+    assert not listed()
+
+
 def test_robot_asset_listing_includes_locomotion_and_existing_robots(capsys) -> None:
     """Users see all public robot assets without exposing helper classes."""
     registry = download.get_registry()
@@ -343,7 +385,7 @@ EEF_ARCHIVES = {
     "DH_PGC_140_50_M": ("DH_PGC_140_50_M.zip", "3a9ab5f32639e03afb38dc033b44bb62"),
     "DH_AG95": ("DH_AG95.zip", "34b6f3c2f649697ea7f12814b6a50529"),
     "ZH_CTM2F110": ("ZH_CTM2F110.zip", "0e7c3310425609797fe010b2a76fe465"),
-    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "ff9ac77e7e1493fd32d40c87fecbee6c"),
+    "BrainCoHandRevo1": ("BrainCoHandRevo01.zip", "06638d6a9df3370055d96412e5e4440a"),
     "InspireHand": ("InspireHand.zip", "c60132a6f03866fb021cca5b6d72845e"),
     "Robotiq": ("Robotiq_V2.zip", "9bcbf92946b200c903938d59323e7b2c"),
     "Robotiq2F85": ("Robotiq2F85.zip", "53ecbf2c953f43f1134aa7223e592292"),
@@ -415,7 +457,7 @@ def test_eef_download_descriptors_and_cache_prefix_are_preserved(
     source = EMBODICHAIN_DOWNLOAD_PREFIX
     if name == "BrainCoHandRevo1" and source.endswith("/resolve/main/"):
         source = (
-            source.removesuffix("main/") + "c7e300a4ae81feeb4fd789b51db0a07893fe831b/"
+            source.removesuffix("main/") + "7cebf90f459738f9d597a359553bcb17a3b8794d/"
         )
     expected_urls = [f"{source}eef_assets/{filename}"]
     if (

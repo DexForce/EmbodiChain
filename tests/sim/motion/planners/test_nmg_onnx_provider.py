@@ -58,10 +58,15 @@ pytestmark = pytest.mark.no_sim
 @pytest.mark.parametrize(
     ("name", "subfolder"),
     [
-        ("franka", "v3/franka"),
-        ("piper", "v3/piper"),
-        ("ur5", "v3/ur5"),
-        ("tianji_left", "v3/tianji_left"),
+        ("franka", "v4/franka"),
+        ("piper", "v4/piper"),
+        ("ur5", "v4/ur5"),
+        ("tianji_left", "v4/tianji_left"),
+        ("w1_left", "v4/w1_left"),
+        ("franka_v3", "v3/franka"),
+        ("piper_v3", "v3/piper"),
+        ("ur5_v3", "v3/ur5"),
+        ("tianji_left_v3", "v3/tianji_left"),
         ("franka_v2", "v2/franka"),
         ("piper_v2", "v2/piper"),
     ],
@@ -691,8 +696,10 @@ def test_tracking_uses_new_targets_and_explicit_history(bundle_fixture) -> None:
         assert (cmd.joint_velocity_target[0] < measured[0]).all()
         assert (cmd.joint_velocity_target[0] > 0).all()
         assert not paused.previous_action[0].any() and paused.previous_action[1].any()
-        with pytest.raises(ValueError, match="target_position"):
+        with pytest.raises(ValueError, match="window_capacity"):
             model.step(observation, {"target_position": torch.zeros(2, 2, 3)})
+        with pytest.raises(ValueError, match="target_position"):
+            model.step(observation, {"target_position": torch.zeros(2, 4)})
         with pytest.raises(ValueError, match="stop_required"):
             model.step(observation, {**updated, "stop_required": torch.ones(2)})
 
@@ -980,6 +987,57 @@ def test_rollout_rechecks_group_while_an_early_arm_brakes(bundle_fixture) -> Non
     assert (errors[:, end] <= 0.01).all()
 
 
+def test_rollout_fly_through_advances_on_returned_samples(
+    bundle_fixture, monkeypatch
+) -> None:
+    """Two intermediate goals are crossed within the first 50 ms policy tick."""
+    path, _, fmt = bundle_fixture
+    config = TaskConfig(
+        steps_per_goal=1,
+        position_tolerance_m=1e-4,
+        joint_tolerance_rad=1e-4,
+    )
+
+    def fk(q: torch.Tensor) -> torch.Tensor:
+        pose = torch.eye(4).repeat(len(q), 1, 1)
+        pose[:, 0, 3] = q[:, 0]
+        return pose
+
+    # Accelerate at ~4 rad/s² until both waypoints have been visited, then
+    # brake to a stop. One row tracks TCP position, the other tracks joints.
+    def action(inputs: dict[str, torch.Tensor]) -> torch.Tensor:
+        return torch.where(inputs["stop_required"][:, :1], -1.0, 1.0).expand(-1, 2)
+
+    goals = torch.tensor([0.0008, 0.0032, 0.01])
+    xyz = torch.zeros(2, 3, 3)
+    xyz[:, :, 0] = goals
+    mask = torch.tensor([[True, False, False], [False, False, True]])
+    with NeuralMotionGenerator.from_bundle(
+        path, format=fmt, task_config=config
+    ) as model:
+        monkeypatch.setattr(model, "forward", action)
+        result = model.rollout(
+            initial_q=torch.zeros(2, 2),
+            goal_position=xyz,
+            goal_quaternion=torch.tensor([0.0, 0.0, 0.0, 1.0]).expand(2, 3, 4),
+            goal_joint_position=goals.view(1, 3, 1).expand(2, 3, 2),
+            goal_mask=mask[:, None, :].expand(2, 3, 3),
+            goal_count=torch.tensor([3, 3]),
+            goal_stop_required=torch.tensor([[False, False, True]]).expand(2, 3),
+            forward_kinematics=fk,
+            sample_dt=0.01,
+            groups=((0, 1),),
+        )
+    assert result.success.all()
+    assert result.forward_calls == 2
+    assert result.lengths.tolist() == [11, 11]
+    assert result.arrival_indices.tolist() == [[2, 4, 10], [2, 4, 10]]
+    assert torch.equal(result.completion_indices, result.arrival_indices)
+    torch.testing.assert_close(
+        result.positions[:, [2, 4, 10], 0], goals.expand(2, 3), atol=1e-4, rtol=0
+    )
+
+
 def test_rollout_preserves_per_row_timeouts_and_padding(bundle_fixture) -> None:
     """A timed-out row holds its last sample and never records a false arrival."""
     path, _, fmt = bundle_fixture
@@ -1198,3 +1256,31 @@ def test_nmg_pt2_grad_mode_and_nominal_timing(bundle_fixture, monkeypatch):
         )
     finally:
         planner.close()
+
+
+def test_tracking_window_activates_only_supplied_slots() -> None:
+    from embodichain.extensions.models.policy.nmg._waypoints import _tracking_window
+
+    q = torch.zeros(2, 7)
+    targets = {
+        "target_position": torch.zeros(2, 2, 3),
+        "target_quaternion": torch.tensor([[0.0, 0.0, 0.0, 1.0]]).repeat(2, 1),
+    }
+    packed = _tracking_window(targets, q, 3)
+    assert packed["valid"].tolist() == [[True, True, False]] * 2
+    assert packed["position_required"].tolist() == [[True, True, False]] * 2
+    assert packed["orientation_required"].tolist() == [[True, False, False]] * 2
+    assert packed["target_quaternion"][0, 2].tolist() == [0.0, 0.0, 0.0, 1.0]
+
+    masked = _tracking_window(
+        {
+            **targets,
+            "valid": torch.tensor([[True, True], [True, False]]),
+            "stop_required": torch.tensor([True, False]),
+        },
+        q,
+        2,
+    )
+    assert masked["valid"].tolist() == [[True, True], [True, False]]
+    assert masked["position_required"].all()
+    assert masked["stop_required"].tolist() == [[True, True], [False, False]]

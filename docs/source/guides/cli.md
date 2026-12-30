@@ -744,6 +744,8 @@ with only `trainer.gym_config` and `workflow.preset`, run
 The [motion tracking task](../resources/task/locomotion/tracking.rst)
 shows how to choose the environment and algorithm independently.
 
+Choose LAFAN1, mixed, BONES-SEED or a custom YAML with the {ref}`tracking dataset guide <tracking-mixed-corpus>`.
+
 The motion workflow uses a single GPU. Select one with `CUDA_VISIBLE_DEVICES`.
 For a short check, append `--num-envs 16 --updates 1 --eval-cap 32`.
 The deployment selector `--gym-config` also accepts unbound PPO agents.
@@ -968,16 +970,20 @@ and device options.
 
 ## URDF Convex Decomposition
 
-Generate convex collision meshes and an updated URDF.
+Generate CoACD pieces, a single convex hull, or an oriented box for selected
+links. The CLI prints conversion statistics and the output path.
 
 ```bash
 embodichain decompose-urdf \
     --urdf_path ./assets/robot.urdf \
-    --output_urdf_name robot_convex.urdf
+    --output_urdf_name robot_convex.urdf \
+    --mode single_hull \
+    --output_dir ./outputs/robot_opt
 ```
 
-Run ``embodichain decompose-urdf --help`` for hull-count, inertia, and scaling
-options.
+Keep the original assets accessible for retained meshes and textures. See
+[URDF convex decomposition](../features/toolkits/convex_decomposition.md)
+for link filters, vertex limits, scaling and inertia recomputation.
 
 ---
 

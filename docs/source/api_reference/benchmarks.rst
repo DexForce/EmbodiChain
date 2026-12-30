@@ -7,7 +7,7 @@ shared motion generation across two execution modes — **Offline Planning**
 **Online Reactive Control**
 (:class:`~embodichain.extensions.benchmarks.motion_generation.OnlineController`) — on
 deterministic static ``.safetensors`` workload tiers (``smoke``, ``standard``, ``full``)
-across five builtin robots (``franka``, ``piper``, ``ur5``, ``tianji_left``, ``w1``).
+across five builtin robots (``franka``, ``piper``, ``ur5``, ``tianji_left``, ``w1_left``).
 
 Calling from another project
 ----------------------------

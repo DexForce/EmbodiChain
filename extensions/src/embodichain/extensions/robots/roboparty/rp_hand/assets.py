@@ -32,6 +32,12 @@ __all__ = ["RoboPartyRPHand"]
 class RoboPartyRPHand(RoboPartyRP1):
     """Resolve left and right RP Hand URDFs in the shared RP1 archive cache."""
 
+    @staticmethod
+    def _is_complete(directory: Path) -> bool:
+        return all(
+            (directory / f"rp_hand_{side}.urdf").is_file() for side in ("left", "right")
+        )
+
     def __init__(self, data_root: str | None = None) -> None:
         """Prepare the hands with the same cache root as the RP1 source.
 

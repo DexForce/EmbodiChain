@@ -19,29 +19,16 @@
 from __future__ import annotations
 
 import argparse
-from copy import deepcopy
-from datetime import datetime, timezone
 import json
 from pathlib import Path
-import time
 
-import torch
-
-from embodichain.data import get_data_path
-from embodichain.extensions.tasks.locomotion.tracking._training.storage.identity import (
-    identity,
-    verify_deployment,
-)
-from embodichain.extensions.models.dynamics.rwm.robot_state import unpack_robot_state
-from embodichain.extensions.tasks.locomotion.tracking._training.storage.metadata import (
-    write_run_metadata,
-)
-from embodichain.extensions.tasks.locomotion.tracking._training.session import (
-    MotionTraining,
+from embodichain.extensions.tasks.locomotion.tracking.evaluation.prediction import (
+    evaluate_world_model,
 )
 
+__all__: list[str] = []
 
-@torch.no_grad()
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
@@ -54,177 +41,11 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=10042)
     parser.add_argument("--motion-path", type=Path)
     parser.add_argument("--quaternion-order", choices=("xyzw", "wxyz"))
-    args = parser.parse_args()
-    horizons = sorted(set(args.horizons))
-    if min(horizons) < 1 or args.collect_steps < max(64, horizons[-1]):
-        parser.error(
-            "Collect at least 64 steps and cover the longest prediction horizon."
-        )
-    if min(args.num_envs, args.batch_size) < 1:
-        parser.error("Environment and batch sizes must be positive.")
-    saved = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    recipe = deepcopy(saved["config"])
-    config = recipe["workflow"]
-    gym = deepcopy(saved["gym_config"])
-    options = gym["env"]["extensions"]["motion_tracking"]
-    args.output.mkdir(parents=True, exist_ok=False)
-    if args.motion_path:
-        options["motion_path"] = str(args.motion_path.resolve())
-    if args.quaternion_order:
-        options["quaternion_order"] = args.quaternion_order
-    options["compile_mode"] = None
-    config.update(
-        kind="test",
-        seed=args.seed,
-        buffer_steps=args.collect_steps,
-        compile_mode=None,
-    )
-    recipe["trainer"]["num_envs"] = args.num_envs
-    gym["num_envs"] = args.num_envs
-    workflow = MotionTraining(recipe, gym, args.output, record_policy_actions=True)
     try:
-        model, policy, env = workflow.model, workflow.policy, workflow.env
-        verify_deployment(saved, identity(env))
-        model.load_state_dict(saved["model"]["model"])
-        policy.load_state_dict(saved["policy"])
-        model.eval()
-        policy.eval()
-        metadata = write_run_metadata(
-            args.output,
-            invocation_started_at=datetime.now(timezone.utc).isoformat(),
-            config=dict(config, amp=model.cfg.amp_bfloat16),
-            gym_config=gym,
-            motion=workflow.identity["motion"],
-            motion_path=Path(get_data_path(env.motion_cfg.motion_path)),
-            device=env.device,
-            resume_checkpoint=args.checkpoint.resolve(),
-        )
-        start = time.perf_counter()
-        for _ in range(args.collect_steps):
-            workflow.collect(
-                update_normalization=False,
-                reference_control=args.control == "reference",
-            )
-        collection_seconds = time.perf_counter() - start
-        for _ in range(8):
-            windows = workflow.replay.sample_windows(args.batch_size * 4, horizons[-1])
-            valid = windows["valid"].all(1) & windows["usable"].all(1)
-            if int(valid.sum()) >= args.batch_size:
-                windows = {k: v[valid][: args.batch_size] for k, v in windows.items()}
-                break
-        else:
-            raise RuntimeError(
-                "Insufficient complete physical windows; increase collection steps."
-            )
-        # Preserve the actual measured controls and contexts for every horizon.
-        predicted = windows["state"][:, 0]
-        state_hold = predicted.clone()
-        metrics = {}
-        prediction_started = time.perf_counter()
-        for step in range(horizons[-1]):
-            predicted = model(
-                predicted, windows["action"][:, step], windows["context"][:, step]
-            )
-            if not bool(torch.isfinite(predicted).all()):
-                raise RuntimeError(f"Non-finite WM prediction at horizon {step + 1}")
-            if step + 1 not in horizons:
-                continue
-            target = windows["next_state"][:, step]
-            reference = env.motion.frame(windows["frame"][:, step] + 1)
-            actual_state = unpack_robot_state(target)
-            actual_reward, _ = env.task.reward(
-                actual_state,
-                reference,
-                windows["policy_action"][:, step],
-                windows["previous_action"][:, step],
-            )
-            actual_done, actual_continuation = env.task.termination(
-                actual_state, reference
-            )
-            row = {}
-            for label, state in (("model", predicted), ("state_hold", state_hold)):
-                error = model.state_error(state, target)
-                joints = env.task.dof
-                measured = unpack_robot_state(state)
-                reward, _ = env.task.reward(
-                    measured,
-                    reference,
-                    windows["policy_action"][:, step],
-                    windows["previous_action"][:, step],
-                )
-                done, continuation = env.task.termination(measured, reference)
-                row[label] = {
-                    "normalized_mse": float(
-                        (error / model.error_scale()).square().mean()
-                    ),
-                    "root_position_m": float(error[:, :3].norm(dim=-1).mean()),
-                    "root_rotation_rad": float(error[:, 3:6].norm(dim=-1).mean()),
-                    "joint_position_rmse_rad": float(
-                        error[:, 12 : 12 + joints].square().mean().sqrt()
-                    ),
-                    "joint_velocity_rmse_rad_s": float(
-                        error[:, 12 + joints :].square().mean().sqrt()
-                    ),
-                    "normalized_reward_mae": float(
-                        (reward - actual_reward).abs().mean() / env.task.max_step_reward
-                    ),
-                    "hard_termination_disagreement": float(
-                        (done != actual_done).float().mean()
-                    ),
-                    "continuation_mae": float(
-                        (continuation - actual_continuation).abs().mean()
-                    ),
-                }
-            row["physical_terminal_count"] = int(actual_done.sum())
-            metrics[str(step + 1)] = row
-        unchanged = all(
-            torch.equal(value.cpu(), saved["model"]["model"][key])
-            for key, value in model.state_dict().items()
-            if isinstance(value, torch.Tensor)
-        )
-        policy_unchanged = all(
-            torch.equal(value.cpu(), saved["policy"][key])
-            for key, value in policy.state_dict().items()
-            if isinstance(value, torch.Tensor)
-        )
-        assert (
-            unchanged and policy_unchanged
-        ), "Validation changed weights or normalization statistics."
-        report = {
-            "kind": "validation",
-            "checkpoint": str(args.checkpoint.resolve()),
-            "environment_metadata": metadata.name,
-            "control": args.control,
-            "seed": args.seed,
-            "collection_steps": args.collect_steps,
-            "num_envs": args.num_envs,
-            "windows": args.batch_size,
-            "sampled_clip_counts": {
-                env.motion.names[i]: int(n)
-                for i, n in enumerate(
-                    torch.bincount(
-                        env.motion.clip_ids(windows["frame"][:, 0]),
-                        minlength=len(env.motion.names),
-                    )
-                    .cpu()
-                    .tolist()
-                )
-            },
-            "horizons": horizons,
-            "prediction_precision": "Checkpoint network precision; FP32 state integration and errors",
-            "normalization_floor": None,
-            "split": "Fresh physical episodes from the frozen checkpoint; no fitting or normalization updates. Complete windows respect episode boundaries.",
-            "model_and_statistics_unchanged": unchanged,
-            "policy_and_statistics_unchanged": policy_unchanged,
-            "invalid_transitions": workflow.invalid_transitions,
-            "collection_seconds": collection_seconds,
-            "prediction_seconds": time.perf_counter() - prediction_started,
-            "metrics": metrics,
-        }
-        (args.output / "result.json").write_text(json.dumps(report, indent=2) + "\n")
-        print(json.dumps(report, indent=2), flush=True)
-    finally:
-        workflow.close()
+        report = evaluate_world_model(**vars(parser.parse_args()))
+    except ValueError as exc:
+        parser.error(str(exc))
+    print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":

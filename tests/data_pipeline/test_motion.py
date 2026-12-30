@@ -52,7 +52,7 @@ def test_scalar_and_batch_queries_own_storage():
     assert library.frame(torch.tensor([0]))["q"][0, 0] == 0
 
 
-def test_archive_selection_and_explicit_quaternion_order(tmp_path):
+def test_archive_selection_and_explicit_quaternion_order(tmp_path, monkeypatch):
     qpos, qvel = data()
     qpos[:, 3:7] = [1, 0, 0, 0]
     path = tmp_path / "motions.npz"
@@ -66,13 +66,17 @@ def test_archive_selection_and_explicit_quaternion_order(tmp_path):
         fps=50,
         joint_names=["hinge"],
     )
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert MotionLibrary.clip_count("~/motions.npz") == 2
     library = MotionLibrary.from_npz(
-        path, ["hinge"], quaternion_order="wxyz", clips=["b"]
+        "~/motions.npz", ["hinge"], quaternion_order="wxyz", clips=["b"]
     )
     state = library.frame(torch.tensor([0]))
     assert library.names == ("b",) and library.num_frames == 2
     torch.testing.assert_close(state["quat"], torch.tensor([[0.0, 0.0, 0.0, 1.0]]))
     assert state["pos"][0, 0] == 3
+    library.save_npz("~/selected.npz")
+    assert MotionLibrary.clip_count(tmp_path / "selected.npz") == 1
     with pytest.raises(ValueError, match="joint order"):
         MotionLibrary.from_npz(path, ["other"], quaternion_order="wxyz")
 
@@ -120,8 +124,44 @@ def test_csv_resampling_constant_translation_and_rotation(
         MotionLibrary.from_npz(archive, ["joint"], quaternion_order="wxyz")
 
 
+@pytest.mark.parametrize(("width", "expected"), [(1, [0, 1, 2]), (2, [0, 0, 1])])
+def test_motion_start_bins_only_cover_frames_with_successors(
+    width: int, expected: list[int]
+) -> None:
+    from embodichain.data_pipeline.datasets.motion import (
+        MotionStartSampler,
+        MotionStartSamplerCfg,
+    )
+
+    library = MotionLibrary(*data(), [3, 2], ["a", "b"], ["hinge"], 50)
+    sampler = MotionStartSampler(library, MotionStartSamplerCfg(bin_seconds=width / 50))
+    starts = torch.tensor([0, 1, 3])
+    sampler.update(starts, torch.ones(3))
+    assert sampler.bins(starts).tolist() == expected
+    assert sampler.bins(torch.tensor([2, 4])).tolist() == expected[1:]
+    # Every bin can receive a return, including at the boundary between clips.
+    assert sampler.scores.tolist() == [1.0] * (max(expected) + 1)
+    frames = sampler.sample(100, torch.Generator().manual_seed(7))
+    assert set(frames.tolist()) == {0, 1, 3}
+
+
+def test_motion_start_sampler_checks_clip_local_bin_limit(monkeypatch):
+    from embodichain.data_pipeline.datasets.motion import sampling
+
+    # Each clip contributes a bin. With a one-frame width the first needs two.
+    monkeypatch.setattr(sampling, "_MAX_MULTINOMIAL_BINS", 2)
+    library = MotionLibrary(*data(), [3, 2], ["a", "b"], ["hinge"], 50)
+    sampling.MotionStartSampler(
+        library, sampling.MotionStartSamplerCfg(bin_seconds=0.04)
+    )
+    with pytest.raises(ValueError, match="3 bins.*bin_seconds"):
+        sampling.MotionStartSampler(
+            library, sampling.MotionStartSamplerCfg(bin_seconds=0.02)
+        )
+
+
 def test_motion_start_sampling_merges_duplicate_returns_and_restores_distribution():
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )
@@ -135,7 +175,12 @@ def test_motion_start_sampling_merges_duplicate_returns_and_restores_distributio
     sampler.update(torch.tensor([0]), torch.tensor([1.0]))
     assert sampler.scores[0] == pytest.approx(0.46)
     restored = MotionStartSampler(library, sampler.cfg)
-    restored.load_state_dict(sampler.state_dict())
+    saved = sampler.state_dict()
+    restored.load_state_dict(saved)
+    with pytest.raises(ValueError, match="content differs"):
+        MotionStartSampler(
+            library, sampler.cfg.replace(failure_fraction=0.3)
+        ).load_state_dict(saved)
     first = sampler.sample(100, torch.Generator().manual_seed(7))
     second = restored.sample(100, torch.Generator().manual_seed(7))
     torch.testing.assert_close(first, second, rtol=0, atol=0)
@@ -145,7 +190,7 @@ def test_motion_start_sampling_merges_duplicate_returns_and_restores_distributio
 @pytest.mark.parametrize("change", ["qpos", "qvel", "missing_identity"])
 def test_sampler_rejects_changed_motion_before_mutating_state(tmp_path, change):
     from copy import deepcopy
-    from embodichain.data_pipeline.datasets.motion_sampling import (
+    from embodichain.data_pipeline.datasets.motion import (
         MotionStartSampler,
         MotionStartSamplerCfg,
     )
@@ -182,4 +227,45 @@ def test_sampler_rejects_changed_motion_before_mutating_state(tmp_path, change):
     for name in ("scores", "visits", "past"):
         torch.testing.assert_close(
             getattr(restored, name), before[name], rtol=0, atol=0
+        )
+
+
+def test_cluster_balancing_and_failure_replay_remain_clip_local():
+    from embodichain.data_pipeline.datasets.motion import (
+        MotionStartSampler,
+        MotionStartSamplerCfg,
+    )
+
+    # Two bins of ordinary motion vs one rare bin, followed by an unrelated clip.
+    qpos = np.zeros((6, 8), np.float32)
+    qpos[:, 6] = 1
+    qpos[2, 2] = 1
+    library = MotionLibrary(
+        qpos, np.zeros((6, 7), np.float32), [4, 2], ["a", "b"], ["hinge"], 50
+    )
+    cfg = MotionStartSamplerCfg(
+        bin_seconds=0.02,
+        uniform_weight=1.0,
+        current_weight=0.0,
+        past_weight=0.0,
+        clusters=2,
+        failure_fraction=0.3,
+    )
+    sampler = MotionStartSampler(library, cfg)
+    base = torch.tensor([1 / 6, 1 / 6, 1 / 2, 1 / 6])
+    torch.testing.assert_close(sampler.probabilities(), base)
+    # One timeout, a failure on a terminal frame and two mixed outcomes in b.
+    sampler.record_ends(
+        torch.tensor([1, 3, 4, 5]), torch.tensor([False, True, False, True])
+    )
+    # Terminal frame 3 maps to bin 2, so start one bin earlier. The single
+    # bin of b cannot backtrack across the boundary. Hit rates are 1 and 1/2.
+    expected = 0.7 * base + torch.tensor([0.0, 0.2, 0.0, 0.1])
+    torch.testing.assert_close(sampler.probabilities(), expected)
+    restored = MotionStartSampler(library, cfg)
+    restored.load_state_dict(sampler.state_dict())
+    torch.testing.assert_close(restored.probabilities(), expected)
+    with pytest.raises(ValueError, match="statistics"):
+        restored.load_state_dict(
+            {**sampler.state_dict(), "failures": torch.tensor([float("nan")] * 4)}
         )

@@ -40,6 +40,7 @@ from ._waypoints import (
     _goal_reached,
     _goal_window,
     _group_indices,
+    _interval_positions,
     _pack_waypoints,
     _tracking_window,
     _upsample_positions,
@@ -57,6 +58,9 @@ class TaskConfig:
     orientation_tolerance_rad: float = 0.1
     joint_tolerance_rad: float = 0.01
     stop_velocity_tolerance_rad_s: float = 0.05
+    pass_through_position_tolerance_m: float | None = None
+    pass_through_orientation_tolerance_rad: float | None = None
+    pass_through_joint_tolerance_rad: float | None = None
 
 
 @dataclass(frozen=True)
@@ -318,7 +322,7 @@ class NeuralMotionGenerator(nn.Module):
         acceleration_limit: _Limit | None = None,
         sample_dt: float | None = None,
     ) -> tuple[NMGCommand, NMGState]:
-        """Track one new target at the bundle control interval without a deadline.
+        """Track a target window at the bundle control interval without a deadline.
 
         Args:
             observation: ``joint_position``, ``tcp_position`` and ``tcp_quaternion``
@@ -326,8 +330,10 @@ class NeuralMotionGenerator(nn.Module):
                 the velocity used for policy feedback and integration. Consecutive
                 sampled commands still ramp from the last velocity target.
             target: Supply ``target_position``, ``target_quaternion`` or
-                ``target_joint_position`` as (B, D) or (B, 1, D). Required masks
-                default to the supplied modalities. Set ``stop_required`` to
+                ``target_joint_position`` as (B, D) or (B, C, D) with C up to
+                the bundle window capacity. Masks default to the supplied slots
+                of each modality. Row flags broadcast over those slots. Pass
+                (B, C) masks for individual waypoints. Set ``stop_required`` to
                 request settling. Rows with ``valid=False`` brake toward rest.
             state: History returned by the previous tick, or None to start.
             velocity_limit: Positive rad/s limit for this tick, as a scalar,
@@ -343,8 +349,6 @@ class NeuralMotionGenerator(nn.Module):
         Returns:
             A command and the next history. Arrival never ends this stream.
         """
-        if self.bundle.window_capacity != 1:
-            raise ValueError("Dynamic tracking requires a single-slot NMG graph")
         dt = self.bundle.control_dt_s
         count = None if sample_dt is None else _substep_count(dt, sample_dt)
         q = observation["joint_position"]
@@ -352,7 +356,7 @@ class NeuralMotionGenerator(nn.Module):
             state = self.init_state(q)
         else:
             self._check_joints(q)
-        window = _tracking_window(target, q)
+        window = _tracking_window(target, q, self.bundle.window_capacity)
         velocity = observation.get("joint_velocity", state.joint_velocity)
         prior = state.previous_joint_target if count is not None else None
         command, history = self._command(
@@ -466,6 +470,7 @@ class NeuralMotionGenerator(nn.Module):
         groups: Sequence[Sequence[int]] | None = None,
         velocity_limit: _Limit | None = None,
         acceleration_limit: _Limit | None = None,
+        goal_stop_required: torch.Tensor | None = None,
     ) -> NeuralPlanOutput:
         """Follow ordered stops with progress local to this call.
 
@@ -478,6 +483,11 @@ class NeuralMotionGenerator(nn.Module):
         poses. Groups partition rows into sets that wait for each other at
         every stop. Each group shares a goal count and a deadline. Output
         includes the initial sample. The scene planner owns retiming.
+
+        With a finer ``sample_dt``, passage through a non-stop waypoint
+        (``goal_stop_required=False``) is checked on the returned sampling grid.
+        Stops still require settling at a control tick. Arrival and completion
+        indices refer to samples, while step counts refer to control ticks.
 
         Optional velocity_limit and acceleration_limit use the same units and
         shapes as :meth:`step` and apply throughout this rollout.
@@ -531,6 +541,14 @@ class NeuralMotionGenerator(nn.Module):
             or goal_mask.dtype != torch.bool
             or goal_count.shape != (batch,)
             or goal_count.dtype != torch.long
+            or (
+                goal_stop_required is not None
+                and (
+                    goal_stop_required.shape != (batch, capacity)
+                    or goal_stop_required.dtype != torch.bool
+                    or goal_stop_required.device != q.device
+                )
+            )
         ):
             raise ValueError("Inconsistent packed NMG goal shapes, masks or counts")
         # Read counts once to validate the group layout and bound the loop.
@@ -546,10 +564,25 @@ class NeuralMotionGenerator(nn.Module):
         sample_dt = dt if sample_dt is None else sample_dt
         if sample_dt <= 0:
             raise ValueError("sample_dt must be positive")
-        upsample = sample_dt < dt - 1e-9
+        substeps = _substep_count(dt, sample_dt) if sample_dt < dt - 1e-9 else 1
+        upsample = substeps > 1
 
         offsets = torch.arange(self.bundle.window_capacity, device=q.device)
         slots = torch.arange(capacity, device=q.device)[None, :]
+        # Only fly-through requests need intermediate checks. Resolve this
+        # once, outside the policy loop, without reading a mask at each tick.
+        interior_times = None
+        fly_needs_fk = False
+        if upsample and goal_stop_required is not None:
+            fly = (slots < goal_count[:, None]) & ~goal_stop_required
+            if bool(fly.any()):
+                interior_times = (
+                    torch.arange(1, substeps, dtype=torch.float64, device=q.device)[
+                        :, None
+                    ]
+                    * sample_dt
+                )
+                fly_needs_fk = bool((fly & goal_mask[..., :2].any(-1)).any())
         arrivals = torch.full((batch, capacity), -1, dtype=torch.long, device=q.device)
         completions = arrivals.clone()
         index = torch.zeros_like(goal_count)
@@ -561,8 +594,9 @@ class NeuralMotionGenerator(nn.Module):
         speeds = [state.joint_velocity] if upsample else []
         pose = forward_kinematics(q)
         tcp_quat = quat_from_matrix(pose[:, :3, :3])
-        for tick in range(1, horizon + 1):
-            window = _goal_window(
+
+        def current_window() -> dict[str, torch.Tensor]:
+            return _goal_window(
                 index,
                 offsets,
                 goal_count,
@@ -570,7 +604,11 @@ class NeuralMotionGenerator(nn.Module):
                 goal_quaternion,
                 goal_joint_position,
                 goal_mask,
+                goal_stop_required,
             )
+
+        for tick in range(1, horizon + 1):
+            window = current_window()
             command, state = self._command(
                 q,
                 state.joint_velocity,
@@ -586,31 +624,47 @@ class NeuralMotionGenerator(nn.Module):
                 deadline=deadline,
             )
             q = command.joint_target
+            probes = (q,)
+            if interior_times is not None:
+                interior = _interval_positions(
+                    samples[-1], speeds[-1], state.joint_velocity, dt, interior_times
+                )
+                probes = (*interior.unbind(dim=1), q)
             samples.append(q)
             if upsample:
                 speeds.append(state.joint_velocity)
-            pose = forward_kinematics(q)
-            tcp_quat = quat_from_matrix(pose[:, :3, :3])
-            reached = _goal_reached(
-                q, state.joint_velocity, pose[:, :3, 3], tcp_quat, window, cfg
-            )
-            # A waiting row can drift outside tolerance while braking. Recheck
-            # the whole group at every tick, keeping its first visits separate.
-            ready = active & reached
-            if group_indices is None:
-                advance = ready
-            else:
-                members, owner = group_indices
-                advance = ready[members].all(dim=1)[owner]
-            match = slots == index[:, None]
-            arrivals = torch.where(
-                match & ready[:, None] & (arrivals < 0), tick, arrivals
-            )
-            completions = torch.where(match & advance[:, None], tick, completions)
+            # Keep FK on the original scene rows. Advancing after each hit lets
+            # a single policy tick cross several distinct waypoints in order.
+            for offset, point in enumerate(probes, start=1):
+                endpoint = offset == len(probes)
+                if offset > 1:
+                    window = current_window()
+                if endpoint or fly_needs_fk:
+                    pose = forward_kinematics(point)
+                    tcp_quat = quat_from_matrix(pose[:, :3, :3])
+                reached = _goal_reached(
+                    point, state.joint_velocity, pose[:, :3, 3], tcp_quat, window, cfg
+                )
+                if not endpoint:
+                    reached &= ~window["stop_required"][:, 0]
+                # A waiting arm may drift. Require simultaneous group hits
+                # while preserving each row's first visit.
+                ready = active & reached
+                if group_indices is None:
+                    advance = ready
+                else:
+                    members, owner = group_indices
+                    advance = ready[members].all(dim=1)[owner]
+                match = slots == index[:, None]
+                sample = tick * substeps - (len(probes) - offset)
+                arrivals = torch.where(
+                    match & ready[:, None] & (arrivals < 0), sample, arrivals
+                )
+                completions = torch.where(match & advance[:, None], sample, completions)
+                index = index + advance
             steps = steps + active
-            index = index + advance
             active = (index < goal_count) & (steps < deadline)
-            waiting = ready & ~advance & active
+            waiting = ready & ~advance & active & window["stop_required"][:, 0]
             if tick < horizon and not bool(active.any()):
                 break
 
@@ -622,14 +676,8 @@ class NeuralMotionGenerator(nn.Module):
         positions = torch.stack(samples, dim=1)
         lengths = steps + 1
         if upsample:
-            positions, lengths, arrivals, completions = _upsample_positions(
-                positions,
-                torch.stack(speeds, dim=1),
-                lengths,
-                arrivals,
-                completions,
-                dt,
-                sample_dt,
+            positions, lengths = _upsample_positions(
+                positions, torch.stack(speeds, dim=1), lengths, dt, sample_dt
             )
         return NeuralPlanOutput(
             positions=positions,

@@ -29,6 +29,13 @@ recipe, set that path and override only the required fields in `workflow`,
 `policy` or `algorithm`. Explicit deployment options take precedence over
 `workflow.task_options`. Use a separate output directory per run.
 
+To change a single component, bind a recipe under `ablations/` the same way
+as an agent template. The [ablation guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md#ablate-one-learning-component)
+shows three examples. Check `configs/train.json` for the resolved
+`workflow.method` and `workflow.execution` blocks. A new recipe selects defaults
+with `workflow.preset`. In a saved recipe, `workflow.source_preset` records
+the origin and has no effect on training or evaluation.
+
 `model_based.yaml` and `model_based_development.yaml` select smaller
 SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
 `--wm-checkpoint`. The standard Gym PPO smoke test uses `ppo.yaml` and
@@ -39,8 +46,8 @@ SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
 1. Prepare a floating-base URDF and a 50 Hz reference library with matching
    ordered joints. Describe the physical robot, spawn pose and sensors once
    in `configs/components/embodiments/`.
-2. Supply `robots/<vendor>/<model>/tracking.yaml` with the archive, joint order,
-   rest positions, action scales, drive tables and tracked links. Supply
+2. Put geometry, joint order and rest positions in `robots/<vendor>/<model>/motion.yaml`.
+   Supply `tracking.yaml` with action scales, drive tables and tracked links. Supply
    `mirror_pairs` and `negated_joints` for augmentation or a tied actor.
    SuperMimic and PPO can use asymmetric profiles without these fields. See `roboparty/rp1` for explicit tables. List rest-relative joints
    in `absolute_joints`. Enabling `full_reference_residual` uses the next
@@ -48,7 +55,8 @@ SuperMimic workloads. `model_based_fixed_wm.yaml` needs a matching
    the calibrated surface material and collision properties for both solvers.
    The embodiment supplies the joint limit gains. Omit them to retain the
    source model's limit response.
-3. Add a deployment selecting the embodiment, its `profile` and either
+3. Add a deployment selecting the embodiment, its `profile`, the default
+   `motion_path` under `env.extensions.motion_tracking` and either
    `env.mujoco_warp.yaml` or `env.dexuni.yaml`. Register its name in `catalog.yaml`.
    Use the unsuffixed robot key for MuJoCo Warp and a `_dexuni` suffix for
    DexUni. Each component owns physics, timing and launch defaults. The

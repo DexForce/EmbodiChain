@@ -54,6 +54,7 @@ interpolation for translation and joints.
    ~interpolation.interpolate_velocity_grid
    resample_with_distance
    resample_floating_trajectory
+   limit_joint_increments
 
 .. autofunction:: interpolate_minimum_jerk
 
@@ -66,6 +67,8 @@ interpolation for translation and joints.
 .. autofunction:: resample_with_distance
 
 .. autofunction:: resample_floating_trajectory
+
+.. autofunction:: limit_joint_increments
 
 Timing and velocity
 ~~~~~~~~~~~~~~~~~~~
@@ -269,6 +272,14 @@ pass. Failed solves retain their last iterate.
 
 Floating-root motion computation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The following records describe geometry, floor-relative human landmarks,
+moving foot contacts and fitted trajectories. A solver can use them without
+loading a dataset, task deployment or conversion pipeline.
+
+.. automodule:: embodichain.compute.motion
+   :members:
+   :no-autosummary:
 
 ``TreeKinematics`` evaluates a URDF tree from an explicit joint order and world
 root-origin state. It supports fixed, revolute, continuous and prismatic

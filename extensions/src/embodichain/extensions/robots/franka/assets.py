@@ -141,11 +141,17 @@ class Franka(EmbodiChainDataset):
 class FrankaRopePads(EmbodiChainDataset):
     """FR3 with flat rope-grasping pads, derived on demand in the shared V4 cache."""
 
+    cache_prefix = "Franka"
+
+    @staticmethod
+    def _is_complete(directory: Path) -> bool:
+        return (directory / "Panda/Fr3RopePadsV1.urdf").is_file()
+
     def __init__(self, data_root: str | None = None) -> None:
         from .rope_pads import apply_rope_pads
 
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
-        super().__init__("Franka", _franka_v4_archive(), root)
+        super().__init__(self.cache_prefix, _franka_v4_archive(), root)
         source = Path(self.extract_dir) / "Panda/PandaWithHand.urdf"
         content = source.read_bytes()
         if hashlib.sha256(content).hexdigest() != _FR3_WITH_HAND_SHA256:

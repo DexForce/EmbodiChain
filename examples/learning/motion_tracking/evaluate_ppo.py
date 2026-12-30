@@ -25,7 +25,7 @@ from embodichain.lab.gym.utils.registration import (
     discover_task_packages,
     execute_init_hooks,
 )
-from embodichain.extensions.tasks.locomotion.tracking._training.evaluation.physical import (
+from embodichain.extensions.tasks.locomotion.tracking.evaluation.physical import (
     prepare_evaluation,
     score,
 )

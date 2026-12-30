@@ -51,6 +51,10 @@ ROBOT_ASSETS = {
         "class_path": "embodichain.extensions.robots.unitree.go2.assets:UnitreeGo2Locomotion",
         "category": "robot",
     },
+    "UnitreeG1Motion": {
+        "class_path": "embodichain.extensions.robots.unitree.g1.assets:UnitreeG1Motion",
+        "category": "robot",
+    },
     "UnitreeG1Locomotion": {
         "class_path": "embodichain.extensions.robots.unitree.g1.assets:UnitreeG1Locomotion",
         "category": "robot",

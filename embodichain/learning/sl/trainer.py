@@ -26,6 +26,12 @@ import random
 from typing import Any
 import numpy as np
 import torch
+from embodichain.learning.checkpoint import (
+    atomic_write,
+    capture_rng,
+    restore_rng,
+    validate_rng,
+)
 from embodichain.utils import configclass
 from ._artifacts import _RunArtifacts
 from .distributed import _DistributedContext
@@ -324,26 +330,15 @@ class SupervisedTrainer:
                         value.copy_(buffers[name])
                 self.sampler.set_state(snapshot[0]["sampler"])
                 self._restore_training_states(snapshot[0]["training_states"])
-                self._restore_rng(rng)
+                restore_rng(rng, torch.device(self.cfg.device))
                 self.learner.model.train(was_training)
 
         return self._context.root(evaluate, "validation")
 
     def _rng_state(self) -> dict[str, Any]:
-        device = torch.device(self.cfg.device)
-        return {
-            "python": random.getstate(),
-            "numpy": np.random.get_state(),
-            "torch": torch.get_rng_state(),
-            "cuda": torch.cuda.get_rng_state(device) if device.type == "cuda" else None,
-        }
-
-    def _restore_rng(self, state: Mapping[str, Any]) -> None:
-        random.setstate(state["python"])
-        np.random.set_state(state["numpy"])
-        torch.set_rng_state(state["torch"])
-        if state["cuda"] is not None:
-            torch.cuda.set_rng_state(state["cuda"], self.cfg.device)
+        state = capture_rng(torch.device(self.cfg.device))
+        state.setdefault("cuda", None)  # Older supervised trainers require this key.
+        return state
 
     def save(self, path: str | Path) -> None:
         """Atomically save a complete committed learning and sampling boundary.
@@ -408,9 +403,7 @@ class SupervisedTrainer:
             for name, value in rank_states[0]["buffers"].items():
                 if name in state["learner"]["model"]:
                     state["learner"]["model"][name] = value
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        torch.save(state, temporary)
-        temporary.replace(path)
+        atomic_write(path, lambda stream: torch.save(state, stream))
 
     def resume(self, path: str | Path) -> None:
         """Restore the same run after validating data, recipe and configuration.
@@ -453,7 +446,7 @@ class SupervisedTrainer:
                 local = state
             self.sampler.set_state(local["sampler"])
             self._restore_training_states(local.get("training_states", {}))
-            self._restore_rng(local["rng"])
+            restore_rng(local["rng"], torch.device(self.cfg.device))
 
         self._context.run(restore, "checkpoint restore")
         self._artifacts.adopt_resume(run_id)
@@ -506,12 +499,13 @@ class SupervisedTrainer:
         )
         if state.get("scheduler_type") != scheduler_type:
             raise ValueError("Supervised checkpoint scheduler type differs")
-        self.learner._validate_state_dict(state["learner"])
+        self.learner.validate_state_dict(state["learner"])
         local_state = (
             distributed["rank_states"][self._context.rank]
             if self._context.enabled
             else state
         )
+        validate_rng(local_state["rng"], torch.device(self.cfg.device))
         self._validate_training_states(local_state.get("training_states", {}))
         if self._context.enabled:
             rank_states = distributed["rank_states"]

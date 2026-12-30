@@ -241,6 +241,7 @@ do not make an invalid trajectory valid.
 
    joint_velocity_validity
    joint_velocity_diagnostics
+   limit_joint_increments
 
 embodichain.data
 ----------------
@@ -5563,6 +5564,9 @@ embodichain.toolkits.acd
 
 .. autosummary::
 
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
+   URDFModifider
    generate_urdf_collision_convexes
 
 embodichain.toolkits.acd.cli
@@ -5581,7 +5585,10 @@ embodichain.toolkits.acd.urdf_modifider
 
 .. autosummary::
 
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
    URDFModifider
+   generate_urdf_collision_convexes
 
 embodichain.toolkits.graspkit.pg_grasp.antipodal_sampler
 --------------------------------------------------------
@@ -7892,3 +7899,227 @@ dragging a free box to randomized 2D goals.
 
 .. autoclass:: ForceSlideEnv
    :members:
+
+Model-Based RL benchmark suite
+==============================
+
+Standardized Model-Based RL benchmark package covering the differentiable
+physics solver (``dynamics``), learned neural dynamics (``ndm``), and
+kinematics transition tracks against model-free baselines across five task
+families and seven metric categories.
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl
+
+.. autosummary::
+
+   BenchmarkReport
+   CriterionSpec
+   EfficiencySummary
+   FidelityRecord
+   GradientAuditRecord
+   METHOD_REGISTRY
+   MethodSpec
+   RobustnessRecord
+   RunProvenance
+   RunRecord
+   SCHEMA_VERSION
+   StabilitySummary
+   SuiteSpec
+   TaskSpec
+   ThroughputRecord
+   ValidationIssue
+   aggregate_records
+   format_markdown_report
+   list_suites
+   load_suite
+   load_task_registry
+   resolve_agent_config
+   resolve_method
+   resolve_task_config_dir
+   run_benchmark_suite
+   validate_suite
+   validate_task_contract
+   write_report_bundle
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.contracts
+
+.. autosummary::
+
+   BenchmarkReport
+   ContactStratum
+   CriterionKind
+   CriterionSpec
+   EfficiencySummary
+   FidelityRecord
+   GradientAuditRecord
+   GradientStratumSummary
+   MethodFamily
+   MethodRole
+   MethodSpec
+   RobustnessRecord
+   RunProvenance
+   RunRecord
+   RunStatus
+   RuntimeBackend
+   SCHEMA_VERSION
+   SelectionProtocol
+   StabilitySummary
+   SuiteSpec
+   SuiteTier
+   TaskFamily
+   TaskOwnership
+   TaskSpec
+   ThroughputRecord
+   TransitionTrack
+   VALID_METHOD_FAMILIES
+   VALID_RUN_STATUSES
+   VALID_RUNTIME_BACKENDS
+   VALID_SELECTION_PROTOCOLS
+   VALID_TASK_FAMILIES
+   VALID_TRANSITION_TRACKS
+   json_safe
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.registry
+
+.. autosummary::
+
+   METHOD_REGISTRY
+   list_suites
+   load_suite
+   load_task_registry
+   resolve_agent_config
+   resolve_method
+   resolve_task_config_dir
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators
+
+.. autosummary::
+
+   EpisodeTraceCollector
+   audit_task_gradients
+   bootstrap_paired_difference
+   build_mass_friction_perturbation_grid
+   build_physics_corner_grid
+   build_unrun_fidelity_record
+   classify_contact_stratum
+   compute_efficiency_summary
+   compute_stability_summary
+   evaluate_policy_checkpoint
+   measure_task_throughput
+   rescore_episode_traces
+   summarize_ood_regimes
+   summarize_robustness_regimes
+   trapezoidal_auc
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.efficiency
+
+.. autosummary::
+
+   bootstrap_paired_difference
+   compute_efficiency_summary
+   compute_stability_summary
+   trapezoidal_auc
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.fidelity
+
+.. autosummary::
+
+   build_unrun_fidelity_record
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.gradient
+
+.. autosummary::
+
+   audit_task_gradients
+   classify_contact_stratum
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.robustness
+
+.. autosummary::
+
+   build_mass_friction_perturbation_grid
+   build_physics_corner_grid
+   summarize_ood_regimes
+   summarize_robustness_regimes
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.task_eval
+
+.. autosummary::
+
+   EpisodeTraceCollector
+   evaluate_policy_checkpoint
+   rescore_episode_traces
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.evaluators.throughput
+
+.. autosummary::
+
+   measure_task_throughput
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.reporting
+
+.. autosummary::
+
+   aggregate_records
+   format_markdown_report
+   write_report_bundle
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.runner
+
+.. autosummary::
+
+   collect_environment_metadata
+   compute_run_fingerprint
+   extract_eval_history_from_run
+   run_benchmark_suite
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.validation
+
+.. autosummary::
+
+   ValidationIssue
+   validate_suite
+   validate_task_contract
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.cli
+
+.. autosummary::
+
+   build_parser
+   main
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks
+
+.. autosummary::
+
+   register_tasks
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.assembly.diff_peg_insert
+
+.. autosummary::
+
+   DiffPegInsertEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_inhand_cube
+
+.. autosummary::
+
+   DiffDexInHandCubeEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.free_object_manipulation.diff_bimanual_flip
+
+.. autosummary::
+
+   DiffBimanualFlipEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.balance_flight.diff_cartpole
+
+.. autosummary::
+
+   DiffCartPoleEnv
+
+.. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.tasks.articulated_manipulation.diff_openarm_drawer
+
+.. autosummary::
+
+   DiffOpenArmDrawerEnv

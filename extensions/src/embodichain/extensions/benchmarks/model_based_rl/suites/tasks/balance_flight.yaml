@@ -1,0 +1,22 @@
+# Balance and flight tasks for the Model-Based RL benchmark (`dynamics` track).
+tasks:
+  diff_cartpole:
+    env_id: DiffCartPole-v1
+    family: balance_flight
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/balance_flight/diff_cartpole
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: upright_balance
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Cart stays within +/-3.0 m throughout the 5 s episode and pole angle stays below 0.25 rad.
+    specialist_metrics: [angle]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [300_steps, early_termination]
+    isaac_reference_id: Isaac-Cartpole-Direct
+    notes: 2-DOF force-controlled CartPole balancing ported from Isaac Lab v3 onto managed DifferentiableEnv.

@@ -1,0 +1,7 @@
+trainer:
+  gym_config: null
+workflow:
+  preset: xmimic_v2
+  method:
+    symmetry:
+      tie_actor: false

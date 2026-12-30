@@ -125,15 +125,15 @@ Select `g1-supermimic` explicitly to track whole-body reference motions.
 Running with `--robot UnitreeG1` alone still selects the Newton velocity policy.
 SuperMimic uses a CUDA GPU and the Newton backend with MuJoCo Warp at 50 Hz.
 
-Prepare the G1 motion library and robot once. Keep `EMBODICHAIN_DATA_ROOT`
-set to the same directory for all commands. Skip the first command if that
-directory already contains `LAFAN1G1/motion.npz` and the matching
-`LAFAN1G1/robot/` assets. See the
+Prepare the motion library once, then cache the policy and its independent
+`UnitreeG1Motion` asset. Keep `EMBODICHAIN_DATA_ROOT` set to the same directory.
+Skip the first command if it already contains `LAFAN1G1/motion.npz`. See the
 [motion data guide](https://github.com/DexForce/EmbodiChain/tree/main/examples/learning/motion_tracking#prepare-the-motion-data)
 for sources, notices and offline preparation.
 
 ```bash
-embodichain run-example learning/motion_tracking/prepare_lafan1.py
+embodichain run-example data_pipeline/motion/prepare_lafan1.py
+embodichain data download --name UnitreeG1Motion
 embodichain playground prepare g1-supermimic
 
 # Check the first five seconds of each clip.
@@ -142,6 +142,10 @@ embodichain playground run g1-supermimic --headless --offline --control-steps 25
 # Evaluate the full library from the first frame of each reference.
 embodichain playground run g1-supermimic --headless --offline --output outputs/g1-supermimic --json
 ```
+
+The geometry download includes the URDF, meshes and upstream license.
+An offline run checks the extracted files against their pinned hashes. If a
+file is missing or corrupt, rerun the geometry download while online.
 
 Playground verifies the [published inference weights](https://huggingface.co/DexForceAI/embodichain_model/tree/91fc38ab46030238eeb8762d38b3f3aac618ae18/neural_dynamics/motion_tracking/g1/v1)
 and notices in the policy cache. The registered deployment selects the
@@ -162,10 +166,16 @@ XMimic v2 runs headless at 50 Hz on a CUDA GPU with Newton and MuJoCo Warp.
 
 Prepare the G1 library as described above, then retarget it once for RP1.
 Skip the retargeting command if `LAFAN1RP1/motion.npz` is already available
-under the same `EMBODICHAIN_DATA_ROOT`. The motion library stays local.
+under the same `EMBODICHAIN_DATA_ROOT`. For a fresh conversion, let the
+converter create the `LAFAN1RP1` directory. The motion library stays local.
 
 ```bash
-embodichain run-example learning/motion_tracking/retarget_rp1.py
+root="${EMBODICHAIN_DATA_ROOT:-$HOME/.cache/embodichain_data}"
+if [ ! -f "$root/LAFAN1RP1/motion.npz" ]; then
+  embodichain run-example data_pipeline/motion/retarget.py \
+    --source-profile unitree/g1 --target-profile roboparty/rp1 \
+    --source "$root/LAFAN1G1" --output "$root/LAFAN1RP1" --device cuda:0
+fi
 embodichain playground run rp1-xmimic-v2 --headless --output outputs/rp1-xmimic-v2 --json
 ```
 
