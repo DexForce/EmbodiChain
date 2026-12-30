@@ -74,7 +74,9 @@ endpoints. The returned object has the same identity before and after
 ``prepare()``, across episodes, and after releasing every arena. A
 :class:`~embodichain.lab.sim.cfg.BodyRefCfg` selects a rigid object by UID,
 or one robot or articulation link by its owner's UID and exact ``link_name``.
-At least one endpoint must be a standalone rigid object.
+The two endpoints must belong to distinct owners; rigid-to-rigid,
+articulation-to-rigid, and articulation-to-articulation pairs are supported on
+both Default and composed DexUni.
 
 .. literalinclude:: ../../../scripts/tutorials/sim/create_rigid_constraint.py
     :language: python
@@ -158,7 +160,12 @@ Default creates and releases native joints in the selected arenas.
 Composed DexUni requires dynamic joints, gradients disabled and both bodies
 in the MuJoCo partition. Static shapes without a Newton body, VBD endpoints,
 CHA and material-point scenes are unsupported. Two-way contact feedback
-cannot weld across partitions.
+cannot weld across partitions. On composed DexUni, optional
+``newton_solref=(timeconst, dampratio)`` and
+``newton_solimp=(dmin, dmax, width, midpoint, power)`` tune the MuJoCo
+equality stiffness and impedance curve (for example
+``newton_solref=(0.004, 1.0)`` to reduce transient elastic sag during rapid
+transport); both fields are ignored on the Default backend.
 
 Declare pairs before training. The first on-demand creation of an undeclared
 DexUni pair in an already prepared rigid scene rebuilds the physics model.

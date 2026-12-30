@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import MISSING
 from typing import Literal
 
@@ -27,6 +27,71 @@ import numpy as np
 from embodichain.utils import configclass
 
 __all__ = ["BodyRefCfg", "RigidConstraintCfg"]
+
+
+def _validate_newton_solref(
+    value: Sequence[float] | np.ndarray | None,
+) -> tuple[float, float] | None:
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)):
+        raise ValueError("newton_solref requires two finite positive values.")
+    try:
+        if not isinstance(value, np.ndarray) and any(
+            isinstance(item, (bool, np.bool_)) for item in value
+        ):
+            raise ValueError("newton_solref requires two finite positive values.")
+        arr = np.asarray(value)
+        if arr.dtype == np.bool_:
+            raise ValueError("newton_solref requires two finite positive values.")
+        values = arr.astype(float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("newton_solref requires two finite positive values.") from exc
+    if values.shape != (2,) or not np.isfinite(values).all() or (values <= 0).any():
+        raise ValueError("newton_solref requires two finite positive values.")
+    return (float(values[0]), float(values[1]))
+
+
+def _validate_newton_solimp(
+    value: Sequence[float] | np.ndarray | None,
+) -> tuple[float, float, float, float, float] | None:
+    if value is None:
+        return None
+    if isinstance(value, (str, bytes)):
+        raise ValueError("newton_solimp requires a valid five-value impedance curve.")
+    try:
+        if not isinstance(value, np.ndarray) and any(
+            isinstance(item, (bool, np.bool_)) for item in value
+        ):
+            raise ValueError(
+                "newton_solimp requires a valid five-value impedance curve."
+            )
+        arr = np.asarray(value)
+        if arr.dtype == np.bool_:
+            raise ValueError(
+                "newton_solimp requires a valid five-value impedance curve."
+            )
+        values = arr.astype(float)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            "newton_solimp requires a valid five-value impedance curve."
+        ) from exc
+    if (
+        values.shape != (5,)
+        or not np.isfinite(values).all()
+        or not (0 <= values[0] <= values[1] <= 1)
+        or values[2] <= 0
+        or not (0 <= values[3] <= 1)
+        or values[4] < 1
+    ):
+        raise ValueError("newton_solimp requires a valid five-value impedance curve.")
+    return (
+        float(values[0]),
+        float(values[1]),
+        float(values[2]),
+        float(values[3]),
+        float(values[4]),
+    )
 
 
 @configclass
@@ -75,6 +140,19 @@ class RigidConstraintCfg:
     link_name_b: str | None = None
     enabled: bool = False
     """Activation at preparation and after every selected reset."""
+    newton_solref: tuple[float, float] | None = None
+    """Optional MuJoCo equality ``(timeconst, dampratio)`` on composed DexUni.
+
+    ``None`` retains MuJoCo's native default ``(0.02, 1.0)``. Explicit values
+    use MuJoCo's positive, mass-scaled convention; timestep safety remains
+    enforced by the native solver. Ignored on the Default backend.
+    """
+    newton_solimp: tuple[float, float, float, float, float] | None = None
+    """Optional MuJoCo equality impedance ``(dmin, dmax, width, midpoint, power)`` on composed DexUni.
+
+    ``None`` retains MuJoCo's native default impedance. Ignored on the Default
+    backend.
+    """
 
     def __init__(
         self,
@@ -91,6 +169,8 @@ class RigidConstraintCfg:
         uid: str = MISSING,
         body_a: BodyRefCfg | Mapping[str, str] | None = None,
         body_b: BodyRefCfg | Mapping[str, str] | None = None,
+        newton_solref: Sequence[float] | np.ndarray | None = None,
+        newton_solimp: Sequence[float] | np.ndarray | None = None,
     ) -> None:
         """Normalize typed and legacy spellings to a single pair of endpoints.
 
@@ -107,6 +187,11 @@ class RigidConstraintCfg:
             uid: Unique name within the constraint registry.
             body_a: First owner and optional link.
             body_b: Second owner and optional link.
+            newton_solref: Optional MuJoCo equality ``(timeconst, dampratio)`` on
+                composed DexUni. Ignored on the Default backend.
+            newton_solimp: Optional MuJoCo equality impedance curve
+                ``(dmin, dmax, width, midpoint, power)`` on composed DexUni.
+                Ignored on the Default backend.
         """
         if name is not MISSING and uid is not MISSING:
             raise ValueError("Use either name or uid for a rigid constraint.")
@@ -123,21 +208,26 @@ class RigidConstraintCfg:
         if type(enabled) is not bool:
             raise TypeError("Constraint enabled must be a bool.")
         self.enabled = enabled
+        self.newton_solref = newton_solref
+        self.newton_solimp = newton_solimp
         self.__post_init__()
+
+    def __post_init__(self) -> None:
+        """Validate and normalize optional Newton equality parameters."""
+        self.newton_solref = _validate_newton_solref(self.newton_solref)
+        self.newton_solimp = _validate_newton_solimp(self.newton_solimp)
 
     def _validate_for_scene(self, count: int) -> None:
         """Validate the entire definition before changing any backend resources."""
         self.validate()
+        self.newton_solref = _validate_newton_solref(self.newton_solref)
+        self.newton_solimp = _validate_newton_solimp(self.newton_solimp)
         if self.constraint_type != "fixed":
             raise NotImplementedError("Only fixed rigid constraints are supported.")
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("A constraint requires a non-empty name.")
-        if self.rigid_object_a_uid == self.rigid_object_b_uid or (
-            self.link_name_a is not None and self.link_name_b is not None
-        ):
-            raise ValueError(
-                "A fixed constraint requires distinct owners and at least one rigid object."
-            )
+        if self.rigid_object_a_uid == self.rigid_object_b_uid:
+            raise ValueError("A fixed constraint requires distinct owners.")
         for value in (self.local_frame_a, self.local_frame_b):
             if value is None:
                 continue

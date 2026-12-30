@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import newton
@@ -40,6 +41,14 @@ if TYPE_CHECKING:
 __all__: list[str] = []
 
 _Endpoint = tuple[str, str | None]
+
+
+@dataclass(frozen=True)
+class _WeldSpec:
+    first: _Endpoint
+    second: _Endpoint
+    solref: tuple[float, float] | None = None
+    solimp: tuple[float, float, float, float, float] | None = None
 
 
 def _body_id(scene: Scene, prefix: str, endpoint: _Endpoint) -> int:
@@ -65,7 +74,7 @@ class _WeldAdapter(NewtonSpawnAdapter):
 
     def __init__(self) -> None:
         super().__init__()
-        self.pairs: dict[str, tuple[_Endpoint, _Endpoint]] = {}
+        self.pairs: dict[str, _WeldSpec] = {}
         self.rows: dict[str, torch.Tensor] = {}
         self._context: RuntimeControlContext | None = None
         self.dirty = False
@@ -101,14 +110,16 @@ class _WeldAdapter(NewtonSpawnAdapter):
             return
         if self.pairs and backend.uses_mjmpm:
             raise NotImplementedError("DexUni MJMPM cannot solve rigid welds.")
-        for name, (first, second) in self.pairs.items():
+        for name, spec in self.pairs.items():
             newton.solvers.mujoco.add_equality_weld(
                 backend.builder,
-                _body_id(result, path_prefix, first),
-                _body_id(result, path_prefix, second),
+                _body_id(result, path_prefix, spec.first),
+                _body_id(result, path_prefix, spec.second),
                 label=f"embodichain_weld_{name}",
                 relpose=wp.transform_identity(),
                 enabled=False,
+                solref=spec.solref,
+                solimp=spec.solimp,
             )
 
     def reserve(self, manager: SimulationManager, cfg: RigidConstraintCfg) -> None:
@@ -137,7 +148,12 @@ class _WeldAdapter(NewtonSpawnAdapter):
         # adapter reference for subsequent rebuilds.
         if not isinstance(builder._adapter, NewtonSpawnAdapter):
             raise RuntimeError("The active DexSim adapter cannot author Newton welds.")
-        self.pairs[cfg.name] = pair
+        self.pairs[cfg.name] = _WeldSpec(
+            first=pair[0],
+            second=pair[1],
+            solref=cfg.newton_solref,
+            solimp=cfg.newton_solimp,
+        )
         if builder.is_finalized:
             builder.result._backend_binding = self
             backend.mark_rebuild_required()
