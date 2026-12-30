@@ -20,6 +20,8 @@ Usage examples::
 
     embodichain benchmark rl --tasks push_cube --algorithms ppo --suite default
     embodichain benchmark rl --rebuild-report-only
+    embodichain benchmark model-based-rl validate --suite dynamics_standard
+    embodichain benchmark model-based-rl run --suite dynamics_smoke
     embodichain benchmark robotics-kinematic-solver -s pytorch
     embodichain benchmark motion-generation --suite franka_smoke
     embodichain benchmark motion-generation --suite franka_standard
@@ -178,6 +180,23 @@ def _run_rl_cli(_: argparse.Namespace) -> None:
     rl_main()
 
 
+def _run_model_based_rl_cli(_: argparse.Namespace) -> None:
+    """Run the standardized Model-Based RL benchmark CLI."""
+    try:
+        from embodichain.extensions.benchmarks.model_based_rl.cli import (
+            main as mbrl_main,
+        )
+    except ModuleNotFoundError as error:
+        if error.name != "embodichain.extensions":
+            raise
+        raise SystemExit(
+            "Install the official extensions with "
+            "'python -m pip install -e . -e ./extensions' from the repository root."
+        ) from None
+
+    raise SystemExit(mbrl_main())
+
+
 def _run_motion_generation_cli(args: argparse.Namespace) -> None:
     """Run the shared Motion Planning and Atomic Skills benchmark."""
     from embodichain.extensions.benchmarks.motion_generation.cli import run_from_args
@@ -242,6 +261,14 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="Run RL benchmark: train, evaluate, aggregate, and report results.",
     )
     rl_parser.set_defaults(func=_run_rl_cli)
+
+    # -- model-based-rl ------------------------------------------------------
+    mbrl_parser = subparsers.add_parser(
+        "model-based-rl",
+        add_help=False,
+        help="Run standardized Model-Based RL benchmarks (dynamics, ndm, kinematics).",
+    )
+    mbrl_parser.set_defaults(func=_run_model_based_rl_cli)
 
     # -- robotics-kinematic-solver -------------------------------------------
     robotics_ks_parser = subparsers.add_parser(
@@ -318,6 +345,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     # that each sub-command's entry point can call ``parse_args()`` normally.
     delegated_commands = {
         "rl",
+        "model-based-rl",
         "atomic-skill-profile",
         "atomic-action-profile",
         "grasp-pose-generator",

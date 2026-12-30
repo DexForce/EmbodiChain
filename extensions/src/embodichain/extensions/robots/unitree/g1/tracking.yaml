@@ -1,7 +1,3 @@
-motion_path: LAFAN1G1/motion.npz
-replay_asset: LAFAN1G1/robot/g1_29dof_rev_1_0.urdf
-robot: UnitreeG1
-root: pelvis
 torso: torso_link
 tracked_links:
 - pelvis
@@ -31,19 +27,6 @@ absolute_joints:
 - right_knee_joint
 - right_ankle_pitch_joint
 - right_ankle_roll_joint
-rest:
-  left_hip_pitch_joint: -0.312
-  left_knee_joint: 0.669
-  left_ankle_pitch_joint: -0.363
-  right_hip_pitch_joint: -0.312
-  right_knee_joint: 0.669
-  right_ankle_pitch_joint: -0.363
-  left_shoulder_pitch_joint: 0.2
-  left_shoulder_roll_joint: 0.2
-  left_elbow_joint: 0.6
-  right_shoulder_pitch_joint: 0.2
-  right_shoulder_roll_joint: -0.2
-  right_elbow_joint: 0.6
 model_weights: world_model_weights.yaml
 mirror_pairs:
 - - left_hip_pitch_joint

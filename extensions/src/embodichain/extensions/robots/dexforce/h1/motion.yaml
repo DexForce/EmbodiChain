@@ -1,0 +1,102 @@
+replay_asset: DexforceH1/h1.urdf
+robot: DexforceH1
+root: torso_link
+feet:
+- l_ankle_x_link
+- r_ankle_x_link
+joint_names:
+- head_z_joint
+- head_y_joint
+- l_shoulder_y_joint
+- l_shoulder_x_joint
+- l_shoulder_z_joint
+- l_elbow_y_joint
+- l_wrist_x_joint
+- l_wrist_y_joint
+- l_wrist_z_joint
+- r_shoulder_y_joint
+- r_shoulder_x_joint
+- r_shoulder_z_joint
+- r_elbow_y_joint
+- r_wrist_x_joint
+- r_wrist_y_joint
+- r_wrist_z_joint
+- waist_y_joint
+- waist_x_joint
+- waist_z_joint
+- l_hip_y_joint
+- l_hip_x_joint
+- l_hip_z_joint
+- l_knee_y_joint
+- l_ankle_y_joint
+- l_ankle_x_joint
+- r_hip_y_joint
+- r_hip_x_joint
+- r_hip_z_joint
+- r_knee_y_joint
+- r_ankle_y_joint
+- r_ankle_x_joint
+rest:
+- 0.0
+- 0.0
+- 0.2
+- 0.2
+- 0.0
+- 0.6
+- 0.0
+- 0.0
+- 0.0
+- 0.2
+- -0.2
+- 0.0
+- 0.6
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- 0.0
+- -0.3
+- 0.0
+- 0.0
+- 0.6
+- -0.3
+- 0.0
+- -0.3
+- 0.0
+- 0.0
+- 0.6
+- -0.3
+- 0.0
+foot_pad_radius: 0.005
+foot_pad_centers:
+- - -0.089
+  - 0.0
+  - -0.036
+- - -0.08
+  - -0.019
+  - -0.036
+- - -0.08
+  - 0.019
+  - -0.036
+- - -0.055
+  - -0.031
+  - -0.036
+- - -0.055
+  - 0.031
+  - -0.036
+- - 0.075
+  - -0.039
+  - -0.036
+- - 0.075
+  - 0.039
+  - -0.036
+- - 0.14
+  - -0.021
+  - -0.036
+- - 0.14
+  - 0.021
+  - -0.036
+- - 0.149
+  - 0.0
+  - -0.036

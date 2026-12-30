@@ -158,8 +158,19 @@ namespace forwards to these same classes.
 
 .. autoclass:: embodichain.extensions.robots.unitree.g1.assets.UnitreeG1Locomotion
 
+.. autoclass:: embodichain.extensions.robots.unitree.g1.assets.UnitreeG1Motion
+
 .. autoclass:: embodichain.extensions.robots.unitree.h1_2.assets.UnitreeH1_2Locomotion
 
 .. autoclass:: embodichain.extensions.robots.anybotics.anymal_c.assets.ANYmalCLocomotion
 
 .. autoclass:: embodichain.extensions.robots.pollen_robotics.microduck.assets.MicroDuckLocomotion
+
+.. rubric:: Robot motion profiles
+
+Resolve the shared layout with ``load_motion_profile``. The offline solver
+adds rig calibration with ``load_retarget_rig``. The task adds control and
+tracking settings with ``load_tracking_profile``.
+
+.. automodule:: embodichain.extensions.robots.motion
+   :members:

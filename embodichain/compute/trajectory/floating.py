@@ -64,7 +64,11 @@ def resample_floating_trajectory(
     count = math.floor(math.nextafter(intervals, math.inf)) + 1
     if count < 2:
         raise ValueError("Target grid must contain at least two frames")
-    t = torch.arange(count, device=qpos.device, dtype=qpos.dtype) * dt * source_fps
+    t = torch.arange(count, device=qpos.device, dtype=qpos.dtype)
+    # Equal rates must keep each sample exactly on its original frame. Applying
+    # two rounded float32 scale factors here introduces drift on long clips.
+    if source_fps != target_fps:
+        t = t * dt * source_fps
     lower = t.floor().long().clamp(max=qpos.shape[0] - 2)
     alpha = (t - lower.to(t.dtype)).clamp(0, 1).unsqueeze(-1)
     start, end = qpos[lower], qpos[lower + 1]

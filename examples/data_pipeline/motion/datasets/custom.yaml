@@ -1,0 +1,8 @@
+# Select on one robot, then reuse the same clips on every retarget.
+sampling: {clusters: 24, failure_fraction: 0.3}
+evaluation: full_clip
+train:
+  lafan: {path: lafan/motion.npz}
+  kneel: {path: kneel/motion.npz, groups: kneel/groups.json, limit: 24, clusters: 64}
+heldout:
+  crawl: {path: crawl/motion.npz, groups: crawl/groups.json}

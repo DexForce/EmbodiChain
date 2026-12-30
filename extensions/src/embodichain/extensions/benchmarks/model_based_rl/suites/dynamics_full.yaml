@@ -1,0 +1,29 @@
+suite_id: dynamics_full
+tier: full
+track: dynamics
+description: Publication and release evaluation suite (3 training seeds, 256 held-out episodes, all seven metric categories enabled).
+selection_protocol: fixed_budget
+eval_episodes: 256
+eval_seed: 777
+val_seed: 2731
+success_threshold: 0.80
+sustain_evals: 3
+enable_gradient_audit: true
+enable_throughput_bench: true
+enable_robustness: true
+enable_fidelity: true
+tasks:
+  - diff_cartpole
+  - diff_quadruped
+  - diff_openarm_drawer
+  - force_slide
+  - diff_inhand_cube
+  - diff_bimanual_flip
+  - diff_peg_insert
+methods:
+  - shac
+  - shac_eager
+  - ahac
+  - grad_advdr
+  - ppo
+seeds: [11, 23, 37]

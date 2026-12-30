@@ -23,12 +23,14 @@ from typing import Any
 
 __all__ = [
     "KinematicWorldModelCfg",
+    "build_transition_model",
     "KinematicWorldModel",
     "RobotWorldModelCfg",
     "RobotWorldModel",
     "frozen_world_model",
     "RobotWorldModelObjective",
     "replay_supervised_batch",
+    "RWMFitter",
     "RWMPredictor",
     "TransitionReplay",
     "build_rwm_trainer",
@@ -36,12 +38,14 @@ __all__ = [
 
 _EXPORT_MODULES = {
     "KinematicWorldModelCfg": "kinematic",
+    "build_transition_model": "kinematic",
     "KinematicWorldModel": "kinematic",
     "RobotWorldModelCfg": "model",
     "RobotWorldModel": "model",
     "frozen_world_model": "model",
     "RobotWorldModelObjective": "supervised",
     "replay_supervised_batch": "supervised",
+    "RWMFitter": "fitting",
     "RWMPredictor": "predictor",
     "TransitionReplay": "replay",
     "build_rwm_trainer": "sl_recipe",

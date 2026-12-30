@@ -32,8 +32,8 @@ import wandb
 import yaml
 from torch.utils.tensorboard import SummaryWriter
 
+from embodichain.learning.checkpoint import atomic_write
 from embodichain.learning.rl.checkpoint import (
-    _atomic_write,
     _checkpoint_context,
     _gym_snapshot_fingerprint,
     _resolve_resume,
@@ -1033,7 +1033,7 @@ def _configure_checkpoint_files(
                 if path.suffix == ".json"
                 else yaml.safe_dump(data, sort_keys=False)
             ).encode("utf-8")
-            _atomic_write(path, lambda stream: stream.write(contents))
+            atomic_write(path, lambda stream: stream.write(contents))
         snapshots.clear()
         write_run_manifest(
             run_base,

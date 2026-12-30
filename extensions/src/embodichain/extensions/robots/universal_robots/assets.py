@@ -62,6 +62,8 @@ class UniversalRobots(EmbodiChainDataset):
         >>> print(get_data_path("UniversalRobots/UR10e/UR10e.urdf"))
     """
 
+    # Assembly signatures include URDF paths, not referenced mesh contents.
+    # A versioned source directory also invalidates old assembled materials.
     cache_prefix = "UniversalRobotsV5"
 
     def __init__(self, data_root: str = None):

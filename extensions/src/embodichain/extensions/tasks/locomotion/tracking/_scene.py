@@ -26,7 +26,7 @@ from embodichain.lab.sim.cfg import (
     JointDrivePropertiesCfg,
     RigidBodyPhysicsCfg,
 )
-from embodichain.extensions.robots._motion import TrackingProfile
+from embodichain.extensions.robots.motion import TrackingProfile
 from ..managers.actions import ReferenceJointPositionAction
 from ..managers.events import randomize_motion_context
 

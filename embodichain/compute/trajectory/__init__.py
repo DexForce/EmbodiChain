@@ -28,6 +28,7 @@ from .toppra import (
 )
 from .stability import PositionRangeMonitor
 from .floating import resample_floating_trajectory
+from .limits import limit_joint_increments
 from .interpolation import (
     interpolate_minimum_jerk,
     interpolate_with_distance,
@@ -48,6 +49,7 @@ __all__ = [
     "retime_synchronized_joint_paths",
     "PositionRangeMonitor",
     "resample_floating_trajectory",
+    "limit_joint_increments",
     "differentiate_positions",
     "resample_in_time",
     "retime_to_control_grid",

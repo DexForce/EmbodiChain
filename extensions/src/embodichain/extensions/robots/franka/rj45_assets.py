@@ -43,6 +43,10 @@ class FrankaRj45(EmbodiChainDataset):
 
     cache_prefix = "FrankaV5"
 
+    @staticmethod
+    def _is_complete(directory: Path) -> bool:
+        return (directory / _ROBOT_MODEL).is_file()
+
     def __init__(self, data_root: str | None = None) -> None:
         root = EMBODICHAIN_DEFAULT_DATA_ROOT if data_root is None else data_root
         super().__init__(self.cache_prefix, _franka_v5_archive(), root)

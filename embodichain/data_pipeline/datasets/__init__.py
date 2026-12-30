@@ -23,8 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .tensor_cache import TensorCache, TensorCacheCfg, TensorCacheEntry
-    from .motion import MotionLibrary
-    from .motion_sampling import MotionStartSampler, MotionStartSamplerCfg
+    from .motion import MotionLibrary, MotionStartSampler, MotionStartSamplerCfg
     from .online_data import OnlineDataset
     from .sampler import ChunkSizeSampler, GMMChunkSampler, UniformChunkSampler
     from .sequence import (
@@ -71,8 +70,8 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     module_name = {
         "MotionLibrary": "motion",
-        "MotionStartSampler": "motion_sampling",
-        "MotionStartSamplerCfg": "motion_sampling",
+        "MotionStartSampler": "motion",
+        "MotionStartSamplerCfg": "motion",
         "OnlineDataset": "online_data",
         "OfflineDataset": "offline_data",
         "SequenceDataset": "sequence_data",

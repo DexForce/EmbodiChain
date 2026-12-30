@@ -50,6 +50,8 @@ if TYPE_CHECKING:
 
 from embodichain.data._asset_registry import (
     _COMPAT_CATEGORY_MODULES,
+    _asset_directory,
+    _asset_ready,
     _categories,
     _get_registry,
 )
@@ -146,15 +148,8 @@ def cmd_list(args: argparse.Namespace) -> None:
 
         print(f"\n[{category}] ({len(assets)} assets)")
         for cls_name, cls in assets:
-            # Show whether it is already downloaded
-            extract_dir = os.path.join(
-                EMBODICHAIN_DEFAULT_DATA_ROOT,
-                "extract",
-                getattr(cls, "cache_prefix", cls_name),
-            )
-            status = (
-                "✓" if os.path.isdir(extract_dir) and os.listdir(extract_dir) else " "
-            )
+            directory = _asset_directory(cls, cls_name, EMBODICHAIN_DEFAULT_DATA_ROOT)
+            status = "✓" if _asset_ready(cls, directory) else " "
             print(f"  [{status}] {cls_name}")
 
     print(f"\nData root: {EMBODICHAIN_DEFAULT_DATA_ROOT}")

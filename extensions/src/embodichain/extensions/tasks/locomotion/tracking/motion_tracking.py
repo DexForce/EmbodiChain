@@ -28,9 +28,7 @@ from tensordict import TensorDict
 
 from embodichain.compute.kinematics.tree import TreeKinematics
 from embodichain.data import get_data_path
-from embodichain.data_pipeline.datasets.motion import MotionLibrary
-from embodichain.data_pipeline.datasets.motion_sampling import MotionStartSampler
-from embodichain.extensions.models.dynamics.rwm.robot_state import pack_robot_state
+from embodichain.data_pipeline.datasets.motion import MotionLibrary, MotionStartSampler
 from embodichain.lab.gym.envs import EmbodiedEnv, EmbodiedEnvCfg
 from embodichain.lab.gym.utils.registration import register_env
 from embodichain.utils.math import matrix_from_quat, quat_from_matrix
@@ -38,10 +36,10 @@ from ._deployment import resolve_options
 from ._scene import configure_scene
 from ._task import MotionTrackingTask
 
-__all__ = ["MotionTrackingEnv"]
+__all__ = ["MotionTrackingEnv", "MeasuredStep"]
 
 
-class _MeasuredStep(NamedTuple):
+class MeasuredStep(NamedTuple):
     """One owned transition before automatic reset, in model coordinates."""
 
     state: torch.Tensor
@@ -59,9 +57,7 @@ class _MeasuredStep(NamedTuple):
     max_episode_steps=500,
     supports_rl=True,
     supports_handwritten_demo=False,
-    resource_export={
-        "func": f"{__package__}._training.evaluation.protocol:export_evaluation"
-    },
+    resource_export={"func": f"{__package__}.evaluation.protocol:export_evaluation"},
 )
 class MotionTrackingEnv(EmbodiedEnv):
     """Track reference motion using a robot profile and a Newton solver."""
@@ -78,6 +74,17 @@ class MotionTrackingEnv(EmbodiedEnv):
         self.urdf = asset.read_text()
         configure_scene(cfg, self.profile, self.motion_cfg)
         super().__init__(cfg, **kwargs)
+
+    def generator_states(self) -> dict[str, torch.Tensor]:
+        """Capture initialized component streams without creating lazy generators.
+
+        Returns:
+            Torch RNG states keyed by the names accepted by :meth:`get_generator`.
+        """
+        return {
+            name: generator.get_state()
+            for name, generator in getattr(self, "_component_generators", {}).items()
+        }
 
     def _setup_scene(self, **kwargs: Any) -> None:
         from embodichain.lab.sim.physics._mujoco_validity import _MuJoCoValidity
@@ -131,7 +138,7 @@ class MotionTrackingEnv(EmbodiedEnv):
             xy_feedback=options.xy_feedback,
         )
 
-    def _reference_action(self, frame: torch.Tensor) -> torch.Tensor:
+    def reference_action(self, frame: torch.Tensor) -> torch.Tensor:
         """Convert the next reference to residual or absolute policy coordinates."""
         task = self.task
         target = self.motion.future(frame, task.future_offsets.new_ones(1))["q"][:, 0]
@@ -141,28 +148,13 @@ class MotionTrackingEnv(EmbodiedEnv):
             * (1 - task.reference_weight)
         )
 
-    def _measured_step(
+    def measured_step(
         self, start: dict[str, Any], action: torch.Tensor
-    ) -> _MeasuredStep:
+    ) -> MeasuredStep:
         """Capture the successor before Gym resets completed rows."""
-        _, reward, terminated, truncated, info = self.step(action)
-        state = pack_robot_state(start["state"])
-        extras = dict(frame=start["frame"], previous_action=start["previous_action"])
-        after = info["transition"]
-        extras["usable"] = after["usable"] & torch.isfinite(state).all(-1)
-        successor = after["state"]
-        action = after["action"]
-        control = after["setpoint_action"]
-        return _MeasuredStep(
-            state,
-            control,
-            pack_robot_state(successor),
-            reward,
-            terminated,
-            truncated,
-            extras,
-            action,
-        )
+        from ._world import measure_step
+
+        return measure_step(self, start, action)
 
     @property
     def solver_steps(self) -> int:
@@ -283,7 +275,7 @@ class MotionTrackingEnv(EmbodiedEnv):
     def capture_transition_start(self) -> dict[str, Any]:
         """Capture owned pre-action state, reference progress and physical context.
 
-        Pass this snapshot to ``_measured_step`` to record the physical successor
+        Pass this snapshot to ``measured_step`` to record the physical successor
         before automatic reset, even on a terminal transition.
         """
         return {
@@ -601,6 +593,10 @@ class MotionTrackingEnv(EmbodiedEnv):
                 )
                 ratio = self._episode_discounted_return[ids] / maximum
                 self.start_sampler.update(self._episode_start[ids], ratio)
+                if self.motion_cfg.sampler.failure_fraction:
+                    self.start_sampler.record_ends(
+                        self.motion_frame[ids], kwargs["terminateds"][ids]
+                    )
                 info["completed_normalized_return"] = ratio.clone()
         info["final_observation"] = obs.clone()
         info["_final_observation"] = dones.clone()

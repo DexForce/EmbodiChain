@@ -12,10 +12,15 @@ import torch
 
 from embodichain.extensions.models.dynamics.rwm import TransitionReplay
 from embodichain.learning.dynamics import OnlineModelBasedSchedule
+from embodichain.learning.optim import (
+    HiddenMuon,
+    bind_parameters,
+    enable_muon_graph,
+    build_ema,
+)
 from embodichain.learning.sl import SupervisedLearner
-from ..components import window_counts
-from .ema import build_ema
-from .optimizers import HiddenMuon, bind_parameters, install
+
+from ..._components import window_counts
 from .sampling import WindowGraph, tilted_frames
 from .symmetry import Mirror, TiedActor
 
@@ -58,11 +63,16 @@ class TrackingMethod:
         """Install projection on the final optimizer before averaging its actor."""
         self._bind_optimizers(actor, algorithm, learner)
         self._bind_symmetry(env, actor, algorithm.optimizer)
-        self.ema = build_ema(actor, self.cfg["ema"])
+        ema = self.cfg["ema"]
+        self.ema = (
+            build_ema(actor, decay=ema["decay"], use_buffers=ema["use_buffers"])
+            if ema["enabled"]
+            else None
+        )
         self._bind_sampling(env, replay)
         if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
-            install(learner.optimizer)
-            install(algorithm.optimizer)
+            enable_muon_graph(learner.optimizer)
+            enable_muon_graph(algorithm.optimizer)
 
     def _bind_optimizers(
         self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
@@ -79,7 +89,18 @@ class TrackingMethod:
             algorithm.optimizer = HiddenMuon(networks, algorithm.optimizer)
         bind_parameters(learner.model, learner.optimizer)
         bind_parameters(actor, algorithm.optimizer)
-        bind_parameters(algorithm.policy.critic, algorithm.critic_optimizer)
+        self.optimizers = {
+            "world_model": learner.optimizer,
+            "actor": algorithm.optimizer,
+        }
+        critic = getattr(algorithm, "critic_optimizer", None)
+        if critic is not None:
+            bind_parameters(algorithm.policy.critic, critic)
+            self.optimizers["critic"] = critic
+        self._initial_rates = {
+            name: tuple(group["lr"] for group in opt.param_groups)
+            for name, opt in self.optimizers.items()
+        }
 
     def _bind_symmetry(
         self, env: Any, actor: torch.nn.Module, optimizer: torch.optim.Optimizer
@@ -97,57 +118,41 @@ class TrackingMethod:
             optimizer.register_step_post_hook(lambda *_: self.tied.project())
 
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
-        self.replay = replay
         sampling = self.cfg["sampling"]
-        self.priority = None
+        priority = None
         if self.hard:
-            self.priority = tilted_frames(
+            priority = tilted_frames(
                 env.motion, sampling["lookahead"], sampling["tilt_threshold"]
             )
-        self._windows = None
-        if env.device.type == "cuda" and self.execution["replay_cuda_graph"]:
-            self._windows = WindowGraph(
-                replay,
-                self.batch,
-                self.horizon,
-                mirror=self.mirror,
-                priority=self.priority,
-                hard=self.hard,
-                flip=self.flip,
-            )
+        self._windows = WindowGraph(
+            replay,
+            self.batch,
+            self.horizon,
+            mirror=self.mirror,
+            priority=priority,
+            hard=self.hard,
+            flip=self.flip,
+            capture=self.execution["replay_cuda_graph"],
+        )
 
     @property
     def replay_status(self) -> str:
         """Report graph coverage for the complete-window sampler."""
-        return self._windows.graph_status if self._windows is not None else "eager"
+        return self._windows.graph_status
 
     def windows(self) -> dict[str, torch.Tensor]:
         """Select intact rows before augmentation and measured-data statistics."""
-        if self._windows is not None:
-            return self._windows()
-        windows = self.replay.sample_complete_windows(
-            self.batch,
-            self.horizon,
-            preferred_frames=self.priority,
-            preferred_count=self.hard,
-        )
-        if self.flip:
-            self.mirror.augment(windows, self.flip)
-        return windows
+        return self._windows()
 
-    def update_rates(
-        self,
-        schedule: OnlineModelBasedSchedule,
-        groups: list[tuple[torch.optim.Optimizer, list[float]]],
-        actor_optimizer: torch.optim.Optimizer,
-    ) -> None:
+    def update_rates(self, schedule: OnlineModelBasedSchedule) -> None:
         """Use one explicit time base for the cosine and optional actor multiplier."""
         base, actor = learning_rate_scales(
             self.cfg["lr_schedule"],
             collections=schedule.iterations,
             policy_updates=schedule.policy_updates,
         )
-        for optimizer, rates in groups:
-            multiplier = actor if optimizer is actor_optimizer else base
+        for name, optimizer in self.optimizers.items():
+            rates = self._initial_rates[name]
+            multiplier = actor if name == "actor" else base
             for group, lr in zip(optimizer.param_groups, rates, strict=True):
                 group["lr"] = lr * multiplier

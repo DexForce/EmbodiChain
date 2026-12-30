@@ -1,0 +1,28 @@
+suite_id: dynamics_smoke
+tier: smoke
+track: dynamics
+description: Fast single-seed smoke suite covering all 5 rigid-body task families on the differentiable solver track.
+selection_protocol: fixed_budget
+eval_episodes: 32
+eval_seed: 777
+val_seed: 2731
+success_threshold: 0.80
+sustain_evals: 3
+iterations_override: 4
+num_envs_override: 16
+enable_gradient_audit: true
+enable_throughput_bench: false
+enable_robustness: false
+enable_fidelity: false
+tasks:
+  - diff_cartpole
+  - diff_quadruped
+  - diff_openarm_drawer
+  - force_slide
+  - diff_inhand_cube
+  - diff_bimanual_flip
+  - diff_peg_insert
+methods:
+  - shac
+  - ppo
+seeds: [0]

@@ -33,6 +33,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from embodichain.data._asset_registry import _asset_access
 from embodichain.policy_registry import (
     PolicySpec,
     get_policy_spec,
@@ -40,7 +41,7 @@ from embodichain.policy_registry import (
 )
 
 from .composition import ComposedRobotPolicy, compose_robot_policy
-from .config import compose_from_yaml
+from .config import _compose_config, load_robot_policy_config
 from .provider import (
     LocalRunResolver,
     PlaygroundRunOptions,
@@ -624,7 +625,8 @@ class NativeGymPlaygroundSession:
                 offline=False,
                 output=str(opts.output_dir) if opts.output_dir is not None else None,
             )
-            report_path = eval_cli.run(eval_args)
+            with _asset_access(offline=opts.offline or not opts.auto_prepare):
+                report_path = eval_cli.run(eval_args)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
         res = payload if self._reference_clip else payload.get("result", {})
         report_mode = payload.get("mode")
@@ -1253,81 +1255,86 @@ def run_playground(
     - ``config`` (declarative ``RobotPolicyCfg`` YAML file), or
     - ``run_dir`` (local ``train-rl`` run directory with ``run-manifest.json``).
     """
-    opts = options if options is not None else PlaygroundRunOptions()
+    if run_dir is not None and any(x is not None for x in (config, manifest, policy)):
+        raise ValueError("run_dir cannot be combined with config, manifest, or policy.")
+    if config is not None and (manifest is not None or policy is not None):
+        raise ValueError("config cannot be combined with manifest or policy.")
+
+    cfg = load_robot_policy_config(config) if config is not None else None
+    opts = (
+        _merge_options(cfg.to_run_options(), options)
+        if cfg is not None
+        else options or PlaygroundRunOptions()
+    )
     _reject_unsupported_video_recording(opts, backend_name="run_playground")
 
-    if run_dir is not None:
-        if any(x is not None for x in (config, manifest, policy)):
-            raise ValueError(
-                "run_dir cannot be combined with config, manifest, or policy."
+    # Robot composition may resolve assets even before a session is constructed.
+    with _asset_access(offline=opts.offline or not opts.auto_prepare):
+        if run_dir is not None:
+            resolved_run = Path(run_dir).expanduser().resolve()
+            policy_id, inferred_robot, physics = _validate_local_run_physics(
+                resolved_run, opts.physics_backend
             )
-        resolved_run = Path(run_dir).expanduser().resolve()
-        policy_id, inferred_robot, physics = _validate_local_run_physics(
-            resolved_run, opts.physics_backend
-        )
-        composed_local = _try_compose_local_run(
-            resolved_run,
-            robot=robot,
-            variant=variant,
-            robot_overrides=robot_overrides,
-            policy_overrides=policy_overrides,
-            options=opts,
-        )
-        if composed_local is not None:
-            with composed_local.create_playground(opts) as session:
+            composed_local = _try_compose_local_run(
+                resolved_run,
+                robot=robot,
+                variant=variant,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                options=opts,
+            )
+            if composed_local is not None:
+                with composed_local.create_playground(opts) as session:
+                    return session.run()
+            with NativeGymPlaygroundSession(
+                policy_id=policy_id,
+                robot_id=robot or inferred_robot,
+                variant=variant,
+                physics_backend=physics,
+                run_dir=resolved_run,
+                options=opts,
+                robot_overrides=robot_overrides,
+            ) as session:
                 return session.run()
-        with NativeGymPlaygroundSession(
-            policy_id=policy_id,
-            robot_id=robot or inferred_robot,
-            variant=variant,
-            physics_backend=physics,
-            run_dir=resolved_run,
-            options=opts,
-            robot_overrides=robot_overrides,
-        ) as session:
+
+        if cfg is not None:
+            composed = _compose_config(
+                cfg,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                physics_backend=opts.physics_backend,
+                # The YAML scenario is a default for policy_overrides.
+                scenario=options.scenario if options is not None else None,
+                cache_dir=opts.cache_dir,
+            )
+        else:
+            selected_policy: str | PolicySpec | None = policy
+            if manifest is not None:
+                if policy is not None:
+                    raise ValueError("manifest and policy are mutually exclusive.")
+                selected_policy = load_policy_manifest(manifest)
+
+            effective_robot = robot
+            if effective_robot is None:
+                if isinstance(selected_policy, PolicySpec):
+                    effective_robot = selected_policy.robot.robot_id
+                elif isinstance(selected_policy, str):
+                    effective_robot = get_policy_spec(selected_policy).robot.robot_id
+                else:
+                    raise ValueError(
+                        "Specify a policy ID, --robot, --config, --manifest, or --run."
+                    )
+
+            composed = compose_robot_policy(
+                effective_robot,
+                selected_policy,
+                variant=variant,
+                scenario=opts.scenario,
+                physics_backend=opts.physics_backend,
+                robot_overrides=robot_overrides,
+                policy_overrides=policy_overrides,
+                cache_dir=opts.cache_dir,
+            )
+
+        with composed.create_playground(opts) as session:
             return session.run()
-
-    if config is not None:
-        if any(x is not None for x in (manifest, policy)):
-            raise ValueError("config cannot be combined with manifest or policy.")
-        composed, cfg = compose_from_yaml(
-            config,
-            robot_overrides=robot_overrides,
-            policy_overrides=policy_overrides,
-            physics_backend=opts.physics_backend,
-            scenario=opts.scenario,
-            cache_dir=opts.cache_dir,
-        )
-        effective_opts = _merge_options(cfg.to_run_options(), options)
-    else:
-        selected_policy: str | PolicySpec | None = policy
-        if manifest is not None:
-            if policy is not None:
-                raise ValueError("manifest and policy are mutually exclusive.")
-            selected_policy = load_policy_manifest(manifest)
-
-        effective_robot = robot
-        if effective_robot is None:
-            if isinstance(selected_policy, PolicySpec):
-                effective_robot = selected_policy.robot.robot_id
-            elif isinstance(selected_policy, str):
-                effective_robot = get_policy_spec(selected_policy).robot.robot_id
-            else:
-                raise ValueError(
-                    "Specify a policy ID, --robot, --config, --manifest, or --run."
-                )
-
-        composed = compose_robot_policy(
-            effective_robot,
-            selected_policy,
-            variant=variant,
-            scenario=opts.scenario,
-            physics_backend=opts.physics_backend,
-            robot_overrides=robot_overrides,
-            policy_overrides=policy_overrides,
-            cache_dir=opts.cache_dir,
-        )
-        effective_opts = opts
-
-    with composed.create_playground(effective_opts) as session:
-        return session.run()

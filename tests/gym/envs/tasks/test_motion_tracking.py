@@ -204,8 +204,12 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     )
 
     task, state = task_and_state()
-    _, options = resolve_options({"profile": "unitree/g1", "observation_noise": False})
-    assert options.motion_path == "LAFAN1G1/motion.npz"
+    with pytest.raises(ValueError, match="reference motion archive"):
+        resolve_options({"profile": "unitree/g1"})
+    _, options = resolve_options(
+        {"profile": "unitree/g1", "motion_path": "walk.npz", "observation_noise": False}
+    )
+    assert options.motion_path == "walk.npz"
     task.reference_displacement = options.reference_displacement
     shifted = dict(state, pos=state["pos"] + 1)
     preview = {key: value[:, None] for key, value in state.items()}
@@ -223,6 +227,7 @@ def test_g1_robot_relative_goals_and_strided_preview() -> None:
     _, cfg = resolve_options(
         dict(
             profile="unitree/g1",
+            motion_path="walk.npz",
             task=dict(future_offsets=offsets, align_body_velocity_heading=True),
         )
     )

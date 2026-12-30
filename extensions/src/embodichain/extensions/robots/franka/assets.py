@@ -145,6 +145,10 @@ class FrankaRopePads(EmbodiChainDataset):
 
     cache_prefix = "FrankaV5"
 
+    @staticmethod
+    def _is_complete(directory: Path) -> bool:
+        return (directory / "Panda/Fr3RopePadsV1.urdf").is_file()
+
     def __init__(self, data_root: str | None = None) -> None:
         from .rope_pads import apply_rope_pads
 

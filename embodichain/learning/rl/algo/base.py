@@ -24,6 +24,7 @@ from typing import Any, Dict, Generic, TypeVar
 
 import torch
 
+from embodichain.learning.optim.parameter_groups import validate_parameter_groups
 from embodichain.learning.rl.utils import (
     AlgorithmCfg,
     bind_scheduler_horizon,
@@ -142,23 +143,7 @@ class BaseAlgorithm(ABC, Generic[RolloutT]):
         if not isinstance(state["lr_scheduler_cfg"], Mapping):
             raise ValueError("Checkpoint scheduler configuration must be a mapping.")
         cfg = coerce_lr_scheduler_cfg(state["lr_scheduler_cfg"])
-        groups = state["optimizer"]["param_groups"]
-        if len(groups) != len(self.optimizer.param_groups) or any(
-            len(saved["params"]) != len(current["params"])
-            for saved, current in zip(groups, self.optimizer.param_groups)
-        ):
-            raise ValueError("Incompatible checkpoint optimizer parameter groups.")
-        for saved, current in zip(groups, self.optimizer.param_groups):
-            for identifier, parameter in zip(saved["params"], current["params"]):
-                for value in state["optimizer"]["state"].get(identifier, {}).values():
-                    if (
-                        isinstance(value, torch.Tensor)
-                        and value.ndim > 0
-                        and value.shape != parameter.shape
-                    ):
-                        raise ValueError(
-                            "Incompatible checkpoint optimizer state shape."
-                        )
+        validate_parameter_groups(self.optimizer, state["optimizer"])
         if state["lr_scheduler"] is not None:
             probe_optimizer = torch.optim.SGD(
                 [torch.nn.Parameter(torch.zeros(()))], lr=1.0

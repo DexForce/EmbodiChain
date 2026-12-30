@@ -14,7 +14,7 @@
 # limitations under the License.
 # ----------------------------------------------------------------------------
 
-"""Training, recovery and physical evaluation for reference motion tracking."""
+"""Online collection and learning for reference motion tracking."""
 
 from __future__ import annotations
 
