@@ -1049,6 +1049,26 @@ def test_host_applies_multimodal_physics_and_joints_restores_baseline_and_reject
     assert "applied_physics" not in snap_pose.to_metadata()
     assert snap_mm.initial_state_id != snap_pose.initial_state_id
 
+    # A rejected next batch (e.g. unknown joint on row 1) must NOT restore/mutate
+    # row 0's live mass/friction before rejecting the batch.
+    env.events.clear()
+    bad_joint = replace(
+        _variant(),
+        ordinal=3,
+        joint_init_changes=(SceneJointInitChange("drawer", {"unknown_joint": 0.2}),),
+    )
+    with pytest.raises(ValueError, match="unknown_joint"):
+        host({0: pose_only, 1: bad_joint})
+    assert env.events == []
+    assert float(env.sim.rigid["cube"].body_data.mass[0]) == pytest.approx(0.25)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[0])[0]) == pytest.approx(
+        0.65
+    )
+    assert float(env.sim.rigid["cube"].body_data.mass[1]) == pytest.approx(1.0)
+    assert float(env.sim.rigid["cube"].get_friction(env_ids=[1])[0]) == pytest.approx(
+        1.0
+    )
+
     # Next candidate (pose-only on row 0) must restore the 1.0 kg baseline cleanly.
     res_next = host({0: pose_only, 1: pose_only})
     assert res_next[0].validation.accepted

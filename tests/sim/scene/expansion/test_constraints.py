@@ -485,3 +485,26 @@ def test_apply_scene_variant_extras_preflights_all_targets_and_unsupported_physi
     assert float(sim.rigid["a"].mass[3]) == pytest.approx(0.3)
     assert float(sim.rigid["a"].friction[3]) == pytest.approx(0.7)
     assert float(sim.artic["drawer"].qpos[3, 0]) == pytest.approx(0.5)
+
+
+def test_min_pairwise_clearance_checks_full_oriented_box_footprints() -> None:
+    """MinPairwiseClearance rejects diagonal corner violations with and without explicit yaw."""
+    import math
+
+    from embodichain.lab.sim.scene.expansion import MinPairwiseClearance
+
+    rule = MinPairwiseClearance(0.95, metric="euclidean")
+    half = (0.18, 0.18)
+    # Two axis-aligned 0.36 m squares placed diagonally at center distance 1.32 m:
+    # max(hx, hy) radius gives 1.32 >= 0.18 + 0.18 + 0.95 = 1.31 (false pass),
+    # while true corner-to-corner distance is 1.32 - 2 * 0.18 * sqrt(2) ~= 0.811 m < 0.95 m.
+    d = 1.32 / math.sqrt(2.0)
+    assert rule.violates(0.0, 0.0, half, d, d, half, yaw_rad_1=0.0, yaw_rad_2=0.0)
+    assert rule.violates(0.0, 0.0, half, d, d, half)
+
+    # Once corner-to-corner distance exceeds 0.95 m, exact OBB check passes.
+    d_clear = (0.95 + 2.0 * math.hypot(*half) + 0.02) / math.sqrt(2.0)
+    assert not rule.violates(
+        0.0, 0.0, half, d_clear, d_clear, half, yaw_rad_1=0.0, yaw_rad_2=0.0
+    )
+    assert not rule.violates(0.0, 0.0, half, d_clear, d_clear, half)

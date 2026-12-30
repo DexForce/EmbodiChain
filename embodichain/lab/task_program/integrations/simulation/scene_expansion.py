@@ -229,6 +229,7 @@ class SimulationSceneExpansionHost:
         self._topology = self._describe_entities()
         self._physical_properties = self._measure_physical_properties()
         self._active_physics_baseline: object | None = None
+        self._active_physics_expected: dict[str, torch.Tensor] | None = None
 
     @property
     def initial_states(self) -> Mapping[int, SimulationSceneInitialState] | None:
@@ -254,16 +255,32 @@ class SimulationSceneExpansionHost:
 
         return capture_physics_properties(self._view)
 
-    def _check_physical_properties(self) -> None:
+    def _check_physical_properties(
+        self, *, allow_active_baseline: bool = False
+    ) -> None:
         actual = self._measure_physical_properties()
+        expected_map = dict(self._physical_properties)
+        if allow_active_baseline and self._active_physics_expected is not None:
+            expected_map.update(self._active_physics_expected)
         if any(
             actual[name].shape != expected.shape
             or not torch.allclose(actual[name], expected, atol=1e-6, rtol=1e-6)
-            for name, expected in self._physical_properties.items()
+            for name, expected in expected_map.items()
         ):
             raise ValueError(
                 "Scene physical parameters changed; reconstruct the scene host"
             )
+
+    def _record_active_physics_expected(self, uids: Sequence[str]) -> None:
+        keys = {
+            f"{uid}.{field_name}"
+            for uid in uids
+            for field_name in ("mass", "inertia", "friction")
+        }
+        measured = self._measure_physical_properties()
+        self._active_physics_expected = {
+            name: measured[name] for name in keys if name in measured
+        }
 
     def _physical_state(
         self, snapshots: Mapping[int, SimulationSceneInitialState]
@@ -282,6 +299,7 @@ class SimulationSceneExpansionHost:
 
             restore_rigid_physics(self._view, self._active_physics_baseline)
             self._active_physics_baseline = None
+            self._active_physics_expected = None
 
     def capture_initial_states(
         self,
@@ -449,9 +467,11 @@ class SimulationSceneExpansionHost:
             if self._settling.mode != "convergence":
                 raise ValueError("settling must explicitly select convergence mode")
             self._settling.__post_init__()
-        self._restore_active_physics_baseline()
+        self._check_physical_properties(allow_active_baseline=True)
         parent_ids = {row: variant.parent_scene_id for row, variant in variants.items()}
-        self.capture_initial_states(parent_scene_ids=parent_ids)
+        self.capture_initial_states(
+            parent_scene_ids=parent_ids, _check_physical_properties=False
+        )
         changes = {
             row: SceneChangeSet(
                 {
@@ -508,6 +528,7 @@ class SimulationSceneExpansionHost:
                     self._env.sim, ordered_variants, env_ids=self._view.env_ids
                 )
                 if applied["physics"]:
+                    self._record_active_physics_expected(applied["physics"])
                     measured = capture_rigid_physics(self._view, applied["physics"])
                     for row_idx, (row, var) in enumerate(
                         zip(self._view.env_ids, ordered_variants, strict=True)
@@ -577,8 +598,7 @@ class SimulationSceneExpansionHost:
                     "Snapshot backend/control period differs from the environment"
                 )
         physical = self._physical_state(snapshots)
-        self._restore_active_physics_baseline()
-        self._check_physical_properties()
+        self._check_physical_properties(allow_active_baseline=True)
         _preflight_restore(self._view, physical, qpos_tolerance=1e-4)
 
         def prepare() -> Mapping[int, ScenePreparationResult]:
@@ -626,6 +646,7 @@ class SimulationSceneExpansionHost:
                 apply_rigid_physics(
                     self._view, baseline, mass_scale=mass_scale, friction=friction
                 )
+                self._record_active_physics_expected(phys_uids)
                 measured = capture_rigid_physics(self._view, phys_uids)
                 for row_idx, row in enumerate(self._view.env_ids):
                     row_phys_uids = {

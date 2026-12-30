@@ -287,9 +287,12 @@ embodichain playground scene prepare industrial-assembly-workbench
 embodichain playground scene validate industrial-assembly-workbench \
   --runtime --num-envs 4 --check-expansion --check-gym --check-gensim-export --offline
 
-# Export a registered scene to editable GenSim scene_export/ and preview it directly
+# Export a portable GenSim scene_export/ bundle and preview it directly
 embodichain playground scene export-gensim industrial-assembly-workbench --output ./exports/assembly_scene
 embodichain playground run --gensim ./exports/assembly_scene --headless --simulate --steps 40
+
+# Export an editable tabletop GenSim scene_export/ bundle for editor round trips
+embodichain playground scene export-gensim tabletop-four-bases --output ./exports/tabletop_scene
 
 # Preview or step canonical scenes directly in Playground
 embodichain playground run --scene robocasa-kitchen --headless --simulate --steps 60 --check-reset

@@ -665,6 +665,229 @@ def test_apply_joint_scene_candidates_applies_variant_physics_and_joints() -> No
     assert float(sim.peg.pose_mat[0, 0, 3]) == pytest.approx(0.12)
 
 
+def test_gym_yaml_articulation_mapping_overrides_and_gensim_init_local_pose_roundtrip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """YAML root_props/joint_drive_props overrides decode into Gym cfgs, and GenSim export honors init_local_pose."""
+    import numpy as np
+    from scipy.spatial.transform import Rotation
+
+    from embodichain import scene_registry as sr
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg
+    from embodichain.lab.gym.utils.registration import REGISTERED_ENVS
+    from embodichain.lab.sim.cfg import (
+        ArticulationCfg,
+        ArticulationRootPropertiesCfg,
+        RigidObjectCfg,
+    )
+    from embodichain.lab.sim.scene import (
+        GenSimSceneProvider,
+        SceneBuildOptions,
+        SceneBuildResult,
+        SceneFragment,
+        export_fragment_to_gensim,
+        load_gensim_scene_spec,
+    )
+    from embodichain.lab.sim.scene.provider import (
+        PreparedSceneArtifacts,
+        SceneArtifactStatus,
+        apply_scene_entity_filters,
+        clear_scene_provider_cache,
+    )
+    from embodichain.lab.sim.shapes import CubeCfg
+    from embodichain.lab.sim.spawn.descriptors import _pose_from_cfg
+    from embodichain.scene_registry import (
+        SceneAnchorSpec,
+        SceneArtifactSpec,
+        SceneEntityDecl,
+        SceneRuntimeSpec,
+        SceneSpec,
+    )
+    from embodichain.utils.utility import load_config
+    from gymnasium.envs.registration import registry as gym_registry
+
+    # --- Part A: YAML entity_overrides with plain root_props & joint_drive_props mappings ---
+    dummy_urdf = tmp_path / "drawer.urdf"
+    dummy_urdf.write_text(
+        '<robot name="d"><link name="base"/></robot>', encoding="utf-8"
+    )
+
+    class _DrawerSceneProvider:
+        def artifact_status(
+            self, spec: SceneSpec, *, data_root: Path | None = None
+        ) -> SceneArtifactStatus:
+            return SceneArtifactStatus(ready=True, data_root=data_root or tmp_path)
+
+        def prepare(
+            self,
+            spec: SceneSpec,
+            *,
+            data_root: Path | None = None,
+            offline: bool = False,
+        ) -> PreparedSceneArtifacts:
+            del spec, offline
+            return PreparedSceneArtifacts(data_root=data_root or tmp_path)
+
+        def build_scene(
+            self,
+            spec: SceneSpec,
+            *,
+            artifacts: PreparedSceneArtifacts,
+            options: SceneBuildOptions,
+        ) -> SceneBuildResult:
+            del artifacts
+            frag = SceneFragment(
+                [
+                    ArticulationCfg(
+                        uid="tool_drawer",
+                        fpath=str(dummy_urdf),
+                        init_pos=(0.0, 0.0, 0.0),
+                        root_props=ArticulationRootPropertiesCfg(fixed_base=True),
+                    )
+                ],
+                anchors={a.name: a.to_matrix() for a in spec.anchors},
+            )
+            if options.exclude_uids or options.entity_overrides:
+                frag = apply_scene_entity_filters(
+                    frag,
+                    exclude_uids=options.exclude_uids,
+                    entity_overrides=options.entity_overrides,
+                )
+            return SceneBuildResult(fragment=frag, anchors=spec.anchor_map())
+
+    spec = SceneSpec(
+        scene_id="unit-drawer-override-scene",
+        title="Unit Drawer Override Scene",
+        description="Tests YAML mapping overrides for articulation root_props and joint_drive_props.",
+        kind="fragment",
+        provider_path="tests.sim.scene.test_scene_provider_bridges:_DrawerSceneProvider",
+        runtime=SceneRuntimeSpec(
+            physics_backends=("newton",), default_physics_backend="newton"
+        ),
+        anchors=(SceneAnchorSpec(name="robot_mount", pos=(0.0, -0.6, 0.0)),),
+        entities=(SceneEntityDecl(uid="tool_drawer", kind="articulation"),),
+        artifacts=SceneArtifactSpec(source="unit-test", license="Apache-2.0"),
+    )
+    sr.register_scene_spec(spec, override=True)
+    monkeypatch.setattr(
+        "embodichain.lab.sim.scene.gym_adapter.resolve_scene_provider",
+        lambda _spec: _DrawerSceneProvider(),
+    )
+    emb_file = tmp_path / "franka_emb.yaml"
+    emb_file.write_text(
+        """embodiment_id: franka_emb
+sensor: []
+simulation:
+  class_type: Franka
+  arm_model: fr3
+  uid: FrankaPanda
+""",
+        encoding="utf-8",
+    )
+    env_id = "UnitYamlArticOverride-v1"
+    task_yaml = tmp_path / "drawer_override_task.yaml"
+    task_yaml.write_text(
+        f"""id: {env_id}
+physics: newton
+max_episode_steps: 50
+scene:
+  id: unit-drawer-override-scene
+  offline: true
+  entity_overrides:
+    tool_drawer:
+      root_props:
+        fixed_base: false
+      joint_drive_props:
+        friction: 0.25
+embodiment:
+  component: ./franka_emb.yaml
+env:
+  events: {{}}
+rl_task: {{}}
+""",
+        encoding="utf-8",
+    )
+    try:
+        raw_cfg = load_config(task_yaml)
+        env_cfg = config_to_cfg(raw_cfg, source_path=task_yaml, _register_env=False)
+        drawer_cfg = next(a for a in env_cfg.articulation if a.uid == "tool_drawer")
+        assert drawer_cfg.root_props is not None
+        assert drawer_cfg.root_props.fixed_base is False
+        assert drawer_cfg.joint_drive_props is not None
+        assert drawer_cfg.joint_drive_props.friction == pytest.approx(0.25)
+
+        # Unknown nested override keys must fail closed.
+        with pytest.raises(ValueError, match="Unsupported root_props"):
+            resolve_scene_for_gym(
+                spec,
+                physics_backend="newton",
+                entity_overrides={"tool_drawer": {"root_props": {"no_such_key": True}}},
+                offline=True,
+            )
+        with pytest.raises(ValueError, match="Unsupported joint_drive_props"):
+            resolve_scene_for_gym(
+                spec,
+                physics_backend="newton",
+                entity_overrides={
+                    "tool_drawer": {"joint_drive_props": {"no_such_key": 1.0}}
+                },
+                offline=True,
+            )
+    finally:
+        sr.unregister_scene_spec("unit-drawer-override-scene")
+        REGISTERED_ENVS.pop(env_id, None)
+        gym_registry.pop(env_id, None)
+        clear_scene_provider_cache()
+
+    # --- Part B: GenSim export & reload preserves init_local_pose precedence (translation + rotation) ---
+    expected_rot = Rotation.from_euler("XYZ", [25.0, -35.0, 40.0], degrees=True)
+    pose_mat = np.eye(4, dtype=np.float64)
+    pose_mat[:3, :3] = expected_rot.as_matrix()
+    pose_mat[:3, 3] = [1.0, 2.0, 3.0]
+
+    cube_with_matrix = RigidObjectCfg(
+        uid="posed_cube",
+        shape=CubeCfg(size=[0.1, 0.1, 0.1]),
+        body_type="dynamic",
+        init_pos=(0.0, 0.0, 0.0),
+        init_rot=(0.0, 0.0, 0.0),
+        init_local_pose=pose_mat,
+    )
+    export_spec = SceneSpec(
+        scene_id="unit-pose-precedence",
+        title="Unit Pose Precedence",
+        description="Tests init_local_pose precedence during GenSim export and reload.",
+        kind="fragment",
+        provider_path="embodichain.lab.sim.scene.providers:GenSimSceneProvider",
+        anchors=(SceneAnchorSpec(name="origin", pos=(0.0, 0.0, 0.0)),),
+        entities=(
+            SceneEntityDecl(uid="posed_cube", kind="rigid", body_type="dynamic"),
+        ),
+        artifacts=SceneArtifactSpec(source="unit-test", license="Apache-2.0"),
+    )
+    export_dir = export_fragment_to_gensim(
+        export_spec,
+        SceneFragment([cube_with_matrix]),
+        output_dir=tmp_path / "pose_export",
+    )
+    reloaded_spec = load_gensim_scene_spec(export_dir)
+    gs_provider = GenSimSceneProvider()
+    gs_arts = gs_provider.prepare(reloaded_spec, offline=True)
+    gs_build = gs_provider.build_scene(
+        reloaded_spec,
+        artifacts=gs_arts,
+        options=SceneBuildOptions(physics_backend="newton", needs_rendering=False),
+    )
+    assert gs_build.fragment is not None
+    reloaded_cube = next(
+        cfg for cfg in gs_build.fragment.entities if cfg.uid == "posed_cube"
+    )
+    reloaded_pose = _pose_from_cfg(reloaded_cube)
+    assert reloaded_pose[:3, 3] == pytest.approx([1.0, 2.0, 3.0], abs=1e-5)
+    assert reloaded_pose[:3, :3] == pytest.approx(expected_rot.as_matrix(), abs=1e-5)
+
+
 def test_gensim_export_and_reimport_preserves_zup_extents_and_unverified_evidence(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

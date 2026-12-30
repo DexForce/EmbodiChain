@@ -1289,11 +1289,10 @@ class TabletopFourBasesSceneProvider:
             shutil.copytree(src, dst, dirs_exist_ok=True)
         build = self.build_scene(spec, artifacts=artifacts, options=options)
         if build.fragment is not None:
+            from embodichain.lab.sim.scene.provider import _effective_pose_pos_rot
+
             pose_by_uid = {
-                str(cfg.uid): (
-                    [float(v) for v in cfg.init_pos],
-                    [float(v) for v in cfg.init_rot],
-                )
+                str(cfg.uid): _effective_pose_pos_rot(cfg)
                 for cfg in build.fragment.entities
             }
             cfg_path = dst / "scene_config.json"

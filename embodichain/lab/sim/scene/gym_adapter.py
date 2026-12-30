@@ -44,8 +44,22 @@ class ResolvedGymScene:
     metadata: Mapping[str, Any] = field(default_factory=dict)
 
 
+def _cfg_or_mapping_to_dict(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    if hasattr(value, "to_dict"):
+        return dict(value.to_dict())
+    if isinstance(value, Mapping):
+        return deepcopy(dict(value))
+    raise TypeError(
+        f"Expected a config object with to_dict() or a mapping, got {type(value)!r}."
+    )
+
+
 def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
     """Serialize a :class:`ShapeCfg` into a Gym-compatible dictionary."""
+    if isinstance(shape, Mapping):
+        return deepcopy(dict(shape))
     from embodichain.lab.sim.shapes import CubeCfg, CylinderCfg, MeshCfg, SphereCfg
 
     out: dict[str, Any]
@@ -69,8 +83,9 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
             out["triangles"] = shape.triangles
         if shape.collision is not None:
             out["collision"] = (
-                shape.collision.to_dict()
+                _cfg_or_mapping_to_dict(shape.collision)
                 if hasattr(shape.collision, "to_dict")
+                or isinstance(shape.collision, Mapping)
                 else {
                     "approximation": getattr(
                         shape.collision, "approximation", "convex_hull"
@@ -83,12 +98,9 @@ def _shape_to_gym_dict(shape: Any) -> dict[str, Any]:
         raise TypeError(
             f"Unsupported scene shape config for Gym export: {type(shape)!r}"
         )
-    if (
-        getattr(shape, "visual_material", None) is not None
-        and "visual_material" not in out
-        and hasattr(shape.visual_material, "to_dict")
-    ):
-        out["visual_material"] = shape.visual_material.to_dict()
+    vis_mat = getattr(shape, "visual_material", None)
+    if vis_mat is not None and "visual_material" not in out:
+        out["visual_material"] = _cfg_or_mapping_to_dict(vis_mat)
     return out
 
 
@@ -115,10 +127,9 @@ def _rigid_to_gym_dict(cfg: Any) -> dict[str, Any]:
         out["shape"] = _shape_to_gym_dict(cfg.shape)
     if cfg.body_scale is not None:
         out["body_scale"] = [float(v) for v in cfg.body_scale]
-    if cfg.attrs is not None and hasattr(cfg.attrs, "to_dict"):
-        attrs_dict = cfg.attrs.to_dict()
-        if attrs_dict:
-            out["attrs"] = attrs_dict
+    attrs_dict = _cfg_or_mapping_to_dict(getattr(cfg, "attrs", None))
+    if attrs_dict:
+        out["attrs"] = attrs_dict
     if cfg.visuals:
         visuals_out = []
         for elem in cfg.visuals:
@@ -146,8 +157,8 @@ def _articulation_to_gym_dict(cfg: Any) -> dict[str, Any]:
     }
     if getattr(cfg, "source", None) is not None:
         out["source"] = (
-            cfg.source.to_dict()
-            if hasattr(cfg.source, "to_dict")
+            _cfg_or_mapping_to_dict(cfg.source)
+            if hasattr(cfg.source, "to_dict") or isinstance(cfg.source, Mapping)
             else {"file_path": str(cfg.source.file_path)}
         )
     elif getattr(cfg, "fpath", None) is not None:
@@ -170,21 +181,18 @@ def _articulation_to_gym_dict(cfg: Any) -> dict[str, Any]:
             }
         else:
             out["qpos_limits"] = np.asarray(limits, dtype=np.float64).tolist()
-    if getattr(cfg, "root_props", None) is not None and hasattr(
-        cfg.root_props, "to_dict"
-    ):
-        out["root_props"] = cfg.root_props.to_dict()
-    if getattr(cfg, "joint_drive_props", None) is not None and hasattr(
-        cfg.joint_drive_props, "to_dict"
-    ):
-        out["joint_drive_props"] = cfg.joint_drive_props.to_dict()
-    if getattr(cfg, "attrs", None) is not None and hasattr(cfg.attrs, "to_dict"):
-        attrs_dict = cfg.attrs.to_dict()
-        if attrs_dict:
-            out["attrs"] = attrs_dict
+    rp_dict = _cfg_or_mapping_to_dict(getattr(cfg, "root_props", None))
+    if rp_dict is not None:
+        out["root_props"] = rp_dict
+    jdp_dict = _cfg_or_mapping_to_dict(getattr(cfg, "joint_drive_props", None))
+    if jdp_dict is not None:
+        out["joint_drive_props"] = jdp_dict
+    attrs_dict = _cfg_or_mapping_to_dict(getattr(cfg, "attrs", None))
+    if attrs_dict:
+        out["attrs"] = attrs_dict
     if getattr(cfg, "link_attrs", None):
         out["link_attrs"] = {
-            str(name): (item.to_dict() if hasattr(item, "to_dict") else deepcopy(item))
+            str(name): _cfg_or_mapping_to_dict(item)
             for name, item in cfg.link_attrs.items()
         }
     if getattr(cfg, "source_pose_mode", "auto") != "auto":

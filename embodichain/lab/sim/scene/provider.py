@@ -277,7 +277,17 @@ def apply_scene_entity_filters(
     Returns:
         Filtered and overridden :class:`SceneFragment` preserving anchors.
     """
-    from embodichain.lab.sim.cfg import RigidBodyPhysicsCfg
+    from dataclasses import fields as _dc_fields
+
+    from embodichain.lab.sim.cfg import (
+        ArticulationRootPropertiesCfg,
+        JointDrivePropertiesCfg,
+        RigidBodyPhysicsCfg,
+    )
+    from embodichain.lab.sim.cfg.articulation import (
+        NewtonJointDrivePropertiesCfg,
+        link_attrs_from_dict,
+    )
     from embodichain.lab.sim.scene import SceneFragment as _SceneFragment
 
     excluded = set(exclude_uids)
@@ -294,6 +304,10 @@ def apply_scene_entity_filters(
         raise ValueError(
             f"entity_overrides references unknown or excluded entities: {unknown_overrides}."
         )
+
+    valid_drive_keys = {f.name for f in _dc_fields(NewtonJointDrivePropertiesCfg)} | {
+        "backend"
+    }
 
     kept = []
     for cfg in fragment.entities:
@@ -318,6 +332,69 @@ def apply_scene_entity_filters(
                         else:
                             merged[sub_k] = deepcopy(sub_v)
                     cloned.attrs = RigidBodyPhysicsCfg.from_dict(merged)
+                elif (
+                    key == "root_props"
+                    and isinstance(val, Mapping)
+                    and hasattr(cloned, "root_props")
+                ):
+                    base_rp = (
+                        cloned.root_props.to_dict()
+                        if cloned.root_props is not None
+                        and hasattr(cloned.root_props, "to_dict")
+                        else (
+                            dict(cloned.root_props)
+                            if isinstance(cloned.root_props, Mapping)
+                            else {}
+                        )
+                    )
+                    merged_rp = deepcopy(base_rp)
+                    merged_rp.update(deepcopy(dict(val)))
+                    try:
+                        cloned.root_props = ArticulationRootPropertiesCfg.from_dict(
+                            merged_rp
+                        )
+                    except TypeError as exc:
+                        raise ValueError(
+                            f"Unsupported root_props override for {cfg.uid!r}: {exc}"
+                        ) from exc
+                elif (
+                    key == "joint_drive_props"
+                    and isinstance(val, Mapping)
+                    and hasattr(cloned, "joint_drive_props")
+                ):
+                    unknown_drive = sorted(set(val) - valid_drive_keys)
+                    if unknown_drive:
+                        raise ValueError(
+                            f"Unsupported joint_drive_props fields {unknown_drive} "
+                            f"for entity {cfg.uid!r}."
+                        )
+                    defaults = (
+                        cloned.joint_drive_props
+                        if isinstance(cloned.joint_drive_props, JointDrivePropertiesCfg)
+                        else (
+                            JointDrivePropertiesCfg.from_dict(
+                                dict(cloned.joint_drive_props)
+                            )
+                            if isinstance(cloned.joint_drive_props, Mapping)
+                            else None
+                        )
+                    )
+                    cloned.joint_drive_props = JointDrivePropertiesCfg.from_dict(
+                        deepcopy(dict(val)),
+                        defaults=defaults,
+                    )
+                elif (
+                    key == "link_attrs"
+                    and isinstance(val, Mapping)
+                    and hasattr(cloned, "link_attrs")
+                ):
+                    merged_la = (
+                        dict(cloned.link_attrs)
+                        if isinstance(cloned.link_attrs, Mapping)
+                        else {}
+                    )
+                    merged_la.update(link_attrs_from_dict(deepcopy(dict(val))))
+                    cloned.link_attrs = merged_la
                 elif key in {"init_pos", "init_rot"}:
                     setattr(cloned, key, tuple(float(v) for v in val))
                     if hasattr(cloned, "init_local_pose"):
@@ -447,6 +524,26 @@ def _bundle_articulation_asset(src_path: Path, *, export_root: Path, uid: str) -
     return Path("articulated_assets") / uid / src_path.name
 
 
+def _effective_pose_pos_rot(cfg: Any) -> tuple[list[float], list[float]]:
+    """Resolve effective ``(init_pos, init_rot_xyz_deg)`` matching Spawn precedence."""
+    local_pose = getattr(cfg, "init_local_pose", None)
+    if local_pose is not None:
+        import numpy as np
+        from scipy.spatial.transform import Rotation
+
+        pose = np.asarray(local_pose, dtype=np.float64).reshape(4, 4)
+        pos = [float(v) for v in pose[:3, 3]]
+        rot = [
+            float(v)
+            for v in Rotation.from_matrix(pose[:3, :3]).as_euler("XYZ", degrees=True)
+        ]
+        return pos, rot
+    return (
+        [float(v) for v in getattr(cfg, "init_pos", (0.0, 0.0, 0.0))],
+        [float(v) for v in getattr(cfg, "init_rot", (0.0, 0.0, 0.0))],
+    )
+
+
 def export_fragment_to_gensim(
     spec: SceneSpec,
     fragment: SceneFragment,
@@ -485,8 +582,7 @@ def export_fragment_to_gensim(
 
     for cfg in fragment.entities:
         uid = str(cfg.uid)
-        pos = [float(v) for v in getattr(cfg, "init_pos", (0.0, 0.0, 0.0))]
-        rot = [float(v) for v in getattr(cfg, "init_rot", (0.0, 0.0, 0.0))]
+        pos, rot = _effective_pose_pos_rot(cfg)
         parent_id = parents.get(uid)
 
         if isinstance(cfg, ArticulationCfg):
@@ -500,11 +596,26 @@ def export_fragment_to_gensim(
             else:
                 exported_fpath = raw_fpath
 
+            raw_attrs_obj = getattr(cfg, "attrs", None)
             attrs_dict = (
-                cfg.attrs.to_dict()
-                if getattr(cfg, "attrs", None) is not None
-                and hasattr(cfg.attrs, "to_dict")
-                else {}
+                raw_attrs_obj.to_dict()
+                if raw_attrs_obj is not None and hasattr(raw_attrs_obj, "to_dict")
+                else (
+                    deepcopy(dict(raw_attrs_obj))
+                    if isinstance(raw_attrs_obj, Mapping)
+                    else {}
+                )
+            )
+            rp_obj = getattr(cfg, "root_props", None)
+            rp_dict = (
+                rp_obj.to_dict()
+                if rp_obj is not None and hasattr(rp_obj, "to_dict")
+                else (deepcopy(dict(rp_obj)) if isinstance(rp_obj, Mapping) else None)
+            )
+            fixed_base_val = (
+                bool(rp_dict.get("fixed_base", True))
+                if rp_dict is not None
+                else bool(getattr(rp_obj, "fixed_base", True))
             )
             artic_entry: dict[str, Any] = {
                 "uid": uid,
@@ -523,22 +634,24 @@ def export_fragment_to_gensim(
                 "asset_physics_mode": str(
                     getattr(cfg, "asset_physics_mode", "overlay")
                 ),
-                "fixed_base": bool(getattr(cfg.root_props, "fixed_base", True)),
+                "fixed_base": fixed_base_val,
             }
-            if getattr(cfg, "root_props", None) is not None and hasattr(
-                cfg.root_props, "to_dict"
-            ):
-                artic_entry["root_props"] = cfg.root_props.to_dict()
+            if rp_dict is not None:
+                artic_entry["root_props"] = rp_dict
             if getattr(cfg, "init_qpos", None) is not None:
                 artic_entry["init_qpos"] = [float(v) for v in cfg.init_qpos]
             if getattr(cfg, "init_qpos_joint_names", None) is not None:
                 artic_entry["init_qpos_joint_names"] = [
                     str(name) for name in cfg.init_qpos_joint_names
                 ]
-            if getattr(cfg, "joint_drive_props", None) is not None and hasattr(
-                cfg.joint_drive_props, "to_dict"
-            ):
-                artic_entry["joint_drive_props"] = cfg.joint_drive_props.to_dict()
+            jdp_obj = getattr(cfg, "joint_drive_props", None)
+            jdp_dict = (
+                jdp_obj.to_dict()
+                if jdp_obj is not None and hasattr(jdp_obj, "to_dict")
+                else (deepcopy(dict(jdp_obj)) if isinstance(jdp_obj, Mapping) else None)
+            )
+            if jdp_dict is not None:
+                artic_entry["joint_drive_props"] = jdp_dict
             if attrs_dict:
                 artic_entry["attrs"] = attrs_dict
             articulation_entries.append(artic_entry)

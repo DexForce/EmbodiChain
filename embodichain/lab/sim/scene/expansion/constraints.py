@@ -207,6 +207,88 @@ class PlanarCircleExclusion:
         )
 
 
+def _point_to_obb_distance_2d(
+    px: float, py: float, cx: float, cy: float, hx: float, hy: float, yaw: float
+) -> float:
+    dx = px - cx
+    dy = py - cy
+    c = math.cos(yaw)
+    s = math.sin(yaw)
+    lx = c * dx + s * dy
+    ly = -s * dx + c * dy
+    return math.hypot(max(abs(lx) - hx, 0.0), max(abs(ly) - hy, 0.0))
+
+
+def _obb_corners_2d(
+    cx: float, cy: float, hx: float, hy: float, yaw: float
+) -> tuple[tuple[float, float], ...]:
+    c = math.cos(yaw)
+    s = math.sin(yaw)
+    ux, uy = c * hx, s * hx
+    vx, vy = -s * hy, c * hy
+    return (
+        (cx + ux + vx, cy + uy + vy),
+        (cx + ux - vx, cy + uy - vy),
+        (cx - ux + vx, cy - uy + vy),
+        (cx - ux - vx, cy - uy - vy),
+    )
+
+
+def _obbs_overlap_2d(
+    x1: float,
+    y1: float,
+    hx1: float,
+    hy1: float,
+    yaw1: float,
+    x2: float,
+    y2: float,
+    hx2: float,
+    hy2: float,
+    yaw2: float,
+) -> bool:
+    dx = x2 - x1
+    dy = y2 - y1
+    c1, s1 = math.cos(yaw1), math.sin(yaw1)
+    c2, s2 = math.cos(yaw2), math.sin(yaw2)
+    u1x, u1y = c1, s1
+    v1x, v1y = -s1, c1
+    u2x, u2y = c2, s2
+    v2x, v2y = -s2, c2
+    for ax, ay in ((u1x, u1y), (v1x, v1y), (u2x, u2y), (v2x, v2y)):
+        dist = abs(dx * ax + dy * ay)
+        r1 = hx1 * abs(u1x * ax + u1y * ay) + hy1 * abs(v1x * ax + v1y * ay)
+        r2 = hx2 * abs(u2x * ax + u2y * ay) + hy2 * abs(v2x * ax + v2y * ay)
+        if dist > r1 + r2:
+            return False
+    return True
+
+
+def _obb_distance_2d(
+    x1: float,
+    y1: float,
+    hx1: float,
+    hy1: float,
+    yaw1: float,
+    x2: float,
+    y2: float,
+    hx2: float,
+    hy2: float,
+    yaw2: float,
+) -> float:
+    if _obbs_overlap_2d(x1, y1, hx1, hy1, yaw1, x2, y2, hx2, hy2, yaw2):
+        return 0.0
+    best = math.inf
+    for px, py in _obb_corners_2d(x1, y1, hx1, hy1, yaw1):
+        d = _point_to_obb_distance_2d(px, py, x2, y2, hx2, hy2, yaw2)
+        if d < best:
+            best = d
+    for px, py in _obb_corners_2d(x2, y2, hx2, hy2, yaw2):
+        d = _point_to_obb_distance_2d(px, py, x1, y1, hx1, hy1, yaw1)
+        if d < best:
+            best = d
+    return best
+
+
 @dataclass(frozen=True)
 class MinPairwiseClearance:
     """Minimum pairwise clearance enforced between placed movable entities.
@@ -214,8 +296,9 @@ class MinPairwiseClearance:
     Args:
         clearance_m: Nonnegative minimum separation beyond entity footprints.
         metric: ``"aabb"`` checks axis-aligned half-extent separation;
-            ``"euclidean"`` checks center-to-center distance against the sum of
-            bounding radii plus ``clearance_m``.
+            ``"euclidean"`` checks exact oriented-box edge-to-edge distance when
+            ``yaw_rad_1`` and ``yaw_rad_2`` are supplied, or conservative
+            circumradius (half-diagonal) separation otherwise.
     """
 
     clearance_m: float
@@ -237,14 +320,33 @@ class MinPairwiseClearance:
         x2: float,
         y2: float,
         half_xy_2: tuple[float, float],
+        *,
+        yaw_rad_1: float | None = None,
+        yaw_rad_2: float | None = None,
     ) -> bool:
         """Return ``True`` if two entity placements violate the clearance rule."""
         if self.metric == "aabb":
             return abs(x1 - x2) < (
                 half_xy_1[0] + half_xy_2[0] + self.clearance_m
             ) and abs(y1 - y2) < (half_xy_1[1] + half_xy_2[1] + self.clearance_m)
-        r1 = max(half_xy_1[0], half_xy_1[1])
-        r2 = max(half_xy_2[0], half_xy_2[1])
+        if yaw_rad_1 is not None and yaw_rad_2 is not None:
+            return (
+                _obb_distance_2d(
+                    x1,
+                    y1,
+                    half_xy_1[0],
+                    half_xy_1[1],
+                    yaw_rad_1,
+                    x2,
+                    y2,
+                    half_xy_2[0],
+                    half_xy_2[1],
+                    yaw_rad_2,
+                )
+                < self.clearance_m
+            )
+        r1 = math.hypot(half_xy_1[0], half_xy_1[1])
+        r2 = math.hypot(half_xy_2[0], half_xy_2[1])
         return math.hypot(x1 - x2, y1 - y2) < (r1 + r2 + self.clearance_m)
 
 
@@ -398,7 +500,9 @@ def sample_constrained_variants(
     variants: list[SceneVariant] = []
 
     for ordinal in range(int(candidate_count)):
-        placed: list[tuple[float, float, tuple[float, float]]] = []
+        placed: list[
+            tuple[float, float, tuple[float, float], tuple[float, float], float]
+        ] = []
         dynamic_exclusions: list[PlanarBoxExclusion] = []
         pose_changes: list[ScenePoseChange] = []
         failed_entity: str | None = None
@@ -439,10 +543,23 @@ def sample_constrained_variants(
                     entity.participates_in_pairwise_clearance
                     and spec.pairwise_clearance is not None
                     and any(
-                        spec.pairwise_clearance.violates(
-                            cand_x, cand_y, cand_half, px, py, phalf
+                        (
+                            spec.pairwise_clearance.violates(
+                                cand_x,
+                                cand_y,
+                                entity.half_extents_xy,
+                                px,
+                                py,
+                                porig_half,
+                                yaw_rad_1=cand_yaw,
+                                yaw_rad_2=pyaw,
+                            )
+                            if spec.pairwise_clearance.metric == "euclidean"
+                            else spec.pairwise_clearance.violates(
+                                cand_x, cand_y, cand_half, px, py, phalf
+                            )
                         )
-                        for px, py, phalf in placed
+                        for px, py, phalf, porig_half, pyaw in placed
                     )
                 ):
                     return False
@@ -497,7 +614,7 @@ def sample_constrained_variants(
 
             cx, cy, cz, cyaw, chalf = chosen
             if entity.participates_in_pairwise_clearance:
-                placed.append((cx, cy, chalf))
+                placed.append((cx, cy, chalf, entity.half_extents_xy, cyaw))
             if entity.dynamic_exclusion_half_extents_xy is not None:
                 ex, ey = _rotated_half_extents(
                     entity.dynamic_exclusion_half_extents_xy, cyaw

@@ -1202,6 +1202,9 @@ class DirectSceneSession(AbstractContextManager):
         assert self._sim is not None
         live_entities = tuple(_describe_live_entities(self._sim, self._imported))
         anchors = {anchor.name: anchor.to_dict() for anchor in self._spec.anchors}
+        if self._build is not None and self._build.anchors:
+            for anchor_name, anchor in self._build.anchors.items():
+                anchors[anchor_name] = anchor.to_dict()
         report_target = opts.report_path
         if report_target is None and opts.output_dir is not None:
             report_target = (

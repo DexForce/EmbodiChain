@@ -158,6 +158,32 @@ class RobocasaKitchenSceneProvider:
             extra_metadata={"task_preset": "modular_kitchen"},
         )
 
+    _COUNTER_HEIGHT_ANCHORS = frozenset(
+        {
+            "robot_mount_tabletop",
+            "microwave_front",
+            "countertop_prep_center",
+            "island_center",
+        }
+    )
+
+    @classmethod
+    def _modular_anchors(
+        cls, spec: SceneSpec, counter_h: float
+    ) -> dict[str, SceneAnchorSpec]:
+        anchors = dict(spec.anchor_map())
+        for name in cls._COUNTER_HEIGHT_ANCHORS:
+            base = anchors.get(name)
+            if base is not None:
+                anchors[name] = SceneAnchorSpec(
+                    name=base.name,
+                    pos=(base.pos[0], base.pos[1], float(counter_h)),
+                    quat_xyzw=base.quat_xyzw,
+                    role=base.role,
+                    description=base.description,
+                )
+        return anchors
+
     def _build_modular_core(
         self,
         spec: SceneSpec,
@@ -284,9 +310,10 @@ class RobocasaKitchenSceneProvider:
             return None
         from embodichain.lab.sim.scene import LayoutProblem, SceneFragment, SceneRecipe
 
-        entities, prop_half_extents, regions, _ = self._build_modular_core(
+        entities, prop_half_extents, regions, resolved = self._build_modular_core(
             spec, artifacts, options
         )
+        counter_h = float(resolved.get("counter_height_m", 0.82))
         prep = regions["countertop_prep_zone"]
         by_uid = {cfg.uid: cfg for cfg in entities}
         seed_xy: dict[str, tuple[float, float]] = {}
@@ -303,7 +330,8 @@ class RobocasaKitchenSceneProvider:
                 (prep.bounds_min[0], prep.bounds_min[1]),
                 (prep.bounds_max[0], prep.bounds_max[1]),
             )
-        anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
+        dynamic_anchors = self._modular_anchors(spec, counter_h)
+        anchors = {name: anchor.to_matrix() for name, anchor in dynamic_anchors.items()}
         return SceneRecipe(
             f"{spec.scene_id}/modular_kitchen/v1",
             SceneFragment(recipe_entities, anchors=anchors),
@@ -413,7 +441,9 @@ class RobocasaKitchenSceneProvider:
                         by_uid[solved.uid].init_local_pose = None
                 metadata["layout_status"] = generated.layout.status
 
-        anchors = {anchor.name: anchor.to_matrix() for anchor in spec.anchors}
+        counter_h = float(resolved.get("counter_height_m", 0.82))
+        dynamic_anchors = self._modular_anchors(spec, counter_h)
+        anchors = {name: anchor.to_matrix() for name, anchor in dynamic_anchors.items()}
         fragment = SceneFragment(list(by_uid.values()), anchors=anchors)
         if opts.exclude_uids or opts.entity_overrides:
             fragment = apply_scene_entity_filters(
@@ -433,6 +463,7 @@ class RobocasaKitchenSceneProvider:
             recipe=recipe,
             lights=lights,
             camera_eye_target=camera_pair(spec),
+            anchors=dynamic_anchors,
             regions=regions,
             fingerprint=spec.fingerprint(
                 params=resolved,

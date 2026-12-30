@@ -195,7 +195,7 @@ class LocomotionTerrainCourseSceneProvider:
 
         placed_obs: list[tuple[float, float]] = []
         min_center_pad_dist = _SPAWN_PAD_CLEARANCE_M + _OBSTACLE_CIRCUMRADIUS_M
-        min_center_obs_dist = 0.95 + 2.0 * max(_OBSTACLE_HALF_EXTENTS_XY)
+        min_center_obs_dist = 0.95 + 2.0 * _OBSTACLE_CIRCUMRADIUS_M
         for idx in range(obstacle_count):
             chosen: tuple[float, float] | None = None
             for _attempt in range(64):
@@ -250,16 +250,16 @@ class LocomotionTerrainCourseSceneProvider:
             role="robot_mount",
             description="Obstacle-free spawn origin centered on tile (0, 0) at sampled terrain height + 0.85 m.",
         )
-        dynamic_anchors["goal_target"] = SceneAnchorSpec(
-            name="goal_target",
+        dynamic_anchors["goal_pad"] = SceneAnchorSpec(
+            name="goal_pad",
             pos=(
                 float(o_last[0]),
                 float(o_last[1]),
                 float(goal_ground_z + _GOAL_TARGET_CLEARANCE_Z_M),
             ),
             quat_xyzw=(0.0, 0.0, 0.0, 1.0),
-            role="navigation",
-            description="High-difficulty target tile center at grid corner (-1, -1).",
+            role="workspace",
+            description="High-difficulty destination tile center at grid corner (-1, -1).",
         )
         regions = {
             "start_pad": SceneRegionSpec(

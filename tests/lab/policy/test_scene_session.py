@@ -693,6 +693,108 @@ def test_validate_scene_spec_gensim_export_respects_editable_flag(
     assert "table" in e_check["message"]
 
 
+@pytest.mark.no_sim
+def test_direct_scene_session_reports_resolved_build_anchors_in_result_and_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DirectSceneSession.run() overlays resolved build anchors onto catalog anchors in result and saved JSON."""
+    import json
+
+    import embodichain.lab.sim as sim_pkg
+    from embodichain.lab.sim.scene import SceneBuildOptions, resolve_scene_provider
+    from embodichain.scene_registry import get_scene_spec
+
+    spec = get_scene_spec("locomotion-terrain-course")
+    provider = resolve_scene_provider(spec)
+    flat_params = {"terrain_type": "flat", "obstacle_density": 0.0}
+    expected_build = provider.build_scene(
+        spec,
+        artifacts=provider.prepare(spec, offline=True),
+        options=SceneBuildOptions(
+            physics_backend="default",
+            seed=0,
+            params=flat_params,
+            include_presentation=False,
+            needs_rendering=False,
+        ),
+    )
+
+    class _FakeSim:
+        num_envs = 2
+        simulation_time = 0.0
+        physics_backend = "default"
+        visualization_runtime = None
+
+        def __init__(self, cfg: Any, requires_native_renderer: bool = False) -> None:
+            del cfg, requires_native_renderer
+
+        def add_rigid_object(self, cfg: Any) -> None:
+            del cfg
+
+        def add_light(self, cfg: Any) -> None:
+            del cfg
+
+        def prepare(self) -> None:
+            pass
+
+        def update(self, step: int = 1) -> None:
+            self.simulation_time += 0.005 * step
+
+        def get_rigid_object_uid_list(self) -> list[str]:
+            return []
+
+        def get_articulation_uid_list(self) -> list[str]:
+            return []
+
+        def get_robot_uid_list(self) -> list[str]:
+            return []
+
+        def get_rigid_object_group_uid_list(self) -> list[str]:
+            return []
+
+        def get_deformable_object_uid_list(self) -> list[str]:
+            return []
+
+        def get_visual_object_uid_list(self) -> list[str]:
+            return []
+
+        def _close_after_failure(self, err: BaseException) -> None:
+            del err
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(sim_pkg, "SimulationManager", _FakeSim)
+    report_path = tmp_path / "flat_scene_report.json"
+    opts = SceneRunOptions(
+        headless=True,
+        simulate=True,
+        steps=4,
+        num_envs=2,
+        physics_backend="default",
+        sim_device="cpu",
+        check_reset=False,
+        scene_overrides=flat_params,
+        report_path=report_path,
+        offline=True,
+    )
+    with DirectSceneSession(spec, options=opts, provider=provider) as session:
+        monkeypatch.setattr(session, "_capture_physical_state", lambda: None)
+        result = session.run()
+
+    saved = json.loads(report_path.read_text(encoding="utf-8"))
+    for anchor_name in ("robot_spawn_origin", "goal_pad"):
+        expected_pos = list(expected_build.anchors[anchor_name].pos)
+        assert result.anchors[anchor_name]["pos"] == pytest.approx(
+            expected_pos, abs=1e-5
+        )
+        assert saved["anchors"][anchor_name]["pos"] == pytest.approx(
+            expected_pos, abs=1e-5
+        )
+        assert result.anchors[anchor_name]["pos"][:2] == pytest.approx([0.0, 0.0])
+
+
 @pytest.mark.requires_sim
 class TestDirectSceneSessionRuntime:
     """Real SimulationManager verification of fragment stepping and deterministic reset."""

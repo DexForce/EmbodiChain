@@ -2351,7 +2351,11 @@ def build_parser() -> argparse.ArgumentParser:
     scene_validate_parser.add_argument(
         "--check-gensim-export",
         action="store_true",
-        help="Verify editable GenSim scene_export/ export and re-import round-trip.",
+        help=(
+            "Verify GenSim scene_export/ export and re-import round-trip "
+            "(also checks SceneExportImporter editability for scenes that "
+            "advertise supports_editable_gensim)."
+        ),
     )
     scene_validate_parser.add_argument(
         "--scene-params",
@@ -2372,7 +2376,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     scene_export_parser = scene_subparsers.add_parser(
         "export-gensim",
-        help="Export a registered scene into an editable GenSim scene_export/ directory.",
+        help=(
+            "Export a registered scene into a GenSim scene_export/ directory "
+            "(editable or portable depending on the scene)."
+        ),
     )
     scene_export_parser.add_argument(
         "scene_id", nargs="?", default=None, help="Registered scene ID to export."

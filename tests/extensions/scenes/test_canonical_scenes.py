@@ -338,14 +338,70 @@ def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
     bundle = prepare_scene_expansion(
         spec, preset_id="obstacle_corridor", seed=0, candidate_count=6, offline=True
     )
-    for variant in bundle.candidate_source:
-        for change in variant.pose_changes:
-            ox, oy = float(change.arena_pose[0][3]), float(change.arena_pose[1][3])
-            yaw = math.atan2(
-                float(change.arena_pose[1][0]), float(change.arena_pose[0][0])
+    from embodichain.lab.sim.scene.expansion.constraints import _obb_distance_2d
+
+    # Check both seed=0 and regression seed=166 (8 candidates) for full OBB edge-to-edge clearance >= 0.95 m.
+    for test_seed, cand_count in ((0, 6), (166, 8)):
+        exp_bundle = (
+            bundle
+            if test_seed == 0
+            else prepare_scene_expansion(
+                spec,
+                preset_id="obstacle_corridor",
+                seed=test_seed,
+                candidate_count=cand_count,
+                offline=True,
             )
-            for sx, sy in origins_xy:
-                assert _obb_point_dist(ox, oy, yaw, float(sx), float(sy)) >= 1.25 - 1e-6
+        )
+        for variant in exp_bundle.candidate_source:
+            placed_boxes: list[tuple[float, float, float]] = []
+            for change in variant.pose_changes:
+                ox, oy = float(change.arena_pose[0][3]), float(change.arena_pose[1][3])
+                yaw = math.atan2(
+                    float(change.arena_pose[1][0]), float(change.arena_pose[0][0])
+                )
+                for sx, sy in origins_xy:
+                    assert (
+                        _obb_distance_2d(
+                            ox, oy, hx, hy, yaw, float(sx), float(sy), 0.0, 0.0, 0.0
+                        )
+                        >= 1.25 - 1e-6
+                    )
+                for px, py, pyaw in placed_boxes:
+                    assert (
+                        _obb_distance_2d(ox, oy, hx, hy, yaw, px, py, hx, hy, pyaw)
+                        >= 0.95 - 1e-6
+                    )
+                placed_boxes.append((ox, oy, yaw))
+
+    # Single-tile flat and slope terrains update BOTH robot_spawn_origin and goal_pad inside tile bounds.
+    from embodichain.lab.sim.scene import resolve_scene_for_gym
+
+    for terrain_type in ("flat", "slope"):
+        tile_params = {"terrain_type": terrain_type, "obstacle_density": 0.0}
+        tile_build = provider.build_scene(
+            spec,
+            artifacts=artifacts,
+            options=SceneBuildOptions(seed=0, params=tile_params),
+        )
+        tile_gym = resolve_scene_for_gym(
+            "locomotion-terrain-course",
+            physics_backend="newton",
+            params=tile_params,
+            seed=0,
+            offline=True,
+        )
+        assert tile_build.terrain_data is not None
+        verts = tile_build.terrain_data.vertices
+        xmin, xmax = float(verts[:, 0].min()), float(verts[:, 0].max())
+        ymin, ymax = float(verts[:, 1].min()), float(verts[:, 1].max())
+        for anchor_name in ("robot_spawn_origin", "goal_pad"):
+            b_pos = tile_build.anchors[anchor_name].pos
+            g_pos = tile_gym.anchors[anchor_name].pos
+            assert g_pos == pytest.approx(b_pos, abs=1e-5)
+            assert xmin <= g_pos[0] <= xmax
+            assert ymin <= g_pos[1] <= ymax
+            assert g_pos[:2] == pytest.approx((0.0, 0.0), abs=1e-5)
 
     # Reopened stepping_stones export preserves enable_ground_plane=False.
     stepping_dir = provider.export_editable_gensim(
@@ -558,3 +614,118 @@ def test_microwave_joint_names_workbench_6_parts_tabletop_children_and_robocasa_
         }
         for cfg in seeded_build.fragment.entities:
             assert exported_pos[cfg.uid] == pytest.approx(list(cfg.init_pos), abs=1e-6)
+
+
+def test_robocasa_modular_kitchen_counter_height_updates_anchors_through_gym(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """modular_kitchen updates robot_mount_tabletop and countertop_prep_center at both counter_height_m limits."""
+    import trimesh
+
+    from embodichain.extensions.scenes.household.kitchen import (
+        RobocasaKitchenSceneProvider,
+    )
+    from embodichain.lab.sim.scene import resolve_scene_for_gym
+    from embodichain.lab.sim.scene.provider import (
+        PreparedSceneArtifacts,
+        SceneArtifactStatus,
+        clear_scene_provider_cache,
+    )
+
+    dummy_urdf = tmp_path / "dummy.urdf"
+    dummy_urdf.write_text(
+        '<robot name="d"><link name="base"/></robot>', encoding="utf-8"
+    )
+    dummy_ply = tmp_path / "cup.ply"
+    trimesh.creation.box(extents=[0.06, 0.06, 0.08]).export(dummy_ply)
+    dummy_glb = tmp_path / "tray.glb"
+    trimesh.creation.box(extents=[0.30, 0.20, 0.04]).export(dummy_glb)
+
+    fake_paths = {
+        "microwave": dummy_urdf,
+        "cabinet": dummy_urdf,
+        "drawer": dummy_urdf,
+        "kitchen_tray": dummy_glb,
+        "coffee_cup": dummy_ply,
+        "paper_cup": dummy_ply,
+    }
+    monkeypatch.setattr(
+        RobocasaKitchenSceneProvider,
+        "artifact_status",
+        lambda self, spec, *, data_root=None: SceneArtifactStatus(
+            ready=True, data_root=tmp_path, paths=fake_paths
+        ),
+    )
+    monkeypatch.setattr(
+        RobocasaKitchenSceneProvider,
+        "prepare",
+        lambda self, spec, *, data_root=None, offline=False, **kw: PreparedSceneArtifacts(
+            data_root=tmp_path,
+            paths=fake_paths,
+            metadata={"task_preset": "modular_kitchen"},
+        ),
+    )
+    clear_scene_provider_cache()
+    try:
+        from embodichain.lab.gym.utils._component_composition import (
+            resolve_gym_components,
+        )
+
+        emb_file = tmp_path / "franka_tabletop.yaml"
+        emb_file.write_text(
+            """embodiment_id: franka_tabletop
+sensor: []
+simulation:
+  class_type: Franka
+  arm_model: fr3
+  uid: FrankaPanda
+""",
+            encoding="utf-8",
+        )
+        spec = get_scene_spec("robocasa-kitchen")
+        provider = resolve_scene_provider(spec)
+        artifacts = provider.prepare(spec, offline=True)
+        for counter_h in (0.70, 0.95):
+            params = {
+                "task_preset": "modular_kitchen",
+                "counter_height_m": counter_h,
+            }
+            built = provider.build_scene(
+                spec,
+                artifacts=artifacts,
+                options=SceneBuildOptions(params=params, needs_rendering=False),
+            )
+            gym_scene = resolve_scene_for_gym(
+                "robocasa-kitchen",
+                physics_backend="newton",
+                params=params,
+                offline=True,
+            )
+            composed = resolve_gym_components(
+                {
+                    "id": "UnitKitchenCounterMount-v1",
+                    "physics": "newton",
+                    "scene": {
+                        "id": "robocasa-kitchen",
+                        "params": params,
+                        "offline": True,
+                    },
+                    "embodiment": {
+                        "component": "./franka_tabletop.yaml",
+                        "anchor": "robot_mount_tabletop",
+                    },
+                    "env": {"events": {}},
+                },
+                base_dir=tmp_path,
+            )
+            assert composed["robot"]["init_pos"][2] == pytest.approx(counter_h)
+            for anchor_name in ("robot_mount_tabletop", "countertop_prep_center"):
+                assert built.anchors[anchor_name].pos[2] == pytest.approx(counter_h)
+                assert built.fragment is not None
+                assert float(
+                    built.fragment.anchors[anchor_name][2, 3]
+                ) == pytest.approx(counter_h)
+                assert gym_scene.anchors[anchor_name].pos[2] == pytest.approx(counter_h)
+    finally:
+        clear_scene_provider_cache()
