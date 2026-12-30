@@ -80,13 +80,8 @@ class StructuredModel(KinematicWorldModel):
         if isinstance(features, tuple):
             x, u = features
         else:
-            tree, moving = self._geometry(state.device)
-            zero = torch.zeros_like(v)
-            links = tree.evaluate(
-                zero, self.identity.expand_as(r), q, zero, _body(r, w), qd
-            )
-            x = links.position.index_select(-2, moving)
-            u = links.linear_velocity.index_select(-2, moving)
+            tree, _ = self._geometry(state.device)
+            x, u = tree.moving_origins(q, qd, _body(r, w))
         height = p[..., 2:3] + (r[..., None, 2, :] * x).sum(-1)
         near = torch.exp(height.clamp_min(-0.02) * (-1 / 0.03))
         weighted = near.unsqueeze(-1) * (u + _body(r, v).unsqueeze(-2))
@@ -156,7 +151,6 @@ class StructuredModel(KinematicWorldModel):
                 torch.stack((scale, kp / effort, kd / effort)),
                 persistent=False,
             )
-            self.register_buffer("identity", torch.eye(3), persistent=False)
         norms = {"layer": nn.LayerNorm, "rms": nn.RMSNorm}
         if self.cfg.hidden_norm not in norms or self.cfg.substeps < 1:
             raise ValueError(

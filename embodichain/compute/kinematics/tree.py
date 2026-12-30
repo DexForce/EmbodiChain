@@ -227,6 +227,25 @@ class TreeKinematics:
             [level_order.index(i) for i in range(len(names))], device=self.device
         )
 
+        self._moving_order = self._link_order[
+            self.link_indices(self.moving_link_names[1:])
+        ]
+        # Revolute joints affect only descendant origins. Group the nonterminal
+        # levels before capture so their backward pass needs a single scatter.
+        self._origin_widths = (
+            ()
+            if self._has_prismatic
+            else tuple(len(level[0]) for level in self._levels[:-1])
+        )
+        if self._origin_widths:
+            packed = torch.cat([level[0] for level in self._levels[:-1]])
+            self._origin_joints = self._joint_ids[packed]
+            self._origin_rotations = (
+                self._rotations[packed],
+                self._axis_skew[packed],
+                self._axis_skew_squared[packed],
+            )
+
     def link_indices(self, names: Sequence[str]) -> torch.Tensor:
         """Return device indices in the requested link order."""
         return torch.tensor(
@@ -249,21 +268,40 @@ class TreeKinematics:
         Linear velocities refer to link origins, including the floating root.
         Returned tensors own their storage and retain the input computation graph.
         """
-        if (
-            qvel.shape != qpos.shape
-            or linear_velocity.shape != position.shape
-            or angular_velocity.shape != position.shape
-        ):
-            raise ValueError("Inconsistent root/joint batch shapes")
         velocities = (linear_velocity, angular_velocity, qvel)
-        if any(x.device != self.device or x.dtype != self.dtype for x in velocities):
-            raise ValueError("Kinematics inputs must share model device and dtype")
         p, r, v, w = self._propagate(position, rotation, qpos, velocities)
         return LinkKinematics(
             torch.cat(p, -2).index_select(-2, self._link_order),
             torch.cat(r, -3).index_select(-3, self._link_order),
             torch.cat(v, -2).index_select(-2, self._link_order),
             torch.cat(w, -2).index_select(-2, self._link_order),
+        )
+
+    def moving_origins(
+        self, qpos: torch.Tensor, qvel: torch.Tensor, gyro: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return moving-link positions and velocities relative to the root origin.
+
+        Args:
+            qpos: Joint positions in model order, shaped ``(..., dof)``.
+            qvel: Joint velocities with the same shape as qpos.
+            gyro: Root angular velocity in local axes, shaped ``(..., 3)``.
+
+        Returns:
+            Two tensors of shape ``(..., dof, 3)`` in root axes and in
+            ``moving_link_names[1:]`` order. Velocities include rotation of
+            the base but exclude base translation.
+        """
+        zero = torch.zeros_like(gyro)
+        rotation = self._identity.expand(*qpos.shape[:-1], 3, 3)
+        # A prismatic joint moves its own origin. Single-level trees also
+        # retain full propagation to preserve explicit zero joint gradients.
+        p, _, v, _ = self._propagate(
+            zero, rotation, qpos, (zero, gyro, qvel), packed=bool(self._origin_widths)
+        )
+        return (
+            torch.cat(p, -2).index_select(-2, self._moving_order),
+            torch.cat(v, -2).index_select(-2, self._moving_order),
         )
 
     def positions(
@@ -312,6 +350,8 @@ class TreeKinematics:
         rotation: torch.Tensor,
         qpos: torch.Tensor,
         velocities: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None,
+        *,
+        packed: bool = False,
     ) -> tuple[list[torch.Tensor], ...]:
         batch = qpos.shape[:-1]
         if (
@@ -330,29 +370,49 @@ class TreeKinematics:
         p, r = [position.unsqueeze(-2)], [rotation.unsqueeze(-3)]
         v, w = [], []
         if velocities is not None:
-            # Full link states use the rotations of every joint. Keep their
-            # batched evaluation for the policy and simulation path.
-            relative_rotation = self._relative_rotation(
-                q.index_select(-1, self._joint_ids) * self._revolute,
-                self._rotations,
-                self._axis_skew,
-                self._axis_skew_squared,
-            )
             linear, angular, qvel = velocities
+            if (
+                qvel.shape != qpos.shape
+                or linear.shape != position.shape
+                or angular.shape != position.shape
+            ):
+                raise ValueError("Inconsistent root/joint batch shapes")
+            if any(
+                x.device != self.device or x.dtype != self.dtype for x in velocities
+            ):
+                raise ValueError("Kinematics inputs must share model device and dtype")
             v.append(linear.unsqueeze(-2))
             w.append(angular.unsqueeze(-2))
             dq = torch.cat((qvel, torch.zeros_like(qvel[..., :1])), -1)
+            if packed:
+                rotations = self._relative_rotation(
+                    q.index_select(-1, self._origin_joints), *self._origin_rotations
+                ).split(self._origin_widths, -3)
+                speeds = dq.index_select(-1, self._origin_joints).split(
+                    self._origin_widths, -1
+                )
+            else:
+                relative_rotation = self._relative_rotation(
+                    q.index_select(-1, self._joint_ids) * self._revolute,
+                    self._rotations,
+                    self._axis_skew,
+                    self._axis_skew_squared,
+                )
         for depth, level in enumerate(self._levels):
             children, parents, joints, offsets, axes, slide, revolute = level
             parent_r = r[-1].index_select(-3, parents)
             translation = matrix_vector_product(parent_r, offsets)
             # A single-level revolute tree has constant link origins. Retain
             # its zero derivative with respect to joint positions.
-            if velocities is not None or self._has_prismatic or len(self._levels) == 1:
+            last_origin = packed and depth == len(self._origin_widths)
+            if not last_origin and (
+                velocities is not None or self._has_prismatic or len(self._levels) == 1
+            ):
                 axis_world = matrix_vector_product(parent_r, axes)
-                translation = translation + axis_world * (
-                    q.index_select(-1, joints) * slide
-                ).unsqueeze(-1)
+                if not packed:
+                    translation = translation + axis_world * (
+                        q.index_select(-1, joints) * slide
+                    ).unsqueeze(-1)
             p.append(p[-1].index_select(-2, parents) + translation)
             if velocities is None:
                 if depth == len(self._level_rotations):
@@ -365,15 +425,22 @@ class TreeKinematics:
                 local = self._relative_rotation(angles, *self._level_rotations[depth])
                 r.append(matrix_product(parent_r, local))
                 continue
-            r.append(
-                matrix_product(parent_r, relative_rotation.index_select(-3, children))
-            )
-            velocity = dq.index_select(-1, joints)
+            if not last_origin:
+                local = (
+                    rotations[depth]
+                    if packed
+                    else relative_rotation.index_select(-3, children)
+                )
+                r.append(matrix_product(parent_r, local))
+                velocity = speeds[depth] if packed else dq.index_select(-1, joints)
             parent_w = w[-1].index_select(-2, parents)
-            v.append(
-                v[-1].index_select(-2, parents)
-                + torch.cross(parent_w, translation, dim=-1)
-                + axis_world * (velocity * slide).unsqueeze(-1)
+            linear = v[-1].index_select(-2, parents) + torch.cross(
+                parent_w, translation, dim=-1
             )
-            w.append(parent_w + axis_world * (velocity * revolute).unsqueeze(-1))
+            if not packed:
+                linear = linear + axis_world * (velocity * slide).unsqueeze(-1)
+                velocity = velocity * revolute
+            v.append(linear)
+            if not last_origin:
+                w.append(parent_w + axis_world * velocity.unsqueeze(-1))
         return p, r, v, w

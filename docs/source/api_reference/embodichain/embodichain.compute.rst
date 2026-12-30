@@ -285,7 +285,10 @@ loading a dataset, task deployment or conversion pipeline.
 root-origin state. It supports fixed, revolute, continuous and prismatic
 joints, batches arbitrary leading tensor axes, and preserves input derivatives.
 The outputs include link-origin velocities. Callers handle any simulator
-center-of-mass velocity conversion.
+center-of-mass velocity conversion. Use ``TreeKinematics.moving_origins`` for
+root-relative origins and velocities of movable links. It takes local angular
+velocity and joint coordinates and rates in model order. Prismatic joints
+retain their contribution to the velocity of their own origin.
 
 ``heading_kinematic_features`` combines root height and orientation, local
 velocities, joint state, and link-origin positions and velocities using an

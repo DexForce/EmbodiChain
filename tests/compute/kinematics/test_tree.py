@@ -114,3 +114,43 @@ def test_selected_link_origins_preserve_order_and_gradients(joint_type: str) -> 
         torch.autograd.grad(selected.square().sum(), inputs),
         torch.autograd.grad(expected.square().sum(), inputs),
     )
+
+
+@pytest.mark.parametrize("joint_type", ["revolute", "prismatic"])
+def test_moving_origins_preserve_local_velocity_and_input_gradients(
+    joint_type: str,
+) -> None:
+    """A moving descendant across a fixed spacer must retain its parent's twist."""
+    urdf = URDF.replace("prismatic", joint_type).replace(
+        "</robot>",
+        """<link name="finger"/>
+        <joint name="bend" type="revolute"><parent link="tip"/><child link="finger"/>
+        <origin xyz="0 1 0"/><axis xyz="1 0 0"/><limit lower="-2" upper="2"/></joint>
+        </robot>""",
+    )
+    tree = TreeKinematics(urdf, ("slide", "bend", "hinge"), dtype=torch.float64)
+    generator = torch.Generator().manual_seed(46)
+    inputs = tuple(
+        torch.randn(2, 3, 3, dtype=tree.dtype, generator=generator, requires_grad=True)
+        for _ in range(3)
+    )
+    q, qd, gyro = inputs
+    zero = torch.zeros_like(gyro)
+    links = tree.evaluate(
+        zero, torch.eye(3, dtype=tree.dtype).expand(2, 3, 3, 3), q, zero, gyro, qd
+    )
+    ids = tree.link_indices(("arm", "finger", "slider"))
+    expected = (
+        links.position.index_select(-2, ids),
+        links.linear_velocity.index_select(-2, ids),
+    )
+    actual = tree.moving_origins(q, qd, gyro)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    weights = tuple(
+        torch.randn(x.shape, dtype=x.dtype, generator=generator) for x in expected
+    )
+    gradients = torch.autograd.grad(actual, inputs, weights)
+    assert all(g.abs().sum() > 0 for g in gradients)
+    torch.testing.assert_close(
+        gradients, torch.autograd.grad(expected, inputs, weights), rtol=0, atol=0
+    )

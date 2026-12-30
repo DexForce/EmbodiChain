@@ -353,20 +353,9 @@ class MotionTrackingTask:
         """
         return self.actor_features(history, goal)[0]
 
-    def _local_links(
-        self, q: torch.Tensor, qd: torch.Tensor, gyro: torch.Tensor
-    ) -> LocalLinks:
-        origin = torch.zeros_like(gyro)
-        rotation = torch.eye(3, device=q.device, dtype=q.dtype).expand(*gyro.shape, 3)
-        links = self.kinematics.evaluate(origin, rotation, q, origin, gyro, qd)
-        return (
-            links.position.index_select(-2, self.moving),
-            links.linear_velocity.index_select(-2, self.moving),
-        )
-
     def preview_links(self, future: State) -> LocalLinks:
         """Evaluate reference origins once per window without world-coordinate cancellation."""
-        return self._local_links(
+        return self.kinematics.moving_origins(
             future["q"], future["qd"], self._local(future["rot"], future["w"])
         )
 
@@ -403,7 +392,7 @@ class MotionTrackingTask:
             state, target = paired
             ref_q, ref_qd = state["q"], state["qd"]
             ref_gyro = self._local(state["rot"], state["w"])
-        positions, velocities = self._local_links(
+        positions, velocities = self.kinematics.moving_origins(
             torch.stack((q + self.resting_position, ref_q), -2),
             torch.stack((qd, ref_qd), -2),
             torch.stack((gyro, ref_gyro), -2),
