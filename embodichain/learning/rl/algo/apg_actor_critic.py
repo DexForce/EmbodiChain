@@ -451,30 +451,24 @@ class APGActorCritic(APG):
                     "objective_scale must be finite and scalar or one value per environment."
                 )
         with self._frozen_critic():
-            # Only episode boundaries and (when enabled) the final step
-            # bootstrap the actor. Other successor values enter detached critic
-            # targets in finish_update().
-            if chunk.bootstrap_terminal:
-                if fixed_horizon or not bool(done[:-1].any()):
-                    values = torch.cat(
-                        (
-                            torch.zeros_like(rewards[:-1]),
-                            self._value(successors[-1], "actor_value")[None],
-                        )
-                    )
-                else:
-                    bootstrap = done.clone()
+            # For a complete graph there are no resets. Use only the final
+            # value, avoiding a full-horizon zero scatter for every time step
+            # during backward. Preserve any in-window resets for streaming.
+            if chunk.bootstrap_terminal and (
+                fixed_horizon or not bool(done[:-1].any())
+            ):
+                terminal = self._value(successors[-1], "actor_value")
+                values = None
+            else:
+                bootstrap = done.clone()
+                if chunk.bootstrap_terminal:
                     bootstrap[-1] = True
-                    values = torch.zeros_like(rewards).masked_scatter(
+                values = torch.zeros_like(rewards)
+                if chunk.bootstrap_terminal or bool(bootstrap.any()):
+                    values = values.masked_scatter(
                         bootstrap,
                         self._value(torch.stack(successors)[bootstrap], "actor_value"),
                     )
-            elif not bool(done.any()):
-                values = torch.zeros_like(rewards)
-            else:
-                values = torch.zeros_like(rewards).masked_scatter(
-                    done, self._value(torch.stack(successors)[done], "actor_value")
-                )
             returns, entropy = torch.zeros_like(ones), torch.zeros_like(ones)
             weight = (
                 ones
@@ -490,10 +484,12 @@ class APGActorCritic(APG):
             # segments need a per-row reward discount that restarts on done.
             reward_discount = ones
             critic_weights = []
+            reward_steps = rewards.unbind()
+            continuation_steps = continuation.unbind()
             for index, step in enumerate(transitions):
                 weight = weight * valid[index]
                 critic_weights.append(weight.detach())
-                reward = rewards[index]
+                reward = reward_steps[index]
                 cost = step.info.get("actor_cost")
                 if cost is not None:
                     if cost.shape != reward.shape:
@@ -513,21 +509,33 @@ class APGActorCritic(APG):
                     entropy = (
                         entropy + discount * weight * step.policy_output["entropy"]
                     )
-                boundary = (
-                    step.done
-                    if index + 1 < rollout.num_steps or not chunk.bootstrap_terminal
-                    else torch.ones_like(step.done)
-                )
-                returns = (
-                    returns
-                    + discount
-                    * self.cfg.gamma
-                    * weight
-                    * continuation[index]
-                    * boundary
-                    * values[index]
-                )
-                weight = weight * continuation[index]
+                last = index + 1 == rollout.num_steps
+                if values is None:
+                    if last:
+                        returns = (
+                            returns
+                            + discount
+                            * self.cfg.gamma
+                            * weight
+                            * continuation_steps[index]
+                            * terminal
+                        )
+                else:
+                    boundary = (
+                        torch.ones_like(step.done)
+                        if last and chunk.bootstrap_terminal
+                        else step.done
+                    )
+                    returns = (
+                        returns
+                        + discount
+                        * self.cfg.gamma
+                        * weight
+                        * continuation_steps[index]
+                        * boundary
+                        * values[index]
+                    )
+                weight = weight * continuation_steps[index]
                 discount = discount * self.cfg.gamma
                 if stop_on_done:
                     weight = weight * (~step.done)

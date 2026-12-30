@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from importlib.util import find_spec
+from typing import TYPE_CHECKING
 from xml.etree import ElementTree as ET
 
 import torch
@@ -27,7 +29,12 @@ import torch
 from embodichain.utils.math import matrix_from_euler
 from .matrix import matrix_product, matrix_vector_product
 
+if TYPE_CHECKING:
+    from ._warp.tree import WarpTree
+
 __all__ = ["TreeKinematics", "LinkKinematics"]
+
+_MIN_FUSED_BATCH = 1024
 
 
 @dataclass(frozen=True)
@@ -47,12 +54,16 @@ class TreeKinematics:
     order is explicit; output links follow a parent-before-child traversal.
     Construction parses geometry once. Evaluation batches links by tree depth
     and preserves derivatives through root state, joint position and velocity.
+    When enabled, eligible CUDA float32 batches use fused Warp propagation.
+    Other shapes, autocast, compiled graphs and higher derivatives use Torch.
 
     Args:
         urdf: URDF XML text.
         joint_names: Ordered names of all independent movable joints.
         device: Device for immutable geometry tensors.
         dtype: Floating point precision shared with evaluation inputs.
+        use_warp: Allow fused propagation for batched CUDA rollouts. The default
+            uses Torch on all devices. Both paths retain the input precision.
     """
 
     def __init__(
@@ -62,6 +73,7 @@ class TreeKinematics:
         *,
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float32,
+        use_warp: bool = False,
     ) -> None:
         if dtype not in (torch.float32, torch.float64):
             raise ValueError("Tree kinematics supports float32 or float64")
@@ -246,6 +258,36 @@ class TreeKinematics:
                 self._axis_skew_squared[packed],
             )
 
+        self._use_warp = use_warp
+        self._plans: dict[bool, WarpTree] = {}
+
+    def _plan(self, qpos: torch.Tensor, *, world: bool) -> WarpTree | None:
+        # Keep the original path for small resets, transforms and unsupported
+        # tree types. The fused plan also checks per-level GEMM batch sizes.
+        if (
+            not self._use_warp
+            or self.device.type != "cuda"
+            or not self._origin_widths
+            or self.dtype != torch.float32
+            or torch.compiler.is_compiling()
+            or qpos.numel() < _MIN_FUSED_BATCH * len(self.joint_names)
+            or torch.is_autocast_enabled("cuda")
+            or torch.are_deterministic_algorithms_enabled()
+            or torch._C._are_functorch_transforms_active()
+            or torch.autograd.forward_ad._current_level >= 0
+        ):
+            return None
+        if world not in self._plans:
+            # Preparing the immutable traversal reads indices on the host.
+            # A first call inside capture must remain entirely in Torch.
+            if torch.cuda.is_current_stream_capturing() or find_spec("warp") is None:
+                return None
+            from ._warp.tree import WarpTree
+
+            self._plans[world] = WarpTree(self, world=world)
+        plan = self._plans[world]
+        return plan if plan.supports(qpos.numel() // len(self.joint_names)) else None
+
     def link_indices(self, names: Sequence[str]) -> torch.Tensor:
         """Return device indices in the requested link order."""
         return torch.tensor(
@@ -269,6 +311,15 @@ class TreeKinematics:
         Returned tensors own their storage and retain the input computation graph.
         """
         velocities = (linear_velocity, angular_velocity, qvel)
+        self._validate(
+            qpos,
+            (position, linear_velocity, angular_velocity),
+            rotation=rotation,
+            qvel=qvel,
+        )
+        plan = self._plan(qpos, world=True)
+        if plan is not None:
+            return plan.evaluate(position, rotation, qpos, *velocities)
         p, r, v, w = self._propagate(position, rotation, qpos, velocities)
         return LinkKinematics(
             torch.cat(p, -2).index_select(-2, self._link_order),
@@ -292,6 +343,10 @@ class TreeKinematics:
             ``moving_link_names[1:]`` order. Velocities include rotation of
             the base but exclude base translation.
         """
+        self._validate(qpos, (gyro,), qvel=qvel)
+        plan = self._plan(qpos, world=False)
+        if plan is not None:
+            return plan.moving_origins(qpos, qvel, gyro)
         zero = torch.zeros_like(gyro)
         rotation = self._identity.expand(*qpos.shape[:-1], 3, 3)
         # A prismatic joint moves its own origin. Single-level trees also
@@ -324,6 +379,7 @@ class TreeKinematics:
             Positions shaped ``(..., links, 3)`` in the requested order, or
             all links in tree order when no indices are supplied.
         """
+        self._validate(qpos, (position,), rotation=rotation)
         p, _, _, _ = self._propagate(position, rotation, qpos, None)
         order = self._link_order
         if link_indices is not None:
@@ -344,6 +400,29 @@ class TreeKinematics:
         )
         return matrix_product(fixed, local)
 
+    def _validate(
+        self,
+        qpos: torch.Tensor,
+        vectors: tuple[torch.Tensor, ...],
+        *,
+        rotation: torch.Tensor | None = None,
+        qvel: torch.Tensor | None = None,
+    ) -> None:
+        batch = qpos.shape[:-1]
+        if (
+            qpos.shape[-1] != len(self.joint_names)
+            or any(x.shape != (*batch, 3) for x in vectors)
+            or (rotation is not None and rotation.shape != (*batch, 3, 3))
+            or (qvel is not None and qvel.shape != qpos.shape)
+        ):
+            raise ValueError("Inconsistent root/joint batch shapes")
+        if any(
+            x.device != self.device or x.dtype != self.dtype
+            for x in (qpos, *vectors, rotation, qvel)
+            if x is not None
+        ):
+            raise ValueError("Kinematics inputs must share model device and dtype")
+
     def _propagate(
         self,
         position: torch.Tensor,
@@ -353,34 +432,12 @@ class TreeKinematics:
         *,
         packed: bool = False,
     ) -> tuple[list[torch.Tensor], ...]:
-        batch = qpos.shape[:-1]
-        if (
-            qpos.shape[-1] != len(self.joint_names)
-            or position.shape != (*batch, 3)
-            or rotation.shape != (*batch, 3, 3)
-        ):
-            raise ValueError("Inconsistent root/joint batch shapes")
-        if any(
-            x.device != self.device or x.dtype != self.dtype
-            for x in (position, rotation, qpos)
-        ):
-            raise ValueError("Kinematics inputs must share model device and dtype")
         # The final column supplies zero motion to fixed joints.
         q = torch.cat((qpos, torch.zeros_like(qpos[..., :1])), -1)
         p, r = [position.unsqueeze(-2)], [rotation.unsqueeze(-3)]
         v, w = [], []
         if velocities is not None:
             linear, angular, qvel = velocities
-            if (
-                qvel.shape != qpos.shape
-                or linear.shape != position.shape
-                or angular.shape != position.shape
-            ):
-                raise ValueError("Inconsistent root/joint batch shapes")
-            if any(
-                x.device != self.device or x.dtype != self.dtype for x in velocities
-            ):
-                raise ValueError("Kinematics inputs must share model device and dtype")
             v.append(linear.unsqueeze(-2))
             w.append(angular.unsqueeze(-2))
             dq = torch.cat((qvel, torch.zeros_like(qvel[..., :1])), -1)

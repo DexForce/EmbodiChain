@@ -290,6 +290,12 @@ root-relative origins and velocities of movable links. It takes local angular
 velocity and joint coordinates and rates in model order. Prismatic joints
 retain their contribution to the velocity of their own origin.
 
+Torch is the default. Pass ``use_warp=True`` to request FP32 CUDA
+propagation and first-order derivatives on supported batch shapes.
+Warm up the tree on the target stream before CUDA graph capture.
+Prismatic chains, unsupported shapes and compiled calls retain the Torch
+path. Higher derivatives use differentiable Torch operations.
+
 ``heading_kinematic_features`` combines root height and orientation, local
 velocities, joint state, and link-origin positions and velocities using an
 explicit heading convention.

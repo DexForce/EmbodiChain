@@ -166,8 +166,9 @@ def objective(weight, reward_gamma):
         (True, 1.02, True),
     ],
 )
+@pytest.mark.parametrize("fixed", [False, True])
 def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
-    terminal_snapshot, reward_gamma, normalize
+    terminal_snapshot, reward_gamma, normalize, fixed
 ):
     p = policy()
     algo = algorithm(p, reward_gamma=reward_gamma, normalize_return=normalize)
@@ -175,7 +176,10 @@ def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
         LinearEnv(terminal_snapshot=terminal_snapshot), p, torch.device("cpu")
     ).collect(3, deterministic=True)
     algo.begin_update()
-    algo.accumulate_complete_rollout(rollout)
+    if fixed:
+        result = algo.fixed_backward(rollout)
+    else:
+        algo.accumulate_complete_rollout(rollout)
 
     def expected_return(weight):
         gamma = 0.9 if reward_gamma is None else reward_gamma
@@ -185,6 +189,11 @@ def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
     expected = -(expected_return(0.2 + eps) - expected_return(0.2 - eps)) / (2 * eps)
     assert p.actor.weight.grad.item() == pytest.approx(expected, rel=1e-7)
     assert p.critic.weight.grad is None
+    if fixed:
+        # Publishing the graph result schedules CUDA-only critic work.
+        assert result.metrics[1].item() == pytest.approx(expected_return(0.2), rel=1e-7)
+        algo.cancel_update()
+        return
     before = p.actor.weight.detach().clone()
     critic_before = p.critic.weight.detach().clone()
     metrics = algo.finish_update()

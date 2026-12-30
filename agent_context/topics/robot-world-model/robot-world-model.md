@@ -209,8 +209,10 @@ Use `embodichain train-rl --config <recipe> --gym-config <deployment>`.
 The full recipe enables `workflow.execution.compile_mode: reduce-overhead` for the actor, complete
 WM objective, tensor-only model transition and reference-window FK. Sampling and episode bookkeeping
 remain outside compiled regions. `compute/kinematics/matrix.py` shares fused compiled FP32/FP64 small-matrix
-products across FK, model integration and task features; eager calls retain Torch
-matrix kernels. Tracking orientation error computes the squared shortest angle
+products across FK, model integration and task features. The tracking environment
+and kinematic world model opt into Warp for supported eager FP32 CUDA trees.
+The general tree defaults to Torch. Preserve the fallback for unsupported
+joints, batches, compilation and higher derivatives. Tracking orientation error computes the squared shortest angle
 directly from rotation trace and antisymmetric entries. The model environment has
 no auto-reset and supplies next observations without a redundant terminal copy. Actor compilation
 uses `nn.Module.compile`, preserving parameter ownership and checkpoint keys.

@@ -251,7 +251,6 @@ class RobotWorldModelObjective:
             per_feature = per_feature / (
                 (1 + (normalized / self.huber_delta).square()).sqrt() + 1
             )
-        weighted = per_feature.mean(-1) if self.huber_delta else squared
         if self.error_weights:
             if len(self.error_weights) != error.shape[-1]:
                 raise ValueError("Error weights must match the increment width")
@@ -259,6 +258,8 @@ class RobotWorldModelObjective:
             if weights is None:
                 weights = error.new_tensor(self.error_weights)
             weighted = (per_feature * weights).mean(-1)
+        else:
+            weighted = per_feature.mean(-1) if self.huber_delta else squared
         if isinstance(model, KinematicWorldModel) and model.cfg.body_loss:
             weighted = weighted + model.cfg.body_loss * model._body_error(
                 predicted, target, positions
@@ -290,17 +291,19 @@ class RobotWorldModelObjective:
         predictions = []
         origins = []
         reuse = isinstance(model, KinematicWorldModel) and model._reuse_body_positions
-        for index in range(actions.shape[1]):
-            context = None if contexts is None else contexts[:, index]
+        action_steps = actions.unbind(1)
+        context_steps = None if contexts is None else contexts.unbind(1)
+        for index, action in enumerate(action_steps):
+            context = None if context_steps is None else context_steps[index]
             if reuse and index:
                 # This step's input is the previous prediction. Keep both uses
                 # on the same autograd graph, local to this window.
                 with torch.autocast(state.device.type, enabled=False):
                     features, links = model._features_and_positions(state)
                     origins.append(links.index_select(-2, model.body_indices))
-                state = model(state, actions[:, index], context, features=features)
+                state = model(state, action, context, features=features)
             else:
-                state = model(state, actions[:, index], context)
+                state = model(state, action, context)
             predictions.append(state)
         predicted = torch.stack(predictions, 1).flatten(0, 1)
         positions = None

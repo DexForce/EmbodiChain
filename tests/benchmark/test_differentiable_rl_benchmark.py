@@ -237,3 +237,44 @@ def test_aggregate_multi_seed_worst_corner_matches_cross_seed_mean() -> None:
     assert ood["worst_corner_return_mean"] == pytest.approx(65.0)
     assert ood["worst_corner_success_mean"] == pytest.approx(0.6)
     assert ood["per_seed_worst_corner_regimes"] == ["corner_a", "corner_b"]
+
+
+def test_motion_snapshot_waits_for_completed_update(tmp_path, monkeypatch):
+    """Crossing a time limit on a collection-only cycle must not export stale weights."""
+    from contextlib import ExitStack
+    from types import SimpleNamespace
+
+    from scripts.benchmark.learning import motion_tracking as benchmark
+
+    exports = []
+    recorded = []
+    session = SimpleNamespace(
+        log=SimpleNamespace(run_start=10.0),
+        save_policy=exports.append,
+        output=tmp_path,
+    )
+    owner = benchmark.TrackingSession
+    monkeypatch.setattr(
+        owner, "record_step", lambda _, row, **kw: recorded.append(row["update"])
+    )
+    snapshot = benchmark._TimedPolicy(2.0)
+    clock = 11.9
+    monkeypatch.setattr(benchmark, "time", SimpleNamespace(perf_counter=lambda: clock))
+    with ExitStack() as stack:
+        snapshot.attach(stack)
+        for clock, update in ((11.9, 1), (12.1, 1), (12.4, 2), (13.0, 3)):
+            owner.record_step(
+                session,
+                dict(
+                    update=update,
+                    physical_steps=8,
+                    imagined_steps=12 * update,
+                    wm_updates=4 * update,
+                ),
+                final=False,
+            )
+    assert recorded == [1, 1, 2, 3]
+    assert exports == [tmp_path / "timed.pt"]
+    assert snapshot.result["update"] == 2
+    assert snapshot.result["elapsed_s"] == pytest.approx(2.4)
+    assert snapshot.result["wm_updates"] == 8

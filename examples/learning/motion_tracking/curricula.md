@@ -284,7 +284,8 @@ checkpoint rankings.
 Use the same G1 motion frames, clip boundaries, order and mirror pairs for
 each implementation. Check the content digest and frame count. The
 [prepared corpus](../../data_pipeline/motion/README.md#bones-seed-sources)
-has 129,514 clips and 47,334,592 frames at 50 Hz. Separate the timed run from
+has 129,514 clips. Record the exact 50 Hz frame count and content digest, since
+resampling and boundary rounding can change the count. Separate the timed run from
 profiling. The profiler starts a fresh run from the saved configuration.
 
 ```bash
@@ -315,6 +316,39 @@ or skipped steps. Include the 32 physical prefill steps in interaction counts.
 Report in-library completion and the mean fraction survived per clip from
 frame zero. Compare policies with different action priors using physical errors.
 
+### Comparing equal time and equal updates
+
+To score two policies from one training trajectory, pass the reference
+training time to the profiler. This example uses a 102.403482 s reference
+clock. Replace that value with the reference run on the comparison device.
+
+```bash
+run=outputs/g1-v6-seed-0
+python -m scripts.benchmark.learning.motion_tracking --config "$out/configs/train.json" \
+  --corpus "$bank" --seed 0 --warmup 700 --repeats 100 --updates 1150 \
+  --snapshot-seconds 102.403482 --output "$run"
+for policy in timed last; do
+  python "$ex/evaluate.py" "$run/$policy.pt" --num-envs 4096 \
+    --output "$run/$policy-physical.json"
+done
+```
+
+The profiler starts this clock immediately before prefill and includes
+online logging. It writes `timed.pt` at the first completed policy update at
+or past the requested duration. Inspect `profile.json` → `timed_policy`
+for the actual seconds, update count, sample counts and snapshot write
+duration. A null result means the run ended before reaching the duration.
+The run continues through `--updates` and writes `last.pt`. Keep snapshot
+I/O outside the measured profile window. The training CLI's
+`--max-wall-seconds` includes startup and export, so its budget has a
+different origin. Repeat each comparison with the same seeds and start
+the physical scorer from frame zero on the same library.
+
+In `profile.json`, `physics`, `reset`, `transition` and `policy_observation`
+are nested in collection. `leg_project` is part of reset. Sum the raw
+samples per stage and divide by the policy update count for per-update
+latency. A stage mean is time per call. Avoid adding nested times twice.
+
 ### Isolating speed and tracking quality
 
 Keep the corpus, deployment, seed and warmup window constant. Record the
@@ -331,6 +365,20 @@ Upstream uses its own simulator stack.
   checks the result before policy learning. `workflow.task_options.masked_reset`
   pads the read-only calculation of up to 256 reset observations. Physics
   writes, noise and curriculum sampling use only the actual reset indices.
+  Body features are refreshed at the actual reset batch size. When enabled,
+  leg projection computes positions only and uses a separate
+  graph for each small active batch size, keeping the positive and negative
+  probes separate to preserve rounding. Larger batches run eagerly.
+* The environment and kinematic model request fused FP32 Warp propagation
+  on supported CUDA batches. Eligible revolute trees use link levels derived
+  from the URDF. The generic Torch path handles unsupported shapes, prismatic
+  joints, compilation and higher derivatives. For very large batches, a short
+  matrix-product tail can use a different reduction order. The implementation
+  sends the affected samples through Torch and preserves their gradients.
+  CUDA gradient accumulation follows Torch's indexed additions, including
+  subnormal handling at scatter boundaries. Deterministic-algorithm mode
+  uses Torch. Recheck joint, velocity and root gradients after a change of
+  GPU architecture or math libraries, including near-zero loss gradients.
 * `actor_geometry: step` scores each transition. For structured dynamics with
   `compile_mode: null`, `batched` combines geometry, reward, termination
   and critic features across the horizon. `compiled` also compiles that region.

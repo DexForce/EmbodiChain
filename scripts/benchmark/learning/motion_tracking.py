@@ -26,6 +26,7 @@ import argparse
 from collections import defaultdict
 from contextlib import ExitStack
 import json
+import math
 from pathlib import Path
 import statistics
 import time
@@ -43,6 +44,10 @@ from embodichain.extensions.tasks.locomotion.tracking._training.learning.online 
 from embodichain.extensions.tasks.locomotion.tracking._training.session import (
     TrackingSession,
 )
+from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
+    MotionTrackingEnv,
+)
+from embodichain.extensions.tasks.locomotion.tracking._start_state import LegSeparator
 from embodichain.extensions.tasks.locomotion.tracking.workflow import train
 from embodichain.learning.rl.algo.apg import APG
 from embodichain.learning.rl.algo.apg_actor_critic import APGActorCritic
@@ -65,7 +70,13 @@ class _Window:
         call = getattr(owner, name)
 
         def timed(instance: Any, *args: Any, **kwargs: Any) -> Any:
-            if self.start is None or self.wall is not None:
+            # A nested transition may be the body of a compiled full graph.
+            # Exclude Python timing and the mutable window state from its guards.
+            if (
+                torch.compiler.is_compiling()
+                or self.start is None
+                or self.wall is not None
+            ):
                 return call(instance, *args, **kwargs)
             begin = torch.cuda.Event(enable_timing=True)
             end = torch.cuda.Event(enable_timing=True)
@@ -95,6 +106,16 @@ class _Window:
 
         stack.enter_context(patch.object(TrackingSession, "update", iteration))
         self.watch(stack, TrackingSession, "collect", "collection")
+        # Nested events explain collection cost, including sparse resets.
+        # Their samples are per call and must not be added to collection.
+        for method, label in (
+            ("_advance_physics", "physics"),
+            ("_initialize_episode", "reset"),
+            ("policy_observation", "policy_observation"),
+            ("_compute_transition", "transition"),
+        ):
+            self.watch(stack, MotionTrackingEnv, method, label)
+        self.watch(stack, LegSeparator, "project", "leg_project")
         self.watch(stack, TrackingCollector, "prefetch", "prefetch")
         self.watch(stack, TrackingUpdates, "update_model", "fit")
         self.watch(stack, TrackingUpdates, "update_policy", "policy")
@@ -163,6 +184,42 @@ class _Window:
         )
 
 
+class _TimedPolicy:
+    """Snapshot once at the first completed policy update crossing the training budget."""
+
+    def __init__(self, seconds: float) -> None:
+        self.seconds = seconds
+        self.last_update = 0
+        self.result: dict[str, float | int] | None = None
+
+    def attach(self, stack: ExitStack) -> None:
+        record = TrackingSession.record_step
+
+        def observe(
+            session: TrackingSession, row: dict, *args: Any, **kwargs: Any
+        ) -> None:
+            record(session, row, *args, **kwargs)
+            if self.result is not None or row["update"] == self.last_update:
+                return
+            self.last_update = row["update"]
+            # Recording the scalar loss already synchronizes the learner.
+            now = time.perf_counter()
+            elapsed = now - session.log.run_start
+            if elapsed >= self.seconds:
+                session.save_policy(session.output / "timed.pt")
+                self.result = dict(
+                    budget_s=self.seconds,
+                    elapsed_s=elapsed,
+                    export_s=time.perf_counter() - now,
+                    update=row["update"],
+                    physical_steps=row["physical_steps"],
+                    imagined_steps=row["imagined_steps"],
+                    wm_updates=row["wm_updates"],
+                )
+
+        stack.enter_context(patch.object(TrackingSession, "record_step", observe))
+
+
 def main() -> None:
     """Profile a throwaway online run using the production training entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -171,6 +228,17 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--warmup", type=int, default=70)
     parser.add_argument("--repeats", type=int, default=100)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument(
+        "--updates",
+        type=int,
+        help="Optional full training budget including the measured window.",
+    )
+    parser.add_argument(
+        "--snapshot-seconds",
+        type=float,
+        help="Export timed.pt after this many seconds from prefill, keeping the update budget.",
+    )
     parser.add_argument(
         "--fixed-fit-schedule",
         action="store_true",
@@ -186,8 +254,20 @@ def main() -> None:
         if not flow.get("wm_switch_cycle"):
             flow.pop("wm_batches_after_switch", None)
     window = _Window(args.warmup, args.repeats)
+    minimum = window.last + int(recipe["workflow"].get("lagged_actor", False))
+    if args.updates is not None and args.updates < minimum:
+        parser.error(
+            f"At least {minimum} updates are needed to complete the requested window"
+        )
+    timed = None
+    if args.snapshot_seconds is not None:
+        if not math.isfinite(args.snapshot_seconds) or args.snapshot_seconds <= 0:
+            parser.error("Expected a positive, finite snapshot budget")
+        timed = _TimedPolicy(args.snapshot_seconds)
     with ExitStack() as stack:
         window.attach(stack)
+        if timed:
+            timed.attach(stack)
         result = train(
             recipe,
             config_path=args.config,
@@ -195,11 +275,14 @@ def main() -> None:
             corpus=args.corpus,
             # Keep the final measured cycle in steady state. The drain
             # cycle is outside both the wall timer and the CUDA events.
-            updates=window.last + int(recipe["workflow"].get("lagged_actor", False)),
+            updates=args.updates or minimum,
+            seed=args.seed,
             evaluate_final=False,
         )
     report = window.report()
     report["execution"] = result["execution"]
+    if timed:
+        report["timed_policy"] = timed.result
     (args.output / "profile.json").write_text(
         json.dumps(report, indent=2, allow_nan=False) + "\n"
     )

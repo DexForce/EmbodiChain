@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -178,14 +179,18 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
     from embodichain.compute.kinematics import TreeKinematics
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
     from embodichain.extensions.tasks.locomotion.tracking._task import (
+        MotionTrackingCfg,
         MotionTrackingTask,
     )
     from embodichain.extensions.tasks.locomotion.tracking.motion_tracking import (
         MotionTrackingEnv,
     )
-    from embodichain.utils.cuda_graph import CUDAGraphCallable
 
     class Env(SimpleNamespace):
+        _actor_cache = None
+        _capture_reset_graph = MotionTrackingEnv._capture_reset_graph
+        _padded_reset_rows = MotionTrackingEnv._padded_reset_rows
+        policy_observation = MotionTrackingEnv.policy_observation
         _reset_rows = MotionTrackingEnv._reset_rows
         _reset_views = MotionTrackingEnv._reset_views
         _refresh = MotionTrackingEnv._refresh
@@ -200,6 +205,7 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
         kin.position_limits,
         torch.ones(7, device=device),
         ["link6", "base"],
+        MotionTrackingCfg(actor_body_errors=True),
         reference_orientation_history=True,
     )
     pos = torch.zeros(12, 14)
@@ -240,24 +246,30 @@ def test_sparse_reset_padding_keeps_other_worlds_and_random_stream(device):
             get_generator=lambda _: gen,
             device=motion.device,
         )
-        if padded:
-            env._reset_graph = (
-                CUDAGraphCallable(
-                    env._reset_views,
-                    device=motion.device,
-                    warmup_steps=1,
-                    use_capture_guards=False,
-                    isolated_workspace=True,
-                )
-                if device == "cuda"
-                else env._reset_views
-            )
+        if padded and device == "cuda":
+            env._capture_reset_graph(ids[:4], measured)
+        elif padded:
+            env._reset_task = task
+            env._reset_heading = task.cfg.reference_heading_preview
+            env._reset_graph = env._reset_views
+        policies = []
         for rows in (ids, ids[[5, 2]], ids[:1], ids[[1, 3, 4]]):
             env.motion_frame.add_(1)
             env._refresh(rows, state=measured, reset_history=True)
+            # A restored history can differ from the initial reset view.
+            env._history[rows, -1, 0] += 0.25
+            policies.append(env.policy_observation())
+        # A different task can have the same tensor widths. Refill the
+        # actor cache, then patch a row that must use the new rest pose.
+        env.task = copy(task)
+        env.task.resting_position = task.resting_position + 0.25
+        env.policy_observation()
+        env._refresh(ids[:1], state=measured, reset_history=True)
+        policies.append(env.policy_observation())
         if padded and device == "cuda":
             assert env._reset_graph.is_captured
         return (
+            policies,
             env._history,
             env.clean_history,
             env._goal,

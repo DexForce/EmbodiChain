@@ -308,7 +308,7 @@ def test_split_window_compilation_matches_weighted_structured_gradients() -> Non
     state = torch.zeros(2, model.state_dim)
     state[:, 3:12] = torch.eye(3).flatten()
     actions = torch.randn(2, 3, 1, requires_grad=True)
-    contexts = torch.randn_like(actions)
+    contexts = torch.randn_like(actions, requires_grad=True)
     target = state[:, None].repeat(1, 3, 1)
     target[:, :, 18] = torch.randn(2, 3) * 0.1
     target[:, :, 0] = 0.02
@@ -317,8 +317,14 @@ def test_split_window_compilation_matches_weighted_structured_gradients() -> Non
     objective = RobotWorldModelObjective(
         None, temporal_reduction="sum", error_weights=tuple(weights.tolist())
     )
-    reference = objective._complete_loss(
-        model, state, actions, contexts, target, weights=weights
+    # Index one step at a time to independently verify packed window gradients.
+    frames = []
+    current = state
+    for index in range(actions.shape[1]):
+        current = model(current, actions[:, index], contexts[:, index])
+        frames.append(current)
+    reference = objective._window_loss(
+        model, torch.stack(frames, 1).flatten(0, 1), None, target, weights
     )
     predict = torch.compile(
         objective._predict_window, backend="aot_eager", fullgraph=True, dynamic=False
@@ -329,9 +335,10 @@ def test_split_window_compilation_matches_weighted_structured_gradients() -> Non
     predicted, positions = predict(model, state, actions, contexts)
     actual = score(model, predicted, positions, target, weights)
     torch.testing.assert_close(actual, reference)
-    parameters = (actions, *model.parameters())
+    parameters = (actions, contexts, *model.parameters())
     expected = torch.autograd.grad(reference[0], parameters)
     assert expected[0][:, 0].abs().sum() > 0
+    assert expected[1][:, 0].abs().sum() > 0
     torch.testing.assert_close(torch.autograd.grad(actual[0], parameters), expected)
 
 

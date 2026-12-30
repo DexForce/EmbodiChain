@@ -237,7 +237,9 @@ class KinematicWorldModel(nn.Module):
 
     def _geometry(self, device: torch.device) -> tuple[TreeKinematics, torch.Tensor]:
         if device not in self._trees:
-            tree = TreeKinematics(self.urdf, self.cfg.joint_names, device=device)
+            tree = TreeKinematics(
+                self.urdf, self.cfg.joint_names, device=device, use_warp=True
+            )
             self._trees[device] = tree, tree.link_indices(tree.moving_link_names[1:])
         return self._trees[device]
 

@@ -349,6 +349,18 @@ model fits. Check the counters, invalid transitions and skipped updates in
 ``result.json``. Each collection advances 4,096 worlds. Count the 32 prefill
 steps separately from online collections.
 
+To score a policy at a reference training time as well as at the final
+update, add ``--updates 1150 --snapshot-seconds 102.4 --seed 0`` to the
+profiler command. Substitute the measured reference seconds. The snapshot
+clock starts before prefill, includes online logs and excludes setup.
+The profiler writes ``timed.pt`` at the first policy update reaching that
+duration and continues to ``last.pt``. Check ``timed_policy`` in
+``profile.json`` for the actual elapsed time and step counts. It is null
+if the run ended early. Evaluate both files with the same settings.
+Keep the snapshot outside the profile window so its write time does not
+affect the throughput measurement. Physics and reset events are nested in
+collection, and leg projection is nested in reset.
+
 Screening and physical evaluation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

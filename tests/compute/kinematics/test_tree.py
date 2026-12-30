@@ -116,18 +116,22 @@ def test_selected_link_origins_preserve_order_and_gradients(joint_type: str) -> 
     )
 
 
-@pytest.mark.parametrize("joint_type", ["revolute", "prismatic"])
-def test_moving_origins_preserve_local_velocity_and_input_gradients(
-    joint_type: str,
-) -> None:
-    """A moving descendant across a fixed spacer must retain its parent's twist."""
-    urdf = URDF.replace("prismatic", joint_type).replace(
+def _spacer_urdf(joint_type: str) -> str:
+    return URDF.replace("prismatic", joint_type).replace(
         "</robot>",
         """<link name="finger"/>
         <joint name="bend" type="revolute"><parent link="tip"/><child link="finger"/>
         <origin xyz="0 1 0"/><axis xyz="1 0 0"/><limit lower="-2" upper="2"/></joint>
         </robot>""",
     )
+
+
+@pytest.mark.parametrize("joint_type", ["revolute", "prismatic"])
+def test_moving_origins_preserve_local_velocity_and_input_gradients(
+    joint_type: str,
+) -> None:
+    """A moving descendant across a fixed spacer must retain its parent's twist."""
+    urdf = _spacer_urdf(joint_type)
     tree = TreeKinematics(urdf, ("slide", "bend", "hinge"), dtype=torch.float64)
     generator = torch.Generator().manual_seed(46)
     inputs = tuple(
@@ -153,4 +157,168 @@ def test_moving_origins_preserve_local_velocity_and_input_gradients(
     assert all(g.abs().sum() > 0 for g in gradients)
     torch.testing.assert_close(
         gradients, torch.autograd.grad(expected, inputs, weights), rtol=0, atol=0
+    )
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("world", [False, True])
+def test_fused_tree_matches_torch_states_and_derivatives(
+    device: str, world: bool
+) -> None:
+    """Include a pruned fixed leaf, strided states and a shared root input."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    pytest.importorskip("warp")
+    from embodichain.compute.kinematics._warp.tree import WarpTree
+
+    urdf = _spacer_urdf("revolute").replace(
+        "</robot>",
+        """<link name="sensor"/>
+        <joint name="mount" type="fixed"><parent link="finger"/><child link="sensor"/>
+        <origin xyz=".3 -.5 .2" rpy=".3 -.4 .5"/></joint></robot>""",
+    )
+    tree = TreeKinematics(
+        urdf, ("slide", "bend", "hinge"), device=device, use_warp=True
+    )
+    generator = torch.Generator().manual_seed(19)
+    # Exercise the same kernels on CPU-only CI. CUDA exercises public dispatch.
+    batch = 512 if device == "cuda" else 8
+
+    def state(*dims):
+        x = torch.randn(batch, 2, *dims, generator=generator).to(device)
+        return x.transpose(0, 1).requires_grad_()
+
+    inputs = (state(3), state(3), state(3))
+    if world:
+        inputs += (state(3), state(3, 3))
+
+    def run(model, args):
+        q, dq, gyro, *root = args
+        if not world:
+            return model.moving_origins(q, dq, gyro)
+        p, r = root
+        result = model.evaluate(p, r, q, p, gyro, dq)
+        return (
+            result.position,
+            result.rotation,
+            result.linear_velocity,
+            result.angular_velocity,
+        )
+
+    # Keep the same batch shape and gradient reduction order in the reference.
+    reference = TreeKinematics(urdf, tree.joint_names, device=device, use_warp=False)
+    expected = run(reference, inputs)
+    with torch.inference_mode():
+        fused = tree if device == "cuda" else WarpTree(tree, world=world)
+        torch.testing.assert_close(run(fused, inputs), expected)
+    actual = run(fused, inputs)
+    torch.testing.assert_close(actual, expected)
+    weights = tuple(
+        torch.randn(x.shape, generator=generator).to(device) for x in expected
+    )
+
+    def derivatives(outputs):
+        vjp = torch.autograd.grad(outputs, inputs, weights, retain_graph=True)
+        # Pose-only supervision must leave unrelated input gradients unset.
+        pose = outputs[1 if world else 0]
+        pose_vjp = torch.autograd.grad(
+            pose.sum(), inputs, retain_graph=True, allow_unused=True
+        )
+        # Differentiate FK itself with a constant velocity cotangent. This
+        # isolates its Hessian from the outer loss's Gauss-Newton term.
+        index = 2 if world else 1
+        grad = torch.autograd.grad(
+            outputs[index], inputs, weights[index], create_graph=True, retain_graph=True
+        )
+        curvature = torch.autograd.grad(
+            sum(g.sum() for g in grad), inputs, allow_unused=True, retain_graph=True
+        )
+        return vjp, pose_vjp, grad, curvature
+
+    # A long-horizon loss produces tiny adjoints. CUDA scatter has different
+    # subnormal behavior from ordinary register addition, even for one child.
+    tiny = tuple(w * 1.0e-37 for w in weights)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, inputs, tiny, retain_graph=True),
+        torch.autograd.grad(expected, inputs, tiny, retain_graph=True),
+        rtol=0,
+        atol=0,
+    )
+
+    # Rollout velocities may be constants recorded in inference mode. Request
+    # multiple VJPs after the ordinary forward pass, without building a Hessian.
+    with torch.inference_mode():
+        recorded = inputs[1].contiguous()
+    mixed = run(fused, (inputs[0], recorded, *inputs[2:]))
+    live = (inputs[0], *inputs[2:])
+    seeds = tuple(torch.stack((w, w.flip(0))) for w in weights)
+
+    def batched(outputs):
+        return torch.autograd.grad(
+            outputs, live, seeds, is_grads_batched=True, retain_graph=True
+        )
+
+    torch.testing.assert_close(batched(mixed), batched(expected))
+    torch.testing.assert_close(derivatives(actual), derivatives(expected))
+
+    def quadratic_hvp(outputs, variables=inputs):
+        velocity = outputs[2 if world else 1]
+        grad = torch.autograd.grad(
+            velocity.square().sum(), variables, create_graph=True
+        )
+        return torch.autograd.grad(sum(g.sum() for g in grad), variables)
+
+    # For a nonlinear cotangent the two terms accumulate at different
+    # points of the graph. Check each tensor against a double-precision
+    # reference, including contributions that cancel at individual entries.
+    double = TreeKinematics(urdf, tree.joint_names, device=device, dtype=torch.float64)
+    variables = tuple(x.double() for x in inputs)
+    target = quadratic_hvp(run(double, variables), variables)
+    for reference_value, value, exact in zip(
+        quadratic_hvp(expected), quadratic_hvp(actual), target, strict=True
+    ):
+        reference_error = (reference_value - exact).norm()
+        error = (value - exact).norm()
+        rounding = torch.finfo(value.dtype).eps * exact.norm()
+        assert error <= reference_error + rounding
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+@pytest.mark.parametrize("world", [False, True])
+def test_fused_tree_preserves_large_strided_batch_and_tail(
+    device: str, world: bool
+) -> None:
+    """A 256 by 256 rollout crosses the small-GEMM boundary by one sample."""
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable")
+    pytest.importorskip("warp")
+    from embodichain.compute.kinematics._warp.tree import WarpTree
+
+    urdf = _spacer_urdf("revolute").replace(
+        'xyz="1 0 0"/>', 'xyz=".2 .1 .5" rpy=".3 -.4 .5"/>', 1
+    )
+    reference = TreeKinematics(urdf, ("slide", "bend", "hinge"), device=device)
+    tree = TreeKinematics(urdf, reference.joint_names, device=device, use_warp=True)
+    fused = tree if device == "cuda" else WarpTree(tree, world=world)
+    generator = torch.Generator().manual_seed(211)
+    # Select a non-contiguous window exactly as in reference motion previews.
+    states = torch.randn(256, 257, 24, generator=generator).to(device).requires_grad_()
+
+    def evaluate(model):
+        q, dq, gyro, p, r, v = states[:, 1:].split((3, 3, 3, 3, 9, 3), -1)
+        if not world:
+            return model.moving_origins(q, dq, gyro)
+        links = model.evaluate(p, r.unflatten(-1, (3, 3)), q, v, gyro, dq)
+        return tuple(vars(links).values())
+
+    expected, actual = evaluate(reference), evaluate(fused)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    weights = tuple(
+        torch.randn(x.shape, generator=generator).to(device) for x in expected
+    )
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, states, weights),
+        torch.autograd.grad(expected, states, weights),
+        rtol=0,
+        atol=0,
     )

@@ -321,7 +321,11 @@ def test_velocity_prior_and_privileged_goal_do_not_leak_root_xy() -> None:
     torch.testing.assert_close(critic[:, -3:], -offset)
 
 
-def test_initial_separation_preserves_clear_rows_and_unrelated_joints():
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.gpu)])
+def test_initial_separation_preserves_clear_rows_and_unrelated_joints(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA unavailable")
+
     from embodichain.extensions.tasks.locomotion.tracking._start_state import (
         LegSeparator,
     )
@@ -331,7 +335,9 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints():
         parts.append(
             f'<link name="{name}"/><joint name="{name}" type="prismatic"><parent link="body"/><child link="{name}"/><axis xyz="1 0 0"/><limit lower="-1" upper="1"/></joint>'
         )
-    kin = TreeKinematics("".join(parts) + "</robot>", ["unrelated", "beta", "alpha"])
+    kin = TreeKinematics(
+        "".join(parts) + "</robot>", ["unrelated", "beta", "alpha"], device=device
+    )
     profile = SimpleNamespace(
         tracked_links=("beta", "alpha"),
         clearance={
@@ -340,7 +346,9 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints():
         },
     )
     separator = LegSeparator(kin, profile, 0.01)
-    q = torch.tensor([[0.23, -0.04, 0.04], [0.18, -0.08, 0.08], [0.34, 0.0, 0.0]])
+    q = torch.tensor(
+        [[0.23, -0.04, 0.04], [0.18, -0.08, 0.08], [0.34, 0.0, 0.0]], device=device
+    )
     original = q.clone()
     with torch.inference_mode():
         result = separator.project(q)
@@ -348,8 +356,24 @@ def test_initial_separation_preserves_clear_rows_and_unrelated_joints():
     assert torch.equal(result[:, 0], q[:, 0])
     assert ((result[:, 1] - result[:, 2]).abs() >= 0.11).all()
     torch.testing.assert_close(
-        result[0, 1:], torch.tensor([-0.056, 0.056]), atol=1e-5, rtol=0.0
+        result[0, 1:], q.new_tensor([-0.056, 0.056]), atol=1e-5, rtol=0.0
     )
+    if device == "cuda":
+        replay = LegSeparator(kin, profile, 0.01)
+        replay.capture()
+        # Alternate sparse resets and eager overflow, including an all-clear
+        # batch. A later replay must not overwrite earlier returned values.
+        batches = (
+            q,
+            q[1:2],
+            q[-1:],
+            *(q[:1].repeat(n, 1) for n in (3, 4, 7, 8, 9)),
+            q.flip(0),
+        )
+        with torch.inference_mode():
+            expected = [separator.project(batch) for batch in batches]
+            actual = [replay.project(batch) for batch in batches]
+        torch.testing.assert_close(actual, expected, atol=0, rtol=0)
 
 
 def test_tracking_diagnostics_distinguish_alignment_and_failure_conditions():

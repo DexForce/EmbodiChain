@@ -131,7 +131,9 @@ class MotionTrackingEnv(EmbodiedEnv):
             raise ValueError(
                 "Motion frequency differs from environment control frequency"
             )
-        self.kin = TreeKinematics(self.urdf, self.names, device=self.device)
+        self.kin = TreeKinematics(
+            self.urdf, self.names, device=self.device, use_warp=True
+        )
         limits = self.kin.position_limits
         mid = limits.mean(-1)
         half = (limits[:, 1] - limits[:, 0]) * 0.45
@@ -141,6 +143,11 @@ class MotionTrackingEnv(EmbodiedEnv):
         self.scale = torch.tensor(
             self.profile.scale, device=self.device, dtype=torch.float32
         )
+        if options.reset_noise:
+            self._pose_noise = self.rest.new_tensor([0.05, 0.05, 0.01, 0.1, 0.1, 0.2])
+            self._velocity_noise = self.rest.new_tensor(
+                [0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
+            )
         self._separator = None
         if options.start_gap:
             self._separator = LegSeparator(self.kin, self.profile, options.start_gap)
@@ -304,20 +311,38 @@ class MotionTrackingEnv(EmbodiedEnv):
         self.nominal_friction = self._friction[0, 0].clone()
         rows = torch.arange(self.num_envs, device=self.device)
         if c.masked_reset and self.device.type == "cuda":
-            # Record before any learning streams are live. This graph only
-            # computes deterministic observations, never Gym or RNG writes.
-            self._reset_slots = rows[:256]
-            self._reset_graph = CUDAGraphCallable(
-                self._reset_views,
-                device=self.device,
-                warmup_steps=1,
-                use_capture_guards=False,
-                isolated_workspace=True,
-            )
-            sample = self.read_state()
-            for _ in range(self._reset_graph.warmup_steps + 1):
-                self._reset_rows(self._reset_slots, sample)
+            # Record only deterministic reset math before the learning streams
+            # go live. Gym writes and random draws stay outside capture.
+            if self._separator is not None:
+                self._separator.capture()
+            self._capture_reset_graph(rows[:256], self.read_state())
         self._refresh(rows, reset_history=True)
+
+    def _capture_reset_graph(
+        self, slots: torch.Tensor, state: dict[str, torch.Tensor]
+    ) -> None:
+        self._reset_slots = slots
+        self._reset_task = self.task
+        self._reset_heading = self.task.cfg.reference_heading_preview
+        self._reset_graph = CUDAGraphCallable(
+            self._reset_views,
+            device=self.device,
+            warmup_steps=1,
+            use_capture_guards=False,
+            isolated_workspace=True,
+        )
+        for _ in range(self._reset_graph.warmup_steps + 1):
+            self._reset_rows(slots, state)
+
+    def _padded_reset_rows(self, ids: torch.Tensor) -> torch.Tensor | None:
+        if (
+            self._reset_graph is not None
+            and self.task is self._reset_task
+            and self.task.cfg.reference_heading_preview == self._reset_heading
+            and 0 < len(ids) <= len(self._reset_slots)
+        ):
+            return ids[self._reset_slots.clamp_max(len(ids) - 1)]
+        return None
 
     def read_state(self) -> dict[str, torch.Tensor]:
         """Return owned root-origin world state in the motion joint order."""
@@ -436,10 +461,8 @@ class MotionTrackingEnv(EmbodiedEnv):
                 * 2
                 - 1
             )
-            pose = draw(6) * state["pos"].new_tensor([0.05, 0.05, 0.01, 0.1, 0.1, 0.2])
-            velocity = draw(6) * state["pos"].new_tensor(
-                [0.5, 0.5, 0.2, 0.52, 0.52, 0.78]
-            )
+            pose = draw(6) * self._pose_noise
+            velocity = draw(6) * self._velocity_noise
             clean = course.clean_mask[ids, None] if course is not None else None
             if clean is not None:
                 pose.masked_fill_(clean, 0)
@@ -539,11 +562,9 @@ class MotionTrackingEnv(EmbodiedEnv):
     ) -> tuple[torch.Tensor, ...]:
         # Pad reads with a valid row. Trim before noise, curriculum or history
         # writes so padding cannot change random streams or touch other worlds.
-        compute = self._reset_views
-        rows = ids
-        if self._reset_graph is not None and 0 < len(ids) <= len(self._reset_slots):
-            compute = self._reset_graph
-            rows = ids[self._reset_slots.clamp_max(len(ids) - 1)]
+        padded = self._padded_reset_rows(ids)
+        rows = ids if padded is None else padded
+        compute = self._reset_views if padded is None else self._reset_graph
         views = compute(
             {key: value[rows] for key, value in state.items()},
             self.motion_frame[rows],

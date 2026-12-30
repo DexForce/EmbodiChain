@@ -736,6 +736,7 @@ class MotionModelEnv:
         goal_noise: torch.Tensor | None,
         clip: float,
         target: LocalLinks | None = None,
+        reference_goal: torch.Tensor | None = None,
     ) -> tuple:
         """Keep every actor input and its path through the dynamics recurrent."""
         bias = context[:, 1 : 1 + self.task.dof]
@@ -756,7 +757,9 @@ class MotionModelEnv:
                 clip, self.cfg.adjoint_clip_mode, predicted, history, action
             )
             state_dict = unpack_robot_state(state)
-        goal, critic_goal = self.task.goals(state_dict, reference, future)
+        goal, critic_goal = self.task.goals(
+            state_dict, reference, future, reference_goal=reference_goal
+        )
         policy_goal = goal
         if goal_noise is not None:
             offsets = len(self.task.cfg.future_offsets)
@@ -828,6 +831,7 @@ class MotionModelEnv:
         inputs: tuple,
         clip: float,
         target: LocalLinks | None = None,
+        reference_goal: torch.Tensor | None = None,
     ) -> tuple:
         """Run one differentiable decision, dynamics update and observation."""
         output = act(policy)
@@ -849,6 +853,7 @@ class MotionModelEnv:
                 goal_noise,
                 clip,
                 target,
+                reference_goal,
             ),
         )
 
@@ -866,6 +871,26 @@ class MotionModelEnv:
             raise RuntimeError(
                 "Reset before collecting another complete imagination rollout."
             )
+        # Decode intermediate heading-relative previews before recurrent work.
+        # Leave the terminal bootstrap at its usual batch size. Batched small
+        # matrix products can round the tail of a long horizon differently.
+        # Only the critic's root error depends on the predicted transform.
+        # Keep exploration draws and parameter gradients in their original order.
+        previews = None
+        if (
+            self._preview_length
+            and self.task.cfg.reference_heading_preview
+            and self.task.cfg.critic_root_error
+            and num_steps > 1
+        ):
+            current = {k: v[:, start + 1 : stop] for k, v in self._reference.items()}
+            future = {
+                k: v[:, start + 2 : stop + self._preview_length]
+                .unfold(1, self._preview_length, 1)
+                .movedim(-1, 2)
+                for k, v in self._reference.items()
+            }
+            previews = self.task.goal(current, future, position_frame=current).unbind(1)
         targets = None
         if self._pair_body_fk and num_steps > 1:
             # Only intermediate steps need a clean FK for the next model call.
@@ -904,6 +929,11 @@ class MotionModelEnv:
                     if targets is not None and index + 1 < stop
                     else None
                 ),
+                (
+                    previews[index - start]
+                    if previews is not None and index + 1 < stop
+                    else None
+                ),
             )
             predicted, self.state, self.history, carry, policy, goal, features = result
             rows.append((output, policy, goal, predicted, action, self.previous_action))
@@ -930,17 +960,21 @@ class MotionModelEnv:
             cost = self._progress_cost(predictions, refs["pos"], cost)
         context = self.context.unsqueeze(0).expand(num_steps, -1, -1).flatten(0, 1)
         critic = torch.cat((features, flat(goals), context, remaining), -1)
+        # Split once so backward joins disjoint slices in one pass.
+        rewards = reward.split(self.num_envs)
+        continuations = cont.split(self.num_envs)
+        costs = cost.split(self.num_envs) if cost is not None else None
         for i, (output, policy) in enumerate(zip(outputs, policies, strict=True)):
             section = slice(i * self.num_envs, (i + 1) * self.num_envs)
             yield output, self._result(
                 policy,
                 critic[section],
                 features[section],
-                reward[section],
+                rewards[i],
                 {k: v[section] for k, v in terms.items()},
                 hard[section],
-                cont[section],
-                None if cost is None else cost[section],
+                continuations[i],
+                None if costs is None else costs[i],
             )
 
     def capture_checkpoint_state(

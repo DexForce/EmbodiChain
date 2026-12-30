@@ -498,11 +498,20 @@ class MotionTrackingTask:
         ).flatten(-2)
 
     def goals(
-        self, state: State, reference: State, future: State
+        self,
+        state: State,
+        reference: State,
+        future: State,
+        *,
+        reference_goal: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Keep translation error observable to the critic in either preview."""
+        """Keep root error observable to the critic, even with a precomputed heading preview."""
         if self.cfg.reference_heading_preview and self.cfg.critic_root_error:
-            actor = critic = self.goal(state, future, position_frame=reference)
+            actor = critic = (
+                self.goal(state, future, position_frame=reference)
+                if reference_goal is None
+                else reference_goal
+            )
         else:
             terms = self._goal_terms(state, future)
             critic = torch.cat(

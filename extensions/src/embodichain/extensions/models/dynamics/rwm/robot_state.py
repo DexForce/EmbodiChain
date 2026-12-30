@@ -95,17 +95,10 @@ def rotation_log(matrix: torch.Tensor) -> torch.Tensor:
     """
     if matrix.shape[-2:] != (3, 3) or not matrix.is_floating_point():
         raise ValueError("rotations must be floating matrices ending in (3, 3)")
-    vector = (
-        torch.stack(
-            (
-                matrix[..., 2, 1] - matrix[..., 1, 2],
-                matrix[..., 0, 2] - matrix[..., 2, 0],
-                matrix[..., 1, 0] - matrix[..., 0, 1],
-            ),
-            -1,
-        )
-        * 0.5
-    )
+    # Read the antisymmetric part together. Separate element selections
+    # would allocate a full matrix gradient for each of the six entries.
+    _, xy, xz, yx, _, yz, zx, zy, _ = matrix.flatten(-2).unbind(-1)
+    vector = torch.stack((zy - yz, xz - zx, yx - xy), -1) * 0.5
     squared = vector.square().sum(-1, keepdim=True)
     sine = vector.norm(dim=-1, keepdim=True)
     cosine = ((matrix.diagonal(dim1=-2, dim2=-1).sum(-1, keepdim=True) - 1) / 2).clamp(
@@ -135,14 +128,10 @@ def _parts(state: torch.Tensor) -> tuple[torch.Tensor, ...]:
     if state.ndim < 1 or state.shape[-1] < 18 or (state.shape[-1] - 18) % 2:
         raise ValueError("robot state width must be 18 + 2 * num_joints")
     joints = (state.shape[-1] - 18) // 2
-    return (
-        state[..., :3],
-        state[..., 3:12].reshape(state.shape[:-1] + (3, 3)),
-        state[..., 12:15],
-        state[..., 15:18],
-        state[..., 18 : 18 + joints],
-        state[..., 18 + joints :],
-    )
+    # One split packs disjoint gradients in a single backward operation.
+    # Independent slices would each zero and add a full-width state.
+    p, r, v, w, q, qd = state.split((3, 9, 3, 3, joints, joints), -1)
+    return p, r.reshape(state.shape[:-1] + (3, 3)), v, w, q, qd
 
 
 def _body(rotation: torch.Tensor, vector: torch.Tensor) -> torch.Tensor:
