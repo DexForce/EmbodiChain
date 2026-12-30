@@ -90,6 +90,40 @@ Point `--corpus` at the LAFAN1 corpus. That schedule disables the event index
 and delayed review, uses a 125-step episode limit and switches horizon at
 200 updates. Use a different output directory.
 
+### Increase the constraint buffer
+
+A physical interval with a solver overflow is excluded from replay. For example,
+an RP1 LAFAN1 run can exceed the 500 constraint rows per environment during
+training. To try 640 rows on a new run, expand the selected
+deployment into its own file. This keeps the solver, contact model, timestep
+and robot settings intact. A resume must use the same physical configuration
+as its original run.
+
+```bash
+python - <<'PYTHON'
+from pathlib import Path
+import yaml
+from embodichain.lab.gym.utils.composition import resolve_gym_components
+
+ex = Path("examples/learning/motion_tracking")
+root = Path("extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking")
+source = root / "env.rp1.mujoco_warp.yaml"
+gym = resolve_gym_components(yaml.safe_load(source.read_text()), base_dir=root.resolve()).config
+gym["physics_config"]["solver_cfg"]["njmax"] = 640
+dst = Path("outputs/rp1-640")
+dst.mkdir(parents=True, exist_ok=False)
+(dst / "env.yaml").write_text(yaml.safe_dump(gym))
+recipe = yaml.safe_load((ex / "xmimic_v6_lafan1.yaml").read_text())
+recipe["trainer"]["gym_config"] = "env.yaml"
+(dst / "train.yaml").write_text(yaml.safe_dump(recipe))
+PYTHON
+python examples/learning/motion_tracking/train.py --config outputs/rp1-640/train.yaml \
+  --output outputs/rp1-640/run
+```
+
+Check the new run's `invalid_transitions` count and the evaluator's
+`metrics.invalid` separately. The number of rows required depends on the contacts.
+
 ### Isolate a learning component
 
 Copy the short recipe or create a recipe binding a deployment to the large

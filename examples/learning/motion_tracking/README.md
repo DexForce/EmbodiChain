@@ -5,6 +5,11 @@ references at 50 Hz. Choose a [dataset](#choose-a-dataset) independently of the 
 measured transitions and uses APG Actor-Critic to update a policy through
 differentiable model rollouts.
 
+For new XMimic training start with [XMimic v6](#xmimic-v6). Choose the short
+LAFAN1 schedule for a single robot or the [large-library schedule](curricula.md#run-xmimic-v6)
+for a prepared corpus. Use [XMimic v2](#xmimic-v2) for regression and for
+existing v2 checkpoints. The v6 actor has a different input and decoder.
+
 See [the comparison procedure](#compare-g1-h1-and-rp1) for paired timing and scoring.
 Start with runtime installation and motion preparation below. Then
 [train from scratch](#train-from-scratch) or
@@ -113,6 +118,9 @@ Gradients flow through that model. The last reference frame earns its reward
 with zero continuation. A shorter rollout within the clip can still bootstrap.
 The simulator rejects a measurement if any substep overflows a solver buffer
 or returns a nonfinite active contact. Other environments continue normally.
+Check `invalid_transitions` in the run summary. If MuJoCo Warp reports
+`nefc overflow`, use a [larger constraint buffer](curricula.md#increase-the-constraint-buffer)
+in a fresh deployment.
 
 | Robot | Newton + MuJoCo Warp (default) | Newton + DexUni | Joints |
 | --- | --- | --- | ---: |
