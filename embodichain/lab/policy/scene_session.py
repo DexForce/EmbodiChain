@@ -1493,6 +1493,7 @@ def validate_scene_spec(
                     if options is not None and options.seed is not None
                     else (spec.runtime.default_seed or 0)
                 ),
+                scene_seed=options.seed if options is not None else None,
                 candidate_count=4,
                 params=effective_params or None,
                 physics_backend=effective_backend,

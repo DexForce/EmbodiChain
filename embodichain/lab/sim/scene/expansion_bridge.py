@@ -174,6 +174,7 @@ def prepare_scene_expansion(
     *,
     preset_id: str | None = None,
     seed: int = 0,
+    scene_seed: int | None = None,
     candidate_count: int = 8,
     params: Mapping[str, Any] | None = None,
     physics_backend: str | None = None,
@@ -187,12 +188,19 @@ def prepare_scene_expansion(
         scene: Registered scene ID or :class:`SceneSpec`.
         preset_id: Expansion preset ID from ``spec.expansion_presets``. When
             omitted, selects the first declared preset.
-        seed: Deterministic sampling seed.
+        seed: Deterministic variant-sampling seed.
+        scene_seed: Optional explicit scene-build seed forwarded to
+            :class:`SceneBuildOptions`. Defaults to ``None`` so provider-level
+            parameter seeds (such as ``params["seed"]`` or ``params["layout_seed"]``)
+            match :func:`resolve_scene_for_gym` instead of being overridden by
+            the expansion sampling ``seed``.
         candidate_count: Number of bounded scene variants to generate.
         params: Optional validated scene parameter overrides.
         physics_backend: Optional target physics backend.
         data_root: Optional data cache root.
         offline: Disable asset downloads when ``True``.
+        deployment: Optional robot deployment poses attached to emitted
+            :class:`JointSceneCandidate` instances.
 
     Returns:
         :class:`SceneExpansionBundle` wrapping a :class:`FixedSceneCandidateSource`
@@ -234,14 +242,14 @@ def prepare_scene_expansion(
 
     options = SceneBuildOptions(
         physics_backend=physics_backend or spec.runtime.default_physics_backend,
-        seed=seed,
+        seed=scene_seed,
         params=resolved_params,
         include_presentation=False,
         needs_rendering=False,
     )
     fingerprint = spec.fingerprint(
         params=resolved_params,
-        seed=seed,
+        seed=scene_seed,
         physics_backend=options.physics_backend,
     )
 

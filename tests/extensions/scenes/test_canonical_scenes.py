@@ -403,6 +403,44 @@ def test_locomotion_zero_obstacle_oriented_footprint_and_ground_plane_export(
             assert ymin <= g_pos[1] <= ymax
             assert g_pos[:2] == pytest.approx((0.0, 0.0), abs=1e-5)
 
+    # Rough heightfield expansion with params.seed=314 must sample obstacle Z on
+    # Gym's seed-314 terrain rather than rebuilding terrain with expansion seed=0.
+    from embodichain.compute.geometry.terrain import sample_heightfield_elevation
+
+    rough_params = {"terrain_type": "rough_heightfield", "seed": 314}
+    rough_gym = resolve_scene_for_gym(
+        "locomotion-terrain-course",
+        physics_backend="newton",
+        params=rough_params,
+        offline=True,
+    )
+    rough_td = rough_gym.terrain_data
+    assert rough_td is not None and rough_td.heightfield is not None
+    rough_bundle = prepare_scene_expansion(
+        "locomotion-terrain-course",
+        preset_id="obstacle_corridor",
+        seed=0,
+        candidate_count=4,
+        params=rough_params,
+        offline=True,
+    )
+    x_orig = float(rough_td.vertices[:, 0].min())
+    y_orig = float(rough_td.vertices[:, 1].min())
+    for variant in rough_bundle.candidate_source:
+        for change in variant.pose_changes:
+            ox = float(change.arena_pose[0][3])
+            oy = float(change.arena_pose[1][3])
+            oz = float(change.arena_pose[2][3])
+            ground_z = sample_heightfield_elevation(
+                rough_td.heightfield,
+                x=ox,
+                y=oy,
+                x_origin=x_orig,
+                y_origin=y_orig,
+                horizontal_scale=0.25,
+            )
+            assert oz == pytest.approx(ground_z + 0.21, abs=1e-5)
+
     # Reopened stepping_stones export preserves enable_ground_plane=False.
     stepping_dir = provider.export_editable_gensim(
         spec,
