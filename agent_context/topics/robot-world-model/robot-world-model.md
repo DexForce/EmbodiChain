@@ -86,7 +86,7 @@ a held-out split support independent evaluation.
 Carry the resolved corpus alongside the gym configuration. Independent evaluation verifies both motion identities and the saved candidate and split fingerprint before scoring without LAFAN1 anchors. Group results by `MotionSplit.sources`.
 
 `embodichain.extensions.models.policy.motion_tracking` owns the goal encoder/decoder actor
-and scalar critic. The official task's `tracking/motion_model.py` composes shared
+and scalar or histogram critic. The official task's `tracking/motion_model.py` composes shared
 FK, reference queries and reward/continuation rules into a tensor-only environment.
 Replay starts include clean history, previous actions, physical context and frame
 progress. Clip suffixes use validity masks; a complete horizon retains gradients
@@ -101,7 +101,11 @@ See [differentiable environments](../differentiable-env/differentiable-env.md).
 G1, H1 and RP1 use `MotionTrackingTask.goals` during collection and imagination.
 With `env.extensions.motion_tracking.reference_displacement` enabled (default),
 the actor sees future displacements in the current reference frame and
-orientations relative to the robot. Only the critic goal uses measured XYZ.
+orientations relative to the robot. A heading preview expresses both in the
+reference heading frame. Only the critic goal uses measured XYZ. For
+`actor_body_errors`, `MotionTrackingTask.actor_features` derives local
+link errors from measured history and the first preview frame. Keep clean
+world-model features separate, including when batching both FK calls.
 Self-contained checkpoints bind the policy to the observation settings and
 deployment. Training and evaluation require the saved identity, configuration
 and policy. Under `env.extensions.motion_tracking.task`, `future_offsets` and
@@ -167,6 +171,13 @@ Under `compile_mode: null`,
 `policy_cuda_graph` captures the complete imagination and backward pass in
 `learning/rl/bptt.py` and minibatch fits in `apg_actor_critic.py`.
 Keep start sampling, finite checks and SOAP basis changes outside capture.
+`xmimic_v6` enables local dynamics, signed network projection, a 32-bin
+critic, NorMuon and an update-based EMA. `_risk.py` indexes training
+events for delayed physical rechecks. The short LAFAN1 recipe disables
+the event index. `MotionModelEnv.prepare_differentiable_rollout` chooses
+the horizon and batch from the restored rollout index. Invalidate graph
+buffers on either shape change. Do not infer the optimizer, observation
+layout or checkpoint schema from the preset name.
 Use `optimizer_cuda_graph` independently for regular SOAP updates.
 See the [model-based training guide](../../../docs/source/overview/rl/model_based.md#cuda-graph-replay-for-online-world-model-fitting).
 

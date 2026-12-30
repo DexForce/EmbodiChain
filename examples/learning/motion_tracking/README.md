@@ -364,12 +364,20 @@ three displacement values.
 | RP1 SuperMimic and PPO | 900 | 710 | 1,610 |
 | RP1 BlinkMimic and XMimic v2 | 960 | 710 | 1,670 |
 
+For XMimic v6, append 16 local features per movable link to the compact
+input. The resulting G1, H1 and RP1 widths are 2,184, 2,316 and 2,118.
+The first three preview frames also feed the decoder directly, reusing
+existing columns. The added features compare local link positions, velocities,
+relative heights and floor proximity from encoder/IMU history with the first
+reference target. Measured base XYZ is unavailable to this path. The critic
+may use the root error during training.
+
 The extra 60 values in the compact presets’ history describe relative reference
 orientation over ten frames.
 The critic receives the future position relative to the robot. World-model
 training, rewards and evaluation continue to use the full state.
 
-The evaluator reads the observation mode saved during training. BlinkMimic, XMimic v2 and MimicNow
+The evaluator reads the observation mode saved during training. BlinkMimic, XMimic v2, XMimic v6 and MimicNow
 select the EMA actor from `latest.pt` after the first successful
 policy update. Set `workflow.method.ema.evaluation: live` to score the live actor.
 Numbered snapshots and `last.pt` store that actor directly. The published
@@ -449,10 +457,43 @@ prefers windows with a tilted reference within the next second, bounded by
 clip ends. It schedules 18,000 policy updates and 90,000 world-model updates.
 Adaptive physical resets follow the EC sampler. See [license](xmimic-v2.LICENSE).
 
+#### XMimic v6
+
+The [single-GPU method](https://github.com/nico-bohlinger/xmimic/tree/63858b80f0a8e9a988a6a5afd7a9fd75ddf196bb)
+uses the existing tracking task, APG trainer and physical evaluator. For the
+40 LAFAN1 clips, run from the checkout root after preparing the robot assets.
+
+```bash
+ex=examples/learning/motion_tracking
+out=outputs/g1-v6-lafan1
+python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --seed 0 --output "$out"
+python "$ex/evaluate.py" "$out/last.pt" --start-gap 0 --output "$out/physical.json"
+```
+
+For H1 or RP1 change only `trainer.gym_config` to the corresponding deployment.
+The [large-library agent](curricula.md#run-xmimic-v6) enables full self-contact,
+initial leg separation and event sampling. Both recipes collect 32 prefill steps,
+use 4,096 physical environments, and fit four batches of 1,024 eight-step
+windows per update. Compare update counts separately from the physical step
+count accepted by `--iterations`.
+
+| Recipe | Online collections | Actor updates | WM updates | Change after | Imagination length × batch |
+| --- | ---: | ---: | ---: | ---: | --- |
+| LAFAN1 | 1,981 | 600 | 2,400 | 200 updates | 32 × 1,024 → 64 × 1,024 |
+| Large library | 3,796 | 1,150 | 4,600 | 650 updates | 32 × 2,048 → 64 × 1,024 |
+
+This is an EmbodiChain implementation of the learning components. It uses
+robot-configured movable link origins in place of G1-specific sample points,
+physical clearance primitives, and rolling rechecks. The actor preconditions
+the first matrix of each network. Upstream uses a different simulation and
+kernel stack. Its published timing and success rates do not carry over.
+See the [component and evaluation notes](curricula.md#run-xmimic-v6)
+and [XMimic license](xmimic-v2.LICENSE).
+
 ### Train with a motion curriculum
 
 The original `blinkmimic` preset still selects first-generation BlinkMimic.
-Use `mimicnow` or `blinkmimic_v2` for the experimental curricula. The
+Use `xmimic_v6`, `mimicnow` or `blinkmimic_v2` for the experimental curricula. The
 [setup, ablations and comparison protocol](curricula.md) cover training
 budgets, scoring the frozen world model against physical failures, the
 actor selected for export and restrictions on resuming a run.
@@ -690,7 +731,7 @@ the same corpus location, deployment and recipe. Use a separate output
 directory and verify the restored policy and model update counts before
 extending a run. Readers from #1468 predate corpus support.
 
-Checkpoint format follows the active components. MimicNow and BlinkMimic 2
+Checkpoint format follows the active components. XMimic v6, MimicNow and BlinkMimic 2
 use schema 9 for training evidence, actor starts, archived replay windows or
 policy history. A timed schedule and lagged collection also require schema 9.
 An existing schema 9 run can resume with its original bound recipe. A fixed

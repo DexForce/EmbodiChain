@@ -54,6 +54,9 @@ _OPTIONAL = {
     "learning_mode": "online",
     "wm_checkpoint": "",
     "first_eval": 0,
+    "horizon_switch": 0,
+    "late_horizon": 0,
+    "late_batch": 0,
     "wm_only_cycles": 0,
     "wm_switch_cycle": 0,
     "wm_switch_seconds": 0.0,
@@ -297,6 +300,8 @@ def _validate_components(config: dict, opts: dict) -> None:
     from ._curriculum import CurriculumCfg
 
     curriculum = CurriculumCfg(**opts.get("curriculum", {}))
+    if method["symmetry"]["tie_world_model"] and wm["kind"] != "structured":
+        raise ValueError("tie_world_model requires structured dynamics")
     if method["symmetry"]["average_actor"] and method["symmetry"]["tie_actor"]:
         raise ValueError("Choose either tied weights or actor reflection averaging")
     starts, screen = method["starts"], method["screen"]
@@ -312,8 +317,11 @@ def _validate_components(config: dict, opts: dict) -> None:
     ) and curriculum.kind == "none":
         raise ValueError("Physical progress requires a physical practice curriculum")
     snapshots = method["snapshots"]
+    recheck = curriculum.review_start > 0 and curriculum.risk_share > 0
+    if recheck and flow.get("lagged_actor") and curriculum.actor == "ema":
+        raise ValueError("lagged_actor cannot prefetch EMA rechecks")
     for label, source, enabled in (
-        ("exams", curriculum.actor, curriculum.kind == "exam"),
+        ("exams", curriculum.actor, curriculum.kind == "exam" or recheck),
         ("screen", screen["actor"], screen["every"]),
         ("snapshots", snapshots["source"], snapshots["count"]),
     ):
@@ -328,6 +336,28 @@ def _validate_components(config: dict, opts: dict) -> None:
     policy = config["policy"]["cfg"]
     algorithm = config["algorithm"]["cfg"]
     muon = method["muon"]
+    if muon["precondition"] < 0 or (
+        muon["precondition"]
+        and (
+            not muon["normuon"]
+            or not (muon["actor_encoder"] or muon["actor_decoder"])
+            or flow["execution"]["compile_mode"] is not None
+        )
+    ):
+        raise ValueError("Preconditioning needs a NorMuon actor and compile_mode: null")
+    if muon["critic"]:
+        _validate_optimizer(
+            algorithm["critic_optimizer"], "critic_optimizer", muon=True
+        )
+        if len(policy["critic_hidden"]) < 2 or policy.get("twin_critic"):
+            raise ValueError("Critic Muon requires one critic with interior weights")
+    late = tuple(
+        flow.get(k, 0) for k in ("horizon_switch", "late_horizon", "late_batch")
+    )
+    if any(late) and (min(late) < 1 or late[1] <= flow["horizon"]):
+        raise ValueError(
+            "Set positive horizon_switch, a longer late_horizon and positive late_batch together"
+        )
     if flow["execution"]["device_fit_gate"] and (
         wm["kind"] != "structured"
         or muon["world_model"]
@@ -372,6 +402,19 @@ def _validate_components(config: dict, opts: dict) -> None:
         raise ValueError(
             "policy.cfg.latent_dim and normalization_epsilon must be positive"
         )
+    bins = policy.get("critic_bins", 0)
+    if type(bins) is not int or (bins and (bins < 3 or policy["twin_critic"])):
+        raise ValueError(
+            "critic_bins requires zero or at least three bins and one critic"
+        )
+    if bins and not 0 <= algorithm["gamma"] < 1:
+        raise ValueError("A distributional critic requires gamma in [0, 1)")
+    if method["symmetry"]["tie_critic"] and any(
+        width % 2 for width in policy["critic_hidden"]
+    ):
+        raise ValueError(
+            "workflow.method.symmetry.tie_critic requires even critic widths"
+        )
     if method["symmetry"]["tie_actor"] and any(
         width % 2
         for width in [
@@ -400,7 +443,10 @@ def validate_recipe(config: dict, gym: dict) -> None:
 
     task = MotionTrackingCfg(**deployment_options(gym).get("task", {}))
     w = config["workflow"]
-    if w["method"]["bound_critic"]:
+    near = config["policy"]["cfg"].get("near_frames", 0)
+    if type(near) is not int or not 0 <= near <= len(task.future_offsets):
+        raise ValueError("near_frames must be a nonnegative count within the preview")
+    if w["method"]["bound_critic"] or config["policy"]["cfg"].get("critic_bins"):
         weights = task.reward_weights
         if (
             not all(math.isfinite(v) for v in weights)

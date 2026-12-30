@@ -35,6 +35,7 @@ from embodichain.utils import configclass
 
 __all__ = ["MotionTrackingCfg", "MotionTrackingTask"]
 State = Mapping[str, torch.Tensor]
+LocalLinks = tuple[torch.Tensor, torch.Tensor]
 _Field = TypeVar("_Field")
 
 
@@ -90,6 +91,7 @@ class MotionTrackingCfg:
     critic_root_error: bool = False
     critic_tracking_errors: bool = False
     reference_heading_preview: bool = False
+    actor_body_errors: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -113,6 +115,8 @@ class MotionTrackingCfg:
             raise ValueError("align_body_velocity_heading must be a boolean")
         if not isinstance(self.critic_tracking_errors, bool):
             raise ValueError("critic_tracking_errors must be a boolean")
+        if not isinstance(self.actor_body_errors, bool):
+            raise ValueError("actor_body_errors must be a boolean")
         if not isinstance(self.reference_heading_preview, bool):
             raise ValueError("reference_heading_preview must be a boolean")
         if (
@@ -181,6 +185,10 @@ class MotionTrackingTask:
             raise ValueError(
                 "reference_heading_preview requires reference_displacement"
             )
+        if self.cfg.actor_body_errors and (not reference_displacement or xy_feedback):
+            raise ValueError(
+                "Local actor features require reference displacement without XY feedback"
+            )
         self.kinematics = kinematics
         self.resting_position = resting_position
         self.action_scale = action_scale
@@ -234,6 +242,11 @@ class MotionTrackingTask:
     def observation_dim(self) -> int:
         """One proprioceptive frame's feature count."""
         return self.noise_scale.numel()
+
+    @property
+    def body_dim(self) -> int:
+        """Per-link tracking error and proximity features in the decoder."""
+        return 16 * self.moving.numel() if self.cfg.actor_body_errors else 0
 
     @property
     def goal_dim(self) -> int:
@@ -330,6 +343,95 @@ class MotionTrackingTask:
             ),
             -1,
         )
+
+    def actor_input(self, history: torch.Tensor, goal: torch.Tensor) -> torch.Tensor:
+        """Build the same deployable observation for physical and imagined steps.
+
+        FK uses the noisy encoders and IMU in the latest history frame. All
+        link coordinates are measured at the pelvis, without base odometry.
+        The reference is reconstructed from the first preview frame.
+        """
+        return self.actor_features(history, goal)[0]
+
+    def _local_links(
+        self, q: torch.Tensor, qd: torch.Tensor, gyro: torch.Tensor
+    ) -> LocalLinks:
+        origin = torch.zeros_like(gyro)
+        rotation = torch.eye(3, device=q.device, dtype=q.dtype).expand(*gyro.shape, 3)
+        links = self.kinematics.evaluate(origin, rotation, q, origin, gyro, qd)
+        return (
+            links.position.index_select(-2, self.moving),
+            links.linear_velocity.index_select(-2, self.moving),
+        )
+
+    def preview_links(self, future: State) -> LocalLinks:
+        """Evaluate reference origins once per window without world-coordinate cancellation."""
+        return self._local_links(
+            future["q"], future["qd"], self._local(future["rot"], future["w"])
+        )
+
+    def actor_features(
+        self,
+        history: torch.Tensor,
+        goal: torch.Tensor,
+        paired: tuple[State, LocalLinks] | None = None,
+    ) -> tuple[torch.Tensor, LocalLinks | None]:
+        """Batch measured FK with reference FK or the next dynamics input.
+
+        When reference links were computed in bulk, the second row instead
+        evaluates the clean, adjoint-clipped state. Only the dynamics see it.
+        """
+        fields = (history.flatten(-2), goal)
+        if not self.cfg.actor_body_errors:
+            return torch.cat(fields, -1), None
+        measured = history[..., -1, :]
+        j = self.dof
+        q, qd, gyro, gravity = measured[..., : 2 * j + 6].split((j, j, 3, 3), -1)
+        x, y, ref_q, ref_qd, _, ref_gyro = goal[..., 3 : 15 + 2 * j].split(
+            (3, 3, j, j, 3, 3), -1
+        )
+        # Rotation columns map future body vectors into the actor's current
+        # frame or into the upright reference heading frame.
+        orientation = torch.stack((x, y, torch.linalg.cross(x, y)), -1)
+        ref_up = (
+            orientation[..., 2, :]
+            if self.cfg.reference_heading_preview
+            else self._local(orientation, -gravity)
+        )
+        up = torch.stack((-gravity, ref_up), -2)
+        if paired is not None:
+            state, target = paired
+            ref_q, ref_qd = state["q"], state["qd"]
+            ref_gyro = self._local(state["rot"], state["w"])
+        positions, velocities = self._local_links(
+            torch.stack((q + self.resting_position, ref_q), -2),
+            torch.stack((qd, ref_qd), -2),
+            torch.stack((gyro, ref_gyro), -2),
+        )
+        clean = None
+        if paired is not None:
+            clean = positions[..., 1, :, :], velocities[..., 1, :, :]
+            positions = torch.stack((positions[..., 0, :, :], target[0]), -3)
+            velocities = torch.stack((velocities[..., 0, :, :], target[1]), -3)
+        heights = (positions * up.unsqueeze(-2)).sum(-1)
+        heights = heights - heights.amin(-1, keepdim=True)
+        near = torch.exp(-heights / 0.03)
+        p, target_p = positions.flatten(-2).unbind(-2)
+        v, target_v = velocities.flatten(-2).unbind(-2)
+        body = torch.cat(
+            (
+                ((p - target_p) / 0.1).clamp(-5, 5),
+                (v - target_v).clamp(-5, 5),
+                heights[..., 0, :] / 0.3,
+                near[..., 0, :],
+                target_p / 0.3,
+                target_v,
+                heights[..., 1, :] / 0.3,
+                near[..., 1, :],
+            ),
+            -1,
+        )
+        return torch.cat((*fields, body), -1), clean
 
     def control(
         self,

@@ -263,7 +263,7 @@ measured frames. A short prefix can have low error despite failing the clip.
 Train and audit a motion curriculum
 -----------------------------------
 
-Choose ``--agent mimicnow`` or ``--agent blinkmimic_v2`` on any of the
+Choose ``--agent xmimic_v6``, ``--agent mimicnow`` or ``--agent blinkmimic_v2`` on any of the
 three deployments. ``blinkmimic`` retains the first-generation recipe.
 The new presets enable self-collision and a 1 cm initial leg gap target.
 Use the same physics and pose rule on every arm of a comparison.
@@ -281,6 +281,27 @@ From the checkout root, set ``bank`` to the prepared G1 corpus directory.
    python "$ex/train.py" --env "$task/env.g1.mujoco_warp.yaml" --agent mimicnow  --corpus "$bank" --seed 0 --output "$out"
    python "$ex/evaluate.py" "$out/latest.pt" --output "$out/physical.json"
    python "$ex/screen.py" "$out/latest.pt" --physical "$out/physical.json"  --fraction 0.15 --output "$out/screen.json"
+
+For XMimic v6 on LAFAN1, use the short recipe. Set its
+``trainer.gym_config`` to switch robots. The three-frame shortcut reuses
+preview data. Body errors come from local forward kinematics of joint
+measurements and IMU history. Only the critic receives measured root error.
+The world model uses body-frame increments and contact features.
+
+.. code-block:: bash
+
+   out=outputs/g1-xmimic-v6
+   python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --output "$out"
+   python "$ex/evaluate.py" "$out/last.pt" --start-gap 0 --output "$out/physical.json"
+
+The short recipe totals 600 policy updates and changes from 32 to 64
+imagined steps after 200 updates. The large-corpus agent totals 1,150
+updates and switches after 650. Risk events and rare postures use the
+training split. Delayed physical rechecks start after 850 updates.
+Report completion alongside the root and body errors. Use the same
+clip order, seed, contact and initial clearance settings across methods.
+For v2 weights, select their saved recipe. The v6 architecture requires a
+fresh training run.
 
 For a timed run add ``--max-wall-seconds 900`` to the training command.
 The wall limit is checked between collections. Check ``wall_seconds_to_export``

@@ -19,6 +19,10 @@ __all__: list[str] = []
 class WorldModelCfg:
     semi_implicit: float | None = None
     body_loss: float = 0.0
+    body_frame: bool = False
+    contact_features: bool = False
+    huber_delta: float = 0.0
+    loss_decay: float = 1.0
     kind: str = "kinematic"
     hidden_dims: list[int] = [2048, 2048, 2048]
     hidden_norm: str | None = None
@@ -40,6 +44,14 @@ class WorldModelCfg:
             )
         ):
             raise ValueError("Invalid world model integration or body loss")
+        if not (0 <= self.huber_delta < float("inf") and 0 < self.loss_decay <= 1):
+            raise ValueError(
+                f"{path} requires nonnegative huber_delta and loss_decay in (0, 1]"
+            )
+        if (self.body_frame or self.contact_features) and self.kind != "structured":
+            raise ValueError(
+                f"{path} body-frame and contact features require structured dynamics"
+            )
         if self.kind not in ("structured", "kinematic"):
             raise ValueError(f"{path}.kind must be structured or kinematic")
         norms = ("layer", "rms") if self.kind == "structured" else (None,)
@@ -55,9 +67,25 @@ class WorldModelCfg:
 
 @configclass
 class MuonCfg:
+    actor_momentum: float = 0.95
+    world_momentum: float = 0.95
+    actor_matrix_decay: float = 0.0
+    normuon: bool = False
+    critic: bool = False
+    precondition: float = 0.0
     actor_encoder: bool = False
     actor_decoder: bool = False
     world_model: bool = False
+
+    def __post_init__(self) -> None:
+        if not (
+            0 <= self.actor_momentum < 1
+            and 0 <= self.world_momentum < 1
+            and 0 <= self.actor_matrix_decay < float("inf")
+        ):
+            raise ValueError(
+                "Muon requires momentum in [0,1) and nonnegative matrix decay"
+            )
 
 
 @configclass
@@ -134,7 +162,9 @@ class AugmentationCfg:
 
 @configclass
 class SymmetryCfg:
+    tie_world_model: bool = False
     tie_actor: bool = False
+    tie_critic: bool = False
     average_actor: bool = False
 
 
@@ -146,8 +176,23 @@ class EMACfg:
     evaluation: str = "live"
     start_seconds: float = 0.0
     half_life_seconds: float = 0.0
+    ramp_updates: int = 0
+    final_decay: float = 0.0
+    warmup: float = 0.0
 
     def __post_init__(self) -> None:
+        if (
+            self.ramp_updates < 0
+            or not 0 <= self.final_decay < 1
+            or bool(self.ramp_updates) != bool(self.final_decay)
+            or self.warmup < 0
+            or 0 < self.warmup < 1
+            or (
+                (self.warmup or self.ramp_updates)
+                and (self.start_seconds or self.half_life_seconds)
+            )
+        ):
+            raise ValueError("Invalid update-based EMA schedule")
         if not 0 <= self.decay < 1:
             raise ValueError("workflow.method.ema.decay must be in [0, 1)")
         if any(
@@ -165,6 +210,7 @@ class EMACfg:
 
 @configclass
 class ActorMultiplierCfg:
+    cosine: bool = False
     start: int = 0
     length: int = 1
     final_fraction: float = 1.0

@@ -70,10 +70,23 @@ def build_fitter(
         model,
         optimizer,
         error_weights=weights,
+        huber_delta=cfg.get("huber_delta", 0.0),
+        loss_decay=cfg.get("loss_decay", 1.0),
         compile_mode=flow["execution"]["compile_mode"],
         cuda_graph=flow["execution"]["fit_cuda_graph"],
         compile_fit=flow["execution"]["compile_fit"],
     )
+
+
+def update_decay(cfg: dict, completed: int) -> float:
+    """Weight the previous actor average by successful updates before this one."""
+    value = cfg["decay"]
+    if cfg["ramp_updates"]:
+        progress = min(1.0, completed / cfg["ramp_updates"])
+        value += (cfg["final_decay"] - value) * progress
+    if cfg["warmup"]:
+        value = min(value, (1 + completed) / (cfg["warmup"] + completed))
+    return value
 
 
 class TrainingClock:
@@ -162,6 +175,12 @@ class TrackingUpdates:
                 if self.wall_clock
                 else None
             )
+            cfg = self.learning.cfg["ema"]
+            if cfg.get("warmup") or cfg.get("ramp_updates"):
+                # n_averaged counts accepted updates only. The trainer owns
+                # the same count on the host, including after a restore.
+                n = self.trainer.num_updates - self.trainer.num_skipped_updates - 1
+                decay = update_decay(cfg, n)
             update_ema(
                 self.learning.ema, self.trainer.policy.actor, skipped=False, decay=decay
             )

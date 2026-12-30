@@ -148,6 +148,10 @@ class TreeKinematics:
         if set(names) != set(links):
             raise ValueError("URDF contains disconnected links")
         self.link_names = tuple(names)
+        # The policy joint order need not match movable child-link traversal.
+        self.moving_joint_indices = tuple(
+            j for j in joint_ids if j < len(self.joint_names)
+        )
         self.moving_link_names = tuple(
             [names[0]]
             + [

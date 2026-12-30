@@ -137,3 +137,31 @@ def test_blink_phases_apply_to_named_soap_groups_after_resume() -> None:
     assert restored.optimizers["world_model"].param_groups[0]["lr"] == pytest.approx(
         0.01 * 0.3
     )
+
+
+def test_actor_schedule_and_ema_use_successful_updates() -> None:
+    """A resumed warmup or cosine tail depends only on its accepted update count."""
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.method import (
+        learning_rate_scales,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.online import (
+        update_decay,
+    )
+
+    cfg = dict(decay=0.98, final_decay=0.997, ramp_updates=1000, warmup=8.0)
+    assert update_decay(cfg, 0) == pytest.approx(0.125)
+    assert update_decay(cfg, 150) == pytest.approx(151 / 158)
+    assert update_decay(cfg, 500) == pytest.approx(501 / 508)
+    assert update_decay(cfg, 2500) == pytest.approx(0.997)
+    cfg["warmup"] = 0.0
+    assert update_decay(cfg, 500) == pytest.approx(0.9885)
+    schedule = dict(
+        counter="policy_updates",
+        decay_steps=800,
+        final_fraction=1.0,
+        actor_multiplier=dict(cosine=True, start=200, length=400, final_fraction=0.25),
+    )
+    for updates, expected in [(199, 1.0), (300, 0.625 + 0.375 * 2**-0.5), (601, 0.25)]:
+        assert learning_rate_scales(
+            schedule, collections=9000, policy_updates=updates
+        ) == pytest.approx((1.0, expected))

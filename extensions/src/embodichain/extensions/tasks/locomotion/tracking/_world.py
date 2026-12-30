@@ -56,6 +56,28 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         body_loss=cfg.get("body_loss", 0.0),
         body_links=env.profile.tracked_links if cfg.get("body_loss") else (),
     )
+    drives = ()
+    if cfg.get("contact_features"):
+        from xml.etree import ElementTree
+
+        limits = env.profile.drives.get("max_effort")
+        if not limits:
+            # Some deployments keep torque bounds on the URDF joint only.
+            limits = {
+                joint.attrib["name"]: float(limit.attrib["effort"])
+                for joint in ElementTree.fromstring(env.urdf).findall("joint")
+                if (limit := joint.find("limit")) is not None
+                and "effort" in limit.attrib
+            }
+        drives = tuple(
+            (
+                scale,
+                env.profile.drives["stiffness"][name],
+                env.profile.drives["damping"][name],
+                limits[name],
+            )
+            for name, scale in zip(env.names, env.profile.scale, strict=True)
+        )
     return build_transition_model(
         env.urdf,
         settings,
@@ -63,6 +85,8 @@ def build_model(env: MotionTrackingEnv, cfg: dict) -> KinematicWorldModel:
         kind=cfg["kind"],
         hidden_norm=cfg.get("hidden_norm"),
         substeps=env.solver_steps,
+        body_frame=cfg.get("body_frame", False),
+        drive_features=drives,
     )
 
 
@@ -160,7 +184,7 @@ def sample_transition(
     )
     noise[: round(env.num_envs * flow["deterministic_fraction"])] = 0
     if env.curriculum is not None:
-        noise.masked_fill_(env.curriculum.exam_mask[:, None], 0)
+        noise.masked_fill_(env.curriculum.clean_mask[:, None], 0)
     return measure_step(env, before, action + noise)
 
 

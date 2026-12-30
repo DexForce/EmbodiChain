@@ -24,7 +24,7 @@ from ..._components import window_counts
 from .archive import WindowArchive
 from .soap import ActorSOAP
 from .sampling import WindowGraph, tilted_frames
-from .symmetry import Mirror, TiedActor
+from .symmetry import Mirror, TiedActor, TiedCritic, TiedWorldModel
 
 __all__: list[str] = []
 
@@ -39,6 +39,8 @@ def learning_rate_scales(
     scale = frac + (1 - frac) * 0.5 * (1 + math.cos(math.pi * ratio))
     actor = cfg["actor_multiplier"]
     progress = (index - actor["start"]) / actor["length"]
+    if actor.get("cosine"):
+        progress = 0.5 * (1 - math.cos(math.pi * min(max(progress, 0.0), 1.0)))
     return scale, scale * (
         1.0 - (1.0 - actor["final_fraction"]) * min(max(progress, 0.0), 1.0)
     )
@@ -64,7 +66,11 @@ class TrackingMethod:
     ) -> None:
         """Install projection on the final optimizer before averaging its actor."""
         self._bind_optimizers(actor, algorithm, learner)
-        self._bind_symmetry(env, actor, algorithm.optimizer)
+        self._bind_symmetry(env, actor, algorithm)
+        self.tied_world = None
+        if self.cfg["symmetry"]["tie_world_model"]:
+            self.tied_world = TiedWorldModel(learner.model, self.mirror, env.task)
+            self.tied_world.bind(learner.optimizer)
         ema = self.cfg["ema"]
         self.ema = (
             build_ema(actor, decay=ema["decay"], use_buffers=ema["use_buffers"])
@@ -75,20 +81,34 @@ class TrackingMethod:
         if env.device.type == "cuda" and self.execution["optimizer_cuda_graph"]:
             enable_muon_graph(learner.optimizer)
             enable_muon_graph(algorithm.optimizer)
+            if self.cfg["muon"]["critic"]:
+                enable_muon_graph(algorithm.critic_optimizer)
 
     def _bind_optimizers(
         self, actor: torch.nn.Module, algorithm: Any, learner: SupervisedLearner
     ) -> None:
         muon = self.cfg["muon"]
         if muon["world_model"]:
-            learner.optimizer = HiddenMuon([learner.model.net], learner.optimizer)
+            learner.optimizer = HiddenMuon(
+                [learner.model.net],
+                learner.optimizer,
+                normuon=muon["normuon"],
+                momentum=muon["world_momentum"],
+            )
         networks = [
             getattr(actor, name)
             for name in ("encoder", "decoder")
             if muon["actor_" + name]
         ]
         if networks:
-            algorithm.optimizer = HiddenMuon(networks, algorithm.optimizer)
+            algorithm.optimizer = HiddenMuon(
+                networks,
+                algorithm.optimizer,
+                normuon=muon["normuon"],
+                precondition=muon["precondition"],
+                momentum=muon["actor_momentum"],
+                matrix_weight_decay=muon["actor_matrix_decay"],
+            )
         soap = self.cfg["soap"]
         if soap["enabled"]:
             algorithm.optimizer = ActorSOAP(
@@ -106,6 +126,13 @@ class TrackingMethod:
         }
         critic = getattr(algorithm, "critic_optimizer", None)
         if critic is not None:
+            if muon["critic"]:
+                critic = algorithm.critic_optimizer = HiddenMuon(
+                    [algorithm.policy.critic],
+                    critic,
+                    normuon=muon["normuon"],
+                    include_input=False,
+                )
             bind_parameters(algorithm.policy.critic, critic)
             self.optimizers["critic"] = critic
         if any("critic_epochs" in phase for phase in self.cfg["lr_schedule"]["phases"]):
@@ -119,20 +146,22 @@ class TrackingMethod:
             for name, opt in self.optimizers.items()
         }
 
-    def _bind_symmetry(
-        self, env: Any, actor: torch.nn.Module, optimizer: torch.optim.Optimizer
-    ) -> None:
+    def _bind_symmetry(self, env: Any, actor: torch.nn.Module, algorithm: Any) -> None:
         self.reflection = self.mirror = self.tied = None
         tie = self.cfg["symmetry"]["tie_actor"]
-        if self.flip or tie or self.cfg["symmetry"]["average_actor"]:
+        if self.flip or any(self.cfg["symmetry"].values()):
             self.reflection = env.profile.reflection()
             self.mirror = Mirror(self.reflection, env.device)
         if tie:
             self.tied = TiedActor(actor, self.mirror, env.task)
-            optimizer.register_step_pre_hook(
-                lambda *_: self.tied.project(gradients=True)
-            )
-            optimizer.register_step_post_hook(lambda *_: self.tied.project())
+            self.tied.bind(algorithm.optimizer)
+            if self.cfg["muon"]["precondition"]:
+                algorithm.optimizer.tie_inputs(self.tied.layers)
+        if self.cfg["symmetry"]["tie_critic"]:
+            critic = TiedCritic(algorithm.policy, self.mirror, env.task)
+            critic.bind(algorithm.critic_optimizer)
+            algorithm.sync_critic_target()
+            algorithm.policy.critic_normalization_hook = critic.normalize
 
     def _bind_sampling(self, env: Any, replay: TransitionReplay) -> None:
         sampling = self.cfg["sampling"]

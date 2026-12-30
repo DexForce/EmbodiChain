@@ -63,6 +63,7 @@ def make_env(
     adjoint_clip=0.0,
     task_options=None,
     reference_delta=(0.0, 0.0),
+    contact=False,
 ):
     qpos = np.zeros((8, 8), dtype=np.float32)
     qpos[:, :2] = np.arange(8)[:, None] * reference_delta
@@ -81,7 +82,8 @@ def make_env(
         50,
         device=device,
     )
-    kin = TreeKinematics(URDF, ["joint"], device=device)
+    urdf = URDF.replace("revolute", "prismatic") if contact else URDF
+    kin = TreeKinematics(urdf, ["joint"], device=device)
     task = MotionTrackingTask(
         kin,
         torch.zeros(1, device=device),
@@ -95,7 +97,7 @@ def make_env(
         kd_over_kp=torch.full((1,), 0.5, device=device),
     )
     wm = build_transition_model(
-        URDF,
+        urdf,
         KinematicWorldModelCfg(
             joint_names=("joint",),
             resting_position=(0.0,),
@@ -107,6 +109,8 @@ def make_env(
         kind="structured" if structured else "kinematic",
         hidden_norm="layer" if structured else None,
         substeps=4,
+        body_frame=contact,
+        drive_features=((0.5, 2.0, 0.2, 8.0),) if contact else (),
     )
     env = MotionModelEnv(
         2,
@@ -511,18 +515,20 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         ),
     )
 
-    def run(mode, clip=0.0, *, hooks=True):
+    def run(mode, clip=0.0, *, hooks=True, paired=False):
         torch.manual_seed(13)
         env, wm = make_env(
             noise=True,
             structured=True,
             actor_geometry=mode,
+            contact=paired,
             horizon=3 if hooks else 5,
             adjoint_clip=clip,
             task_options=(
                 dict(
                     critic_root_error=True,
-                    reference_heading_preview=not hooks,
+                    reference_heading_preview=paired or not hooks,
+                    actor_body_errors=paired,
                     critic_tracking_errors=not hooks,
                     setpoint_history=True,
                     velocity_feedforward=0.25,
@@ -534,6 +540,9 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
             actor_cost={"leg_weight": 1.0, "failure_weight": 0.3},
         )
         env._start.state[:, 2] += 0.23
+        if paired:
+            env._start.context[:, 1] = 0.015
+            env._start.history[..., 0] += 0.015
         env.cfg.action_noise = 0.03
         torch.nn.init.normal_(wm.net[-1].weight, std=0.002)
         size = env.single_observation_space["policy"].shape[0]
@@ -541,6 +550,7 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
             MotionTrackingPolicyCfg(
                 history_dim=env.task.observation_dim * env.task.cfg.history_steps,
                 goal_dim=env.task.goal_dim,
+                body_dim=env.task.body_dim,
                 critic_dim=env.single_observation_space["critic"].shape[0],
                 action_dim=1,
                 reflection=(
@@ -605,6 +615,14 @@ def test_batched_actor_preserves_rollout_and_policy_gradient(monkeypatch):
         atol=1e-6,
     )
     assert compiled_steps == [2] * 3
+    # Pair noisy actor and clean dynamics FK only after the joint adjoint
+    # boundary. A prismatic tip exposes any leaked pitch, velocity or bias.
+    torch.testing.assert_close(
+        run("batched", 0.5, paired=True),
+        run("step", 0.5, paired=True),
+        rtol=1e-4,
+        atol=1e-6,
+    )
 
 
 @pytest.mark.parametrize("clean", [False, True])
@@ -788,6 +806,144 @@ def test_policy_actor_and_critic_have_independent_inputs_and_statistics():
     clone = MotionTrackingPolicy(cfg)
     clone.load_state_dict(p.state_dict())
     torch.testing.assert_close(clone.actor(x), p.actor(x), rtol=0, atol=0)
+
+
+def test_local_decoder_features_use_measured_gyro_without_world_translation():
+    env, _ = make_env(
+        task_options=dict(actor_body_errors=True, reference_heading_preview=True)
+    )
+    task = env.task
+    base, _ = env.reset()
+    observation = base["policy"]
+    assert observation.shape[-1] == 18 + 34 + 16
+    torch.testing.assert_close(observation[:, -16:-10], torch.zeros(2, 6))
+    env.state[:, :3] += torch.tensor((10.0, -3.0, 5.0))
+    torch.testing.assert_close(env._refresh()["policy"], observation)
+    history = env.history.clone()
+    # A tip one metre forward travels at 2 m/s sideways at this yaw rate.
+    history[:, -1, 4] = 2.0
+    history.requires_grad_()
+    goal = observation[:, 18:52]
+    inputs = task.actor_input(history, goal)
+    torch.testing.assert_close(
+        inputs[:, -13:-10], torch.tensor([[0.0, 2.0, 0.0]]).expand(2, 3)
+    )
+    inputs[:, -12].sum().backward()
+    torch.testing.assert_close(history.grad[:, -1, 4], torch.ones(2))
+    assert not history.grad[:, 0].any()
+
+
+def test_mirrored_local_policy_and_histogram_critic_after_apg_step():
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
+        Mirror,
+        TiedActor,
+        TiedCritic,
+        actor_reflection,
+    )
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+
+    env, wm = make_env(
+        task_options=dict(
+            actor_body_errors=True,
+            reference_heading_preview=True,
+            critic_root_error=True,
+            critic_tracking_errors=True,
+        ),
+    )
+    cfg = MotionTrackingPolicyCfg(
+        history_dim=18,
+        goal_dim=34,
+        action_dim=1,
+        critic_dim=env.single_observation_space["critic"].shape[-1],
+        latent_dim=4,
+        encoder_hidden=(8,),
+        decoder_hidden=(8,),
+        critic_hidden=(8,),
+        near_frames=1,
+        body_dim=env.task.body_dim,
+        critic_bins=32,
+        critic_limit=10.0,
+    )
+    policy = MotionTrackingPolicy(cfg)
+    algorithm = APGActorCritic(
+        APGActorCriticCfg(
+            device="cpu",
+            critic_epochs=1,
+            critic_minibatches=1,
+            critic_target_tau=0.5,
+            update_critic_normalization=True,
+        ),
+        policy,
+    )
+    mapping = ([0], [-1.0])
+    mirror = Mirror(mapping, torch.device("cpu"))
+    tied = TiedActor(policy.actor, mirror, env.task)
+    tied.bind(algorithm.optimizer)
+    critic = TiedCritic(policy, mirror, env.task)
+    critic.bind(algorithm.critic_optimizer)
+    algorithm.sync_critic_target()
+    policy.critic_normalization_hook = critic.normalize
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(deterministic_actions=True, rollout_mode="complete"),
+        env,
+        policy,
+        algorithm,
+    )
+    with frozen_world_model(wm):
+        metrics = trainer.update_once()
+    assert metrics["critic_updates"] == 1 and metrics["critic_loss"] > 0
+    x = torch.randn(3, policy.obs_dim, requires_grad=True)
+    indices = torch.tensor(actor_reflection(env.task, mapping)["observation"])
+    flipped = x[:, indices.abs() - 1] * indices.sign()
+    torch.testing.assert_close(policy.actor(x), -policy.actor(flipped))
+    with torch.no_grad():
+        for parameter in policy.actor.encoder.parameters():
+            parameter.zero_()
+    policy.actor(x).sum().backward()
+    assert x.grad[:, 18:35].abs().sum() > 0
+    assert not x.grad[:, 35:52].any()
+    assert x.grad[:, 52:].abs().sum() > 0
+
+    def value(obs):
+        return policy.get_value(TensorDict({"critic_obs": obs}, [3]))["value"]
+
+    obs = torch.randn(3, cfg.critic_dim, requires_grad=True)
+    v = value(obs)
+    mirrored = obs[:, critic.inputs[0]] * critic.inputs[1]
+    torch.testing.assert_close(v, value(mirrored))
+    torch.testing.assert_close(algorithm._value(obs), algorithm._value(mirrored))
+    v.sum().backward()
+    assert obs.grad.abs().sum() > 0
+    clone = MotionTrackingPolicy(MotionTrackingPolicyCfg(**policy.get_extra_state()))
+    clone.load_state_dict(policy.state_dict())
+    torch.testing.assert_close(clone.actor(x), policy.actor(x))
+
+
+def test_histogram_targets_integrate_gaussian_over_bins():
+    cfg = MotionTrackingPolicyCfg(
+        history_dim=2,
+        goal_dim=2,
+        critic_dim=3,
+        action_dim=1,
+        latent_dim=4,
+        encoder_hidden=(8,),
+        decoder_hidden=(8,),
+        critic_hidden=(8,),
+        critic_bins=4,
+        critic_limit=2.0,
+    )
+    policy = MotionTrackingPolicy(cfg)
+    y = torch.tensor([-6.0, 0.0, 0.5, 5.0])
+    cdf = torch.distributions.Normal(y.clamp(-2.0, 2.0)[:, None], 0.75).cdf(
+        torch.arange(-2.0, 3.0)
+    )
+    probs = cdf.diff() / (cdf[:, -1:] - cdf[:, :1])
+    logits = torch.randn(4, 4)
+    expected = torch.nn.functional.cross_entropy(logits, probs, reduction="none")
+    torch.testing.assert_close(policy.critic_criterion(logits, y), expected)
+    data = TensorDict({"critic_obs": torch.randn(4, 3)}, [4])
+    torch.testing.assert_close(policy.get_value(data)["value"], torch.zeros(4))
 
 
 def test_compiled_transition_matches_eager_values_noise_and_multistep_gradients(
@@ -1351,8 +1507,63 @@ def test_checkpointed_motion_model_restores_noisy_history_and_policy_gradients(
     )
 
 
+@pytest.mark.parametrize("late_batch", [1, 2])
+def test_resuming_before_and_after_horizon_switch_counts_imagined_transitions(
+    late_batch,
+):
+    from copy import deepcopy
+    from embodichain.learning.rl import DifferentiableTrainer, DifferentiableTrainerCfg
+    from embodichain.learning.rl.algo import APGActorCritic, APGActorCriticCfg
+
+    env, wm = make_env(horizon=3, structured=True, actor_geometry="batched")
+    env.cfg.horizon_switch = 1
+    env.cfg.late_horizon = 6
+    env.cfg.late_batch = late_batch
+    start = env._start
+    env.start_provider = lambda: MotionModelStart(
+        **{key: value[: env.num_envs] for key, value in vars(start).items()}
+    )
+    policy = MotionTrackingPolicy(
+        MotionTrackingPolicyCfg(
+            history_dim=18,
+            goal_dim=34,
+            critic_dim=env.single_observation_space["critic"].shape[0],
+            action_dim=1,
+            latent_dim=4,
+            encoder_hidden=(8,),
+            decoder_hidden=(8,),
+            critic_hidden=(8,),
+        )
+    )
+    algo = APGActorCritic(
+        APGActorCriticCfg(device="cpu", critic_epochs=1, critic_minibatches=1), policy
+    )
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(rollout_mode="complete", deterministic_actions=True),
+        env,
+        policy,
+        algo,
+    )
+    with frozen_world_model(wm):
+        initial = deepcopy(trainer.state_dict())
+        trainer.update_once()
+        assert trainer.global_step == 6
+        trainer.update_once()
+        assert trainer.global_step == 6 + 6 * late_batch
+        assert env.state.shape[0] == late_batch
+        late = deepcopy(trainer.state_dict())
+        trainer.load_state_dict(initial)
+        trainer.update_once()
+        assert trainer.global_step == 6 and env.state.shape[0] == 2
+        trainer.load_state_dict(late)
+        trainer.update_once()
+        assert trainer.global_step == 6 + 12 * late_batch
+        assert env.state.shape[0] == late_batch and env.cfg.horizon == 3
+
+
 @pytest.mark.gpu
-def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates():
+@pytest.mark.parametrize("late_batch", [0, 1, 2])
+def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates(late_batch):
     """Compare real warmup, capture and replay across a curriculum switch."""
     if not torch.cuda.is_available():
         pytest.skip("CUDA required")
@@ -1365,6 +1576,10 @@ def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates():
         device = torch.device("cuda:0")
         env, wm = make_env(noise=True, device=device)
         env.cfg.action_noise = 0.03
+        if late_batch:
+            env.cfg.horizon_switch = 4
+            env.cfg.late_horizon = 6
+            env.cfg.late_batch = late_batch
         start = env._start
         policy = MotionTrackingPolicy(
             MotionTrackingPolicyCfg(
@@ -1376,7 +1591,9 @@ def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates():
                 encoder_hidden=(8,),
                 decoder_hidden=(8,),
                 critic_hidden=(8,),
-                twin_critic=True,
+                twin_critic=not late_batch,
+                critic_bins=32 if late_batch else 0,
+                critic_limit=10.0 if late_batch else 0.0,
             ),
             device=device,
         )
@@ -1411,15 +1628,29 @@ def test_complete_cuda_graph_replays_fresh_starts_and_actor_critic_updates():
                 valid = start.valid.clone()
                 if i in (3, 5, 7):
                     valid[1] = False  # Odd number of rows, unequal minibatches.
-                env.start_provider = lambda: replace(
-                    start,
-                    context=start.context + 0.01 * i,
-                    valid=valid & (i < 8),
+
+                def provide():
+                    sample = replace(
+                        start,
+                        context=start.context + 0.01 * i,
+                        valid=valid & (i < 8),
+                    )
+                    return MotionModelStart(
+                        **{
+                            key: value[: env.num_envs]
+                            for key, value in vars(sample).items()
+                        }
+                    )
+
+                env.start_provider = provide
+                env.actor_cost.failure_weight = (
+                    3.0 if i >= 4 and not late_batch else 0.0
                 )
-                env.actor_cost.failure_weight = 3.0 if i >= 4 else 0.0
                 algo.critic_optimizer.param_groups[0]["lr"] *= 0.9
                 metrics = trainer.update_once()
                 assert metrics["critic_updates"] == (2 if i < 8 else 0)
+                if late_batch and i >= 4:
+                    assert trainer.global_step == 24 + 6 * late_batch * (i - 3)
                 if graph and i in (3, 7):
                     assert trainer.bptt_strategy.actor_graph_status == "cuda_graph"
                     assert algo.critic_graph_status == "cuda_graph"

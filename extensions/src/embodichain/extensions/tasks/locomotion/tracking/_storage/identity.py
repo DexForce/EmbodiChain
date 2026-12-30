@@ -54,6 +54,7 @@ def identity(env: MotionTrackingEnv) -> dict:
             setpoint_history=task.cfg.setpoint_history,
             critic_root_error=task.cfg.critic_root_error,
             critic_tracking_errors=task.cfg.critic_tracking_errors,
+            actor_body_errors=task.cfg.actor_body_errors,
             reference_heading_preview=task.cfg.reference_heading_preview,
             future_offsets=task.cfg.future_offsets,
             align_body_velocity_heading=task.cfg.align_body_velocity_heading,
@@ -66,6 +67,7 @@ _CONTROLS = (
     "setpoint_history",
     "critic_root_error",
     "critic_tracking_errors",
+    "actor_body_errors",
     "reference_heading_preview",
 )
 
@@ -102,6 +104,13 @@ def _fixed_recipe(config: dict) -> bool:
     flow = config["workflow"]
     method = flow["method"]
     defaults = MethodCfg().to_dict()
+    if any(
+        method.get("muon", {}).pop(k, 0.95) != 0.95
+        for k in ("actor_momentum", "world_momentum")
+    ):
+        return False
+    if method["world_model"].pop("loss_decay", 1.0) != 1.0:
+        return False
     for key in (
         "bound_critic",
         "adjoint_clip",
@@ -118,6 +127,9 @@ def _fixed_recipe(config: dict) -> bool:
         (
             flow,
             (
+                "horizon_switch",
+                "late_horizon",
+                "late_batch",
                 "wm_only_cycles",
                 "wm_switch_cycle",
                 "wm_switch_seconds",
@@ -126,12 +138,38 @@ def _fixed_recipe(config: dict) -> bool:
                 "lagged_actor",
             ),
         ),
-        (method["symmetry"], ("average_actor",)),
-        (method["ema"], ("start_seconds", "half_life_seconds")),
+        (method["symmetry"], ("average_actor", "tie_critic", "tie_world_model")),
+        (
+            method["ema"],
+            (
+                "start_seconds",
+                "half_life_seconds",
+                "ramp_updates",
+                "final_decay",
+                "warmup",
+            ),
+        ),
+        (
+            method.get("muon", {}),
+            ("normuon", "precondition", "critic", "actor_matrix_decay"),
+        ),
+        (method["lr_schedule"].get("actor_multiplier", {}), ("cosine",)),
         (method["lr_schedule"], ("adaptive", "phases")),
-        (method["world_model"], ("semi_implicit", "body_loss")),
+        (
+            method["world_model"],
+            (
+                "semi_implicit",
+                "body_loss",
+                "body_frame",
+                "contact_features",
+                "huber_delta",
+            ),
+        ),
         (config["algorithm"]["cfg"], ("actor_spike_scale", "critic_target_tau")),
-        (config.get("policy", {}).get("cfg", {}), ("twin_critic",)),
+        (
+            config.get("policy", {}).get("cfg", {}),
+            ("twin_critic", "near_frames", "critic_bins"),
+        ),
     ):
         if any(block.pop(k, None) for k in keys):
             return False
@@ -166,8 +204,27 @@ def fixed_identity(saved: dict) -> dict | None:
     ):
         return None
     for name, keys in (
-        ("wm", ("semi_implicit", "body_links", "body_loss")),
-        ("policy", ("reflection", "twin_critic")),
+        (
+            "wm",
+            (
+                "semi_implicit",
+                "body_links",
+                "body_loss",
+                "body_frame",
+                "drive_features",
+            ),
+        ),
+        (
+            "policy",
+            (
+                "reflection",
+                "twin_critic",
+                "near_frames",
+                "critic_bins",
+                "body_dim",
+                "critic_limit",
+            ),
+        ),
     ):
         if any(result.get(name, {}).pop(k, None) for k in keys):
             return None
@@ -201,6 +258,18 @@ def resume_identity(saved: dict) -> dict:
     if "task" in saved.get("task", {}):
         task = result["task"]
         result["task"] = dict(task, task=_controls(task["task"]))
+    course = result.get("task", {}).get("curriculum", {})
+    for key in ("risk_share", "rare_share", "velocity_share", "review_start"):
+        if course.get(key) == 0:
+            del course[key]
+    model = result.get("wm", {})
+    for key in ("body_frame", "drive_features"):
+        if not model.get(key):
+            model.pop(key, None)
+    policy = result.get("policy", {})
+    for key in ("near_frames", "body_dim", "critic_bins", "critic_limit"):
+        if policy.get(key) == 0:
+            del policy[key]
     if "training" in saved:
         recipe = result["training"]
         cfg = recipe["algorithm"]["cfg"]
@@ -211,6 +280,13 @@ def resume_identity(saved: dict) -> dict:
             cfg.pop("actor_spike_window", None)
         flow = recipe["workflow"]
         method = flow["method"]
+        wm = method.get("world_model", {})
+        if wm.get("loss_decay") == 1.0:
+            del wm["loss_decay"]
+        muon = method.get("muon", {})
+        for key in ("actor_momentum", "world_momentum"):
+            if muon.get(key) == 0.95:
+                del muon[key]
         starts = method.get("starts", {})
         if not starts.get("backward_share") and not starts.get("lateral_share"):
             for key in ("backward_share", "lateral_share", "direction_min_speed"):
@@ -220,6 +296,22 @@ def resume_identity(saved: dict) -> dict:
             for key in ("progress_weight", "progress_steps", "progress_speed_scale"):
                 cost.pop(key, None)
         for block, key in (
+            (method.get("lr_schedule", {}).get("actor_multiplier", {}), "cosine"),
+            (wm, "contact_features"),
+            (wm, "body_frame"),
+            (wm, "huber_delta"),
+            (flow, "horizon_switch"),
+            (flow, "late_horizon"),
+            (flow, "late_batch"),
+            (muon, "actor_matrix_decay"),
+            (method.get("symmetry", {}), "tie_critic"),
+            (method.get("symmetry", {}), "tie_world_model"),
+            (method.get("muon", {}), "normuon"),
+            (method.get("muon", {}), "critic"),
+            (method.get("muon", {}), "precondition"),
+            (method["ema"], "warmup"),
+            (method["ema"], "ramp_updates"),
+            (method["ema"], "final_decay"),
             (flow, "wm_switch_seconds"),
             (flow, "wm_staged_batches"),
             (flow, "lagged_actor"),

@@ -468,8 +468,15 @@ class TrackingCheckpoints:
         if "_extra_state" in state["policy"]:
             # The policy serializes only enabled optional heads and reflection.
             policy = expected["policy"].copy()
-            if not policy.get("twin_critic"):
-                policy.pop("twin_critic", None)
+            for key in (
+                "twin_critic",
+                "near_frames",
+                "critic_bins",
+                "body_dim",
+                "critic_limit",
+            ):
+                if not policy.get(key):
+                    policy.pop(key, None)
             if policy.get("reflection") is None:
                 policy.pop("reflection", None)
             if state["policy"]["_extra_state"] != policy:

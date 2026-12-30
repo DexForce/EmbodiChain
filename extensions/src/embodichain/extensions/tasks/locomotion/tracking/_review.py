@@ -10,9 +10,11 @@ from typing import TYPE_CHECKING
 import torch
 
 from embodichain.data_pipeline.datasets.motion import MotionStartSampler
+from ._risk import RiskStarts, _lead
 
 if TYPE_CHECKING:
     from ._curriculum import CurriculumCfg
+    from embodichain.compute.kinematics.tree import TreeKinematics
 
 __all__: list[str] = []
 
@@ -30,6 +32,9 @@ class ReviewSampler:
         rows: torch.Tensor,
         cfg: CurriculumCfg,
         generator: torch.Generator,
+        *,
+        kinematics: TreeKinematics | None = None,
+        clearance: dict | None = None,
     ) -> None:
         self.sampler, self.cfg, self.generator = sampler, cfg, generator
         self._clips = sampler.motion.clip_ids(sampler.lower)
@@ -46,6 +51,26 @@ class ReviewSampler:
         self._clean = torch.zeros_like(self._clips)
         self._screen = torch.full_like(self._clips, -cfg.recent_screens)
         self._risk = torch.zeros_like(sampler.scores)
+        self.starts = self.recheck_until = None
+        self._counts: dict[str, torch.Tensor] = {}
+        if cfg.risk_share or cfg.rare_share:
+            self.starts = RiskStarts(
+                sampler.motion,
+                kinematics,
+                clearance,
+                risks=bool(cfg.risk_share),
+                rare=bool(cfg.rare_share),
+            )
+            self.recheck_until = torch.full_like(rows, -1)
+            self._counts = dict(
+                risk_starts=rows.new_zeros(()),
+                rare_starts=rows.new_zeros(()),
+                recheck_starts=self.starts.cursor,
+            )
+
+    def statistics(self) -> dict[str, torch.Tensor]:
+        """Count assigned physical starts, including once-per-clip rechecks."""
+        return {k: v.clone() for k, v in self._counts.items()}
 
     def screen(self, risk: torch.Tensor, frame: torch.Tensor, number: int) -> None:
         high = risk > self.cfg.risk_threshold
@@ -77,9 +102,22 @@ class ReviewSampler:
         fails = shared(falls)
         current = self._screen > number - self.cfg.recent_screens
         risk = shared(self._risk * current)
+        if self.cfg.review_start:
+            # In a delayed review include measured near-failures from the preceding
+            # collection period, even without a world-model screening pass.
+            risk = risk + shared(near)
         active = ((fails >= 0.5) | (risk > 0)) & (self._clean <= self._last_fall)
         ids = active.nonzero().flatten()
         self._reverse_pool = ids
+        if len(ids) and self.cfg.review_start:
+            # Prefer actual failures over near misses, then favour targets
+            # with less evidence of a clean crossing. No draws before review.
+            rank = (fails[ids] + risk[ids]) / (1 + shared(passes)[ids])
+            rank = (fails[ids] >= 0.5).float() + rank / (1 + rank)
+            self._pool = self._reverse_pool = ids[
+                torch.topk(rank, min(512, len(ids))).indices
+            ]
+            return
         if len(ids):
             f, p = fails[ids], shared(passes)[ids]
             if self.cfg.reverse_share:
@@ -97,10 +135,27 @@ class ReviewSampler:
         self._pool = ids
 
     def sample(
-        self, ids: torch.Tensor, frames: torch.Tensor
+        self, ids: torch.Tensor, frames: torch.Tensor, updates: int
     ) -> tuple[torch.Tensor, ...]:
         c, n = self.cfg, len(ids)
         self._lead[ids] = -1
+        draw = None
+        if self.starts is not None:
+            draw = torch.rand(n, device=ids.device, generator=self.generator)
+            # The review quota replaces part of the risk quota once the
+            # evidence table becomes available. Rare poses remain disjoint.
+            frames, risky, rare, stop = self.starts.sample(
+                frames,
+                draw,
+                self.generator,
+                risk_share=c.risk_share,
+                rare_share=c.rare_share,
+                occupied=c.review_share + c.reverse_share if len(self._pool) else 0,
+                recheck=0 < c.review_start <= updates,
+            )
+            self._counts["risk_starts"] += risky.sum()
+            self._counts["rare_starts"] += rare.sum()
+            self.recheck_until[ids] = stop
         if not len(self._pool):
             off = torch.zeros_like(ids, dtype=torch.bool)
             return frames, torch.full_like(ids, -1), off, off
@@ -113,9 +168,31 @@ class ReviewSampler:
             ]
 
         target = pick(self._pool)
-        draw, first, previous = torch.rand(
-            (3, n), device=ids.device, generator=self.generator
-        )
+        if c.review_start and not c.reverse_share:
+            # Run up to the measured failure bin just as for a risky moment.
+            if draw is None:
+                draw = torch.rand(n, device=ids.device, generator=self.generator)
+            review = draw < c.review_share
+            s = self.sampler
+            event = (s.lower[target] + s.upper[target]) // 2
+            advance = _lead(
+                torch.rand(n, device=ids.device, generator=self.generator), s.motion.fps
+            )
+            run = (event - advance).maximum(s.lower[self._first[target]])
+            return (
+                torch.where(review, run, frames),
+                torch.where(review, target, -1),
+                review,
+                torch.zeros_like(review),
+            )
+        if draw is None:
+            draw, first, previous = torch.rand(
+                (3, n), device=ids.device, generator=self.generator
+            )
+        else:
+            first, previous = torch.rand(
+                (2, n), device=ids.device, generator=self.generator
+            )
         review = draw < c.review_share
         reverse = (draw >= c.review_share) & (draw < c.review_share + c.reverse_share)
         if c.reverse_share:
@@ -156,6 +233,8 @@ class ReviewSampler:
             (self._clean, clean),
         ):
             times.scatter_reduce_(0, bins, torch.where(event, step, 0), "amax")
+        if not self.cfg.reverse_share:
+            return
         # A pass extends the successful lead, a fall shortens the failed bound.
         # Simultaneous outcomes at the same target are reduced on the device.
         target = target.clamp_min(0)
@@ -186,6 +265,7 @@ class ReviewSampler:
             last_fall=self._last_fall,
             local=self._local,
             clean=self._clean,
+            **self._counts,
         )
 
     def pools(self) -> tuple[torch.Tensor, torch.Tensor]:

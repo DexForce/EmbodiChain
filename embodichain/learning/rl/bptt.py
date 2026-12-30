@@ -579,7 +579,17 @@ class FullBPTTStrategy(BPTTStrategy):
                 "with unit objective scale and no adversarial DR."
             )
         inputs, generator, settings = env.prepare_graph_rollout(seed)
-        key = (id(trainer), id(env), id(algo), id(generator), spec.num_steps, settings)
+        # Schedules may trade batch size for horizon with an unchanged number
+        # of transitions. Both axes determine the captured recurrence.
+        key = (
+            id(trainer),
+            id(env),
+            id(algo),
+            id(generator),
+            spec.num_steps,
+            env.num_envs,
+            settings,
+        )
         if self._actor_graph is None or key != self._graph_key:
 
             def backward(starts: dict[str, torch.Tensor]) -> tuple[Any, ...]:

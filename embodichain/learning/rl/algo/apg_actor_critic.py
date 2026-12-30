@@ -164,6 +164,8 @@ class APGActorCritic(APG):
     An optional differentiable ``info["actor_cost"]`` is subtracted only inside
     the actor horizon. A policy may return ``actor_value`` for its bootstrap
     and ``value_heads`` for independent fits to the same scalar value target.
+    A policy exposing ``value_logits`` and a ``critic_criterion(logits, target)``
+    can fit a distribution while retaining scalar bootstrapped values.
     """
 
     supports_transition_weights = True
@@ -270,11 +272,21 @@ class APGActorCritic(APG):
             )
         else:
             result = self.policy.get_value(fields)
+        if field == "value_logits":
+            return result[field]
         value = result.get(field, result["value"])
         # Raw regression predictions must retain a gradient above the bound.
-        if field != "value_heads" and self.cfg.value_upper_bound is not None:
+        if field in ("value", "actor_value") and self.cfg.value_upper_bound is not None:
             return value.clamp_max(self.cfg.value_upper_bound)
         return value
+
+    @torch.no_grad()
+    def sync_critic_target(self) -> None:
+        """Refresh a Polyak target after external initialization of critic weights."""
+        if self._target is not None:
+            torch._foreach_copy_(
+                list(self._target.weights.values()), self._critic_parameters
+            )
 
     def begin_update(self) -> None:
         super().begin_update()
@@ -823,11 +835,15 @@ class APGActorCritic(APG):
     ) -> tuple[
         torch.Tensor, torch.Tensor, torch.Tensor, tuple[torch.Tensor | None, ...]
     ]:
-        predictions = self._value(inputs, "value_heads")
-        if predictions.ndim == target.ndim + 1:
-            error = (predictions - target.unsqueeze(-1)).square().sum(-1)
+        criterion = getattr(self.policy, "critic_criterion", None)
+        if criterion is not None:
+            error = criterion(self._value(inputs, "value_logits"), target)
         else:
-            error = (predictions - target).square()
+            predictions = self._value(inputs, "value_heads")
+            if predictions.ndim == target.ndim + 1:
+                error = (predictions - target.unsqueeze(-1)).square().sum(-1)
+            else:
+                error = (predictions - target).square()
         loss = (error * weights).sum() / weights.sum().clamp_min(1.0)
         loss.backward()
         norm = torch.nn.utils.clip_grad_norm_(

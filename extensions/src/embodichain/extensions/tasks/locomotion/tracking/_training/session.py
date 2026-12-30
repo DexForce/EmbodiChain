@@ -166,6 +166,13 @@ class TrackingSession:
 
     def _bind_dimensions(self, policy_block: dict) -> None:
         policy_dimensions = self.env.policy_dimensions
+        if policy_block.get("cfg", {}).get("critic_bins"):
+            gamma = self.config["algorithm"]["cfg"]["gamma"]
+            if not 0 <= gamma < 1:
+                raise ValueError("A distributional critic requires gamma in [0, 1)")
+            policy_dimensions["critic_limit"] = self.env.task.max_step_reward / (
+                1 - gamma
+            )
         for name, value in policy_dimensions.items():
             configured = policy_block.setdefault("cfg", {}).setdefault(name, value)
             if configured != value:
@@ -204,6 +211,9 @@ class TrackingSession:
             )
         env_config = dict(
             horizon=flow["horizon"],
+            horizon_switch=flow.get("horizon_switch", 0),
+            late_horizon=flow.get("late_horizon", 0),
+            late_batch=flow.get("late_batch", 0),
             compile_mode=self.compile_mode,
             observation_noise=e.motion_cfg.observation_noise,
             actor_geometry=flow["execution"]["actor_geometry"],
@@ -214,7 +224,7 @@ class TrackingSession:
 
         def sample_starts():
             start = replay_motion_starts(
-                replay, batch, e.task, e.motion, generator=starts
+                replay, self.imagined.num_envs, e.task, e.motion, generator=starts
             )
             return start if bank is None else bank.mix(start, schedule.policy_updates)
 
@@ -251,6 +261,8 @@ class TrackingSession:
             self.fitter.learner,
             self.replay,
         )
+        if self.learning.tied_world is not None:
+            self.fitter.project_statistics = self.learning.tied_world.normalize
         if self.compile_mode is not None:
             self.policy.actor.compile(mode=self.compile_mode, fullgraph=True)
         self.trainer = DifferentiableTrainer(

@@ -98,6 +98,7 @@ def test_motion_tracking_displays_shared_presets_per_deployment(
             "supermimic.yaml",
             "blinkmimic.yaml",
             "xmimic_v2.yaml",
+            "xmimic_v6.yaml",
             "mimicnow.yaml",
             "blinkmimic_v2.yaml",
         }

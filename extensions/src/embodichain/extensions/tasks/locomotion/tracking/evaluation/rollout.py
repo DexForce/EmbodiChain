@@ -105,7 +105,7 @@ def load_policy(env: Any, weights: dict) -> torch.nn.Module:
 
     cfg = MotionTrackingPolicyCfg(**weights["_extra_state"])
     if (
-        cfg.history_dim + cfg.goal_dim
+        cfg.history_dim + cfg.goal_dim + cfg.body_dim
         != env.single_observation_space["policy"].shape[-1]
         or cfg.action_dim != env.single_action_space.shape[-1]
     ):

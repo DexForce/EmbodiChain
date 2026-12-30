@@ -333,3 +333,82 @@ def test_split_window_compilation_matches_weighted_structured_gradients() -> Non
     expected = torch.autograd.grad(reference[0], parameters)
     assert expected[0][:, 0].abs().sum() > 0
     torch.testing.assert_close(torch.autograd.grad(actual[0], parameters), expected)
+
+
+def test_body_frame_contact_and_drive_features_when_pelvis_points_down() -> None:
+    """A vertical root x axis is singular in yaw but regular in body axes."""
+    original, state = model_and_state()
+    original.cfg.context_dim = 5
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device("cpu"),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+        drive_features=((0.5, 20.0, 2.0, 10.0),),
+    )
+    state[:, 3:12] = torch.tensor([0, 0, 1, 0, 1, 0, -1, 0, 0])
+    state[:, 14] = -2.0
+    state[:, 15] = 1.0
+    state[:, 19] = 0.25
+    action = torch.tensor([[1.0], [3.0]], requires_grad=True)
+    context = torch.zeros(2, 5)
+    context[:, 1] = 0.1
+    features = model.inputs(state.requires_grad_(), action, context)
+    # One link at body (1, 0, 0) touches the floor, with local velocity
+    # (0, 1, 0), and an additional (2, 0, 0) of base translation.
+    expected = torch.tensor([0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 2.0, 1.0, 0.0])
+    torch.testing.assert_close(features[:, 12:23], expected.expand(2, -1))
+    torch.testing.assert_close(features[:, 23], torch.tensor([0.75, 1.0]))
+    ds, da = torch.autograd.grad(features[:, 12:24].sum(), (state, action))
+    assert torch.isfinite(ds).all()
+    torch.testing.assert_close(da[:, 0], torch.tensor([1.0, 0.0]))
+    # Preserve body axes for the increment statistics and for integration.
+    target = state.detach().clone()
+    target[:, 2] -= 0.04
+    target[:, 16] += 0.1
+    model.update_normalization(state, action, target, context)
+    torch.testing.assert_close(
+        model.increment_normalizer.mean[0, :3], torch.tensor([0.04, 0.0, 0.0])
+    )
+    torch.testing.assert_close(model(state, action, context), target)
+
+
+def test_discounted_pseudo_huber_preserves_unweighted_diagnostics_and_padding() -> None:
+    """Check the graph-ready score and the masked objective against hand values."""
+    original, state = model_and_state()
+    model = build_transition_model(
+        URDF,
+        original.cfg,
+        device=torch.device("cpu"),
+        kind="structured",
+        hidden_norm="rms",
+        substeps=4,
+        body_frame=True,
+    )
+    actions = torch.zeros(2, 2, 1)
+    target = state[:, None].repeat(1, 2, 1)
+    target[:, :, 0] = torch.tensor([3.0, 4.0])
+    objective = RobotWorldModelObjective(
+        error_floor=1.0, huber_delta=3.0, loss_decay=0.5, temporal_reduction="sum"
+    )
+    loss, first, last, _ = objective._complete_loss(model, state, actions, None, target)
+    width = model.increment_dim
+    early = 9 * (math.sqrt(2) - 1) / width
+    late = 6 / width
+    expected = (4 * early + 2 * late) / 3
+    assert loss.item() == pytest.approx(expected)
+    assert first.item() == pytest.approx(9 / width)
+    assert last.item() == pytest.approx(16 / width)
+    target[1, 1] = torch.nan
+    result = objective.compute_loss(
+        model,
+        SupervisedBatch(
+            inputs=dict(initial_state=state, actions=actions),
+            targets=target,
+            masks=dict(valid=torch.tensor([[True, True], [True, False]])),
+        ),
+    )
+    assert result.loss.item() == pytest.approx((expected + early) / 2)

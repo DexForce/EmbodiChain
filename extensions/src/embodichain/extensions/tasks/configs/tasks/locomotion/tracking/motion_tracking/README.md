@@ -29,6 +29,13 @@ recipe, set that path and override only the required fields in `workflow`,
 `policy` or `algorithm`. Explicit deployment options take precedence over
 `workflow.task_options`. Use a separate output directory per run.
 
+Choose `agents/xmimic_v6.yaml` with a large, robot-matched training corpus
+for a 1,150-update run. For 600 updates on LAFAN1 use
+`python "$ex/train.py" --config "$ex/xmimic_v6_lafan1.yaml" --output outputs/g1-v6`.
+For another robot, copy the short recipe and change `trainer.gym_config`.
+The same actor, world model, optimizer and curriculum settings apply across
+robot profiles. V2 checkpoints retain their original observation layout.
+
 To change a single component, bind a recipe under `ablations/` the same way
 as an agent template. The [ablation guide](https://github.com/DexForce/EmbodiChain/blob/main/examples/learning/motion_tracking/README.md#ablate-one-learning-component)
 shows three examples. Check `configs/train.json` for the resolved

@@ -1,0 +1,27 @@
+# Short-corpus schedule. The shared agent uses the large-library curriculum.
+trainer:
+  gym_config: embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking/env.g1.mujoco_warp.yaml
+algorithm:
+  cfg:
+    optimizer: {learning_rate: 0.0052}
+workflow:
+  preset: xmimic_v6
+  collections: 1981
+  learning_batch: 1024
+  horizon_switch: 200
+  task_options:
+    enable_self_collision: false
+    start_gap: 0.0
+    curriculum:
+      train_steps: 125
+      risk_share: 0.0
+      rare_share: 0.0
+      review_share: 0.0
+      review_start: 0
+  method:
+    sampling: {kind: tilted_reference, priority_fraction: 0.25, lookahead: 35, tilt_threshold: 0.6}
+    actor_cost: {leg_weight: 0.0, body_weight: 0.0, body_floor: 0.0}
+    world_model: {optimizer: {learning_rate: 0.004}}
+    ema: {ramp_updates: 600}
+    lr_schedule:
+      actor_multiplier: {start: 250, length: 150, final_fraction: 0.230769}

@@ -35,6 +35,7 @@ from embodichain.extensions.tasks.locomotion.tracking._deployment import (
 )
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
+    fixed_metadata,
     motion_identity,
     resume_identity,
     training_digest,
@@ -51,7 +52,9 @@ from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import
 _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking"
 
 
-@pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
+@pytest.mark.parametrize(
+    "method", ["supermimic", "blinkmimic", "xmimic_v2", "xmimic_v6"]
+)
 def test_solver_selection_is_independent_of_profile_and_method(method):
     """Each robot keeps its controls and protocol when the solver changes."""
 
@@ -105,7 +108,11 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     assert wm["optimizer"]["learning_rate"] == 0.0002
     assert wm["optimizer"]["kwargs"]["betas"] == [0.9, 0.999]
     assert method["lr_schedule"]["counter"] == "collections"
-    assert not method["ema"]["enabled"] and not any(method["muon"].values())
+    assert not method["ema"]["enabled"]
+    assert not any(
+        method["muon"][key]
+        for key in ("actor_encoder", "actor_decoder", "critic", "world_model")
+    )
     assert config["policy"]["cfg"]["latent_dim"] == 128
 
     gym = deployment(config).gym
@@ -381,7 +388,9 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
         "physics_config": {},
         "env": {"extensions": {"motion_tracking": {"profile": "unitree/g1"}}},
     }
-    state["identity"].update(policy={}, wm={})
+    state["identity"].update(
+        policy={}, wm={}, motion={"names": ["walk"], "content_digest": "test"}
+    )
     torch.save(state, path)
     with pytest.raises(ValueError, match="UnitreeG1.*DexforceH1"):
         evaluate(path, tmp_path / "mismatch.json", expected_robot="DexforceH1")
@@ -422,7 +431,8 @@ def early_schema8(tmp_path):
         corpus_digest=None,
     )
     current["task"].pop("compile_mode")
-    saved = deepcopy(current)
+    original = fixed_metadata(config, gym, current)
+    saved, config = original["identity"], original["config"]
     del saved["corpus_digest"]
     # The resolver filled only the task copy, not either persisted Gym config.
     del deployment_options(saved["gym"])["motion_path"]
@@ -1095,3 +1105,47 @@ def test_curriculum_ablation_validates_effective_sources() -> None:
         "blinkmimic_v2", snapshots={"source": "live"}, screen={"actor": "live"}
     )
     assert method["ema"]["evaluation"] == "ema"
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        (dict(horizon_switch=0), "horizon_switch"),
+        (dict(method=dict(muon=dict(normuon=False))), "Preconditioning"),
+        (dict(method=dict(ema=dict(start_seconds=30))), "update-based EMA"),
+        (dict(method=dict(symmetry=dict(average_actor=True))), "tied weights"),
+        (dict(method=dict(ema=dict(enabled=False))), "EMA"),
+    ],
+)
+def test_invalid_v6_combinations_fail_before_simulation(change, error):
+    recipe = _load_recipe("xmimic_v6.g1")
+    recipe["workflow"].update(change)
+    with pytest.raises(ValueError, match=error):
+        cfg = compose(recipe, Path.cwd())
+        validate_recipe(cfg, deployment(cfg).gym)
+
+
+def test_v6_components_can_be_removed_without_changing_the_deployment():
+    recipe = _load_recipe("xmimic_v6.rp1")
+    original = compose(recipe, Path.cwd())
+    recipe["workflow"].update(
+        horizon_switch=0,
+        late_horizon=0,
+        late_batch=0,
+        method=dict(
+            muon=dict(normuon=False, precondition=0.0),
+            symmetry=dict(tie_critic=False),
+            world_model=dict(contact_features=False),
+        ),
+    )
+    recipe["policy"] = dict(cfg=dict(near_frames=0, critic_bins=0))
+    cfg = compose(recipe, Path.cwd())
+    gym = deployment(cfg).gym
+    validate_recipe(cfg, gym)
+    assert gym == deployment(original).gym
+    method = cfg["workflow"]["method"]
+    assert method["world_model"]["body_frame"]
+    assert method["symmetry"]["tie_actor"]
+    assert not method["symmetry"]["tie_critic"]
+    assert method["muon"]["world_model"] and not method["muon"]["normuon"]
+    assert canonical_recipe(cfg) != canonical_recipe(original)

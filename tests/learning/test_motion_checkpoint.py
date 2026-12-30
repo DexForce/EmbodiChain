@@ -78,6 +78,7 @@ def _run(preset: str, **options) -> RunMetadata:
         schedule=schedule.state_dict(),
         identity=dict(
             training=canonical_recipe(config),
+            corpus_digest=None,
             gym=gym,
             task=task.to_dict(),
             observation=dict(setpoint_history=False),
@@ -134,6 +135,7 @@ def test_fixed_exports_preserve_original_schema_and_expand_losslessly(preset, tm
     ("preset", "options"),
     [
         ("mimicnow", {}),
+        ("xmimic_v6", {}),
         ("blinkmimic_v2", {}),
         ("supermimic", dict(method=dict(archive=dict(share=0.15)))),
         ("supermimic", dict(task_options=dict(task=dict(velocity_feedforward=0.25)))),

@@ -2164,3 +2164,71 @@ def test_collector_publishes_setpoints_and_pre_reset_successors(setpoint_history
     assert data["usable"][0].tolist() == [True, False]
     assert data["terminated"][0].tolist() == [True, False]
     assert collector.invalid_transitions == 1
+
+
+def test_tied_world_dynamics_reflect_after_measured_fit_in_non_urdf_order() -> None:
+    """A fixed child and a permuted policy order must not corrupt link channels."""
+    from embodichain.compute.kinematics import TreeKinematics
+    from embodichain.extensions.models.dynamics.rwm import (
+        build_transition_model,
+        KinematicWorldModelCfg,
+        RWMFitter,
+    )
+    from embodichain.extensions.tasks.locomotion.tracking._training.learning.symmetry import (
+        Mirror,
+        TiedWorldModel,
+    )
+
+    names = ("left", "center", "right")
+    urdf = '<robot name="fork"><link name="base"/><link name="fixed"/><joint name="f" type="fixed"><parent link="base"/><child link="fixed"/></joint>'
+    for name, y in (("center", 0), ("left", 1), ("right", -1)):
+        urdf += f'<link name="{name}"/><joint name="{name}" type="prismatic"><parent link="fixed"/><child link="{name}"/><origin xyz="0 {y} 0"/><axis xyz="0 1 0"/><limit lower="-3" upper="3"/></joint>'
+    urdf += "</robot>"
+    task = SimpleNamespace(kinematics=TreeKinematics(urdf, names))
+    cpu = torch.device("cpu")
+    mirror = Mirror(([2, 1, 0], [-1.0, -1.0, -1.0]), cpu)
+    cfg = KinematicWorldModelCfg(
+        joint_names=names,
+        resting_position=(0.0,) * 3,
+        hidden_dims=(16, 16),
+        action_dim=3,
+        context_dim=7,
+    )
+    model = build_transition_model(
+        urdf,
+        cfg,
+        kind="structured",
+        hidden_norm="rms",
+        body_frame=True,
+        drive_features=((0.5, 2.0, 0.2, 8.0),) * 3,
+        device=cpu,
+        substeps=4,
+    )
+    optimizer = torch.optim.Adam(model.parameters(), lr=0.005)
+    tied = TiedWorldModel(model, mirror, task)
+    tied.bind(optimizer)
+    fit = RWMFitter.create(model, optimizer)
+    fit.project_statistics = tied.normalize
+    generator = torch.Generator().manual_seed(14)
+    rand = lambda n: torch.randn(4, 2, n, generator=generator) * 0.1
+    state = rand(24)
+    state[..., 3:12] = torch.eye(3).flatten()
+    target = state.clone()
+    target[..., 12:] += rand(12)
+    windows = dict(
+        state=state,
+        action=rand(3),
+        context=rand(7),
+        next_state=target,
+        valid=torch.ones(4, 2, dtype=torch.bool),
+    )
+    for _ in range(2):
+        fit.update(windows, update_normalization=True)
+    prediction = lambda: model(
+        state[:, 0], windows["action"][:, 0], windows["context"][:, 0]
+    )
+    windows["next_state"] = prediction().detach().clone()
+    mirror.augment(windows, 4)
+    torch.testing.assert_close(
+        prediction(), windows["next_state"], atol=2e-6, rtol=1e-5
+    )

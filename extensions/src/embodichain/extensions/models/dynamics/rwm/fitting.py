@@ -20,7 +20,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import torch
 
 from embodichain.learning.sl import SupervisedLearner
@@ -40,6 +40,7 @@ class RWMFitter:
 
     def __init__(self, learner: SupervisedLearner) -> None:
         self.learner = learner
+        self.project_statistics: Callable[[torch.nn.Module], None] | None = None
 
     @classmethod
     def create(
@@ -48,6 +49,8 @@ class RWMFitter:
         optimizer: torch.optim.Optimizer,
         *,
         error_weights: tuple[float, ...] | None = None,
+        huber_delta: float = 0.0,
+        loss_decay: float = 1.0,
         compile_mode: str | None = None,
         cuda_graph: bool = False,
         compile_fit: bool = False,
@@ -58,6 +61,8 @@ class RWMFitter:
             model: Robot world model.
             optimizer: Optimizer owning the model parameters.
             error_weights: Optional coordinate weights for the prediction error.
+            huber_delta: Positive pseudo-Huber threshold, or zero for squared error.
+            loss_decay: Geometric discount within each measured window.
             compile_mode: Compiler mode for the eager learner.
             cuda_graph: Capture only complete CUDA batches.
             compile_fit: Compile prediction and scoring separately inside capture.
@@ -71,6 +76,8 @@ class RWMFitter:
             None,
             temporal_reduction="sum",
             error_weights=error_weights,
+            huber_delta=huber_delta,
+            loss_decay=loss_decay,
             compile_mode=None if capture else compile_mode,
         )
         learner = backend(model, objective, optimizer, max_grad_norm=1.0)
@@ -104,6 +111,8 @@ class RWMFitter:
             if model.cfg.context_dim:
                 fields.append("context")
             model.update_normalization(*(windows[k].flatten(0, 1) for k in fields))
+            if self.project_statistics is not None:
+                self.project_statistics(model)
         batch = replay_supervised_batch(windows)
         if flush is not None and isinstance(self.learner, _GraphWorldLearner):
             return self.learner.fit_window(batch, flush=flush)

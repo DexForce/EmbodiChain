@@ -7,6 +7,8 @@ defaults:
     name: motion_tracking
     cfg:
       twin_critic: false
+      near_frames: 0
+      critic_bins: 0
       latent_dim: 128
       encoder_hidden: [2048, 1024, 512, 256]
       decoder_hidden: [2048, 1024, 512, 256]
@@ -236,3 +238,88 @@ methods:
           phases:
             - {start: 2000, decay_steps: 5757, final_fraction: 0.3}
             - {start: 3000, decay_steps: 6200, final_fraction: 0.3, critic_epochs: 1}
+
+  xmimic_v6:
+    policy:
+      cfg:
+        <<: *compact_policy
+        encoder_hidden: [1024, 512, 256]
+        decoder_hidden: [2048, 1024, 1024, 512, 256]
+        critic_hidden: [512, 256]
+        near_frames: 3
+        critic_bins: 32
+    algorithm:
+      cfg:
+        max_grad_norm: 2.0
+        optimizer: {learning_rate: 0.003724, kwargs: {betas: [0.85, 0.95]}}
+        critic_optimizer: {learning_rate: 0.0016}
+        critic_epochs: 2
+        critic_minibatches: 3
+    workflow:
+      <<: *compact_schedule
+      collections: 3796
+      updates_per_collect: 0.303
+      buffer_steps: 300
+      prefill_steps: 32
+      wm_batch: 1024
+      wm_batches: 4
+      horizon_switch: 650
+      late_horizon: 64
+      late_batch: 1024
+      snapshot_every: 0
+      checkpoint_every: 0
+      execution:
+        compile_mode: null
+        fit_cuda_graph: true
+        replay_cuda_graph: true
+        optimizer_cuda_graph: true
+        policy_cuda_graph: true
+        actor_geometry: batched
+      task_options:
+        <<: *residual_task
+        compact_motion: true
+        masked_reset: true
+        enable_self_collision: true
+        start_gap: 0.01
+        task:
+          reference_heading_preview: true
+          velocity_feedforward: 0.25
+          setpoint_history: true
+          critic_root_error: true
+          actor_body_errors: true
+        curriculum:
+          kind: review
+          actor: ema
+          train_steps: 150
+          carry_slots: 0
+          review_share: 0.1
+          reverse_share: 0.0
+          review_start: 850
+          risk_share: 0.3
+          rare_share: 0.15
+          velocity_share: 0.25
+      method:
+        bound_critic: true
+        adjoint_clip: 3.0
+        actor_cost: {leg_weight: 1.0, body_weight: 0.1, body_floor: 0.01}
+        symmetry: {tie_actor: true, tie_critic: true, tie_world_model: true}
+        world_model:
+          <<: *structured
+          hidden_norm: rms
+          body_frame: true
+          contact_features: true
+          huber_delta: 3.0
+          loss_decay: 0.96
+          optimizer: {learning_rate: 0.0018, kwargs: *compact_adam}
+        muon:
+          <<: *hidden_muon
+          normuon: true
+          critic: true
+          precondition: 0.2
+          actor_momentum: 0.88
+          world_momentum: 0.9
+          actor_matrix_decay: 0.01
+        ema: {enabled: true, decay: 0.9868, final_decay: 0.997, ramp_updates: 1150, warmup: 8.0}
+        lr_schedule:
+          counter: policy_updates
+          actor_multiplier: {cosine: true, start: 383, length: 797, final_fraction: 0.042965}

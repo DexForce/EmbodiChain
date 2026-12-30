@@ -164,7 +164,18 @@ class PhysicalCollection:
             return action
         course.set_progress(updates)
         cfg = course.cfg
-        if cfg.kind != "exam" or updates < cfg.exam_start:
+        if cfg.kind == "review":
+            if (
+                cfg.actor == "ema"
+                and cfg.risk_share
+                and 0 < cfg.review_start <= updates
+            ):
+                # Recheck only the training rows assigned to risky clips.
+                rows = course.clean_mask.nonzero().flatten()
+                if len(rows):
+                    return action.index_copy(0, rows, select(cfg.actor)(obs[rows]))
+            return action
+        if updates < cfg.exam_start:
             return action
         if self.starts is not None and updates >= self.starts.cfg["exam_start"]:
             self.origins = course.exam_mask.clone(), self.env.clean_history.clone()

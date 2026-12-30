@@ -106,7 +106,7 @@ class MotionScreen:
             future,
             position_frame=reference if task.reference_displacement else None,
         )
-        action = self.actor(torch.cat((history.flatten(1), goal), -1))
+        action = self.actor(task.actor_input(history, goal))
         bias = context[:, 1 : 1 + task.dof]
         control, _ = task.control(action, successor["q"], bias, successor["qd"])
         predicted = self.model(packed, control, context)

@@ -1,12 +1,12 @@
 # Measuring a motion curriculum
 
 Use the same training split, physical deployment, control rate, seed and
-evaluation policy for each ablation. Keep the existing three presets as
-controls. [Build a corpus](../../data_pipeline/motion/README.md) before timing.
+evaluation policy for each ablation. Keep the same controls throughout
+the comparison. [Build a corpus](../../data_pipeline/motion/README.md) before timing.
 The learning process may read only the training split. Reserve the 536 Mixed
 holdouts for a final generalization check after selecting the recipe.
 
-## Run a curriculum
+## Run MimicNow or BlinkMimic 2
 
 These are EmbodiChain adaptations of [MimicNow](https://github.com/wangyenjen/MimicNow/tree/5b88138e0ceebb16f29b692da0d216090c216c86)
 and [BlinkMimic 2](https://github.com/jyl681/blinkmimic2/tree/c6a3f27a78e8e068a597aa44548e9a5c5d44a16d).
@@ -64,6 +64,123 @@ To resume a previous run, pass `--config "$out/configs/train.json"` to keep
 the original learning settings. Omitted opt-in controls and explicit off
 values have the same effect. Changing a control, the model batch schedule
 or the averaging clock requires a new run.
+
+## Run XMimic v6
+
+Use `xmimic_v6` for large training sets such as BONES-SEED. Choose the matching
+robot profile and corpus. Compare `last.pt` on the same physical protocol
+and clip order for every preset.
+
+```bash
+ex=examples/learning/motion_tracking
+task=extensions/src/embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_tracking
+robot=g1
+bank=outputs/bones_seed/$robot
+out=outputs/$robot-xmimic-v6
+python "$ex/train.py" --env "$task/env.$robot.mujoco_warp.yaml" --agent xmimic_v6 \
+  --corpus "$bank" --seed 0 --output "$out"
+python "$ex/evaluate.py" "$out/last.pt" --num-envs 4096 --output "$out/physical.json"
+```
+
+The large-set recipe uses 32 prefill steps and 3,796 online collections.
+The imagination horizon increases from 32 to 64 at 650 actor updates.
+For a short G1 run use the [LAFAN1 recipe](xmimic_v6_lafan1.yaml) with
+`--config "$ex/xmimic_v6_lafan1.yaml"` in place of `--env` and `--agent`.
+Point `--corpus` at the LAFAN1 corpus. That schedule disables the event index
+and delayed review, uses a 125-step episode limit and switches horizon at
+200 updates. Use a different output directory.
+
+### Isolate a learning component
+
+Copy the short recipe or create a recipe binding a deployment to the large
+agent. Change one row at a time. Each key is relative to `workflow.method`
+unless the table gives a full path. Check the expanded file in
+`configs/train.json` and compare the same seed, update count, library and
+physical scoring settings. A change in the learning recipe needs a fresh run.
+
+| Experiment | Override |
+| --- | --- |
+| Drop the near-frame shortcut | `policy.cfg.near_frames: 0` |
+| Drop the local body input | `workflow.task_options.task.actor_body_errors: false` |
+| Scalar critic | `policy.cfg.critic_bins: 0` |
+| Untie a single network | Set one of `symmetry.tie_actor`, `tie_critic` or `tie_world_model` to false. |
+| Heading-frame dynamics | `world_model.body_frame: false` |
+| Remove local FK and PD features from the model | `world_model.contact_features: false` |
+| Unweighted squared model error | `world_model.huber_delta: 0`, `world_model.loss_decay: 1` |
+| Disable activation preconditioning | `muon.precondition: 0` |
+| Use the baseline Muon rule | `muon.normuon: false`, `muon.precondition: 0` |
+| Fixed imagination | Set `workflow.horizon_switch`, `workflow.late_batch` and `workflow.late_horizon` to zero. |
+| No event sampling or delayed review | Under `workflow.task_options.curriculum`, set `risk_share`, `rare_share`, `review_start` and `review_share` to zero. |
+
+The 32-bin critic integrates a truncated Gaussian in each value bin and
+optimizes cross entropy. Policy updates use the expectation of the resulting
+distribution. The discount and the task reward bound set its support.
+The NorMuon option uses three Polar Express iterations and equalizes output
+row RMS. Input moments come from differentiable live-actor passes only.
+Checkpointed moments and the accepted-update counter drive preconditioning and
+EMA after resume. `latest.pt` resumes training, while `last.pt` is for
+evaluation. A v2 actor has a different input and decoder shape. Load its
+original recipe for regression or resume.
+
+Use `workflow.execution.actor_geometry: step` for a reference computation.
+With `batched`, the actor and world model share a batched local FK call while
+retaining separate measured and clean states. The reference geometry is
+computed once per window. CUDA graphs are rebuilt at a horizon change. Check
+`result.json` for actual capture status and `metrics.jsonl` for cumulative
+phase times. For steady-state timing subtract two records after warmup on
+the same side of a shape change and divide by the difference in `update`.
+Report cold time to policy export separately.
+
+### Physical starts and rechecks
+
+The controls below live in `workflow.task_options.curriculum` with
+`kind: review`, `reverse_share: 0` and `carry_slots: 0`.
+
+| Option | Large-set default | Behavior |
+| --- | --- | --- |
+| `train_steps` | 150 | Limit ordinary practice to three seconds at 50 Hz. |
+| `risk_share` | 0.30 | Draw a risk category and an interval, then start 1.5 to 2.9 seconds before the selected frame, clipped to the motion start. |
+| `rare_share` | 0.15 | Pick a rare posture group and a clip, then sample a lead of up to 2.9 seconds. |
+| `velocity_share` | 0.25 | Perturb initial root linear, angular and joint velocities together, with uniform component bounds of 0.96 m/s, 1.92 rad/s and 2.4 rad/s. |
+| `review_start` | 850 | Begin rolling rechecks and targeted review after this many completed actor updates. |
+| `review_share` | 0.10 | Use part of the risk quota to revisit measured failures and near misses once evidence is available. |
+| `actor` | `ema` | Use the current averaged policy for recheck rows. Use `live` to share the collector policy. EMA requires `method.ema.enabled` and excludes `lagged_actor`. |
+
+The index processes training clips in blocks at approximately 10 Hz, using
+the robot profile's leg and body capsules. It detects flight, abrupt changes
+in root height, sustained single-foot support, body contact, low root height,
+rapid turning and deep penetration in the first frame. Pose groups combine
+32 gravity directions in the root frame with four height bins. Each clip
+contributes its longest visit per group. A rare group occurs in at least
+eight clips and at most 4% of the split. Missing categories return their
+quota to the base sampler, which respects the corpus prior.
+
+After `review_start`, ordinary risk draws assign each risky clip once from
+frame zero. A recheck ends on failure, at clip end or about a second after
+the last risky moment. Rows keep their training physics randomization
+and omit extra reset, observation and action noise. The review pool ranks
+actual failures ahead of near misses above 80% of the termination margin.
+The `risk_starts` counter includes `recheck_starts`. These count assigned
+starts, so they cannot measure completion. Resume restores the assignment
+cursor and evidence, then starts fresh physical episodes.
+
+For a short test of the transition, set `review_start: 2` in a copy of the
+large-set recipe. To isolate geometric starts set both `review_share` and
+`review_start` to zero. Set `risk_share`, `rare_share` and `velocity_share`
+independently to zero to remove each component. Hold the horizon, update
+budget and data order fixed across comparisons.
+
+### Differences from upstream
+
+The [upstream XMimic implementation](https://github.com/nico-bohlinger/xmimic/tree/63858b80f0a8e9a988a6a5afd7a9fd75ddf196bb)
+runs a separate physical pass with a frozen averaged policy and resumes
+from those averaged weights. EmbodiChain interleaves rechecks with training
+as rows reset, keeps updating the moving average and continues the live
+optimizer trajectory. Long clips can still be in progress at the budget
+boundary. Risk detection uses profile capsules and the measured review
+pool uses the shared failure margin. The implementation omits the upstream
+fast-arm and body-error quotas and their dedicated offset rollouts.
+Always report full-clip physical evaluation separately from training evidence.
 
 ## Resume a curriculum
 
