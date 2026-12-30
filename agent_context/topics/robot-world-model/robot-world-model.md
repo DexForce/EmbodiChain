@@ -178,6 +178,10 @@ inactive settings for older readers. Active curriculum, clock and pipeline
 components participate in schema 9. Ignore corpus path changes only when
 comparing verified identities.
 Keep both locators on disk for old readers.
+Normalize pre-corpus
+schema 8 metadata at the checkpoint boundary using the saved task path
+and original sampler defaults. Default evaluation checks the saved motion
+digest and clip order for both standalone archives and corpus runs.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. All deployments refill measured replay.
 Keep the synchronization interval fixed on resume. See

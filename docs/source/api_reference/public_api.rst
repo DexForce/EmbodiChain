@@ -5564,6 +5564,9 @@ embodichain.toolkits.acd
 
 .. autosummary::
 
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
+   URDFModifider
    generate_urdf_collision_convexes
 
 embodichain.toolkits.acd.cli
@@ -5582,7 +5585,10 @@ embodichain.toolkits.acd.urdf_modifider
 
 .. autosummary::
 
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
    URDFModifider
+   generate_urdf_collision_convexes
 
 embodichain.toolkits.graspkit.pg_grasp.antipodal_sampler
 --------------------------------------------------------

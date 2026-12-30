@@ -29,14 +29,22 @@ from embodichain.extensions.tasks.locomotion.tracking._config import (
     deployment,
     validate_recipe,
 )
-
+from embodichain.extensions.tasks.locomotion.tracking._deployment import (
+    deployment_options,
+    resolve_options,
+)
 from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
     canonical_recipe,
+    motion_identity,
     resume_identity,
     training_digest,
+    training_motion,
+    verify_deployment,
+    verify_motion,
 )
 from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
     SCHEMA,
+    TrackingCheckpoints,
     load_evaluation_state,
 )
 
@@ -46,9 +54,6 @@ _ROOT = "embodichain/extensions/tasks/configs/tasks/locomotion/tracking/motion_t
 @pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
 def test_solver_selection_is_independent_of_profile_and_method(method):
     """Each robot keeps its controls and protocol when the solver changes."""
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        resolve_options,
-    )
 
     selector = load_config(f"{_ROOT}/agents/{method}.yaml")
     shared_recipe = None
@@ -102,9 +107,6 @@ def test_supermimic_retains_original_schedule_and_observations(robot):
     assert method["lr_schedule"]["counter"] == "collections"
     assert not method["ema"]["enabled"] and not any(method["muon"].values())
     assert config["policy"]["cfg"]["latent_dim"] == 128
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        resolve_options,
-    )
 
     gym = deployment(config).gym
     _, options = resolve_options(gym["env"]["extensions"]["motion_tracking"])
@@ -218,7 +220,6 @@ def test_scene_rejects_changed_joint_targets_under_same_profile() -> None:
     from embodichain.extensions.robots.motion import load_tracking_profile
     from embodichain.extensions.tasks.locomotion.tracking._storage.identity import (
         identity,
-        verify_deployment,
     )
     from embodichain.extensions.tasks.locomotion.tracking._task import MotionTrackingCfg
 
@@ -280,9 +281,6 @@ def test_motion_checkpoint_mismatch_precedes_learning_state_restore(
 ):
     from unittest.mock import Mock
     import torch
-    from embodichain.extensions.tasks.locomotion.tracking._storage.checkpoint import (
-        TrackingCheckpoints,
-    )
 
     participants = {
         key: Mock() for key in ("trainer", "learner", "schedule", "sampler", "streams")
@@ -400,6 +398,130 @@ def test_full_checkpoint_inference_uses_averaged_actor_and_rejects_old_schema(
     torch.save(dict(state, schema=SCHEMA - 1), path)
     with pytest.raises(ValueError, match="self-contained"):
         load_evaluation_state(path)
+
+
+@pytest.fixture
+def early_schema8(tmp_path):
+    """Reproduce the pre-corpus G1 layout written by #1468 (bb6464765)."""
+    import numpy as np
+    from embodichain.data_pipeline.datasets.motion import MotionLibrary
+
+    config = compose(_load_recipe("supermimic.g1"), tmp_path)
+    gym = deployment(config).gym
+    profile, task = resolve_options(deployment_options(gym))
+    joints = profile.joint_names
+    pos = np.zeros((2, 7 + len(joints)), np.float32)
+    pos[:, 6] = 1
+    motion = MotionLibrary(pos, np.zeros_like(pos[:, 1:]), [2], ["walk"], joints, 50)
+    current = dict(
+        gym=gym,
+        task=task.to_dict(),
+        joints=joints,
+        motion=motion_identity(motion),
+        training=canonical_recipe(config),
+        corpus_digest=None,
+    )
+    current["task"].pop("compile_mode")
+    saved = deepcopy(current)
+    del saved["corpus_digest"]
+    # The resolver filled only the task copy, not either persisted Gym config.
+    del deployment_options(saved["gym"])["motion_path"]
+    saved["gym"]["robot"]["fpath"] = "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf"
+    for field in ("clusters", "failure_fraction"):
+        del saved["task"]["sampler"][field]
+    snapshot = dict(
+        schema=8,
+        purpose="evaluation",
+        config=config,
+        identity=saved,
+        gym_config=deepcopy(saved["gym"]),
+        method="supermimic",
+        run_id="early",
+        schedule=dict(iterations=3, policy_updates=1, model_updates=10),
+        policy={},
+        num_updates=1,
+    )
+    return snapshot, motion, current
+
+
+def test_early_schema8_policy_keeps_motion_and_joint_checks(tmp_path, early_schema8):
+    import torch
+
+    snapshot, motion, current = early_schema8
+    path = tmp_path / "last.pt"
+    torch.save(snapshot, path)
+    state = load_evaluation_state(path)
+    gym = state["gym_config"]
+    _, task = resolve_options(deployment_options(gym))
+    assert task.motion_path == "LAFAN1G1/motion.npz"
+    assert gym["robot"]["fpath"] == current["gym"]["robot"]["fpath"]
+    expected = training_motion(state)
+    verify_motion(motion, expected)
+    motion.content_digest = "changed-qvel"
+    with pytest.raises(ValueError, match="(?i)motion"):
+        verify_motion(motion, expected)
+    with pytest.raises(ValueError, match="controls differ"):
+        verify_deployment(state, {"joints": current["joints"][::-1]})
+
+
+@pytest.mark.parametrize("in_identity", [False, True])
+def test_early_schema8_rejects_conflicting_archive(
+    tmp_path, early_schema8, in_identity
+):
+    import torch
+
+    snapshot, _, _ = early_schema8
+    gym = snapshot["identity"]["gym"] if in_identity else snapshot["gym_config"]
+    deployment_options(gym)["motion_path"] = "other/motion.npz"
+    path = tmp_path / "last.pt"
+    torch.save(snapshot, path)
+    with pytest.raises(ValueError, match="motion path"):
+        load_evaluation_state(path)
+
+
+def test_early_schema8_resume_restores_only_matching_runs(tmp_path, early_schema8):
+    from unittest.mock import Mock
+    import torch
+    from embodichain.data_pipeline.datasets.motion import MotionStartSampler
+    from embodichain.learning.checkpoint import capture_rng
+
+    snapshot, motion, current = early_schema8
+    sampler = MotionStartSampler(motion)
+    old = sampler.state_dict()
+    old["config"] = snapshot["identity"]["task"]["sampler"].copy()
+    old["visits"].fill_(7)
+    state = dict(
+        snapshot,
+        purpose="training",
+        trainer=dict(num_updates=1, num_skipped_updates=0),
+        model=dict(num_updates=10),
+        algorithm={},
+        sampler=old,
+        simulation={},
+        rng=capture_rng(motion.device),
+        best=None,
+        training_s=1.0,
+        invalid_transitions=0,
+    )
+    path = tmp_path / "latest.pt"
+    torch.save(state, path)
+    checkpoints = TrackingCheckpoints(
+        trainer=Mock(),
+        learner=Mock(),
+        schedule=Mock(),
+        sampler=sampler,
+        ema=None,
+        streams=Mock(device=motion.device),
+    )
+    for changed in (
+        dict(current, joints=current["joints"][::-1]),
+        dict(current, motion=dict(current["motion"], content_digest="changed-qvel")),
+    ):
+        with pytest.raises(ValueError, match="identity"):
+            checkpoints.restore(path, changed)
+    assert not sampler.visits.any()
+    assert checkpoints.restore(path, current).run_id == "early"
+    assert sampler.visits.item() == 7
 
 
 def _load_recipe(recipe: str) -> dict:
@@ -530,10 +652,6 @@ def test_equivalent_optimizer_and_inactive_multiplier_share_curve_identity(tmp_p
 
 @pytest.mark.parametrize("method", ["supermimic", "blinkmimic", "xmimic_v2"])
 def test_corpus_reset_controls_are_independent_of_recipe_and_robot(tmp_path, method):
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        resolve_options,
-    )
-
     def select(*, sampling, evaluation):
         manifest = dict(
             preset="unrelated",
@@ -679,10 +797,6 @@ def test_relocated_corpus_preserves_resume_identity(
     import shutil
     from types import SimpleNamespace
     from embodichain.data_pipeline.datasets.motion import MotionLibrary
-    from embodichain.extensions.tasks.locomotion.tracking._deployment import (
-        deployment_options,
-        resolve_options,
-    )
     from embodichain.extensions.tasks.locomotion.tracking._storage import identity
 
     original, state = paired_motion

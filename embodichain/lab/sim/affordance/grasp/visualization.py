@@ -102,9 +102,9 @@ def _collect_video_jobs(
     jobs: dict[tuple[str, str, str], _VideoJob] = {}
     # Imported render meshes can differ by renderer. Discover the same physical
     # inputs as label-grasps, including when replaying an existing cache.
-    with _deployment_program(str(gym_config), physics) as (assembly, program, recorded):
+    with _deployment_program(str(gym_config), physics) as (assembly, program, sources):
         for source in _program_grasp_inputs(
-            assembly, program, for_visualization=True, recorded_refinements=recorded
+            assembly, program, for_visualization=True, nominal_sources=sources
         ):
             assert source.approach is not None
             mesh = source.affordance

@@ -165,10 +165,16 @@ XMimic v2 runs headless at 50 Hz on a CUDA GPU with Newton and MuJoCo Warp.
 
 Prepare the G1 library as described above, then retarget it once for RP1.
 Skip the retargeting command if `LAFAN1RP1/motion.npz` is already available
-under the same `EMBODICHAIN_DATA_ROOT`. The motion library stays local.
+under the same `EMBODICHAIN_DATA_ROOT`. For a fresh conversion, let the
+converter create the `LAFAN1RP1` directory. The motion library stays local.
 
 ```bash
-embodichain run-example learning/motion_tracking/retarget_rp1.py
+root="${EMBODICHAIN_DATA_ROOT:-$HOME/.cache/embodichain_data}"
+if [ ! -f "$root/LAFAN1RP1/motion.npz" ]; then
+  embodichain run-example data_pipeline/motion/retarget.py \
+    --source-profile unitree/g1 --target-profile roboparty/rp1 \
+    --source "$root/LAFAN1G1" --output "$root/LAFAN1RP1" --device cuda:0
+fi
 embodichain playground run rp1-xmimic-v2 --headless --output outputs/rp1-xmimic-v2 --json
 ```
 

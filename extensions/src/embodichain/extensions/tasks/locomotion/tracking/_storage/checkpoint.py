@@ -1,3 +1,5 @@
+# Copyright (c) 2026 The EmbodiChain Project Developers
+# SPDX-License-Identifier: Apache-2.0
 # ----------------------------------------------------------------------------
 # Copyright (c) 2021-2026 DexForce Technology Co., Ltd.
 #
@@ -96,6 +98,44 @@ def check_schema(state: dict) -> None:
         )
     if schema == SCHEMA and state.keys() & _LESSONS:
         raise ValueError("Schema 8 cannot restore curriculum state")
+
+    saved = state.get("identity", {})
+    if schema == SCHEMA and "corpus_digest" not in saved and "task" in saved:
+        try:
+            _upgrade_pre_corpus(state, saved)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("Incomplete pre-corpus schema 8 checkpoint") from exc
+
+
+def _upgrade_pre_corpus(state: dict, saved: dict) -> None:
+    """Recover the original standalone archive settings from the saved task."""
+    task = saved["task"]
+    path = task["motion_path"]
+    samplers = [task["sampler"]]
+    if "sampler" in state:
+        samplers.append(state["sampler"]["config"])
+    if (
+        not isinstance(path, str)
+        or not path
+        or state["config"]["workflow"].get("corpus")
+        or any("clusters" in cfg or "failure_fraction" in cfg for cfg in samplers)
+    ):
+        raise ValueError("Missing schema 8 motion path or corpus identity")
+
+    # The original resolver filled only a copy of the deployment. An explicit
+    # path must agree with the task that actually loaded the motion.
+    for gym in (saved["gym"], state["gym_config"]):
+        options = gym["env"]["extensions"]["motion_tracking"]
+        if options.setdefault("motion_path", path) != path:
+            raise ValueError("Saved motion path differs from the task identity")
+        # Only this historical asset moved. Keep the saved physics digest.
+        robot = gym["robot"]
+        if robot.get("fpath") == "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf":
+            robot["fpath"] = "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"
+
+    saved["corpus_digest"] = None
+    for sampler in samplers:
+        sampler.update(clusters=0, failure_fraction=0.0)
 
 
 def _check_recipe(state: dict) -> None:

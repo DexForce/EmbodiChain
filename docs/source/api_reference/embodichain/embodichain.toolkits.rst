@@ -408,11 +408,30 @@ retain their existing point populations.
 URDF Convex Decomposition
 -------------------------
 
-The :mod:`embodichain.toolkits.acd.urdf_modifider` module converts concave URDF
-collision meshes into CoACD-generated convex hulls. The high-level function can
-also scale the model and recompute inertial properties.
+Use :mod:`embodichain.toolkits.acd` to convert selected URDF collision
+meshes to CoACD pieces, compact single hulls or oriented boxes. The result
+summarizes the generated geometry and identifies the output URDF.
 
 .. currentmodule:: embodichain.toolkits.acd.urdf_modifider
+
+.. autosummary::
+   :nosignatures:
+
+   CollisionOptimizationResult
+   URDFCollisionOptimizeCfg
+   URDFModifider
+   generate_urdf_collision_convexes
+
+.. autoclass:: CollisionOptimizationResult
+   :members:
+
+.. autoclass:: URDFCollisionOptimizeCfg
+   :members:
+   :show-inheritance:
+
+.. autoclass:: URDFModifider
+   :members:
+   :show-inheritance:
 
 .. autofunction:: generate_urdf_collision_convexes
 
