@@ -42,7 +42,7 @@ from embodichain.lab.sim.affordance.grasp.grasp_validation import (
     _result,
 )
 from embodichain.lab.sim.utility import gripper_geometry
-from embodichain.robot_registry import resolve_gripper_defaults
+from embodichain.robot_registry import resolve_gripper_defaults, resolve_robot_cfg
 from embodichain.utils.string import resolve_matching_names_values
 
 
@@ -1497,6 +1497,8 @@ def test_case_uses_tcp_for_geometry_and_drive_settings_for_simulation(
         ("DHPGI14080", "default", "gripper_finger1_joint_1", None),
         ("RobotiqArg2F85", "default", "finger_joint", None),
         ("RobotiqArg2F140", "default", "finger_joint", None),
+        ("RobotiqArg2F140", "default", "finger_joint", {}),
+        ("RobotiqArg2F140", "newton", None, None),
         ("CobotMagicV100Gripper", "default", "joint7", None),
         ("PikaGripper", "default", "FINGER1_JOINT", None),
         ("TianjiMarvinGripper", "default", "LEFT_HAND_FINGER_1", None),
@@ -1524,7 +1526,15 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
     suite = yaml.load((fixtures / "suite.yaml").read_text(), Loader=cli._SuiteLoader)
     settings = suite["grippers"][hand] if custom_settings is None else custom_settings
     options = cli._suite_grippers({hand: settings})[hand]
-    defaults = resolve_gripper_defaults(hand, variant=options.get("variant"))
+    variant = options.get("variant")
+    defaults = resolve_gripper_defaults(hand, variant=variant)
+    # Standalone drives can differ from the mounted defaults. Extracted hands
+    # use the subtree description because the catalog model may be a whole arm.
+    native_drives = (
+        defaults["joint_drive_props"]
+        if defaults.get("extract_subtree")
+        else resolve_robot_cfg(hand, variant=variant).joint_drive_props.to_dict()
+    )
     manager = Mock()
     add_robot = manager.return_value.add_robot
     add_robot.side_effect = RuntimeError("stop before spawning robot")
@@ -1560,7 +1570,7 @@ def test_suite_stages_hand_with_backend_coupling_and_separate_drive_gains(
         ("damping", 350.0),
         ("max_effort", 2000.0),
     ):
-        hand_value = settings.get(prop, defaults["joint_drive_props"][prop])
+        hand_value = settings.get(prop, native_drives[prop])
         if physics == "newton":
             calibration = suite["grippers"][hand].get("dexuni", {}) | settings.get(
                 "dexuni", {}
