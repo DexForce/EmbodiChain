@@ -92,6 +92,17 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("--num-envs", type=int, default=None)
     run_p.add_argument("--eval-episodes", type=int, default=None)
     run_p.add_argument("--eval-envs", type=int, default=32)
+    run_p.add_argument(
+        "--checkpoint-selection",
+        choices=("latest", "best"),
+        default="latest",
+        help="Checkpoint role to evaluate after training (latest or best).",
+    )
+    run_p.add_argument(
+        "--eval-only",
+        action="store_true",
+        help="Skip training and re-evaluate existing runs under --output.",
+    )
     run_p.add_argument("--resume", action="store_true")
     run_p.add_argument("--save-traces", action="store_true")
     run_p.add_argument(
@@ -219,12 +230,23 @@ def main(argv: Sequence[str] | None = None) -> int:
             num_envs_override=args.num_envs,
             eval_episodes_override=args.eval_episodes,
             eval_envs=args.eval_envs,
+            checkpoint_selection=args.checkpoint_selection,
+            eval_only=args.eval_only,
             resume=args.resume,
             save_traces=args.save_traces,
         )
         print(
             f"Benchmark report written to {args.output.resolve()} ({len(report.runs)} runs)."
         )
+        crashed = [r for r in report.runs if r.get("status") == "crashed"]
+        if crashed:
+            for item in crashed:
+                print(
+                    f"[CRASHED] {item.get('task_id')}/{item.get('method_id')} "
+                    f"seed={item.get('seed')}: {item.get('error')}",
+                    file=sys.stderr,
+                )
+            return 1
         return 0
 
     if args.subcommand == "audit-grad":

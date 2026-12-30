@@ -32,10 +32,15 @@ from .robustness import (
     summarize_ood_regimes,
     summarize_robustness_regimes,
 )
-from .task_eval import evaluate_policy_checkpoint, rescore_episode_traces
+from .task_eval import (
+    EpisodeTraceCollector,
+    evaluate_policy_checkpoint,
+    rescore_episode_traces,
+)
 from .throughput import measure_task_throughput
 
 __all__ = [
+    "EpisodeTraceCollector",
     "audit_task_gradients",
     "bootstrap_paired_difference",
     "build_mass_friction_perturbation_grid",

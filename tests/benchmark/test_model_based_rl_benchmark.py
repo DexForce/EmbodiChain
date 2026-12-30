@@ -276,3 +276,355 @@ def test_cli_list_validate_and_report(
     )
     assert cli_main(["report", "--input", str(results_json)]) == 0
     assert (tmp_path / "report.md").is_file()
+
+
+def test_yaml_specs_follow_configclass_with_missing_validation() -> None:
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import (
+        MethodSpec,
+        SuiteSpec,
+        TaskSpec,
+    )
+    from embodichain.utils.configclass import is_configclass
+
+    for cls in (CriterionSpec, TaskSpec, MethodSpec, SuiteSpec):
+        assert is_configclass(cls)
+        incomplete = cls()
+        with pytest.raises(TypeError):
+            incomplete.validate()
+
+    bad_suite = SuiteSpec(
+        suite_id="bad",
+        tier="smoke",
+        track="dynamics",
+        tasks=("diff_cartpole",),
+        methods=("shac",),
+        eval_episodes=10,
+    )
+    bad_suite.eval_episodes = 0
+    with pytest.raises(ValueError):
+        bad_suite.validate()
+
+
+def test_episode_trace_collector_captures_top_level_dynamics_metrics_and_peak_constraints() -> (
+    None
+):
+    import torch
+
+    from embodichain.extensions.benchmarks.model_based_rl.evaluators import (
+        EpisodeTraceCollector,
+    )
+
+    registry = load_task_registry()
+
+    # 1. Drawer top-level dynamics fields (outside info["metrics"]).
+    drawer = registry["diff_openarm_drawer"]
+    drawer_collector = EpisodeTraceCollector(
+        task=drawer,
+        num_envs=2,
+        num_episodes=2,
+        episode_allocation="balanced",
+        save_traces=True,
+    )
+    drawer_collector.on_step(
+        {
+            "opening": torch.tensor([0.10, 0.05]),
+            "handle_grasp": torch.tensor([1.0, 0.0]),
+            "strict_success": torch.tensor([False, False]),
+            "success": torch.tensor([False, False]),
+            "terminal_observation": torch.zeros((2, 10)),
+        }
+    )
+    drawer_collector.on_step(
+        {
+            "opening": torch.tensor([0.25, 0.24]),
+            "handle_grasp": torch.tensor([1.0, 0.0]),
+            "strict_success": torch.tensor([True, False]),
+            "success": torch.tensor([True, True]),
+        }
+    )
+    drawer_collector.on_scored_episode(
+        {"env_id": 0, "length": 2, "return": 10.0, "success": 1.0, "metrics": {}}
+    )
+    drawer_collector.on_scored_episode(
+        {"env_id": 1, "length": 2, "return": 8.0, "success": 1.0, "metrics": {}}
+    )
+    spec_summary = drawer_collector.summarize_specialist()
+    assert spec_summary["opening"] == pytest.approx(0.245)
+    assert spec_summary["handle_grasp"] == pytest.approx(0.5)
+    assert drawer_collector.strict_success_rate == pytest.approx(0.5)
+    assert len(drawer_collector.episode_traces) == 2
+    assert len(drawer_collector.episode_traces[0]) == 2
+    assert drawer_collector.episode_traces[0][-1]["success"] == pytest.approx(1.0)
+
+    # 2. Peg mid-episode jam spike must fail peak_constraint even when ending cleanly.
+    peg = registry["diff_peg_insert"]
+    peg_collector = EpisodeTraceCollector(
+        task=peg,
+        num_envs=2,
+        num_episodes=2,
+        episode_allocation="balanced",
+        save_traces=True,
+    )
+    peg_collector.on_step(
+        {
+            "tip_z": torch.tensor([0.05, 0.05]),
+            "d_xy": torch.tensor([0.002, 0.002]),
+            "fn_tot": torch.tensor([15.0, 4.0]),
+            "jam_rate": torch.tensor([1.0, 0.0]),
+            "success": torch.tensor([False, False]),
+        }
+    )
+    peg_collector.on_step(
+        {
+            "tip_z": torch.tensor([0.01, 0.01]),
+            "d_xy": torch.tensor([0.001, 0.001]),
+            "fn_tot": torch.tensor([2.0, 2.0]),
+            "jam_rate": torch.tensor([0.0, 0.0]),
+            "success": torch.tensor([True, True]),
+        }
+    )
+    peg_collector.on_scored_episode(
+        {"env_id": 0, "length": 2, "return": 5.0, "success": 1.0, "metrics": {}}
+    )
+    peg_collector.on_scored_episode(
+        {"env_id": 1, "length": 2, "return": 5.0, "success": 1.0, "metrics": {}}
+    )
+    assert peg_collector.strict_success_rate == pytest.approx(0.5)
+    rescored = rescore_episode_traces(
+        peg_collector.episode_traces,
+        peg.strict_criterion,
+        require_primary=peg.primary_criterion,
+    )
+    assert rescored["passed"] == 1
+    assert rescored["success_rate"] == pytest.approx(0.5)
+
+
+def test_crashed_seeds_do_not_skew_averages_and_gfm_tables_align() -> None:
+    prov = RunProvenance(
+        gpu_name="RTX 5090", dexsim_version="0.7.1", num_envs=64, deterministic=False
+    )
+    records = [
+        RunRecord(
+            task_id="diff_cartpole",
+            env_id="DiffCartPole-v1",
+            family="balance_flight",
+            track="dynamics",
+            method_id="shac",
+            method_family="analytic",
+            runtime_backend="cuda_graph",
+            seed=0,
+            status="passed",
+            provenance=prov,
+            total_steps=1000,
+            wall_time_s=100.0,
+            training_sps=10.0,
+            peak_vram_mb=200.0,
+            primary_success_rate=0.90,
+            avg_return=4.0,
+        ).to_dict(),
+        RunRecord(
+            task_id="diff_cartpole",
+            env_id="DiffCartPole-v1",
+            family="balance_flight",
+            track="dynamics",
+            method_id="shac",
+            method_family="analytic",
+            runtime_backend="cuda_graph",
+            seed=1,
+            status="crashed",
+            error="OOM",
+        ).to_dict(),
+        RunRecord(
+            task_id="diff_cartpole",
+            env_id="DiffCartPole-v1",
+            family="balance_flight",
+            track="dynamics",
+            method_id="shac_eager",
+            method_family="analytic",
+            runtime_backend="eager",
+            seed=0,
+            status="passed",
+            provenance=prov,
+            total_steps=1000,
+            wall_time_s=200.0,
+            training_sps=5.0,
+            peak_vram_mb=180.0,
+            primary_success_rate=0.90,
+            avg_return=4.0,
+        ).to_dict(),
+    ]
+    aggs = aggregate_records(records)
+    by_method = {a["method_id"]: a for a in aggs}
+    assert by_method["shac"]["num_seeds"] == 1
+    assert by_method["shac"]["crash_count"] == 1
+    assert by_method["shac"]["wall_time_s_mean"] == pytest.approx(100.0)
+    assert by_method["shac"]["cg_speedup_vs_eager"] == pytest.approx(2.0)
+
+    md = format_markdown_report(
+        aggs,
+        metadata={"suite_id": "dynamics_standard"},
+        gradient_audits=[
+            {
+                "env_id": "DiffCartPole-v1",
+                "status": "passed",
+                "horizon_steps": 6,
+                "overall_rel_err": 1e-4,
+                "overall_cosine": 1.0,
+                "strata": {},
+            }
+        ],
+        throughput_records=[
+            {
+                "env_id": "DiffCartPole-v1",
+                "num_envs": 16,
+                "horizon_h": 8,
+                "forward_sps": 1000.0,
+                "forward_rtf": 10.0,
+                "forward_backward_sps": 800.0,
+                "backward_overhead_x": 1.25,
+                "peak_vram_mb": 10.0,
+            }
+        ],
+    )
+    table_blocks: list[list[str]] = []
+    cur: list[str] = []
+    for line in md.splitlines():
+        if line.startswith("|"):
+            cur.append(line)
+        elif cur:
+            table_blocks.append(cur)
+            cur = []
+    if cur:
+        table_blocks.append(cur)
+    assert len(table_blocks) >= 3
+    for block in table_blocks:
+        expected_pipes = block[0].count("|")
+        for row in block[1:]:
+            assert row.count("|") == expected_pipes
+
+
+def test_runner_eval_fingerprint_resume_best_selection_and_efficiency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl import runner as runner_mod
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import SuiteSpec
+
+    calls: list[tuple[str, dict]] = []
+
+    def _fake_subprocess(flag: str, spec_path: Path) -> None:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        calls.append((flag, spec))
+        if flag == "--_train-worker":
+            work_dir = Path(spec["work_dir"])
+            run_dir = work_dir / "outputs" / "run_0"
+            ckpt_dir = run_dir / "checkpoints"
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+            latest_ckpt = ckpt_dir / "latest.pt"
+            best_ckpt = ckpt_dir / "best.pt"
+            latest_ckpt.write_bytes(b"latest")
+            best_ckpt.write_bytes(b"best")
+            payload = {
+                "run_dir": str(run_dir),
+                "checkpoint_path": str(latest_ckpt),
+                "best_checkpoint_path": str(best_ckpt),
+                "resolved_yaml": str(work_dir / "resolved_agent.yaml"),
+                "total_steps": 1000,
+                "num_envs": 16,
+                "horizon_h": 8,
+                "graph_chunk_size": 8,
+                "obs_normalization": True,
+                "action_clipping": True,
+                "wall_time_s": 5.0,
+                "training_sps": 200.0,
+                "peak_vram_mb": 64.0,
+                "eval_history": [
+                    {"step": 250, "wall_time_s": 1.0, "success_rate": 0.4},
+                    {"step": 500, "wall_time_s": 2.0, "success_rate": 0.85},
+                    {"step": 750, "wall_time_s": 3.0, "success_rate": 0.90},
+                    {"step": 1000, "wall_time_s": 4.0, "success_rate": 0.95},
+                ],
+                "skipped_updates": 1,
+                "nan_count": 0,
+            }
+            Path(spec["result_path"]).write_text(json.dumps(payload), encoding="utf-8")
+        elif flag == "--_eval-worker":
+            out = {
+                "nominal": {
+                    "eval/avg_reward": 12.0,
+                    "eval/avg_length": 50.0,
+                    "eval/success_rate": 0.92,
+                },
+                "specialist_metrics": {"angle": 0.05},
+                "strict_success_rate": None,
+                "ood_regimes": None,
+                "ood_summary": None,
+                "robustness": (
+                    {"status": "completed", "mode": "mass_friction_20pct"}
+                    if spec.get("eval_mass_friction")
+                    else None
+                ),
+            }
+            if spec.get("save_traces"):
+                out["traces"] = [[{"success": 1.0, "angle": 0.05}]]
+            Path(spec["result_path"]).write_text(json.dumps(out), encoding="utf-8")
+
+    monkeypatch.setattr(runner_mod, "_run_subprocess", _fake_subprocess)
+
+    suite = SuiteSpec(
+        suite_id="unit_test_suite",
+        tier="smoke",
+        track="dynamics",
+        tasks=("diff_cartpole",),
+        methods=("shac",),
+        seeds=(0,),
+        eval_episodes=8,
+        enable_robustness=False,
+    )
+    rep1 = runner_mod.run_benchmark_suite(
+        suite, output_dir=tmp_path, eval_envs=8, resume=False, save_traces=False
+    )
+    assert len(calls) == 2  # 1 train + 1 eval
+    assert rep1.runs[0]["efficiency"]["sample_auc"] is not None
+    assert rep1.runs[0]["efficiency"]["wall_time_auc"] is not None
+    assert rep1.runs[0]["efficiency"]["steps_to_threshold_sustained"] == 500
+    assert rep1.runs[0]["stability"]["skipped_updates"] == 1
+    assert rep1.runs[0]["checkpoint_tag"] == "latest"
+
+    # Identical settings with resume=True hits cache cleanly (0 new calls).
+    runner_mod.run_benchmark_suite(
+        suite, output_dir=tmp_path, eval_envs=8, resume=True, save_traces=False
+    )
+    assert len(calls) == 2
+
+    # Changing eval_envs or save_traces with resume=True reuses training but re-runs eval.
+    rep2 = runner_mod.run_benchmark_suite(
+        suite, output_dir=tmp_path, eval_envs=4, resume=True, save_traces=True
+    )
+    assert len(calls) == 3
+    assert calls[-1][0] == "--_eval-worker"
+    assert calls[-1][1]["eval_envs"] == 4
+    assert calls[-1][1]["save_traces"] is True
+    assert "traces" in rep2.runs[0]["eval"]
+
+    # Enabling robustness with resume=True also invalidates eval cache without retraining.
+    suite_rob = suite.replace(enable_robustness=True)
+    rep3 = runner_mod.run_benchmark_suite(
+        suite_rob, output_dir=tmp_path, eval_envs=4, resume=True, save_traces=False
+    )
+    assert len(calls) == 4
+    assert calls[-1][0] == "--_eval-worker"
+    assert calls[-1][1]["eval_mass_friction"] is True
+    assert rep3.runs[0]["robustness"]["status"] == "completed"
+
+    # eval_only=True with checkpoint_selection="best" re-evaluates best.pt without training.
+    rep4 = runner_mod.run_benchmark_suite(
+        suite,
+        output_dir=tmp_path,
+        eval_envs=8,
+        checkpoint_selection="best",
+        eval_only=True,
+    )
+    assert len(calls) == 5
+    assert calls[-1][0] == "--_eval-worker"
+    assert Path(calls[-1][1]["checkpoint_path"]).name == "best.pt"
+    assert rep4.runs[0]["checkpoint_tag"] == "best"

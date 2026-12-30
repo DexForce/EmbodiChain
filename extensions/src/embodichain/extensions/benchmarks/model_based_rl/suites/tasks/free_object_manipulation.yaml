@@ -54,8 +54,8 @@ tasks:
       metric_key: success
       threshold: 0.5
       comparator: ">="
-      description: Flat parcel flipped by 180 degrees (local Z alignment > 0.75) for +y outfeed transport.
-    specialist_metrics: [ldot, parcel_y]
+      description: Flat parcel flipped upright (r22 > 0.75) and transported into the +y outfeed zone (parcel_y >= 0.10 m) without out-of-bounds termination.
+    specialist_metrics: [ldot, parcel_y, flipped]
     supports_ood_corners: false
     sim_prerequisites: [rigid_only, static_mocap]
     grad_tags: [120_steps, continuous_gripper, bimanual_contact]

@@ -305,6 +305,146 @@ def _exercise_standard_diff_mujoco_task_gpu(
                 )
                 assert bool(open_info["success"].all().item())
 
+        # 1d. DiffBimanualFlip-v1 must require both upright flip AND +y outfeed inside bounds.
+        if env_id == "DiffBimanualFlip-v1":
+            with torch.no_grad():
+                view = env.dynamics_view
+                zero_act = torch.zeros((8, act_dim), device=device)
+                task_mem = {"prev_action": zero_act}
+                pq = env._parcel_qadr
+                # Upright at start (parcel_y == 0) must NOT count as delivered success.
+                st_start = view.empty_mujoco_state(use_qpos0=True)
+                st_start[:, pq : pq + 3] = (
+                    torch.tensor([env.PARCEL_NOMINAL_X, 0.0, 0.05], device=device)
+                    + env._world_offsets
+                )
+                st_start[:, pq + 3 : pq + 7] = torch.tensor(
+                    [1.0, 0.0, 0.0, 0.0], device=device
+                )
+                f_start = env._functional_state_from_mujoco(st_start)
+                _, term_s, _, _, info_s = env._evaluate_transition(
+                    f_start, zero_act, f_start, task_mem
+                )
+                assert not bool(term_s.any().item())
+                assert bool((info_s["flipped"] > 0.5).all().item())
+                assert not bool(info_s["success"].any().item())
+
+                # Upright out-of-bounds (terminated) must NOT count as success.
+                st_oob = st_start.clone()
+                st_oob[:, pq] = env.PARCEL_NOMINAL_X + 0.55 + env._world_offsets[:, 0]
+                st_oob[:, pq + 1] = env.OUTFEED_TARGET_Y + env._world_offsets[:, 1]
+                f_oob = env._functional_state_from_mujoco(st_oob)
+                _, term_oob, _, _, info_oob = env._evaluate_transition(
+                    f_oob, zero_act, f_oob, task_mem
+                )
+                assert bool(term_oob.all().item())
+                assert not bool(info_oob["success"].any().item())
+
+                # Upright at OUTFEED_TARGET_Y inside bounds MUST count as success.
+                st_done = st_start.clone()
+                st_done[:, pq + 1] = env.OUTFEED_TARGET_Y + env._world_offsets[:, 1]
+                f_done = env._functional_state_from_mujoco(st_done)
+                _, term_d, _, _, info_d = env._evaluate_transition(
+                    f_done, zero_act, f_done, task_mem
+                )
+                assert not bool(term_d.any().item())
+                assert bool(info_d["success"].all().item())
+
+        # 1e. End-to-end checkpoint evaluation + RunningObservationNormalizer +
+        #     mass/friction sweep + trace capture on DiffCartPole-v1.
+        if env_id == "DiffCartPole-v1":
+            from embodichain.extensions.benchmarks.model_based_rl.evaluators.task_eval import (
+                _perturbed_mass_friction,
+                evaluate_policy_checkpoint,
+            )
+            from embodichain.extensions.benchmarks.model_based_rl.registry import (
+                load_task_registry,
+            )
+
+            # Verify _perturbed_mass_friction mutates dynamics and restores bit-for-bit.
+            with torch.no_grad():
+                env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+                probe_act = torch.full((8, act_dim), 0.5, device=device)
+                obs_nom, _, _, _, _ = env.step(probe_act)
+                with _perturbed_mass_friction(
+                    env, mass_scale=1.5, friction_scale=0.5
+                ) as applied:
+                    assert applied is True
+                    env.restore_checkpoint_state(
+                        tuple(t.clone() for t in snap_t), snap_m
+                    )
+                    obs_pert, _, _, _, _ = env.step(probe_act)
+                    assert float((obs_pert - obs_nom).abs().max().item()) > 1.0e-4
+                env.restore_checkpoint_state(tuple(t.clone() for t in snap_t), snap_m)
+                obs_restored, _, _, _, _ = env.step(probe_act)
+                torch.testing.assert_close(
+                    obs_restored, obs_nom, atol=1.0e-6, rtol=1.0e-6
+                )
+
+            # Save a real DifferentiableTrainer checkpoint with RunningObservationNormalizer
+            # and evaluate it through evaluate_policy_checkpoint.
+            shac_yaml = task_dir / "agents" / "shac.yaml"
+            shac_cfg = yaml.safe_load(shac_yaml.read_text(encoding="utf-8"))
+            ckpt_pol = build_policy(
+                copy.deepcopy(shac_cfg["policy"]),
+                int(env.single_observation_space.shape[0]),
+                env.single_action_space,
+                device,
+            )
+            ckpt_algo = build_algo(
+                "apg_actor_critic",
+                {
+                    "optimizer": {"name": "adam", "learning_rate": 1.0e-3},
+                    "critic_optimizer": {"name": "adam", "learning_rate": 2.0e-3},
+                    "gamma": 0.99,
+                    "gae_lambda": 0.95,
+                    "critic_epochs": 1,
+                    "critic_minibatches": 2,
+                    "normalize_return": True,
+                },
+                ckpt_pol,
+                device,
+            )
+            ckpt_trainer = DifferentiableTrainer(
+                DifferentiableTrainerCfg(
+                    rollout_mode="segmented",
+                    use_cuda_graph=False,
+                    segment_length=4,
+                    update_horizon=4,
+                    clip_actions_to_space=True,
+                    normalize_observations=True,
+                    checkpoint_dir=str(tmp_path / "ckpts"),
+                    experiment_name="cartpole_eval_smoke",
+                    rollout_seed=7,
+                ),
+                env,
+                ckpt_pol,
+                ckpt_algo,
+            )
+            ckpt_trainer.collector.reset(seed=7)
+            ckpt_trainer.update_once()
+            ckpt_path = Path(ckpt_trainer.save_checkpoint())
+
+            eval_out = evaluate_policy_checkpoint(
+                task=load_task_registry()["diff_cartpole"],
+                task_config_dir=task_dir,
+                agent_yaml=shac_yaml,
+                checkpoint_path=ckpt_path,
+                device=str(device),
+                num_episodes=4,
+                num_eval_envs=4,
+                eval_seed=777,
+                eval_mass_friction=True,
+                save_traces=True,
+            )
+            assert "eval/success_rate" in eval_out["nominal"]
+            assert "angle" in eval_out["specialist_metrics"]
+            assert len(eval_out["traces"]) == 4
+            assert len(eval_out["traces"][0]) >= 1
+            assert "success" in eval_out["traces"][0][-1]
+            assert eval_out["robustness"]["status"] == "completed"
+            assert len(eval_out["robustness"]["regimes"]) == 7
+
         # 2. Exact CG-SHAC vs eager SHAC parity from identical reset state.
         torch.manual_seed(123)
         base_policy = build_policy(

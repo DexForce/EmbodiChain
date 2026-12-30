@@ -18,18 +18,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
 import subprocess
 import sys
 import time
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 
@@ -41,6 +42,10 @@ from .contracts import (
     SuiteSpec,
     TaskSpec,
     json_safe,
+)
+from .evaluators.efficiency import (
+    compute_efficiency_summary,
+    compute_stability_summary,
 )
 from .evaluators.fidelity import build_unrun_fidelity_record
 from .registry import (
@@ -55,6 +60,7 @@ from .reporting import aggregate_records, write_report_bundle
 __all__ = [
     "collect_environment_metadata",
     "compute_run_fingerprint",
+    "extract_eval_history_from_run",
     "run_benchmark_suite",
 ]
 
@@ -67,6 +73,7 @@ def collect_environment_metadata(
     *,
     device: str = "cuda:0",
     suite: SuiteSpec | None = None,
+    checkpoint_selection: str = "latest",
 ) -> dict[str, Any]:
     """Collect software, git, and GPU provenance for a benchmark invocation."""
     git_commit: str | None = None
@@ -107,6 +114,7 @@ def collect_environment_metadata(
         "dexsim_version": dexsim_version,
         "gpu_name": gpu_name,
         "git_commit": git_commit,
+        "checkpoint_selection": checkpoint_selection,
     }
     if suite is not None:
         meta.update(
@@ -142,6 +150,162 @@ def _find_latest_run_dir(work_dir: Path) -> Path:
     return candidates[-1]
 
 
+def extract_eval_history_from_run(
+    run_dir: Path,
+    *,
+    train_summary: Mapping[str, Any] | None = None,
+    start_epoch_s: float | None = None,
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Extract periodic evaluation curves and stability counters from one training run.
+
+    Combines TensorBoard scalar event logs (written by both ``Trainer`` for PPO
+    and ``DifferentiableTrainer`` for SHAC/AHAC/Grad-AdvDR, carrying wall-clock
+    timestamps) with any in-memory ``train_summary`` returned by
+    ``train_from_config``.
+
+    Returns:
+        Tuple ``(eval_history, skipped_updates, nan_count)``.
+    """
+    by_step: dict[int, dict[str, Any]] = {}
+    skipped_updates = 0
+    nan_count = 0
+
+    logs_dir = run_dir / "logs"
+    if logs_dir.is_dir():
+        try:
+            from tensorboard.backend.event_processing.event_accumulator import (
+                EventAccumulator,
+            )
+
+            event_dirs = sorted(
+                {p.parent for p in logs_dir.rglob("events.out.tfevents.*")}
+            )
+            for ev_dir in event_dirs:
+                acc = EventAccumulator(str(ev_dir), size_guidance={"scalars": 0})
+                acc.Reload()
+                tags = set(acc.Tags().get("scalars", ()))
+                tag_map = {
+                    "eval/success_rate": "success_rate",
+                    "eval/avg_reward": "avg_reward",
+                    "eval/avg_length": "avg_length",
+                }
+                for tb_tag, key in tag_map.items():
+                    if tb_tag not in tags:
+                        continue
+                    for event in acc.Scalars(tb_tag):
+                        step = int(event.step)
+                        point = by_step.setdefault(step, {"step": step})
+                        point[key] = float(event.value)
+                        if start_epoch_s is not None:
+                            point["wall_time_s"] = max(
+                                0.0, float(event.wall_time) - float(start_epoch_s)
+                            )
+                if "train/num_skipped_updates" in tags:
+                    scalars = acc.Scalars("train/num_skipped_updates")
+                    if scalars:
+                        skipped_updates = max(skipped_updates, int(scalars[-1].value))
+        except Exception:
+            pass
+
+    if isinstance(train_summary, Mapping):
+        raw_eval_hist = train_summary.get("eval_history")
+        if isinstance(raw_eval_hist, Sequence):
+            for entry in raw_eval_hist:
+                if not isinstance(entry, Mapping):
+                    continue
+                raw_step = entry.get("global_step", entry.get("step"))
+                if raw_step is None:
+                    continue
+                step = int(raw_step)
+                point = by_step.setdefault(step, {"step": step})
+                if "eval/success_rate" in entry:
+                    point.setdefault("success_rate", float(entry["eval/success_rate"]))
+                elif "success_rate" in entry:
+                    point.setdefault("success_rate", float(entry["success_rate"]))
+                if "eval/avg_reward" in entry:
+                    point.setdefault("avg_reward", float(entry["eval/avg_reward"]))
+                elif "avg_reward" in entry:
+                    point.setdefault("avg_reward", float(entry["avg_reward"]))
+                if "eval/avg_length" in entry:
+                    point.setdefault("avg_length", float(entry["eval/avg_length"]))
+                if "wall_time_s" in entry and entry["wall_time_s"] is not None:
+                    point.setdefault("wall_time_s", float(entry["wall_time_s"]))
+
+        raw_train_hist = train_summary.get("train_history")
+        if isinstance(raw_train_hist, Sequence):
+            for entry in raw_train_hist:
+                if not isinstance(entry, Mapping):
+                    continue
+                if "num_skipped_updates" in entry:
+                    skipped_updates = max(
+                        skipped_updates, int(entry["num_skipped_updates"])
+                    )
+                for key, val in entry.items():
+                    if str(key).startswith("train/") and isinstance(val, (int, float)):
+                        if not math.isfinite(float(val)):
+                            nan_count += 1
+
+    eval_history = [by_step[step] for step in sorted(by_step)]
+    return eval_history, skipped_updates, nan_count
+
+
+def _select_run_checkpoint(
+    train_out: Mapping[str, Any],
+    checkpoint_selection: Literal["latest", "best"],
+) -> tuple[str, Path]:
+    """Resolve the requested checkpoint role (``latest`` or ``best``) from one run."""
+    run_dir_raw = train_out.get("run_dir")
+    if run_dir_raw:
+        run_dir = Path(str(run_dir_raw))
+        manifest_path = run_dir / "run-manifest.json"
+        if manifest_path.is_file():
+            from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
+
+            manifest = RunManifest.load(run_dir)
+            selected_role, ckpt_path = manifest.select_checkpoint(checkpoint_selection)
+            return selected_role, ckpt_path
+
+    if checkpoint_selection == "best":
+        best_raw = train_out.get("best_checkpoint_path")
+        if best_raw and Path(str(best_raw)).is_file():
+            return "best", Path(str(best_raw))
+
+    latest_raw = train_out.get("checkpoint_path")
+    if latest_raw and Path(str(latest_raw)).is_file():
+        return "latest", Path(str(latest_raw))
+    raise FileNotFoundError(
+        f"No valid checkpoint found in train result for selection={checkpoint_selection!r}."
+    )
+
+
+def _locate_existing_train_result(
+    output_dir: Path,
+    task_id: str,
+    method_id: str,
+    seed: int,
+    expected_root: Path,
+) -> tuple[Path, Path]:
+    """Locate ``train_result.json`` for ``--eval-only`` under ``expected_root`` or sibling seed dirs."""
+    direct = expected_root / "train_result.json"
+    if direct.is_file():
+        return expected_root, direct
+
+    method_dir = output_dir / "runs" / task_id / method_id
+    if method_dir.is_dir():
+        candidates = sorted(
+            (
+                p
+                for p in method_dir.glob(f"seed_{seed}*/train_result.json")
+                if p.is_file()
+            ),
+            key=lambda p: p.stat().st_mtime,
+        )
+        if candidates:
+            chosen = candidates[-1]
+            return chosen.parent, chosen
+    raise FileNotFoundError(f"Missing {direct}; run without --eval-only first.")
+
+
 def _run_subprocess(worker_flag: str, spec_path: Path) -> None:
     cmd = [
         sys.executable,
@@ -165,6 +329,7 @@ def _train_worker(spec_path: Path) -> None:
         execute_init_hooks,
     )
     from embodichain.learning.rl.train import train_from_config
+    from embodichain.utils.config_paths import resolve_config_path
 
     from .tasks import register_tasks
 
@@ -184,12 +349,13 @@ def _train_worker(spec_path: Path) -> None:
     trainer["device"] = spec["device"]
     trainer["exp_name"] = f"{spec['task_id']}_{spec['method_id']}_s{spec['seed']}"
     trainer["use_wandb"] = False
-    trainer["enable_eval"] = False
+    # Preserve periodic evaluation settings from the agent YAML so in-training
+    # learning curves and best checkpoints are recorded on the validation seed.
+    if spec.get("val_seed") is not None:
+        trainer["eval_seed"] = int(spec["val_seed"])
     trainer["save_freq"] = 0
     trainer["save_frequency_updates"] = 0
     # Resolve gym_config to an absolute path before writing the modified YAML to work_dir.
-    from embodichain.utils.config_paths import resolve_config_path
-
     trainer["gym_config"] = str(
         resolve_config_path(trainer["gym_config"], base_dir=agent_yaml.parent).resolve()
     )
@@ -219,13 +385,16 @@ def _train_worker(spec_path: Path) -> None:
 
     dev = torch.device(spec["device"])
     if dev.type == "cuda":
+        torch.cuda.set_device(dev)
         torch.cuda.reset_peak_memory_stats(dev)
 
     prev_cwd = Path.cwd()
     os.chdir(work_dir)
+    t0_epoch = time.time()
     t0 = time.perf_counter()
+    train_summary: Any = None
     try:
-        train_from_config(resolved_yaml)
+        train_summary = train_from_config(resolved_yaml)
     finally:
         if dev.type == "cuda":
             torch.cuda.synchronize(dev)
@@ -238,17 +407,38 @@ def _train_worker(spec_path: Path) -> None:
         else 0.0
     )
     run_dir = _find_latest_run_dir(work_dir)
-    ckpt_dir = run_dir / "checkpoints"
-    latest_ckpt = ckpt_dir / "latest.pt"
-    if not latest_ckpt.is_file():
-        pts = sorted(ckpt_dir.glob("*.pt"), key=lambda p: p.stat().st_mtime)
-        if not pts:
-            raise FileNotFoundError(f"No checkpoint found in {ckpt_dir}")
-        latest_ckpt = pts[-1]
+
+    latest_ckpt: Path | None = None
+    best_ckpt: Path | None = None
+    manifest_path = run_dir / "run-manifest.json"
+    if manifest_path.is_file():
+        from embodichain.learning.rl.policy_evaluation.manifest import RunManifest
+
+        manifest = RunManifest.load(run_dir)
+        latest_ckpt = manifest.checkpoints.get("latest")
+        best_ckpt = manifest.checkpoints.get("best")
+
+    if latest_ckpt is None or not latest_ckpt.is_file():
+        ckpt_dir = run_dir / "checkpoints"
+        candidate = ckpt_dir / "latest.pt"
+        if candidate.is_file():
+            latest_ckpt = candidate
+        else:
+            pts = sorted(ckpt_dir.glob("*.pt"), key=lambda p: p.stat().st_mtime)
+            if not pts:
+                raise FileNotFoundError(f"No checkpoint found in {ckpt_dir}")
+            latest_ckpt = pts[-1]
+
+    eval_history, skipped_updates, nan_count = extract_eval_history_from_run(
+        run_dir,
+        train_summary=train_summary if isinstance(train_summary, Mapping) else None,
+        start_epoch_s=t0_epoch,
+    )
 
     payload = {
         "run_dir": str(run_dir),
         "checkpoint_path": str(latest_ckpt),
+        "best_checkpoint_path": str(best_ckpt) if best_ckpt is not None else None,
         "resolved_yaml": str(resolved_yaml),
         "total_steps": int(total_steps),
         "num_envs": num_envs,
@@ -259,16 +449,54 @@ def _train_worker(spec_path: Path) -> None:
         "wall_time_s": wall_time_s,
         "training_sps": total_steps / max(wall_time_s, 1.0e-9),
         "peak_vram_mb": peak_vram_mb,
+        "eval_history": eval_history,
+        "skipped_updates": int(skipped_updates),
+        "nan_count": int(nan_count),
     }
     result_path.write_text(json.dumps(json_safe(payload), indent=2), encoding="utf-8")
+
+
+def _task_from_eval_spec(spec: Mapping[str, Any]) -> tuple[TaskSpec, Path]:
+    if "task_spec" in spec and isinstance(spec["task_spec"], Mapping):
+        raw = dict(spec["task_spec"])
+        from .contracts import CriterionSpec
+
+        primary = CriterionSpec(**raw["primary_criterion"])
+        strict_raw = raw.get("strict_criterion")
+        strict = (
+            CriterionSpec(**strict_raw) if isinstance(strict_raw, Mapping) else None
+        )
+        task = TaskSpec(
+            task_id=str(raw["task_id"]),
+            env_id=str(raw["env_id"]),
+            family=raw["family"],
+            track=raw["track"],
+            ownership=raw["ownership"],
+            config_dir=str(raw["config_dir"]),
+            algorithms=tuple(raw["algorithms"]),
+            primary_criterion=primary,
+            strict_criterion=strict,
+            specialist_metrics=tuple(raw.get("specialist_metrics", ())),
+            supports_ood_corners=bool(raw.get("supports_ood_corners", False)),
+            robustness_perturbation_scale=float(
+                raw.get("robustness_perturbation_scale", 0.20)
+            ),
+            sim_prerequisites=tuple(raw.get("sim_prerequisites", ("rigid_only",))),
+            grad_tags=tuple(raw.get("grad_tags", ())),
+            isaac_reference_id=raw.get("isaac_reference_id"),
+            notes=str(raw.get("notes", "")),
+        )
+        task.validate()
+        return task, resolve_task_config_dir(task)
+    task = load_task_registry()[str(spec["task_id"])]
+    return task, resolve_task_config_dir(task)
 
 
 def _eval_worker(spec_path: Path) -> None:
     from .evaluators.task_eval import evaluate_policy_checkpoint
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    task = load_task_registry()[spec["task_id"]]
-    config_dir = resolve_task_config_dir(task)
+    task, config_dir = _task_from_eval_spec(spec)
     out = evaluate_policy_checkpoint(
         task=task,
         task_config_dir=config_dir,
@@ -291,10 +519,10 @@ def _grad_worker(spec_path: Path) -> None:
     from .evaluators.gradient import audit_task_gradients
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    task = load_task_registry()[spec["task_id"]]
+    task, config_dir = _task_from_eval_spec(spec)
     record = audit_task_gradients(
         task=task,
-        task_config_dir=resolve_task_config_dir(task),
+        task_config_dir=config_dir,
         device=spec["device"],
         num_envs=int(spec.get("num_envs", 8)),
         horizon_steps=int(spec.get("horizon_steps", 6)),
@@ -309,10 +537,10 @@ def _throughput_worker(spec_path: Path) -> None:
     from .evaluators.throughput import measure_task_throughput
 
     spec = json.loads(spec_path.read_text(encoding="utf-8"))
-    task = load_task_registry()[spec["task_id"]]
+    task, config_dir = _task_from_eval_spec(spec)
     record = measure_task_throughput(
         task=task,
-        task_config_dir=resolve_task_config_dir(task),
+        task_config_dir=config_dir,
         device=spec["device"],
         num_envs=int(spec.get("num_envs", 64)),
         horizon_h=int(spec.get("horizon_h", 16)),
@@ -331,17 +559,30 @@ def run_benchmark_suite(
     device: str = "cuda:0",
     tasks_override: Sequence[str] | None = None,
     methods_override: Sequence[str] | None = None,
+    task_methods_override: Mapping[str, Sequence[str]] | None = None,
+    extra_tasks: Mapping[str, TaskSpec] | None = None,
     seeds_override: Sequence[int] | None = None,
     iterations_override: int | None = None,
     num_envs_override: int | None = None,
     eval_episodes_override: int | None = None,
     eval_envs: int = 32,
+    checkpoint_selection: Literal["latest", "best"] = "latest",
+    eval_only: bool = False,
     resume: bool = False,
     save_traces: bool = False,
 ) -> BenchmarkReport:
     """Execute one Model-Based RL benchmark suite in isolated worker processes."""
+    if checkpoint_selection not in ("latest", "best"):
+        raise ValueError(
+            f"checkpoint_selection must be 'latest' or 'best', got {checkpoint_selection!r}."
+        )
     suite_spec = suite if isinstance(suite, SuiteSpec) else load_suite(suite)
-    registry = load_task_registry()
+    suite_spec.validate()
+    registry: dict[str, TaskSpec] = dict(load_task_registry())
+    if extra_tasks:
+        for tid, tspec in extra_tasks.items():
+            tspec.validate()
+            registry[tid] = tspec
 
     task_ids = tuple(tasks_override) if tasks_override else suite_spec.tasks
     method_ids = tuple(methods_override) if methods_override else suite_spec.methods
@@ -366,7 +607,11 @@ def run_benchmark_suite(
 
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    metadata = collect_environment_metadata(device=device, suite=suite_spec)
+    metadata = collect_environment_metadata(
+        device=device,
+        suite=suite_spec,
+        checkpoint_selection=checkpoint_selection,
+    )
 
     gradient_audits: list[dict[str, Any]] = []
     throughput_records: list[dict[str, Any]] = []
@@ -375,8 +620,9 @@ def run_benchmark_suite(
     for task_id in task_ids:
         task: TaskSpec = registry[task_id]
         config_dir = resolve_task_config_dir(task)
+        task_spec_payload = json_safe(asdict(task))
 
-        if suite_spec.enable_gradient_audit:
+        if suite_spec.enable_gradient_audit and not eval_only:
             g_dir = output_dir / "gradient_audits" / task_id
             g_dir.mkdir(parents=True, exist_ok=True)
             g_res = g_dir / "gradient_audit.json"
@@ -386,6 +632,7 @@ def run_benchmark_suite(
                     json.dumps(
                         {
                             "task_id": task_id,
+                            "task_spec": task_spec_payload,
                             "device": device,
                             "result_path": str(g_res),
                         },
@@ -396,7 +643,7 @@ def run_benchmark_suite(
                 _run_subprocess("--_grad-worker", g_spec)
             gradient_audits.append(json.loads(g_res.read_text(encoding="utf-8")))
 
-        if suite_spec.enable_throughput_bench:
+        if suite_spec.enable_throughput_bench and not eval_only:
             t_dir = output_dir / "throughput" / task_id
             t_dir.mkdir(parents=True, exist_ok=True)
             t_res = t_dir / "throughput.json"
@@ -406,6 +653,7 @@ def run_benchmark_suite(
                     json.dumps(
                         {
                             "task_id": task_id,
+                            "task_spec": task_spec_payload,
                             "device": device,
                             "num_envs": eff_envs or 64,
                             "horizon_h": 16,
@@ -418,7 +666,13 @@ def run_benchmark_suite(
                 _run_subprocess("--_throughput-worker", t_spec)
             throughput_records.append(json.loads(t_res.read_text(encoding="utf-8")))
 
-        for method_id in method_ids:
+        selected_methods = (
+            tuple(task_methods_override[task_id])
+            if task_methods_override is not None and task_id in task_methods_override
+            else method_ids
+        )
+
+        for method_id in selected_methods:
             method = resolve_method(method_id)
             try:
                 agent_yaml, overrides = resolve_agent_config(config_dir, method_id)
@@ -442,71 +696,107 @@ def run_benchmark_suite(
                 continue
 
             for seed in seeds:
-                fp = compute_run_fingerprint(
+                train_fp = compute_run_fingerprint(
                     {
                         "schema": SCHEMA_VERSION,
                         "task_id": task_id,
+                        "config_dir": str(config_dir),
                         "method_id": method_id,
                         "seed": seed,
                         "iterations": eff_iters,
                         "num_envs": eff_envs,
-                        "eval_episodes": eval_episodes,
-                        "eval_seed": suite_spec.eval_seed,
+                        "val_seed": suite_spec.val_seed,
+                        "selection_protocol": suite_spec.selection_protocol,
                         "dexsim": metadata.get("dexsim_version"),
                     }
                 )
+                eval_ood_corners = (
+                    suite_spec.enable_robustness and task.supports_ood_corners
+                )
+                eval_mass_friction = (
+                    suite_spec.enable_robustness and not task.supports_ood_corners
+                )
+                eval_fp = compute_run_fingerprint(
+                    {
+                        "train_fp": train_fp,
+                        "checkpoint_selection": checkpoint_selection,
+                        "eval_episodes": eval_episodes,
+                        "eval_envs": int(eval_envs),
+                        "eval_seed": suite_spec.eval_seed,
+                        "eval_ood_corners": eval_ood_corners,
+                        "eval_mass_friction": eval_mass_friction,
+                        "save_traces": bool(save_traces),
+                        "success_threshold": suite_spec.success_threshold,
+                        "sustain_evals": suite_spec.sustain_evals,
+                    }
+                )
                 run_root = (
-                    output_dir / "runs" / task_id / method_id / f"seed_{seed}_{fp}"
+                    output_dir
+                    / "runs"
+                    / task_id
+                    / method_id
+                    / f"seed_{seed}_{train_fp}"
                 )
-                record_path = run_root / "run_record.json"
-                if resume and record_path.is_file():
-                    run_records.append(
-                        json.loads(record_path.read_text(encoding="utf-8"))
-                    )
-                    continue
+                record_path = run_root / f"run_record_{eval_fp}.json"
+                if resume and not eval_only and record_path.is_file():
+                    cached = json.loads(record_path.read_text(encoding="utf-8"))
+                    if cached.get("status") != "crashed":
+                        run_records.append(cached)
+                        continue
 
-                run_root.mkdir(parents=True, exist_ok=True)
-                train_res_path = run_root / "train_result.json"
-                train_spec_path = run_root / "train_spec.json"
-                train_spec_path.write_text(
-                    json.dumps(
-                        {
-                            "task_id": task_id,
-                            "method_id": method_id,
-                            "agent_yaml": str(agent_yaml),
-                            "trainer_overrides": overrides,
-                            "work_dir": str(run_root),
-                            "result_path": str(train_res_path),
-                            "seed": seed,
-                            "device": device,
-                            "iterations": eff_iters,
-                            "num_envs": eff_envs,
-                        },
-                        indent=2,
-                    ),
-                    encoding="utf-8",
-                )
                 try:
-                    _run_subprocess("--_train-worker", train_spec_path)
-                    train_out = json.loads(train_res_path.read_text(encoding="utf-8"))
+                    if eval_only:
+                        run_root, train_res_path = _locate_existing_train_result(
+                            output_dir, task_id, method_id, seed, run_root
+                        )
+                        record_path = run_root / f"run_record_{eval_fp}.json"
+                    else:
+                        run_root.mkdir(parents=True, exist_ok=True)
+                        train_res_path = run_root / "train_result.json"
+                        if not (resume and train_res_path.is_file()):
+                            train_spec_path = run_root / "train_spec.json"
+                            train_spec_path.write_text(
+                                json.dumps(
+                                    {
+                                        "task_id": task_id,
+                                        "method_id": method_id,
+                                        "agent_yaml": str(agent_yaml),
+                                        "trainer_overrides": overrides,
+                                        "work_dir": str(run_root),
+                                        "result_path": str(train_res_path),
+                                        "seed": seed,
+                                        "val_seed": suite_spec.val_seed,
+                                        "device": device,
+                                        "iterations": eff_iters,
+                                        "num_envs": eff_envs,
+                                    },
+                                    indent=2,
+                                ),
+                                encoding="utf-8",
+                            )
+                            _run_subprocess("--_train-worker", train_spec_path)
 
-                    eval_res_path = run_root / "eval_result.json"
-                    eval_spec_path = run_root / "eval_spec.json"
+                    train_out = json.loads(train_res_path.read_text(encoding="utf-8"))
+                    selected_tag, selected_ckpt = _select_run_checkpoint(
+                        train_out, checkpoint_selection
+                    )
+
+                    eval_res_path = run_root / f"eval_result_{eval_fp}.json"
+                    eval_spec_path = run_root / f"eval_spec_{eval_fp}.json"
                     eval_spec_path.write_text(
                         json.dumps(
                             {
                                 "task_id": task_id,
+                                "task_spec": task_spec_payload,
                                 "resolved_yaml": train_out["resolved_yaml"],
-                                "checkpoint_path": train_out["checkpoint_path"],
+                                "checkpoint_path": str(selected_ckpt),
                                 "device": device,
                                 "eval_episodes": eval_episodes,
-                                "eval_envs": eval_envs,
+                                "eval_envs": int(eval_envs),
                                 "eval_seed": suite_spec.eval_seed,
-                                "eval_ood_corners": suite_spec.enable_robustness
-                                and task.supports_ood_corners,
-                                "eval_mass_friction": suite_spec.enable_robustness
-                                and not task.supports_ood_corners,
-                                "save_traces": save_traces,
+                                "eval_ood_corners": eval_ood_corners,
+                                "eval_mass_friction": eval_mass_friction,
+                                "save_traces": bool(save_traces),
                                 "result_path": str(eval_res_path),
                             },
                             indent=2,
@@ -515,6 +805,21 @@ def run_benchmark_suite(
                     )
                     _run_subprocess("--_eval-worker", eval_spec_path)
                     eval_out = json.loads(eval_res_path.read_text(encoding="utf-8"))
+
+                    eval_history = train_out.get("eval_history") or []
+                    efficiency = compute_efficiency_summary(
+                        eval_history,
+                        metric_key="success_rate",
+                        threshold=suite_spec.success_threshold,
+                        sustain_evals=suite_spec.sustain_evals,
+                    )
+                    stability = compute_stability_summary(
+                        eval_history,
+                        metric_key="success_rate",
+                        threshold=suite_spec.success_threshold,
+                        nan_count=int(train_out.get("nan_count", 0)),
+                        skipped_updates=int(train_out.get("skipped_updates", 0)),
+                    )
 
                     nom = eval_out.get("nominal") or {}
                     suc = nom.get("eval/success_rate")
@@ -569,13 +874,18 @@ def run_benchmark_suite(
                             else None
                         ),
                         specialist_metrics=eval_out.get("specialist_metrics") or {},
+                        efficiency=efficiency,
+                        stability=stability,
                         fidelity=build_unrun_fidelity_record(task),
-                        checkpoint_path=train_out["checkpoint_path"],
+                        checkpoint_tag=selected_tag,
+                        checkpoint_path=str(selected_ckpt),
                     ).to_dict()
                     if eval_out.get("robustness") is not None:
                         rec_dict["robustness"] = eval_out["robustness"]
                     rec_dict["eval"] = eval_out
+                    rec_dict["eval_history"] = eval_history
                 except Exception as exc:
+                    run_root.mkdir(parents=True, exist_ok=True)
                     rec_dict = RunRecord(
                         task_id=task.task_id,
                         env_id=task.env_id,
@@ -590,9 +900,9 @@ def run_benchmark_suite(
                         error=str(exc),
                     ).to_dict()
 
-                record_path.write_text(
-                    json.dumps(json_safe(rec_dict), indent=2), encoding="utf-8"
-                )
+                serialized = json.dumps(json_safe(rec_dict), indent=2)
+                record_path.write_text(serialized, encoding="utf-8")
+                (run_root / "run_record.json").write_text(serialized, encoding="utf-8")
                 run_records.append(rec_dict)
 
     aggregates = aggregate_records(run_records)

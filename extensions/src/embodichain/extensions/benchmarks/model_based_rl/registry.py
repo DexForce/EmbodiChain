@@ -144,8 +144,12 @@ METHOD_REGISTRY: dict[str, MethodSpec] = {
 }
 
 
+for _method_spec in METHOD_REGISTRY.values():
+    _method_spec.validate()
+
+
 def _parse_criterion(raw: dict[str, Any]) -> CriterionSpec:
-    return CriterionSpec(
+    spec = CriterionSpec(
         name=str(raw["name"]),
         kind=raw["kind"],
         metric_key=str(raw.get("metric_key", "success")),
@@ -154,6 +158,8 @@ def _parse_criterion(raw: dict[str, Any]) -> CriterionSpec:
         hold_steps=int(raw.get("hold_steps", 1)),
         description=str(raw.get("description", "")),
     )
+    spec.validate()
+    return spec
 
 
 @lru_cache(maxsize=1)
@@ -171,7 +177,7 @@ def load_task_registry() -> dict[str, TaskSpec]:
                     f"Duplicate benchmark task_id {task_id!r} in {yaml_path}."
                 )
             strict_raw = entry.get("strict_criterion")
-            registry[task_id] = TaskSpec(
+            spec = TaskSpec(
                 task_id=str(task_id),
                 env_id=str(entry["env_id"]),
                 family=entry["family"],
@@ -197,6 +203,8 @@ def load_task_registry() -> dict[str, TaskSpec]:
                 isaac_reference_id=entry.get("isaac_reference_id"),
                 notes=str(entry.get("notes", "")),
             )
+            spec.validate()
+            registry[task_id] = spec
     return registry
 
 
@@ -217,7 +225,7 @@ def load_suite(suite: str | Path) -> SuiteSpec:
                 f"Unknown suite {suite!r}; available built-in suites: {list_suites()}."
             )
     raw = yaml.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
-    return SuiteSpec(
+    spec = SuiteSpec(
         suite_id=str(raw["suite_id"]),
         tier=raw["tier"],
         track=raw["track"],
@@ -247,6 +255,8 @@ def load_suite(suite: str | Path) -> SuiteSpec:
         protocol_version=str(raw.get("protocol_version", "1.0")),
         description=str(raw.get("description", "")),
     )
+    spec.validate()
+    return spec
 
 
 def resolve_method(method_id: str) -> MethodSpec:
@@ -261,6 +271,14 @@ def resolve_method(method_id: str) -> MethodSpec:
 
 def resolve_task_config_dir(task: TaskSpec) -> Path:
     """Resolve a task's configuration directory for both benchmark and official tasks."""
+    raw_path = Path(task.config_dir).expanduser()
+    if raw_path.is_absolute():
+        path = raw_path.resolve()
+        if not path.is_dir():
+            raise FileNotFoundError(
+                f"Task config directory not found for {task.task_id!r}: {path}"
+            )
+        return path
     if task.ownership == "benchmark":
         path = (_PACKAGE_ROOT / task.config_dir).resolve()
         if not path.is_dir():

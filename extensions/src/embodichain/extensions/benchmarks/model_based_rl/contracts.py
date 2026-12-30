@@ -26,10 +26,15 @@ stability, cross-simulator fidelity, and zero-shot robustness).
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field, is_dataclass
 import math
 import os
 from typing import Any, Literal
+
+from embodichain.utils.configclass import (
+    _validate as _configclass_validate,
+    configclass,
+)
 
 SCHEMA_VERSION = "1.0"
 
@@ -145,6 +150,8 @@ def json_safe(value: Any) -> Any:
         return value if math.isfinite(value) else None
     if isinstance(value, os.PathLike):
         return str(os.fspath(value))
+    if is_dataclass(value) and not isinstance(value, type):
+        return json_safe(asdict(value))
     if isinstance(value, Mapping):
         return {str(k): json_safe(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -160,31 +167,80 @@ def json_safe(value: Any) -> Any:
     return str(value)
 
 
-@dataclass(frozen=True)
+_VALID_CRITERION_KINDS: tuple[CriterionKind, ...] = (
+    "final_step",
+    "first_hit",
+    "cumulative_count",
+    "sustained_hold",
+    "peak_constraint",
+)
+_VALID_COMPARATORS: tuple[str, ...] = (">=", ">", "<=", "<")
+
+
+def _attach_configclass_validator(cls: type[Any]) -> type[Any]:
+    """Wrap ``@configclass`` validation so ``validate()`` checks both ``MISSING`` and invariants."""
+
+    def _validate_cfg(self: Any, prefix: str = "") -> list[str]:
+        missing = _configclass_validate(self, prefix=prefix)
+        if prefix == "":
+            self._check_invariants()
+        return missing
+
+    _validate_cfg.__name__ = "validate"
+    _validate_cfg.__qualname__ = f"{cls.__name__}.validate"
+    cls.validate = _validate_cfg
+    return cls
+
+
+@configclass
 class CriterionSpec:
     """Machine-readable definition of a primary or strict physical success test."""
 
-    name: str
-    kind: CriterionKind
+    name: str = MISSING  # type: ignore[assignment]
+    kind: CriterionKind = MISSING  # type: ignore[assignment]
     metric_key: str = "success"
     threshold: float = 0.5
     comparator: Literal[">=", ">", "<=", "<"] = ">="
     hold_steps: int = 1
     description: str = ""
 
+    def _check_invariants(self) -> None:
+        if not self.name:
+            raise ValueError("CriterionSpec requires a non-empty name.")
+        if self.kind not in _VALID_CRITERION_KINDS:
+            raise ValueError(
+                f"Invalid criterion kind {self.kind!r}; expected one of {_VALID_CRITERION_KINDS}."
+            )
+        if not self.metric_key:
+            raise ValueError("CriterionSpec requires a non-empty metric_key.")
+        if self.comparator not in _VALID_COMPARATORS:
+            raise ValueError(
+                f"Invalid comparator {self.comparator!r}; expected one of {_VALID_COMPARATORS}."
+            )
+        if self.hold_steps < 1:
+            raise ValueError("CriterionSpec hold_steps must be >= 1.")
 
-@dataclass(frozen=True)
+    def __post_init__(self) -> None:
+        if self.name is MISSING or self.kind is MISSING:
+            return
+        self._check_invariants()
+
+
+_attach_configclass_validator(CriterionSpec)
+
+
+@configclass
 class TaskSpec:
     """Declarative specification for one Model-Based RL benchmark task."""
 
-    task_id: str
-    env_id: str
-    family: TaskFamily
-    track: TransitionTrack
-    ownership: TaskOwnership
-    config_dir: str
-    algorithms: tuple[str, ...]
-    primary_criterion: CriterionSpec
+    task_id: str = MISSING  # type: ignore[assignment]
+    env_id: str = MISSING  # type: ignore[assignment]
+    family: TaskFamily = MISSING  # type: ignore[assignment]
+    track: TransitionTrack = MISSING  # type: ignore[assignment]
+    ownership: TaskOwnership = MISSING  # type: ignore[assignment]
+    config_dir: str = MISSING  # type: ignore[assignment]
+    algorithms: tuple[str, ...] = MISSING  # type: ignore[assignment]
+    primary_criterion: CriterionSpec = MISSING  # type: ignore[assignment]
     strict_criterion: CriterionSpec | None = None
     specialist_metrics: tuple[str, ...] = ()
     supports_ood_corners: bool = False
@@ -194,7 +250,9 @@ class TaskSpec:
     isaac_reference_id: str | None = None
     notes: str = ""
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
+        if not self.task_id or not self.env_id:
+            raise ValueError("TaskSpec requires non-empty task_id and env_id.")
         if self.family not in VALID_TASK_FAMILIES:
             raise ValueError(
                 f"Invalid task family {self.family!r}; expected one of {VALID_TASK_FAMILIES}."
@@ -209,15 +267,36 @@ class TaskSpec:
             raise ValueError(
                 f"Task {self.task_id!r} must declare at least one algorithm."
             )
+        self.primary_criterion.validate()
+        if self.strict_criterion is not None:
+            self.strict_criterion.validate()
+
+    def __post_init__(self) -> None:
+        required = (
+            self.task_id,
+            self.env_id,
+            self.family,
+            self.track,
+            self.ownership,
+            self.config_dir,
+            self.algorithms,
+            self.primary_criterion,
+        )
+        if any(value is MISSING for value in required):
+            return
+        self._check_invariants()
 
 
-@dataclass(frozen=True)
+_attach_configclass_validator(TaskSpec)
+
+
+@configclass
 class MethodSpec:
     """Orthogonal description of a policy optimization method and its runtime."""
 
-    method_id: str
-    algorithm: str
-    family: MethodFamily
+    method_id: str = MISSING  # type: ignore[assignment]
+    algorithm: str = MISSING  # type: ignore[assignment]
+    family: MethodFamily = MISSING  # type: ignore[assignment]
     role: MethodRole = "candidate"
     runtime_backend: RuntimeBackend = "cuda_graph"
     value_bootstrap: bool = True
@@ -225,11 +304,20 @@ class MethodSpec:
     agent_config_key: str = ""
     trainer_overrides: dict[str, Any] = field(default_factory=dict)
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
+        if not self.method_id or not self.algorithm:
+            raise ValueError("MethodSpec requires non-empty method_id and algorithm.")
         if self.family not in VALID_METHOD_FAMILIES:
             raise ValueError(f"Invalid method family {self.family!r}.")
         if self.runtime_backend not in VALID_RUNTIME_BACKENDS:
             raise ValueError(f"Invalid runtime backend {self.runtime_backend!r}.")
+
+    def __post_init__(self) -> None:
+        if any(
+            value is MISSING for value in (self.method_id, self.algorithm, self.family)
+        ):
+            return
+        self._check_invariants()
 
     @property
     def resolved_agent_key(self) -> str:
@@ -237,15 +325,18 @@ class MethodSpec:
         return self.agent_config_key or self.algorithm
 
 
-@dataclass(frozen=True)
+_attach_configclass_validator(MethodSpec)
+
+
+@configclass
 class SuiteSpec:
     """Declarative benchmark suite tier and evaluation protocol."""
 
-    suite_id: str
-    tier: SuiteTier
-    track: TransitionTrack
-    tasks: tuple[str, ...]
-    methods: tuple[str, ...]
+    suite_id: str = MISSING  # type: ignore[assignment]
+    tier: SuiteTier = MISSING  # type: ignore[assignment]
+    track: TransitionTrack = MISSING  # type: ignore[assignment]
+    tasks: tuple[str, ...] = MISSING  # type: ignore[assignment]
+    methods: tuple[str, ...] = MISSING  # type: ignore[assignment]
     seeds: tuple[int, ...] = (0,)
     selection_protocol: SelectionProtocol = "fixed_budget"
     eval_episodes: int = 256
@@ -262,7 +353,9 @@ class SuiteSpec:
     protocol_version: str = SCHEMA_VERSION
     description: str = ""
 
-    def __post_init__(self) -> None:
+    def _check_invariants(self) -> None:
+        if not self.suite_id:
+            raise ValueError("SuiteSpec requires a non-empty suite_id.")
         if self.track not in VALID_TRANSITION_TRACKS:
             raise ValueError(f"Invalid suite track {self.track!r}.")
         if self.selection_protocol not in VALID_SELECTION_PROTOCOLS:
@@ -275,6 +368,21 @@ class SuiteSpec:
             raise ValueError(
                 f"Suite {self.suite_id!r} must include at least one method."
             )
+
+    def __post_init__(self) -> None:
+        required = (
+            self.suite_id,
+            self.tier,
+            self.track,
+            self.tasks,
+            self.methods,
+        )
+        if any(value is MISSING for value in required):
+            return
+        self._check_invariants()
+
+
+_attach_configclass_validator(SuiteSpec)
 
 
 @dataclass(frozen=True)

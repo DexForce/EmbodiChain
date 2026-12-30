@@ -7988,6 +7988,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   EpisodeTraceCollector
    audit_task_gradients
    bootstrap_paired_difference
    build_mass_friction_perturbation_grid
@@ -8038,6 +8039,7 @@ families and seven metric categories.
 
 .. autosummary::
 
+   EpisodeTraceCollector
    evaluate_policy_checkpoint
    rescore_episode_traces
 
@@ -8061,6 +8063,7 @@ families and seven metric categories.
 
    collect_environment_metadata
    compute_run_fingerprint
+   extract_eval_history_from_run
    run_benchmark_suite
 
 .. currentmodule:: embodichain.extensions.benchmarks.model_based_rl.validation

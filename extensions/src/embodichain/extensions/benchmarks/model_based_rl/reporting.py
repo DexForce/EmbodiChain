@@ -128,7 +128,8 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
         scored_items = [
             r
             for r in items
-            if str(r.get("status", "completed")) not in ("not_run", "skipped")
+            if str(r.get("status", "completed"))
+            not in ("not_run", "skipped", "crashed")
         ]
         not_run_count = sum(1 for s in statuses if s in ("not_run", "skipped"))
         crash_count = sum(1 for s in statuses if s == "crashed")
@@ -308,11 +309,17 @@ def aggregate_records(records: Sequence[Mapping[str, Any]]) -> list[dict[str, An
                 "not_run_count": not_run_count,
                 "crash_count": crash_count,
                 "status": (
-                    "not_run"
-                    if not scored_items and not_run_count > 0
-                    else ("crashed" if crash_count == len(items) else "completed")
+                    "crashed"
+                    if not scored_items and crash_count > 0
+                    else (
+                        "not_run"
+                        if not scored_items and not_run_count > 0
+                        else "completed"
+                    )
                 ),
-                "total_steps": int(sample.get("total_steps", 0)),
+                "total_steps": int(
+                    (scored_items[0] if scored_items else sample).get("total_steps", 0)
+                ),
                 "wall_time_s_mean": wall_m,
                 "wall_time_s_std": wall_s,
                 "sps_mean": sps_m,

@@ -70,6 +70,8 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
     PARCEL_HY: float = 0.10
     PARCEL_HZ: float = 0.0275
     OUTFEED_TARGET_Y: float = 0.20
+    SUCCESS_UPRIGHT_R22: float = 0.75
+    SUCCESS_OUTFEED_MIN_Y: float = 0.10
 
     PAD_BASE_OFFSET: float = 0.014
     PAD_HALF_X: float = 0.012
@@ -549,10 +551,15 @@ class DiffBimanualFlipEnv(DifferentiableEnv):
         )
         truncated = torch.zeros_like(terminated)
 
+        flipped = (r22 > self.SUCCESS_UPRIGHT_R22) & (~terminated)
+        outfed = parcel_y >= self.SUCCESS_OUTFEED_MIN_Y
+        success = (flipped & outfed).detach()
+
         next_task = {"prev_action": a}
         info: dict[str, Any] = {
             "ldot": r22.detach(),
             "parcel_y": parcel_y.detach(),
-            "success": (r22 > 0.75).detach(),
+            "flipped": flipped.float().detach(),
+            "success": success,
         }
         return reward, terminated, truncated, next_task, info
