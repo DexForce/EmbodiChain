@@ -344,7 +344,8 @@ Pass strategy-specific keyword arguments under `trainer.bptt_options`:
 
 Choose the strategy by rollout memory and dynamics stiffness:
 
-- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`).
+- Start with `segmented` (SHAC with `apg_actor_critic`) for continuous `same_step` tasks with smooth gradients; enable `trainer.use_cuda_graph: true` on CUDA checkpointed tasks to remove per-step Python/autograd dispatch overhead (optional `bptt_options`: `warmup_steps`, `capture_critic_update`, `track_episode_stats`, and `graph_chunk_steps` to split long horizons into forward/backward chunk graphs sharing a single graph pool for lower peak VRAM).
+- Combine analytic gradients with on-policy PPO updates on the same rollout (`APGActorCriticCfg.ppo_actor_coef > 0`, `fo_actor_coef`, `ppo_before_fo`, `fo_stop_update`) for hybrid FO+ZO training in both eager and CUDA Graph modes; `target_critic_alpha` and `schedule_critic_learning_rate` are also supported in both eager and CUDA Graph modes.
 - Use `complete` for short fixed horizons or scheduled variable-horizon tasks where the full graph fits in memory.
 - Use `checkpointed_bptt` when you need exact full-horizon gradients with `O(segment_length)` peak graph memory on a replay-capable environment.
 - Use `ahac` (`adaptive_truncated_bptt`) for contact-rich `same_step` tasks where stiff impacts or sporadic non-finite adjoints require online chunk cuts and automatic horizon backoff.
@@ -412,9 +413,25 @@ trainer:
   Graph, checkpointed, and AHAC modes, so a task-calibrated threshold transfers
   unchanged across batch sizes and horizons. Start around `1.0`–`10.0`
   depending on per-step reward scale and check `action_adjoint_preclip_mean_norm`
-  and `action_adjoint_clipped_fraction`. If clipping drops every row and no
+  and `action_adjoint_clipped_fraction`. You can also set
+  `trainer.action_adjoint_clip_quantile` (in `[0, 1)`) to bound each row by a
+  batch-relative quantile of nonzero finite row norms in both eager and CUDA
+  Graph modes (taking the tighter bound when paired with
+  `action_adjoint_max_norm`). If clipping drops every row and no
   actor gradient remains, both APG variants skip the optimizer and scheduler
   step so Adam momentum does not drift.
+- **Reproducible initialization and seed decoupling.** For differentiable
+  algorithms (`apg`, `apg_actor_critic`), plain `mlp` networks with omitted
+  `orthogonal_init` default to `orthogonal_init: true` (`sqrt(2)` hidden gain,
+  `0.01` output gain, zero bias; set `orthogonal_init: false` to opt out).
+  `trainer.model_seed` and `trainer.rollout_seed` decouple initial policy weight
+  sampling from environment/rollout RNG streams; setting `rollout_seed` alone
+  anchors policy initialization to `trainer.seed`.
+- **Staggered episode progress.** Set
+  `trainer.random_initial_episode_progress: true` to draw each environment's
+  initial `elapsed_steps` uniformly below `max_episode_steps` after the initial
+  (or post-resume) reset so horizon truncations do not synchronize across all
+  parallel environments.
 - **Checkpointed replay state.** During `checkpointed_bptt`, each block
   snapshots the environment's connected continuous state, discrete counters,
   private reset generator, and the policy's registered module buffers
@@ -544,8 +561,8 @@ functional tensors:
 | `_setup_differentiation()` | Optional lifecycle hook invoked once after the functional transition is bound and before the initial preview reset. Use it to query `self.dynamics_view` (joint/body addresses, actuator limits, wrench slots, world origins) and allocate task buffers without accessing private solver objects. |
 | `_initial_physical_state(ids, rng, base)` | Optional hook returning a full-batch detached `FunctionalSolverState` for randomized initial physical coordinates (use `self.dynamics_view.empty_mujoco_state()` and `_functional_state_from_mujoco` in `dynamics` mode). Returning `None` resets to `base`. |
 | `_initial_task_state(ids, rng)` | Return batched task memory for the selected `ids` in selection order using the supplied generator. |
-| `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). |
-| `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. |
+| `_map_action(state, action)` | Map policy actions to named solver inputs while preserving action and state gradients (e.g. `{"target": q_target}` with `controlled_joints`, or `{"wrench": self.dynamics_view.body_wrench_tensor(slot, w)}`). Tasks with `_interval_control = True` instead implement `_map_interval_action(state, action, task, interval)` to vary controls across physics intervals inside one control step. |
+| `_observe(state, task)` | Compute the observation tensor or `TensorDict` purely from functional state (`self.dynamics_view.qpos(state)`, `qvel(state)`, `body_poses(...)`, `contacts(state)`) without sampling, mutation, or live simulation reads. Managed dynamics tasks that set `_camera_observations = True` may call `_camera_observation(state)` to append detached rendered sensor outputs (disabling CUDA Graph capture). |
 | `_evaluate_transition(previous, action, successor, task)` | Return `(reward, terminated, truncated, next_task_state, info)` with device-local float rewards and boolean flags of shape `[num_envs]`. |
 | `_differentiation_signals()` | Optional hook returning extra per-transition `info` signal names exposed on `DifferentiationSpec.signals` (defaults to `{"contact_impulse"}` for `dynamics` with `num_substeps=1`). |
 

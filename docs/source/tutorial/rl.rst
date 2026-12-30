@@ -81,6 +81,15 @@ checkpoint and evaluate it using the same deployment before changing the seed.
    optional ``trainer.bptt_options``, and optional ``trainer.adversarial_dr`` for
    differentiable training; see :doc:`/overview/rl/model_based`.
 
+   Standard PPO/GRPO Gym runs reset all training environments together, so every
+   environment reaches its time limit on the same step and a rollout shorter than
+   an episode covers the same stretch of the episode in all of them. Set
+   ``trainer.random_initial_episode_progress: true`` to draw the elapsed step
+   count of each environment uniformly below the time limit before the first
+   rollout, and again after a resumed run resets the environments. Only the
+   first episode of an environment is cut short. The option is off by default
+   and needs an environment with a per-environment ``elapsed_steps`` tensor.
+
    .. dropdown:: PushCube PPO recipe (JSON)
 
       .. literalinclude:: ../../../extensions/src/embodichain/extensions/tasks/configs/tasks/manipulation/push_cube/agents/ppo.json

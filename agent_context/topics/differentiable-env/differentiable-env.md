@@ -50,7 +50,14 @@ The Scene binding in `lab/sim/diff/_transition.py` selects:
 
 `Scene.functional_step(publish=False)` handles the solver substeps in one
 physics interval. Repeat for `sim_steps_per_control` without advancing the
-Manager clock. Validate Scene and topology identity on every access, plus
+Manager clock. The control is held across those intervals by default. A task
+class that sets `_interval_control = True` implements `_map_interval_action`
+instead of `_map_action`: it runs once per interval with the interval state
+and carried task memory for controls that change inside a control step. A
+managed dynamics task may also opt in with `_camera_observations = True` and
+call `_camera_observation(state)` to render configured sensors into detached
+observations (refusing CUDA Graph capture). Validate Scene and topology
+identity on every access, plus
 provider identity when the SDK exposes it. NeRD uses the Scene step and
 reset methods. Only DexUni adjoint access requires `Scene.functional_dynamics`.
 Reset selected rows by Spawn replica name, never by the raw Scene arena
