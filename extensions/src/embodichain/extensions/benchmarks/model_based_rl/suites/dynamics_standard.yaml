@@ -1,0 +1,27 @@
+suite_id: dynamics_standard
+tier: standard
+track: dynamics
+description: Standard PR comparison suite across all 5 task families on the differentiable physics solver track (256 held-out episodes, seed 777).
+selection_protocol: fixed_budget
+eval_episodes: 256
+eval_seed: 777
+val_seed: 2731
+success_threshold: 0.80
+sustain_evals: 3
+enable_gradient_audit: true
+enable_throughput_bench: true
+enable_robustness: true
+enable_fidelity: false
+tasks:
+  - diff_cartpole
+  - diff_quadruped
+  - diff_openarm_drawer
+  - force_slide
+  - diff_inhand_cube
+  - diff_bimanual_flip
+  - diff_peg_insert
+methods:
+  - shac
+  - ahac
+  - ppo
+seeds: [0]

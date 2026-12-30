@@ -36,17 +36,18 @@ It returns the directory you can pass to `bundle_path` or
 
 ## Discover and prepare a bundle
 
-| Robot | v3 identifier | v2 identifier | Arm joints |
-| --- | --- | --- | ---: |
-| Franka FR3 | `franka` | `franka_v2` | 7 |
-| PiPER V100 | `piper` | `piper_v2` | 6 |
-| UR5 | `ur5` | — | 6 |
-| Tianji Marvin left arm | `tianji_left` | — | 7 |
+| Robot | v4 identifier | v3 identifier | v2 identifier | Arm joints |
+| --- | --- | --- | --- | ---: |
+| Franka FR3 | `franka` | `franka_v3` | `franka_v2` | 7 |
+| PiPER V100 | `piper` | `piper_v3` | `piper_v2` | 6 |
+| UR5 | `ur5` | `ur5_v3` | — | 6 |
+| Tianji Marvin left arm | `tianji_left` | `tianji_left_v3` | — | 7 |
+| DexForce W1 left arm | `w1_left` | — | — | 7 |
 
-The unversioned Franka and PiPER identifiers now select v3. For reproducibility
-with earlier runs, use the explicit v2 identifiers. Each revision has its own
+The unversioned identifiers now select v4. For reproducibility
+with earlier runs, use the explicit `*_v3` or `*_v2` identifiers. Each revision has its own
 cache directory. The v2 identifiers reuse the verified pre-v3 Franka and
-PiPER directories, even if the Hub cache is unavailable. Both releases
+PiPER directories, even if the Hub cache is unavailable. These releases
 use the same physical-input manifest schema.
 
 Read the pinned catalog to find the joint order, control interval, available
@@ -107,10 +108,13 @@ after the last call. When using `planner.provider`, let the planner close it.
 
 ## Track moving targets
 
-The v2 and v3 bundles expose one target slot per batch row
-(`future_mode="current_only"`, `window_capacity=1`). Update that slot at
-each call. The stream has no waypoint budget, arrival latch or group barrier.
-The fixed-sequence capacity of 12 is a configurable `TaskConfig` default.
+The v4 bundles accept the current target and one lookahead target per row.
+The v2 and v3 bundles expose one slot. Check `model.bundle.window_capacity`
+for the loaded model. Slot zero holds
+the active target. Supply up to that capacity in path order and refresh the
+window on each call. The caller advances the window. The stream has no
+waypoint budget, arrival latch or group barrier. The independent sequence
+capacity for `rollout()` defaults to 12 in `TaskConfig`.
 These APIs require physical inputs. Flat v1 observations are unsupported.
 
 The following loop assumes that `read_observation()` reports joints and TCP
@@ -141,11 +145,28 @@ Provide the latest observation even when reusing history.
 | --- | --- |
 | `joint_position`, optional `joint_velocity` | (B, J) in rad and rad/s. Measured velocity takes precedence over history. |
 | `tcp_position`, `tcp_quaternion` | (B, 3) in metres and (B, 4) in xyzw order, including the bundle TCP offset |
-| `target_position`, `target_quaternion`, `target_joint_position` | Supply at least one. Each accepts (B, D) or (B, 1, D) for D = 3, 4 or J respectively. Supply both position and quaternion for a pose. |
+| `target_position`, `target_quaternion`, `target_joint_position` | Supply at least one. Each accepts (B, D) or (B, C, D) with 1 ≤ C ≤ the bundle window capacity and D = 3, 4 or J respectively. Supply both position and quaternion for a pose. |
 | `position_required`, `orientation_required`, `joint_required` | Default to the supplied targets. Use masks for different modalities per row. |
 | `valid`, `stop_required` | Default to true and false respectively. Invalid rows brake toward rest. A stop requests settling at the current goal and leaves the stream open. |
 
-Flags accept a Python boolean or a boolean tensor of shape (B,) or (B, 1).
+A Python boolean or a boolean tensor of shape (B,) or (B, 1) applies across
+the supplied slots. Use (B, C) for per-waypoint flags. A modality supplied
+once applies only to slot zero. Unused capacity stays masked. For example,
+with a two-slot bundle and (B, 3) positions, this window requests a pass
+through the first target and a stop at the second.
+
+```python
+import torch
+
+target = {
+    "target_position": torch.stack((current, following), dim=1),
+    "stop_required": torch.tensor(
+        [[False, True]], device=current.device
+    ).expand(current.shape[0], 2),
+}
+command, state = model.step(observation, target, state)
+```
+
 `NMGState` carries the last commanded velocity and normalized action.
 Use `None` at the start or `model.init_state(q, v)` to seed a velocity.
 Return the new state to the next call. A separate state per stream lets one
@@ -243,6 +264,13 @@ For variable counts across rows or already packed planner inputs, omit
 | `goal_joint_position` | (B, K, J) model-order joints in radians |
 | `goal_mask` | (B, K, 3) boolean flags for position, orientation and joints |
 | `goal_count` | (B,) int64 count of valid leading goals for each row |
+
+With packed inputs, the optional boolean `goal_stop_required` has shape (B, K).
+Omitting it makes every waypoint a stop. Set intermediate entries to false
+for fly-through. With `sample_dt=0.01` and a 50 ms control interval, the
+rollout checks intermediate crossings every 10 ms. It still evaluates stops
+and runs the policy at control ticks. Arrival and completion indices refer to
+the returned samples. Without `sample_dt`, checks use the control interval.
 
 ## Configure the scene planner
 

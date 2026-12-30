@@ -1,0 +1,29 @@
+# Articulated manipulation tasks for the Model-Based RL benchmark (`dynamics` track).
+tasks:
+  diff_openarm_drawer:
+    env_id: DiffOpenArmDrawer-v1
+    family: articulated_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/articulated_manipulation/diff_openarm_drawer
+    algorithms: [shac, ahac, ppo]
+    primary_criterion:
+      name: drawer_open_75pct
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Lower Sektion cabinet drawer opened to at least 0.225 m (75% of the 0.30 m rail travel limit).
+    strict_criterion:
+      name: drawer_open_with_handle_grasp
+      kind: final_step
+      metric_key: strict_success
+      threshold: 0.5
+      comparator: ">="
+      description: Drawer opened to at least 0.225 m while maintaining fingers around the drawer handle.
+    specialist_metrics: [opening, handle_grasp]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [480_steps, continuous_gripper, joint_limits]
+    isaac_reference_id: IsaacContrib-Open-Drawer-OpenArm
+    notes: 9-DOF OpenArm + 4-DOF Sektion cabinet lower-drawer opening ported from Isaac Lab v3.

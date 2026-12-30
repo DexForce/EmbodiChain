@@ -50,7 +50,7 @@ BUILTIN_ROBOT_IDS: tuple[str, ...] = (
     "piper",
     "ur5",
     "tianji_left",
-    "w1",
+    "w1_left",
 )
 
 _ROBOT_ALIASES: dict[str, str] = {
@@ -64,8 +64,7 @@ _ROBOT_ALIASES: dict[str, str] = {
     "UR5NMG-v0": "ur5",
     "tianji_left": "tianji_left",
     "TianjiLeftNMG-v0": "tianji_left",
-    "w1": "w1",
-    "W1NMG-v0": "w1",
+    "w1_left": "w1_left",
 }
 
 
@@ -157,8 +156,8 @@ _BUILTIN_SPECS: dict[str, RobotSpec] = {
         velocity_limit_rad_s=(2.0,) * 7,
         acceleration_limit_rad_s2=(4.0,) * 7,
     ),
-    "w1": RobotSpec(
-        id="w1",
+    "w1_left": RobotSpec(
+        id="w1_left",
         urdf="embodichain://DexforceW1LeftArmV021/left_arm.urdf",
         joint_names=tuple(f"LEFT_J{i}" for i in range(1, 8)),
         tcp_link="left_ee",

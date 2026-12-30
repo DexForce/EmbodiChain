@@ -87,8 +87,15 @@ def test_physics_corner_grid_and_ood_summary() -> None:
 
 
 def test_aggregate_and_markdown_report_rendering() -> None:
-    assert "force_slide" in BENCHMARK_TASKS
-    assert "diff_quadruped" in BENCHMARK_TASKS
+    assert {
+        "force_slide",
+        "diff_quadruped",
+        "diff_peg_insert",
+        "diff_inhand_cube",
+        "diff_bimanual_flip",
+        "diff_cartpole",
+        "diff_openarm_drawer",
+    } <= set(BENCHMARK_TASKS)
 
     ood_regimes = [
         {
@@ -278,3 +285,103 @@ def test_motion_snapshot_waits_for_completed_update(tmp_path, monkeypatch):
     assert snapshot.result["update"] == 2
     assert snapshot.result["elapsed_s"] == pytest.approx(2.4)
     assert snapshot.result["wm_updates"] == 8
+
+
+def test_legacy_cli_preserves_flags_force_slide_grad_advdr_and_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from embodichain.extensions.benchmarks.model_based_rl.contracts import (
+        BenchmarkReport,
+    )
+    import scripts.benchmark.rl.differentiable_rl as legacy_mod
+
+    captured: list[dict] = []
+
+    def _fake_run(suite, **kwargs):
+        captured.append({"suite": suite, "kwargs": kwargs})
+        return BenchmarkReport(
+            schema_version="1.0",
+            suite_id=suite.suite_id,
+            track=suite.track,
+            selection_protocol=suite.selection_protocol,
+            created_at="2026-12-30T00:00:00+00:00",
+            metadata={},
+            runs=[{"task_id": suite.tasks[0], "method_id": "shac", "status": "passed"}],
+            aggregates=[],
+        )
+
+    monkeypatch.setattr(legacy_mod, "run_benchmark_suite", _fake_run)
+
+    # 1. Omitting --algorithms preserves per-task algorithms including grad_advdr on force_slide.
+    rc = legacy_mod.main(
+        [
+            "--tasks",
+            "force_slide",
+            "diff_cartpole",
+            "--output",
+            str(tmp_path),
+            "--eval-only",
+            "--checkpoint-selection",
+            "best",
+        ]
+    )
+    assert rc == 0
+    call = captured[-1]
+    assert call["kwargs"]["eval_only"] is True
+    assert call["kwargs"]["checkpoint_selection"] == "best"
+    per_task = call["kwargs"]["task_methods_override"]
+    assert "grad_advdr" in per_task["force_slide"]
+    assert "shac_eager" in per_task["force_slide"]
+    assert "grad_advdr" not in per_task["diff_cartpole"]
+
+    # 2. Custom --task-dir synthesizes a validated TaskSpec with shac_eager.
+    custom_dir = tmp_path / "custom_task"
+    (custom_dir / "agents").mkdir(parents=True)
+    (custom_dir / "env.yaml").write_text(
+        "id: CustomDiff-v1\nenv:\n  differentiation:\n    mode: dynamics\n",
+        encoding="utf-8",
+    )
+    (custom_dir / "agents" / "shac.yaml").write_text(
+        "trainer:\n  gym_config: ../env.yaml\n", encoding="utf-8"
+    )
+    (custom_dir / "agents" / "ppo.yaml").write_text(
+        "trainer:\n  gym_config: ../env.yaml\n", encoding="utf-8"
+    )
+    rc2 = legacy_mod.main(
+        ["--task-dir", str(custom_dir), "--output", str(tmp_path / "out2")]
+    )
+    assert rc2 == 0
+    call2 = captured[-1]
+    assert "custom_task" in call2["kwargs"]["extra_tasks"]
+    assert call2["kwargs"]["task_methods_override"]["custom_task"] == (
+        "ppo",
+        "shac",
+        "shac_eager",
+    )
+
+    # 3. Any crashed run causes a nonzero exit status.
+    def _fake_crashed_run(suite, **kwargs):
+        return BenchmarkReport(
+            schema_version="1.0",
+            suite_id=suite.suite_id,
+            track=suite.track,
+            selection_protocol=suite.selection_protocol,
+            created_at="2026-12-30T00:00:00+00:00",
+            metadata={},
+            runs=[
+                {
+                    "task_id": "diff_cartpole",
+                    "method_id": "shac",
+                    "seed": 0,
+                    "status": "crashed",
+                    "error": "boom",
+                }
+            ],
+            aggregates=[],
+        )
+
+    monkeypatch.setattr(legacy_mod, "run_benchmark_suite", _fake_crashed_run)
+    assert (
+        legacy_mod.main(["--tasks", "diff_cartpole", "--output", str(tmp_path / "o3")])
+        == 1
+    )
