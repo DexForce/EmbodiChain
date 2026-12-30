@@ -30,6 +30,7 @@ __all__ = [
     "differentiation",
     "task_program",
     "gym",
+    "gs_world",
     "sim",
     "visualization",
 ]

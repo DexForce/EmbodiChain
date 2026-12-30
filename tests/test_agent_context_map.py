@@ -53,6 +53,7 @@ def test_map_registers_the_supported_context_domains() -> None:
     topics = _topics_by_id()
     expected_topic_ids = {
         "simulation-system",
+        "gs-world",
         "env-framework",
         "manager-functor",
         "ik-solvers",
