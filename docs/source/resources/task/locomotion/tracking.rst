@@ -79,8 +79,15 @@ Checkpoint and model choices
   optional actor average. The simulator resets and refills replay without
   earning update credit. Fresh data can change the subsequent trajectory.
   All three presets preserve the original schedule fields, optimizer type
-  identifiers and resolved motion paths. To resume a new file with an older
-  schema 8 reader, keep the same recipe, deployment and corpus location.
+  identifiers and resolved motion paths. To resume a corpus run with an
+  earlier corpus-aware schema 8 reader, keep the same recipe, deployment
+  and corpus location.
+* Early schema 8 checkpoints from PR #1468 support evaluation and resume
+  with the original motion archive. The reader recovers the archive path
+  from the saved task and disables clustering and failure sampling for
+  those files. For G1, prepare the ``UnitreeG1Motion`` asset. The reader
+  recognizes the former URDF path and checks the physical declarations
+  and joint order. Default evaluation checks motion content and clip order.
 * Score the policy with ``latest.pt`` or an evaluation snapshot
   (``last.pt``, ``best.pt`` or ``policy-*.pt``). Both paths select the same
   configured actor and normalization buffers at a given step. Only a valid

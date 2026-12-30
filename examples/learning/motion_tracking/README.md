@@ -646,7 +646,7 @@ reference-PD transitions. The output records the selected motion data, hardware,
 software, sample counts and checks that model weights and normalization statistics
 remain unchanged.
 
-For corpus runs, default policy and frozen prediction checks verify the
+Default policy and frozen prediction checks verify the
 loaded training states and clip order. Passing `--motion-path` requests a
 separate diagnostic. Use `evaluate.py --generalization` for the paired
 held-out split.
@@ -664,10 +664,21 @@ optimizer groups and update counts before loading component state. Existing
 schema 8 runs keep their run ID and support the original HiddenMuon type.
 Keep the method, pairing mode, control settings and learning-rate schedule fixed.
 The three presets write the original schema 8 schedule keys and retain the
-two resolved motion paths for older readers. To resume with a pre-refactor
-reader, keep the corpus at the path used when saving and use the matching
-deployment and recipe. Use a separate output directory for a rollback check.
-Verify the restored policy and model update counts before extending a run.
+two resolved motion paths for older readers.
+
+Early schema 8 files from #1468 (`bb6464765`) can be evaluated directly with
+`last.pt` or `latest.pt`. To resume, use the saved `configs/train.json` and
+`latest.pt` as above. Keep the original motion archive available. The reader
+recovers a missing deployment path from the saved task and restores the
+pre-corpus sampler with clustering and failure sampling disabled. For G1,
+prepare `UnitreeG1Motion` as described above. The reader recognizes the old
+G1 URDF location and still checks physical declarations, motion content,
+clip order and joint order. Loading leaves the original file unchanged.
+
+For a rollback to a corpus-aware schema 8 reader such as `a840db82a`, keep
+the same corpus location, deployment and recipe. Use a separate output
+directory and verify the restored policy and model update counts before
+extending a run. Readers from #1468 predate corpus support.
 
 The trainer restores the networks, normalization, optimizers, sampler, random
 streams, schedule credit and optional EMA. It resets the simulator and refills

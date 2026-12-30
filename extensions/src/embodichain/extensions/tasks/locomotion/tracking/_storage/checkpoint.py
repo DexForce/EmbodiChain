@@ -78,13 +78,51 @@ def evaluation_weights(
     return weights
 
 
-def check_schema(state: dict) -> None:
-    """Reject implicit learning settings before attempting to load any weights."""
+def _prepare_schema8(state: dict) -> None:
+    """Normalize a freshly loaded pre-corpus checkpoint before either reader uses it."""
     if state.get("schema") != SCHEMA:
         raise ValueError(
             f"Expected a self-contained schema {SCHEMA} motion checkpoint. "
             "Use the original training revision to evaluate or resume schema 7 artifacts."
         )
+
+    saved = state.get("identity", {})
+    if "corpus_digest" not in saved and "task" in saved:
+        try:
+            _upgrade_pre_corpus(state, saved)
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise ValueError("Incomplete pre-corpus schema 8 checkpoint") from exc
+
+
+def _upgrade_pre_corpus(state: dict, saved: dict) -> None:
+    """Recover the original standalone archive settings from the saved task."""
+    task = saved["task"]
+    path = task["motion_path"]
+    samplers = [task["sampler"]]
+    if "sampler" in state:
+        samplers.append(state["sampler"]["config"])
+    if (
+        not isinstance(path, str)
+        or not path
+        or state["config"]["workflow"].get("corpus")
+        or any("clusters" in cfg or "failure_fraction" in cfg for cfg in samplers)
+    ):
+        raise ValueError("Missing schema 8 motion path or corpus identity")
+
+    # The original resolver filled only a copy of the deployment. An explicit
+    # path must agree with the task that actually loaded the motion.
+    for gym in (saved["gym"], state["gym_config"]):
+        options = gym["env"]["extensions"]["motion_tracking"]
+        if options.setdefault("motion_path", path) != path:
+            raise ValueError("Saved motion path differs from the task identity")
+        # Only this historical asset moved. Keep the saved physics digest.
+        robot = gym["robot"]
+        if robot.get("fpath") == "LAFAN1G1/robot/g1_29dof_rev_1_0.urdf":
+            robot["fpath"] = "UnitreeG1Motion/g1_29dof_rev_1_0.urdf"
+
+    saved["corpus_digest"] = None
+    for sampler in samplers:
+        sampler.update(clusters=0, failure_fraction=0.0)
 
 
 def _check_recipe(state: dict) -> None:
@@ -107,7 +145,7 @@ def load_evaluation_state(checkpoint: Path) -> dict:
     """Use the exported actor for either a policy snapshot or a resumable run."""
     # Map the full state lazily. Physical policy evaluation never needs optimizer tensors.
     state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    check_schema(state)
+    _prepare_schema8(state)
     if (
         state.get("purpose") not in ("evaluation", "training")
         or not {"config", "identity", "policy", "gym_config", "method"} <= state.keys()
@@ -264,7 +302,7 @@ class TrackingCheckpoints:
 
     def _validate(self, state: dict, identity: dict) -> dict:
         """Validate the complete experiment and return the unpacked RL component."""
-        check_schema(state)
+        _prepare_schema8(state)
         if resume_identity(state.get("identity", {})) != resume_identity(identity):
             raise ValueError(
                 "Training checkpoint recipe, corpus or task identity differs."

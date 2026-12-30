@@ -160,7 +160,10 @@ process-local and reset on restore. See the [model-based training guide](../../.
 `_storage/metadata.py` owns run metrics. `_storage/checkpoint.py` maps the
 participating learners, sampler, schedule, EMA and named RNG streams to
 schema 8. Ignore corpus path changes only when comparing verified identities.
-Keep both locators on disk for old readers.
+Keep both locators on disk for older corpus readers. Normalize pre-corpus
+schema 8 metadata at the checkpoint boundary using the saved task path
+and original sampler defaults. Default evaluation checks the saved motion
+digest and clip order for both standalone archives and corpus runs.
 Commit `latest.pt` and the manifest before online evaluation. Trim interrupted
 metrics before any new phase records. All deployments refill measured replay.
 Keep the synchronization interval fixed on resume. See

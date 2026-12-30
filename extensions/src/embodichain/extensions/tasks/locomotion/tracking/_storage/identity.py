@@ -66,11 +66,10 @@ def verify_deployment(state: dict, current: dict) -> None:
 
 
 def training_motion(state: dict) -> tuple[str, tuple[str, ...]] | None:
-    """Bind default evaluations to the exact library of a corpus checkpoint."""
-    saved = state.get("identity", {})
-    if saved.get("corpus_digest") is None:
+    """Bind default evaluation to the saved clips, including standalone archives."""
+    if "reference_policy" in state:
         return None
-    motion = saved["motion"]
+    motion = state["identity"]["motion"]
     return motion["content_digest"], tuple(motion["names"])
 
 
