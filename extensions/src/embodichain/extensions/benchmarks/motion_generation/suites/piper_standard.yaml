@@ -6,6 +6,7 @@ robot_id: piper
 seed: 3126
 description: 'Standard daily evaluation suite for piper (uniform B=16: 480 offline
   / 576 online paired rows).'
+online_sample_dt_s: 0.01
 online_max_steps_per_goal: 80
 warmup_cases: 1
 tracks:

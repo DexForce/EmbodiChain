@@ -32,48 +32,89 @@ if TYPE_CHECKING:
 def _tracking_window(
     target: Mapping[str, torch.Tensor | bool],
     q: torch.Tensor,
+    window_capacity: int = 1,
 ) -> dict[str, torch.Tensor]:
-    """Normalize one named target per row, without reading device values."""
+    """Pack each supplied modality once, keeping all padding inactive."""
     batch, joints = q.shape
-    window: dict[str, torch.Tensor] = {}
     fields = (
         ("target_position", "position_required", 3),
         ("target_quaternion", "orientation_required", 4),
         ("target_joint_position", "joint_required", joints),
     )
-
-    def mask(name: str, default: bool) -> torch.Tensor:
-        value = target.get(name, default)
-        if isinstance(value, bool):
-            return torch.full((batch, 1), value, dtype=torch.bool, device=q.device)
+    supplied: dict[str, torch.Tensor] = {}
+    for name, _, width in fields:
+        if name not in target:
+            continue
+        value = target[name]
         if (
             not isinstance(value, torch.Tensor)
-            or value.dtype != torch.bool
-            or value.shape not in ((batch,), (batch, 1))
+            or value.dtype != torch.float32
+            or value.device != q.device
+            or value.ndim not in (2, 3)
+            or value.shape[0] != batch
+            or value.shape[-1] != width
         ):
-            raise ValueError(f"{name} must be a bool or a boolean (B,) or (B,1) tensor")
-        return value.reshape(batch, 1)
-
-    if not any(name in target for name, _, _ in fields):
+            raise ValueError(
+                f"{name} must be float32 (B,{width}) or (B,C,{width}) on the model device"
+            )
+        supplied[name] = value.unsqueeze(1) if value.ndim == 2 else value
+    if not supplied:
         raise ValueError("Provide a position, quaternion or joint target")
-    for name, required, width in fields:
-        if name in target:
-            value = target[name]
-            if not isinstance(value, torch.Tensor) or value.shape not in (
-                (batch, width),
-                (batch, 1, width),
-            ):
-                raise ValueError(f"{name} must have shape (B,{width}) or (B,1,{width})")
-            window[name] = value.reshape(batch, 1, width)
+    slots = max(value.shape[1] for value in supplied.values())
+    if not 1 <= slots <= window_capacity:
+        raise ValueError(
+            f"Target slot count ({slots}) must fit window_capacity ({window_capacity})"
+        )
+
+    def mask(name: str, count: int, default: bool) -> torch.Tensor:
+        # A row flag applies to the supplied slots only. For example a single
+        # orientation paired with two positions constrains just the first pose.
+        flag = target.get(name, default)
+        if isinstance(flag, bool):
+            result = torch.full((batch, count), flag, dtype=torch.bool, device=q.device)
+        elif (
+            isinstance(flag, torch.Tensor)
+            and flag.dtype == torch.bool
+            and flag.device == q.device
+            and flag.shape in ((batch,), (batch, 1), (batch, slots))
+        ):
+            if flag.shape == (batch, slots):
+                result = flag[:, :count]
+            else:
+                result = flag.reshape(batch, 1).expand(batch, count)
         else:
+            raise ValueError(
+                f"{name} must be a bool or boolean (B,), (B,1) or (B,{slots}) tensor on the model device"
+            )
+        if count < window_capacity:
+            return torch.nn.functional.pad(
+                result, (0, window_capacity - count), value=False
+            )
+        return result
+
+    window: dict[str, torch.Tensor] = {}
+    for name, required, width in fields:
+        data = supplied.get(name)
+        count = data.shape[1] if data is not None else 0
+        if data is None:
             if target.get(required, False) is not False:
                 raise ValueError(f"{required} requires {name}")
-            window[name] = q.new_zeros((batch, 1, width))
+            window[required] = torch.zeros(
+                (batch, window_capacity), dtype=torch.bool, device=q.device
+            )
+        else:
+            if count not in (1, slots):
+                raise ValueError(f"{name} must have 1 or {slots} slots")
+            window[required] = mask(required, count, True)
+        if count < window_capacity:
+            pad = q.new_zeros((batch, window_capacity - count, width))
             if name == "target_quaternion":
-                window[name][..., 3] = 1
-        window[required] = mask(required, name in target)
-    window["valid"] = mask("valid", True)
-    window["stop_required"] = mask("stop_required", False)
+                pad[..., 3] = 1.0
+            data = pad if data is None else torch.cat((data, pad), dim=1)
+        assert data is not None
+        window[name] = data
+    window["valid"] = mask("valid", slots, True)
+    window["stop_required"] = mask("stop_required", slots, False)
     unknown = target.keys() - window.keys()
     if unknown:
         raise ValueError(f"Unknown NMG target fields: {sorted(unknown)}")
@@ -146,16 +187,21 @@ def _goal_window(
     quaternion: torch.Tensor,
     joints: torch.Tensor,
     mask: torch.Tensor,
+    stop_required: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     """Gather the current model window without indexing beyond the waypoint storage."""
     slots = index[:, None] + offsets
     valid = slots < count[:, None]
-    safe = slots.clamp_max(position.shape[1] - 1)[..., None]
+    safe_idx = slots.clamp_max(position.shape[1] - 1)
+    safe = safe_idx[..., None]
 
     def gather(values: torch.Tensor) -> torch.Tensor:
         return values.gather(1, safe.expand(-1, -1, values.shape[-1]))
 
     required = gather(mask) & valid[..., None]
+    stop_win = (
+        valid if stop_required is None else (stop_required.gather(1, safe_idx) & valid)
+    )
     return {
         "target_position": gather(position),
         "target_quaternion": gather(quaternion),
@@ -164,7 +210,7 @@ def _goal_window(
         "position_required": required[..., 0],
         "orientation_required": required[..., 1],
         "joint_required": required[..., 2],
-        "stop_required": valid,
+        "stop_required": stop_win,
     }
 
 
@@ -200,59 +246,81 @@ def _goal_reached(
         .abs()
         .amax(dim=-1)
     )
+    pos_tol = (
+        cfg.position_tolerance_m
+        if cfg.pass_through_position_tolerance_m is None
+        else torch.where(
+            stop_req, cfg.position_tolerance_m, cfg.pass_through_position_tolerance_m
+        )
+    )
+    ori_tol = (
+        cfg.orientation_tolerance_rad
+        if cfg.pass_through_orientation_tolerance_rad is None
+        else torch.where(
+            stop_req,
+            cfg.orientation_tolerance_rad,
+            cfg.pass_through_orientation_tolerance_rad,
+        )
+    )
+    jnt_tol = (
+        cfg.joint_tolerance_rad
+        if cfg.pass_through_joint_tolerance_rad is None
+        else torch.where(
+            stop_req, cfg.joint_tolerance_rad, cfg.pass_through_joint_tolerance_rad
+        )
+    )
     speed_ok = (~stop_req) | (v.abs().amax(dim=-1) <= cfg.stop_velocity_tolerance_rad_s)
     return (
         valid
-        & (pos_err <= cfg.position_tolerance_m)
-        & (ori_err <= cfg.orientation_tolerance_rad)
-        & (jnt_err <= cfg.joint_tolerance_rad)
+        & (pos_err <= pos_tol)
+        & (ori_err <= ori_tol)
+        & (jnt_err <= jnt_tol)
         & speed_ok
     )
+
+
+def _interval_positions(
+    q0: torch.Tensor,
+    v0: torch.Tensor,
+    v1: torch.Tensor,
+    control_dt_s: float,
+    times: torch.Tensor,
+) -> torch.Tensor:
+    """Sample trapezoidal integration for one tick or a batch of ticks."""
+    q = q0.double().unsqueeze(-2)
+    v = v0.double().unsqueeze(-2)
+    accel = (v1.double().unsqueeze(-2) - v) / control_dt_s
+    return (q + v * times + 0.5 * accel * times.square()).to(q0.dtype)
 
 
 def _upsample_positions(
     positions: torch.Tensor,
     velocities: torch.Tensor,
     lengths: torch.Tensor,
-    arrivals: torch.Tensor,
-    completions: torch.Tensor,
     control_dt_s: float,
     sample_dt: float,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor]:
     substeps = _substep_count(control_dt_s, sample_dt)
     if substeps == 1 or positions.shape[1] <= 1:
-        return positions, lengths, arrivals, completions
+        return positions, lengths
     batch, num_knots, dof = positions.shape
-    q64 = positions.to(torch.float64)
-    v64 = velocities.to(torch.float64)
     steps = num_knots - 1
     out_count = steps * substeps + 1
-
-    q0, v0, v1 = q64[:, :-1, None, :], v64[:, :-1, None, :], v64[:, 1:, None, :]
-    accel = (v1 - v0) / control_dt_s
     tau = (
-        torch.arange(substeps, device=q64.device, dtype=torch.float64)[
-            None, None, :, None
-        ]
+        torch.arange(substeps, device=positions.device, dtype=torch.float64)[:, None]
         * sample_dt
     )
-    out_q = torch.empty((batch, out_count, dof), device=q64.device, dtype=torch.float64)
-    out_q[:, :-1] = (q0 + v0 * tau + 0.5 * accel * (tau * tau)).reshape(
-        batch, steps * substeps, dof
-    )
-    out_q[:, -1] = q64[:, -1]
+    out_q = positions.new_empty((batch, out_count, dof))
+    out_q[:, :-1] = _interval_positions(
+        positions[:, :-1], velocities[:, :-1], velocities[:, 1:], control_dt_s, tau
+    ).reshape(batch, steps * substeps, dof)
+    out_q[:, -1] = positions[:, -1]
 
     new_lengths = torch.where(lengths > 0, (lengths - 1) * substeps + 1, lengths)
     valid_mask = (
-        torch.arange(out_count, device=q64.device)[None, :] < new_lengths[:, None]
+        torch.arange(out_count, device=positions.device)[None, :] < new_lengths[:, None]
     )
     terminal_q = out_q.gather(
         1, (new_lengths - 1).clamp_min(0)[:, None, None].expand(batch, 1, dof)
     )
-    out_q = torch.where(valid_mask[..., None], out_q, terminal_q).to(positions.dtype)
-    return (
-        out_q,
-        new_lengths,
-        torch.where(arrivals >= 0, arrivals * substeps, arrivals),
-        torch.where(completions >= 0, completions * substeps, completions),
-    )
+    return torch.where(valid_mask[..., None], out_q, terminal_q), new_lengths

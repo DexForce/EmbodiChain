@@ -1,11 +1,12 @@
 # Copyright (c) 2026 The EmbodiChain Project Developers
 # SPDX-License-Identifier: Apache-2.0
 
-name: w1_standard
-robot_id: w1
+name: w1_left_standard
+robot_id: w1_left
 seed: 3426
-description: 'Standard daily evaluation suite for w1 (uniform B=16: 480 offline /
+description: 'Standard daily evaluation suite for w1_left (uniform B=16: 480 offline /
   576 online paired rows).'
+online_sample_dt_s: 0.01
 online_max_steps_per_goal: 180
 warmup_cases: 1
 tracks:

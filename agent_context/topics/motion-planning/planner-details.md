@@ -234,8 +234,8 @@ reads metadata and only loads the requested factory. Install both editable
 projects after changing entry points. The core SDK keeps the protocol and
 generic graph executor. `embodichain.extensions.models.policy.nmg` owns the
 model, bundle and factory. It accepts `pretrained` identifiers
-(`franka`, `piper`, `ur5`, `tianji_left` for v3, `franka_v2` and `piper_v2`
-for the earlier exports) pinned to [GS-World/nmg](https://huggingface.co/GS-World/nmg)
+from `PRETRAINED_BUNDLES` (unversioned names select the latest pinned
+exports, including `w1_left`) from [GS-World/nmg](https://huggingface.co/GS-World/nmg)
 or a local `bundle_path`. It verifies the manifest and graph, runs ONNX or PT2
 via `TensorGraphExecutor`, and owns second-order rollout and upsampling.
 For discovery use `embodichain.extensions.models.policy.nmg.pretrained`.
@@ -245,8 +245,9 @@ checksums and `download_pretrained_bundle()`. Preparation and model loading
 share the same verified cache. The v2 names retain their original cache
 directories under the unversioned robot name and pinned revision.
 The NMG provider is `NeuralMotionGenerator`.
-Dynamic `step()` accepts one target per row at each tick and carries explicit
-`NMGState` across calls. With `sample_dt` dividing the control period it
+Dynamic `step()` accepts a target window per row up to the bundle capacity.
+Slot zero is active. The caller shifts the window and carries explicit
+`NMGState` across ticks. With `sample_dt` dividing the control period it
 also returns paired position and velocity samples for (0, control_dt].
 The state carries the last drive target across observations. Measured
 velocity feeds the policy and integration while consecutive velocity
@@ -254,8 +255,9 @@ references remain acceleration-limited from the last command. The host sends
 one pair per physics step and resets the reference on a drive reset.
 For live feedback the host decides when to advance from the measured state.
 `plan()` delegates to `rollout()` for fixed sequences. The rollout owns its
-progress, paired waits and deadlines locally. An early arm resumes tracking
-if it leaves tolerance. Release requires current readiness across the group,
+progress, paired waits and deadlines locally. For packed routes it checks
+fly-through goals on the requested sampling grid and stops at control ticks.
+An early arm resumes tracking if it leaves tolerance. Release requires current readiness across the group,
 independent of first-arrival bookkeeping. Both paths reuse the graph and
 second-order integration. A standalone PT2 executor follows PyTorch grad mode
 with frozen weights. The model and planner require `enable_grad=True` for input
@@ -309,9 +311,9 @@ synchronized plans).
 Do not compare indices from different trajectories. `policy_batching` reports
 actual packing/forward counts, not a performance improvement claim.
 
-The benchmark retains its `nmg_onnx` method key while accepting explicit bundle
-formats. Its preflight constructs/closes a public provider and caches its model
-specification; no private policy or ONNX observation metadata is inspected.
+The benchmark uses `nmg_offline` for retimed planning, `nmg_nominal` for
+raw paths and `nmg_online` for closed-loop tracking. The NMG adapter loads
+either the standalone provider or the research runtime.
 Complete goal capacity controls support checks, independently of the model
 window. The benchmark owns case identities, scoring and retiming budgets.
 Raw and retimed results remain distinct rows. The [NMG examples](../../../examples/sim/motion/planners/nmg/README.md)
