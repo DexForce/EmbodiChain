@@ -364,3 +364,233 @@ def test_resource_flush_failure_propagates_after_other_cleanup():
             _manage_resource(resources, close_writer, "writer")
     close_environment.assert_called_once_with()
     close_writer.assert_called_once_with()
+
+
+def test_differentiable_algorithm_defaults_mlp_to_orthogonal_init_without_mutating_config():
+    from copy import deepcopy
+    from embodichain.learning.rl.runtime import _resolve_policy_block_for_config
+
+    base_policy = {
+        "name": "actor_critic",
+        "actor": {"type": "mlp", "network_cfg": {"hidden_sizes": [16, 8]}},
+        "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [16, 8]}},
+    }
+
+    # Differentiable algorithms (apg, apg_actor_critic) default omitted orthogonal_init to True.
+    for algo_name in ("apg", "apg_actor_critic"):
+        cfg = {
+            "algorithm": {"name": algo_name, "cfg": {}},
+            "policy": deepcopy(base_policy),
+        }
+        resolved = _resolve_policy_block_for_config(cfg)
+        assert resolved["actor"]["network_cfg"]["orthogonal_init"] is True
+        assert resolved["critic"]["network_cfg"]["orthogonal_init"] is True
+        # Original config is never mutated.
+        assert "orthogonal_init" not in cfg["policy"]["actor"]["network_cfg"]
+        assert "orthogonal_init" not in cfg["policy"]["critic"]["network_cfg"]
+
+    # Explicit opt-out (False) and explicit list are preserved.
+    cfg_opt_out = {
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {
+            "name": "actor_critic",
+            "actor": {
+                "type": "mlp",
+                "network_cfg": {"hidden_sizes": [16], "orthogonal_init": False},
+            },
+            "critic": {
+                "type": "mlp",
+                "network_cfg": {"hidden_sizes": [16], "orthogonal_init": [1.0, 1.0]},
+            },
+        },
+    }
+    resolved_opt = _resolve_policy_block_for_config(cfg_opt_out)
+    assert resolved_opt["actor"]["network_cfg"]["orthogonal_init"] is False
+    assert resolved_opt["critic"]["network_cfg"]["orthogonal_init"] == [1.0, 1.0]
+
+    # Non-differentiable algorithms (ppo) are untouched.
+    cfg_ppo = {"algorithm": {"name": "ppo", "cfg": {}}, "policy": deepcopy(base_policy)}
+    resolved_ppo = _resolve_policy_block_for_config(cfg_ppo)
+    assert "orthogonal_init" not in resolved_ppo["actor"]["network_cfg"]
+    assert "orthogonal_init" not in resolved_ppo["critic"]["network_cfg"]
+
+
+def test_train_optional_seed_validation_and_policy_seed_isolation(monkeypatch):
+    from gymnasium import spaces
+    import numpy as np
+    from embodichain.learning.rl import train as train_mod
+    from embodichain.learning.rl import runtime as runtime_mod
+
+    assert train_mod._optional_seed({"seed": 0}, "model_seed") is None
+    assert train_mod._optional_seed({"model_seed": 42}, "model_seed") == 42
+    with pytest.raises(ValueError, match="trainer.model_seed"):
+        train_mod._optional_seed({"model_seed": True}, "model_seed")
+    with pytest.raises(ValueError, match="trainer.rollout_seed"):
+        train_mod._optional_seed({"rollout_seed": "7"}, "rollout_seed")
+
+    # Building two learning runtimes with identical policy_seed produces identical weights,
+    # while distinct policy_seeds produce distinct weights even with the same env seed.
+    class _DummyLearningEnv:
+        single_observation_space = spaces.Box(-1.0, 1.0, shape=(4,), dtype=np.float32)
+        single_action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        runtime_mod,
+        "_build_learning_environment",
+        lambda *args, **kwargs: ("dummy", _DummyLearningEnv()),
+    )
+    cfg = {
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {
+            "name": "actor_critic",
+            "actor": {"type": "mlp", "network_cfg": {"hidden_sizes": [16]}},
+            "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [16]}},
+        },
+    }
+    r1 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=11
+    )
+    r2 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=11
+    )
+    r3 = runtime_mod.build_learning_policy_runtime(
+        cfg, device=torch.device("cpu"), num_envs=4, policy_seed=29
+    )
+    # Also verify orthogonal_init default took effect (zero bias on output layer).
+    out_linear = [m for m in r1.policy.actor if isinstance(m, torch.nn.Linear)][-1]
+    torch.testing.assert_close(out_linear.bias, torch.zeros_like(out_linear.bias))
+    for p1, p2 in zip(r1.policy.parameters(), r2.policy.parameters()):
+        assert torch.equal(p1, p2)
+    assert any(
+        not torch.equal(p1, p3)
+        for p1, p3 in zip(r1.policy.parameters(), r3.policy.parameters())
+    )
+
+
+def test_rollout_seed_only_keeps_model_weights_anchored_to_seed(monkeypatch, tmp_path):
+    """Setting only trainer.rollout_seed must not mutate initial policy weights."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from gymnasium import spaces
+    import numpy as np
+    from embodichain.learning.rl import train as train_mod
+    from embodichain.learning.rl import runtime as runtime_mod
+
+    class _DummyLearningEnv:
+        single_observation_space = spaces.Box(-1.0, 1.0, shape=(4,), dtype=np.float32)
+        single_action_space = spaces.Box(-1.0, 1.0, shape=(2,), dtype=np.float32)
+        num_envs = 2
+
+        def close(self) -> None:
+            pass
+
+    seen_learning_calls: list[dict[str, object]] = []
+    orig_build_learning = runtime_mod.build_learning_policy_runtime
+
+    def _recording_learning(cfg_data, **kwargs):
+        seen_learning_calls.append(dict(kwargs))
+        return orig_build_learning(cfg_data, **kwargs)
+
+    monkeypatch.setattr(
+        runtime_mod,
+        "_build_learning_environment",
+        lambda *args, **kwargs: ("dummy", _DummyLearningEnv()),
+    )
+    monkeypatch.setattr(train_mod, "build_learning_policy_runtime", _recording_learning)
+
+    class _StopAfterRuntime(RuntimeError):
+        pass
+
+    monkeypatch.setattr(
+        train_mod,
+        "build_algo",
+        lambda *args, **kwargs: (_ for _ in ()).throw(_StopAfterRuntime("stop")),
+    )
+
+    base_cfg = {
+        "trainer": {
+            "learning_env": "dummy",
+            "seed": 7,
+            "device": "cpu",
+            "num_envs": 2,
+            "enable_eval": False,
+        },
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {
+            "name": "actor_critic",
+            "actor": {"type": "mlp", "network_cfg": {"hidden_sizes": [8]}},
+            "critic": {"type": "mlp", "network_cfg": {"hidden_sizes": [8]}},
+        },
+    }
+
+    # Neither model_seed nor rollout_seed -> legacy omission of policy_seed.
+    with pytest.raises(_StopAfterRuntime):
+        train_mod._train_learning_env(
+            deepcopy(base_cfg), config_path=tmp_path / "cfg.yaml", distributed=False
+        )
+    assert "policy_seed" not in seen_learning_calls[-1]
+
+    # Varying rollout_seed alone -> policy_seed stays anchored to trainer.seed (7).
+    cfg_r1 = deepcopy(base_cfg)
+    cfg_r1["trainer"]["rollout_seed"] = 101
+    with pytest.raises(_StopAfterRuntime):
+        train_mod._train_learning_env(
+            cfg_r1, config_path=tmp_path / "cfg.yaml", distributed=False
+        )
+    assert seen_learning_calls[-1]["policy_seed"] == 7
+
+    cfg_r2 = deepcopy(base_cfg)
+    cfg_r2["trainer"]["rollout_seed"] = 202
+    with pytest.raises(_StopAfterRuntime):
+        train_mod._train_learning_env(
+            cfg_r2, config_path=tmp_path / "cfg.yaml", distributed=False
+        )
+    assert seen_learning_calls[-1]["policy_seed"] == 7
+
+    # Gym path: varying rollout_seed alone passes policy_seed=seed+rank and preserves symlink parent.
+    import json
+
+    monkeypatch.chdir(tmp_path)
+    seen_gym_calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        train_mod,
+        "build_gym_policy_runtime",
+        lambda *args, **kwargs: (
+            seen_gym_calls.append(dict(kwargs)),
+            (_ for _ in ()).throw(_StopAfterRuntime("gym-stop")),
+        ),
+    )
+    monkeypatch.setattr(
+        train_mod, "SummaryWriter", lambda *a, **k: SimpleNamespace(close=lambda: None)
+    )
+    cfg_path = tmp_path / "agent.json"
+
+    gym_base = {
+        "trainer": {
+            "gym_config": "env.yaml",
+            "seed": 13,
+            "enable_eval": False,
+            "use_wandb": False,
+            "num_envs": 2,
+        },
+        "runtime": {"device": "cpu"},
+        "algorithm": {"name": "apg_actor_critic", "cfg": {}},
+        "policy": {"name": "actor_critic"},
+    }
+    cfg_path.write_text(json.dumps(gym_base), encoding="utf-8")
+    with pytest.raises(_StopAfterRuntime):
+        train_mod.train_from_config(cfg_path, distributed=False)
+    assert "policy_seed" not in seen_gym_calls[-1]
+    assert seen_gym_calls[-1]["seed"] == 13
+    assert seen_gym_calls[-1]["config_dir"] == cfg_path.parent
+
+    gym_r = deepcopy(gym_base)
+    gym_r["trainer"]["rollout_seed"] = 99
+    cfg_path.write_text(json.dumps(gym_r), encoding="utf-8")
+    with pytest.raises(_StopAfterRuntime):
+        train_mod.train_from_config(cfg_path, distributed=False)
+    assert seen_gym_calls[-1]["seed"] == 99
+    assert seen_gym_calls[-1]["policy_seed"] == 13
