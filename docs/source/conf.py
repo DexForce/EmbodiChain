@@ -89,16 +89,6 @@ napoleon_numpy_docstring = True
 napoleon_use_ivar = True
 
 autodoc_typehints = "signature"
-# Resolve lightweight GS-World forward annotations to their defining modules;
-# the same classes also have documented convenience imports at package level.
-autodoc_type_aliases = {
-    "StateFrame": "embodichain.lab.gs_world.protocols.StateFrame",
-    "GaussianTarget": "embodichain.lab.gs_world.gaussian_types.GaussianTarget",
-    "GaussianRenderState": "embodichain.lab.gs_world.gaussian_types.GaussianRenderState",
-    "GaussianViews": "embodichain.lab.gs_world.gaussian_types.GaussianViews",
-    "GaussianImages": "embodichain.lab.gs_world.gaussian_types.GaussianImages",
-    "GaussianRenderer": "embodichain.lab.gs_world.gaussian.GaussianRenderer",
-}
 autodoc_class_signature = "separated"
 # generate autosummary even if no references
 autosummary_generate = True

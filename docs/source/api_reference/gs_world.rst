@@ -82,6 +82,7 @@ Configured flat-PLY, SH0 conversion with original leaf-row provenance and checke
 
 .. automodule:: embodichain.lab.gs_world.conversion
    :members:
+   :exclude-members: SceneToPointConverter
    :imported-members:
 
 embodichain.lab.gs_world.gaussian
@@ -97,6 +98,7 @@ Create managed adapters with SimulationManager.create_gaussian_renderer after pr
 
 .. automodule:: embodichain.lab.gs_world.gaussian
    :members:
+   :exclude-members: GaussianRenderer
    :imported-members:
 
 embodichain.lab.gs_world.gaussian_types
@@ -122,6 +124,7 @@ Logical target and visual identities, calibrated camera rows and immutable image
 
 .. automodule:: embodichain.lab.gs_world.gaussian_types
    :members:
+   :exclude-members: GaussianTarget, GaussianViews, GaussianRenderState, GaussianImages
    :imported-members:
 
 embodichain.lab.gs_world.pose_fit
@@ -141,6 +144,7 @@ Single-frame photometric rigid-pose fitting returns detached estimates and diagn
 
 .. automodule:: embodichain.lab.gs_world.pose_fit
    :members:
+   :exclude-members: PoseEstimate
    :imported-members:
 
 embodichain.lab.gs_world.protocols
@@ -163,6 +167,7 @@ Value-only motion, physics, decoding and observation contracts. StateFrame prese
 
 .. automodule:: embodichain.lab.gs_world.protocols
    :members:
+   :exclude-members: FieldDecoder, JointFeedback, Motion, Physics, PinholeViews, Renderer, StateDecoder, StateFrame
    :imported-members:
 
 embodichain.lab.gs_world.tensor
@@ -181,4 +186,5 @@ CUDA FP32, first-order rendering of explicit point tables. Views are grouped by 
 
 .. automodule:: embodichain.lab.gs_world.tensor
    :members:
+   :exclude-members: GaussianPointTable, GaussianPointState, TensorGaussianRenderer
    :imported-members:
