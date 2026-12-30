@@ -91,9 +91,111 @@ def test_registry_covers_all_five_families_and_built_in_suites() -> None:
 
 
 def test_validate_suite_passes_for_all_builtin_dynamics_suites() -> None:
-    for suite_id in ("dynamics_smoke", "dynamics_standard", "dynamics_full"):
+    for suite_id in (
+        "dynamics_smoke",
+        "dynamics_standard",
+        "dynamics_full",
+        "dynamics_isaaclab",
+    ):
         issues = validate_suite(suite_id)
         assert issues == [], f"Unexpected validation issues in {suite_id}: {issues}"
+
+
+def test_isaaclab_ports_pure_fo_hybrid_and_dense_variants_contract() -> None:
+    import yaml
+
+    from embodichain.extensions.benchmarks.model_based_rl.registry import (
+        METHOD_REGISTRY,
+    )
+    from embodichain.lab.gym.utils.gym_utils import config_to_cfg, get_manager_modules
+    from embodichain.utils.config_paths import resolve_config_path
+
+    registry = load_task_registry()
+    assert len(registry) >= 25
+    assert METHOD_REGISTRY["hybrid"].family == "hybrid"
+
+    cfg_root = (
+        Path(__file__).resolve().parents[2]
+        / "extensions"
+        / "src"
+        / "embodichain"
+        / "extensions"
+        / "benchmarks"
+        / "model_based_rl"
+        / "tasks"
+        / "configs"
+    )
+    for task_dir in sorted(p.parent for p in cfg_root.glob("*/*/env.yaml")):
+        assert not (
+            task_dir / "catalog.yaml"
+        ).exists(), f"Benchmark task must not ship catalog.yaml: {task_dir}"
+
+    for env_yaml in sorted(cfg_root.glob("*/*/env*.yaml")):
+        raw = yaml.safe_load(env_yaml.read_text(encoding="utf-8"))
+        cfg = config_to_cfg(
+            raw, manager_modules=get_manager_modules(), source_path=env_yaml
+        )
+        assert cfg.differentiation is not None
+        cfg.differentiation.validate()
+
+    from embodichain.learning.rl.algo import _ALGO_REGISTRY, _normalize_algo_cfg_kwargs
+
+    for agent_yaml in sorted(cfg_root.glob("*/*/agents/*.yaml")):
+        cfg = yaml.safe_load(agent_yaml.read_text(encoding="utf-8"))
+        resolved_gym = resolve_config_path(
+            cfg["trainer"]["gym_config"], base_dir=agent_yaml.parent
+        ).resolve()
+        assert resolved_gym.is_file()
+        algo_name = str(cfg.get("algorithm", {}).get("name", "")).lower()
+        assert (
+            algo_name in _ALGO_REGISTRY
+        ), f"Unknown algorithm {algo_name!r} in {agent_yaml}"
+        cfg_cls, _ = _ALGO_REGISTRY[algo_name]
+        # Validate algorithm.cfg schema strictly against its registered Cfg class.
+        algo_cfg_obj = cfg_cls(
+            device="cpu",
+            **_normalize_algo_cfg_kwargs(dict(cfg["algorithm"].get("cfg", {}))),
+        )
+        if agent_yaml.stem.startswith("shac"):
+            assert (
+                algo_name == "apg_actor_critic"
+            ), f"Expected pure FO apg_actor_critic in {agent_yaml}"
+        if agent_yaml.stem.startswith("hybrid"):
+            assert algo_name == "hybrid_apg", f"Expected hybrid_apg in {agent_yaml}"
+            assert (
+                float(algo_cfg_obj.ppo_actor_coef) > 0.0
+            ), f"Hybrid recipe missing ppo_actor_coef: {agent_yaml}"
+
+    # Verify targeted recipe bug fixes stay intact.
+    cartpole_cam_shac = yaml.safe_load(
+        (cfg_root / "balance_flight/diff_cartpole_camera/agents/shac.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert cartpole_cam_shac["policy"]["critic_obs_normalization"] is False
+
+    openarm_apg_clamp = yaml.safe_load(
+        (
+            cfg_root
+            / "articulated_manipulation/diff_openarm_drawer/agents/apg.clamp.yaml"
+        ).read_text(encoding="utf-8")
+    )
+    assert not openarm_apg_clamp["trainer"].get("use_cuda_graph", False)
+
+    # Dense shaping remains opt-in on env.dense.yaml, keeping stock env.yaml unchanged.
+    for rel_dir, ext_key in (
+        ("free_object_manipulation/diff_shadow_handover", "dense_handover"),
+        ("free_object_manipulation/diff_kuka_allegro_lift", "dense_lift"),
+        ("free_object_manipulation/diff_shadow_reorient", "dense_orient"),
+    ):
+        stock = yaml.safe_load(
+            (cfg_root / rel_dir / "env.yaml").read_text(encoding="utf-8")
+        )
+        dense = yaml.safe_load(
+            (cfg_root / rel_dir / "env.dense.yaml").read_text(encoding="utf-8")
+        )
+        assert not (stock.get("env", {}).get("extensions") or {}).get(ext_key, False)
+        assert (dense.get("env", {}).get("extensions") or {}).get(ext_key) is True
 
 
 def test_efficiency_stability_and_bootstrap_metrics() -> None:

@@ -27,3 +27,44 @@ tasks:
     grad_tags: [480_steps, continuous_gripper, joint_limits]
     isaac_reference_id: IsaacContrib-Open-Drawer-OpenArm
     notes: 9-DOF OpenArm + 4-DOF Sektion cabinet lower-drawer opening ported from Isaac Lab v3.
+
+  diff_franka_drawer:
+    env_id: DiffFrankaDrawer-v1
+    family: articulated_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/articulated_manipulation/diff_franka_drawer
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: franka_drawer_open
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: Franka Panda grasps the cabinet handle and opens the drawer past target threshold.
+    specialist_metrics: [opening]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [continuous_gripper, joint_limits, contact_reward]
+    isaac_reference_id: Isaac-Franka-Cabinet-Direct
+    notes: 9-DOF Franka Panda + Sektion cabinet drawer opening ported from Isaac Lab v3.
+
+  diff_so101_keyboard:
+    env_id: DiffSo101Keyboard-v1
+    family: articulated_manipulation
+    track: dynamics
+    ownership: benchmark
+    config_dir: tasks/configs/articulated_manipulation/diff_so101_keyboard
+    algorithms: [shac, apg, ppo]
+    primary_criterion:
+      name: target_key_press
+      kind: final_step
+      metric_key: success
+      threshold: 0.5
+      comparator: ">="
+      description: SO-101 arm presses the commanded target key cleanly on the randomized keyboard layout.
+    specialist_metrics: [distance]
+    supports_ood_corners: false
+    sim_prerequisites: [rigid_only, static_mocap]
+    grad_tags: [contact_switch, precision_reach]
+    notes: 6-DOF SO-101 keyboard key-pressing task ported from Isaac Lab v3.

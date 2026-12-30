@@ -1,0 +1,262 @@
+<?xml version="1.0"?>
+<!-- Adapted from MuJoCo Menagerie Panda (Apache-2.0, licenses/MujocoMenageriePanda-Apache-2.0.txt); primitive box collisions for differentiable MuJoCo. -->
+<robot name="franka">
+  <link name="panda_link0">
+    <inertial>
+      <origin xyz="-0.041018 -0.00014 0.049974" rpy="0 0 0"/>
+      <mass value="0.629769"/>
+      <inertia ixx="0.00315" ixy="8.2904e-07" ixz="0.00015" iyy="0.00388" iyz="8.2299e-06" izz="0.004285"/>
+    </inertial>
+    <visual>
+      <origin xyz="-0.075 0 0.06" rpy="0 1.570796327 0"/>
+      <geometry><capsule radius="0.06" length="0.15"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-0.075 0 0.06" rpy="0 1.570796327 0"/>
+      <geometry><capsule radius="0.06" length="0.15"/></geometry>
+    </collision>
+  </link>
+  <link name="panda_link1">
+    <inertial>
+      <origin xyz="0.003875 0.002081 -0.04762" rpy="0 0 0"/>
+      <mass value="4.970684"/>
+      <inertia ixx="0.70337" ixy="-0.000139" ixz="0.006772" iyy="0.70661" iyz="0.019169" izz="0.009117"/>
+    </inertial>
+    <visual>
+      <origin xyz="-1.3522e-05 -0.034684752 -0.075519015" rpy="0.2983925756 -0.001388523068 0.001106995333"/>
+      <geometry><box size="0.1100945994 0.1420936882 0.2755114734"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="-1.3522e-05 -0.034684752 -0.075519015" rpy="0.2983925756 -0.001388523068 0.001106995333"/>
+      <geometry><box size="0.1100945994 0.1420936882 0.2755114734"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint1" type="revolute">
+    <parent link="panda_link0"/>
+    <child link="panda_link1"/>
+    <origin xyz="0 0 0.333" rpy="0 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.897300088" upper="2.897300088" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link2">
+    <inertial>
+      <origin xyz="-0.003141 -0.02872 0.003495" rpy="0 0 0"/>
+      <mass value="0.646926"/>
+      <inertia ixx="0.007962" ixy="-0.003925" ixz="0.010254" iyy="0.02811" iyz="0.000704" izz="0.025995"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.24"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint2" type="revolute">
+    <parent link="panda_link1"/>
+    <child link="panda_link2"/>
+    <origin xyz="0 0 0" rpy="-1.570796327 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.762799988" upper="1.762799988" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link3">
+    <inertial>
+      <origin xyz="0.027518 0.039252 -0.066502" rpy="0 0 0"/>
+      <mass value="3.228604"/>
+      <inertia ixx="0.037242" ixy="-0.004761" ixz="-0.011396" iyy="0.036155" iyz="-0.012805" izz="0.01083"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.145" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.27"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.145" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.27"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint3" type="revolute">
+    <parent link="panda_link2"/>
+    <child link="panda_link3"/>
+    <origin xyz="0 -0.316 0" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.897300088" upper="2.897300088" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link4">
+    <inertial>
+      <origin xyz="-0.05317 0.104419 0.027454" rpy="0 0 0"/>
+      <mass value="3.587895"/>
+      <inertia ixx="0.025853" ixy="0.007796" ixz="-0.001332" iyy="0.019552" iyz="0.008641" izz="0.028323"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.24"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.24"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint4" type="revolute">
+    <parent link="panda_link3"/>
+    <child link="panda_link4"/>
+    <origin xyz="0.0825 0 0" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-3.07179999" upper="-0.06979999992" effort="87" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link5">
+    <inertial>
+      <origin xyz="-0.011953 0.041065 -0.038437" rpy="0 0 0"/>
+      <mass value="1.225946"/>
+      <inertia ixx="0.035549" ixy="-0.002117" ixz="-0.004037" iyy="0.029474" iyz="0.000229" izz="0.008627"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.26" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.22"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.26" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.06" length="0.22"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0 0.08 -0.13" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.025" length="0.19"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0.08 -0.13" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.025" length="0.19"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint5" type="revolute">
+    <parent link="panda_link4"/>
+    <child link="panda_link5"/>
+    <origin xyz="-0.0825 0.384 0" rpy="-1.570796327 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.897300088" upper="2.897300088" effort="12" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link6">
+    <inertial>
+      <origin xyz="0.060149 -0.014117 -0.010517" rpy="0 0 0"/>
+      <mass value="1.666555"/>
+      <inertia ixx="0.001964" ixy="0.000109" ixz="-0.001158" iyy="0.004354" iyz="0.000341" izz="0.005433"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 -0.03" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.05" length="0.18"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.03" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.05" length="0.18"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint6" type="revolute">
+    <parent link="panda_link5"/>
+    <child link="panda_link6"/>
+    <origin xyz="0 0 0" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-0.01749999979" upper="3.75249997" effort="12" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_link7">
+    <inertial>
+      <origin xyz="0.010517 -0.004252 0.061597" rpy="0 0 0"/>
+      <mass value="0.735522"/>
+      <inertia ixx="0.012516" ixy="-0.000428" ixz="-0.001196" iyy="0.010027" iyz="-0.000741" izz="0.004815"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.01" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.04" length="0.22"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.01" rpy="0 -0 0"/>
+      <geometry><capsule radius="0.04" length="0.22"/></geometry>
+    </collision>
+    <visual>
+      <origin xyz="0.042426407 0.042426407 0.082" rpy="0 1.570796327 3.141592654"/>
+      <geometry><capsule radius="0.03" length="0.07"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0.042426407 0.042426407 0.082" rpy="0 1.570796327 3.141592654"/>
+      <geometry><capsule radius="0.03" length="0.07"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_joint7" type="revolute">
+    <parent link="panda_link6"/>
+    <child link="panda_link7"/>
+    <origin xyz="0.088 0 0" rpy="1.570796327 -0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-2.897300088" upper="2.897300088" effort="12" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_hand">
+    <inertial>
+      <origin xyz="-0.01 0 0.03" rpy="0 0 0"/>
+      <mass value="0.73"/>
+      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.0025" iyz="0" izz="0.0017"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0.03" rpy="1.570796327 -0 0"/>
+      <geometry><capsule radius="0.04" length="0.2"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.03" rpy="1.570796327 -0 0"/>
+      <geometry><capsule radius="0.04" length="0.2"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_link7_to_panda_hand" type="fixed">
+    <parent link="panda_link7"/>
+    <child link="panda_hand"/>
+    <origin xyz="0 0 0.107" rpy="0 0 -0.7853981285"/>
+  </joint>
+  <link name="panda_leftfinger">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2.375e-06" ixy="0" ixz="0" iyy="2.375e-06" iyz="0" izz="7.5e-07"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0.00758 0.04525" rpy="0 -0 0"/>
+      <geometry><box size="0.01750000007 0.01520000026 0.01649999991"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0.00758 0.04525" rpy="0 -0 0"/>
+      <geometry><box size="0.01750000007 0.01520000026 0.01649999991"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_finger_joint1" type="prismatic">
+    <parent link="panda_hand"/>
+    <child link="panda_leftfinger"/>
+    <origin xyz="0 0 0.0584" rpy="0 -0 0"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0" upper="0.03999999911" effort="200" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+  <link name="panda_rightfinger">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="0.015"/>
+      <inertia ixx="2.375e-06" ixy="0" ixz="0" iyy="2.375e-06" iyz="0" izz="7.5e-07"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0.00758 0.04525" rpy="0 -0 0"/>
+      <geometry><box size="0.01750000007 0.01520000026 0.01649999991"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0.00758 0.04525" rpy="0 -0 0"/>
+      <geometry><box size="0.01750000007 0.01520000026 0.01649999991"/></geometry>
+    </collision>
+  </link>
+  <joint name="panda_finger_joint2" type="prismatic">
+    <parent link="panda_hand"/>
+    <child link="panda_rightfinger"/>
+    <origin xyz="0 0 0.0584" rpy="0 -0 3.141592654"/>
+    <axis xyz="0 1 0"/>
+    <limit lower="0" upper="0.03999999911" effort="200" velocity="100"/>
+    <dynamics damping="0" friction="0"/>
+  </joint>
+</robot>

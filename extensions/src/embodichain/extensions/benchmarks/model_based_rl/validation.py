@@ -210,6 +210,12 @@ def validate_task_contract(
                     use_cuda_graph=use_cg,
                     segment_length=int(trainer_cfg["segment_length"]),
                     update_horizon=int(trainer_cfg["update_horizon"]),
+                    action_adjoint_max_norm=float(
+                        trainer_cfg.get("action_adjoint_max_norm", 0.0)
+                    ),
+                    action_adjoint_clip_quantile=float(
+                        trainer_cfg.get("action_adjoint_clip_quantile", 0.0)
+                    ),
                     adversarial_dr=AdversarialDRCfg(**adv) if adv else None,
                     bptt_options=bptt_opts or None,
                 )
