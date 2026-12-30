@@ -1149,3 +1149,19 @@ def test_v6_components_can_be_removed_without_changing_the_deployment():
     assert not method["symmetry"]["tie_critic"]
     assert method["muon"]["world_model"] and not method["muon"]["normuon"]
     assert canonical_recipe(cfg) != canonical_recipe(original)
+
+
+def test_actor_reward_discount_never_changes_the_bootstrap_discount() -> None:
+    """Only the actor reward clock is replaceable by this override."""
+    recipe = _load_recipe("xmimic_v6.g1")
+    recipe["algorithm"] = dict(cfg=dict(reward_gamma=1.02, normalize_return=False))
+    config = compose(recipe, Path.cwd())
+    gym = deployment(config).gym
+    validate_recipe(config, gym)
+    cfg = config["algorithm"]["cfg"]
+    assert cfg["gamma"] == 0.99
+    assert cfg["reward_gamma"] == 1.02 and not cfg["normalize_return"]
+    assert deployment_options(gym)["gamma"] == cfg["gamma"]
+    cfg["reward_gamma"] = -0.1
+    with pytest.raises(ValueError, match="reward_gamma"):
+        validate_recipe(config, gym)

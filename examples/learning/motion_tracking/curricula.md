@@ -112,6 +112,13 @@ physical scoring settings. A change in the learning recipe needs a fresh run.
 | Fixed imagination | Set `workflow.horizon_switch`, `workflow.late_batch` and `workflow.late_horizon` to zero. |
 | No event sampling or delayed review | Under `workflow.task_options.curriculum`, set `risk_share`, `rare_share`, `review_start` and `review_share` to zero. |
 
+For a separate test of late rewards set `algorithm.cfg.reward_gamma: 1.02`.
+It changes the actor's immediate-reward weights, leaving the terminal bootstrap,
+entropy and critic discount at `gamma`. To also sum the return without
+dividing by the horizon set `algorithm.cfg.normalize_return: false`. Compare
+these changes separately. Tracking uses complete rollouts. Checkpointed
+reverse segments cannot infer an independent reward discount from their prefix.
+
 The 32-bin critic integrates a truncated Gaussian in each value bin and
 optimizes cross entropy. Policy updates use the expectation of the resulting
 distribution. The discount and the task reward bound set its support.

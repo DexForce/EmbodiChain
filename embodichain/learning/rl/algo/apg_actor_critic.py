@@ -93,7 +93,11 @@ def differentiable_lambda_returns(
 class APGActorCriticCfg(APGCfg):
     """Actor and critic optimization settings for short differentiable rollouts.
 
-    ``normalize_return`` divides the actor objective by the collected horizon.
+    ``reward_gamma`` weights the actor's immediate rewards (including costs)
+    by ``reward_gamma**t``. It defaults to ``gamma`` and can exceed one to
+    emphasize later steps. Bootstrap values, entropy and critic targets
+    always use ``gamma``. Set ``normalize_return=False`` to sum the actor's
+    discounted terms without dividing by the collected horizon.
     Critic targets retain unscaled discounted reward units. Critic normalization
     statistics can be updated after actor backpropagation, before forming targets.
     Set ``value_upper_bound`` to a known upper bound on the discounted return
@@ -117,6 +121,7 @@ class APGActorCriticCfg(APGCfg):
     normalize_return: bool = True
     update_critic_normalization: bool = False
     value_upper_bound: float | None = None
+    reward_gamma: float | None = None
 
 
 @dataclass
@@ -184,6 +189,11 @@ class APGActorCritic(APG):
             )
         if not 0.0 <= cfg.gamma <= 1.0 or not 0.0 <= cfg.gae_lambda <= 1.0:
             raise ValueError("gamma and gae_lambda must lie in [0, 1].")
+        if cfg.reward_gamma is not None and (
+            type(cfg.reward_gamma) not in (int, float)
+            or not 0 <= cfg.reward_gamma < math.inf
+        ):
+            raise ValueError("reward_gamma must be finite and nonnegative or None.")
         if cfg.critic_epochs < 1 or cfg.critic_minibatches < 1:
             raise ValueError("Critic epochs and minibatches must be positive.")
         if cfg.critic_max_grad_norm <= 0 or cfg.actor_grad_value_clip < 0:
@@ -354,6 +364,14 @@ class APGActorCritic(APG):
         objective_scale = chunk.objective_scale
         accumulation_scale = chunk.accumulation_scale
         stop_on_done = chunk.episode_boundary is EpisodeBoundaryMode.STOP
+        reward_gamma = self.cfg.reward_gamma
+        if reward_gamma == self.cfg.gamma:
+            reward_gamma = None
+        if reward_gamma is not None and chunk.initial_discount is not None:
+            raise ValueError(
+                "An independent reward_gamma requires a fresh window without "
+                "initial_discount. Checkpointed BPTT only carries the gamma prefix."
+            )
         if not rollout.num_steps or accumulation_scale <= 0:
             raise ValueError(
                 "A non-empty rollout and positive accumulation scale are required."
@@ -468,6 +486,9 @@ class APGActorCritic(APG):
                 if chunk.initial_discount is None
                 else chunk.initial_discount.to(dtype=ones.dtype, device=ones.device)
             )
+            # Complete windows share a clock across rows. Only streaming
+            # segments need a per-row reward discount that restarts on done.
+            reward_discount = ones
             critic_weights = []
             for index, step in enumerate(transitions):
                 weight = weight * valid[index]
@@ -478,7 +499,16 @@ class APGActorCritic(APG):
                     if cost.shape != reward.shape:
                         raise ValueError("Actor cost and reward shapes must match.")
                     reward = reward - cost * next_valid[index]
-                returns = returns + discount * weight * reward
+                if reward_gamma is None:
+                    factor = discount
+                elif stop_on_done:
+                    factor = reward_gamma**index
+                else:
+                    factor = reward_discount
+                    reward_discount = torch.where(
+                        step.done, ones, reward_discount * reward_gamma
+                    )
+                returns = returns + factor * weight * reward
                 if "entropy" in step.policy_output.keys():
                     entropy = (
                         entropy + discount * weight * step.policy_output["entropy"]

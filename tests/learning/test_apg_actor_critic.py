@@ -33,6 +33,10 @@ from embodichain.learning.rl.algo import (
     build_algo,
     differentiable_lambda_returns,
 )
+from embodichain.learning.rl.bptt import (
+    DifferentiableRolloutChunk,
+    TruncatedBPTTStrategy,
+)
 from embodichain.learning.rl.collector import DifferentiableCollector
 from embodichain.learning.rl.differentiable_trainer import (
     DifferentiableTrainer,
@@ -112,12 +116,20 @@ def policy(grouped=False):
     ).double()
 
 
-def algorithm(p, *, value_upper_bound=None, critic_target_tau=0.0):
+def algorithm(
+    p,
+    *,
+    value_upper_bound=None,
+    critic_target_tau=0.0,
+    reward_gamma=None,
+    normalize_return=False,
+):
     return APGActorCritic(
         APGActorCriticCfg(
             gamma=0.9,
             gae_lambda=0.7,
-            normalize_return=False,
+            reward_gamma=reward_gamma,
+            normalize_return=normalize_return,
             value_upper_bound=value_upper_bound,
             critic_target_tau=critic_target_tau,
             optimizer=OptimizerCfg(name="sgd", learning_rate=0.001),
@@ -131,7 +143,7 @@ def algorithm(p, *, value_upper_bound=None, critic_target_tau=0.0):
     )
 
 
-def objective(weight):
+def objective(weight, reward_gamma):
     # Independent three-step scalar dynamics, reward and terminal-value formula.
     s1, s2, s3 = (1 + weight), (1 + weight) ** 2, (1 + weight) ** 3
     c1, c2, c3 = (
@@ -139,34 +151,98 @@ def objective(weight):
     )
     return (
         -(s1**2)
-        - 0.9 * c1 * s2**2
-        - 0.9**2 * c1 * c2 * s3**2
+        - reward_gamma * c1 * s2**2
+        - reward_gamma**2 * c1 * c2 * s3**2
         + 0.9**3 * c1 * c2 * c3 * 2 * s3
     )
 
 
-@pytest.mark.parametrize("terminal_snapshot", [False, True])
+@pytest.mark.parametrize(
+    "terminal_snapshot,reward_gamma,normalize",
+    [
+        (False, None, False),
+        (True, None, False),
+        (True, 1.02, False),
+        (True, 1.02, True),
+    ],
+)
 def test_pathwise_gradient_includes_soft_continuation_and_terminal_value(
-    terminal_snapshot,
+    terminal_snapshot, reward_gamma, normalize
 ):
     p = policy()
-    algo = algorithm(p)
+    algo = algorithm(p, reward_gamma=reward_gamma, normalize_return=normalize)
     rollout = DifferentiableCollector(
         LinearEnv(terminal_snapshot=terminal_snapshot), p, torch.device("cpu")
     ).collect(3, deterministic=True)
     algo.begin_update()
     algo.accumulate_complete_rollout(rollout)
+
+    def expected_return(weight):
+        gamma = 0.9 if reward_gamma is None else reward_gamma
+        return objective(weight, gamma) / (3 if normalize else 1)
+
     eps = 1e-5
-    expected = -(objective(0.2 + eps) - objective(0.2 - eps)) / (2 * eps)
+    expected = -(expected_return(0.2 + eps) - expected_return(0.2 - eps)) / (2 * eps)
     assert p.actor.weight.grad.item() == pytest.approx(expected, rel=1e-7)
     assert p.critic.weight.grad is None
     before = p.actor.weight.detach().clone()
     critic_before = p.critic.weight.detach().clone()
     metrics = algo.finish_update()
-    assert metrics["objective"] == pytest.approx(objective(0.2), rel=1e-7)
+    assert metrics["objective"] == pytest.approx(expected_return(0.2), rel=1e-7)
     torch.testing.assert_close(p.actor.weight, before - 0.001 * expected)
     assert not torch.equal(p.critic.weight, critic_before)
     assert p.actor.weight.grad.item() == pytest.approx(expected, rel=1e-7)
+
+
+def test_reward_gamma_restarts_at_truncation_without_changing_critic_targets():
+    p = policy()
+    algo = algorithm(p, reward_gamma=1.02)
+    rollout = DifferentiableCollector(
+        LinearEnv(boundary="truncated", soft=False), p, p.device
+    ).collect(3, deterministic=True)
+    rollout.transitions[-1].info["actor_cost"] = torch.tensor([3.0])
+    metrics = algo.update(rollout)
+    # The first episode truncates at 1.2, then the reset at 100 leads to
+    # states 120 and 144. The second episode's first reward has unit weight.
+    first = -(1.2**2) + 0.9 * 2.4
+    expected = first - 120**2 - 1.02 * (144**2 + 3) + 0.9**2 * 288
+    assert metrics["objective"] == pytest.approx(expected)
+    tail = -(144**2) + 0.9 * 288
+    middle = -(120**2) + 0.9 * (0.3 * 240 + 0.7 * tail)
+    assert metrics["critic_target_mean"] == pytest.approx((first + middle + tail) / 3)
+
+
+def test_independent_reward_gamma_rejects_ambiguous_discount_prefix():
+    p = policy()
+    algo = algorithm(p, reward_gamma=1.02)
+    rollout = DifferentiableCollector(LinearEnv(), p, p.device).collect(
+        1, deterministic=True
+    )
+    algo.begin_update()
+    with pytest.raises(ValueError, match="initial_discount"):
+        algo.accumulate(
+            DifferentiableRolloutChunk(rollout, initial_discount=torch.tensor([0.9]))
+        )
+    algo.cancel_update()
+
+
+def test_segmented_graph_rejects_an_independent_reward_gamma_before_capture():
+    p = policy()
+    trainer = DifferentiableTrainer(
+        DifferentiableTrainerCfg(segment_length=3),
+        LinearEnv(),
+        p,
+        algorithm(p, reward_gamma=1.02),
+    )
+    strategy = TruncatedBPTTStrategy(use_cuda_graph=True)
+    with pytest.raises(ValueError, match="reward_gamma"):
+        strategy.run_update(trainer)
+
+
+@pytest.mark.parametrize("reward_gamma", [-0.1, float("inf"), float("nan")])
+def test_reward_gamma_must_be_finite_and_nonnegative(reward_gamma):
+    with pytest.raises(ValueError, match="reward_gamma"):
+        algorithm(policy(), reward_gamma=reward_gamma)
 
 
 @pytest.mark.parametrize(

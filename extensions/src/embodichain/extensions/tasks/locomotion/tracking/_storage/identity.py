@@ -104,6 +104,8 @@ def _fixed_recipe(config: dict) -> bool:
     flow = config["workflow"]
     method = flow["method"]
     defaults = MethodCfg().to_dict()
+    if config["algorithm"]["cfg"].keys() & {"reward_gamma", "normalize_return"}:
+        return False
     if any(
         method.get("muon", {}).pop(k, 0.95) != 0.95
         for k in ("actor_momentum", "world_momentum")

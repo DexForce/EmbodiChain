@@ -122,6 +122,10 @@ def _override(
             default = fields[key]
         elif path == "workflow" and key in _OPTIONAL:
             default = _OPTIONAL[key]
+        elif field == "algorithm.cfg.reward_gamma":
+            default = 1.0
+        elif field == "algorithm.cfg.normalize_return":
+            default = True
         else:
             raise ValueError(f"Unknown motion recipe field {field}")
         if isinstance(default, dict):
@@ -291,6 +295,8 @@ def _validate_components(config: dict, opts: dict) -> None:
     cost = method["actor_cost"]
     if cost["progress_weight"] and cost["progress_steps"] > flow["horizon"]:
         raise ValueError("progress_steps exceeds the imagination horizon")
+    if config["algorithm"]["cfg"].get("reward_gamma", 1.0) < 0:
+        raise ValueError("reward_gamma must be nonnegative")
     if not 0 <= config["algorithm"]["cfg"].get("critic_target_tau", 0) <= 1:
         raise ValueError("critic_target_tau must lie in [0, 1]")
     if flow["execution"]["actor_geometry"] != "step" and wm["kind"] != "structured":

@@ -406,6 +406,14 @@ class TruncatedBPTTStrategy(BPTTStrategy):
         if steps <= 0:
             raise ValueError("num_steps must be positive.")
         if self._cuda_graph_runner is not None:
+            # The segmented graph implements its own loss with a single
+            # discount. Complete graphs use the algorithm's backward directly.
+            cfg = trainer.algorithm.cfg
+            if getattr(cfg, "reward_gamma", None) not in (None, cfg.gamma):
+                raise ValueError(
+                    "An independent reward_gamma requires use_cuda_graph=False "
+                    "for segmented rollouts or a complete rollout."
+                )
             if trainer.adversarial_dr is not None:
                 raise ValueError(
                     "TruncatedBPTTStrategy(use_cuda_graph=True) does not support "
